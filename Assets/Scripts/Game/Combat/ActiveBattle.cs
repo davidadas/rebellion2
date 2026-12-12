@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Numerics;
 using Rebellion.Game.Messages;
 using Rebellion.Game.Results;
@@ -208,7 +209,6 @@ namespace Rebellion.Game.Combat
         internal sealed class SideState
         {
             public CombatSide Side { get; set; }
-            public int FactionIndex { get; set; }
             public Vector3 Forward { get; set; }
             public bool HasWithdrawalDestination { get; set; }
             public float InitialWithdrawalMilliseconds { get; set; }
@@ -333,14 +333,26 @@ namespace Rebellion.Game.Combat
         }
 
         /// <summary>
-        /// Records a ship's ordered fighter queues and distinct occupied and reserved berth counts.
+        /// Records fighter operations for the bays installed on one carrier.
         /// </summary>
         [PersistableObject]
         internal sealed class CarrierState
         {
             public string UnitID { get; set; }
-            public int Occupied { get; set; }
-            public int Reserved { get; set; }
+
+            [PersistableInlineCollection]
+            public List<BayState> Bays { get; set; } = new();
+        }
+
+        /// <summary>
+        /// Records the launch timer, docked squadrons, and recovery assignments for one bay.
+        /// </summary>
+        [PersistableObject(Name = "Bay")]
+        internal sealed class BayState
+        {
+            [PersistableAttribute]
+            public string ComponentID { get; set; }
+
             public float NextLaunch { get; set; }
 
             [PersistableCollectionItem(Name = "UnitID")]
@@ -388,9 +400,7 @@ namespace Rebellion.Game.Combat
             public HardpointWeaponType Weapon { get; set; }
             public TacticalWeaponArc? FiringArc { get; set; }
             public string ComponentID { get; set; }
-
-            [PersistableCollectionItem(Name = "ComponentID")]
-            public string[] BatteryComponentIDs { get; set; }
+            public string BankID { get; set; }
 
             public double? DueMilliseconds { get; set; }
             public float Strength { get; set; }
@@ -504,6 +514,7 @@ namespace Rebellion.Game.Combat
         {
             public uint QueueID { get; set; }
             public string CueName { get; set; }
+            public string FactionInstanceID { get; set; }
             public NotificationKind Kind { get; set; }
 
             [PersistableCollectionItem(Name = "Path")]
@@ -566,22 +577,136 @@ namespace Rebellion.Game.Combat
         /// <summary>
         /// Finds a detached combatant by the stable campaign unit that produced it.
         /// </summary>
-        /// <param name="sourceUnitInstanceID">The campaign unit identity.</param>
+        /// <param name="instanceID">The campaign unit identity.</param>
         /// <returns>The matching combatant, or null when it is not in this battle.</returns>
-        public CombatUnit GetCombatant(string sourceUnitInstanceID)
+        public CombatUnit GetCombatant(string instanceID)
         {
-            if (string.IsNullOrEmpty(sourceUnitInstanceID))
+            if (string.IsNullOrEmpty(instanceID))
                 return null;
             foreach (CombatUnit combatant in _combatants)
-                if (
-                    string.Equals(
-                        combatant.SourceUnitInstanceID,
-                        sourceUnitInstanceID,
-                        StringComparison.Ordinal
-                    )
-                )
+                if (string.Equals(combatant.InstanceID, instanceID, StringComparison.Ordinal))
                     return combatant;
             return null;
+        }
+
+        /// <summary>
+        /// Verifies saved bay assignments and the bank identities of mounted shots.
+        /// </summary>
+        internal void ValidateResumeState()
+        {
+            if (Resume == null)
+                return;
+
+            ValidateCarrierStates();
+            foreach (CommandState command in Resume.Commands)
+            {
+                if (
+                    command.Kind
+                    is not (CommandKind.Fire or CommandKind.FireWeapon or CommandKind.Hit)
+                )
+                    continue;
+                if (
+                    command.Kind != CommandKind.FireWeapon
+                    && command.ComponentID == null
+                    && command.BankID == null
+                )
+                    continue;
+
+                ShipComponentCollection components = GetCombatant(command.SourceID)?.Unit switch
+                {
+                    CapitalShip ship => ship.Components,
+                    Starfighter fighter => fighter.Components,
+                    _ => null,
+                };
+                if (
+                    components == null
+                    || string.IsNullOrWhiteSpace(command.ComponentID)
+                    || string.IsNullOrWhiteSpace(command.BankID)
+                )
+                    throw new InvalidDataException(
+                        $"Queued shot from '{command.SourceID}' requires a firing unit, hardpoint ID, and bank ID."
+                    );
+
+                Hardpoint mount = components.Hardpoints.Find(candidate =>
+                    candidate.ComponentID == command.ComponentID
+                );
+                if (mount?.Banks?.Exists(bank => bank.BankID == command.BankID) != true)
+                    throw new InvalidDataException(
+                        $"Queued shot refers to unknown hardpoint '{command.ComponentID}' or bank '{command.BankID}' on '{command.SourceID}'."
+                    );
+            }
+        }
+
+        /// <summary>
+        /// Verifies that bay records refer to installed bays and each fighter has one assignment.
+        /// </summary>
+        private void ValidateCarrierStates()
+        {
+            if (Resume.Carriers.Count == 0)
+                return;
+
+            HashSet<string> carrierIDs = new(StringComparer.Ordinal);
+            HashSet<string> fighterIDs = new(StringComparer.Ordinal);
+            HashSet<string> recoveryIDs = new(StringComparer.Ordinal);
+            foreach (CarrierState carrier in Resume.Carriers)
+            {
+                if (
+                    GetCombatant(carrier.UnitID)?.Unit is not CapitalShip ship
+                    || !carrierIDs.Add(carrier.UnitID)
+                )
+                    throw new InvalidDataException(
+                        $"Battle state refers to an unknown or repeated carrier '{carrier.UnitID}'."
+                    );
+
+                HashSet<string> bayIDs = new(StringComparer.Ordinal);
+                foreach (BayState bay in carrier.Bays)
+                {
+                    if (
+                        string.IsNullOrWhiteSpace(bay.ComponentID)
+                        || !bayIDs.Add(bay.ComponentID)
+                        || !ship.Components.Items.Exists(component =>
+                            component is StarfighterBay && component.ComponentID == bay.ComponentID
+                        )
+                    )
+                        throw new InvalidDataException(
+                            $"Carrier '{carrier.UnitID}' has an empty, unknown, or repeated bay ID '{bay.ComponentID}'."
+                        );
+
+                    foreach (string fighterID in bay.LaunchQueue)
+                        RegisterFighter(fighterID, ship);
+                    foreach (string fighterID in bay.Recovered)
+                        RegisterFighter(fighterID, ship);
+                    foreach (RecoveryState recovery in bay.Recoveries)
+                    {
+                        if (!recoveryIDs.Add(recovery.FighterID))
+                            throw new InvalidDataException(
+                                $"Battle state repeats the recovery assignment for fighter '{recovery.FighterID}'."
+                            );
+
+                        // The session keeps its recovery assignment after the squadron lands.
+                        if (
+                            recovery.HoldsReservation || !bay.Recovered.Contains(recovery.FighterID)
+                        )
+                            RegisterFighter(recovery.FighterID, ship);
+                    }
+                }
+            }
+
+            void RegisterFighter(string fighterID, CapitalShip ship)
+            {
+                if (GetCombatant(fighterID)?.Unit is not Starfighter fighter)
+                    throw new InvalidDataException(
+                        $"Saved bay state refers to unknown fighter '{fighterID}'."
+                    );
+                if (fighter.OwnerInstanceID != ship.OwnerInstanceID)
+                    throw new InvalidDataException(
+                        $"Saved bay state assigns fighter '{fighterID}' to carrier '{ship.InstanceID}' of another faction."
+                    );
+                if (!fighterIDs.Add(fighterID))
+                    throw new InvalidDataException(
+                        $"Fighter '{fighterID}' is assigned more than once in saved bay state."
+                    );
+            }
         }
 
         internal enum CommandKind

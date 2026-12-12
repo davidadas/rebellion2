@@ -69,7 +69,7 @@ namespace Rebellion.Tactical
         /// <summary>
         /// Collects the theme and installed weapon clips used by the battle view.
         /// </summary>
-        internal IEnumerable<string> GetClipPaths(IEnumerable<WeaponData> weapons) =>
+        internal IEnumerable<string> GetClipPaths(IEnumerable<WeaponBank> weapons) =>
             _themeClipPaths.Concat(
                 weapons.SelectMany(weapon =>
                     (weapon.FiringSoundPaths ?? Enumerable.Empty<string>())
@@ -128,11 +128,11 @@ namespace Rebellion.Tactical
             }
         }
 
-        internal void EnqueueWeaponSound(WeaponData weapon, TacticalCombatImpactKind impact) =>
+        internal void EnqueueWeaponSound(WeaponBank weapon, TacticalCombatImpactKind impact) =>
             Notifications.EnqueueClips(GetWeaponSoundPaths(weapon, impact));
 
         private static List<string> GetWeaponSoundPaths(
-            WeaponData weapon,
+            WeaponBank weapon,
             TacticalCombatImpactKind impact
         ) =>
             impact switch

@@ -45,6 +45,12 @@ internal static class ContentEditorValueValidator
                 owner == typeof(TractorBeam)
                 && member is nameof(TractorBeam.Power) or nameof(TractorBeam.Range)
             )
+            || (
+                owner == typeof(ShieldGenerator)
+                && member
+                    is nameof(ShieldGenerator.Capacity)
+                        or nameof(ShieldGenerator.RechargeRate)
+            )
             || (owner == typeof(CapitalShip) && member == nameof(CapitalShip.RegimentCapacity))
             || (owner == typeof(StarfighterBay) && member == nameof(StarfighterBay.Capacity))
         )

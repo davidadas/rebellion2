@@ -3315,7 +3315,7 @@ namespace Rebellion.Tests.AI.Phases
             firstHull.ConstructionCost = firstCost;
             secondHull.ConstructionCost = secondCost;
             if (mixedRequirements)
-                firstHull.GetHardpoints().Clear();
+                firstHull.Components.Hardpoints.Clear();
             faction.ResearchQueue[ManufacturingType.Ship] = new List<Technology>
             {
                 new(firstHull),

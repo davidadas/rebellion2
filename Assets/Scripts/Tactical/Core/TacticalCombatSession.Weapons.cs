@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Numerics;
 using Rebellion.Game.Combat;
 using Rebellion.Game.ShipComponents;
@@ -10,7 +9,8 @@ namespace Rebellion.Tactical
 {
     public sealed partial class TacticalCombatSession
     {
-        private readonly List<TimedWeaponGroup> _timedWeaponGroups = new();
+        private readonly List<(CombatUnit Unit, CombatUnit.WeaponTimer Timer)> _timedWeapons =
+            new();
         private readonly SortedDictionary<double, Queue<Command>> _weaponCommands = new();
         private double? _weaponTimeMilliseconds;
 
@@ -21,7 +21,7 @@ namespace Rebellion.Tactical
         private void AdvanceTimedWeapons(float elapsedMilliseconds)
         {
             if (
-                _timedWeaponGroups.Count == 0
+                _timedWeapons.Count == 0
                 || !(elapsedMilliseconds > 0)
                 || !float.IsFinite(elapsedMilliseconds)
             )
@@ -45,133 +45,53 @@ namespace Rebellion.Tactical
         }
 
         /// <summary>
-        /// Binds each timed mount to its authored group, with standalone mounts treated as singletons.
+        /// Registers the timed banks installed on a newly registered ship.
         /// </summary>
         /// <param name="unit">The combat unit entering the weapon schedule.</param>
         private void RegisterTimedWeapons(CombatUnit unit)
         {
-            foreach (
-                var timers in unit.GetWeaponTimers()
-                    .GroupBy(timer =>
-                        (timer.Mount.GroupID, Single: timer.Mount.GroupID == null ? timer : null)
-                    )
-            )
-                _timedWeaponGroups.Add(
-                    new TimedWeaponGroup(
-                        unit,
-                        timers.ToArray(),
-                        GetBatteryForGroup(unit, timers.Key.GroupID)
-                    )
-                );
+            foreach (CombatUnit.WeaponTimer timer in unit.GetWeaponTimers())
+                _timedWeapons.Add((unit, timer));
         }
 
         /// <summary>
-        /// Locates the charge pool used by members of a group that also contains timed mounts.
+        /// Applies due shots and starts ready banks at the current weapon timestamp.
         /// </summary>
-        /// <param name="unit">The ship with the installed charge pools.</param>
-        /// <param name="groupID">The authored group ID.</param>
-        /// <returns>The pool index, when the group includes charge-powered mounts.</returns>
-        private static int? GetBatteryForGroup(CombatUnit unit, string groupID)
-        {
-            if (groupID == null)
-                return null;
-
-            for (int battery = 0; battery < unit.BatteryCount; battery++)
-            {
-                IReadOnlyList<Hardpoint> mounts = unit.GetBatteryMounts(battery);
-                if (mounts.Count > 0 && mounts[0].GroupID == groupID)
-                    return battery;
-            }
-            return null;
-        }
-
-        /// <summary>
-        /// Applies due shots and starts ready groups at the current weapon timestamp.
-        /// </summary>
-        /// <param name="time">The current weapon timestamp in milliseconds.</param>
+        /// <param name="time">Current weapon-clock time in milliseconds.</param>
         private void AdvanceTimedWeaponsAt(double time)
         {
             DispatchWeaponCommands(time);
-            foreach (TimedWeaponGroup weapons in _timedWeaponGroups)
+            foreach (var (unit, timer) in _timedWeapons)
             {
-                CombatUnit unit = weapons.Unit;
-                if (!CanFireTimedWeapon(unit) || GetGroup(unit) is not TacticalCombatGroup group)
-                    continue;
                 if (
-                    weapons.ChargePool is int battery
-                    && unit.GetBatteryCapacity(battery) > 0
-                    && !unit.IsBatteryReady(battery)
+                    timer.FiringBurst
+                    || timer.ReadyAtMilliseconds > time
+                    || !timer.Mount.IsOperational
+                    || !CanFireTimedWeapon(unit)
+                    || GetGroup(unit) is not TacticalCombatGroup group
                 )
                     continue;
 
-                double readyAt = 0;
-                foreach (CombatUnit.WeaponTimer timer in weapons.Timers)
-                    if (timer.Mount.IsOperational)
-                        readyAt = timer.FiringBurst
-                            ? double.PositiveInfinity
-                            : Math.Max(readyAt, timer.ReadyAtMilliseconds);
-                if (readyAt > time)
+                WeaponBank bank = timer.Bank;
+                CombatUnit target = SelectWeaponTarget(unit, group, timer.Mount, bank);
+                if (target == null)
                     continue;
 
-                // Admit gun targets together before the first hitscan shot changes the battlefield.
-                for (int index = 0; index < weapons.Timers.Length; index++)
-                {
-                    CombatUnit.WeaponTimer timer = weapons.Timers[index];
-                    CombatUnit target = SelectWeaponTarget(unit, group, timer.Mount);
-                    weapons.Targets[index] = target;
-                    timer.FiringBurst = target != null;
-                }
-
+                timer.FiringBurst = true;
+                double readyAt = timer.ReadyAtMilliseconds;
                 double fireTime = readyAt > time - 1 ? readyAt : time;
-                double chargeSpent = 0;
-                for (int index = 0; index < weapons.Timers.Length; index++)
-                {
-                    if (weapons.Targets[index] is not { } target)
-                        continue;
-                    CombatUnit.WeaponTimer timer = weapons.Timers[index];
-                    WeaponData weapon = timer.Mount.Weapon;
-                    TacticalCombatShot shot = new(
-                        unit,
-                        target,
-                        weapon.WeaponType,
-                        TacticalCombatFireControl.GetShotDamage(weapon, target.IsFighter),
-                        timer.Arc,
-                        timer.HardpointIndex
-                    );
-                    FireInstalledWeapon(shot, weapon.VolleyShots, fireTime, timer);
-                    if (!timer.Mount.UsesTimedFire)
-                        chargeSpent += weapon.VolleyDamage;
-                }
-                if (weapons.ChargePool is int spentBattery && chargeSpent > 0)
-                    unit.DischargeBattery(spentBattery, chargeSpent);
+                TacticalCombatShot shot = new(
+                    unit,
+                    target,
+                    bank.WeaponType,
+                    TacticalCombatFireControl.GetShotDamage(bank, target.IsFighter),
+                    timer.Arc,
+                    timer.HardpointIndex,
+                    bank.BankID
+                );
+                FireInstalledWeapon(shot, bank.VolleyShots, fireTime, timer);
             }
             DispatchWeaponCommands(time);
-        }
-
-        private sealed class TimedWeaponGroup
-        {
-            internal CombatUnit Unit { get; }
-            internal CombatUnit.WeaponTimer[] Timers { get; }
-            internal CombatUnit[] Targets { get; }
-            internal int? ChargePool { get; }
-
-            /// <summary>
-            /// Creates the firing group and its target buffer.
-            /// </summary>
-            /// <param name="unit">The combat unit that owns the mounts.</param>
-            /// <param name="timers">Each member's cooldown and burst state.</param>
-            /// <param name="chargePool">The pool serving any members that use charge readiness.</param>
-            public TimedWeaponGroup(
-                CombatUnit unit,
-                CombatUnit.WeaponTimer[] timers,
-                int? chargePool
-            )
-            {
-                Unit = unit;
-                Timers = timers;
-                Targets = new CombatUnit[timers.Length];
-                ChargePool = chargePool;
-            }
         }
 
         /// <summary>
@@ -182,7 +102,7 @@ namespace Rebellion.Tactical
         private bool CanFireTimedWeapon(CombatUnit unit) =>
             unit.IsTargetable
             && unit.Status != CombatUnitStatus.PreparingHyperspace
-            && unit.GetDamage(TacticalShipSystem.Weapons) < 4
+            && TacticalCombatDamage.GetDamage(unit, TacticalShipSystem.Weapons) < 4
             && !(unit.AttackDelay > 0)
             && GetGroup(unit) is { ActiveOrder: not TacticalCombatOrder.HoldFire };
 
@@ -196,10 +116,10 @@ namespace Rebellion.Tactical
         {
             if (
                 !mount.IsOperational
-                || mount.Weapon == null
+                || mount.Banks is not { Count: > 0 }
                 || !source.IsTargetable
                 || source.Status == CombatUnitStatus.PreparingHyperspace
-                || source.GetDamage(TacticalShipSystem.Weapons) >= 4
+                || TacticalCombatDamage.GetDamage(source, TacticalShipSystem.Weapons) >= 4
                 || GetGroup(source) is not { ActiveOrder: not TacticalCombatOrder.HoldFire } group
             )
                 return null;
@@ -214,19 +134,21 @@ namespace Rebellion.Tactical
         /// <param name="source">Firing unit.</param>
         /// <param name="group">Group supplying target priorities.</param>
         /// <param name="mount">Mount preparing to fire.</param>
+        /// <param name="bank">The scheduled bank, or null when acquiring for the mount.</param>
         /// <param name="requireRange">Whether acquisition requires the target to be within weapon range.</param>
         /// <returns>The target that the mount can engage, if any.</returns>
         private static CombatUnit SelectWeaponTarget(
             CombatUnit source,
             TacticalCombatGroup group,
             Hardpoint mount,
+            WeaponBank bank = null,
             bool requireRange = true
         )
         {
-            if (CanAimAt(source, group.PrimaryTarget, mount, requireRange))
+            if (CanAimAt(source, group.PrimaryTarget, mount, bank, requireRange))
                 return group.PrimaryTarget;
             foreach (CombatUnit candidate in group.ComputedTargets)
-                if (CanAimAt(source, candidate, mount, requireRange))
+                if (CanAimAt(source, candidate, mount, bank, requireRange))
                     return candidate;
             return null;
         }
@@ -237,23 +159,30 @@ namespace Rebellion.Tactical
         /// <param name="source">Firing unit.</param>
         /// <param name="target">Proposed target.</param>
         /// <param name="mount">Mount whose aim is being checked.</param>
+        /// <param name="bank">The scheduled bank, or null when acquiring for the mount.</param>
         /// <param name="requireRange">Whether acquisition requires the target to be within weapon range.</param>
         /// <returns>Whether the mount can fire at the target.</returns>
         private static bool CanAimAt(
             CombatUnit source,
             CombatUnit target,
             Hardpoint mount,
+            WeaponBank bank = null,
             bool requireRange = true
         )
         {
             if (!mount.IsOperational || target?.IsTargetable != true || target.Side == source.Side)
                 return false;
             Vector3 delta = target.Position - source.Position;
-            if (
-                requireRange
-                && !(TacticalCombatGeometry.MeasureTargetDistance(delta) <= mount.Weapon.Range)
-            )
-                return false;
+            if (requireRange)
+            {
+                double distance = TacticalCombatGeometry.MeasureTargetDistance(delta);
+                if (
+                    bank != null
+                        ? !(distance <= bank.Range)
+                        : !mount.Banks.Exists(item => distance <= item.Range)
+                )
+                    return false;
+            }
 
             TacticalWeaponArc standardArc = source.IsFighter
                 ? TacticalWeaponArc.Forward
@@ -273,7 +202,7 @@ namespace Rebellion.Tactical
         /// <param name="shot">The firing mount and its locked target.</param>
         /// <param name="remaining">Number of shots left in the burst including this shot.</param>
         /// <param name="now">Scheduled time of this shot in milliseconds.</param>
-        /// <param name="admittedTimer">The mount already admitted at the start of a group volley.</param>
+        /// <param name="admittedTimer">The bank already admitted at the start of a burst.</param>
         private void FireInstalledWeapon(
             TacticalCombatShot shot,
             int remaining,
@@ -289,6 +218,7 @@ namespace Rebellion.Tactical
                     if (
                         candidate.Arc == shot.Arc
                         && candidate.HardpointIndex == shot.HardpointIndex
+                        && candidate.BankID == shot.BankID
                     )
                     {
                         timer = candidate;
@@ -297,14 +227,17 @@ namespace Rebellion.Tactical
                 if (timer == null)
                     return;
 
-                if (!CanFireTimedWeapon(unit) || !CanAimAt(unit, shot.Target, timer.Mount))
+                if (
+                    !CanFireTimedWeapon(unit)
+                    || !CanAimAt(unit, shot.Target, timer.Mount, timer.Bank)
+                )
                 {
                     timer.FiringBurst = false;
-                    SetWeaponCooldown(timer, timer.Mount.Weapon, now);
+                    SetWeaponCooldown(timer, timer.Bank, now);
                     return;
                 }
             }
-            WeaponData weapon = timer.Mount.Weapon;
+            WeaponBank weapon = timer.Bank;
 
             Audio.EnqueueWeaponSounds(shot);
             ShotFired?.Invoke(shot);
@@ -354,14 +287,8 @@ namespace Rebellion.Tactical
         /// <param name="timer">Timer for the firing mount.</param>
         /// <param name="weapon">Authored cooldown settings.</param>
         /// <param name="now">Scheduled time of burst completion in milliseconds.</param>
-        private void SetWeaponCooldown(CombatUnit.WeaponTimer timer, WeaponData weapon, double now)
+        private void SetWeaponCooldown(CombatUnit.WeaponTimer timer, WeaponBank weapon, double now)
         {
-            if (!timer.Mount.UsesTimedFire)
-            {
-                timer.ReadyAtMilliseconds = now;
-                return;
-            }
-
             (double minimum, double maximum) = TacticalCombatFireControl.GetCooldown(weapon);
             double seconds =
                 maximum > minimum ? minimum + (maximum - minimum) * _random.NextDouble() : minimum;

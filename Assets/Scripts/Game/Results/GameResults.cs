@@ -304,6 +304,12 @@ namespace Rebellion.Game.Results
             new List<IMissionParticipant>();
         public MissionOutcome Outcome { get; set; }
         public MissionCompletionReason CompletionReason { get; set; }
+
+        /// <summary>
+        /// Gets or sets whether the attempt lowered popular support for the enemy faction still controlling the target.
+        /// </summary>
+        public bool ReducedEnemySupport { get; set; }
+
         public string FoilingFactionInstanceID { get; set; }
         public bool CanContinue { get; set; }
     }
@@ -665,18 +671,47 @@ namespace Rebellion.Game.Results
     #region Combat
 
     /// <summary>
-    /// Records the complete outcome of a linked-officer encounter.
+    /// Records the complete outcome of a duel between two mission participants.
     /// </summary>
     public class DuelResult : GameResult
     {
-        public Officer EncounteredOfficer { get; set; }
-        public Officer OpposingOfficer { get; set; }
+        public IMissionParticipant EncounteredParticipant { get; set; }
+        public IMissionParticipant OpposingParticipant { get; set; }
+
+        /// <summary>
+        /// Gets or sets the encountered participant when it is an officer.
+        /// </summary>
+        public Officer EncounteredOfficer
+        {
+            get => EncounteredParticipant as Officer;
+            set => EncounteredParticipant = value;
+        }
+
+        /// <summary>
+        /// Gets or sets the opposing participant when it is an officer.
+        /// </summary>
+        public Officer OpposingOfficer
+        {
+            get => OpposingParticipant as Officer;
+            set => OpposingParticipant = value;
+        }
+
         public Planet Location { get; set; }
+        public bool EncounteredParticipantDefeated { get; set; }
+        public bool OpposingParticipantDefeated { get; set; }
         public bool EncounteredOfficerCaptured { get; set; }
         public int EncounteredOfficerInjury { get; set; }
         public int OpposingOfficerInjury { get; set; }
         public string ImagePath { get; set; }
         public string AudioPath { get; set; }
+    }
+
+    /// <summary>
+    /// Requests playback of one content-addressed video after an authored event resolves.
+    /// </summary>
+    public sealed class VideoPlaybackRequestedResult : GameResult
+    {
+        public string Path { get; set; }
     }
 
     /// <summary>
@@ -702,16 +737,24 @@ namespace Rebellion.Game.Results
     }
 
     /// <summary>
-    /// Hull damage sustained by a single capital ship during space combat (nested in SpaceCombatResult).
+    /// Hull and component damage sustained by a capital ship during space combat.
     /// </summary>
     public class ShipDamageResult
     {
         public CapitalShip Ship { get; set; }
         public int HullBefore { get; set; }
         public int HullAfter { get; set; }
-        public CapitalShipSystemDamage SystemDamage { get; set; }
 
-        public TacticalCombatOutcome.ComponentDamage[] ComponentDamage { get; set; }
+        public ComponentDamageResult[] ComponentDamage { get; set; }
+    }
+
+    /// <summary>
+    /// Records the remaining health of a component by its ship-local identity.
+    /// </summary>
+    public sealed class ComponentDamageResult
+    {
+        public string ComponentID { get; set; }
+        public double CurrentHealth { get; set; }
     }
 
     /// <summary>

@@ -883,7 +883,7 @@ namespace Rebellion.Tests.Gameplay
             foreach (CapitalShip ship in ships)
             {
                 Assert.AreEqual(ship.MaxHullStrength, ship.CurrentHullStrength);
-                Assert.AreEqual(0, ship.SystemDamage.Total);
+                Assert.AreEqual(0, TacticalTestData.TotalComponentDamage(ship));
                 Assert.AreSame(parents[ship], ship.GetParent());
                 Assert.AreSame(ship, _game.GetSceneNodeByInstanceID<CapitalShip>(ship.InstanceID));
             }
@@ -1180,7 +1180,7 @@ namespace Rebellion.Tests.Gameplay
                     + $"order={battle.GetGroup(unit)?.ActiveOrder}, target={battle.GetGroup(unit)?.PrimaryTarget?.InstanceID}, "
                     + $"shots={shots[unit]}, forwardCharge={unit.GetBatteryCharge(TacticalWeaponArc.Forward)}/"
                     + $"{unit.GetBatteryCapacity(TacticalWeaponArc.Forward)}, "
-                    + $"weaponsDamage={unit.GetDamage(TacticalShipSystem.Weapons)}"
+                    + $"weaponsDamage={TacticalCombatDamage.GetDamage(unit, TacticalShipSystem.Weapons)}"
                 )
             );
 

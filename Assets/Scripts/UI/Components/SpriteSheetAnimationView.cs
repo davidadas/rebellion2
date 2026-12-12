@@ -15,6 +15,11 @@ public sealed class SpriteSheetAnimationView : MonoBehaviour
     private bool requestedVisible;
 
     /// <summary>
+    /// Holds the displayed frame until playback resumes.
+    /// </summary>
+    public bool PlaybackPaused { get; set; }
+
+    /// <summary>
     /// Checks the authored image reference before playback starts.
     /// </summary>
     private void Awake()
@@ -81,7 +86,7 @@ public sealed class SpriteSheetAnimationView : MonoBehaviour
     /// <param name="elapsedSeconds">The unscaled elapsed duration.</param>
     internal void AdvanceAnimation(float elapsedSeconds)
     {
-        if (!requestedVisible || animationData == null || elapsedSeconds <= 0f)
+        if (PlaybackPaused || !requestedVisible || animationData == null || elapsedSeconds <= 0f)
             return;
         double duration = animationData.FrameCount / (double)animationData.FramesPerSecond;
         elapsed = (elapsed + elapsedSeconds) % duration;

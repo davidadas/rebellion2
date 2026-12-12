@@ -173,16 +173,16 @@ Activates when a mission completes.
 - `CompletionReason` **[Optional]:** Accepts `None`, `Success`, `Failure`, `Foiled`, `TargetUnavailable`, `TargetChangedSides`, `NoResearchFacilities`, `ResearchProgress`, or `ResearchBreakthrough`.
 - `SourceEventInstanceID` **[Optional]:** The `InstanceID` of the authored event that must have produced the result.
 - `Bindings` **[Optional]:** Supports `Mission`, `MissionName`, `MissionTypeID`, `TargetName`, `Location`, `ReturnDestination`, `Participants`, `Outcome`, `CompletionReason`, and `CanContinue`.
-- `Participants` **[Optional]:** Optionally requires `Any` or `All` listed units to have participated.
+- `Participants` **[Optional]:** Activates when any actual mission participant matches any direct
+  `SelectOfficers` or `SelectSpecialForces` selector. These selectors support `InstanceID`,
+  `OwnerFactionInstanceID`, and `PlanetInstanceID`; `SelectOfficers` also supports `IsCaptured`.
 
 ```xml
 <Triggers>
   <MissionCompleted MissionTypeID="Sabotage" Outcome="Success">
-    <Participants Match="Any">
-      <Units>
-        <Unit UnitInstanceID="HAN_SOLO"/>
-        <Unit UnitInstanceID="LEIA_ORGANA"/>
-      </Units>
+    <Participants>
+      <SelectOfficers InstanceID="HAN_SOLO"/>
+      <SelectOfficers InstanceID="LEIA_ORGANA"/>
     </Participants>
   </MissionCompleted>
 </Triggers>
@@ -426,13 +426,23 @@ completion state.
 - `FirstOfficerInstanceID` **[Optional]:** The `InstanceID` of the first officer who must have participated in the duel.
 - `SecondOfficerInstanceID` **[Optional]:** The `InstanceID` of the second officer who must have participated in the duel.
 - `SourceEventInstanceID` **[Optional]:** The `InstanceID` of the authored event that must have produced the result.
-- `Bindings` **[Optional]:** Supports `FirstOfficer`, `SecondOfficer`, `FirstOfficerInstanceID`, `SecondOfficerInstanceID`, `FirstOfficerOwnerInstanceID`, `SecondOfficerOwnerInstanceID`, `Location`, `FirstOfficerCaptured`, `FirstOfficerInjury`, `SecondOfficerInjury`, `ImagePath`, and `AudioPath`.
+- `Bindings` **[Optional]:** Supports `EncounteredParticipant`, `OpposingParticipant`,
+  `EncounteredParticipantInstanceID`, `OpposingParticipantInstanceID`,
+  `EncounteredParticipantOwnerInstanceID`, `OpposingParticipantOwnerInstanceID`,
+  `EncounteredParticipantDefeated`, `OpposingParticipantDefeated`, `Location`, `ImagePath`, and
+  `AudioPath`. Officer-only encounters also expose the compatibility arguments `FirstOfficer`,
+  `SecondOfficer`, `FirstOfficerInstanceID`, `SecondOfficerInstanceID`,
+  `FirstOfficerOwnerInstanceID`, `SecondOfficerOwnerInstanceID`, `FirstOfficerCaptured`,
+  `FirstOfficerInjury`, and `SecondOfficerInjury`.
 
 ```xml
 <Triggers>
   <DuelCompleted FirstOfficerInstanceID="LUKE_SKYWALKER"
                  SecondOfficerInstanceID="DARTH_VADER">
     <Bindings>
+      <Bind Argument="EncounteredParticipant" As="$participant"/>
+      <Bind Argument="OpposingParticipant" As="$opponent"/>
+      <Bind Argument="OpposingParticipantDefeated" As="$opponentDefeated"/>
       <Bind Argument="ImagePath" As="$imagePath"/>
       <Bind Argument="AudioPath" As="$audioPath"/>
     </Bindings>
@@ -449,16 +459,16 @@ this occurs before its participants arrive at the target.
 
 - `MissionTypeID` **[Optional]:** The mission type that must have started.
 - `SourceEventInstanceID` **[Optional]:** The `InstanceID` of the authored event that must have started the mission.
-- `Participants` **[Optional]:** Filters the mission's main or decoy participants.
+- `Participants` **[Optional]:** Activates when any main or decoy participant matches any direct
+  `SelectOfficers` or `SelectSpecialForces` selector. These selectors support `InstanceID`,
+  `OwnerFactionInstanceID`, and `PlanetInstanceID`; `SelectOfficers` also supports `IsCaptured`.
 - `Bindings` **[Optional]:** Supports `Mission`, `MissionTypeID`, `Location`, and `Participants`.
 
 ```xml
 <Triggers>
   <MissionStarted MissionTypeID="ESPIONAGE">
-    <Participants Match="Any">
-      <Units>
-        <Unit UnitInstanceID="LUKE_SKYWALKER"/>
-      </Units>
+    <Participants>
+      <SelectOfficers InstanceID="LUKE_SKYWALKER"/>
     </Participants>
   </MissionStarted>
 </Triggers>

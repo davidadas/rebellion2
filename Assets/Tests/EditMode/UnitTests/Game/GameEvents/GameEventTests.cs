@@ -102,6 +102,120 @@ namespace Rebellion.Tests.Game.GameEvents
         }
 
         [Test]
+        public void IsAtLocation_BindingValues_RoundTripAsChildElements()
+        {
+            GameEvent gameEvent = new GameEvent
+            {
+                Conditionals = new List<GameConditional>
+                {
+                    new IsAtLocationConditional
+                    {
+                        UnitBinding = "$unit",
+                        LocationBinding = "$location",
+                    },
+                },
+            };
+
+            string xml = SerializationHelper.Serialize(gameEvent);
+            GameEvent restored = SerializationHelper.Deserialize<GameEvent>(xml);
+
+            XElement isAtLocation = XElement.Parse(xml).Descendants("IsAtLocation").Single();
+            Assert.AreEqual("$unit", isAtLocation.Element("UnitBinding")?.Value);
+            Assert.AreEqual("$location", isAtLocation.Element("LocationBinding")?.Value);
+            Assert.IsNull(isAtLocation.Attribute("UnitBinding"));
+            Assert.IsNull(isAtLocation.Attribute("LocationBinding"));
+            IsAtLocationConditional conditional =
+                restored.Conditionals.Single() as IsAtLocationConditional;
+            Assert.IsNotNull(conditional);
+            Assert.AreEqual("$unit", conditional.UnitBinding);
+            Assert.AreEqual("$location", conditional.LocationBinding);
+        }
+
+        [Test]
+        public void RelationshipConditionals_SelectorBindings_RoundTripInline()
+        {
+            GameEvent gameEvent = new GameEvent
+            {
+                Conditionals = new List<GameConditional>
+                {
+                    new ShareParentConditional
+                    {
+                        Selectors = new List<GameSelector>
+                        {
+                            new SelectBinding { Binding = "$participants" },
+                        },
+                    },
+                },
+            };
+
+            string xml = SerializationHelper.Serialize(gameEvent);
+            GameEvent restored = SerializationHelper.Deserialize<GameEvent>(xml);
+
+            XElement shareParent = XElement.Parse(xml).Descendants("ShareParent").Single();
+            Assert.AreEqual(
+                "$participants",
+                shareParent.Element("SelectBinding")?.Attribute("Binding")?.Value
+            );
+            ShareParentConditional conditional =
+                restored.Conditionals.Single() as ShareParentConditional;
+            Assert.IsNotNull(conditional);
+            Assert.AreEqual(
+                "$participants",
+                ((SelectBinding)conditional.Selectors.Single()).Binding
+            );
+        }
+
+        [Test]
+        public void HasOfficerTrait_OfficerBinding_RoundTripsAttribute()
+        {
+            GameEvent gameEvent = new GameEvent
+            {
+                Conditionals = new List<GameConditional>
+                {
+                    new HasOfficerTraitConditional
+                    {
+                        OfficerBinding = "$officer",
+                        TraitID = "DUELIST",
+                    },
+                },
+            };
+
+            string xml = SerializationHelper.Serialize(gameEvent);
+            GameEvent restored = SerializationHelper.Deserialize<GameEvent>(xml);
+
+            XElement trait = XElement.Parse(xml).Descendants("HasOfficerTrait").Single();
+            Assert.AreEqual("$officer", trait.Attribute("OfficerBinding")?.Value);
+            Assert.AreEqual("DUELIST", trait.Attribute("TraitID")?.Value);
+            HasOfficerTraitConditional conditional =
+                restored.Conditionals.Single() as HasOfficerTraitConditional;
+            Assert.IsNotNull(conditional);
+            Assert.AreEqual("$officer", conditional.OfficerBinding);
+            Assert.AreEqual("DUELIST", conditional.TraitID);
+        }
+
+        [Test]
+        public void IsForceSensitive_OfficerBinding_RoundTripsAttribute()
+        {
+            GameEvent gameEvent = new GameEvent
+            {
+                Conditionals = new List<GameConditional>
+                {
+                    new IsForceSensitiveConditional { OfficerBinding = "$officer" },
+                },
+            };
+
+            string xml = SerializationHelper.Serialize(gameEvent);
+            GameEvent restored = SerializationHelper.Deserialize<GameEvent>(xml);
+
+            XElement forceSensitive = XElement.Parse(xml).Descendants("IsForceSensitive").Single();
+            Assert.AreEqual("$officer", forceSensitive.Attribute("OfficerBinding")?.Value);
+            IsForceSensitiveConditional conditional =
+                restored.Conditionals.Single() as IsForceSensitiveConditional;
+            Assert.IsNotNull(conditional);
+            Assert.AreEqual("$officer", conditional.OfficerBinding);
+        }
+
+        [Test]
         public void EvaluateEventVariable_CompareToVariable_RoundTripsAttribute()
         {
             GameEvent gameEvent = new GameEvent

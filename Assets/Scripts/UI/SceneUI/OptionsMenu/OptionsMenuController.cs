@@ -53,6 +53,7 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
     private readonly HashSet<string> _selectedDisabledModIDs = new HashSet<string>(
         StringComparer.Ordinal
     );
+    private readonly HashSet<string> _initialDisabledModIDs = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Returns whether the Options menu is open.
@@ -106,8 +107,25 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
         _contentAssets = _bootstrap.GetContentAssets();
         ContentPack contentPack = _bootstrap.GetContentPack();
         _contentPack = contentPack;
+        UserContentSettings contentSelection = _bootstrap.GetUserSettingsManager().Settings.Content;
         _availablePacks = _showModsTab
-            ? ContentPackLoader.DiscoverInstalledPacks(contentPack.ContentRootPath)
+            ? ContentPackLoader.DiscoverInstalledPacks(
+                contentPack.ContentRootPath,
+                new[]
+                {
+                    new ContentPackDependency
+                    {
+                        ID = contentSelection.ActivePackID,
+                        Version = contentSelection.GetPackVersion(contentSelection.ActivePackID),
+                    },
+                    new ContentPackDependency
+                    {
+                        ID = contentPack.Definition.ID,
+                        Version = contentPack.Definition.Version,
+                    },
+                },
+                includeInstalledReleases: true
+            )
             : new[]
             {
                 new InstalledContentPack(
@@ -299,6 +317,7 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
         ContentPack activePack = _bootstrap.GetContentPack();
         var loadedReleases =
             activePack.Definition.ID == GetSelectedPack()?.ID
+            && activePack.Definition.Version == GetSelectedPack()?.Definition?.Version
                 ? activePack.FileResolver.Mods.Select(mod => (mod.ID, mod.Version)).ToHashSet()
                 : new HashSet<(string, string)>();
         var selectedOrder = resolver
@@ -327,12 +346,12 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
                     .ModIssues.Where(issue => !available.Contains(issue.ID))
                     .Select(issue => new OptionsModRow(
                         issue.ID,
-                        string.Empty,
+                        issue.RequiredVersion ?? string.Empty,
                         issue.DisplayName,
-                        issue.IsDuplicate && !disabledIDs.Contains(issue.ID),
+                        (issue.IsDuplicate || issue.IsMissing) && !disabledIDs.Contains(issue.ID),
                         false,
                         issue.Message,
-                        canToggleWithoutVersion: issue.IsDuplicate
+                        canToggleWithoutVersion: issue.IsDuplicate || issue.IsMissing
                     ))
             );
     }
@@ -355,7 +374,7 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
     }
 
     /// <summary>
-    /// Moves an active mod to a new position within the pending order.
+    /// Moves an active mod while retaining unresolved members of the pending selection.
     /// </summary>
     /// <param name="modID">The selected stable mod ID.</param>
     /// <param name="destination">The requested one-based load position after the move.</param>
@@ -385,7 +404,13 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
         else
             Array.Copy(ids, to, ids, to + 1, from - to);
         ids[to] = moved;
-        _pendingModOrder = ids;
+        var activeIDs = ids.ToHashSet(StringComparer.Ordinal);
+        List<string> pending = new();
+        int next = 0;
+        foreach (string id in GetPendingModOrder(pack.ID) ?? Array.Empty<string>())
+            pending.Add(activeIDs.Contains(id) ? ids[next++] : id);
+        pending.AddRange(ids.Skip(next));
+        _pendingModOrder = pending.ToArray();
         RefreshSelectedModResolver();
         MarkDirty();
     }
@@ -418,7 +443,9 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
     private IReadOnlyList<string> GetPendingModOrder(string packID)
     {
         return _pendingModOrder
-            ?? _bootstrap.GetUserSettingsManager().Settings.Content.GetModLoadOrder(packID);
+            ?? _bootstrap
+                .GetUserSettingsManager()
+                .Settings.Content.GetModLoadOrder(packID, GetSelectedPack()?.Definition?.Version);
     }
 
     /// <summary>
@@ -447,9 +474,12 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
                 : 0;
         int nextIndex =
             (currentIndex + Math.Sign(delta) + _availablePacks.Count) % _availablePacks.Count;
-        if (IsModOrderDirty(_bootstrap.GetUserSettingsManager().Settings.Content))
+        if (
+            IsModOrderDirty(_bootstrap.GetUserSettingsManager().Settings.Content)
+            || !_selectedDisabledModIDs.SetEquals(_initialDisabledModIDs)
+        )
             RequestConfirm(
-                "Discard the unapplied mod order for this pack?",
+                "Discard the unapplied mod changes for this pack?",
                 () => SelectPack(nextIndex)
             );
         else
@@ -464,8 +494,45 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
     {
         _pendingModOrder = null;
         _selectedPackIndex = index;
+        _selectedDisabledModIDs.Clear();
+        _selectedDisabledModIDs.UnionWith(
+            _bootstrap.GetUserSettingsManager().Settings.Content.DisabledModIDs
+                ?? Array.Empty<string>()
+        );
         RefreshSelectedModResolver();
+        RestoreAppliedModSelection();
+        _initialDisabledModIDs.Clear();
+        _initialDisabledModIDs.UnionWith(_selectedDisabledModIDs);
         MarkDirty();
+    }
+
+    /// <summary>
+    /// Loads the selected release's pending choices from the shared content preferences.
+    /// </summary>
+    private void RestoreAppliedModSelection()
+    {
+        InstalledContentPack selected = GetSelectedPack();
+        if (selected?.Definition == null || _selectedModResolver == null)
+            return;
+        string[] available = _selectedModResolver
+            .AvailableMods.Select(mod => mod.ID)
+            .Concat(
+                _selectedModResolver
+                    .ModIssues.Where(issue => issue.IsDuplicate || issue.IsMissing)
+                    .Select(issue => issue.ID)
+            )
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        string[] disabled = _bootstrap
+            .GetUserSettingsManager()
+            .Settings.Content.GetDisabledModsForPack(
+                selected.ID,
+                selected.Definition.Version,
+                available
+            );
+        _selectedDisabledModIDs.ExceptWith(available);
+        _selectedDisabledModIDs.UnionWith(disabled);
+        RefreshSelectedModResolver();
     }
 
     /// <summary>
@@ -494,7 +561,16 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
             _selectedDisabledModIDs,
             out _selectedModResolver,
             out _selectedPackError,
-            GetPendingModOrder(selectedPack.ID)
+            GetPendingModOrder(selectedPack.ID),
+            selectedPack.Definition?.Version,
+            _bootstrap
+                .GetUserSettingsManager()
+                .Settings.Content.GetModVersions(
+                    selectedPack.ID,
+                    selectedPack.Definition?.Version,
+                    GetPendingModOrder(selectedPack.ID)
+                ),
+            reportMissingMods: true
         );
     }
 
@@ -510,6 +586,9 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
         foreach (string disabledModID in content.DisabledModIDs ?? Array.Empty<string>())
             _selectedDisabledModIDs.Add(disabledModID);
         RefreshSelectedModResolver();
+        RestoreAppliedModSelection();
+        _initialDisabledModIDs.Clear();
+        _initialDisabledModIDs.UnionWith(_selectedDisabledModIDs);
     }
 
     /// <summary>
@@ -519,10 +598,16 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
     /// <returns>The selected installed-pack index.</returns>
     private int ResolveSavedPackIndex(UserContentSettings content)
     {
-        int savedPackIndex = ResolvePackIndex(content.ActivePackID);
+        int savedPackIndex = ResolvePackIndex(
+            content.ActivePackID,
+            content.GetPackVersion(content.ActivePackID)
+        );
         return savedPackIndex >= 0
             ? savedPackIndex
-            : ResolvePackIndex(_bootstrap.GetContentPack().Definition.ID);
+            : ResolvePackIndex(
+                _bootstrap.GetContentPack().Definition.ID,
+                _bootstrap.GetContentPack().Definition.Version
+            );
     }
 
     /// <summary>
@@ -530,14 +615,17 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
     /// an error entry that uses its directory name as a fallback ID.
     /// </summary>
     /// <param name="packID">The persisted or catalog-selected pack ID.</param>
+    /// <param name="packVersion">The selected release, when recorded.</param>
     /// <returns>The selected installed-pack index, or -1 when no installation matches.</returns>
-    private int ResolvePackIndex(string packID)
+    private int ResolvePackIndex(string packID, string packVersion = null)
     {
         int firstMatch = -1;
         for (int index = 0; index < _availablePacks.Count; index++)
         {
             InstalledContentPack pack = _availablePacks[index];
             if (!string.Equals(pack.ID, packID, StringComparison.Ordinal))
+                continue;
+            if (!string.IsNullOrEmpty(packVersion) && pack.Definition?.Version != packVersion)
                 continue;
 
             if (firstMatch < 0)
@@ -557,7 +645,7 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
     {
         UserContentSettings content = _bootstrap.GetUserSettingsManager().Settings.Content;
         return _selectedPackIndex != ResolveSavedPackIndex(content)
-            || !_selectedDisabledModIDs.SetEquals(content.DisabledModIDs ?? Array.Empty<string>())
+            || !_selectedDisabledModIDs.SetEquals(_initialDisabledModIDs)
             || IsModOrderDirty(content);
     }
 
@@ -568,7 +656,8 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
     /// <returns>True when the staged mod IDs differ from the applied order.</returns>
     private bool IsModOrderDirty(UserContentSettings content) =>
         _pendingModOrder?.SequenceEqual(
-            content.GetModLoadOrder(GetSelectedPack()?.ID) ?? Array.Empty<string>()
+            content.GetModLoadOrder(GetSelectedPack()?.ID, GetSelectedPack()?.Definition?.Version)
+                ?? Array.Empty<string>()
         ) == false;
 
     /// <summary>
@@ -597,7 +686,8 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
             && _bootstrap.ReloadContent(
                 selectedPack.ID,
                 _selectedDisabledModIDs.ToArray(),
-                GetPendingModOrder(selectedPack.ID)
+                GetPendingModOrder(selectedPack.ID),
+                selectedPack.Definition?.Version
             )
         )
             Close();

@@ -55,7 +55,7 @@ Create a new folder directly inside `Mods`. For this example, create `ModExample
   <Version>1.0.0</Version>
   <DisplayName>Mod Example</DisplayName>
   <BasePackID>classic-galactic-civil-war</BasePackID>
-  <BasePackVersion>1.0.0</BasePackVersion>
+  <BasePackVersion>1.1.0</BasePackVersion>
 </ContentPackage>
 ```
 
@@ -156,6 +156,12 @@ overriding this table, because lookup tables replace the inherited table:
 Custom games expose **World generation > AI behavior > AI decision interval (ticks)**. An edited
 value overrides the selected difficulty for that campaign and is retained in custom presets and
 saves. Use a positive whole number; 1 evaluates new assignments every tick.
+
+### Installed versions
+
+Updates install required dependencies while keeping older versions and your current setup.
+Select a release to activate or uninstall it. Missing content can be installed, found in the
+catalog, or imported from a ZIP.
 
 ### 4. Enable the mod
 

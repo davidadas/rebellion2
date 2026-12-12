@@ -666,15 +666,12 @@ namespace Rebellion.Gameplay
             }
 
             Planet requestedPlanet = MovementQueries.RequireDestinationPlanet(destination);
-            if (
-                !MovementQueries.CanStartCapitalShipTravel(
-                    unit,
-                    unit.GetParentOfType<Planet>(),
-                    requestedPlanet,
-                    out rejectionReason
-                )
-            )
+            if (!MovementQueries.CanStartTravel(unit, requestedPlanet))
+            {
+                rejectionReason =
+                    $"{unit.GetDisplayName()} requires working hyperdrives to travel between planets.";
                 return false;
+            }
 
             if (MovementQueries.IsBlockedFromDestinationByBlockade(unit, requestedPlanet, _game))
             {
@@ -1242,6 +1239,15 @@ namespace Rebellion.Gameplay
 
             if (liveDestination is Planet planet && liveItems.Any(item => item is CapitalShip))
             {
+                CapitalShip stranded = liveItems
+                    .OfType<CapitalShip>()
+                    .FirstOrDefault(ship => !MovementQueries.CanStartTravel(ship, planet));
+                if (stranded != null)
+                {
+                    rejectionReason = $"{stranded.GetDisplayName()} has no working hyperdrive.";
+                    return false;
+                }
+
                 createdDestinationFleet = _fleetSystem.CreateAtPlanet(planet, ownerInstanceId);
                 if (createdDestinationFleet == null)
                     return false;
@@ -2737,7 +2743,8 @@ namespace Rebellion.Gameplay
                         fallback,
                         results,
                         out _,
-                        opposingBlockadeAtDeparture: opposingBlockadeAtDeparture
+                        opposingBlockadeAtDeparture: opposingBlockadeAtDeparture,
+                        forceInterplanetaryTravel: force
                     )
                 )
                     return true;
@@ -2950,7 +2957,11 @@ namespace Rebellion.Gameplay
             foreach (
                 IMovable unit in units
                     .Where(unit => unit != null)
-                    .OrderBy(unit => unit is Starfighter fighter && fighter.Hyperdrive <= 0 ? 0 : 1)
+                    .OrderBy(unit =>
+                        unit is Starfighter fighter && fighter.GetOperationalHyperdrive() <= 0
+                            ? 0
+                            : 1
+                    )
                     .ToList()
             )
             {
@@ -2974,7 +2985,7 @@ namespace Rebellion.Gameplay
                 if (
                     destination == null
                     && unit is Starfighter starfighter
-                    && starfighter.Hyperdrive <= 0
+                    && starfighter.GetOperationalHyperdrive() <= 0
                 )
                 {
                     foreach (CapitalShip availableShip in availableShips)
@@ -2984,7 +2995,7 @@ namespace Rebellion.Gameplay
                             .FirstOrDefault(fighter =>
                                 fighter.ManufacturingStatus == ManufacturingStatus.Complete
                                 && fighter.Movement == null
-                                && fighter.Hyperdrive > 0
+                                && fighter.GetOperationalHyperdrive() > 0
                                 && _queries.CanEvacuateToNearestFriendlyPlanet(fighter)
                             );
                         if (independentlyMobileOccupant == null)
@@ -3057,6 +3068,7 @@ namespace Rebellion.Gameplay
         /// Whether the unit faced an opposing blockade before a preceding state transition, or
         /// null to inspect the current planet state.
         /// </param>
+        /// <param name="forceInterplanetaryTravel">Whether this mechanic supplies transportation.</param>
         /// <returns>True when the movement order was accepted; otherwise false.</returns>
         private bool ExecuteMove(
             IMovable unit,
@@ -3066,7 +3078,8 @@ namespace Rebellion.Gameplay
             string movementGroupID = null,
             string sourceEventInstanceID = null,
             int? transitTicksOverride = null,
-            bool? opposingBlockadeAtDeparture = null
+            bool? opposingBlockadeAtDeparture = null,
+            bool forceInterplanetaryTravel = false
         )
         {
             movementGroupID ??= _game.GenerateRuntimeIdentifier();
@@ -3077,7 +3090,8 @@ namespace Rebellion.Gameplay
                     unit,
                     destination,
                     out ContainerNode resolvedDestination,
-                    out rejectionReason
+                    out rejectionReason,
+                    forceInterplanetaryTravel
                 )
             )
                 return false;

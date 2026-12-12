@@ -42,7 +42,6 @@ namespace Rebellion.Tactical
             new()
             {
                 Side = Side,
-                FactionIndex = FactionIndex,
                 Forward = Forward,
                 HasWithdrawalDestination = HasWithdrawalDestination,
                 InitialWithdrawalMilliseconds = InitialWithdrawalMilliseconds,
@@ -72,15 +71,17 @@ namespace Rebellion.Tactical
         /// Restores the side's support and departure progress from the saved encounter.
         /// </summary>
         /// <param name="state">The saved side state.</param>
+        /// <param name="factionIndex">The side’s slot in the campaign faction roster.</param>
         /// <param name="getUnit">Resolves identities into the loaded battle roster.</param>
         /// <returns>The side ready to resume its existing orders.</returns>
         internal static TacticalCombatSide RestoreState(
             ActiveBattle.SideState state,
+            int factionIndex,
             Func<string, CombatUnit> getUnit
         ) =>
             new(
                 state.Side,
-                state.FactionIndex,
+                factionIndex,
                 state.Forward,
                 state.HasWithdrawalDestination,
                 state.InitialWithdrawalMilliseconds,

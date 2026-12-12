@@ -686,29 +686,70 @@ rolled value from zero through `JediLevelVariance`. Existing nonzero values are 
 
 ### ApplyOfficerInjury
 
-Applies a randomly selected amount of injury to an officer.
+Applies injury to one or more officers. The legacy inclusive range remains supported for existing
+content.
 
 **Required options**
 
-- `OfficerInstanceID` **[Required]:** The `InstanceID` of the officer to injure.
-- `MinimumInjury` **[Required]:** The minimum injury amount that may be applied; cannot be negative.
-- `MaximumInjury` **[Required]:** The maximum injury amount that may be applied; cannot be lower than `MinimumInjury`.
+- Officer source **[Required]:** Provide at least one:
+  - `OfficerInstanceID`: The `InstanceID` of an officer to injure.
+  - `Officers`: Selectors identifying officers to injure; may be combined with `OfficerInstanceID`.
+- Injury source **[Required]:** Provide exactly one:
+  - `Amount`: A positive fixed injury amount applied to each officer.
+  - `AmountBinding`: A binding containing the positive injury amount applied to each officer.
+  - `RollInteger`: Rolls a positive injury amount for each officer from its inclusive `Minimum` and
+    `Maximum`.
+  - Legacy range: `MinimumInjury` and `MaximumInjury` form an inclusive range retained for existing
+    event content.
 
 ```xml
 <ApplyOfficerInjury OfficerInstanceID="LUKE_SKYWALKER">
-  <MinimumInjury>1</MinimumInjury>
-  <MaximumInjury>5</MaximumInjury>
+  <RollInteger Minimum="1" Maximum="5"/>
 </ApplyOfficerInjury>
+```
+
+### HealOfficer
+
+Removes injury from one or more officers. Each officer that reaches zero injury produces a recovery
+result.
+
+**Required options**
+
+- Officer source **[Required]:** Provide at least one:
+  - `OfficerInstanceID`: The `InstanceID` of an officer to heal.
+  - `Officers`: Selectors identifying officers to heal; may be combined with `OfficerInstanceID`.
+- Healing source **[Required]:** Provide exactly one:
+  - `Amount`: A positive fixed amount of injury to remove from each officer.
+  - `AmountBinding`: A binding containing the positive amount to remove from each officer.
+  - `RollInteger`: Rolls a positive amount for each officer from its inclusive `Minimum` and
+    `Maximum`.
+
+```xml
+<HealOfficer>
+  <Amount>10</Amount>
+  <Officers>
+    <SelectBinding Binding="$injuredOfficers"/>
+  </Officers>
+</HealOfficer>
 ```
 
 ### TriggerDuel
 
-Requests normal duel resolution between two active officers.
+Requests duel resolution between active officers or special-forces units. Configure either one
+fixed officer pair or a `Combatants` selector collection, but not both.
 
-**Required options**
+**Fixed-pair options**
 
-- `FirstOfficerInstanceID` **[Required]:** The `InstanceID` of the first officer in the duel.
-- `SecondOfficerInstanceID` **[Required]:** The `InstanceID` of the second officer in the duel.
+- `FirstOfficerInstanceID` **[Required with `SecondOfficerInstanceID`]:** The `InstanceID` of the
+  first officer in a fixed duel.
+- `SecondOfficerInstanceID` **[Required with `FirstOfficerInstanceID`]:** The `InstanceID` of the
+  second officer in a fixed duel.
+
+**Selector option**
+
+- `Combatants` **[Required instead of a fixed pair]:** One or more direct `SelectOfficers` or
+  `SelectSpecialForces` selectors. Every eligible selected participant fights. When unmatched
+  combatants remain, the healthiest eligible opponent may fight again.
 
 **Optional options**
 
@@ -723,7 +764,30 @@ Requests normal duel resolution between two active officers.
 </TriggerDuel>
 ```
 
+```xml
+<TriggerDuel>
+  <Combatants>
+    <SelectOfficers OwnerFactionInstanceID="FNALL1" PlanetInstanceID="CORUSCANT"/>
+    <SelectOfficers OwnerFactionInstanceID="FNEMP1" PlanetInstanceID="CORUSCANT"/>
+    <SelectSpecialForces InstanceID="JEDI_KNIGHTS_1" PlanetInstanceID="CORUSCANT"/>
+  </Combatants>
+</TriggerDuel>
+```
+
 The duel produces a result consumed by the typed [`DuelCompleted`](Triggers.md#duelcompleted) trigger.
+
+### PlayVideo
+
+Queues a content-addressed video for strategy-scene playback after the current event result wave
+settles. Multiple requests retain their authored order.
+
+**Required options**
+
+- `Path` **[Required]:** The content-relative path of the video to play.
+
+```xml
+<PlayVideo Path="Pack/Shared/Events/JediConfrontation/Videos/vader-defeated.mp4"/>
+```
 
 ### SetOfficerImages
 

@@ -270,10 +270,20 @@ public class FleetWindowLayout
     public SourceRectLayout CapacityLeftArea { get; set; }
     public SourceRectLayout CapacityRightArea { get; set; }
     public SourceRectLayout BannerArea { get; set; }
+    public SourceRectLayout DetailBackgroundArea { get; set; }
     public SourceRectLayout CapitalShipsTabArea { get; set; }
     public SourceRectLayout StarfightersTabArea { get; set; }
     public SourceRectLayout RegimentsTabArea { get; set; }
     public SourceRectLayout PersonnelTabArea { get; set; }
+    public SourcePointLayout ListIconOffset { get; set; }
+    public SourcePointLayout ListEnrouteOverlayOffset { get; set; }
+    public SourcePointLayout ListDamagedOverlayOffset { get; set; }
+    public SourcePointLayout ListSelectionOffset { get; set; }
+    public SourcePointLayout ListStarfighterBadgeOffset { get; set; }
+    public SourcePointLayout ListTroopBadgeOffset { get; set; }
+    public SourcePointLayout ListPersonnelBadgeOffset { get; set; }
+    public SourcePointLayout DetailCardSelectionOffset { get; set; }
+    public SourcePointLayout DetailCardBackgroundOffset { get; set; }
 }
 
 /// <summary>

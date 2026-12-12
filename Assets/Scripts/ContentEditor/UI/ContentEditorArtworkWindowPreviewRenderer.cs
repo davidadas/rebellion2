@@ -923,6 +923,8 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
     )
     {
         TacticalHUDLayout layout = theme.TacticalHUDLayout;
+        SpriteSheetAnimationTheme save = theme.SaveIndicatorAnimation;
+        Texture2D saveTexture = GetTexture(assets, save?.ImagePath);
         Color color = theme.GetPrimaryColor();
         hud.Render(
             new StrategyHudViewData(
@@ -936,7 +938,17 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
                 GetSourceRect(layout?.SpeedIndicatorSourceLayout),
                 GetSourceRect(layout?.SpeedContextSourceLayout),
                 CreateHudButtons(layout?.Buttons, assets),
-                CreateHudNotifications(layout?.MessageNotifications, assets)
+                CreateHudNotifications(layout?.MessageNotifications, assets),
+                saveIndicatorText: "Autosaving...",
+                saveIndicatorAnimation: saveTexture == null
+                    ? null
+                    : new SpriteSheetAnimationViewData(
+                        saveTexture,
+                        save.FrameCount,
+                        save.Columns,
+                        save.FramesPerSecond
+                    ),
+                saveIndicatorBounds: GetSourceRect(layout?.SaveIndicatorSourceLayout)
             )
         );
     }

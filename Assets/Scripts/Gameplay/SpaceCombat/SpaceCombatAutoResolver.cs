@@ -235,7 +235,7 @@ namespace Rebellion.Gameplay
                     || (hasPlanetDestroyers && !target.IsTargetable)
                 )
                     continue;
-                target.ApplyDamage(group.GetDamageRate(target), _random);
+                target.ApplyDamage(group.GetDamageRates(target), _random);
                 if (!target.IsAlive)
                     opponent.RemoveDestroyedUnit(target);
             }
@@ -324,7 +324,7 @@ namespace Rebellion.Gameplay
             if (!force.CanWithdraw || force.Outcome != SpaceCombatResult.SideOutcome.Active)
                 return false;
             foreach (CapitalShipState ship in opponent.Ships)
-                if (ship.IsTargetable && ship.Ship.HasGravityWell)
+                if (ship.IsTargetable && ship.HasGravityWell)
                     return false;
             foreach (TacticalUnit unit in force.Units)
                 if (unit.IsTargetable && unit.CanWithdrawIndependently)
@@ -732,10 +732,8 @@ namespace Rebellion.Gameplay
             foreach (CapitalShipState ship in ships)
             {
                 int hullAfter = GetCommittedHullStrength(ship);
-                if (
-                    hullAfter >= ship.InitialHull
-                    && ship.SystemDamage.Total == (ship.Ship.SystemDamage?.Total ?? 0)
-                )
+                ComponentDamageResult[] damage = ship.ComponentDamage.CaptureChanges();
+                if (hullAfter >= ship.InitialHull && damage == null)
                     continue;
 
                 result.ShipDamage.Add(
@@ -744,7 +742,7 @@ namespace Rebellion.Gameplay
                         Ship = ship.Ship,
                         HullBefore = ship.InitialHull,
                         HullAfter = hullAfter,
-                        SystemDamage = ship.SystemDamage,
+                        ComponentDamage = damage,
                     }
                 );
             }
@@ -791,7 +789,7 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Appends committed fighter losses to a combat result.
+        /// Records fighter losses for the campaign. Fighter component damage lasts for the battle.
         /// </summary>
         /// <param name="result">The result receiving fighter-loss records.</param>
         /// <param name="fighters">The resolved fighter squadrons.</param>
@@ -855,12 +853,14 @@ namespace Rebellion.Gameplay
         /// Returns whether a resolved tactical unit sustained damage.
         /// </summary>
         /// <param name="unit">The resolved tactical unit.</param>
-        /// <returns>True when the unit lost hull or squadron strength.</returns>
+        /// <returns>True when the unit has hull, component, or squadron damage.</returns>
         private static bool IsDamaged(TacticalUnit unit)
         {
             return unit switch
             {
-                CapitalShipState ship => ship.CurrentHull < ship.Ship.MaxHullStrength,
+                CapitalShipState ship => ship.CurrentHull < ship.Ship.MaxHullStrength
+                    || ship.ComponentDamage.HasDamage
+                    || ship.Ship.HasDamagedComponents,
                 StarfighterState fighter => fighter.CurrentSquadronSize
                     < fighter.InitialSquadronSize,
                 _ => false,
@@ -1365,7 +1365,7 @@ namespace Rebellion.Gameplay
             internal void RemoveDestroyedUnit(TacticalUnit unit)
             {
                 if (unit.IsAlive)
-                    unit.ApplyDamage(100000, _random);
+                    unit.ApplyDamage(new SpaceCombatDamageRates(100000), _random);
                 unit.Destroy();
                 RetireMember(unit);
                 if (unit is CapitalShipState ship)
@@ -1373,7 +1373,7 @@ namespace Rebellion.Gameplay
                     foreach (StarfighterState fighter in ship.DockedFighters)
                     {
                         if (fighter.IsAlive)
-                            fighter.ApplyDamage(100000, _random);
+                            fighter.ApplyDamage(new SpaceCombatDamageRates(100000), _random);
                         fighter.Destroy();
                         RetireMember(fighter);
                     }
@@ -1579,12 +1579,31 @@ namespace Rebellion.Gameplay
             /// </summary>
             /// <param name="target">The potential target.</param>
             /// <returns>The combined damage rate.</returns>
-            internal float GetDamageRate(TacticalUnit target)
+            internal float GetDamageRate(TacticalUnit target) =>
+                (float)GetDamageRates(target).Against(target.ShieldStrength > 0);
+
+            /// <summary>
+            /// Totals each layer's output of the ships firing this round.
+            /// </summary>
+            /// <param name="target">The opposing combatant taking fire.</param>
+            /// <returns>The combined damage rates in member order.</returns>
+            internal SpaceCombatDamageRates GetDamageRates(TacticalUnit target)
             {
-                float damage = 0;
+                SpaceCombatDamageRates damage = default;
                 foreach (TacticalUnit member in Members)
-                    if (member.IsAlive && !member.HasWithdrawn && !member.IsOffField)
-                        damage = (float)(damage + member.GetDamageRate(target));
+                {
+                    if (!member.IsAlive || member.HasWithdrawn || member.IsOffField)
+                        continue;
+
+                    SpaceCombatDamageRates rate = member.GetDamageRates(target);
+                    damage = new SpaceCombatDamageRates(
+                        (float)(damage.Shield + rate.Shield),
+                        (float)(damage.Hull + rate.Hull),
+                        (float)(damage.ShieldSubsystem + rate.ShieldSubsystem),
+                        (float)(damage.HullSubsystem + rate.HullSubsystem),
+                        damage.HasPositiveOutput || rate.HasPositiveOutput
+                    );
+                }
                 return damage;
             }
 
@@ -1611,11 +1630,11 @@ namespace Rebellion.Gameplay
         private abstract class TacticalUnit
         {
             private readonly double _minimumManeuverRatio;
-            internal CapitalShipSystemDamage SystemDamage { get; }
+            internal SpaceCombatComponentDamage ComponentDamage { get; }
 
-            protected int ShieldDamage => SystemDamage.GetCombatDamage(TacticalShipSystem.Shields);
-            protected int WeaponDamage => SystemDamage.GetCombatDamage(TacticalShipSystem.Weapons);
-            protected int EngineDamage => SystemDamage.GetCombatDamage(TacticalShipSystem.Engines);
+            protected int ShieldDamage => ComponentDamage.GetLevel(TacticalShipSystem.Shields);
+            protected int WeaponDamage => ComponentDamage.GetLevel(TacticalShipSystem.Weapons);
+            protected int EngineDamage => ComponentDamage.GetLevel(TacticalShipSystem.Engines);
             internal int StableOrder { get; set; }
             internal abstract double HullStrength { get; }
             internal abstract double HullFraction { get; }
@@ -1662,8 +1681,8 @@ namespace Rebellion.Gameplay
             /// Calculates sustained output against one opposing combatant.
             /// </summary>
             /// <param name="target">The opposing combatant.</param>
-            /// <returns>The damage applied per combat step.</returns>
-            internal abstract double GetDamageRate(TacticalUnit target);
+            /// <returns>The damage rates applied per combat step.</returns>
+            internal abstract SpaceCombatDamageRates GetDamageRates(TacticalUnit target);
 
             /// <summary>
             /// Calculates this unit's remaining tactical strength.
@@ -1674,9 +1693,12 @@ namespace Rebellion.Gameplay
             /// <summary>
             /// Applies the combined damage rate for this firing phase.
             /// </summary>
-            /// <param name="damage">The incoming damage rate.</param>
+            /// <param name="damage">The incoming damage rates by defensive layer.</param>
             /// <param name="random">The combat random-number stream.</param>
-            internal abstract void ApplyDamage(double damage, IRandomNumberProvider random);
+            internal abstract void ApplyDamage(
+                SpaceCombatDamageRates damage,
+                IRandomNumberProvider random
+            );
 
             /// <summary>
             /// Advances temporary damage and recharge state.
@@ -1702,14 +1724,11 @@ namespace Rebellion.Gameplay
             /// Creates tactical state using the configured maneuver floor.
             /// </summary>
             /// <param name="minimumManeuverRatio">The minimum maneuver value and multiplier.</param>
-            /// <param name="initialDamage">The ship's component damage before combat.</param>
-            protected TacticalUnit(
-                double minimumManeuverRatio,
-                CapitalShipSystemDamage initialDamage = null
-            )
+            /// <param name="components">The installed parts that take damage during combat.</param>
+            protected TacticalUnit(double minimumManeuverRatio, ShipComponentCollection components)
             {
                 _minimumManeuverRatio = minimumManeuverRatio;
-                SystemDamage = initialDamage?.CreateCopy() ?? new CapitalShipSystemDamage();
+                ComponentDamage = new(components, detached: true);
             }
 
             /// <summary>
@@ -1746,12 +1765,12 @@ namespace Rebellion.Gameplay
             /// </summary>
             /// <param name="hull">The remaining hull strength.</param>
             /// <param name="shields">The remaining shields.</param>
-            /// <param name="damage">The incoming damage rate.</param>
+            /// <param name="damage">The incoming damage rates by defensive layer.</param>
             /// <param name="random">The combat random-number stream.</param>
             protected void ApplyDamageRate(
                 ref double hull,
                 ref double shields,
-                double damage,
+                SpaceCombatDamageRates damage,
                 IRandomNumberProvider random
             )
             {
@@ -1759,49 +1778,50 @@ namespace Rebellion.Gameplay
                     return;
                 double originalHull = hull;
                 double originalShields = shields;
-                shields = (float)(shields - damage);
+                double layerDamage = damage.Against(originalShields > 0);
+                shields = (float)(shields - layerDamage);
                 if (originalShields > 0)
                 {
-                    float threshold = (float)Math.Max(100 / originalShields * damage, 1);
+                    float threshold = (float)Math.Max(100 / originalShields * layerDamage, 1);
                     if (random.NextInt(0, 100) <= threshold)
-                        DamageSystem(TacticalShipSystem.Shields);
+                    {
+                        // The original resolver makes this shield roll even with no incoming fire.
+                        double shieldFactor =
+                            layerDamage > 0 ? damage.ShieldSubsystem / layerDamage
+                            : damage.HasPositiveOutput ? 0
+                            : 1;
+                        ComponentDamage.ApplySystemHit(TacticalShipSystem.Shields, shieldFactor);
+                    }
                 }
                 if (shields >= 0)
                     return;
 
-                hull = (float)Math.Max(hull - Math.Max(-shields, 1), 0);
+                double spill = -shields;
                 shields = 0;
+                if (damage.Hull <= 0)
+                    return;
+
+                // Only the unspent fraction of the volley reaches the hull. The equal-rates
+                // path retains the original rounded shield deficit.
+                if (damage.Hull != layerDamage)
+                    spill *= damage.Hull / layerDamage;
+                hull = (float)Math.Max(hull - Math.Max(spill, 1), 0);
                 double liveScore =
                     (hull - originalHull) * 100 / originalHull + random.NextInt(0, 100);
                 float score = (float)liveScore;
+                double subsystemFactor = damage.HullSubsystem / damage.Hull;
+                double delivered = (originalHull - hull) * subsystemFactor;
                 if (liveScore > 50 && score <= 65)
-                    DamageSystem(TacticalShipSystem.Shields);
+                    ComponentDamage.ApplySystemHit(TacticalShipSystem.Shields, subsystemFactor);
                 else if (score > 65 && score <= 80)
-                    DamageSystem(TacticalShipSystem.Weapons);
+                    ComponentDamage.ApplySystemHit(TacticalShipSystem.Weapons, subsystemFactor);
                 else if (score > 80 && score <= 90)
-                    DamageSystem(TacticalShipSystem.TractorBeam);
+                    ComponentDamage.ApplyComponentHit(TacticalShipSystem.TractorBeam, delivered);
                 else if (score > 90 && score <= 95)
-                    DamageSystem(TacticalShipSystem.Engines);
+                    ComponentDamage.ApplySystemHit(TacticalShipSystem.Engines, subsystemFactor);
                 else if (score > 95 && score <= 100)
-                    DamageSystem(TacticalShipSystem.Hyperdrive);
+                    ComponentDamage.ApplyComponentHit(TacticalShipSystem.Hyperdrive, delivered);
             }
-
-            /// <summary>
-            /// Records damage to one of the combatant's systems.
-            /// </summary>
-            /// <param name="system">The damaged system category.</param>
-            private void DamageSystem(TacticalShipSystem system)
-            {
-                if (system == TacticalShipSystem.Hyperdrive)
-                    DamageHyperdrive();
-                else
-                    SystemDamage.AddCombatDamage(system, 4);
-            }
-
-            /// <summary>
-            /// Records damage to a drive used by automatic withdrawal.
-            /// </summary>
-            protected abstract void DamageHyperdrive();
 
             /// <summary>
             /// Calculates the maneuver-rate adjustment used against fighter targets.
@@ -2025,10 +2045,13 @@ namespace Rebellion.Gameplay
         {
             internal readonly CapitalShip Ship;
             internal readonly int InitialHull;
+            internal readonly bool HasGravityWell;
             internal readonly List<StarfighterState> DockedFighters = new List<StarfighterState>();
             private readonly SpaceCombatDamageCalculator _damage;
             private readonly double _maximumHull;
             private readonly double _maximumShields;
+            private readonly double _baseShieldRechargeRate;
+            private readonly float _sublightSpeed;
             private readonly CombatForce _force;
             private readonly int _hostedUnitCount;
             private double _hull;
@@ -2039,12 +2062,12 @@ namespace Rebellion.Gameplay
             internal override double HullFraction => _hull / _maximumHull;
             internal override double ShieldRechargeRate =>
                 Math.Max(
-                    (float)(Math.Max(Ship.ShieldRechargeRate, 0) * _hull / _maximumHull)
-                        - Math.Max(Ship.ShieldRechargeRate, 0) * 0.25 * ShieldDamage,
+                    (float)(_baseShieldRechargeRate * _hull / _maximumHull)
+                        - _baseShieldRechargeRate * 0.25 * ShieldDamage,
                     0
                 );
             internal override double ShieldRechargeRatio =>
-                Ship.ShieldRechargeRate > 0 ? ShieldRechargeRate / Ship.ShieldRechargeRate : 0;
+                _baseShieldRechargeRate > 0 ? ShieldRechargeRate / _baseShieldRechargeRate : 0;
             internal override double WeaponRechargeRate =>
                 _damage.GetRechargeRate(HullFraction, WeaponDamage);
             internal override bool HasLasers => _damage.HasLasers;
@@ -2056,11 +2079,11 @@ namespace Rebellion.Gameplay
             internal override ISceneNode Node => Ship;
             internal override bool IsAlive => _hull > 0;
             internal override bool CanWithdrawIndependently =>
-                Ship.GetOperationalHyperdriveCount(SystemDamage) > 0 && ClosingSpeed > 0;
+                ComponentDamage.HasWorkingDrive && ClosingSpeed > 0;
             internal override bool IsStarfighter => false;
             internal override double ClosingSpeed =>
                 Math.Max(
-                    (_force.CapitalCommandBonus + Ship.EffectiveSublightSpeed * (double)0.24f)
+                    (_force.CapitalCommandBonus + _sublightSpeed * (double)0.24f)
                         * (1 - EngineDamage * 0.25),
                     0
                 );
@@ -2080,14 +2103,25 @@ namespace Rebellion.Gameplay
                 GameConfig.SpaceCombatConfig config,
                 CombatForce force
             )
-                : base(config.AutoResolveMinimumManeuverRatio, ship.SystemDamage)
+                : base(config.AutoResolveMinimumManeuverRatio, ship.Components)
             {
                 Ship = ship;
-                SystemDamage.BindDrives(ship.GetDriveSlots());
                 InitialHull = Math.Max(ship.CurrentHullStrength, 0);
                 _hull = InitialHull;
                 _maximumHull = Math.Max(ship.MaxHullStrength, 1);
-                _maximumShields = Math.Max(ship.MaxShieldStrength, 0);
+                // The starting charge uses the authored capacity. Shield damage only slows recharge.
+                foreach (
+                    ShieldGenerator generator in ship.Components.Items.OfType<ShieldGenerator>()
+                )
+                {
+                    _maximumShields += generator.Capacity.GetValueOrDefault();
+                    _baseShieldRechargeRate += generator.RechargeRate.GetValueOrDefault();
+                }
+
+                _maximumShields = Math.Max(_maximumShields, 0);
+                _baseShieldRechargeRate = Math.Max(_baseShieldRechargeRate, 0);
+                _sublightSpeed = ship.MaximumVelocity?.Z ?? 0;
+                HasGravityWell = ship.HasGravityWell;
                 _shields = _maximumShields;
                 _force = force;
                 _hostedUnitCount = ship.GetChildren()
@@ -2102,34 +2136,17 @@ namespace Rebellion.Gameplay
                             _ => false,
                         }
                     );
-                _damage = new SpaceCombatDamageCalculator(ship, config);
-            }
-
-            /// <summary>
-            /// Disables the first remaining drive in the ship's equipment order.
-            /// </summary>
-            protected override void DamageHyperdrive()
-            {
-                for (int index = 0, count = Ship.HyperdriveSlotCount; index < count; index++)
-                {
-                    if (
-                        Ship.GetHyperdriveRating(index) <= 0
-                        || SystemDamage.GetHyperdriveDamage(index) != 0
-                    )
-                        continue;
-                    SystemDamage.SetHyperdriveDamage(index, 1);
-                    return;
-                }
+                _damage = new SpaceCombatDamageCalculator(ship, config, ComponentDamage);
             }
 
             /// <summary>
             /// Calculates sustained output against one target.
             /// </summary>
             /// <param name="target">The opposing combatant.</param>
-            /// <returns>The damage applied per step.</returns>
-            internal override double GetDamageRate(TacticalUnit target)
+            /// <returns>The damage rates applied per step.</returns>
+            internal override SpaceCombatDamageRates GetDamageRates(TacticalUnit target)
             {
-                return _damage.GetDamageRate(
+                return _damage.GetDamageRates(
                     _hull / _maximumHull,
                     target.IsStarfighter,
                     GetManeuverMultiplier(target),
@@ -2150,9 +2167,12 @@ namespace Rebellion.Gameplay
             /// <summary>
             /// Applies incoming damage to the ship's shields and hull.
             /// </summary>
-            /// <param name="damage">The combined damage rate.</param>
+            /// <param name="damage">The incoming damage rates by defensive layer.</param>
             /// <param name="random">The combat random-number stream.</param>
-            internal override void ApplyDamage(double damage, IRandomNumberProvider random)
+            internal override void ApplyDamage(
+                SpaceCombatDamageRates damage,
+                IRandomNumberProvider random
+            )
             {
                 ApplyDamageRate(ref _hull, ref _shields, damage, random);
             }
@@ -2186,8 +2206,8 @@ namespace Rebellion.Gameplay
             internal readonly int InitialSquadronSize;
             private readonly SpaceCombatDamageCalculator _damage;
             private readonly double _hullPerCraft;
-            private readonly int _installedHyperdrives;
             private readonly float _shieldRechargePerCraft;
+            private readonly float _sublightSpeed;
             private readonly double _commandBonus;
             private readonly double _attackRunSelectionThresholdMultiplier;
             private readonly double _attackRunTorpedoBudgetMultiplier;
@@ -2216,15 +2236,12 @@ namespace Rebellion.Gameplay
             internal override bool IsAlive => _hull > 0;
             internal override double ShieldStrength => _shields;
             internal override bool CanWithdrawIndependently =>
-                _installedHyperdrives > SystemDamage.GetCombatDamage(TacticalShipSystem.Hyperdrive)
-                && ClosingSpeed > 0;
+                ComponentDamage.HasWorkingDrive && ClosingSpeed > 0;
             internal override bool IsStarfighter => true;
             internal override double ClosingSpeed =>
                 Math.Max(
-                    (
-                        Math.Clamp(_commandBonus + 1, 1, 9)
-                        + Fighter.EffectiveSublightSpeed * (double)0.4f
-                    ) * (1 - EngineDamage * 0.25),
+                    (Math.Clamp(_commandBonus + 1, 1, 9) + _sublightSpeed * (double)0.4f)
+                        * (1 - EngineDamage * 0.25),
                     0
                 );
             internal override double ManeuverRate =>
@@ -2245,16 +2262,14 @@ namespace Rebellion.Gameplay
                 GameConfig.SpaceCombatConfig config,
                 double commandBonus
             )
-                : base(config.AutoResolveMinimumManeuverRatio)
+                : base(config.AutoResolveMinimumManeuverRatio, fighter.Components)
             {
                 Fighter = fighter;
-                _installedHyperdrives = fighter
-                    .GetComponents()
-                    .Count(component => component is Hyperdrive { Rating: > 0 });
                 InitialSquadronSize = Math.Max(fighter.CurrentSquadronSize, 0);
                 _hullPerCraft = (float)Math.Max(config.AutoResolveFighterHullPerCraft, 1);
                 _shieldRechargePerCraft = (float)
                     Math.Max(config.AutoResolveFighterShieldRechargePerCraft, 0);
+                _sublightSpeed = fighter.EffectiveSublightSpeed;
                 _hull = InitialSquadronSize * _hullPerCraft;
                 _shieldCapacity =
                     (double)Math.Max(fighter.ShieldStrength, 0)
@@ -2271,12 +2286,6 @@ namespace Rebellion.Gameplay
                 );
                 _damage = new SpaceCombatDamageCalculator(fighter, config);
             }
-
-            /// <summary>
-            /// Records damage to a working drive in the squadron's installed equipment.
-            /// </summary>
-            protected override void DamageHyperdrive() =>
-                SystemDamage.AddCombatDamage(TacticalShipSystem.Hyperdrive, _installedHyperdrives);
 
             /// <summary>
             /// Calculates this squadron's attack-run selection threshold.
@@ -2313,10 +2322,10 @@ namespace Rebellion.Gameplay
             /// Calculates sustained output against an opposing combatant.
             /// </summary>
             /// <param name="target">The opposing combatant.</param>
-            /// <returns>The damage applied per step.</returns>
-            internal override double GetDamageRate(TacticalUnit target)
+            /// <returns>The damage rates applied per step.</returns>
+            internal override SpaceCombatDamageRates GetDamageRates(TacticalUnit target)
             {
-                return _damage.GetDamageRate(
+                return _damage.GetDamageRates(
                     HullFraction,
                     target.IsStarfighter,
                     GetManeuverMultiplier(target),
@@ -2336,9 +2345,12 @@ namespace Rebellion.Gameplay
             /// <summary>
             /// Applies incoming damage to squadron shields and craft.
             /// </summary>
-            /// <param name="damage">The combined damage rate.</param>
+            /// <param name="damage">The incoming damage rates by defensive layer.</param>
             /// <param name="random">The combat random-number stream.</param>
-            internal override void ApplyDamage(double damage, IRandomNumberProvider random)
+            internal override void ApplyDamage(
+                SpaceCombatDamageRates damage,
+                IRandomNumberProvider random
+            )
             {
                 ApplyDamageRate(ref _hull, ref _shields, damage, random);
             }

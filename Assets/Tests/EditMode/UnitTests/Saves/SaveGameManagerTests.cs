@@ -640,7 +640,7 @@ namespace Rebellion.Tests.Managers
         }
 
         [Test]
-        public void LoadGameData_AuthoredHardpointLayout_PreservesFiringGroups()
+        public void LoadGameData_AuthoredHardpoints_PreservesMountOrder()
         {
             GameRoot game = new GameRoot();
             PlanetSector sector = new PlanetSector { InstanceID = "sector" };
@@ -651,67 +651,68 @@ namespace Rebellion.Tests.Managers
             game.AttachNode(planet, sector);
             game.AttachNode(fleet, planet);
             game.AttachNode(ship, fleet);
-            ship.GetHardpoints()
-                .AddRange(
-                    new[]
-                    {
-                        new Hardpoint
-                        {
-                            ComponentID = "battery",
-                            GroupID = "forward",
-                            Weapon = new() { WeaponType = HardpointWeaponType.LaserCannon },
-                        },
-                        new Hardpoint
-                        {
-                            ComponentID = "turret",
-                            Weapon = new() { WeaponType = HardpointWeaponType.LaserCannon },
-                        },
-                    }
-                );
+            ship.Components.Hardpoints.Add(
+                new Hardpoint
+                {
+                    ComponentID = "bow",
+                    Banks = new() { new() { WeaponType = HardpointWeaponType.LaserCannon } },
+                }
+            );
+            ship.Components.Hardpoints.Add(
+                new Hardpoint
+                {
+                    ComponentID = "turret",
+                    Banks = new() { new() { WeaponType = HardpointWeaponType.LaserCannon } },
+                }
+            );
             _saveGameManager.SaveGameData(game, _saveFileName);
             string path = _saveGameManager.GetSaveFilePath(_saveFileName);
             GameRoot restored = _saveGameManager.LoadGameData(_saveFileName);
             using GameSession session = TestGameData.CreateSession(restored);
-            var mounts = restored
+            ShipComponentCollection components = restored
                 .GetRegisteredSceneNodesByType<CapitalShip>()
                 .Single()
-                .GetHardpoints();
+                .Components;
             Assert.That(
-                mounts.Single(mount => mount.ComponentID == "battery").GroupID,
-                Is.EqualTo("forward")
+                components.Hardpoints.Select(mount => mount.ComponentID),
+                Is.EqualTo(new[] { "bow", "turret" })
             );
-            Assert.That(mounts.Single(mount => mount.ComponentID == "turret").GroupID, Is.Null);
 
             _saveGameManager.SaveGameData(restored, _saveFileName);
-            XElement layout = XDocument.Load(path).Descendants("Hardpoints").Single();
+            XElement mounts = XDocument.Load(path).Descendants("Hardpoints").Single();
             Assert.That(
-                (string)
-                    layout.Element("HardpointGroup").Element("Hardpoint").Attribute("ComponentID"),
-                Is.EqualTo("battery")
+                mounts.Elements().Select(mount => mount.Name.LocalName),
+                Is.All.EqualTo("Hardpoint")
             );
             Assert.That(
-                (string)layout.Element("Hardpoint").Attribute("ComponentID"),
-                Is.EqualTo("turret")
+                mounts.Elements().Select(mount => (string)mount.Attribute("ComponentID")),
+                Is.EqualTo(new[] { "bow", "turret" })
             );
         }
 
-        [Test]
-        public void LoadGameData_PreviousSaveVersion_RejectsTheCampaign()
+        [TestCase(-1)]
+        [TestCase(1)]
+        public void LoadGameData_UnsupportedVersion_RejectsBeforeDeserializingCampaign(
+            int versionOffset
+        )
         {
             _saveGameManager.SaveGameData(new GameRoot(), _saveFileName);
             string path = _saveGameManager.GetSaveFilePath(_saveFileName);
             XDocument xml = XDocument.Load(path);
+            int version = GameMetadata.CurrentSaveVersion + versionOffset;
             xml.Root.Element(nameof(GameRoot.Metadata))
-                .SetElementValue(
-                    nameof(GameMetadata.SaveVersion),
-                    GameMetadata.CurrentSaveVersion - 1
-                );
+                .SetElementValue(nameof(GameMetadata.SaveVersion), version);
+            xml.Root.SetElementValue(nameof(GameRoot.CurrentTick), "invalid");
             xml.Save(path);
 
             InvalidDataException error = Assert.Throws<InvalidDataException>(() =>
                 _saveGameManager.LoadGameData(_saveFileName)
             );
-            StringAssert.Contains("Start a new campaign", error.Message);
+            InvalidDataException asyncError = Assert.ThrowsAsync<InvalidDataException>(() =>
+                Task.Run(() => _saveGameManager.LoadGameDataAsync(_saveFileName))
+            );
+            StringAssert.Contains($"uses format version {version}", error.Message);
+            Assert.That(asyncError.Message, Is.EqualTo(error.Message));
         }
 
         [Test]
@@ -1310,35 +1311,6 @@ namespace Rebellion.Tests.Managers
             Assert.AreEqual(planetSector.InstanceID, loadedPlanet.GetParent().InstanceID);
             Assert.AreEqual(fleet.InstanceID, loadedCapitalShip.GetParent().InstanceID);
             Assert.AreEqual(capitalShip.InstanceID, loadedOfficer.GetParent().InstanceID);
-        }
-
-        [Test]
-        public void LoadGameData_SaveVersionMismatch_LoadsWithoutVersionGate()
-        {
-            GameSummary summary = new GameSummary
-            {
-                GalaxySize = GameSize.Medium,
-                Difficulty = GameDifficulty.Medium,
-                VictoryCondition = GameVictoryCondition.Headquarters,
-                ResourceAvailability = GameResourceAvailability.Normal,
-                PlayerFactionID = "FNALL1",
-            };
-
-            GameRoot game = new GameRoot { Summary = summary, Galaxy = new GalaxyMap() };
-            _saveGameManager.SaveGameData(game, _saveFileName);
-
-            string saveFilePath = _saveGameManager.GetSaveFilePath(_saveFileName);
-            string xml = File.ReadAllText(saveFilePath);
-            int futureVersion = GameMetadata.CurrentSaveVersion + 99;
-            string bumped = xml.Replace(
-                $"<SaveVersion>{GameMetadata.CurrentSaveVersion}</SaveVersion>",
-                $"<SaveVersion>{futureVersion}</SaveVersion>"
-            );
-            File.WriteAllText(saveFilePath, bumped);
-
-            GameRoot loadedGame = _saveGameManager.LoadGameData(_saveFileName);
-
-            Assert.AreEqual(futureVersion, loadedGame.Metadata.SaveVersion);
         }
 
         [Test]

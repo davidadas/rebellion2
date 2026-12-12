@@ -317,12 +317,7 @@ namespace Rebellion.Tactical
         private uint EnqueueSelectedNotification(CombatUnit unit)
         {
             TacticalCombatSound sound =
-                unit.IsFighter
-                    ? (
-                        _session.GetSide(unit.Side).FactionIndex == 0
-                            ? TacticalCombatSound.AllianceFighterSelection
-                            : TacticalCombatSound.EmpireFighterSelection
-                    )
+                unit.IsFighter ? TacticalCombatSound.FighterSelection
                 : !(unit.MaximumHull >= 1100) ? TacticalCombatSound.SmallCapitalShipSelection
                 : !(unit.MaximumHull >= 2000) ? TacticalCombatSound.MediumCapitalShipSelection
                 : TacticalCombatSound.LargeCapitalShipSelection;

@@ -89,22 +89,6 @@ public sealed class ContentEditorSectorPreview
     }
 
     /// <summary>
-    /// Enables dragging the displayed header art using the shared artwork gesture target.
-    /// </summary>
-    /// <param name="control">The authored press visual used in the sector window.</param>
-    /// <param name="placement">The two pack values updated on release.</param>
-    internal void BindWindowControl(
-        RawImagePressVisual control,
-        ContentEditorArtworkPlacement placement
-    )
-    {
-        ContentEditorArtworkEditTarget target =
-            control.GetComponent<ContentEditorArtworkEditTarget>()
-            ?? control.gameObject.AddComponent<ContentEditorArtworkEditTarget>();
-        target.BindPlacement(placement);
-    }
-
-    /// <summary>
     /// Starts a header-control drag in the window's unscaled coordinates.
     /// </summary>
     /// <param name="eventData">The initial pointer event.</param>

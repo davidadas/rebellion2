@@ -63,10 +63,10 @@ namespace Rebellion.Tests.Tactical.Audio
         public void Enqueue_ProjectileImpact_PlaysTheSoundForTheHitSurface(bool grouped)
         {
             CapitalShip ship = TacticalTestData.CreateCapital("ship");
-            Hardpoint mount = ship.GetHardpoints().Find(item => item.FacingDegrees == 0);
-            mount.GroupID = grouped ? "forward" : null;
-            mount.Weapon.Projectile.ShieldImpactSoundPaths = new() { "shield-clip" };
-            mount.Weapon.Projectile.HullImpactSoundPaths = new() { "hull-clip" };
+            Hardpoint mount = ship.Components.Hardpoints.Find(item => item.FacingDegrees == 0);
+
+            mount.Banks[0].Projectile.ShieldImpactSoundPaths = new() { "shield-clip" };
+            mount.Banks[0].Projectile.HullImpactSoundPaths = new() { "hull-clip" };
             CombatUnit source = TacticalCombatDeployment.CreateUnit(ship, CombatSide.Attacker, 1);
             TacticalCombatShot shot = new(
                 source,

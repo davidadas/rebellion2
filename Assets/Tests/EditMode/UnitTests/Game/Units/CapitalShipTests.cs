@@ -47,49 +47,40 @@ namespace Rebellion.Tests.Game.Units
         [Test]
         public void SerializeAndDeserialize_DamagedCapitalShip_PreservesDamageAndHullRepairSchedule()
         {
-            _capitalShip.Hyperdrives = new Hyperdrive[]
+            _capitalShip.Hyperdrives = new[]
             {
-                new() { Rating = 2 },
-                new() { Rating = 4 },
+                new Hyperdrive
+                {
+                    ComponentID = "main",
+                    Rating = 2,
+                    CurrentHealth = 0,
+                },
+                new Hyperdrive { ComponentID = "backup", Rating = 4 },
             };
-            _capitalShip.SystemDamage = new CapitalShipSystemDamage
+            _capitalShip.SublightEngine = new SublightEngine
             {
-                Shields = 2,
-                Weapons = 3,
-                TractorBeam = 4,
-                Engines = 1,
-                HyperdriveDamage = new[] { 1, 1 },
+                ComponentID = "engine",
+                CurrentHealth = 75,
             };
             _capitalShip.NextRepairTick = 120;
             _capitalShip.RepairIntervalTicks = 30;
             string xml = SerializationHelper.Serialize(_capitalShip);
-            StringAssert.DoesNotContain("<RepairDueTick>", xml);
+            StringAssert.DoesNotContain("<SystemDamage>", xml);
             CapitalShip restored = SerializationHelper.Deserialize<CapitalShip>(xml);
             Assert.AreEqual(120, restored.NextRepairTick);
             Assert.AreEqual(30, restored.RepairIntervalTicks);
-            Assert.AreEqual(12, restored.SystemDamage.Total);
+            Assert.AreEqual(0, restored.Hyperdrives[0].CurrentHealth);
+            Assert.IsNull(restored.Hyperdrives[1].CurrentHealth);
+            Assert.AreEqual(75, restored.SublightEngine.CurrentHealth);
         }
 
         [Test]
-        public void SerializeAndDeserialize_LegacyShipWithoutSystemDamage_LoadsUndamagedSystems()
+        public void CreateCopy_DamagedEngine_OwnsIndependentHealth()
         {
-            string xml = SerializationHelper.Serialize(_capitalShip);
-            XmlDocument document = new();
-            document.LoadXml(xml);
-            XmlNode damage = document.DocumentElement.SelectSingleNode("SystemDamage");
-            Assert.IsNotNull(damage);
-            damage.ParentNode.RemoveChild(damage);
-            CapitalShip restored = SerializationHelper.Deserialize<CapitalShip>(document.OuterXml);
-            Assert.AreEqual(0, restored.SystemDamage.Total);
-        }
-
-        [Test]
-        public void CreateCopy_SystemDamage_OwnsIndependentDamageRecord()
-        {
-            _capitalShip.SystemDamage.Engines = 2;
+            _capitalShip.SublightEngine = new SublightEngine { CurrentHealth = 50 };
             CapitalShip copy = (CapitalShip)_capitalShip.CreateCopy();
-            copy.SystemDamage.Engines = 0;
-            Assert.AreEqual(2, _capitalShip.SystemDamage.Engines);
+            copy.SublightEngine.CurrentHealth = null;
+            Assert.AreEqual(50, _capitalShip.SublightEngine.CurrentHealth);
         }
 
         [Test]
@@ -97,16 +88,18 @@ namespace Rebellion.Tests.Game.Units
         {
             UnitFactory factory = TacticalTestData.CreateUnitFactory(TestConfig.Create());
             CapitalShip ship = factory.Create<CapitalShip>("ALCS008", "owner");
-            ship.SystemDamage.SetHyperdriveDamage(0, 1);
+            ship.Hyperdrives[0].CurrentHealth = 0;
             Assert.AreEqual(2, ship.GetOperationalHyperdrive());
         }
 
         [Test]
         public void GetOperationalHyperdrive_BothDrivesDamaged_ReturnsZero()
         {
-            _capitalShip.Hyperdrive = 1;
-            _capitalShip.SystemDamage.SetHyperdriveDamage(0, 1);
-            _capitalShip.SystemDamage.SetHyperdriveDamage(1, 1);
+            _capitalShip.Hyperdrives = new[]
+            {
+                new Hyperdrive { Rating = 1, CurrentHealth = 0 },
+                new Hyperdrive { Rating = 2, CurrentHealth = 0 },
+            };
             Assert.AreEqual(0, _capitalShip.GetOperationalHyperdrive());
         }
 
@@ -115,26 +108,23 @@ namespace Rebellion.Tests.Game.Units
         {
             const string xml =
                 @"<CapitalShip>
-  <SystemDamage><DriveDamage><Drive ComponentID=""backup"" Level=""1"" /></DriveDamage></SystemDamage>
   <Components>
     <Hyperdrive ComponentID=""main""><Rating>80</Rating></Hyperdrive>
-    <Hyperdrive ComponentID=""backup""><Rating>140</Rating></Hyperdrive>
+    <Hyperdrive ComponentID=""backup""><Rating>140</Rating><CurrentHealth>0</CurrentHealth></Hyperdrive>
   </Components>
 </CapitalShip>";
             CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(xml);
             ship.Hyperdrives = ship.Hyperdrives.Reverse().ToArray();
 
             XElement saved = XElement.Parse(SerializationHelper.Serialize(ship));
-            XElement damage = saved.Element("SystemDamage");
-            Assert.IsNull(damage.Element("HyperdriveDamage"));
-            XElement drive = damage.Element("DriveDamage").Elements("Drive").Single();
+            XElement drive = saved.Element("Components").Elements("Hyperdrive").First();
             Assert.AreEqual("backup", (string)drive.Attribute("ComponentID"));
-            Assert.AreEqual(1, (int)drive.Attribute("Level"));
+            Assert.AreEqual(0, (int)drive.Element("CurrentHealth"));
 
             CapitalShip restored = SerializationHelper.Deserialize<CapitalShip>(saved.ToString());
             Assert.AreEqual("backup", restored.Hyperdrives[0].ComponentID);
-            Assert.AreEqual(1, restored.SystemDamage.GetHyperdriveDamage(0));
-            Assert.AreEqual(0, restored.SystemDamage.GetHyperdriveDamage(1));
+            Assert.AreEqual(0, restored.Hyperdrives[0].CurrentHealth);
+            Assert.IsNull(restored.Hyperdrives[1].CurrentHealth);
             Assert.AreEqual(80, restored.GetOperationalHyperdrive());
         }
 
@@ -147,18 +137,18 @@ namespace Rebellion.Tests.Game.Units
   <Banks><Bank BankID='main'><WeaponType>Turbolaser</WeaponType><FiringSequence>
     <Step><Muzzles><Muzzle>right</Muzzle></Muzzles></Step>
     <Step><Muzzles><Muzzle>left</Muzzle><Muzzle>right</Muzzle></Muzzles></Step>
-  </FiringSequence></Bank></Banks>
+  </FiringSequence><Projectile><Damage>30</Damage></Projectile></Bank></Banks>
 </Hardpoint></Hardpoints></Components></CapitalShip>";
             CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(xml);
             CapitalShip copy = (CapitalShip)ship.CreateCopy();
             string saved = SerializationHelper.Serialize(copy);
             CapitalShip restored = SerializationHelper.Deserialize<CapitalShip>(saved);
-            List<WeaponFireStep> steps = restored
-                .GetHardpoints()
-                .Single()
-                .Banks.Single()
-                .FiringSequence;
+            WeaponBank bank = restored.GetHardpoints().Single().Banks.Single();
+            List<WeaponFireStep> steps = bank.FiringSequence;
 
+            Assert.That(saved, Does.Not.Contain("<ShotsPerVolley>"));
+            Assert.That(bank.VolleyShots, Is.EqualTo(3));
+            Assert.That(bank.VolleyDamage, Is.EqualTo(90));
             CollectionAssert.AreEqual(new[] { "right" }, steps[0].Muzzles);
             CollectionAssert.AreEqual(new[] { "left", "right" }, steps[1].Muzzles);
             Assert.AreNotSame(
@@ -176,7 +166,7 @@ namespace Rebellion.Tests.Game.Units
                 null,
                 new Hyperdrive { Rating = 10 },
             };
-            _capitalShip.SystemDamage.SetHyperdriveDamage(0, 1);
+            _capitalShip.Hyperdrives[0].CurrentHealth = 0;
 
             CapitalShip restored = SerializationHelper.Deserialize<CapitalShip>(
                 SerializationHelper.Serialize(_capitalShip)
@@ -188,23 +178,6 @@ namespace Rebellion.Tests.Game.Units
         }
 
         [Test]
-        public void GetOperationalHyperdriveCount_TwoInstalledDrives_CountsWorkingDrives()
-        {
-            _capitalShip.Hyperdrives = new[]
-            {
-                new Hyperdrive { Rating = 4 },
-                new Hyperdrive { Rating = 8 },
-            };
-            Assert.AreEqual(2, _capitalShip.GetOperationalHyperdriveCount());
-            _capitalShip.SystemDamage.SetHyperdriveDamage(0, 1);
-
-            Assert.AreEqual(8, _capitalShip.GetOperationalHyperdrive());
-            Assert.AreEqual(1, _capitalShip.GetOperationalHyperdriveCount());
-            _capitalShip.SystemDamage.SetHyperdriveDamage(1, 1);
-            Assert.AreEqual(0, _capitalShip.GetOperationalHyperdriveCount());
-        }
-
-        [Test]
         public void GetOperationalHyperdrive_WithThreeDrives_UsesFirstWorkingDrive()
         {
             _capitalShip.Hyperdrives = new[]
@@ -213,12 +186,13 @@ namespace Rebellion.Tests.Game.Units
                 new Hyperdrive { Rating = 8 },
                 new Hyperdrive { Rating = 2 },
             };
-            _capitalShip.SystemDamage.HyperdriveDamage = new[] { 1, 1 };
+            _capitalShip.Hyperdrives[0].CurrentHealth = 0;
+            _capitalShip.Hyperdrives[1].CurrentHealth = 0;
 
             Assert.AreEqual(2, _capitalShip.GetOperationalHyperdrive());
 
             CapitalShip copy = (CapitalShip)_capitalShip.CreateCopy();
-            copy.SystemDamage.RepairComponent(1);
+            copy.Hyperdrives[1].CurrentHealth = null;
             copy.Hyperdrives[2].Rating = 3;
             Assert.AreEqual(8, copy.GetOperationalHyperdrive());
             Assert.AreEqual(2, _capitalShip.GetOperationalHyperdrive());
@@ -260,20 +234,16 @@ namespace Rebellion.Tests.Game.Units
         }
 
         [Test]
-        public void SerializeAndCopy_MovementBoxAndExhaustNozzles_PreservesTheirPlacement()
+        public void SerializeAndCopy_ExhaustNozzles_PreservesTheirPlacement()
         {
             const string xml =
                 @"<CapitalShip>
-  <MovementCollision>
-    <Box>
-      <Center X=""1"" Y=""0.5"" Z=""-2"" />
-      <Size X=""6"" Y=""2"" Z=""14"" />
-    </Box>
-  </MovementCollision>
   <Components>
     <SublightEngine ComponentID=""main-engine"">
       <ExhaustNozzles>
-        <Nozzle ModelNodePath=""Engines/Port"" Diameter=""0.75"" Effect=""BlueExhaust"" />
+        <Nozzle ModelNodePath=""Engines/Port"" Diameter=""0.75"">
+          <Effect><ModelPath>Pack/Models/BlueExhaust</ModelPath></Effect>
+        </Nozzle>
         <Nozzle ModelNodePath=""Engines/Starboard"" Diameter=""1.25"" />
       </ExhaustNozzles>
     </SublightEngine>
@@ -282,7 +252,6 @@ namespace Rebellion.Tests.Game.Units
             CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(xml);
             CapitalShip copy = (CapitalShip)ship.CreateCopy();
 
-            Assert.AreNotSame(ship.MovementCollision.Box, copy.MovementCollision.Box);
             Assert.AreNotSame(
                 ship.SublightEngine.ExhaustNozzles,
                 copy.SublightEngine.ExhaustNozzles
@@ -292,20 +261,8 @@ namespace Rebellion.Tests.Game.Units
                 copy.SublightEngine.ExhaustNozzles[0]
             );
 
-            string saved = SerializationHelper.Serialize(copy);
-            XElement collision = XElement.Parse(saved).Element("MovementCollision");
-            CollectionAssert.AreEqual(
-                new[] { "Box" },
-                collision.Elements().Select(element => element.Name.LocalName)
-            );
-            CapitalShip restored = SerializationHelper.Deserialize<CapitalShip>(saved);
-            Assert.AreEqual(
-                new System.Numerics.Vector3(1, 0.5f, -2),
-                restored.MovementCollision.Box.Center
-            );
-            Assert.AreEqual(
-                new System.Numerics.Vector3(6, 2, 14),
-                restored.MovementCollision.Box.Size
+            CapitalShip restored = SerializationHelper.Deserialize<CapitalShip>(
+                SerializationHelper.Serialize(copy)
             );
             List<ExhaustNozzle> nozzles = restored.SublightEngine.ExhaustNozzles;
             CollectionAssert.AreEqual(
@@ -316,7 +273,7 @@ namespace Rebellion.Tests.Game.Units
                 new[] { 0.75f, 1.25f },
                 nozzles.Select(nozzle => nozzle.Diameter)
             );
-            Assert.AreEqual("BlueExhaust", nozzles[0].Effect);
+            Assert.AreEqual("Pack/Models/BlueExhaust", nozzles[0].Effect.ModelPath);
         }
 
         [Test]
@@ -326,27 +283,15 @@ namespace Rebellion.Tests.Game.Units
                 "<CapitalShip><MovementCollision><Cylinder><Diameter>16</Diameter>"
                     + "<Height>2</Height></Cylinder></MovementCollision></CapitalShip>"
             );
-            string saved = SerializationHelper.Serialize((CapitalShip)ship.CreateCopy());
+            var copy = (CapitalShip)ship.CreateCopy();
+            Assert.AreNotSame(ship.MovementCollision.Cylinder, copy.MovementCollision.Cylinder);
+            string saved = SerializationHelper.Serialize(copy);
             XElement collision = XElement.Parse(saved).Element("MovementCollision");
             XElement cylinder = collision.Elements().Single();
 
             Assert.AreEqual("Cylinder", cylinder.Name.LocalName);
             Assert.AreEqual(16, (float)cylinder.Element("Diameter"));
             Assert.AreEqual(2, (float)cylinder.Element("Height"));
-        }
-
-        [TestCase("<Cylinder /><Box />")]
-        [TestCase("<Box /><Cylinder />")]
-        public void Deserialize_TwoExplicitMovementShapes_RejectsTheAmbiguousDefinition(
-            string shapes
-        )
-        {
-            Exception error = Assert.Catch<Exception>(() =>
-                SerializationHelper.Deserialize<CapitalShip>(
-                    $"<CapitalShip><MovementCollision>{shapes}</MovementCollision></CapitalShip>"
-                )
-            );
-            Assert.That(error.GetBaseException(), Is.TypeOf<System.IO.InvalidDataException>());
         }
 
         [Test]
@@ -851,18 +796,16 @@ namespace Rebellion.Tests.Game.Units
         }
 
         [Test]
-        public void Deserialize_MultipleComponents_UsesEveryWorkingComponentInEitherOrder()
+        public void Deserialize_MultipleComponents_UsesHullSpeedAndWorkingBayCapacityInEitherOrder()
         {
-            const string engine =
-                "<SublightEngine ComponentID='aft-engine'><Thrust>4</Thrust></SublightEngine>";
-            const string otherEngine =
-                "<SublightEngine ComponentID='bow-engine'><Thrust>3</Thrust></SublightEngine>";
+            const string engine = "<SublightEngine ComponentID='aft-engine'/>";
+            const string otherEngine = "<SublightEngine ComponentID='bow-engine'/>";
             const string bay =
                 "<StarfighterBay ComponentID='ventral'><Capacity>2</Capacity><LaunchDelaySeconds>3</LaunchDelaySeconds></StarfighterBay>";
             const string otherBay =
                 "<StarfighterBay ComponentID='dorsal'><Capacity>5</Capacity><LaunchDelaySeconds>7</LaunchDelaySeconds></StarfighterBay>";
             const string damaged =
-                "<SublightEngine ComponentID='damaged'><CurrentHealth>0</CurrentHealth><Thrust>30</Thrust></SublightEngine>";
+                "<SublightEngine ComponentID='damaged'><CurrentHealth>0</CurrentHealth></SublightEngine>";
             foreach (
                 string equipment in new[]
                 {
@@ -877,10 +820,15 @@ namespace Rebellion.Tests.Game.Units
                         + damaged
                         + "</Components></CapitalShip>"
                 );
-                Assert.AreEqual(7, ship.SublightSpeed);
+                Assert.AreEqual(9, ship.SublightSpeed);
                 Assert.AreEqual(7, ship.StarfighterCapacity);
                 ship.SublightSpeed = 6;
                 Assert.AreEqual(6, ship.SublightSpeed);
+                SublightEngine[] engines = ship.GetComponents().OfType<SublightEngine>().ToArray();
+                engines[0].CurrentHealth = 0;
+                Assert.AreEqual(6, ship.SublightSpeed);
+                engines[1].CurrentHealth = 0;
+                Assert.AreEqual(0, ship.SublightSpeed);
                 Assert.That(
                     ship.GetComponents()
                         .OfType<StarfighterBay>()
@@ -894,12 +842,12 @@ namespace Rebellion.Tests.Game.Units
         public void Deserialize_PositionedHardpoints_ReadsStrengthByFacingAndPreservesRange()
         {
             CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(
-                "<CapitalShip><Components><Hardpoints><HardpointGroup GroupID='battery'>"
+                "<CapitalShip><Components><Hardpoints>"
                     + "<Hardpoint><Position X=\"-1\" Y=\"0.5\" Z=\"0\"/><FacingDegrees>270</FacingDegrees>"
                     + "<FiringArcs><Arc><StartDegrees>310</StartDegrees><SweepDegrees>100</SweepDegrees></Arc></FiringArcs>"
                     + "<Banks><Bank BankID='main'><WeaponType>Turbolaser</WeaponType><Projectile><Damage>30</Damage></Projectile>"
                     + "<Range>16777217</Range><RandomCooldownSeconds Min=\"6.4\" Max=\"9.6\" />"
-                    + "</Bank></Banks></Hardpoint></HardpointGroup>"
+                    + "</Bank></Banks></Hardpoint>"
                     + "</Hardpoints></Components></CapitalShip>"
             );
 
@@ -921,7 +869,6 @@ namespace Rebellion.Tests.Game.Units
                 .Parse(saved)
                 .Element("Components")
                 .Element("Hardpoints")
-                .Element("HardpointGroup")
                 .Element("Hardpoint");
             Assert.That(savedMount.Element("Weapon"), Is.Null);
             XElement savedBank = savedMount.Element("Banks").Element("Bank");
@@ -934,7 +881,7 @@ namespace Rebellion.Tests.Game.Units
         }
 
         [Test]
-        public void SerializeAndCopy_AuthoredShipEquipment_PreservesGroupsBanksAndRoutes()
+        public void SerializeAndCopy_AuthoredComponents_PreserveMountsBanksAndRoutes()
         {
             const string xml =
                 @"
@@ -945,74 +892,58 @@ namespace Rebellion.Tests.Game.Units
   <RotationDampingSeconds>1</RotationDampingSeconds>
   <Components>
     <Hardpoints>
-      <HardpointGroup GroupID='battery'>
-        <Hardpoint>
-          <Health>580.92</Health>
-          <CurrentHealth>0</CurrentHealth>
-          <ModelNodePath>detail0/TurretIon001</ModelNodePath>
-          <DestroyedModelNodePath>detail0/TurretIon001-destroyed</DestroyedModelNodePath>
-          <Bounds><Size X=""1"" Y=""2"" Z=""3"" /></Bounds>
-          <Targeting BaseFovDegrees=""90"" BarrelFovDegrees=""180"" IdleResetDelaySeconds=""5"" />
-          <Muzzles><Muzzle>Barrel/Muzzle01</Muzzle><Muzzle>Barrel/Muzzle02</Muzzle></Muzzles>
-          <Banks>
-            <Bank BankID='main'>
-              <WeaponType>IonCannon</WeaponType><Range>6500</Range>
-              <RandomCooldownSeconds Min=""6.4"" Max=""9.6"" />
-              <Projectile>
-                <Damage>900</Damage><Speed>8500</Speed><LifetimeSeconds>0.8</LifetimeSeconds>
-                <DamageType>Ion_Impact_Damage</DamageType>
-                <ModelPath>Pack/Models/ion-bolt</ModelPath>
-                <TrailEffect><ModelPath>Pack/Effects/ion-trail</ModelPath></TrailEffect>
-                <ShieldImpactEffect><FramePaths><Path>Pack/Effects/ion-hit</Path></FramePaths></ShieldImpactEffect>
-                <DamageFactors Hull=""0"" Shield=""1"" Subsystem=""1"" />
-                <Shockwave InnerRadius=""12"" OuterRadius=""60"" Speed=""250"" />
-              </Projectile>
-            </Bank>
-            <Bank BankID='alternate'>
-              <WeaponType>IonCannon</WeaponType><Range>5000</Range>
-              <RandomCooldownSeconds Min=""3.2"" Max=""4.8"" />
-            </Bank>
-          </Banks>
-        </Hardpoint>
-        <Hardpoint><ModelNodePath>detail0/TurretIon002</ModelNodePath></Hardpoint>
-      </HardpointGroup>
+      <Hardpoint>
+        <Health>580.92</Health>
+        <CurrentHealth>0</CurrentHealth>
+        <ModelNodePath>detail0/TurretIon001</ModelNodePath>
+        <DestroyedModelNodePath>detail0/TurretIon001-destroyed</DestroyedModelNodePath>
+        <Bounds><Size X=""1"" Y=""2"" Z=""3"" /></Bounds>
+        <Targeting BaseFovDegrees=""90"" BarrelFovDegrees=""180"" IdleResetDelaySeconds=""5"" />
+        <Muzzles><Muzzle>Barrel/Muzzle01</Muzzle><Muzzle>Barrel/Muzzle02</Muzzle></Muzzles>
+        <Banks>
+          <Bank BankID='main'>
+            <WeaponType>IonCannon</WeaponType><Range>6500</Range>
+            <RandomCooldownSeconds Min=""6.4"" Max=""9.6"" />
+            <Projectile>
+              <Damage>900</Damage><Speed>8500</Speed><LifetimeSeconds>0.8</LifetimeSeconds>
+              <ModelPath>Pack/Models/ion-bolt</ModelPath>
+              <TrailEffect><ModelPath>Pack/Effects/ion-trail</ModelPath></TrailEffect>
+              <ShieldImpactEffect><FramePaths><Path>Pack/Effects/ion-hit</Path></FramePaths><CapitalShipsOnly>true</CapitalShipsOnly></ShieldImpactEffect>
+              <DamageFactors Hull=""0"" Shield=""1"" Subsystem=""1"" />
+              <Shockwave InnerRadius=""12"" OuterRadius=""60"" Speed=""250"" />
+            </Projectile>
+          </Bank>
+          <Bank BankID='alternate'>
+            <WeaponType>IonCannon</WeaponType><Range>5000</Range>
+            <RandomCooldownSeconds Min=""3.2"" Max=""4.8"" />
+          </Bank>
+        </Banks>
+      </Hardpoint>
+      <Hardpoint><ModelNodePath>detail0/TurretIon002</ModelNodePath></Hardpoint>
       <Hardpoint><ModelNodePath>detail0/TurretAA001</ModelNodePath></Hardpoint>
     </Hardpoints>
     <StarfighterBay>
+      <Position X=""0"" Y=""-2.5"" Z=""5"" />
       <LaunchDelaySeconds>9</LaunchDelaySeconds>
-      <LaunchPaths><LaunchPath PathName=""Bay01"" Reverse=""true"" /></LaunchPaths>
-      <RecoveryPaths><RecoveryPath PathName=""Bay01"" /></RecoveryPaths>
-      <DockingPorts>
-        <DockingPort ComponentID=""Main Hangar Dock 1"">
-          <Slots><Slot ModelNodePath=""MainHangarDock01/Slot01"" /></Slots>
-          <ApproachPaths><ApproachPath PathName=""Bay01"" /></ApproachPaths>
-        </DockingPort>
-      </DockingPorts>
+      <LaunchPaths>
+        <FlightPath><Waypoint X=""-150"" Y=""-200"" Z=""1400"" Radius=""50"" /></FlightPath>
+      </LaunchPaths>
     </StarfighterBay>
     <DockingPort ComponentID=""Hull Dock"">
-      <Slots><Slot ModelNodePath=""HullDock/Slot01"" /></Slots>
-      <ApproachPaths><ApproachPath PathName=""Bay01"" /></ApproachPaths>
+      <Position X=""4"" Y=""0"" Z=""0"" />
+      <ApproachPaths><FlightPath><Waypoint X=""4"" Z=""6"" /></FlightPath></ApproachPaths>
     </DockingPort>
   </Components>
-  <FlightPaths>
-    <Path Name=""Bay01""><Waypoint X=""-150"" Y=""-200"" Z=""1400"" Radius=""50"" /></Path>
-  </FlightPaths>
 </CapitalShip>";
             CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(xml);
             var copy = (CapitalShip)ship.CreateCopy();
             Hardpoint turret = copy.GetHardpoints()[0];
-            Assert.That(
-                copy.GetHardpoints().Select(mount => mount.GroupID),
-                Is.EqualTo(new[] { "battery", "battery", null })
-            );
+            Assert.That(copy.Components.Hardpoints, Has.Count.EqualTo(3));
             Assert.That(turret.UsesTimedFire, Is.True);
             Assert.That(
                 turret.Banks.Select(bank => bank.BankID),
                 Is.EqualTo(new[] { "main", "alternate" })
             );
-            string serialized = SerializationHelper.Serialize(copy);
-            StringAssert.Contains("GroupID=\"battery\"", serialized);
-            StringAssert.Contains("BankID=\"alternate\"", serialized);
             Assert.That(
                 turret.Banks.Select(bank => bank.Range),
                 Is.EqualTo(new double[] { 6500, 5000 })
@@ -1032,24 +963,38 @@ namespace Rebellion.Tests.Game.Units
             Assert.That(ship.StarfighterBay.LaunchDelaySeconds, Is.EqualTo(9));
 
             turret.Banks[0].Projectile.Shockwave.OuterRadius = 75;
-            copy.FlightPaths[0].Waypoints[0].Radius = 40;
-            copy.StarfighterBay.DockingPorts[0].ApproachPaths[0].Reverse = true;
+            copy.StarfighterBay.LaunchPaths[0].Waypoints[0].Radius = 40;
+            copy.GetComponents().OfType<DockingPort>().Single().ApproachPaths[0].Waypoints[0].Z = 7;
             Assert.That(
                 ship.GetHardpoints()[0].Banks[0].Projectile.Shockwave.OuterRadius,
                 Is.EqualTo(60)
             );
-            Assert.That(ship.FlightPaths[0].Waypoints[0].Radius, Is.EqualTo(50));
-            Assert.That(ship.StarfighterBay.DockingPorts[0].ApproachPaths[0].Reverse, Is.Null);
+            Assert.That(ship.StarfighterBay.LaunchPaths[0].Waypoints[0].Radius, Is.EqualTo(50));
+            Assert.That(
+                ship.GetComponents().OfType<DockingPort>().Single().ApproachPaths[0].Waypoints[0].Z,
+                Is.EqualTo(6)
+            );
 
             string saved = SerializationHelper.Serialize(copy);
             XElement equipment = XElement.Parse(saved).Element("Components");
-            XElement group = equipment.Element("Hardpoints").Element("HardpointGroup");
-            Assert.That(group.Elements("Hardpoint").Count(), Is.EqualTo(2));
-            Assert.That(group.Descendants("Bank").Count(), Is.EqualTo(2));
-            Assert.That(group.Descendants("Weapon"), Is.Empty);
+            Assert.That(equipment.Descendants("Slots"), Is.Empty);
+            Assert.That(equipment.Descendants("DockingPorts"), Is.Empty);
+            XElement mounts = equipment.Element("Hardpoints");
+            Assert.That(mounts.Elements("Hardpoint").Count(), Is.EqualTo(3));
             Assert.That(
-                (string)equipment.Descendants("LaunchPath").Single().Attribute("PathName"),
-                Is.EqualTo("Bay01")
+                mounts.Descendants("Bank").Select(bank => (string)bank.Attribute("BankID")),
+                Is.EqualTo(new[] { "main", "alternate" })
+            );
+            Assert.That(mounts.Descendants("Weapon"), Is.Empty);
+            Assert.That(
+                (float)
+                    equipment
+                        .Descendants("LaunchPaths")
+                        .Single()
+                        .Descendants("Waypoint")
+                        .Single()
+                        .Attribute("Z"),
+                Is.EqualTo(1400)
             );
 
             CapitalShip restored = SerializationHelper.Deserialize<CapitalShip>(saved);
@@ -1068,12 +1013,18 @@ namespace Rebellion.Tests.Game.Units
                 projectile.ShieldImpactEffect.FramePaths,
                 Is.EqualTo(new[] { "Pack/Effects/ion-hit" })
             );
-            Assert.That(restored.FlightPaths[0].Waypoints[0].Radius, Is.EqualTo(40));
-            Assert.That(restored.StarfighterBay.DockingPorts[0].ApproachPaths[0].Reverse, Is.True);
+            Assert.That(projectile.ShieldImpactEffect.CapitalShipsOnly, Is.True);
+            Assert.That(XElement.Parse(saved).Element("FlightPaths"), Is.Null);
+            Assert.That(restored.StarfighterBay.LaunchPaths[0].Waypoints[0].Radius, Is.EqualTo(40));
+            Assert.That(restored.StarfighterBay.RecoveryPaths, Is.Null);
             Assert.That(
-                restored.GetComponents().OfType<DockingPort>().Single().ComponentID,
-                Is.EqualTo("Hull Dock")
+                restored.StarfighterBay.Position,
+                Is.EqualTo(new System.Numerics.Vector3(0, -2.5f, 5))
             );
+            DockingPort hullDock = restored.GetComponents().OfType<DockingPort>().Single();
+            Assert.That(hullDock.ComponentID, Is.EqualTo("Hull Dock"));
+            Assert.That(hullDock.Position, Is.EqualTo(new System.Numerics.Vector3(4, 0, 0)));
+            Assert.That(hullDock.ApproachPaths[0].Waypoints[0].Z, Is.EqualTo(7));
         }
 
         [Test]
@@ -1175,6 +1126,17 @@ namespace Rebellion.Tests.Game.Units
             ship.CurrentHullStrength = 25;
 
             Assert.AreEqual(50, ship.GetCombatValue());
+        }
+
+        [Test]
+        public void GetCombatValue_WithDisabledWeapons_UsesOperationalFirepower()
+        {
+            CapitalShip ship = CreateCombatShip(100, 100, 0);
+            foreach (Hardpoint mount in ship.GetHardpoints())
+                mount.CurrentHealth = 0;
+
+            Assert.Zero(ship.GetCombatValue());
+            Assert.AreEqual(100, ship.GetProjectedCombatValue());
         }
 
         [Test]

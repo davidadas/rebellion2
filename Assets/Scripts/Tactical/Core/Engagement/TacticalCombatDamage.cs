@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using Rebellion.Game.Combat;
 using Rebellion.Game.ShipComponents;
+using Rebellion.Game.Units;
 using Rebellion.Util.Random;
 
 namespace Rebellion.Tactical
@@ -10,6 +12,8 @@ namespace Rebellion.Tactical
         // A positive delay stops movement until the next systems update. A nanosecond
         // preserves this pause when several hits arrive together, using a normal float.
         private const float _ionMovementPauseSeconds = 1e-9f;
+
+        private const int _systemDamageSteps = 4;
 
         internal event Action<CombatUnit, TacticalSystemEvent> SystemChangeRequested;
         internal event Action<CombatUnit, string> LethalHit;
@@ -32,25 +36,107 @@ namespace Rebellion.Tactical
             bool isRepair
         )
         {
-            uint damage = unit.GetDamage(system);
+            if (isRepair && unit.DamageEventCount == 0)
+                return;
+
             if (isRepair)
-            {
-                if (unit.DamageEventCount == 0)
-                    return;
                 unit.DamageEventCount--;
-                if (system == TacticalShipSystem.Hyperdrive)
-                    ChangeDriveDamage(unit, isRepair: true);
-                else
-                    unit.SetSystemDamage(system, damage - 1);
+            else
+                unit.DamageEventCount++;
+
+            if (system == TacticalShipSystem.Hyperdrive)
+            {
+                ChangeDriveDamage(unit, isRepair);
                 return;
             }
 
-            unit.DamageEventCount++;
-            if (system == TacticalShipSystem.Hyperdrive)
-                ChangeDriveDamage(unit, isRepair: false);
-            else
-                unit.SetSystemDamage(system, Math.Min(damage + 1, 4));
+            IReadOnlyList<ShipComponent> parts = GetSystemParts(unit, system);
+            foreach (ShipComponent part in parts)
+            {
+                if (!ProvidesSystem(part, system) || part.Health <= 0)
+                    continue;
+
+                double health = part.CurrentHealth ?? part.Health;
+                double delta = part.Health / _systemDamageSteps;
+                health = Math.Clamp(health + (isRepair ? delta : -delta), 0, part.Health);
+                part.CurrentHealth = health < part.Health ? health : null;
+            }
         }
+
+        /// <summary>
+        /// Derives the tactical system's effectiveness from damage on its installed components.
+        /// </summary>
+        /// <param name="unit">The affected participant.</param>
+        /// <param name="system">The system being assessed.</param>
+        /// <returns>Damage in the original system scale, or the disabled drive count.</returns>
+        internal static uint GetDamage(CombatUnit unit, TacticalShipSystem system)
+        {
+            if (system == TacticalShipSystem.Hyperdrive)
+            {
+                uint disabled = 0;
+                for (int index = 0; index < unit.DriveSlotCount; index++)
+                    if (
+                        unit.HasHyperdriveAt(index)
+                        && GetDrive(unit, index) is { IsOperational: false }
+                    )
+                        disabled++;
+                return disabled;
+            }
+
+            IReadOnlyList<ShipComponent> parts = GetSystemParts(unit, system);
+            double damage = 0;
+            int count = 0;
+            for (int index = 0; index < parts.Count; index++)
+            {
+                ShipComponent part = parts[index];
+                if (!ProvidesSystem(part, system) || part.Health <= 0)
+                    continue;
+                damage += 1 - (part.CurrentHealth ?? part.Health) / part.Health;
+                count++;
+            }
+            return count == 0
+                ? 0
+                : (uint)
+                    Math.Clamp(
+                        Math.Round(damage * _systemDamageSteps / count),
+                        0,
+                        _systemDamageSteps
+                    );
+        }
+
+        private static IReadOnlyList<ShipComponent> GetSystemParts(
+            CombatUnit unit,
+            TacticalShipSystem system
+        )
+        {
+            ShipComponentCollection parts = unit.Unit switch
+            {
+                CapitalShip ship => ship.Components,
+                Starfighter fighter => fighter.Components,
+                _ => null,
+            };
+            return parts == null ? Array.Empty<ShipComponent>()
+                : system == TacticalShipSystem.Weapons ? parts.Hardpoints
+                : parts.Items;
+        }
+
+        private static bool ProvidesSystem(ShipComponent part, TacticalShipSystem system) =>
+            system switch
+            {
+                TacticalShipSystem.Shields => part is ShieldGenerator,
+                TacticalShipSystem.Weapons => part is Hardpoint,
+                TacticalShipSystem.Engines => part is SublightEngine,
+                TacticalShipSystem.TractorBeam => part is TractorBeam,
+                _ => false,
+            };
+
+        private static Hyperdrive GetDrive(CombatUnit unit, int index) =>
+            unit.Unit switch
+            {
+                CapitalShip ship => ship.Components.GetDrive(index),
+                Starfighter fighter => fighter.GetHyperdrive(index),
+                _ => null,
+            };
 
         /// <summary>
         /// Damages the first working drive or repairs the last disabled drive in equipment order.
@@ -62,12 +148,12 @@ namespace Rebellion.Tactical
             for (int position = 0; position < unit.DriveSlotCount; position++)
             {
                 int index = isRepair ? unit.DriveSlotCount - 1 - position : position;
-                if (!unit.HasHyperdriveAt(index))
+                if (!unit.HasHyperdriveAt(index) || GetDrive(unit, index) is not { } drive)
                     continue;
-                int damage = unit.GetDriveDamage(index);
-                if (isRepair ? damage <= 0 : damage != 0)
+                if (drive.IsOperational == isRepair)
                     continue;
-                unit.SetDriveDamage(index, isRepair ? damage - 1 : 1);
+
+                drive.CurrentHealth = isRepair ? null : 0;
                 return;
             }
         }
@@ -98,7 +184,7 @@ namespace Rebellion.Tactical
         {
             float scaled = unit.ScaleByHull(rechargeRate);
             double remaining =
-                scaled - (double)rechargeRate * 0.25f * unit.GetDamage(TacticalShipSystem.Shields);
+                scaled - (double)rechargeRate * 0.25f * GetDamage(unit, TacticalShipSystem.Shields);
             return double.IsNaN(remaining) || remaining < 0 ? 0 : remaining;
         }
 
@@ -134,45 +220,11 @@ namespace Rebellion.Tactical
                 unit.ShieldLimit = (float)limit;
                 unit.Shields = (float)(limit > unit.Shields ? unit.Shields : limit);
             }
-            if (unit.HasDirectionalShields && unit.Unit is Rebellion.Game.Units.CapitalShip ship)
+            double recharge = GetShieldRecharge(unit) * seconds;
+            if (unit.ShieldLimit - unit.Shields > 0)
             {
-                for (int index = 0; index < 4; index++)
-                {
-                    var arc = (TacticalWeaponArc)index;
-                    float charge = unit.GetDirectionalShieldCharge(arc);
-                    (int capacity, int rate) = ship.GetShieldPool(arc);
-                    if (charge < capacity)
-                        unit.SetDirectionalShieldCharge(
-                            arc,
-                            (float)
-                                Math.Min(
-                                    charge + GetCapitalShieldRecharge(unit, rate) * seconds,
-                                    capacity
-                                )
-                        );
-                }
-
-                float shared = unit.SharedShieldCharge;
-                (int sharedCapacity, int sharedRate) = ship.GetShieldPool(null);
-                if (shared < sharedCapacity)
-                    unit.SetSharedShieldCharge(
-                        (float)
-                            Math.Min(
-                                shared + GetCapitalShieldRecharge(unit, sharedRate) * seconds,
-                                sharedCapacity
-                            )
-                    );
-            }
-            else
-            {
-                double recharge = GetShieldRecharge(unit) * seconds;
-                if (unit.ShieldLimit - unit.Shields > 0)
-                {
-                    double charged = recharge + unit.Shields;
-                    unit.Shields = (float)(
-                        charged >= unit.ShieldLimit ? unit.ShieldLimit : charged
-                    );
-                }
+                double charged = recharge + unit.Shields;
+                unit.Shields = (float)(charged >= unit.ShieldLimit ? unit.ShieldLimit : charged);
             }
             if (unit.IsFighter)
                 return;
@@ -214,7 +266,6 @@ namespace Rebellion.Tactical
         /// <param name="random">The battle's random-number stream.</param>
         /// <param name="attackerInstanceID">The firing unit's identity for a lethal impact report.</param>
         /// <param name="playSound">The encounter audio callback, when playback is available.</param>
-        /// <param name="impactArc">Direction of the incoming shot for directional shields.</param>
         /// <param name="useAuthoredDamage">Whether to apply the projectile's damage directly.</param>
         /// <param name="shot">The discharge supplying presentation data.</param>
         /// <returns>The affected surface, destruction, or no impact for an inactive target.</returns>
@@ -227,7 +278,6 @@ namespace Rebellion.Tactical
             IRandomNumberProvider random,
             string attackerInstanceID,
             Action<TacticalCombatImpactKind> playSound = null,
-            TacticalWeaponArc impactArc = TacticalWeaponArc.Forward,
             bool useAuthoredDamage = false,
             TacticalCombatShot shot = default
         )
@@ -239,7 +289,7 @@ namespace Rebellion.Tactical
             }
 
             float previousHull = unit.Hull;
-            float previousShields = unit.GetShieldCharge(impactArc);
+            float previousShields = unit.Shields;
             double applied = damage;
             if (!useAuthoredDamage)
             {
@@ -253,10 +303,7 @@ namespace Rebellion.Tactical
             double remainingShields = (double)previousShields - applied;
             bool absorbed = remainingShields >= 0;
             float shieldCharge = absorbed ? (float)remainingShields : 0;
-            if (unit.HasDirectionalShields)
-                unit.SetShieldChargeAfterHit(impactArc, shieldCharge);
-            else
-                unit.Shields = shieldCharge;
+            unit.Shields = shieldCharge;
             if (!absorbed)
             {
                 if (weapon == HardpointWeaponType.IonCannon)
@@ -390,7 +437,7 @@ namespace Rebellion.Tactical
             };
             foreach (TacticalShipSystem system in repairOrder)
             {
-                uint damage = unit.GetDamage(system);
+                uint damage = GetDamage(unit, system);
                 if (roll <= damage)
                 {
                     SystemChangeRequested?.Invoke(unit, new TacticalSystemEvent(system, true));

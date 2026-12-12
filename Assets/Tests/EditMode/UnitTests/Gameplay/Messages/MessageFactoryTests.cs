@@ -2387,6 +2387,57 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual("mission_report", message.BackgroundImageKey);
         }
 
+        [TestCase(MissionCompletionReason.Failure, true)]
+        [TestCase(MissionCompletionReason.UprisingProgress, false)]
+        [Category("RequiresMedia")]
+        public void CreateMessages_InciteSupportReduced_ReportsProgress(
+            MissionCompletionReason reason,
+            bool hasOfficerReporter
+        )
+        {
+            var (game, alliance, _, _, target) = BuildTwoFactionMessageScene();
+            Mission mission = new InciteUprisingMission { OwnerInstanceID = alliance.InstanceID };
+            game.AttachNode(mission, target);
+            List<IMissionParticipant> participants = new List<IMissionParticipant>();
+            if (hasOfficerReporter)
+                participants.Add(
+                    new Officer
+                    {
+                        TypeID = "OFAL003",
+                        OwnerInstanceID = alliance.InstanceID,
+                        VoiceSet = new OfficerVoiceSet
+                        {
+                            MissionFailurePaths = new List<string> { "failure-voice" },
+                        },
+                    }
+                );
+            Message message = FirstMessageFor(
+                CreateMessages(
+                    game,
+                    TestContent.Data.MessageDefinitions,
+                    new MissionCompletedResult
+                    {
+                        Mission = mission,
+                        MissionTypeID = mission.ConfigKey,
+                        Location = target,
+                        Outcome = MissionOutcome.Failed,
+                        CompletionReason = reason,
+                        ReducedEnemySupport = true,
+                        CanContinue = true,
+                        Participants = participants,
+                    }
+                ),
+                alliance
+            );
+
+            StringAssert.StartsWith(
+                $"Enemy support has fallen. The enemy still controls {target.GetDisplayName()}.",
+                message.Body
+            );
+            Assert.IsTrue(message.MissionContinuationPending);
+            Assert.IsNull(message.OfficerVoicePath);
+        }
+
         [TestCase("FNALL1", "Alliance")]
         [TestCase("FNEMP1", "Empire")]
         [Category("RequiresMedia")]

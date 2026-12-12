@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Numerics;
 using Rebellion.Game.Encyclopedia;
@@ -37,12 +36,6 @@ namespace Rebellion.Game.Units
 
         [PersistableIgnore]
         public ShipModel Model { get; set; }
-
-        /// <summary>
-        /// Offsets which hyperspace animation variant plays for this design.
-        /// </summary>
-        [PersistableIgnore]
-        public int? HyperspaceStagger { get; set; }
 
         // Construction Info.
         public int ConstructionCost { get; set; }
@@ -97,37 +90,8 @@ namespace Rebellion.Game.Units
         /// </summary>
         public int? FormationOrder { get; set; }
 
-        private List<ShipComponent> _components = new();
-        private Hyperdrive[] _driveSlots;
-        private List<Hardpoint> _hardpoints = new();
-
-        [PersistableMember(Name = "Components")]
-        [SuppressMessage(
-            "Roslynator",
-            "RCS1213",
-            Justification = "Reads and saves authored equipment."
-        )]
-        private ShipEquipment SavedComponents
-        {
-            get
-            {
-                if (_hardpoints.Count == 0 && _components.Count == 0)
-                    return null;
-                GetDriveSlots();
-                return new ShipEquipment
-                {
-                    Items = _components,
-                    Hardpoints =
-                        _hardpoints.Count == 0 ? null : HardpointLayout.FromMounts(_hardpoints),
-                };
-            }
-            set
-            {
-                _components = value?.Items ?? new();
-                _hardpoints = value?.Hardpoints?.ToMounts() ?? new();
-                _driveSlots = null;
-            }
-        }
+        [PersistableMember(Name = nameof(Components))]
+        internal ShipComponentCollection Components { get; private set; } = new();
 
         public Vector3? MaximumVelocity { get; set; }
 
@@ -187,16 +151,16 @@ namespace Rebellion.Game.Units
         public int ShieldStrength
         {
             get =>
-                _components
-                    .OfType<ShieldGenerator>()
+                Components
+                    .Items.OfType<ShieldGenerator>()
                     .Where(generator => generator.IsOperational)
-                    .Sum(generator => generator.TotalCapacity);
+                    .Sum(generator => generator.Capacity.GetValueOrDefault());
             set
             {
                 if (GetComponent<ShieldGenerator>() is { } generator)
                     generator.Capacity = value;
                 else if (value != 0)
-                    _components.Add(new ShieldGenerator { Capacity = value });
+                    Components.Items.Add(new ShieldGenerator { Capacity = value });
             }
         }
 
@@ -217,10 +181,10 @@ namespace Rebellion.Game.Units
             set => SetHyperdriveRating(1, value);
         }
 
-        internal int HyperdriveSlotCount => GetDriveSlots().Length;
+        internal int HyperdriveSlotCount => Components.Items.Count(part => part is Hyperdrive);
 
         internal float EffectiveSublightSpeed =>
-            ShipEquipment.GetSublightSpeed(MaximumVelocity?.Z ?? 0, _components);
+            Components.GetSublightSpeed(MaximumVelocity?.Z ?? 0);
 
         [PersistableIgnore(OnRead = true)]
         public int SublightSpeed
@@ -292,13 +256,13 @@ namespace Rebellion.Game.Units
         /// Returns the authored weapon mounts for one craft of the squadron.
         /// </summary>
         /// <returns>The per-craft loadout, when the design declares one.</returns>
-        internal IReadOnlyList<Hardpoint> GetHardpoints() => _hardpoints;
+        internal IReadOnlyList<Hardpoint> GetHardpoints() => Components.Hardpoints.ToArray();
 
         /// <summary>
         /// Returns the authored non-weapon equipment for one craft of the squadron.
         /// </summary>
         /// <returns>The installed components in their authored order.</returns>
-        internal IReadOnlyList<ShipComponent> GetComponents() => _components;
+        internal IReadOnlyList<ShipComponent> GetComponents() => Components.Items;
 
         /// <summary>
         /// Finds the first installed component of the requested type.
@@ -306,22 +270,22 @@ namespace Rebellion.Game.Units
         /// <typeparam name="T">The installed component type.</typeparam>
         /// <returns>The first matching component, or null when absent.</returns>
         private T GetComponent<T>()
-            where T : ShipComponent => (T)_components.Find(component => component is T);
+            where T : ShipComponent => (T)Components.Items.Find(component => component is T);
 
         /// <summary>
-        /// Gets the first matching weapon or installs a mount for it.
+        /// Gets the first matching bank or installs a mount for it.
         /// </summary>
         /// <param name="type">The weapon type to include.</param>
         /// <returns>The bank that receives the requested rating.</returns>
-        private WeaponData GetOrInstallWeapon(HardpointWeaponType type)
+        private WeaponBank GetOrInstallBank(HardpointWeaponType type)
         {
-            foreach (Hardpoint mount in _hardpoints)
-                if (mount.Weapon?.WeaponType == type)
-                    return mount.Weapon;
+            foreach (var (_, bank) in Components.EnumerateWeaponBanks(operationalOnly: false))
+                if (bank.WeaponType == type)
+                    return bank;
 
-            var weapon = new WeaponData { BankID = "main", WeaponType = type };
-            _hardpoints.Add(new Hardpoint { Weapon = weapon });
-            return weapon;
+            var installed = new WeaponBank { BankID = "main", WeaponType = type };
+            Components.Hardpoints.Add(new Hardpoint { Banks = new() { installed } });
+            return installed;
         }
 
         /// <summary>
@@ -333,10 +297,10 @@ namespace Rebellion.Game.Units
         {
             if (strength != 0 || GetWeaponStrength(type) != 0)
             {
-                WeaponData weapon = GetOrInstallWeapon(type);
-                weapon.Projectile ??= new ProjectileData();
-                weapon.Projectile.Damage +=
-                    (strength - GetWeaponStrength(type)) / (double)weapon.VolleyShots;
+                WeaponBank bank = GetOrInstallBank(type);
+                bank.Projectile ??= new ProjectileData();
+                bank.Projectile.Damage +=
+                    (strength - GetWeaponStrength(type)) / (double)bank.VolleyShots;
             }
         }
 
@@ -348,7 +312,7 @@ namespace Rebellion.Game.Units
         private void SetWeaponRange(HardpointWeaponType type, int range)
         {
             if (range != 0 || GetWeaponRange(type) != 0)
-                GetOrInstallWeapon(type).Range = range;
+                GetOrInstallBank(type).Range = range;
         }
 
         /// <summary>
@@ -356,18 +320,14 @@ namespace Rebellion.Game.Units
         /// </summary>
         /// <param name="slot">The zero-based hyperdrive slot.</param>
         /// <returns>The drive in the requested slot, when present.</returns>
-        internal Hyperdrive GetHyperdrive(int slot)
-        {
-            Hyperdrive[] drives = GetDriveSlots();
-            return (uint)slot < (uint)drives.Length ? drives[slot] : null;
-        }
+        internal Hyperdrive GetHyperdrive(int slot) => Components.GetDrive(slot);
 
         /// <summary>
-        /// Reads the fighter's drive slots in their saved equipment order.
+        /// Gets the first working hyperdrive's rating.
         /// </summary>
-        /// <returns>The stable drive slots for this fighter.</returns>
-        internal Hyperdrive[] GetDriveSlots() =>
-            _driveSlots ??= ShipEquipment.GetDriveSlots(_components, _hardpoints);
+        /// <returns>The working drive rating, or zero when the squadron needs transport.</returns>
+        internal int GetOperationalHyperdrive() =>
+            Components.GetHyperdriveRating(operationalOnly: true);
 
         /// <summary>
         /// Assigns the rating of one installed hyperdrive.
@@ -376,7 +336,7 @@ namespace Rebellion.Game.Units
         /// <param name="rating">The drive rating.</param>
         private void SetHyperdriveRating(int slot, int rating)
         {
-            foreach (ShipComponent component in _components)
+            foreach (ShipComponent component in Components.Items)
             {
                 if (component is Hyperdrive drive && slot-- == 0)
                 {
@@ -386,9 +346,8 @@ namespace Rebellion.Game.Units
             }
 
             while (slot-- > 0)
-                _components.Add(new Hyperdrive());
-            _components.Add(new Hyperdrive { Rating = rating });
-            _driveSlots = null;
+                Components.Items.Add(new Hyperdrive());
+            Components.Items.Add(new Hyperdrive { Rating = rating });
         }
 
         /// <summary>
@@ -399,11 +358,8 @@ namespace Rebellion.Game.Units
         private int GetWeaponStrength(HardpointWeaponType type)
         {
             double strength = 0;
-            foreach (Hardpoint mount in _hardpoints)
-                if (
-                    mount is { IsOperational: true, Weapon: { } weapon }
-                    && weapon.WeaponType == type
-                )
+            foreach (var (_, weapon) in Components.EnumerateWeaponBanks())
+                if (weapon.WeaponType == type)
                     strength += weapon.VolleyDamage;
             return (int)strength;
         }
@@ -416,11 +372,8 @@ namespace Rebellion.Game.Units
         private int GetWeaponRange(HardpointWeaponType type)
         {
             int range = 0;
-            foreach (Hardpoint mount in _hardpoints)
-                if (
-                    mount is { IsOperational: true, Weapon: { } weapon }
-                    && weapon.WeaponType == type
-                )
+            foreach (var (_, weapon) in Components.EnumerateWeaponBanks())
+                if (weapon.WeaponType == type)
                     range = Math.Max(range, (int)weapon.Range);
             return range;
         }
@@ -450,7 +403,6 @@ namespace Rebellion.Game.Units
             copy.BattleResultDamagedImagePath = BattleResultDamagedImagePath;
             copy.BackgroundImagePath = BackgroundImagePath;
             copy.Model = Model?.CreateCopy();
-            copy.HyperspaceStagger = HyperspaceStagger;
             copy.MaximumVelocity = MaximumVelocity;
             copy.TurnTimeSeconds = TurnTimeSeconds?.CreateCopy();
             copy.ReverseSpeed = ReverseSpeed;
@@ -480,8 +432,7 @@ namespace Rebellion.Game.Units
             copy.ReplacementIntervalTicks = ReplacementIntervalTicks;
             copy.DetectionRating = DetectionRating;
             copy.Bombardment = Bombardment;
-            copy._hardpoints = _hardpoints.ConvertAll(mount => (Hardpoint)mount.CreateCopy());
-            copy._components = _components.ConvertAll(component => component.CreateCopy());
+            copy.Components = Components.CreateCopy();
             copy.ProducerOwnerID = ProducerOwnerID;
             copy.ProducerPlanetID = ProducerPlanetID;
             copy.ManufacturingQueueSequence = ManufacturingQueueSequence;

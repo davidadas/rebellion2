@@ -113,7 +113,7 @@ namespace Rebellion.Tactical
         public TacticalCombatAttackRun ActiveAttackRun { get; private set; }
         public event Action<TacticalCombatShot> ShotFired;
 
-        internal IEnumerable<WeaponData> InstalledWeapons =>
+        internal IEnumerable<WeaponBank> InstalledWeapons =>
             Units
                 .SelectMany(unit =>
                     unit.Unit switch
@@ -123,7 +123,7 @@ namespace Rebellion.Tactical
                         _ => Array.Empty<Hardpoint>(),
                     }
                 )
-                .Select(mount => mount.Weapon)
+                .SelectMany(mount => mount.Banks ?? Enumerable.Empty<WeaponBank>())
                 .Where(weapon => weapon != null);
 
         /// <summary>
@@ -529,12 +529,10 @@ namespace Rebellion.Tactical
             if (ImpactApplied == null)
                 return;
             int? mount = shot.FindImpactEffectMount(impact);
-            CombatEffect effect = mount is int index
-                ? TacticalCombatShot.GetImpactEffect(
-                    TacticalCombatShot.ResolveMountedWeapon(shot.Source, shot.Arc, index),
-                    impact
-                )
-                : null;
+            WeaponBank bank =
+                shot.MountedWeapon
+                ?? (mount is int index ? shot.GetParticipatingWeapon(index) : null);
+            CombatEffect effect = TacticalCombatShot.GetImpactEffect(bank, impact);
             ImpactApplied?.Invoke(target, weapon, impact, effect);
         }
     }

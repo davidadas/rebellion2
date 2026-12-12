@@ -152,8 +152,7 @@ internal static class ContentEditorInspectorLayout
     private static bool IsUsedShipField(ContentPackEditorField field) =>
         field.Group switch
         {
-            nameof(CapitalShip.FlightPaths)
-            or nameof(CapitalShip.ReverseSpeed)
+            nameof(CapitalShip.ReverseSpeed)
             or nameof(CapitalShip.ForwardAccelerationTimeSeconds)
             or nameof(CapitalShip.ForwardDecelerationTimeSeconds)
             or nameof(CapitalShip.SlideAccelerationTimeSeconds)
@@ -166,8 +165,11 @@ internal static class ContentEditorInspectorLayout
             nameof(CapitalShip.TurnTimeSeconds) => field.MemberName == nameof(ShipTurnTime.Yaw),
             nameof(CapitalShip.MovementCollision) => field.ContainerType
                 == typeof(MovementCollisionCylinder),
-            nameof(CapitalShip.Model) => field.MemberName
-                is not (nameof(ShipModel.BurningEffect) or nameof(ShipModel.BreakupModelPath)),
+            nameof(CapitalShip.Model) => field
+                .XmlElement.AncestorsAndSelf()
+                .FirstOrDefault(node => node.Parent?.Name == nameof(CapitalShip.Model))
+                ?.Name.LocalName
+                is not (nameof(ShipModel.BurningEffect) or nameof(ShipModel.BreakupModelPaths)),
             "Components" => IsUsedShipComponentField(field),
             _ => true,
         };
@@ -186,9 +188,7 @@ internal static class ContentEditorInspectorLayout
         {
             nameof(ShieldGenerator) => field.MemberName
                 is nameof(ShieldGenerator.Capacity)
-                    or nameof(ShieldGenerator.RechargeRate)
-                    or nameof(ShieldArc.Facing),
-            nameof(SublightEngine) => field.MemberName == nameof(SublightEngine.Thrust),
+                    or nameof(ShieldGenerator.RechargeRate),
             nameof(Hyperdrive) => field.MemberName == nameof(Hyperdrive.Rating),
             nameof(StarfighterBay) => field.MemberName == nameof(StarfighterBay.Capacity),
             nameof(TractorBeam) => field.MemberName
@@ -200,7 +200,7 @@ internal static class ContentEditorInspectorLayout
     }
 
     /// <summary>
-    /// Identifies the supported mounting, aiming, and first-bank settings.
+    /// Identifies the supported mounting, aiming, and bank settings.
     /// </summary>
     /// <param name="field">An authored field in the hardpoint layout.</param>
     /// <returns>Whether the setting contributes to an active mount.</returns>
@@ -210,11 +210,8 @@ internal static class ContentEditorInspectorLayout
         XElement bank = ancestry.FirstOrDefault(node => node.Name == "Bank");
         if (bank != null)
         {
-            if (bank.ElementsBeforeSelf(bank.Name).Any())
-                return false;
-
             XElement setting = ancestry.FirstOrDefault(node => node.Parent == bank);
-            if (setting?.Name == nameof(WeaponData.Projectile))
+            if (setting?.Name == nameof(WeaponBank.Projectile))
                 return ancestry.FirstOrDefault(node => node.Parent == setting)?.Name.LocalName
                     is nameof(ProjectileData.Damage)
                         or nameof(ProjectileData.DeliveryMode)
@@ -231,14 +228,14 @@ internal static class ContentEditorInspectorLayout
                         or nameof(ProjectileData.HullImpactEffect);
 
             return setting?.Name.LocalName
-                is nameof(WeaponData.WeaponType)
-                    or nameof(WeaponData.Range)
-                    or nameof(WeaponData.FiringSoundPaths)
-                    or nameof(WeaponData.ShotsPerVolley)
-                    or nameof(WeaponData.FireIntervalSeconds)
-                    or nameof(WeaponData.RandomCooldownSeconds)
-                    or nameof(WeaponData.Accuracy)
-                    or nameof(WeaponData.AccuracyByTarget);
+                is nameof(WeaponBank.WeaponType)
+                    or nameof(WeaponBank.Range)
+                    or nameof(WeaponBank.FiringSoundPaths)
+                    or nameof(WeaponBank.ShotsPerVolley)
+                    or nameof(WeaponBank.FireIntervalSeconds)
+                    or nameof(WeaponBank.RandomCooldownSeconds)
+                    or nameof(WeaponBank.Accuracy)
+                    or nameof(WeaponBank.AccuracyByTarget);
         }
 
         return ancestry

@@ -307,7 +307,7 @@ namespace Rebellion.Tests.Tactical
             encounter.Selection.ProcessPendingCommands();
 
             Playback playback = encounter.Playbacks.Single();
-            Assert.AreEqual("AllianceFighterSelection", playback.Path);
+            Assert.AreEqual("FighterSelection", playback.Path);
             Assert.IsTrue(playback.Loop);
         }
 
@@ -808,8 +808,7 @@ namespace Rebellion.Tests.Tactical
                 foreach (
                     TacticalCombatSound sound in new[]
                     {
-                        TacticalCombatSound.EmpireFighterSelection,
-                        TacticalCombatSound.AllianceFighterSelection,
+                        TacticalCombatSound.FighterSelection,
                         TacticalCombatSound.LargeCapitalShipSelection,
                         TacticalCombatSound.MediumCapitalShipSelection,
                         TacticalCombatSound.SmallCapitalShipSelection,

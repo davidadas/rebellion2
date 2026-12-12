@@ -92,13 +92,10 @@ namespace Rebellion.Tactical
             }
             foreach (var pair in _recoveries)
             {
-                ActiveBattle.CarrierState savedCarrier = carrierStates[pair.Value.Carrier];
-                if (
-                    !savedCarrier.Recoveries.Any(recovery =>
-                        recovery.FighterID == pair.Key.InstanceID
-                    )
-                )
-                    savedCarrier.Recoveries.Add(
+                ActiveBattle.BayState savedBay = carrierStates[pair.Value.Carrier]
+                    .Bays.Find(bay => bay.ComponentID == pair.Value.BayID);
+                if (!savedBay.Recoveries.Any(recovery => recovery.FighterID == pair.Key.InstanceID))
+                    savedBay.Recoveries.Add(
                         new() { FighterID = pair.Key.InstanceID, Phase = pair.Value.Phase }
                     );
             }
@@ -151,9 +148,7 @@ namespace Rebellion.Tactical
                 Weapon = shot.Weapon,
                 FiringArc = shot.Arc,
                 ComponentID = shot.Mount?.ComponentID,
-                BatteryComponentIDs = shot.BatteryMountIndices is { } indices
-                    ? Array.ConvertAll(indices, index => shot.BatteryHardpoints[index].ComponentID)
-                    : null,
+                BankID = shot.BankID,
                 Strength = shot.Strength,
                 System = command.Change.System,
                 IsRepair = command.Change.IsRepair,
@@ -311,14 +306,6 @@ namespace Rebellion.Tactical
                     $"Queued weapon fire on '{state.SourceID}' has no hardpoint ID."
                 );
 
-            int[] batteryIndices = null;
-            if (state.BatteryComponentIDs != null)
-            {
-                batteryIndices = Array.ConvertAll(state.BatteryComponentIDs, ResolveIndex);
-                // Participation is indexed by current battery order during firing and impact handling.
-                Array.Sort(batteryIndices);
-            }
-
             return new(
                 source,
                 target,
@@ -326,7 +313,7 @@ namespace Rebellion.Tactical
                 state.Strength,
                 state.FiringArc,
                 hardpointIndex,
-                batteryIndices
+                state.BankID
             );
 
             int ResolveIndex(string componentID)

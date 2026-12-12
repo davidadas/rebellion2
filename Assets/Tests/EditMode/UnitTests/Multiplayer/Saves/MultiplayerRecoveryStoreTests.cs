@@ -350,15 +350,14 @@ namespace Rebellion.Tests.Multiplayer
             Assert.Throws<InvalidDataException>(() => _store.ReadState("host"));
         }
 
+        [TestCase("version")]
         [TestCase("campaignID")]
         [TestCase("hostUserID")]
         [TestCase("guestUserID")]
         [TestCase("hostFactionID")]
         [TestCase("guestFactionID")]
         [TestCase("snapshotHash")]
-        public async Task ReadState_HeaderDisagreesWithRetainedWorld_RejectsCheckpointAsync(
-            string field
-        )
+        public async Task ReadState_InvalidHeader_RejectsCheckpointAsync(string field)
         {
             await WriteCheckpointAsync("host");
             string path = Directory.GetFiles(_directory).Single();
@@ -375,6 +374,9 @@ namespace Rebellion.Tests.Multiplayer
             }
             switch (field)
             {
+                case "version":
+                    changed.version = 1;
+                    break;
                 case "campaignID":
                     changed.campaignID = "00000000000000000000000000000001";
                     break;

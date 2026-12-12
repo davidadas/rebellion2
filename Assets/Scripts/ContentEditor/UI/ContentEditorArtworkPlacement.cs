@@ -26,6 +26,56 @@ internal sealed class ContentEditorArtworkPlacement
     }
 
     /// <summary>
+    /// Creates an optional point edited through a drag or numeric fields.
+    /// </summary>
+    /// <param name="record">The record storing the position.</param>
+    /// <param name="owner">The setting containing the optional point.</param>
+    /// <param name="member">The point property name.</param>
+    /// <param name="origin">The authored value when the position is absent.</param>
+    /// <param name="attachOwner">Attaches the parent setting before saving the point.</param>
+    /// <returns>The horizontal and vertical position fields.</returns>
+    internal static ContentEditorArtworkPlacement CreatePoint(
+        ContentPackEditorRecord record,
+        XElement owner,
+        string member,
+        Vector2Int origin = default,
+        Action attachOwner = null
+    )
+    {
+        XElement point =
+            owner.Element(member)
+            ?? new XElement(
+                member,
+                new XElement(nameof(SourcePointLayout.X), origin.x),
+                new XElement(nameof(SourcePointLayout.Y), origin.y)
+            );
+        Action attach = () =>
+        {
+            attachOwner?.Invoke();
+            if (point.Parent == null)
+                owner.Add(point);
+        };
+        return new ContentEditorArtworkPlacement(
+            ContentPackEditorField.CreateOptional(
+                record,
+                point,
+                nameof(SourcePointLayout.X),
+                typeof(int),
+                attachOwner: attach,
+                containerTypeOverride: typeof(SourcePointLayout)
+            ),
+            ContentPackEditorField.CreateOptional(
+                record,
+                point,
+                nameof(SourcePointLayout.Y),
+                typeof(int),
+                attachOwner: attach,
+                containerTypeOverride: typeof(SourcePointLayout)
+            )
+        );
+    }
+
+    /// <summary>
     /// Creates position bindings that attach a complete rectangle only when the author moves it.
     /// </summary>
     /// <param name="record">The theme that owns the position.</param>

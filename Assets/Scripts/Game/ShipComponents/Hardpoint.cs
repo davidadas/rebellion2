@@ -8,7 +8,7 @@ namespace Rebellion.Game.ShipComponents
     /// Represents a weapon mount installed on a ship.
     /// </summary>
     [PersistableObject]
-    public sealed class Hardpoint : ShipComponent, IHardpointEntry
+    public sealed class Hardpoint : ShipComponent
     {
         private float _facingDegrees;
 
@@ -56,38 +56,9 @@ namespace Rebellion.Game.ShipComponents
         public List<string> Muzzles { get; set; }
 
         [PersistableCollectionItem(Name = "Bank")]
-        public List<WeaponData> Banks { get; set; }
+        public List<WeaponBank> Banks { get; set; }
 
-        /// <summary>
-        /// The first bank used by existing combat callers.
-        /// </summary>
-        internal WeaponData Weapon
-        {
-            get => Banks is { Count: > 0 } ? Banks[0] : null;
-            set
-            {
-                if (Banks is not { Count: > 0 })
-                    Banks = value == null ? null : new List<WeaponData> { value };
-                else if (value == null)
-                    Banks.RemoveAt(0);
-                else
-                    Banks[0] = value;
-            }
-        }
-
-        /// <summary>
-        /// The group assigned by the ship's authored hardpoint layout. Null denotes a standalone mount.
-        /// </summary>
-        internal string GroupID { get; set; }
-
-        internal bool UsesTimedFire =>
-            Weapon?.RandomCooldownSeconds is { Min: not null } or { Max: not null }
-            && Weapon?.WeaponType
-                is HardpointWeaponType.LaserCannon
-                    or HardpointWeaponType.Turbolaser
-                    or HardpointWeaponType.IonCannon
-                    or HardpointWeaponType.MissileLauncher
-                    or HardpointWeaponType.TorpedoLauncher;
+        internal bool UsesTimedFire => Banks?.Exists(bank => bank?.UsesTimedFire == true) == true;
 
         /// <summary>
         /// The ship-relative battery selected by the mount's facing.
@@ -172,7 +143,6 @@ namespace Rebellion.Game.ShipComponents
                 Targeting = Targeting?.CreateCopy(),
                 Muzzles = Muzzles == null ? null : new List<string>(Muzzles),
                 Banks = Banks?.ConvertAll(bank => bank.CreateCopy()),
-                GroupID = GroupID,
             };
             CopyComponentStateTo(copy);
             return copy;
@@ -279,7 +249,7 @@ namespace Rebellion.Game.ShipComponents
     /// Defines the firing profile of one bank on a hardpoint.
     /// </summary>
     [PersistableObject]
-    public sealed class WeaponData
+    public sealed class WeaponBank
     {
         /// <summary>
         /// The stable key for this bank within its hardpoint.
@@ -298,14 +268,30 @@ namespace Rebellion.Game.ShipComponents
         public List<string> FiringSoundPaths { get; set; }
 
         /// <summary>
-        /// The ordered muzzle sets fired by this bank. Each step names muzzles on the containing hardpoint.
+        /// The ordered firing steps for the whole volley. Each muzzle in a step fires one shot.
         /// </summary>
         public List<WeaponFireStep> FiringSequence { get; set; }
 
+        /// <summary>
+        /// The delay between firing steps in a volley.
+        /// </summary>
         public float FireIntervalSeconds { get; set; }
-        public int ShotsPerVolley { get; set; } = 1;
+
+        /// <summary>
+        /// The repeat count for a volley without an explicit firing sequence. Defaults to one shot.
+        /// </summary>
+        public int? ShotsPerVolley { get; set; }
 
         public CooldownRange RandomCooldownSeconds { get; set; }
+
+        internal bool UsesTimedFire =>
+            RandomCooldownSeconds is { Min: not null } or { Max: not null }
+            && WeaponType
+                is HardpointWeaponType.LaserCannon
+                    or HardpointWeaponType.Turbolaser
+                    or HardpointWeaponType.IonCannon
+                    or HardpointWeaponType.MissileLauncher
+                    or HardpointWeaponType.TorpedoLauncher;
 
         /// <summary>
         /// The lower bound used by combat callers.
@@ -342,16 +328,28 @@ namespace Rebellion.Game.ShipComponents
         public double? Accuracy { get; set; }
         public Dictionary<WeaponTargetClass, double> AccuracyByTarget { get; set; }
         public ProjectileData Projectile { get; set; } = new();
-        internal int VolleyShots => Math.Max(1, ShotsPerVolley);
+        internal int VolleyShots
+        {
+            get
+            {
+                if (FiringSequence is not { Count: > 0 } sequence)
+                    return Math.Max(1, ShotsPerVolley.GetValueOrDefault());
+
+                int shots = 0;
+                foreach (WeaponFireStep step in sequence)
+                    shots += step.Muzzles.Count;
+                return shots;
+            }
+        }
         internal double VolleyDamage => (Projectile?.Damage ?? 0) * VolleyShots;
 
         /// <summary>
         /// Creates an independent copy of the authored weapon data.
         /// </summary>
         /// <returns>The copied weapon data.</returns>
-        public WeaponData CreateCopy()
+        public WeaponBank CreateCopy()
         {
-            return new WeaponData
+            return new WeaponBank
             {
                 BankID = BankID,
                 WeaponType = WeaponType,
@@ -421,7 +419,6 @@ namespace Rebellion.Game.ShipComponents
     {
         public WeaponDeliveryMode? DeliveryMode { get; set; }
         public double Damage { get; set; }
-        public string DamageType { get; set; }
         public ProjectileDamageFactors DamageFactors { get; set; }
         public Dictionary<WeaponTargetClass, double> DamageMultiplierByTarget { get; set; }
         public float Speed { get; set; }
@@ -439,8 +436,8 @@ namespace Rebellion.Game.ShipComponents
         [PersistableCollectionItem(Name = "Path")]
         public List<string> HullImpactSoundPaths { get; set; }
 
-        public CombatEffect ShieldImpactEffect { get; set; }
-        public CombatEffect HullImpactEffect { get; set; }
+        public ProjectileImpactEffect ShieldImpactEffect { get; set; }
+        public ProjectileImpactEffect HullImpactEffect { get; set; }
         public ProjectileShockwave Shockwave { get; set; }
 
         /// <summary>
@@ -459,8 +456,8 @@ namespace Rebellion.Game.ShipComponents
                 ShieldImpactSoundPaths == null ? null : new(ShieldImpactSoundPaths);
             copy.HullImpactSoundPaths =
                 HullImpactSoundPaths == null ? null : new(HullImpactSoundPaths);
-            copy.ShieldImpactEffect = ShieldImpactEffect?.CreateCopy();
-            copy.HullImpactEffect = HullImpactEffect?.CreateCopy();
+            copy.ShieldImpactEffect = (ProjectileImpactEffect)ShieldImpactEffect?.CreateCopy();
+            copy.HullImpactEffect = (ProjectileImpactEffect)HullImpactEffect?.CreateCopy();
             return copy;
         }
     }
@@ -479,14 +476,26 @@ namespace Rebellion.Game.ShipComponents
         public float Size { get; set; } = 1;
         public float OriginX { get; set; }
         public float OriginY { get; set; }
-        public bool CapitalShipsOnly { get; set; }
 
+        /// <summary>
+        /// Copies the effect and its frame paths.
+        /// </summary>
+        /// <returns>An independent effect.</returns>
         internal CombatEffect CreateCopy()
         {
             CombatEffect copy = (CombatEffect)MemberwiseClone();
             copy.FramePaths = FramePaths == null ? null : new(FramePaths);
             return copy;
         }
+    }
+
+    /// <summary>
+    /// Specifies how a projectile impact appears on its target.
+    /// </summary>
+    [PersistableObject]
+    public sealed class ProjectileImpactEffect : CombatEffect
+    {
+        public bool CapitalShipsOnly { get; set; }
     }
 
     /// <summary>
@@ -525,9 +534,6 @@ namespace Rebellion.Game.ShipComponents
 
         [PersistableAttribute]
         public float Speed { get; set; }
-
-        [PersistableAttribute]
-        public string DamageType { get; set; }
 
         /// <summary>
         /// Copies the shockwave settings.

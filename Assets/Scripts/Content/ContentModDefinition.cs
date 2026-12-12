@@ -160,6 +160,10 @@ public sealed class ContentModIssue
 
     internal bool IsDuplicate { get; }
 
+    internal bool IsMissing { get; }
+
+    internal string RequiredVersion { get; }
+
     /// <summary>
     /// Creates a failed content-mod discovery result.
     /// </summary>
@@ -168,12 +172,16 @@ public sealed class ContentModIssue
     /// <param name="message">The discovery failure.</param>
     /// <param name="blocksSelection">Whether the requested selection must be corrected.</param>
     /// <param name="isDuplicate">Whether the ID refers to multiple installations.</param>
+    /// <param name="isMissing">Whether a remembered release is unavailable.</param>
+    /// <param name="requiredVersion">The unavailable remembered release, when specified.</param>
     public ContentModIssue(
         string id,
         string displayName,
         string message,
         bool blocksSelection = false,
-        bool isDuplicate = false
+        bool isDuplicate = false,
+        bool isMissing = false,
+        string requiredVersion = null
     )
     {
         ID = id ?? string.Empty;
@@ -181,5 +189,7 @@ public sealed class ContentModIssue
         Message = message ?? string.Empty;
         BlocksSelection = blocksSelection;
         IsDuplicate = isDuplicate;
+        IsMissing = isMissing;
+        RequiredVersion = requiredVersion;
     }
 }
