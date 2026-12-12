@@ -2,7 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Xml.Linq;
+using Rebellion.Game.GameEvents;
 using Rebellion.Game.Messages;
+using Rebellion.Game.Scripting;
 using Rebellion.Util.Serialization;
 
 /// <summary>
@@ -27,22 +30,100 @@ internal static class ContentEditorPresentation
                 typeof(MessageDefinition),
                 new GameSerializerSettings { RootName = nameof(MessageDefinition) }
             ).Deserialize(reader);
-        string faction = definition.FactionInstanceID;
         string key = definition.BackgroundImage?.Key;
         if (string.IsNullOrEmpty(key) && definition.MessageType == MessageType.Advice)
             key = "advice";
+        return GetMessageThumbnail(
+            definition.FactionInstanceID,
+            key,
+            themes,
+            definition.GetDefaultImagePath
+        );
+    }
 
+    /// <summary>
+    /// Finds faction themes that can supply artwork for player messages.
+    /// </summary>
+    /// <param name="catalogs">The working pack's catalogs.</param>
+    /// <returns>The theme records in pack order.</returns>
+    internal static IEnumerable<ContentPackEditorRecord> GetPlayableThemeRecords(
+        IReadOnlyList<ContentPackEditorCatalog> catalogs
+    ) =>
+        catalogs
+            .SelectMany(catalog => catalog.Records)
+            .Where(record =>
+                record.Kind == nameof(FactionTheme)
+                && !FactionThemes.IsNeutral(
+                    (string)record.Element.Element(nameof(FactionTheme.FactionInstanceID))
+                )
+            );
+
+    /// <summary>
+    /// Finds artwork for an event from the first message with an authored preview image.
+    /// </summary>
+    /// <param name="record">The authored game event.</param>
+    /// <param name="themes">The available playable faction themes.</param>
+    /// <returns>The scoped illustration address, or null when the event has no static artwork.</returns>
+    internal static string GetEventThumbnail(
+        ContentPackEditorRecord record,
+        IReadOnlyList<FactionTheme> themes
+    )
+    {
+        XElement actions = record.Element.Element(nameof(GameEvent.Actions));
+        if (actions == null)
+            return null;
+
+        foreach (XElement message in actions.Descendants("SendMessage"))
+        {
+            XElement background = message.Element(nameof(SendMessageAction.BackgroundImage));
+            string address = (string)background?.Attribute(nameof(MessageBackgroundImage.Path));
+            string key = (string)background?.Attribute(nameof(MessageBackgroundImage.Key));
+            if (string.IsNullOrWhiteSpace(address) && !string.IsNullOrWhiteSpace(key))
+                address = GetMessageThumbnail(
+                    (string)message.Attribute(nameof(SendMessageAction.RecipientFactionInstanceID)),
+                    key,
+                    themes
+                );
+
+            if (string.IsNullOrWhiteSpace(address))
+                address = (string)
+                    message
+                        .Element(nameof(SendMessageAction.OverlayImage))
+                        ?.Attribute(nameof(MessageImage.Path));
+
+            if (!string.IsNullOrWhiteSpace(address))
+                return address;
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Resolves the configured illustration or the matching faction's theme artwork.
+    /// </summary>
+    /// <param name="faction">The receiving faction, when known.</param>
+    /// <param name="key">The message background key.</param>
+    /// <param name="themes">The available playable faction themes.</param>
+    /// <param name="getDefaultImagePath">The optional authored illustration lookup.</param>
+    /// <returns>The scoped preview image address.</returns>
+    private static string GetMessageThumbnail(
+        string faction,
+        string key,
+        IReadOnlyList<FactionTheme> themes,
+        Func<string, string> getDefaultImagePath = null
+    )
+    {
         foreach (FactionTheme theme in themes)
         {
             if (!string.IsNullOrEmpty(faction) && faction != theme.FactionInstanceID)
                 continue;
-            string address = definition.GetDefaultImagePath(theme.FactionInstanceID);
+            string address = getDefaultImagePath?.Invoke(theme.FactionInstanceID);
             if (string.IsNullOrEmpty(address))
                 address = theme.StrategyWindows?.Messages?.GetDetailImagePath(key);
             if (!string.IsNullOrEmpty(address))
                 return address;
         }
-        return definition.GetDefaultImagePath(faction);
+        return getDefaultImagePath?.Invoke(faction);
     }
 
     /// <summary>

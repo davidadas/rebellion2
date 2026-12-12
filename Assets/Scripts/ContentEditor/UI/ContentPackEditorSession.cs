@@ -39,7 +39,8 @@ internal sealed class ContentPackEditorSession : IDisposable
             record,
             page,
             sector,
-            Selection.Section
+            Selection.Section,
+            Selection.Page
         );
 
     /// <summary>

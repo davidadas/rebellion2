@@ -15,8 +15,6 @@ using UnityEngine;
 /// </summary>
 internal static class ContentEditorContentSections
 {
-    internal const string FactionMissionPresentationPrefix = "mission-presentation/";
-
     internal static readonly IReadOnlyList<string> FactionMissionIconKeys =
         ContentPackEditorFieldSchema
             .MissionIDs.Where(id => id != MissionTypeIDs.Research)
@@ -546,26 +544,11 @@ internal static class ContentEditorContentSections
     /// Identifies discrete image artwork authored by a faction theme.
     /// </summary>
     /// <param name="field">A theme property.</param>
-    /// <param name="neutral">Whether the field belongs to the pack's neutral theme.</param>
     /// <returns>Whether the property is editable standalone faction artwork.</returns>
-    internal static bool IsFactionArtworkField(
-        ContentPackEditorField field,
-        bool neutral = false
-    ) =>
-        field.Record.Kind == "FactionTheme"
+    internal static bool IsFactionArtworkField(ContentPackEditorField field) =>
+        field.Record.Kind == nameof(FactionTheme)
         && field.MediaType == ContentPackEditorMediaType.Image
-        && !field.IsMediaDirectory
-        && (
-            field.Group != nameof(FactionTheme.MissionIcons)
-            || !neutral
-            || MissionIconKeys.UsesSharedArtwork(
-                field
-                    .XmlElement.Ancestors(nameof(MissionIconTheme))
-                    .FirstOrDefault()
-                    ?.Element(nameof(MissionIconTheme.Key))
-                    ?.Value
-            )
-        );
+        && !field.IsMediaDirectory;
 
     /// <summary>
     /// Identifies faction backgrounds retained for unit artwork workflows.
@@ -584,6 +567,19 @@ internal static class ContentEditorContentSections
         field.Record.Kind == nameof(FactionTheme)
         && field.MediaType == ContentPackEditorMediaType.Image
         && field.Group == nameof(FactionTheme.MissionIcons);
+
+    /// <summary>
+    /// Maps mission art variants to the mission type used by gameplay rules.
+    /// </summary>
+    /// <param name="mission">The mission page's identifier or research icon key.</param>
+    /// <returns>The mission type configured in faction rules.</returns>
+    internal static string GetMissionTypeID(string mission) =>
+        mission
+            is MissionIconKeys.ResearchShipDesign
+                or MissionIconKeys.ResearchFacilityDesign
+                or MissionIconKeys.ResearchTroopTraining
+            ? MissionTypeIDs.Research
+            : mission;
 
     /// <summary>
     /// Projects both icon slots for a mission, creating missing XML only when a value is assigned.
@@ -662,6 +658,7 @@ internal static class ContentEditorContentSections
             valueTypeOverride: typeof(string),
             groupOverride: nameof(FactionTheme.MissionIcons),
             caption: caption,
+            detach: () => element.Remove(),
             parentOverride: icon
         );
     }
@@ -677,7 +674,7 @@ internal static class ContentEditorContentSections
         bool neutral = false
     ) =>
         (
-            IsFactionArtworkField(field, neutral)
+            IsFactionArtworkField(field)
             || IsWindowRegionField(field)
             || IsPlanetaryResultPositionField(field)
         )
@@ -749,6 +746,7 @@ internal static class ContentEditorContentSections
         && field.XmlElement.Parent.Parent.Parent?.Name.LocalName
             is "Status"
                 or "Missions"
+                or nameof(StrategyWindowsTheme.MissionCreate)
                 or "Messages"
                 or "Fleet"
                 or "Facility"
@@ -818,7 +816,7 @@ internal static class ContentEditorContentSections
             return Array.Empty<ContentPackEditorField>();
         List<ContentPackEditorField> fields = theme
             .GetFields()
-            .Where(field => IsFactionArtworkField(field, neutral))
+            .Where(IsFactionArtworkField)
             .ToList();
         XElement defaults = theme.Element.Element(nameof(FactionTheme.ArtworkDefaults));
         XElement owner = defaults ?? new XElement(nameof(FactionTheme.ArtworkDefaults));
@@ -1461,10 +1459,9 @@ internal static class ContentEditorContentSections
                 && field.Group != descriptionMember
             );
         string[] optional =
-        {
-            standalone ? "ImagePath" : "EncyclopediaImagePath",
-            descriptionMember,
-        };
+            standalone && (string)record.Element.Element("Category") == "Mission"
+                ? new[] { "DisplayName", "ImagePath", descriptionMember }
+                : new[] { standalone ? "ImagePath" : "EncyclopediaImagePath", descriptionMember };
         foreach (string member in optional)
             if (!fields.Any(field => field.Group == member))
                 fields.Add(record.GetField(member));

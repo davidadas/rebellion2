@@ -90,6 +90,41 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [UnityTest]
+        public IEnumerator RenderProject_EventMessage_ShowsTheBackgroundInItsRow()
+        {
+            ContentPackEditorCatalog events = project
+                .GetCatalogs()
+                .First(catalog => catalog.CanAddEvent);
+            XDocument xml = XDocument.Parse(events.Document.Text);
+            const string address = "Pack/Factions/Alliance/Strategy/Messages/Images/advice";
+            const string id = "EVENT_SIDEBAR_TEST";
+            xml.Root.Add(
+                new XElement(
+                    "GameEvent",
+                    new XElement("InstanceID", id),
+                    new XElement(
+                        "Actions",
+                        new XElement(
+                            "SendMessage",
+                            new XAttribute("RecipientFactionInstanceID", "FNALL1"),
+                            new XElement("BackgroundImage", new XAttribute("Path", address))
+                        )
+                    )
+                )
+            );
+            project.SetDocumentText(events.Document, xml.ToString());
+            workspace.RenderProject(project, assets);
+            Texture expected = assets.GetTexture(address);
+
+            GetSidebarSearch().text = id;
+            for (int frame = 0; frame < 4; frame++)
+                yield return null;
+
+            Assert.That(expected, Is.Not.Null);
+            Assert.That(GetThumbnail(id), Is.SameAs(expected));
+        }
+
+        [UnityTest]
         public IEnumerator RenderProject_FinderThumbnailWhileTyping_KeepsSearchFocused()
         {
             RequireGraphics();
@@ -228,12 +263,16 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         /// <summary>
-        /// Opens the first event and lays out its canvas for the PlayMode checks.
+        /// Selects an event and lays out its canvas for the PlayMode checks.
         /// </summary>
         /// <returns>The displayed graph viewport.</returns>
         private RectTransform OpenEventCanvas()
         {
-            workspace.RenderProject(project, assets, selectFirstEvent: true);
+            ContentPackEditorRecord gameEvent = project
+                .GetCatalogs()
+                .First(catalog => catalog.CanAddEvent)
+                .Records.First();
+            SelectRecord(gameEvent);
             Canvas.ForceUpdateCanvases();
             return (RectTransform)
                 view.GetComponentInChildren<ContentEventCanvasViewport>().transform;

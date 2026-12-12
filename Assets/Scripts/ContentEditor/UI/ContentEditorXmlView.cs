@@ -292,16 +292,18 @@ public sealed class ContentEditorXmlView : MonoBehaviour
     /// Opens the editable XML block containing a requested field.
     /// </summary>
     /// <param name="field">The field whose XML block should be selected.</param>
-    internal void SelectFieldScope(ContentPackEditorField field)
+    /// <returns>Whether an editable block contains the field.</returns>
+    internal bool SelectFieldScope(ContentPackEditorField field)
     {
         for (int index = 0; index < scopes.Count; index++)
         {
             if (field.XmlElement.AncestorsAndSelf().Contains(scopes[index].Element))
             {
                 SelectScope(index);
-                return;
+                return true;
             }
         }
+        return false;
     }
 
     /// <summary>

@@ -1243,10 +1243,8 @@ public sealed partial class ContentEditorFormView
             {
                 target.SetGuidesVisible(interfaceGuides.isOn);
                 target.SetEditorSelection(
-                    (
-                        !layoutSelected
-                        || target.name.StartsWith("InterfaceRegion-", StringComparison.Ordinal)
-                    ) && RepresentsInterfaceElement(target, edited)
+                    (!layoutSelected || target.IsContentRegion)
+                        && RepresentsInterfaceElement(target, edited)
                 );
             }
         }
@@ -1727,7 +1725,11 @@ public sealed partial class ContentEditorFormView
                         swap ? "Swap" : "Close",
                         swap
                             ? nameof(PlanetSectorWindowLayout.SwapButton)
-                            : nameof(PlanetSectorWindowLayout.CloseButton)
+                            : nameof(PlanetSectorWindowLayout.CloseButton),
+                        normal: swap ? nameof(PlanetSectorWindowLayout.SwapButtonImagePath) : null,
+                        pressed: swap
+                            ? nameof(PlanetSectorWindowLayout.SwapButtonPressedImagePath)
+                            : null
                     )
                 );
             }
@@ -2198,6 +2200,14 @@ public sealed partial class ContentEditorFormView
         {
             "Status window" => new[] { ("StatusWindow", "Status", "Layout") },
             "Missions" => new[] { ("MissionsWindow", "Missions", "Layout") },
+            ContentEditorContentSections.MissionCreateCategory => new[]
+            {
+                (
+                    "MissionCreateWindow",
+                    nameof(StrategyWindowsTheme.MissionCreate),
+                    nameof(MissionCreateWindowTheme.Layout)
+                ),
+            },
             "Messages" => new[]
             {
                 (ContentEditorArtworkWindowPreview.MessagesWindowName, "Messages", "Layout"),
@@ -2357,6 +2367,8 @@ public sealed partial class ContentEditorFormView
             return status.LayoutRegions;
         if (window.TryGetComponent(out MissionsWindowView missions))
             return missions.LayoutRegions;
+        if (window.TryGetComponent(out MissionCreateWindowView missionCreate))
+            return missionCreate.LayoutRegions;
         if (window.TryGetComponent(out MessagesWindowView messages))
             return messages.LayoutRegions;
         if (window.TryGetComponent(out DefenseWindowView defense))
@@ -2404,8 +2416,21 @@ public sealed partial class ContentEditorFormView
         )
             return;
         window.TryGetComponent(out FacilityWindowView facilityWindow);
+        bool missionControls = window.TryGetComponent<MissionCreateWindowView>(out _);
         foreach (var region in interfaceRegions.Where(region => region.Window == windowName))
         {
+            ContentEditorArtworkPlacement position = new(region.Fields[0], region.Fields[1]);
+            if (missionControls)
+            {
+                if (region.Artwork && region.Artwork.gameObject.activeInHierarchy)
+                {
+                    ContentEditorArtworkEditTarget control =
+                        region.Artwork.GetComponent<ContentEditorArtworkEditTarget>()
+                        ?? region.Artwork.gameObject.AddComponent<ContentEditorArtworkEditTarget>();
+                    control.BindControlPlacement(position, OpenWindowArtwork);
+                }
+                continue;
+            }
             if (
                 facilityWindow?.IsRegionVisible(region.Member) == false
                 || window.TryGetComponent(out MessagesWindowView messages)
@@ -2440,7 +2465,6 @@ public sealed partial class ContentEditorFormView
                 bounds.height
             );
             target.gameObject.SetActive(true);
-            ContentEditorArtworkPlacement position = new(region.Fields[0], region.Fields[1]);
             if (region.Fields.Length == 4)
                 target.BindResizableArea(
                     position,

@@ -69,6 +69,7 @@ public sealed class ContentPackEditorField
         );
     internal ContentPackEditorRecord Record => record;
     internal XElement XmlElement => element;
+    internal XAttribute XmlAttribute => attribute;
     internal XName XmlAttributeName => attribute?.Name;
     internal XElement Container => parentOverride ?? element.Parent;
     internal bool IsIdentity =>
