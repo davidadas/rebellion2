@@ -6,6 +6,7 @@ using System.Xml.Linq;
 using System.Xml.Schema;
 using Rebellion.Game;
 using Rebellion.Game.Messages;
+using Rebellion.Game.ShipComponents;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -349,6 +350,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     public event Action PreviewCancelled;
     internal event Action<ContentPackEditorRecord> DuplicateRequested;
     internal event Action<ContentPackEditorCatalog, string> AddUnitRequested;
+    internal event Action<ContentPackEditorRecord, string, bool> ShipEquipmentChangeRequested;
     internal event Action<ContentPackEditorCatalog> AddTraitRequested;
     internal event Action<ContentPackEditorCatalog> AddEventRequested;
     internal event Action AddFactionRequested;
@@ -630,6 +632,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             generationTabs[index].onClick.AddListener(() => ShowSection(caption));
         }
         form.AddMessageRequested += ShowAddMessageMenu;
+        form.AddShipEquipmentRequested += ShowAddShipEquipmentMenu;
         form.MissionReportOverrideRequested += ForwardMissionReportOverride;
         form.AddNamePoolRequested += RequestNamePool;
         form.RemoveMessageRequested += ConfirmRemoveMessage;
@@ -728,6 +731,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             xml.ScopeRequested -= RequestXmlScope;
             form.WidthChanged -= HandleFieldAreaResize;
             form.AddMessageRequested -= ShowAddMessageMenu;
+            form.AddShipEquipmentRequested -= ShowAddShipEquipmentMenu;
             form.MissionReportOverrideRequested -= ForwardMissionReportOverride;
             form.AddNamePoolRequested -= RequestNamePool;
             form.RemoveMessageRequested -= ConfirmRemoveMessage;
@@ -3932,6 +3936,37 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                 ))
                 .ToArray()
         );
+    }
+
+    /// <summary>
+    /// Offers the components that can be authored for the selected ship.
+    /// </summary>
+    /// <param name="anchor">The ship form's equipment button.</param>
+    private void ShowAddShipEquipmentMenu(Button anchor)
+    {
+        if (!CommitFields())
+            return;
+        ContentPackEditorRecord ship = selectedRecord;
+        List<ContentEditorMenuCommand> commands = ContentEditorUnitFactory
+            .GetShipEquipmentTypes(ship.Kind)
+            .Select(kind => new ContentEditorMenuCommand(
+                ContentPackEditorField.FormatName(kind),
+                () => ShipEquipmentChangeRequested?.Invoke(ship, kind, true)
+            ))
+            .ToList();
+        if (ship.Element.Element("Components")?.Element(nameof(GravityWellGenerator)) != null)
+            commands.Add(
+                new ContentEditorMenuCommand(
+                    "Remove gravity well generator",
+                    () =>
+                        ShipEquipmentChangeRequested?.Invoke(
+                            ship,
+                            nameof(GravityWellGenerator),
+                            false
+                        )
+                )
+            );
+        ShowMenu(anchor, commands.ToArray());
     }
 
     /// <summary>

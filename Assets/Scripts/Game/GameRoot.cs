@@ -153,17 +153,19 @@ namespace Rebellion.Game
             set => _gameSpeed = value;
         }
 
-        [PersistableMember(Name = nameof(ActiveBattle))]
         private ActiveBattle _activeBattle;
 
         /// <summary>
         /// Gets the independently persisted battle currently in progress.
         /// </summary>
-        [PersistableIgnore]
         public ActiveBattle ActiveBattle
         {
             get => _activeBattle;
-            set => _activeBattle = value;
+            set
+            {
+                value?.ValidateResumeState();
+                _activeBattle = value;
+            }
         }
 
         // Game events.
@@ -766,6 +768,21 @@ namespace Rebellion.Game
                 node.SetParent(oldParent);
                 throw;
             }
+        }
+
+        /// <summary>
+        /// Applies a batch of validated parent changes after releasing every old slot.
+        /// </summary>
+        /// <param name="moves">Distinct nodes with existing parents and validated destinations.</param>
+        internal void ApplyNodeMoves(IReadOnlyList<(ISceneNode Node, ContainerNode Parent)> moves)
+        {
+            foreach (var (node, _) in moves)
+                node.GetParent().RemoveChild(node);
+
+            foreach ((ISceneNode node, ContainerNode parent) in moves)
+                parent.AddChild(node);
+            foreach ((ISceneNode node, ContainerNode parent) in moves)
+                node.SetParent(parent);
         }
 
         /// <summary>

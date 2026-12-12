@@ -1218,7 +1218,9 @@ public sealed class ContentPackEditorProject : IDisposable
         RequireOwnedDocument(document);
         if (document.IsModManifest)
             throw new InvalidOperationException("Edit the mod's name and version in Mod settings.");
-        XDocument.Parse(text);
+        XDocument candidate = XDocument.Parse(text);
+        if (ContentEditorUnitFactory.AssignCatalogComponentIDs(candidate.Root, Mod?.ID))
+            text = candidate.ToString();
         using (BeginEdit(document.DisplayName))
         {
             document.SetText(text);
@@ -1253,6 +1255,14 @@ public sealed class ContentPackEditorProject : IDisposable
         if (scope.IsAuthoredDocument)
         {
             ContentPackEditorDocument document = source.Catalog.Document;
+            if (
+                ContentEditorUnitFactory.AssignCatalogComponentIDs(
+                    replacement,
+                    Mod?.ID,
+                    document.LastValidText
+                )
+            )
+                text = replacement.ToString();
             using (BeginEdit(document.DisplayName))
             {
                 document.RestoreText(text);
@@ -1305,6 +1315,28 @@ public sealed class ContentPackEditorProject : IDisposable
             current,
             ContentEditorXmlScope.FindInCopy(owner, current.DocumentRecord.Element.Document)
         );
+    }
+
+    /// <summary>
+    /// Changes installed equipment through the same validation and history as an XML edit.
+    /// </summary>
+    /// <param name="ship">The project-owned ship definition.</param>
+    /// <param name="kind">The installed equipment type.</param>
+    /// <param name="install">Whether to install or remove a component.</param>
+    /// <returns>The edited ship.</returns>
+    internal ContentPackEditorRecord ChangeShipEquipment(
+        ContentPackEditorRecord ship,
+        string kind,
+        bool install
+    )
+    {
+        RequireOwnedRecord(ship);
+        XElement edited = new(ship.Element);
+        if (install)
+            ContentEditorUnitFactory.AddShipEquipment(edited, kind);
+        else
+            edited.Element("Components")?.Elements(kind).LastOrDefault()?.Remove();
+        return SetXml(new ContentEditorXmlScope(ship, ship.Element, ship.Name), edited.ToString());
     }
 
     /// <summary>

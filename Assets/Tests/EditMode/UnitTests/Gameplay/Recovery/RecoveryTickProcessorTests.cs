@@ -5,6 +5,7 @@ using Rebellion.Game;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Results;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 using Rebellion.Util.Random;
@@ -1099,14 +1100,15 @@ namespace Rebellion.Tests.Gameplay
         {
             (GameRoot game, Planet planet) = BuildScene();
             CapitalShip ship = CreateSystemDamagedShip(game, planet);
-            ship.SystemDamage = new CapitalShipSystemDamage
+            ship.ShieldGenerator = new ShieldGenerator { CurrentHealth = 75 };
+            var weapon = new Hardpoint { CurrentHealth = 75 };
+            ship.Components.Hardpoints.Add(weapon);
+            var tractor = new TractorBeam { CurrentHealth = 75 };
+            ship.Components.Items.Add(tractor);
+            ship.Hyperdrives = new[]
             {
-                Shields = 1,
-                Weapons = 1,
-                TractorBeam = 1,
-                Engines = 1,
-                PrimaryHyperdrive = 1,
-                BackupHyperdrive = 1,
+                new Hyperdrive { Rating = 1, CurrentHealth = 0 },
+                new Hyperdrive { Rating = 2, CurrentHealth = 0 },
             };
             game.Random = new FixedRandomProvider(new[] { 0.0, (selected + 0.5) / 6 });
             game.CurrentTick = 10;
@@ -1114,17 +1116,17 @@ namespace Rebellion.Tests.Gameplay
             processor.ProcessTick(game);
             game.CurrentTick = 40;
             processor.ProcessTick(game);
-            int[] damage =
+            ShipComponent[] parts =
             {
-                ship.SystemDamage.Shields,
-                ship.SystemDamage.Weapons,
-                ship.SystemDamage.TractorBeam,
-                ship.SystemDamage.Engines,
-                ship.SystemDamage.PrimaryHyperdrive,
-                ship.SystemDamage.BackupHyperdrive,
+                ship.ShieldGenerator,
+                weapon,
+                tractor,
+                ship.SublightEngine,
+                ship.Hyperdrives[0],
+                ship.Hyperdrives[1],
             };
-            Assert.AreEqual(0, damage[selected]);
-            Assert.AreEqual(5, ship.SystemDamage.Total);
+            Assert.IsNull(parts[selected].CurrentHealth);
+            Assert.AreEqual(5, parts.Count(part => part.NeedsRepair));
         }
 
         [Test]
@@ -1137,7 +1139,7 @@ namespace Rebellion.Tests.Gameplay
             processor.ProcessTick(game);
             game.CurrentTick = 39;
             processor.ProcessTick(game);
-            Assert.AreEqual(1, ship.SystemDamage.Engines);
+            Assert.AreEqual(75, ship.SublightEngine.CurrentHealth);
         }
 
         [Test]
@@ -1173,7 +1175,7 @@ namespace Rebellion.Tests.Gameplay
             processor.ProcessTick(game);
             game.CurrentTick = 40;
             processor.ProcessTick(game);
-            Assert.AreEqual(1, ship.SystemDamage.Engines);
+            Assert.AreEqual(75, ship.SublightEngine.CurrentHealth);
         }
 
         [Test]
@@ -1189,14 +1191,52 @@ namespace Rebellion.Tests.Gameplay
             processor.ProcessTick(game);
 
             Assert.AreEqual(90, ship.CurrentHullStrength);
-            Assert.AreEqual(1, ship.SystemDamage.Engines);
+            Assert.AreEqual(75, ship.SublightEngine.CurrentHealth);
 
             game.CurrentTick = 31;
             processor.ProcessTick(game);
 
             Assert.AreEqual(100, ship.CurrentHullStrength);
-            Assert.AreEqual(0, ship.SystemDamage.Engines);
+            Assert.IsNull(ship.SublightEngine.CurrentHealth);
             Assert.AreEqual(0, ship.NextRepairTick);
+        }
+
+        [TestCase(100, true, 100, 0.0, 25)]
+        [TestCase(2000, true, 100, 0.0, 25)]
+        [TestCase(100, false, 100, 0.0, 25)]
+        [TestCase(2000, false, 100, 0.0, 25)]
+        [TestCase(100, true, 0, 0.0, 20)]
+        [TestCase(100, true, 50, 0.99, 20)]
+        [TestCase(100, false, 50, 0.99, 20)]
+        public void ProcessTick_PartialComponentRepair_UsesDamageControlAndComponentHealth(
+            int hull,
+            bool hyperdrive,
+            int damageControl,
+            double roll,
+            int expectedHealth
+        )
+        {
+            (GameRoot game, Planet planet) = BuildScene();
+            CapitalShip ship = CreateSystemDamagedShip(game, planet);
+            ship.MaxHullStrength = hull;
+            ship.CurrentHullStrength = hull;
+            ship.SublightEngine.CurrentHealth = null;
+            ShipComponent part = hyperdrive
+                ? new Hyperdrive { Rating = 100 }
+                : new GravityWellGenerator();
+            part.Health = 50;
+            part.CurrentHealth = 20;
+            ship.Components.Items.Add(part);
+            ship.DamageControl = damageControl;
+            game.Random = new FixedRandomProvider(new[] { roll });
+
+            RecoveryTickProcessor processor = new();
+            game.CurrentTick = 10;
+            processor.ProcessTick(game);
+            game.CurrentTick = 40;
+            processor.ProcessTick(game);
+
+            Assert.AreEqual(expectedHealth, part.CurrentHealth);
         }
 
         /// <summary>
@@ -1216,7 +1256,7 @@ namespace Rebellion.Tests.Gameplay
                 ManufacturingStatus = ManufacturingStatus.Complete,
                 DamageControl = 100,
             };
-            ship.SystemDamage.Engines = 1;
+            ship.SublightEngine = new SublightEngine { ComponentID = "engine", CurrentHealth = 75 };
             Fleet fleet = EntityFactory.CreateFleet("repair-fleet", "empire");
             game.AttachNode(fleet, planet);
             game.AttachNode(ship, fleet);

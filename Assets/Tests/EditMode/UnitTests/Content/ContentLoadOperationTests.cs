@@ -321,7 +321,10 @@ namespace Rebellion.Tests.Content
                 WriteModText(
                     shields,
                     shipCatalog,
-                    $"<CapitalShips Inherit='true'><CapitalShip><TypeID>CSAL001</TypeID><MaxShieldStrength>{240 + variant}</MaxShieldStrength></CapitalShip></CapitalShips>"
+                    "<CapitalShips Inherit='true'><CapitalShip><TypeID>CSAL001</TypeID>"
+                        + "<Components><ShieldGenerator ComponentID='shield-generator-1'>"
+                        + $"<Capacity>{240 + variant}</Capacity>"
+                        + "</ShieldGenerator></Components></CapitalShip></CapitalShips>"
                 );
                 WriteModText(
                     names,
@@ -540,6 +543,28 @@ namespace Rebellion.Tests.Content
 
             CollectionAssert.AreEqual(before, File.ReadAllBytes(_settingsPath));
             Assert.IsFalse(operation.BeginRecovery());
+        }
+
+        [Test]
+        public void PrepareSavedGameAsync_UnsupportedEmbeddedVersion_RejectsBeforePreparingContent()
+        {
+            SaveGame(_fixturePack);
+            string path = _saves.GetSaveFilePath("campaign");
+            XDocument xml = XDocument.Load(path);
+            int version = GameMetadata.CurrentSaveVersion - 1;
+            xml.Root.Element(nameof(GameRoot.Metadata))
+                .SetElementValue(nameof(GameMetadata.SaveVersion), version);
+            xml.Save(path);
+            File.SetLastWriteTimeUtc(
+                _saves.GetSaveMetadataFilePath("campaign"),
+                File.GetLastWriteTimeUtc(path).AddMinutes(1)
+            );
+            ContentLoadOperation operation = CreateOperation();
+
+            InvalidDataException error = Assert.ThrowsAsync<InvalidDataException>(() =>
+                operation.PrepareSavedGameAsync(_saves, "campaign")
+            );
+            StringAssert.Contains($"uses format version {version}", error.Message);
         }
 
         [Test]

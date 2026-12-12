@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Xml.Linq;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 
 /// <summary>
@@ -44,6 +46,8 @@ internal static class ContentEditorInspectorLayout
     internal static IReadOnlyList<ContentPackEditorField> GetFields(ContentPackEditorRecord record)
     {
         List<ContentPackEditorField> fields = record.GetFields().ToList();
+        if (record.Kind is nameof(CapitalShip) or nameof(Starfighter))
+            fields.RemoveAll(field => !IsUsedShipField(field));
         if (record.Kind == nameof(Officer))
         {
             fields.RemoveAll(field => field.Group == nameof(Officer.VoiceSet));
@@ -72,11 +76,6 @@ internal static class ContentEditorInspectorLayout
         foreach (string member in ContentEditorUnitArtworkLayout.GetMembers(record.Kind))
             if (!fields.Any(field => field.MemberName == member))
                 fields.Add(record.GetField(member));
-        if (
-            record.Kind is "CapitalShip" or "Starfighter"
-            && !fields.Any(field => field.MemberName == nameof(CapitalShip.HyperdriveCount))
-        )
-            fields.Add(record.GetField(nameof(CapitalShip.HyperdriveCount)));
         if (record.Kind == "Faction")
         {
             string[] members =
@@ -89,8 +88,7 @@ internal static class ContentEditorInspectorLayout
         }
         if (record.Kind == "Starfighter")
         {
-            fields.RemoveAll(field => field.MemberName == "Roles");
-            foreach (string member in new[] { "Role", "FormationPriority" })
+            foreach (string member in new[] { "Role", nameof(Starfighter.FormationOrder) })
             {
                 fields.RemoveAll(field => field.MemberName == member);
                 fields.Add(record.GetField(member));
@@ -147,6 +145,114 @@ internal static class ContentEditorInspectorLayout
     }
 
     /// <summary>
+    /// Limits ship controls to settings consumed by the game and its presentation.
+    /// </summary>
+    /// <param name="field">The authored ship field.</param>
+    /// <returns>Whether to show the field in the inspector.</returns>
+    private static bool IsUsedShipField(ContentPackEditorField field) =>
+        field.Group switch
+        {
+            nameof(CapitalShip.ReverseSpeed)
+            or nameof(CapitalShip.ForwardAccelerationTimeSeconds)
+            or nameof(CapitalShip.ForwardDecelerationTimeSeconds)
+            or nameof(CapitalShip.SlideAccelerationTimeSeconds)
+            or nameof(CapitalShip.SlideDecelerationTimeSeconds)
+            or nameof(CapitalShip.SideSlipDampingSeconds)
+            or nameof(CapitalShip.RotationDampingSeconds)
+            or nameof(CapitalShip.BankingConstant) => false,
+            nameof(CapitalShip.MaximumVelocity) => field.MemberName
+                == nameof(System.Numerics.Vector3.Z),
+            nameof(CapitalShip.TurnTimeSeconds) => field.MemberName == nameof(ShipTurnTime.Yaw),
+            nameof(CapitalShip.MovementCollision) => field.ContainerType
+                == typeof(MovementCollisionCylinder),
+            nameof(CapitalShip.Model) => field
+                .XmlElement.AncestorsAndSelf()
+                .FirstOrDefault(node => node.Parent?.Name == nameof(CapitalShip.Model))
+                ?.Name.LocalName
+                is not (nameof(ShipModel.BurningEffect) or nameof(ShipModel.BreakupModelPaths)),
+            "Components" => IsUsedShipComponentField(field),
+            _ => true,
+        };
+
+    /// <summary>
+    /// Identifies controls backed by the installed equipment used in combat.
+    /// </summary>
+    /// <param name="field">A field beneath the ship's components.</param>
+    /// <returns>Whether combat uses the setting.</returns>
+    private static bool IsUsedShipComponentField(ContentPackEditorField field)
+    {
+        XElement component = field
+            .XmlElement.AncestorsAndSelf()
+            .FirstOrDefault(node => node.Parent?.Name == "Components");
+        return component?.Name.LocalName switch
+        {
+            nameof(ShieldGenerator) => field.MemberName
+                is nameof(ShieldGenerator.Capacity)
+                    or nameof(ShieldGenerator.RechargeRate),
+            nameof(Hyperdrive) => field.MemberName == nameof(Hyperdrive.Rating),
+            nameof(StarfighterBay) => field.MemberName == nameof(StarfighterBay.Capacity),
+            nameof(TractorBeam) => field.MemberName
+                is nameof(TractorBeam.Power)
+                    or nameof(TractorBeam.Range),
+            "Hardpoints" => IsUsedHardpointField(field),
+            _ => false,
+        };
+    }
+
+    /// <summary>
+    /// Identifies the supported mounting, aiming, and bank settings.
+    /// </summary>
+    /// <param name="field">An authored field in the hardpoint layout.</param>
+    /// <returns>Whether the setting contributes to an active mount.</returns>
+    private static bool IsUsedHardpointField(ContentPackEditorField field)
+    {
+        var ancestry = field.XmlElement.AncestorsAndSelf().ToArray();
+        XElement bank = ancestry.FirstOrDefault(node => node.Name == "Bank");
+        if (bank != null)
+        {
+            XElement setting = ancestry.FirstOrDefault(node => node.Parent == bank);
+            if (setting?.Name == nameof(WeaponBank.Projectile))
+                return ancestry.FirstOrDefault(node => node.Parent == setting)?.Name.LocalName
+                    is nameof(ProjectileData.Damage)
+                        or nameof(ProjectileData.DeliveryMode)
+                        or nameof(ProjectileData.Speed)
+                        or nameof(ProjectileData.LifetimeSeconds)
+                        or nameof(ProjectileData.Length)
+                        or nameof(ProjectileData.Width)
+                        or nameof(ProjectileData.EffectDurationSeconds)
+                        or nameof(ProjectileData.ColorHex)
+                        or nameof(ProjectileData.DamageMultiplierByTarget)
+                        or nameof(ProjectileData.ShieldImpactSoundPaths)
+                        or nameof(ProjectileData.HullImpactSoundPaths)
+                        or nameof(ProjectileData.ShieldImpactEffect)
+                        or nameof(ProjectileData.HullImpactEffect);
+
+            return setting?.Name.LocalName
+                is nameof(WeaponBank.WeaponType)
+                    or nameof(WeaponBank.Range)
+                    or nameof(WeaponBank.FiringSoundPaths)
+                    or nameof(WeaponBank.ShotsPerVolley)
+                    or nameof(WeaponBank.FireIntervalSeconds)
+                    or nameof(WeaponBank.RandomCooldownSeconds)
+                    or nameof(WeaponBank.Accuracy)
+                    or nameof(WeaponBank.AccuracyByTarget);
+        }
+
+        return ancestry
+            .FirstOrDefault(node => node.Parent?.Name == nameof(Hardpoint))
+            ?.Name.LocalName
+            is nameof(Hardpoint.Position)
+                or nameof(Hardpoint.FacingDegrees)
+                or nameof(Hardpoint.FiringArcs)
+                or nameof(Hardpoint.ModelPath)
+                or nameof(Hardpoint.ModelNodePath)
+                or nameof(Hardpoint.YawPivot)
+                or nameof(Hardpoint.PitchPivot)
+                or nameof(Hardpoint.Targeting)
+                or nameof(Hardpoint.Muzzles);
+    }
+
+    /// <summary>
     /// Gets a stable section order without reordering fields inside their authored group.
     /// </summary>
     /// <param name="field">The field to place.</param>
@@ -172,12 +278,6 @@ internal static class ContentEditorInspectorLayout
             "DisplayName" => 0,
             "TypeID" or "InstanceID" => 1,
             nameof(ContentFactionDefinition.EditorIconImagePath) => 2,
-            "LaserCannon" => 2,
-            "LaserRange" => 3,
-            "IonCannon" => 4,
-            "IonRange" => 5,
-            "Torpedoes" => 6,
-            "TorpedoRange" => 7,
             "GarrisonTroopTypeID" => 0,
             "UprisingResistance" => 1,
             "CivilianBombardmentCoreSupportPenalty" => 2,

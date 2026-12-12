@@ -1142,21 +1142,17 @@ public static class ContentPackLoader
             pack.EncyclopediaEntriesPath,
             nameof(EncyclopediaEntries)
         );
-        FactionThemes themes = new();
-        foreach (
-            string path in ResolveThemePaths(
+        string[] themePaths = ResolveThemePaths(
                 pack,
                 factions,
                 path => ContentXmlOverrides.Load(fileResolver, _packAddressPrefix + path)
             )
-        )
-            themes.AddRange(
-                FactionThemes.Read(
-                    ContentXmlOverrides.Load(presentationResolver, _packAddressPrefix + path)
-                )
-            );
-        if (themes.Count(theme => FactionThemes.IsNeutral(theme.FactionInstanceID)) != 1)
-            throw new InvalidDataException("A game pack must define exactly one Neutral theme.");
+            .ToArray();
+        FactionThemes themes = LoadFactionThemes(presentationResolver, themePaths);
+        // Cue selection participates in the synchronized encounter's random stream.
+        FactionThemes combatAudioThemes = ReferenceEquals(fileResolver, presentationResolver)
+            ? themes
+            : LoadFactionThemes(fileResolver, themePaths);
 
         List<Faction> factionData = new List<Faction>();
         List<CapitalShip> capitalShips = new List<CapitalShip>();
@@ -1221,8 +1217,30 @@ public static class ContentPackLoader
             messageDefinitions,
             encyclopediaEntries,
             themes,
-            officerTraits
+            officerTraits,
+            combatAudioThemes
         );
+    }
+
+    /// <summary>
+    /// Composes and validates the declared faction themes for a content layer.
+    /// </summary>
+    /// <param name="resolver">The layer used to compose theme overrides.</param>
+    /// <param name="themePaths">The pack-relative theme addresses in declared order.</param>
+    /// <returns>The composed Neutral and faction themes.</returns>
+    private static FactionThemes LoadFactionThemes(
+        ContentFileResolver resolver,
+        IEnumerable<string> themePaths
+    )
+    {
+        FactionThemes themes = new();
+        foreach (string path in themePaths)
+            themes.AddRange(
+                FactionThemes.Read(ContentXmlOverrides.Load(resolver, _packAddressPrefix + path))
+            );
+        if (themes.Count(theme => FactionThemes.IsNeutral(theme.FactionInstanceID)) != 1)
+            throw new InvalidDataException("A game pack must define exactly one Neutral theme.");
+        return themes;
     }
 
     /// <summary>

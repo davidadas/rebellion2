@@ -72,7 +72,7 @@ public sealed class ContentEditorFieldView : MonoBehaviour
     internal event Action<ContentPackEditorField, int> AudioClipRemovalRequested;
 
     public int Height =>
-        presentation?.MediaChoices != null || IsAudioList(field)
+        presentation?.MediaChoices != null || IsAudioList(this.field)
             ? Mathf.CeilToInt(((RectTransform)transform).rect.height)
             : PreferredHeight(((RectTransform)transform).rect.width, lastLabelWidth);
 
@@ -81,8 +81,8 @@ public sealed class ContentEditorFieldView : MonoBehaviour
     public bool HasOpenChoice => choiceDropdown.IsExpanded;
     public ContentPackEditorField Field => this.field;
     internal bool NeedsMediaRefresh =>
-        (presentation?.MediaChoices != null || IsAudioList(field))
-        && field.Value != renderedMediaValue;
+        (presentation?.MediaChoices != null || IsAudioList(this.field))
+        && this.field.Value != renderedMediaValue;
 
     /// <summary>
     /// Displays the authored asset name when the editor field has no replacement value.

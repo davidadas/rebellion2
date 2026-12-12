@@ -90,31 +90,29 @@ namespace Rebellion.Tests.ContentEditor
         }
 
         [Test]
-        public void SetValue_OneWeaponArc_PreservesOtherArcsAndCatalogEntries()
+        public void SetValue_OneMuzzleCoordinate_PreservesOtherMountsAndCatalogEntries()
         {
             ContentPackEditorCatalog catalog = Create(
-                "<CapitalShips><CapitalShip><TypeID>CS1</TypeID><PrimaryWeapons><Entry><Key><PrimaryWeaponType>Turbolaser</PrimaryWeaponType></Key><Value><ArrayOfInt><int>10</int><int>20</int><int>30</int><int>40</int><int>50</int></ArrayOfInt></Value></Entry></PrimaryWeapons></CapitalShip><CapitalShip><TypeID>CS2</TypeID><DisplayName>Other ship</DisplayName></CapitalShip></CapitalShips>"
+                "<CapitalShips><CapitalShip><TypeID>CS1</TypeID><Hardpoints>"
+                    + "<Hardpoint><Position X=\"1\" Y=\"0\" Z=\"3\"/><FacingDegrees>90</FacingDegrees></Hardpoint>"
+                    + "<Hardpoint><Position X=\"-1\" Y=\"0\" Z=\"3\"/><FacingDegrees>270</FacingDegrees></Hardpoint>"
+                    + "</Hardpoints></CapitalShip><CapitalShip><TypeID>CS2</TypeID><DisplayName>Other ship</DisplayName></CapitalShip></CapitalShips>"
             );
             XElement other = new XElement(catalog.Records[1].Element);
-            ContentPackEditorField port = catalog
+            ContentPackEditorField muzzle = catalog
                 .Records[0]
                 .GetFields()
-                .Single(field => field.Name == "Turbolaser / Port");
-            Assert.AreEqual("Port", port.Caption);
-            CollectionAssert.AreEqual(new[] { "Primary weapons", "Turbolaser" }, port.SectionPath);
-
-            catalog
-                .Records[0]
-                .GetFields()
-                .Single(field => field.Name == "Turbolaser / Port")
-                .SetValue("75");
+                .Single(field => field.MemberName == "X" && field.Value == "1");
+            Assert.IsTrue(muzzle.IsNumber);
+            Assert.AreEqual("X", muzzle.Caption);
+            muzzle.SetValue("1.25");
 
             CollectionAssert.AreEqual(
-                new[] { "10", "20", "75", "40", "50" },
+                new[] { "1.25", "-1" },
                 XDocument
                     .Parse(catalog.Document.Text)
-                    .Descendants("int")
-                    .Select(element => element.Value)
+                    .Descendants("Position")
+                    .Select(element => (string)element.Attribute("X"))
             );
             Assert.IsTrue(XNode.DeepEquals(other, catalog.Records[1].Element));
         }

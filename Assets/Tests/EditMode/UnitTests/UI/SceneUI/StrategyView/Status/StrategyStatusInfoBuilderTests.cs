@@ -994,32 +994,31 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Status
                 OwnerInstanceID = _ownerId,
             };
             _game.AttachNode(fleet, _planet);
-            CapitalShip ship = new CapitalShip
-            {
-                InstanceID = "capital-ship",
-                TypeID = "assault-frigate",
-                DisplayName = "Griffin",
-                OwnerInstanceID = _ownerId,
-                ManufacturingStatus = ManufacturingStatus.Complete,
-                MaintenanceCost = 12,
-                StarfighterCapacity = 2,
-                RegimentCapacity = 3,
-                MaxHullStrength = 360,
-                CurrentHullStrength = 300,
-                NextRepairTick = 102,
-                RepairIntervalTicks = 2,
-                DamageControl = 5,
-                Hyperdrive = 100,
-                ShieldRechargeRate = 7,
-                MaxShieldStrength = 80,
-                TractorBeamPower = 9,
-                SublightSpeed = 11,
-                Maneuverability = 13,
-                DetectionRating = 15,
-                WeaponRecharge = 17,
-                Bombardment = 19,
-                DamagedImagePath = "ship/damaged",
-            };
+            CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(
+                "<CapitalShip><Components><TractorBeam><Power>9</Power><Range>20</Range></TractorBeam></Components></CapitalShip>"
+            );
+            ship.InstanceID = "capital-ship";
+            ship.TypeID = "assault-frigate";
+            ship.DisplayName = "Griffin";
+            ship.OwnerInstanceID = _ownerId;
+            ship.ManufacturingStatus = ManufacturingStatus.Complete;
+            ship.MaintenanceCost = 12;
+            ship.StarfighterCapacity = 2;
+            ship.RegimentCapacity = 3;
+            ship.MaxHullStrength = 360;
+            ship.CurrentHullStrength = 300;
+            ship.NextRepairTick = 102;
+            ship.RepairIntervalTicks = 2;
+            ship.DamageControl = 5;
+            ship.Hyperdrive = 100;
+            ship.ShieldRechargeRate = 7;
+            ship.MaxShieldStrength = 80;
+            ship.SublightSpeed = 11;
+            ship.Maneuverability = 13;
+            ship.DetectionRating = 15;
+            ship.WeaponRecharge = 17;
+            ship.Bombardment = 19;
+            ship.DamagedImagePath = "ship/damaged";
             _game.AttachNode(ship, fleet);
             _game.AttachNode(
                 new Starfighter { InstanceID = "ship-fighter", OwnerInstanceID = _ownerId },

@@ -3,13 +3,156 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using NUnit.Framework;
+using Rebellion.Content;
 using Rebellion.Game.Units;
+using Rebellion.Util.Serialization;
 
 namespace Rebellion.Tests.Content
 {
     [TestFixture]
     public sealed class GameDataCatalogTests
     {
+        [TestCase(
+            "<Hardpoint ComponentID='misplaced'/>",
+            "hardpoint 'misplaced' belongs inside <Components><Hardpoints>"
+        )]
+        [TestCase(
+            "<Hardpoints><Hardpoint><Targetable>true</Targetable></Hardpoint></Hardpoints>",
+            "ComponentID"
+        )]
+        [TestCase("<SublightEngine/>", "ComponentID")]
+        [TestCase("<DockingPort/><DockingPort/>", "ComponentID")]
+        [TestCase(
+            "<SublightEngine ComponentID='engine'><Health>0</Health></SublightEngine>",
+            "invalid health"
+        )]
+        [TestCase(
+            "<Hyperdrive ComponentID='shared'/><SublightEngine ComponentID='shared'/>",
+            "repeated ComponentID 'shared'"
+        )]
+        [TestCase(
+            "<StarfighterBay ComponentID='ventral'><LaunchPaths><FlightPath Name='main'><Waypoint Z='1'/></FlightPath><FlightPath Name='main'><Waypoint Z='2'/></FlightPath></LaunchPaths></StarfighterBay>",
+            "repeated path name 'main' in LaunchPaths"
+        )]
+        [TestCase(
+            "<StarfighterBay ComponentID='ventral'><Capacity>-1</Capacity></StarfighterBay>",
+            "negative capacity"
+        )]
+        [TestCase(
+            "<StarfighterBay ComponentID='ventral'><LaunchDelaySeconds>-2</LaunchDelaySeconds></StarfighterBay>",
+            "nonnegative launch delay"
+        )]
+        [TestCase(
+            "<StarfighterBay ComponentID='ventral'><LaunchDelaySeconds>NaN</LaunchDelaySeconds></StarfighterBay>",
+            "finite, nonnegative launch delay"
+        )]
+        [TestCase(
+            "<SublightEngine ComponentID='left'><DestructionEffect><DurationSeconds>1</DurationSeconds></DestructionEffect></SublightEngine>",
+            "needs either sprite frames or a model"
+        )]
+        [TestCase(
+            "<ShieldGenerator ComponentID='bow'><Capacity>-1</Capacity></ShieldGenerator>",
+            "nonnegative capacity and recharge ratings"
+        )]
+        [TestCase(
+            "<ShieldGenerator ComponentID='bow'><RechargeRate>-1</RechargeRate></ShieldGenerator>",
+            "nonnegative capacity and recharge ratings"
+        )]
+        [TestCase(
+            "<Hardpoints><Hardpoint ComponentID='bow'><Banks><Bank/></Banks></Hardpoint></Hardpoints>",
+            "empty or repeated BankID"
+        )]
+        [TestCase(
+            "<Hardpoints><Hardpoint ComponentID='bow'><Banks><Bank BankID='laser'/><Bank BankID='laser'/></Banks></Hardpoint></Hardpoints>",
+            "repeated BankID 'laser'"
+        )]
+        [TestCase(
+            "<Hardpoints><Hardpoint ComponentID='bow'><Banks><Bank BankID='laser'><ShotsPerVolley>1</ShotsPerVolley><FiringSequence/></Bank></Banks></Hardpoint></Hardpoints>",
+            "must author either FiringSequence or ShotsPerVolley"
+        )]
+        [TestCase(
+            "<Hardpoints><Hardpoint ComponentID='bow'><Banks><Bank BankID='laser'><FiringSequence/></Bank></Banks></Hardpoint></Hardpoints>",
+            "needs at least one step in FiringSequence"
+        )]
+        [TestCase(
+            "<Hardpoints><Hardpoint ComponentID='bow'><Banks><Bank BankID='laser'><RandomCooldownSeconds Min='9' Max='1'/></Bank></Banks></Hardpoint></Hardpoints>",
+            "hardpoint 'bow' bank 'laser' requires RandomCooldownSeconds Min to be at most Max"
+        )]
+        public void Create_InvalidCombatEquipment_ReportsTheShipAndInvalidSetting(
+            string equipment,
+            string expected
+        )
+        {
+            CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(
+                "<CapitalShip><TypeID>authored-ship</TypeID><Components>"
+                    + equipment
+                    + "</Components></CapitalShip>"
+            );
+
+            InvalidDataException error = Assert.Throws<InvalidDataException>(() =>
+                TestGameData.Create(capitalShips: new[] { ship })
+            );
+            StringAssert.Contains("authored-ship", error.Message);
+            StringAssert.Contains(expected, error.Message);
+        }
+
+        [TestCase("Min='1'")]
+        [TestCase("Min='1.0345' Max='1.037'")]
+        [TestCase("Max='1'")]
+        [TestCase("Min='1' Max='1'")]
+        public void Create_BankCooldown_AllowsSingleBoundsAndFixedDelay(string attributes)
+        {
+            CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(
+                "<CapitalShip><TypeID>authored-ship</TypeID><Components><Hardpoints>"
+                    + "<Hardpoint ComponentID='bow'><Banks><Bank BankID='laser'>"
+                    + $"<RandomCooldownSeconds {attributes}/>"
+                    + "</Bank></Banks></Hardpoint></Hardpoints></Components></CapitalShip>"
+            );
+
+            Assert.DoesNotThrow(() => TestGameData.Create(capitalShips: new[] { ship }));
+        }
+
+        [TestCase("<Projectile><Damage>NaN</Damage></Projectile>", "projectile damage")]
+        [TestCase("<Projectile><Damage>-999</Damage></Projectile>", "projectile damage")]
+        [TestCase("<Range>NaN</Range>", "Range")]
+        [TestCase("<Range>-1.5</Range>", "Range")]
+        [TestCase("<RandomCooldownSeconds Min='-1'/>", "RandomCooldownSeconds")]
+        [TestCase("<RandomCooldownSeconds Max='NaN'/>", "RandomCooldownSeconds")]
+        [TestCase("<FireIntervalSeconds>-0.5</FireIntervalSeconds>", "FireIntervalSeconds")]
+        public void Create_InvalidBankNumber_RejectsTheBank(string settings, string field)
+        {
+            CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(
+                "<CapitalShip><TypeID>frigate</TypeID><Components><Hardpoints>"
+                    + "<Hardpoint ComponentID='bow'><Banks><Bank BankID='main'>"
+                    + settings
+                    + "</Bank></Banks></Hardpoint></Hardpoints></Components></CapitalShip>"
+            );
+            InvalidDataException error = Assert.Throws<InvalidDataException>(() =>
+                TestGameData.Create(capitalShips: new[] { ship })
+            );
+            StringAssert.Contains("bank 'main'", error.Message);
+            StringAssert.Contains(field, error.Message);
+        }
+
+        [Test]
+        public void Create_EmptyFlightPath_ReportsTheShipAndRoute()
+        {
+            CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(
+                "<CapitalShip><TypeID>carrier</TypeID><Components><StarfighterBay ComponentID='bay'>"
+                    + "<LaunchPaths><FlightPath Name='empty'/></LaunchPaths>"
+                    + "</StarfighterBay></Components></CapitalShip>"
+            );
+
+            Assert.That(
+                () => TestGameData.Create(capitalShips: new[] { ship }),
+                Throws
+                    .TypeOf<InvalidDataException>()
+                    .With.Message.Contains(
+                        "Ship 'carrier' component 'bay' path 'empty' in LaunchPaths needs a waypoint."
+                    )
+            );
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void BindOfficerDefinitions_MatchingTemplate_RestoresAuthoredProtection(
@@ -260,6 +403,119 @@ namespace Rebellion.Tests.Content
             );
 
             StringAssert.Contains("travel-time percentage", exception.Message);
+        }
+
+        [Test]
+        public void Constructor_SharedShipTemplates_DoesNotMutateRuntimeEquipmentBindings()
+        {
+            GameDataCatalog source = TacticalTestData.CreateCatalog(TestConfig.Create());
+            CapitalShip template = source.CapitalShips.First(ship =>
+                ship.GetHyperdriveRating(1) > 0
+            );
+            CapitalShip[] supplied = { template };
+            GameDataCatalog derived = new(
+                source.GameConfig,
+                source.GenerationConfig,
+                source.Factions,
+                source.PlanetSectors,
+                source.Buildings,
+                supplied,
+                source.Starfighters,
+                source.Regiments,
+                source.SpecialForces,
+                source.Officers,
+                source.GameEvents,
+                source.MessageDefinitions,
+                source.EncyclopediaEntries,
+                source.FactionThemes,
+                source.OfficerTraits
+            );
+            UnitFactory sourceFactory = new(
+                source.Buildings,
+                supplied,
+                source.Starfighters,
+                source.Regiments,
+                source.SpecialForces
+            );
+            UnitFactory derivedFactory = new(
+                source.Buildings,
+                derived.CapitalShips,
+                source.Starfighters,
+                source.Regiments,
+                source.SpecialForces
+            );
+            CapitalShip captured = sourceFactory.Create<CapitalShip>(template.TypeID, "owner");
+            derivedFactory.Create<CapitalShip>(template.TypeID, "owner");
+            captured.Hyperdrives[0].CurrentHealth = 0;
+            Assert.Greater(captured.GetOperationalHyperdrive(), 0);
+            Assert.AreSame(template, derived.CapitalShips[0]);
+        }
+
+        [Test]
+        public void BindStarfighterContent_LoadedSquadron_RebindsArtworkAndKeepsSavedEquipment()
+        {
+            Starfighter template = SerializationHelper.Deserialize<Starfighter>(
+                "<Starfighter><TypeID>fighter</TypeID><FormationOrder>2</FormationOrder>"
+                    + "<Components><Hyperdrive ComponentID='hyperdrive-1'><Rating>1</Rating></Hyperdrive>"
+                    + "<Hyperdrive ComponentID='hyperdrive-2'><Rating>3</Rating></Hyperdrive></Components>"
+                    + "<Model><ModelPath>Pack/Models/fighter</ModelPath>"
+                    + "<HyperspaceVariantOffset>3</HyperspaceVariantOffset>"
+                    + "<BurningEffect><ModelPath>Pack/Models/fighter-fire</ModelPath></BurningEffect>"
+                    + "<BreakupModelPaths><Path>Pack/Models/fighter-breakup</Path><Path>Pack/Models/fighter-breakup-alt</Path></BreakupModelPaths>"
+                    + "<DestructionEffect><FramePaths><Path>Pack/Effects/fighter-explosion</Path></FramePaths></DestructionEffect>"
+                    + "<HighDetailSpritePaths><Path>Pack/Sprites/near</Path></HighDetailSpritePaths>"
+                    + "<MediumDetailSpritePaths><Path>Pack/Sprites/middle</Path></MediumDetailSpritePaths>"
+                    + "<LowDetailSpritePaths><Path>Pack/Sprites/far</Path></LowDetailSpritePaths></Model>"
+                    + "</Starfighter>"
+            );
+            Starfighter loaded = new()
+            {
+                TypeID = template.TypeID,
+                FormationOrder = 1,
+                Hyperdrive = 2,
+                BackupHyperdrive = 4,
+            };
+            GameDataCatalog catalog = TestGameData.Create(starfighters: new[] { template });
+
+            catalog.BindStarfighterContent(new[] { loaded });
+
+            Assert.AreEqual(1, loaded.FormationOrder);
+            Assert.AreEqual(4, loaded.BackupHyperdrive);
+            Assert.AreEqual(3, loaded.Model.HyperspaceVariantOffset);
+            Assert.AreEqual(3, ((Starfighter)loaded.CreateCopy()).Model.HyperspaceVariantOffset);
+            Assert.AreEqual("Pack/Models/fighter", loaded.Model.ModelPath);
+            Assert.AreEqual("Pack/Models/fighter-fire", loaded.Model.BurningEffect.ModelPath);
+            CollectionAssert.AreEqual(
+                new[] { "Pack/Models/fighter-breakup", "Pack/Models/fighter-breakup-alt" },
+                loaded.Model.BreakupModelPaths
+            );
+            CollectionAssert.AreEqual(
+                new[] { "Pack/Effects/fighter-explosion" },
+                loaded.Model.DestructionEffect.FramePaths
+            );
+            Assert.AreNotSame(template.Model.BreakupModelPaths, loaded.Model.BreakupModelPaths);
+            Assert.AreNotSame(template.Model.DestructionEffect, loaded.Model.DestructionEffect);
+            CollectionAssert.AreEqual(
+                new[] { "Pack/Sprites/near" },
+                loaded.Model.HighDetailSpritePaths
+            );
+            CollectionAssert.AreEqual(
+                new[] { "Pack/Sprites/middle" },
+                loaded.Model.MediumDetailSpritePaths
+            );
+            CollectionAssert.AreEqual(
+                new[] { "Pack/Sprites/far" },
+                loaded.Model.LowDetailSpritePaths
+            );
+            Assert.AreNotSame(template.Model, loaded.Model);
+            Assert.AreNotSame(
+                template.Model.LowDetailSpritePaths,
+                loaded.Model.LowDetailSpritePaths
+            );
+            string saved = SerializationHelper.Serialize(loaded);
+            StringAssert.Contains("<FormationOrder>1</FormationOrder>", saved);
+            StringAssert.DoesNotContain("<Model>", saved);
+            StringAssert.DoesNotContain("<HyperspaceVariantOffset>", saved);
         }
 
         /// <summary>

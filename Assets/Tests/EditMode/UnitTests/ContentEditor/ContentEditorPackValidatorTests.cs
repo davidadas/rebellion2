@@ -357,10 +357,7 @@ namespace Rebellion.Tests.ContentEditor
         [TestCase("Regiment", "MaintenanceCost", -1)]
         [TestCase("SpecialForce", "MaintenanceCost", -1)]
         [TestCase("Building", "ProcessRate", -1)]
-        [TestCase("CapitalShip", "StarfighterCapacity", -1)]
         [TestCase("CapitalShip", "RegimentCapacity", -1)]
-        [TestCase("CapitalShip", "HyperdriveCount", -1)]
-        [TestCase("Starfighter", "HyperdriveCount", -1)]
         [TestCase("Officer", "JediProbability", -1)]
         [TestCase("Officer", "JediProbability", 101)]
         [TestCase("Officer", "ForceValue", -32769)]
@@ -385,15 +382,26 @@ namespace Rebellion.Tests.ContentEditor
             StringAssert.Contains(record.Catalog.Document.Address, error.Message);
         }
 
+        [TestCase("Capacity")]
+        [TestCase("RechargeRate")]
+        public void SetField_NegativeShieldRating_RejectsTheEdit(string member)
+        {
+            ContentPackEditorProject project = CreateLoadableProject();
+            ContentPackEditorField field = Records(project)
+                .First(record => record.Kind == "CapitalShip")
+                .GetFields()
+                .Single(field =>
+                    field.Container?.Name.LocalName == "ShieldGenerator"
+                    && field.MemberName == member
+                );
+
+            Assert.That(() => project.SetField(field, "-1"), Throws.ArgumentException);
+        }
+
         [TestCase("Building", "ConstructionCost", 0)]
         [TestCase("Building", "MaintenanceCost", 0)]
         [TestCase("Building", "ProcessRate", 0)]
         [TestCase("CapitalShip", "RegimentCapacity", 0)]
-        [TestCase("CapitalShip", "StarfighterCapacity", 0)]
-        [TestCase("CapitalShip", "HyperdriveCount", 0)]
-        [TestCase("Starfighter", "HyperdriveCount", 0)]
-        [TestCase("CapitalShip", "HyperdriveCount", 3)]
-        [TestCase("Starfighter", "HyperdriveCount", 3)]
         [TestCase("Officer", "JediProbability", 0)]
         [TestCase("Officer", "JediProbability", 100)]
         [TestCase("Officer", "ForceValue", -32768)]
@@ -414,6 +422,28 @@ namespace Rebellion.Tests.ContentEditor
             project.SetField(field, value.ToString(CultureInfo.InvariantCulture));
 
             Assert.AreEqual(value.ToString(CultureInfo.InvariantCulture), field.Value);
+        }
+
+        [TestCase(-1)]
+        [TestCase(0)]
+        public void SetField_StarfighterBayCapacity_UsesTheInstalledComponent(int value)
+        {
+            ContentPackEditorProject project = CreateLoadableProject();
+            ContentPackEditorField field = Records(project)
+                .First(item => item.Kind == "CapitalShip")
+                .GetFields()
+                .First(candidate =>
+                    candidate.MemberName == "Capacity"
+                    && candidate.Container?.Name == "StarfighterBay"
+                );
+            string authored = value.ToString(CultureInfo.InvariantCulture);
+            if (value < 0)
+                Assert.Throws<ArgumentException>(() => project.SetField(field, authored));
+            else
+            {
+                project.SetField(field, authored);
+                Assert.AreEqual(authored, field.Value);
+            }
         }
 
         [Test]

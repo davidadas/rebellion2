@@ -1807,6 +1807,8 @@ namespace Rebellion.Game
         [PersistableObject]
         public class SupportShiftConfig
         {
+            public SpaceCombatSupportConfig BattleSupport { get; set; }
+
             public int OwnershipTransferThreshold { get; set; }
 
             public int WeakSupportPenaltyDivisor { get; set; }
@@ -1838,6 +1840,7 @@ namespace Rebellion.Game
             public SupportShiftConfig CreateCopy() =>
                 new SupportShiftConfig
                 {
+                    BattleSupport = BattleSupport?.CreateCopy(),
                     OwnershipTransferThreshold = OwnershipTransferThreshold,
                     WeakSupportPenaltyDivisor = WeakSupportPenaltyDivisor,
                     GarrisonRemovalSupportShift = GarrisonRemovalSupportShift,
@@ -1851,6 +1854,56 @@ namespace Rebellion.Game
                     DiplomacyNeutralPlanetSupportBase = DiplomacyNeutralPlanetSupportBase,
                     DiplomacyNeutralPlanetSupportRange = DiplomacyNeutralPlanetSupportRange,
                 };
+        }
+
+        /// <summary>
+        /// Controls the sector support shift after a manually played space battle.
+        /// </summary>
+        [PersistableObject]
+        public sealed class SpaceCombatSupportConfig
+        {
+            public int? Divisor { get; set; }
+            public int? LeadingFlat { get; set; }
+            public int? HumanLeadingGapScale { get; set; }
+            public Dictionary<GameDifficulty, int> AILeadingGapScaleByDifficulty { get; set; } =
+                new();
+            public int? TrailingFlat { get; set; }
+            public int? TrailingGapScale { get; set; }
+            public int? MagnitudeCap { get; set; }
+            public uint? SupportThreshold { get; set; }
+
+            /// <summary>
+            /// Copies the authored values and the difficulty table.
+            /// </summary>
+            /// <returns>Independent battle support settings.</returns>
+            public SpaceCombatSupportConfig CreateCopy() =>
+                new()
+                {
+                    Divisor = Divisor,
+                    LeadingFlat = LeadingFlat,
+                    HumanLeadingGapScale = HumanLeadingGapScale,
+                    AILeadingGapScaleByDifficulty =
+                        AILeadingGapScaleByDifficulty == null
+                            ? null
+                            : new(AILeadingGapScaleByDifficulty),
+                    TrailingFlat = TrailingFlat,
+                    TrailingGapScale = TrailingGapScale,
+                    MagnitudeCap = MagnitudeCap,
+                    SupportThreshold = SupportThreshold,
+                };
+
+            /// <summary>
+            /// Checks the required inputs common to every battle.
+            /// </summary>
+            /// <returns>True when every shared value is authored and the divisor is nonzero.</returns>
+            internal bool HasAllSharedValues() =>
+                Divisor is not null and not 0
+                && LeadingFlat.HasValue
+                && HumanLeadingGapScale.HasValue
+                && TrailingFlat.HasValue
+                && TrailingGapScale.HasValue
+                && MagnitudeCap.HasValue
+                && SupportThreshold.HasValue;
         }
 
         /// <summary>
@@ -2074,17 +2127,15 @@ namespace Rebellion.Game
         }
 
         /// <summary>
-        /// Automatic space-combat resolution parameters.
+        /// Space-combat deployment, withdrawal, and automatic resolution rules.
         /// </summary>
         [PersistableObject]
         public class SpaceCombatConfig
         {
-            /// <summary>
-            /// Accepts obsolete unit hardware metadata without applying or writing it.
-            /// </summary>
-            [PersistableMember(Name = nameof(HyperdriveSystemCounts))]
-            [PersistableIgnore]
-            private Dictionary<string, int> HyperdriveSystemCounts { get; set; }
+            public int WithdrawalDistancePercent { get; set; }
+
+            public Dictionary<string, float> DefendedPlanetRetreatRatios { get; set; } =
+                new(StringComparer.Ordinal);
 
             public int AdmiralLeadershipDivisor { get; set; }
 
@@ -2093,13 +2144,6 @@ namespace Rebellion.Game
             public double LaserCannonCapitalDamageMultiplier { get; set; }
 
             public double TurbolaserFighterDamageMultiplier { get; set; }
-
-            /// <summary>
-            /// Accepts an obsolete volley setting without applying or writing it.
-            /// </summary>
-            [PersistableMember(Name = nameof(FighterIonCannonFighterDamageMultiplier))]
-            [PersistableIgnore]
-            private double FighterIonCannonFighterDamageMultiplier { get; set; }
 
             public double AutoResolveWeaponDamagePerStrength { get; set; }
 
@@ -2116,74 +2160,11 @@ namespace Rebellion.Game
 
             public double AutoResolveFighterHullPerCraft { get; set; }
 
-            /// <summary>
-            /// Accepts the former combat step limit without applying or writing it.
-            /// </summary>
-            [PersistableMember(Name = nameof(AutoResolveMaximumIterations))]
-            [PersistableIgnore]
-            private int AutoResolveMaximumIterations { get; set; }
-
             public int AutoResolveStagnationIterations { get; set; }
 
             public double AutoResolveRetreatStrengthRatio { get; set; }
 
             public double AutoResolveMinimumManeuverRatio { get; set; }
-
-            /// <summary>
-            /// Accepts an obsolete volley setting without applying or writing it.
-            /// </summary>
-            [PersistableMember(Name = nameof(AutoResolveTargetScanDivisor))]
-            [PersistableIgnore]
-            private int AutoResolveTargetScanDivisor { get; set; }
-
-            /// <summary>
-            /// Accepts an obsolete volley setting without applying or writing it.
-            /// </summary>
-            [PersistableMember(Name = nameof(AutoResolveStartingDistance))]
-            [PersistableIgnore]
-            private double AutoResolveStartingDistance { get; set; }
-
-            /// <summary>
-            /// Accepts the former retreat-distance setting without applying or writing it.
-            /// </summary>
-            [PersistableMember(Name = nameof(AutoResolveWithdrawalDistance))]
-            [PersistableIgnore]
-            private double AutoResolveWithdrawalDistance { get; set; }
-
-            /// <summary>
-            /// Accepts an obsolete volley setting without applying or writing it.
-            /// </summary>
-            [PersistableMember(Name = nameof(AutoResolveComponentDamageInterval))]
-            [PersistableIgnore]
-            private double AutoResolveComponentDamageInterval { get; set; }
-
-            /// <summary>
-            /// Accepts an obsolete volley setting without applying or writing it.
-            /// </summary>
-            [PersistableMember(Name = nameof(AutoResolveComponentDamageRollMaximum))]
-            [PersistableIgnore]
-            private int AutoResolveComponentDamageRollMaximum { get; set; }
-
-            /// <summary>
-            /// Accepts an obsolete volley setting without applying or writing it.
-            /// </summary>
-            [PersistableMember(Name = nameof(AutoResolveComponentDelayMinimum))]
-            [PersistableIgnore]
-            private int AutoResolveComponentDelayMinimum { get; set; }
-
-            /// <summary>
-            /// Accepts an obsolete volley setting without applying or writing it.
-            /// </summary>
-            [PersistableMember(Name = nameof(AutoResolveComponentDelayMaximum))]
-            [PersistableIgnore]
-            private int AutoResolveComponentDelayMaximum { get; set; }
-
-            /// <summary>
-            /// Accepts an obsolete volley setting without applying or writing it.
-            /// </summary>
-            [PersistableMember(Name = nameof(AutoResolveComponentDelayRecovery))]
-            [PersistableIgnore]
-            private int AutoResolveComponentDelayRecovery { get; set; }
 
             public int AttackRunSelectionMaximumEvaluations { get; set; }
 
@@ -2204,6 +2185,11 @@ namespace Rebellion.Game
             public SpaceCombatConfig CreateCopy() =>
                 new SpaceCombatConfig
                 {
+                    WithdrawalDistancePercent = WithdrawalDistancePercent,
+                    DefendedPlanetRetreatRatios = new(
+                        DefendedPlanetRetreatRatios,
+                        StringComparer.Ordinal
+                    ),
                     AdmiralLeadershipDivisor = AdmiralLeadershipDivisor,
                     CommanderCombatDivisor = CommanderCombatDivisor,
                     LaserCannonCapitalDamageMultiplier = LaserCannonCapitalDamageMultiplier,
@@ -2236,18 +2222,9 @@ namespace Rebellion.Game
         [PersistableObject]
         public class BlockadeConfig
         {
-            [PersistableReadAlias("CapitalShipProductionPenaltyPercent")]
             public int CapitalShipWithdrawalPenaltyPercent { get; set; }
 
-            [PersistableReadAlias("FighterProductionPenaltyPercent")]
             public int FighterWithdrawalPenaltyPercent { get; set; }
-
-            /// <summary>
-            /// Accepts the retired fixed loss setting without applying or writing it.
-            /// </summary>
-            [PersistableMember(Name = nameof(EvacuationLossPercent))]
-            [PersistableIgnore]
-            private int EvacuationLossPercent { get; set; }
 
             /// <summary>
             /// Creates an independent snapshot of these settings.
@@ -2454,20 +2431,6 @@ namespace Rebellion.Game
             public int FastRepairIntervalTicks { get; set; }
 
             public int NormalRepairIntervalTicks { get; set; }
-
-            /// <summary>
-            /// Accepts the former fast repair amount element during content migration.
-            /// </summary>
-            [PersistableMember(Name = nameof(FastRepairAmount))]
-            [PersistableIgnore]
-            private int FastRepairAmount { get; set; }
-
-            /// <summary>
-            /// Accepts the former normal repair amount element during content migration.
-            /// </summary>
-            [PersistableMember(Name = nameof(NormalRepairAmount))]
-            [PersistableIgnore]
-            private int NormalRepairAmount { get; set; }
 
             public int FastReplacementIntervalTicks { get; set; }
 

@@ -13,6 +13,7 @@ using Rebellion.Game.Messages;
 using Rebellion.Game.Missions;
 using Rebellion.Game.Research;
 using Rebellion.Game.Results;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 using Rebellion.Gameplay.GameEvents;
@@ -476,6 +477,99 @@ public static class DragPreviewTestFactory
 public static class TestGameData
 {
     /// <summary>
+    /// Sets a ship fixture's arc strengths and weapon range.
+    /// </summary>
+    /// <param name="ship">The ship to outfit.</param>
+    /// <param name="weapon">The weapon category.</param>
+    /// <param name="ratings">Forward, aft, port, and starboard strengths followed by range.</param>
+    internal static void SetPrimaryWeapon(
+        this CapitalShip ship,
+        HardpointWeaponType weapon,
+        params int[] ratings
+    )
+    {
+        int rangeIndex = CapitalShip.WeaponArcs.Count;
+        for (int index = 0; index < rangeIndex; index++)
+        {
+            WeaponBank mount = GetOrAddWeapon(ship, weapon, CapitalShip.WeaponArcs[index]);
+            mount.Projectile.Damage = index < ratings.Length ? ratings[index] : 0;
+            mount.Range = rangeIndex < ratings.Length ? ratings[rangeIndex] : 0;
+        }
+    }
+
+    /// <summary>
+    /// Sets one weapon strength in a ship fixture.
+    /// </summary>
+    /// <param name="ship">The ship to outfit.</param>
+    /// <param name="weapon">The weapon category.</param>
+    /// <param name="arc">The affected direction.</param>
+    /// <param name="strength">The strength to install.</param>
+    internal static void SetPrimaryWeaponStrength(
+        this CapitalShip ship,
+        HardpointWeaponType weapon,
+        TacticalWeaponArc arc,
+        int strength
+    ) => GetOrAddWeapon(ship, weapon, arc).Projectile.Damage = strength;
+
+    /// <summary>
+    /// Sets one weapon range across all arcs in a ship fixture.
+    /// </summary>
+    /// <param name="ship">The ship to outfit.</param>
+    /// <param name="weapon">The weapon category.</param>
+    /// <param name="range">The range to install.</param>
+    internal static void SetPrimaryWeaponRange(
+        this CapitalShip ship,
+        HardpointWeaponType weapon,
+        int range
+    )
+    {
+        foreach (TacticalWeaponArc arc in CapitalShip.WeaponArcs)
+            GetOrAddWeapon(ship, weapon, arc).Range = range;
+    }
+
+    /// <summary>
+    /// Sets the damage of all mounted weapons to zero.
+    /// </summary>
+    /// <param name="ship">The ship to disarm.</param>
+    internal static void ClearPrimaryWeaponDamage(this CapitalShip ship)
+    {
+        foreach (var (_, bank) in ship.Components.EnumerateWeaponBanks(operationalOnly: false))
+            if (bank.Projectile is { } projectile)
+                projectile.Damage = 0;
+    }
+
+    /// <summary>
+    /// Finds or creates a fixture's weapon mount in one arc.
+    /// </summary>
+    /// <param name="ship">The ship to outfit.</param>
+    /// <param name="weapon">The weapon category.</param>
+    /// <param name="arc">The affected direction.</param>
+    /// <returns>The fixture mount's weapon data.</returns>
+    private static WeaponBank GetOrAddWeapon(
+        CapitalShip ship,
+        HardpointWeaponType weapon,
+        TacticalWeaponArc arc
+    )
+    {
+        WeaponBank weaponData = ship
+            .Components.EnumerateWeaponBanks(arc, operationalOnly: false)
+            .FirstOrDefault(item => item.Bank.WeaponType == weapon)
+            .Bank;
+        if (weaponData == null)
+        {
+            weaponData = new WeaponBank { BankID = "bank", WeaponType = weapon };
+            var mount = new Hardpoint
+            {
+                FacingDegrees = (int)arc * 90,
+                Banks = new() { weaponData },
+            };
+            ship.Components.Hardpoints.Add(mount);
+        }
+
+        return weaponData;
+    }
+
+    /// <summary>
     /// Creates a synthetic catalog around the supplied configuration and message definitions.
     /// </summary>
     /// <param name="config">The config.</param>
@@ -484,6 +578,9 @@ public static class TestGameData
     /// <param name="officers">The content-authored officer templates.</param>
     /// <param name="gameEvents">The fixture's authored event definitions.</param>
     /// <param name="capitalShips">The fixture's ship templates.</param>
+    /// <param name="starfighters">The fixture's fighter templates.</param>
+    /// <param name="regiments">The fixture's troop templates.</param>
+    /// <param name="factionThemes">The fixture's presentation, including combat sounds and artwork.</param>
     /// <returns>The created value.</returns>
     public static GameDataCatalog Create(
         GameConfig config = null,
@@ -491,7 +588,10 @@ public static class TestGameData
         OfficerTraitDefinition[] officerTraits = null,
         Officer[] officers = null,
         GameEvent[] gameEvents = null,
-        CapitalShip[] capitalShips = null
+        CapitalShip[] capitalShips = null,
+        Starfighter[] starfighters = null,
+        Regiment[] regiments = null,
+        FactionThemes factionThemes = null
     )
     {
         return new GameDataCatalog(
@@ -501,14 +601,14 @@ public static class TestGameData
             Array.Empty<PlanetSector>(),
             Array.Empty<Building>(),
             capitalShips ?? Array.Empty<CapitalShip>(),
-            Array.Empty<Starfighter>(),
-            Array.Empty<Regiment>(),
+            starfighters ?? Array.Empty<Starfighter>(),
+            regiments ?? Array.Empty<Regiment>(),
             Array.Empty<SpecialForces>(),
             officers ?? Array.Empty<Officer>(),
             gameEvents ?? Array.Empty<GameEvent>(),
             messageDefinitions ?? Array.Empty<MessageDefinition>(),
             new EncyclopediaEntries(),
-            new FactionThemes(),
+            factionThemes ?? new FactionThemes(),
             officerTraits
         );
     }
@@ -560,7 +660,8 @@ public static class TestGameData
             source.MessageDefinitions,
             source.EncyclopediaEntries,
             source.FactionThemes,
-            source.OfficerTraits
+            source.OfficerTraits,
+            source.CombatAudioThemes
         );
     }
 }

@@ -5,7 +5,6 @@ using System.Linq;
 using System.Xml.Linq;
 using Rebellion.Game;
 using Rebellion.Game.Messages;
-using Rebellion.Game.Units;
 using Rebellion.SceneGraph;
 using Rebellion.Util.Logging;
 using Rebellion.Util.Serialization;
@@ -194,6 +193,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     private readonly Dictionary<string, Button> illustrationReuseButtons = new();
     private readonly Dictionary<string, Button> officerStatusApplyButtons = new();
     private Button artworkCutsButton;
+    private Button addShipEquipmentButton;
     private Button gameplayLayersButton;
     private UICheckboxView illustrationBackgroundToggle;
     private readonly Dictionary<string, int> setupTasks = new();
@@ -210,6 +210,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     public event Action<ContentPackEditorField> FieldValidationRequested;
     public event Action WidthChanged;
     public event Action<Button> AddMessageRequested;
+    internal event Action<Button> AddShipEquipmentRequested;
     internal event Action<
         ContentPackEditorRecord,
         ContentEditorMissionReport,
@@ -972,6 +973,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         ClearSetupControls();
         ClearArtworkViewControls();
         addMessageButton.gameObject.SetActive(false);
+        addShipEquipmentButton?.gameObject.SetActive(false);
         collectionDropdown.gameObject.SetActive(false);
         shipDesignDropdown.gameObject.SetActive(false);
         foreach (Button button in artworkStateSizeButtons)
@@ -6277,8 +6279,6 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                     ref fieldIndex,
                     ref labelIndex
                 );
-            else if (group.Key == "Weapons" && selectedRecord.Kind == nameof(CapitalShip))
-                y = PlaceInspectorWeapons(group, x, y, innerWidth, ref fieldIndex, ref labelIndex);
             else
                 y = PlaceInspectorRows(
                     group,
@@ -6291,12 +6291,52 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 );
 
             if (identity)
+            {
                 y = Mathf.Max(y, top + _inspectorPadding + preview.y);
+                if (
+                    ContentEditorUnitFactory.GetShipEquipmentTypes(group.First().Record.Kind).Count
+                    > 0
+                )
+                    y = PlaceAddShipEquipment(x, y + 4, innerWidth);
+            }
             int bottom = Mathf.CeilToInt(y + _inspectorPadding);
             PlaceInspectorPanel(top, width, bottom - top);
             top = bottom + 12;
         }
         return top;
+    }
+
+    /// <summary>
+    /// Places the ship's equipment creation action with its identity controls.
+    /// </summary>
+    /// <param name="x">The left edge of the section.</param>
+    /// <param name="y">The position below the ship's identity fields.</param>
+    /// <param name="width">The available width for the button.</param>
+    /// <returns>The position below the action.</returns>
+    private float PlaceAddShipEquipment(float x, float y, float width)
+    {
+        if (addShipEquipmentButton == null)
+        {
+            addShipEquipmentButton = Instantiate(
+                setupUnitsTemplate,
+                fieldScroll.ScrollArea.ContentRoot
+            );
+            addShipEquipmentButton.name = "AddShipEquipment";
+            addShipEquipmentButton.GetComponentInChildren<TMP_Text>().text = "Equipment";
+            addShipEquipmentButton.onClick.RemoveAllListeners();
+            addShipEquipmentButton.onClick.AddListener(() =>
+                AddShipEquipmentRequested?.Invoke(addShipEquipmentButton)
+            );
+        }
+        UILayout.SetSourceRect(
+            (RectTransform)addShipEquipmentButton.transform,
+            Mathf.RoundToInt(x),
+            Mathf.RoundToInt(y),
+            Mathf.RoundToInt(Mathf.Min(width, 160)),
+            34
+        );
+        addShipEquipmentButton.gameObject.SetActive(true);
+        return y + 34;
     }
 
     /// <summary>
@@ -6331,9 +6371,6 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             IReadOnlyList<string> sections = field.Group switch
             {
                 "Settings" or "Ratings" => Array.Empty<string>(),
-                nameof(CapitalShip.PrimaryWeapons) => field
-                    .SectionPath.Select(ContentPackEditorField.FormatName)
-                    .ToArray(),
                 _ => field.SectionPath,
             };
             bool stacked =
@@ -6386,86 +6423,6 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 column = 1;
         }
         return y + rowHeight;
-    }
-
-    /// <summary>
-    /// Lines up the existing weapon strengths by firing arc and keeps range with its weapon.
-    /// </summary>
-    /// <param name="fields">The selected ship's weapon settings.</param>
-    /// <param name="x">The left edge of the section content.</param>
-    /// <param name="y">The top of the section fields.</param>
-    /// <param name="width">The available width.</param>
-    /// <param name="fieldIndex">The next pooled field.</param>
-    /// <param name="labelIndex">The next pooled label.</param>
-    /// <returns>The position below all weapon settings.</returns>
-    private float PlaceInspectorWeapons(
-        IEnumerable<ContentPackEditorField> fields,
-        float x,
-        float y,
-        float width,
-        ref int fieldIndex,
-        ref int labelIndex
-    )
-    {
-        const int labelWidth = 136;
-        const int cellWidth = 96;
-        string[] columns = CapitalShip
-            .PrimaryWeaponArcs.Select(arc => arc.ToString())
-            .Append("Range")
-            .ToArray();
-        ContentPackEditorField[] banks = fields
-            .Where(field => field.Group == nameof(CapitalShip.PrimaryWeapons))
-            .ToArray();
-        if (
-            banks.Length == 0
-            || width < labelWidth + columns.Length * cellWidth
-            || banks.Any(field =>
-                !field.IsNumber || field.SectionPath.Count < 2 || !columns.Contains(field.Caption)
-            )
-        )
-            return PlaceInspectorRows(fields, x, y, width, ref fieldIndex, ref labelIndex);
-
-        for (int column = 0; column < columns.Length; column++)
-            PlaceLabel(
-                columns[column],
-                labelIndex++,
-                x + labelWidth + column * cellWidth + 4,
-                y,
-                cellWidth - 8,
-                false
-            );
-        y += 24;
-        foreach (var bank in banks.GroupBy(field => field.XmlElement.Parent))
-        {
-            string name = ContentPackEditorField.FormatName(bank.First().SectionPath[^1]);
-            int height = PlaceLabel(name, labelIndex++, x + 4, y + 12, labelWidth - 12, false) + 12;
-            foreach (ContentPackEditorField field in bank)
-            {
-                int column = Array.IndexOf(columns, field.Caption);
-                height = Mathf.Max(
-                    height,
-                    PlaceField(
-                        field,
-                        fieldIndex++,
-                        x + labelWidth + column * cellWidth,
-                        y,
-                        cellWidth,
-                        0,
-                        44,
-                        compact: true
-                    )
-                );
-            }
-            y += height;
-        }
-        return PlaceInspectorRows(
-            fields.Except(banks),
-            x,
-            y + 8,
-            width,
-            ref fieldIndex,
-            ref labelIndex
-        );
     }
 
     /// <summary>

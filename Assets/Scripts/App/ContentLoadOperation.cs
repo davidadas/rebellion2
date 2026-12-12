@@ -161,7 +161,7 @@ internal sealed class ContentLoadOperation
         _saveFileName = fileName;
         SaveContentSelection selection = await Task.Run(() =>
             {
-                GameMetadata metadata = saves.GetSaveMetadata(fileName);
+                GameMetadata metadata = saves.GetSaveMetadataForLoad(fileName);
                 if (_previousPack.MatchesContentIdentity(metadata))
                     return null;
 

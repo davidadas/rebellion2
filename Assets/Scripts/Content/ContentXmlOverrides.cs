@@ -4,8 +4,11 @@ using System.IO;
 using System.Linq;
 using System.Xml;
 using System.Xml.Linq;
+using Rebellion.Content;
 using Rebellion.Game;
 using Rebellion.Game.Messages;
+using Rebellion.Game.ShipComponents;
+using Rebellion.Game.Units;
 using Rebellion.Util.Serialization;
 
 /// <summary>
@@ -112,10 +115,68 @@ public static class ContentXmlOverrides
         XElement source = XElement.Parse(overlay);
         if (target.Name != source.Name)
             throw new InvalidDataException("A setting override must keep its inherited root name.");
+        ValidateShipOverrides(target);
         if (IsEmpty(overlay))
             return defaults;
+        ValidateShipOverrides(source);
         MergeElement(target, source);
+        target
+            .Descendants()
+            .Where(element =>
+                (
+                    (bool?)element.Attribute(_inherit) == true
+                    || (bool?)element.Attribute(_remove) == true
+                ) && KeepsEquipmentInsertionOrder(ElementType(element.Parent))
+            )
+            .Remove();
         return target.ToString();
+    }
+
+    /// <summary>
+    /// Rejects ambiguous ship selectors before inheritance can conceal them.
+    /// </summary>
+    /// <param name="source">The authored overlay.</param>
+    private static void ValidateShipOverrides(XElement source)
+    {
+        foreach (
+            XElement ship in source
+                .DescendantsAndSelf()
+                .Where(element =>
+                    element.Name.LocalName is nameof(CapitalShip) or nameof(Starfighter)
+                )
+        )
+        {
+            if (ship.Element("Components") is not { } components)
+                continue;
+            HashSet<string> partsByID = new(StringComparer.Ordinal);
+            HashSet<(XElement Owner, XName Kind)> unnamed = new();
+            HashSet<(XElement Mount, string ID)> banks = new();
+            HashSet<(XElement Owner, string Name)> routes = new();
+            foreach (XElement part in components.Descendants())
+            {
+                string selector = IdentityMemberName(part);
+                if (selector == null)
+                    continue;
+                string id = Identity(part);
+                bool valid = selector switch
+                {
+                    nameof(ShipComponent.ComponentID) => string.IsNullOrWhiteSpace(id)
+                        ? !ShipComponent.RequiresComponentID(ElementType(part))
+                            && unnamed.Add((part.Parent, part.Name))
+                        : partsByID.Add(id),
+                    nameof(WeaponBank.BankID) => !string.IsNullOrWhiteSpace(id)
+                        && banks.Add((part.Parent.Parent, id)),
+                    nameof(FlightPath.Name) when part.Name == nameof(FlightPath) => (
+                        id == null || !string.IsNullOrWhiteSpace(id)
+                    ) && routes.Add((part.Parent, id)),
+                    _ => true,
+                };
+                if (!valid)
+                    throw new InvalidDataException(
+                        $"Ship '{Identity(ship)}' has an empty or repeated {selector} '{id}' on {part.Name}."
+                    );
+            }
+        }
     }
 
     /// <summary>
@@ -149,7 +210,7 @@ public static class ContentXmlOverrides
         result.SetAttributeValue(_inherit, true);
         if (baseline.Name.LocalName == "MessageDefinitions")
         {
-            AddMessageInsertionAnchors(baseline, edited, result);
+            AddInsertionAnchors(baseline, edited, result);
             XElement merged = XElement.Parse(Merge(defaults, result.ToString()));
             if (
                 !merged
@@ -178,21 +239,29 @@ public static class ContentXmlOverrides
     /// <summary>
     /// Checks whether a setting can inherit independently without removing a record selector.
     /// </summary>
-    /// <param name="element">The displayed setting.</param>
+    /// <param name="element">The displayed member.</param>
     /// <param name="attribute">The edited attribute, when present.</param>
-    /// <param name="container">The owner of an absent optional setting.</param>
+    /// <param name="container">The owner of an absent optional member.</param>
+    /// <param name="authoredRoot">The overlay defining any explicitly replaced collections.</param>
     /// <returns>True for non-selector settings outside the contents of an atomic collection.</returns>
     public static bool CanResetSetting(
         XElement element,
         XName attribute = null,
-        XElement container = null
-    ) =>
-        !IsSelector(element, attribute, container)
-        && !(
-            element.Parent == null && container != null
-                ? container.AncestorsAndSelf()
-                : element.Ancestors()
-        ).Any(IsAtomicCollection);
+        XElement container = null,
+        XElement authoredRoot = null
+    )
+    {
+        if (IsSelector(element, attribute, container))
+            return false;
+        bool missing = element.Parent == null && container != null;
+        if ((missing ? container.AncestorsAndSelf() : element.Ancestors()).Any(IsAtomicCollection))
+            return false;
+
+        XElement authored = FindEquivalent(missing ? container : element, authoredRoot);
+        return (missing ? authored?.AncestorsAndSelf() : authored?.Ancestors())?.Any(
+                IsAtomicCollection
+            ) != true;
+    }
 
     /// <summary>
     /// Locates an effective member in another version of the same document.
@@ -207,13 +276,10 @@ public static class ContentXmlOverrides
         XElement[] path = source.AncestorsAndSelf().Reverse().ToArray();
         if (path[0].Name != root.Name)
             return null;
+
         XElement current = root;
-        foreach (XElement step in path.Skip(1))
-        {
-            current = FindChild(current, step);
-            if (current == null)
-                break;
-        }
+        for (int index = 1; index < path.Length && current != null; index++)
+            current = FindChild(current, path[index]);
         return current;
     }
 
@@ -239,6 +305,7 @@ public static class ContentXmlOverrides
         XElement value = FindEquivalent(element, root);
         return !IsSelector(element, attribute)
             && value != null
+            && !(IsInheritedEquipment(value) && HasOnlyIdentity(value))
             && (
                 attribute == null
                 || value.Attribute(attribute) != null
@@ -263,7 +330,16 @@ public static class ContentXmlOverrides
             return text;
         XElement parent = target.Parent;
         if (attribute == null)
-            target.Remove();
+        {
+            if (IsInheritedEquipment(target))
+            {
+                XElement anchor = IdentityElement(target);
+                anchor.SetAttributeValue(_inherit, true);
+                target.ReplaceWith(anchor);
+            }
+            else
+                target.Remove();
+        }
         else
         {
             target.Attribute(attribute)?.Remove();
@@ -278,7 +354,12 @@ public static class ContentXmlOverrides
             );
             parent = target;
         }
-        while (parent != null && parent != root && HasOnlyIdentity(parent))
+        while (
+            parent != null
+            && parent != root
+            && HasOnlyIdentity(parent)
+            && !IsInheritedEquipment(parent)
+        )
         {
             XElement next = parent.Parent;
             parent.Remove();
@@ -295,6 +376,21 @@ public static class ContentXmlOverrides
     private static void MergeElement(XElement target, XElement source)
     {
         Type type = ElementType(target);
+        if (typeof(CombatEffect).IsAssignableFrom(type))
+            RemoveInheritedAlternative(
+                target,
+                source,
+                nameof(CombatEffect.ModelPath),
+                nameof(CombatEffect.FramePaths)
+            );
+        else if (type == typeof(WeaponBank))
+            RemoveInheritedAlternative(
+                target,
+                source,
+                nameof(WeaponBank.ShotsPerVolley),
+                nameof(WeaponBank.FiringSequence)
+            );
+
         foreach (XName name in RemovedAttributes(source))
             target.Attribute(name)?.Remove();
         foreach (XAttribute attribute in source.Attributes().Where(IsValueAttribute))
@@ -333,8 +429,10 @@ public static class ContentXmlOverrides
             target.ReplaceNodes(source.Nodes().Select(CloneNode));
             return;
         }
+        bool keepsEquipmentOrder = KeepsEquipmentInsertionOrder(type);
         if (
-            IsAtomicCollection(target)
+            keepsEquipmentOrder && (bool?)source.Attribute(_inherit) == false
+            || IsAtomicCollection(target)
             || target.Name.LocalName == "MessageDefinitions" && IsAtomicCollection(source)
         )
         {
@@ -363,26 +461,75 @@ public static class ContentXmlOverrides
             }
             if (existing == null)
             {
-                if (target.Name.LocalName == "MessageDefinitions" && Identity(child) != null)
-                {
-                    if (HasOnlyIdentity(child))
-                        continue;
-                    XElement following = child
-                        .ElementsAfterSelf()
-                        .Select(next => FindChild(target, next))
-                        .FirstOrDefault(next => next != null);
-                    if (following != null)
-                    {
-                        following.AddBeforeSelf(new XElement(child));
-                        continue;
-                    }
-                }
-                target.Add(new XElement(child));
+                bool isMessage = target.Name.LocalName == "MessageDefinitions";
+                if (isMessage && Identity(child) != null && HasOnlyIdentity(child))
+                    continue;
+                if (IsInheritedEquipment(child))
+                    continue;
+                InsertChild(
+                    target,
+                    child,
+                    new XElement(child),
+                    keepsEquipmentOrder || isMessage && Identity(child) != null
+                );
             }
             else
                 MergeElement(existing, child);
         }
     }
+
+    /// <summary>
+    /// Inserts an authored child before the next retained sibling when order matters.
+    /// </summary>
+    /// <param name="target">The receiving element.</param>
+    /// <param name="source">The authored child and its sibling order.</param>
+    /// <param name="child">The new or relocated child.</param>
+    /// <param name="ordered">Whether the collection preserves authored order.</param>
+    private static void InsertChild(XElement target, XElement source, XElement child, bool ordered)
+    {
+        XElement following = ordered
+            ? source
+                .ElementsAfterSelf()
+                .Where(next => (bool?)next.Attribute(_remove) != true)
+                .Select(next => FindChild(target, next))
+                .FirstOrDefault(next => next != null)
+            : null;
+        if (following == null)
+            target.Add(child);
+        else
+            following.AddBeforeSelf(child);
+    }
+
+    /// <summary>
+    /// Drops an inherited setting when an override supplies its alternative.
+    /// </summary>
+    /// <param name="target">The inherited object.</param>
+    /// <param name="source">The authored override.</param>
+    /// <param name="first">The first alternative member.</param>
+    /// <param name="second">The second alternative member.</param>
+    private static void RemoveInheritedAlternative(
+        XElement target,
+        XElement source,
+        string first,
+        string second
+    )
+    {
+        bool hasFirst = HasAuthoredMember(source, first);
+        bool hasSecond = HasAuthoredMember(source, second);
+        if (hasFirst && !hasSecond)
+            target.Element(second)?.Remove();
+        else if (hasSecond && !hasFirst)
+            target.Element(first)?.Remove();
+    }
+
+    /// <summary>
+    /// Checks for an explicitly supplied element that is available after overlay removals.
+    /// </summary>
+    /// <param name="source">The authored XML branch.</param>
+    /// <param name="member">The element name.</param>
+    /// <returns>Whether the overlay supplies the member.</returns>
+    private static bool HasAuthoredMember(XElement source, string member) =>
+        source.Element(member) is { } child && (bool?)child.Attribute(_remove) != true;
 
     /// <summary>
     /// Builds the authored differences while retaining previously explicit settings.
@@ -393,22 +540,46 @@ public static class ContentXmlOverrides
     /// <returns>The authored branch, or null for an entirely inherited branch.</returns>
     private static XElement Difference(XElement baseline, XElement edited, XElement previous)
     {
-        if (baseline == null)
-            return new XElement(edited);
         if (edited == null)
         {
             XElement removed = IdentityElement(baseline);
             removed.SetAttributeValue(_remove, true);
             return removed;
         }
-        if (IsAtomicCollection(baseline) || !baseline.HasElements && !edited.HasElements)
-            return !XNode.DeepEquals(baseline, edited) || previous != null
-                ? WithElementRemovals(
-                    edited,
-                    previous,
-                    WithAttributeRemovals(baseline, edited, previous, new XElement(edited))
-                )
-                : null;
+
+        if (baseline == null)
+            return new XElement(edited);
+
+        bool inheritedHardpoint = edited.Name == nameof(Hardpoint) && Identity(edited) != null;
+        Type type = ElementType(edited);
+        bool isEquipmentCollection = KeepsEquipmentInsertionOrder(type);
+        bool replaceEquipmentCollection =
+            isEquipmentCollection
+            && (
+                (bool?)previous?.Attribute(_inherit) == false
+                || !KeepsEquipmentOrder(baseline, edited)
+            );
+        if (
+            IsAtomicCollection(baseline)
+            || replaceEquipmentCollection
+            || !inheritedHardpoint && !baseline.HasElements && !edited.HasElements
+        )
+        {
+            if (XNode.DeepEquals(baseline, edited) && previous == null)
+                return null;
+            XElement replacement = new(edited);
+            if (isEquipmentCollection)
+            {
+                replacement.SetAttributeValue(_inherit, false);
+                return replacement;
+            }
+            return WithElementRemovals(
+                edited,
+                previous,
+                WithAttributeRemovals(baseline, edited, previous, replacement)
+            );
+        }
+
         XElement result = IdentityElement(edited);
         foreach (XAttribute attribute in edited.Attributes().Where(IsValueAttribute))
             if (
@@ -433,8 +604,42 @@ public static class ContentXmlOverrides
                 result.Add(Difference(child, null, null));
         WithAttributeRemovals(baseline, edited, previous, result);
         WithElementRemovals(edited, previous, result);
-        return HasOnlyIdentity(result) ? null : result;
+        if (KeepsEquipmentInsertionOrder(type))
+            AddInsertionAnchors(baseline, edited, result, inheritAnchors: true);
+        if (HasOnlyIdentity(result))
+            return null;
+        if (inheritedHardpoint)
+            result.SetAttributeValue(_inherit, true);
+        return result;
     }
+
+    /// <summary>
+    /// Checks whether keyed edits can express the requested equipment order.
+    /// </summary>
+    /// <param name="baseline">The inherited equipment.</param>
+    /// <param name="edited">The equipment in its requested order.</param>
+    /// <returns>True when a sparse edit can preserve the order.</returns>
+    private static bool KeepsEquipmentOrder(XElement baseline, XElement edited) =>
+        baseline
+            .Elements()
+            .Where(part => FindChild(edited, part) != null)
+            .Select(part => (part.Name, Identity(part)))
+            .SequenceEqual(
+                edited
+                    .Elements()
+                    .Where(part => FindChild(baseline, part) != null)
+                    .Select(part => (part.Name, Identity(part)))
+            );
+
+    /// <summary>
+    /// Identifies equipment lists that can reference inherited neighbors for insertions.
+    /// </summary>
+    /// <param name="type">The declared XML value type.</param>
+    /// <returns>True for components, hardpoints, and weapon banks.</returns>
+    private static bool KeepsEquipmentInsertionOrder(Type type) =>
+        type == typeof(ShipComponentCollection)
+        || type == typeof(List<Hardpoint>)
+        || type == typeof(List<WeaponBank>);
 
     /// <summary>
     /// Retains explicit deletions when a base update also omits the removed member.
@@ -505,6 +710,7 @@ public static class ContentXmlOverrides
     private static XElement FindChild(XElement parent, XElement source)
     {
         string key = Identity(source);
+        bool isComponent = IdentityMemberName(source) == nameof(ShipComponent.ComponentID);
         Type type = ElementType(parent);
         string member = SerializationMetadata.GetMemberIdentity(type, source.Name.LocalName);
         IEnumerable<XElement> candidates = parent
@@ -514,53 +720,68 @@ public static class ContentXmlOverrides
                 || member != null
                     && SerializationMetadata.GetMemberIdentity(type, child.Name.LocalName) == member
             );
-        if (key != null)
+        if (key != null && (!isComponent || !string.IsNullOrWhiteSpace(key)))
             return candidates.SingleOrDefault(child => Identity(child) == key);
+        if (isComponent)
+            return candidates.SingleOrDefault(child => string.IsNullOrWhiteSpace(Identity(child)));
         int index = source.ElementsBeforeSelf(source.Name).Count();
         return candidates.ElementAtOrDefault(index);
     }
 
     /// <summary>
-    /// Retains insertion positions using identity-only neighbors without copying their settings.
+    /// Retains insertion positions by referencing the next inherited record.
     /// </summary>
-    /// <param name="baseline">The inherited message definitions.</param>
-    /// <param name="edited">The definitions in the author's requested order.</param>
+    /// <param name="baseline">The inherited collection.</param>
+    /// <param name="edited">The records in the author's requested order.</param>
     /// <param name="result">The sparse settings and removals being saved.</param>
-    private static void AddMessageInsertionAnchors(
+    /// <param name="inheritAnchors">Whether the reference explicitly requires an inherited record.</param>
+    private static void AddInsertionAnchors(
         XElement baseline,
         XElement edited,
-        XElement result
+        XElement result,
+        bool inheritAnchors = false
     )
     {
-        HashSet<string> anchors = edited
+        HashSet<(XName Name, string ID)> anchors = edited
             .Elements()
             .Where(record => FindChild(baseline, record) == null)
             .Select(record =>
                 record.ElementsAfterSelf().FirstOrDefault(next => FindChild(baseline, next) != null)
             )
             .Where(record => record != null)
-            .Select(Identity)
-            .ToHashSet(StringComparer.Ordinal);
+            .Select(record => (record.Name, Identity(record)))
+            .ToHashSet();
         if (anchors.Count == 0)
             return;
-        Dictionary<string, XElement> changes = result
+        Dictionary<(XName Name, string ID), XElement> changes = result
             .Elements()
-            .ToDictionary(Identity, StringComparer.Ordinal);
+            .ToDictionary(record => (record.Name, Identity(record)));
         List<XElement> ordered = new();
         foreach (XElement record in edited.Elements())
         {
-            string key = Identity(record);
-            if (changes.TryGetValue(key, out XElement change))
-            {
-                changes.Remove(key);
-                ordered.Add(new XElement(change));
-            }
-            else if (anchors.Contains(key))
-                ordered.Add(IdentityElement(record));
+            var key = (record.Name, Identity(record));
+            bool anchor = anchors.Contains(key);
+            bool changed = changes.Remove(key, out XElement change);
+            if (!changed && !anchor)
+                continue;
+            XElement entry = changed ? new XElement(change) : IdentityElement(record);
+            if (anchor && inheritAnchors)
+                entry.SetAttributeValue(_inherit, true);
+            ordered.Add(entry);
         }
         ordered.AddRange(changes.Values.Select(record => new XElement(record)));
         result.ReplaceNodes(ordered);
     }
+
+    /// <summary>
+    /// Checks whether an equipment entry refers to an existing part for insertion order.
+    /// </summary>
+    /// <param name="element">The authored entry.</param>
+    /// <returns>Whether the entry references an inherited part.</returns>
+    private static bool IsInheritedEquipment(XElement element) =>
+        (bool?)element.Attribute(_inherit) == true
+        && element.Parent != null
+        && KeepsEquipmentInsertionOrder(ElementType(element.Parent));
 
     /// <summary>
     /// Recognizes the stable identities already used by content catalogs.
@@ -569,14 +790,23 @@ public static class ContentXmlOverrides
     /// <returns>The identity member name, or null for an ordered item.</returns>
     private static XName IdentityName(XElement element)
     {
-        string name =
-            element.Name == "Preload" && element.Parent?.Parent?.Name == "ContentPack"
-                ? "ID"
-                : IdentityMemberName(element.Name.LocalName);
+        string name = IdentityMemberName(element);
         return name != null && (element.Element(name) != null || element.Attribute(name) != null)
             ? name
             : null;
     }
+
+    /// <summary>
+    /// Identifies the selector for a record in its authored collection.
+    /// </summary>
+    /// <param name="element">The authored record.</param>
+    /// <returns>The stable selector name, or null for ordered records.</returns>
+    private static string IdentityMemberName(XElement element) =>
+        element.Name.LocalName switch
+        {
+            "Preload" when element.Parent?.Parent?.Name == "ContentPack" => "ID",
+            _ => IdentityMemberName(element.Name.LocalName),
+        };
 
     /// <summary>
     /// Identifies the stable selector declared by a supported record kind even in empty lists.
@@ -597,6 +827,19 @@ public static class ContentXmlOverrides
             "Planet" or "GameEvent" or "Faction" or "MessageDefinition" => "InstanceID",
             "FactionTheme" => "FactionInstanceID",
             "Trait" or nameof(WindowBackgroundArtwork) => "ID",
+            "TacticalCombatHudImage" => "Key",
+            "Cue" => nameof(TacticalCombatCue.Name),
+            "Effect" => "EffectID",
+            "Hardpoint"
+            or "SublightEngine"
+            or "Hyperdrive"
+            or "ShieldGenerator"
+            or "StarfighterBay"
+            or "GravityWellGenerator"
+            or "TractorBeam"
+            or "DockingPort" => "ComponentID",
+            "Bank" => nameof(WeaponBank.BankID),
+            nameof(FlightPath) => nameof(FlightPath.Name),
             "Entry" => "Key",
             _ => null,
         };
@@ -611,9 +854,9 @@ public static class ContentXmlOverrides
         if (IsPackRegistration(element))
             return element.Value;
         XName name = IdentityName(element);
-        return name == null
-            ? null
-            : (string)element.Element(name) ?? (string)element.Attribute(name);
+        if (name == null)
+            return null;
+        return (string)element.Element(name) ?? (string)element.Attribute(name);
     }
 
     /// <summary>
@@ -627,6 +870,9 @@ public static class ContentXmlOverrides
         string parent
     )
     {
+        if (IsInheritedEquipment(element) && HasOnlyIdentity(element))
+            yield break;
+
         string key = Identity(element);
         string path = parent + "/" + element.Name.LocalName;
         if (key != null)
@@ -713,7 +959,7 @@ public static class ContentXmlOverrides
             || element.AncestorsAndSelf().Any(IsIdentity)
             || element.Parent == null
                 && container != null
-                && (XName)IdentityMemberName(container.Name.LocalName) == element.Name
+                && (XName)IdentityMemberName(container) == element.Name
         );
 
     /// <summary>
@@ -735,10 +981,15 @@ public static class ContentXmlOverrides
     /// <returns>True for a collection without stable record identities.</returns>
     private static bool IsAtomicCollection(XElement element)
     {
+        Type type = ElementType(element);
+        if (KeepsEquipmentInsertionOrder(type))
+            return (bool?)element.Attribute(_inherit) == false;
+        if (type == typeof(FlightPath))
+            return true;
+
         XElement[] children = element.Elements().ToArray();
         if (children.Length > 0 && children.All(child => Identity(child) != null))
             return false;
-        Type type = ElementType(element);
         Type itemType = SerializationMetadata.GetCollectionItemType(type);
         if (itemType == typeof(MessageDefinition) && children.Length > 0)
             return true;
@@ -774,7 +1025,12 @@ public static class ContentXmlOverrides
         {
             Type item = SerializationMetadata.GetCollectionItemType(parent);
             if (item != null)
-                return item;
+                return item.IsAbstract || item.IsInterface
+                    ? SerializationMetadata
+                        .GetTypes(element.Name.LocalName)
+                        .SingleOrDefault(item.IsAssignableFrom)
+                        ?? item
+                    : item;
             Type member = SerializationMetadata.GetElementType(parent, element.Name.LocalName);
             if (member != null)
                 return member;

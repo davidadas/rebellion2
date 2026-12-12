@@ -1,5 +1,7 @@
 using System.IO;
+using System.Linq;
 using NUnit.Framework;
+using Rebellion.Content;
 using Rebellion.Util.Serialization;
 using UnityEngine;
 
@@ -8,6 +10,44 @@ namespace Rebellion.Tests.UI.Runtime.Themes
     [TestFixture]
     public class FactionThemeTests
     {
+        [TestCase("first-fleet", "Pack/first-selection")]
+        [TestCase("second-fleet", "Pack/second-selection")]
+        [TestCase("other-fleet", "Pack/default-selection")]
+        public void GetCombatSounds_FighterSelection_PrefersFactionAndFallsBackToNeutral(
+            string factionID,
+            string expectedPath
+        )
+        {
+            FactionThemes themes = FactionThemes.Read(
+                @"<FactionThemes>
+                    <FactionTheme>
+                      <FactionInstanceID>first-fleet</FactionInstanceID>
+                      <SpaceCombat><SoundEffects><Cue Name=""FighterSelection"">
+                        <Paths><Path>Pack/first-selection</Path></Paths>
+                      </Cue></SoundEffects></SpaceCombat>
+                    </FactionTheme>
+                    <FactionTheme>
+                      <FactionInstanceID>second-fleet</FactionInstanceID>
+                      <SpaceCombat><SoundEffects><Cue Name=""FighterSelection"">
+                        <Paths><Path>Pack/second-selection</Path></Paths>
+                      </Cue></SoundEffects></SpaceCombat>
+                    </FactionTheme>
+                    <FactionTheme>
+                      <FactionInstanceID>DEFAULT</FactionInstanceID>
+                      <SpaceCombat><SoundEffects>
+                        <Cue Name=""FighterSelection""><Paths><Path>Pack/default-selection</Path></Paths></Cue>
+                        <Cue Name=""SmallExplosion""><Paths><Path>Pack/explosion</Path></Paths></Cue>
+                      </SoundEffects></SpaceCombat>
+                    </FactionTheme>
+                  </FactionThemes>"
+            );
+            var cues = themes
+                .GetCombatSounds(factionID)
+                .ToDictionary(cue => cue.Name, cue => cue.Variants.Single());
+            Assert.AreEqual(expectedPath, cues[nameof(TacticalCombatSound.FighterSelection)]);
+            Assert.AreEqual("Pack/explosion", cues[nameof(TacticalCombatSound.SmallExplosion)]);
+        }
+
         [Test]
         public void Deserialize_ShipSpecificCutscenes_ReadsAttributeMappings()
         {

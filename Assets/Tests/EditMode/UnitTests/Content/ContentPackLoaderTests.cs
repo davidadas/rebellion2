@@ -4,8 +4,11 @@ using System.Linq;
 using System.Xml.Linq;
 using System.Xml.Schema;
 using NUnit.Framework;
+using Rebellion.Content;
 using Rebellion.Game;
+using Rebellion.Game.Galaxy;
 using Rebellion.Game.Units;
+using Rebellion.Util.Serialization;
 using UnityEngine;
 
 namespace Rebellion.Tests.Content
@@ -186,6 +189,28 @@ namespace Rebellion.Tests.Content
             Assert.IsTrue(ionCannon.IsDetectionBlocker);
             Assert.AreEqual(2, turbolasers.Length);
             Assert.IsTrue(turbolasers.All(building => !building.IsDetectionBlocker));
+        }
+
+        [TestCase("MON_MOTHMA", "FNALL1")]
+        [TestCase("LEIA_ORGANA", "FNALL1")]
+        [TestCase("LUKE_SKYWALKER", "FNALL1")]
+        [TestCase("HAN_SOLO", "FNALL1")]
+        [TestCase("EMPEROR_PALPATINE", "FNEMP1")]
+        [TestCase("DARTH_VADER", "FNEMP1")]
+        [Category("RequiresMedia")]
+        public void OpenActive_ProtectedMainOfficer_IsAssignedAndCannotBetrayOrBeRecruited(
+            string officerID,
+            string factionID
+        )
+        {
+            Officer officer = TestContent.Pack.GameData.Officers.Single(item =>
+                item.InstanceID == officerID
+            );
+
+            Assert.IsFalse(officer.IsRecruitable);
+            Assert.IsFalse(officer.CanBetray);
+            Assert.AreEqual(factionID, officer.OwnerInstanceID);
+            Assert.IsEmpty(officer.RecruitingFactionInstanceIDs);
         }
 
         [Test]
@@ -1256,6 +1281,127 @@ namespace Rebellion.Tests.Content
                 "<GameConfig Inherit='true'><DifficultyModifiers Remove='true'/></GameConfig>"
             );
             Assert.IsEmpty(config.DifficultyModifiers);
+        }
+
+        [Test]
+        [Category("RequiresMedia")]
+        public void LoadGameConfig_BattleSupportWeightOverride_PreservesOtherDifficulties()
+        {
+            GameConfig config = LoadApplicationGameConfig(
+                "<GameConfig Inherit='true'><SupportShift><BattleSupport>"
+                    + "<AILeadingGapScaleByDifficulty><Entry><Key>Easy</Key><Value>321</Value>"
+                    + "</Entry></AILeadingGapScaleByDifficulty></BattleSupport></SupportShift></GameConfig>"
+            );
+
+            GameConfig.SpaceCombatSupportConfig support = config.SupportShift.BattleSupport;
+            Assert.AreEqual(3, support.AILeadingGapScaleByDifficulty.Count);
+            Assert.AreEqual(321, support.AILeadingGapScaleByDifficulty[GameDifficulty.Easy]);
+            Assert.AreEqual(150, support.AILeadingGapScaleByDifficulty[GameDifficulty.Medium]);
+            Assert.AreEqual(100, support.AILeadingGapScaleByDifficulty[GameDifficulty.Hard]);
+            Assert.AreEqual(400, support.HumanLeadingGapScale);
+            Assert.AreEqual(10, support.Divisor);
+            Assert.AreEqual(0, support.TrailingFlat);
+        }
+
+        [TestCase("Divisor")]
+        [TestCase("LeadingFlat")]
+        [TestCase("HumanLeadingGapScale")]
+        [TestCase("SupportThreshold")]
+        [Category("RequiresMedia")]
+        public void LoadGameConfig_RemovedRequiredBattleSupportInput_RejectsMergedDocument(
+            string member
+        )
+        {
+            XElement overlay = new(
+                "GameConfig",
+                new XAttribute("Inherit", true),
+                new XElement(
+                    "SupportShift",
+                    new XElement(
+                        "BattleSupport",
+                        new XElement(member, new XAttribute("Remove", true))
+                    )
+                )
+            );
+
+            Assert.Throws<XmlSchemaValidationException>(() =>
+                LoadApplicationGameConfig(overlay.ToString())
+            );
+        }
+
+        [TestCase("0")]
+        [TestCase("Unknown")]
+        [Category("RequiresMedia")]
+        public void LoadGameConfig_UnsupportedBattleSupportDifficulty_RejectsMergedDocument(
+            string difficulty
+        )
+        {
+            string application = Path.Combine(TestContent.Pack.ContentRootPath, "Application");
+            XElement defaults = XElement.Load(Path.Combine(application, "Rules", "game.xml"));
+            defaults
+                .Element("SupportShift")
+                .Element("BattleSupport")
+                .Element("AILeadingGapScaleByDifficulty")
+                .Elements("Entry")
+                .First()
+                .Element("Key")
+                .Value = difficulty;
+
+            Assert.Throws<XmlSchemaValidationException>(() =>
+                LoadGameConfigFromFixture(
+                    defaults.ToString(),
+                    null,
+                    File.ReadAllText(Path.Combine(application, "Schemas", "game-config.xsd"))
+                )
+            );
+        }
+
+        [Test]
+        [Category("RequiresMedia")]
+        public void LoadGameConfig_DuplicateBattleSupportDifficulty_RejectsDocument()
+        {
+            string application = Path.Combine(TestContent.Pack.ContentRootPath, "Application");
+            XElement defaults = XElement.Load(Path.Combine(application, "Rules", "game.xml"));
+            XElement[] entries = defaults
+                .Element("SupportShift")
+                .Element("BattleSupport")
+                .Element("AILeadingGapScaleByDifficulty")
+                .Elements("Entry")
+                .ToArray();
+            entries[1].Element("Key").Value = entries[0].Element("Key").Value;
+
+            Assert.Throws<XmlSchemaValidationException>(() =>
+                LoadGameConfigFromFixture(
+                    defaults.ToString(),
+                    null,
+                    File.ReadAllText(Path.Combine(application, "Schemas", "game-config.xsd"))
+                )
+            );
+        }
+
+        [Test]
+        [Category("RequiresMedia")]
+        public void LoadGameConfig_ZeroBattleSupportDivisor_RejectsMergedDocument()
+        {
+            Assert.Throws<XmlSchemaValidationException>(() =>
+                LoadApplicationGameConfig(
+                    "<GameConfig Inherit='true'><SupportShift><BattleSupport><Divisor>0</Divisor>"
+                        + "</BattleSupport></SupportShift></GameConfig>"
+                )
+            );
+        }
+
+        [Test]
+        [Category("RequiresMedia")]
+        public void LoadGameConfig_RemovedBattleSupportDifficulty_RejectsMergedDocument()
+        {
+            Assert.Throws<XmlSchemaValidationException>(() =>
+                LoadApplicationGameConfig(
+                    "<GameConfig Inherit='true'><SupportShift><BattleSupport><AILeadingGapScaleByDifficulty>"
+                        + "<Entry Remove='true'><Key>Easy</Key></Entry></AILeadingGapScaleByDifficulty>"
+                        + "</BattleSupport></SupportShift></GameConfig>"
+                )
+            );
         }
 
         /// <summary>

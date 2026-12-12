@@ -1427,8 +1427,8 @@ public sealed class ContentEditorTreeNode
                 return Record?.ImageAddress;
 
             string icon = Fields
-                ?.FirstOrDefault(field =>
-                    field.MemberName == nameof(ContentFactionDefinition.EditorIconImagePath)
+                ?.FirstOrDefault(candidate =>
+                    candidate.MemberName == nameof(ContentFactionDefinition.EditorIconImagePath)
                 )
                 ?.Value;
             return string.IsNullOrWhiteSpace(icon)
