@@ -1162,7 +1162,7 @@ namespace Rebellion.Tests.MultiplayerIntegration
         /// <param name="unit">The struck unit.</param>
         /// <param name="weapon">The discharged weapon type.</param>
         /// <param name="impact">The observed impact kind.</param>
-        /// <param name="effectID">The authored effect identity, when supplied.</param>
+        /// <param name="effect">The authored impact effect when supplied.</param>
         private void HandleImpact(
             CombatUnit unit,
             HardpointWeaponType weapon,

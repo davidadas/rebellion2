@@ -82,6 +82,13 @@ namespace Rebellion.Tests.Tactical.Rendering
             }
         }
 
+        /// <summary>
+        /// Writes test animation frames and assigns their content paths.
+        /// </summary>
+        /// <param name="effect">The effect to populate.</param>
+        /// <param name="name">The fixture's filename prefix.</param>
+        /// <param name="frameCount">The number of authored frames.</param>
+        /// <param name="png">The pixels used in each fixture frame.</param>
         private void CreateEffectFrames(
             CombatEffect effect,
             string name,

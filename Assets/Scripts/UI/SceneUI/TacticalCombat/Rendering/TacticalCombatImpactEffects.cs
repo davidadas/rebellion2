@@ -168,6 +168,11 @@ namespace Rebellion.Tactical.Rendering
                 Show(unit, nameof(TacticalCombatEffectKind.Destruction), 128);
         }
 
+        /// <summary>
+        /// Gets the destruction effect authored on the unit's model.
+        /// </summary>
+        /// <param name="unit">The destroyed participant.</param>
+        /// <returns>The unit's destruction effect, when authored.</returns>
         internal static CombatEffect GetDestructionEffect(CombatUnit unit) =>
             unit.Unit switch
             {
@@ -269,6 +274,12 @@ namespace Rebellion.Tactical.Rendering
                 Show(unit, animation, priority);
         }
 
+        /// <summary>
+        /// Starts the resolved animation on the affected participant.
+        /// </summary>
+        /// <param name="unit">The participant receiving the effect.</param>
+        /// <param name="animation">The loaded animation frames.</param>
+        /// <param name="priority">The effect ordering and family flags.</param>
         private void Show(CombatUnit unit, Animation animation, int priority)
         {
             Visual visual = GetVisual(unit);

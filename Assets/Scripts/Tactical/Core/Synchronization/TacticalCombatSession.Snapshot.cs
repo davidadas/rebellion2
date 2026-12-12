@@ -230,6 +230,11 @@ namespace Rebellion.Tactical
             unit.HasCollision = state.HasCollision;
         }
 
+        /// <summary>
+        /// Gets the installed components included in the unit projection.
+        /// </summary>
+        /// <param name="unit">The tactical participant represented by the snapshot.</param>
+        /// <returns>The components owned by the participant.</returns>
         private static IEnumerable<ShipComponent> GetSnapshotComponents(CombatUnit unit) =>
             unit.Unit switch
             {

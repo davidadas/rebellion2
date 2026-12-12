@@ -98,6 +98,12 @@ namespace Rebellion.Tactical
             }
         }
 
+        /// <summary>
+        /// Sets the next launch time for the bay.
+        /// </summary>
+        /// <param name="bay">The fighter bay being scheduled.</param>
+        /// <param name="systemTime">The current battle time in seconds.</param>
+        /// <param name="random">The battle random stream for the default delay.</param>
         private static void ScheduleLaunch(Bay bay, float systemTime, IRandomNumberProvider random)
         {
             double delay = bay.Definition.LaunchDelaySeconds ?? (5d + random.NextInt(0, 9));
@@ -114,7 +120,7 @@ namespace Rebellion.Tactical
             if (!IsAvailable)
                 return false;
             Bay bay = Array.Find(_bays, candidate => candidate.LaunchQueue.Contains(fighter));
-            if (bay == null || !bay.Definition.IsOperational)
+            if (bay?.Definition.IsOperational != true)
                 return false;
 
             bay.LaunchQueue.Remove(fighter);
@@ -123,6 +129,11 @@ namespace Rebellion.Tactical
             return true;
         }
 
+        /// <summary>
+        /// Converts the bay's local offset to a battlefield position.
+        /// </summary>
+        /// <param name="bay">The bay used by the squadron.</param>
+        /// <returns>The launch position in world coordinates.</returns>
         private Vector3 GetBayPosition(Bay bay)
         {
             if (bay.Definition.Position is not { } offset)
@@ -166,7 +177,7 @@ namespace Rebellion.Tactical
             if (!IsAvailable)
                 return false;
             Bay bay = Array.Find(_bays, candidate => candidate.Approaching.ContainsKey(fighter));
-            if (bay == null || !bay.Definition.IsOperational)
+            if (bay?.Definition.IsOperational != true)
                 return false;
 
             bay.Approaching.Remove(fighter);
@@ -307,6 +318,10 @@ namespace Rebellion.Tactical
             internal int Reserved => Occupied + Approaching.Count;
             internal bool HasSpace => Definition.IsOperational && Reserved < Definition.Capacity;
 
+            /// <summary>
+            /// Creates the per-bay launch and recovery state.
+            /// </summary>
+            /// <param name="definition">The installed fighter bay.</param>
             internal Bay(StarfighterBay definition) => Definition = definition;
         }
 

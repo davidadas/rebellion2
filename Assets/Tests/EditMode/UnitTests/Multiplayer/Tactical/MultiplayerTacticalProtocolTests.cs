@@ -811,7 +811,7 @@ namespace Rebellion.Tests.Multiplayer.Tactical
         /// <summary>
         /// Creates ordered notification effects whose identifiers make loss or replay observable.
         /// </summary>
-        /// <param name="messages">The notification identifiers in publication order.</param>
+        /// <param name="cues">The notification cue names in publication order.</param>
         /// <returns>A detached typed presentation batch.</returns>
         private static TacticalCombatEvent[] Notices(params string[] cues) =>
             cues.Select(cue => new TacticalCombatEvent

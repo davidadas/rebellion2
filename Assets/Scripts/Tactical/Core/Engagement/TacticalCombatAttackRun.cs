@@ -332,6 +332,11 @@ namespace Rebellion.Tactical
             NotifyFactions(GetGroupVoice("DeathStarAttackApproach"), "DeathStarUnderAttack");
         }
 
+        /// <summary>
+        /// Gets the fighter group's spoken attack-run cue.
+        /// </summary>
+        /// <param name="cue">The attack-run action being announced.</param>
+        /// <returns>The authored cue name.</returns>
         private string GetGroupVoice(string cue) =>
             TacticalCombatAudio.GetGroupVoiceCue(cue, Group.FighterCategory, fighterGroup: true);
 

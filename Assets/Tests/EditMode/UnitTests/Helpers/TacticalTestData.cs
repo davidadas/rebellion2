@@ -191,6 +191,12 @@ internal static class TacticalTestData
             new() { FactionInstanceID = factionID, SpaceCombat = theme },
         };
 
+    /// <summary>
+    /// Sets the condition of matching parts in a tactical test ship.
+    /// </summary>
+    /// <param name="ship">The fixture ship.</param>
+    /// <param name="system">The system to assess.</param>
+    /// <param name="steps">The number of damage steps to apply.</param>
     internal static void DamageComponents(CapitalShip ship, TacticalShipSystem system, int steps)
     {
         var parts = ship.Components;
@@ -224,9 +230,20 @@ internal static class TacticalTestData
         }
     }
 
+    /// <summary>
+    /// Reads the aggregate damage level for a fixture system.
+    /// </summary>
+    /// <param name="ship">The fixture ship.</param>
+    /// <param name="system">The system to assess.</param>
+    /// <returns>The system damage in combat steps.</returns>
     internal static int ComponentDamage(CapitalShip ship, TacticalShipSystem system) =>
         new SpaceCombatComponentDamage(ship.Components, detached: false).GetLevel(system);
 
+    /// <summary>
+    /// Totals component damage and disabled drives for the fixture.
+    /// </summary>
+    /// <param name="ship">The fixture ship.</param>
+    /// <returns>The sum of the fixture's combat damage steps.</returns>
     internal static int TotalComponentDamage(CapitalShip ship) =>
         ComponentDamage(ship, TacticalShipSystem.Engines)
         + ComponentDamage(ship, TacticalShipSystem.Weapons)
@@ -234,6 +251,11 @@ internal static class TacticalTestData
         + ComponentDamage(ship, TacticalShipSystem.TractorBeam)
         + ship.Components.GetDriveSlots().Count(drive => !drive.IsOperational);
 
+    /// <summary>
+    /// Records the status of each installed drive.
+    /// </summary>
+    /// <param name="unit">The tactical participant.</param>
+    /// <returns>Zero for an operational drive and one for a disabled drive.</returns>
     internal static int[] DisabledDrives(CombatUnit unit)
     {
         ShipComponentCollection components = unit.Unit switch

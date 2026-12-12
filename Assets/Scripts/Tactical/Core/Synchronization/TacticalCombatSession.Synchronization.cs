@@ -521,6 +521,11 @@ namespace Rebellion.Tactical
         /// <summary>
         /// Projects the gun that supplied a hit effect so the replica can use the same authored asset.
         /// </summary>
+        /// <param name="target">The participant hit by the projectile.</param>
+        /// <param name="weapon">The discharged weapon type.</param>
+        /// <param name="impact">The surface reached by the projectile, or None at firing.</param>
+        /// <param name="shot">The authoritative weapon discharge.</param>
+        /// <param name="mount">The index of the mount that supplied the presentation asset.</param>
         private void CaptureSynchronizedImpact(
             CombatUnit target,
             HardpointWeaponType weapon,
@@ -545,6 +550,9 @@ namespace Rebellion.Tactical
         /// <summary>
         /// Projects the mount and surface supplying an authored set of sound clips.
         /// </summary>
+        /// <param name="shot">The authoritative weapon discharge.</param>
+        /// <param name="mount">The index of the mount that supplied the presentation asset.</param>
+        /// <param name="impact">The surface reached by the projectile, or None at firing.</param>
         private void CaptureSynchronizedWeaponSound(
             TacticalCombatShot shot,
             int mount,

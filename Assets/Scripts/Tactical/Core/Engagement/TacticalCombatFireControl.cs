@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Numerics;
 using Rebellion.Game.Combat;
 using Rebellion.Game.ShipComponents;
@@ -49,6 +48,8 @@ namespace Rebellion.Tactical
         /// <summary>
         /// Finds the first contributing mount with an effect for the contacted surface.
         /// </summary>
+        /// <param name="impact">The contacted surface, or None for the firing sound.</param>
+        /// <returns>The contributing mount index, when an effect is authored.</returns>
         internal int? FindImpactEffectMount(TacticalCombatImpactKind impact)
         {
             if (impact is not (TacticalCombatImpactKind.Shield or TacticalCombatImpactKind.Hull))
@@ -61,6 +62,12 @@ namespace Rebellion.Tactical
             return null;
         }
 
+        /// <summary>
+        /// Gets the projectile effect for the contacted surface.
+        /// </summary>
+        /// <param name="weapon">The bank that fired the shot.</param>
+        /// <param name="impact">The contacted surface, or None for the firing sound.</param>
+        /// <returns>The impact effect, when authored.</returns>
         internal static CombatEffect GetImpactEffect(
             WeaponBank weapon,
             TacticalCombatImpactKind impact
@@ -72,6 +79,15 @@ namespace Rebellion.Tactical
                 _ => null,
             };
 
+        /// <summary>
+        /// Resolves the bank on a mount referenced by an authoritative battle event.
+        /// </summary>
+        /// <param name="source">The firing combatant.</param>
+        /// <param name="arc">The mount's recorded facing.</param>
+        /// <param name="index">The recorded mount index for that facing.</param>
+        /// <param name="weapon">The expected weapon type when known.</param>
+        /// <param name="bankID">The authored bank identity when supplied.</param>
+        /// <returns>The matching bank, if present.</returns>
         internal static WeaponBank ResolveMountedWeapon(
             CombatUnit source,
             TacticalWeaponArc? arc,
@@ -80,6 +96,13 @@ namespace Rebellion.Tactical
             string bankID
         ) => FindWeapon(ResolveHardpoint(source, arc, index), weapon, bankID);
 
+        /// <summary>
+        /// Finds the matching bank on a mounted hardpoint.
+        /// </summary>
+        /// <param name="mount">The installed hardpoint.</param>
+        /// <param name="weapon">The expected weapon type.</param>
+        /// <param name="bankID">The exact bank identity when known.</param>
+        /// <returns>The matching bank, if present.</returns>
         private static WeaponBank FindWeapon(
             Hardpoint mount,
             HardpointWeaponType? weapon,
