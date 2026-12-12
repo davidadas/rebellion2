@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Numerics;
 using System.Xml.Linq;
 using NUnit.Framework;
 using Rebellion.Game;
@@ -9,6 +10,7 @@ using Rebellion.Game.Results;
 using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.SceneGraph;
+using Rebellion.Tactical;
 
 namespace Rebellion.Tests.Game.Combat
 {
@@ -512,6 +514,155 @@ namespace Rebellion.Tests.Game.Combat
                 restored.Resume.Sides.Select(side => side.Side)
             );
             Assert.AreEqual("attacker", restored.Combatants.Single().Unit.OwnerInstanceID);
+        }
+
+        [Test]
+        public void GameRootSerialization_ActiveBattle_RoundTripsLiveDamageAndPosition()
+        {
+            GameRoot game = new GameRoot { ActiveBattle = CreateBattle() };
+            CombatUnit unit = game.ActiveBattle.AddCombatant(
+                new CapitalShip
+                {
+                    InstanceID = "ship",
+                    OwnerInstanceID = "owner",
+                    SublightEngine = new SublightEngine(),
+                    MaxHullStrength = 1000,
+                    CurrentHullStrength = 1000,
+                }
+            );
+            TacticalCombatDeployment.InitializeUnit(unit, CombatSide.Attacker, 1);
+            unit.Position = new Vector3(12, 0, -48);
+            unit.ApplyHullLoss(99.5f);
+            TacticalCombatDamage.ApplyComponentEvent(
+                unit,
+                TacticalShipSystem.Engines,
+                isRepair: false
+            );
+
+            string xml = SerializationHelper.Serialize(game);
+            Assert.That(
+                xml,
+                Does.Contain("<Hull>900.5</Hull>").And.Not.Contain("<ComponentDamage>")
+            );
+            CombatUnit restored = SerializationHelper
+                .Deserialize<GameRoot>(xml)
+                .ActiveBattle.GetCombatant("ship");
+
+            Assert.AreEqual(unit.Position, restored.Position);
+            Assert.AreEqual(900.5f, restored.Hull);
+            Assert.AreEqual(
+                1u,
+                TacticalCombatDamage.GetDamage(restored, TacticalShipSystem.Engines)
+            );
+            Assert.AreEqual(75, ((CapitalShip)restored.Unit).SublightEngine.CurrentHealth);
+            Assert.AreEqual("ship", restored.InstanceID);
+            Assert.AreEqual(
+                unit.GetBatteryCharge(TacticalWeaponArc.Forward),
+                restored.GetBatteryCharge(TacticalWeaponArc.Forward)
+            );
+        }
+
+        [Test]
+        public void GameRootSerialization_AuthoredMounts_RestoreIndependentCharge()
+        {
+            GameRoot game = new() { ActiveBattle = CreateBattle() };
+            CapitalShip source = new()
+            {
+                InstanceID = "ship",
+                OwnerInstanceID = "owner",
+                CurrentHullStrength = 100,
+                MaxHullStrength = 100,
+                SublightSpeed = 10,
+                Maneuverability = 3,
+            };
+            foreach (int damage in new[] { 7, 11 })
+                source.Components.Hardpoints.Add(
+                    new Hardpoint
+                    {
+                        Position = new(2, 0.5f, damage),
+                        FacingDegrees = 90,
+
+                        FiringArcs = new()
+                        {
+                            new() { StartDegrees = 347.5f, SweepDegrees = 25 },
+                        },
+                        Banks = new()
+                        {
+                            new()
+                            {
+                                WeaponType = HardpointWeaponType.LaserCannon,
+                                Projectile = new() { Damage = damage },
+                                Range = 200,
+                            },
+                        },
+                    }
+                );
+            Assert.AreEqual(
+                18,
+                source.GetWeaponStrength(
+                    HardpointWeaponType.LaserCannon,
+                    TacticalWeaponArc.Starboard
+                )
+            );
+            Assert.AreEqual(200, source.GetWeaponRange(HardpointWeaponType.LaserCannon));
+            CombatUnit unit = game.ActiveBattle.AddCombatant(source);
+            TacticalCombatDeployment.InitializeUnit(unit, CombatSide.Attacker, 1);
+            unit.DischargeBattery(TacticalWeaponArc.Starboard, HardpointWeaponType.LaserCannon);
+            TacticalCombatFireControl.RechargeBatteries(unit, 1, 6);
+
+            string xml = SerializationHelper.Serialize(game);
+            Assert.That(xml, Does.Contain("<Hardpoints>").And.Not.Contain("<HardpointGroups>"));
+            Assert.That(xml, Does.Contain("<Position X=\"2\" Y=\"0.5\" Z=\"7\""));
+            Assert.That(xml, Does.Not.Contain("<Arc>Starboard</Arc>"));
+            CombatUnit restored = SerializationHelper
+                .Deserialize<GameRoot>(xml)
+                .ActiveBattle.GetCombatant("ship");
+
+            Assert.AreEqual(
+                0,
+                restored.GetWeaponStrength(
+                    TacticalWeaponArc.Forward,
+                    HardpointWeaponType.LaserCannon
+                )
+            );
+            Assert.AreEqual(
+                18,
+                restored.GetWeaponStrength(
+                    TacticalWeaponArc.Starboard,
+                    HardpointWeaponType.LaserCannon
+                )
+            );
+            Assert.AreEqual(
+                200,
+                restored.GetWeaponRange(
+                    TacticalWeaponArc.Starboard,
+                    HardpointWeaponType.LaserCannon
+                )
+            );
+            Assert.AreEqual(
+                unit.GetBatteryCharge(TacticalWeaponArc.Starboard),
+                restored.GetBatteryCharge(TacticalWeaponArc.Starboard)
+            );
+            for (int index = 0; index < unit.BatteryCount; index++)
+                Assert.AreEqual(unit.GetBatteryCharge(index), restored.GetBatteryCharge(index));
+            Assert.AreEqual(10, ((CapitalShip)restored.Unit).SublightSpeed);
+            TacticalCombatFireControl.RechargeBatteries(restored, 1, 12);
+            Assert.IsTrue(restored.IsBatteryReady(TacticalWeaponArc.Starboard));
+            Assert.AreEqual(
+                25,
+                restored
+                    .GetHardpointsFacing(TacticalWeaponArc.Starboard)[0]
+                    .FiringArcs[0]
+                    .SweepDegrees
+            );
+            Assert.AreEqual(
+                new Vector3(2, 0.5f, 7),
+                restored.GetHardpointsFacing(TacticalWeaponArc.Starboard)[0].Position
+            );
+            Assert.AreNotSame(
+                source.GetHardpoints()[0],
+                unit.GetHardpointsFacing(TacticalWeaponArc.Starboard)[0]
+            );
         }
 
         /// <summary>

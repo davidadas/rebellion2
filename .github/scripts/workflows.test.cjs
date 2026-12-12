@@ -178,6 +178,14 @@ test('fork pull_request jobs never receive repository or environment secrets', (
   assert.ok(ci.concurrency.group.includes('inputs.pull_request_number'));
 });
 
+test('trusted builds and shipped-pack tests consume the exact resolved media commit', () => {
+  const buildMedia = ci.jobs.build.steps.find(step => step.with?.repository === 'adasgames/rebellion2-media');
+  const testMedia = runner.jobs.test.steps.find(step => step.with?.repository === 'adasgames/rebellion2-media');
+  assert.equal(buildMedia.with.ref, '${{ needs.resolve-media.outputs.sha }}');
+  assert.equal(testMedia.with.ref, '${{ inputs.media_sha }}');
+  assert.equal(ci.jobs.test.with.media_sha, '${{ needs.resolve-media.outputs.sha }}');
+});
+
 test('every CI secret-bearing job is restricted to a default-branch push or reviewed PR', () => {
   for (const [jobName, job] of Object.entries(ci.jobs)) {
     const definition = JSON.stringify(job);

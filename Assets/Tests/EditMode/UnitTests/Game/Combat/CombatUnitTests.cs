@@ -6,6 +6,7 @@ using Rebellion.Game.Combat;
 using Rebellion.Game.Results;
 using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
+using Rebellion.Tactical;
 
 namespace Rebellion.Tests.Game.Combat
 {
@@ -226,6 +227,7 @@ namespace Rebellion.Tests.Game.Combat
                         {
                             BankID = firstBankID,
                             WeaponType = HardpointWeaponType.LaserCannon,
+                            Projectile = new() { Damage = 6 },
                             RandomCooldownSeconds = firstBankHasCooldown
                                 ? new CooldownRange { Min = 2, Max = 3 }
                                 : null,
@@ -241,15 +243,20 @@ namespace Rebellion.Tests.Game.Combat
             );
             CombatUnit combatant = CombatUnit.Create(ship);
             var timers = combatant.GetWeaponTimers();
-            Assert.AreEqual(2, timers.Count);
-            timers[0].ReadyAtMilliseconds = 123.25;
-            timers[0].FiringBurst = true;
-            timers[1].ReadyAtMilliseconds = 487.5;
+            Assert.AreEqual(firstBankHasCooldown ? 2 : 1, timers.Count);
+            if (firstBankHasCooldown)
+            {
+                timers[0].ReadyAtMilliseconds = 123.25;
+                timers[0].FiringBurst = true;
+            }
+            else
+                combatant.SetBatteryCharge(0, 4, ready: false);
+            timers.Single(timer => timer.BankID == "ion").ReadyAtMilliseconds = 487.5;
 
             XElement xml = XElement.Parse(SerializationHelper.Serialize(combatant));
             XElement[] savedTimers = xml.Element("WeaponTimers").Elements().ToArray();
             CollectionAssert.AreEqual(
-                new[] { expectedBankID, "ion" },
+                firstBankHasCooldown ? new[] { expectedBankID, "ion" } : new[] { "ion" },
                 savedTimers.Select(timer => (string)timer.Attribute("BankID"))
             );
             Assert.That(
@@ -263,9 +270,19 @@ namespace Rebellion.Tests.Game.Combat
             CombatUnit loaded = SerializationHelper.Deserialize<CombatUnit>(xml.ToString());
             var loadedTimers = loaded.GetWeaponTimers().ToDictionary(timer => timer.BankID);
             Hardpoint mount = ((CapitalShip)loaded.Unit).GetHardpoints().Single();
-            Assert.AreSame(mount.Banks[1], loadedTimers[expectedBankID].Bank);
-            Assert.AreEqual(123.25, loadedTimers[expectedBankID].ReadyAtMilliseconds);
-            Assert.IsTrue(loadedTimers[expectedBankID].FiringBurst);
+            Assert.AreEqual(expectedBankID, mount.Banks[1].BankID);
+            if (firstBankHasCooldown)
+            {
+                Assert.AreSame(mount.Banks[1], loadedTimers[expectedBankID].Bank);
+                Assert.AreEqual(123.25, loadedTimers[expectedBankID].ReadyAtMilliseconds);
+                Assert.IsTrue(loadedTimers[expectedBankID].FiringBurst);
+            }
+            else
+            {
+                Assert.IsFalse(loadedTimers.ContainsKey(expectedBankID));
+                Assert.AreEqual(6, loaded.GetBatteryCapacity(0));
+                Assert.AreEqual(4, loaded.GetBatteryCharge(0));
+            }
             Assert.AreSame(mount.Banks[0], loadedTimers["ion"].Bank);
             Assert.AreEqual(487.5, loadedTimers["ion"].ReadyAtMilliseconds);
             Assert.IsFalse(loadedTimers["ion"].FiringBurst);
@@ -275,6 +292,183 @@ namespace Rebellion.Tests.Game.Combat
         public void Create_UnsupportedUnit_ThrowsArgumentException()
         {
             Assert.Throws<ArgumentException>(() => CombatUnit.Create(new Regiment()));
+        }
+
+        [Test]
+        public void CaptureDamage_WithThreeDrives_RecordsDamageInEquipmentOrder()
+        {
+            CapitalShip source = new()
+            {
+                MaxHullStrength = 100,
+                CurrentHullStrength = 100,
+                Hyperdrives = new[]
+                {
+                    new Hyperdrive { Rating = 5 },
+                    new Hyperdrive { Rating = 3 },
+                    new Hyperdrive { Rating = 1 },
+                },
+            };
+            CombatUnit combatant = TacticalCombatDeployment.CreateUnit(
+                source,
+                CombatSide.Attacker,
+                1
+            );
+
+            TacticalCombatDamage.ApplyComponentEvent(
+                combatant,
+                TacticalShipSystem.Hyperdrive,
+                isRepair: false
+            );
+            TacticalCombatDamage.ApplyComponentEvent(
+                combatant,
+                TacticalShipSystem.Hyperdrive,
+                isRepair: false
+            );
+
+            Assert.IsTrue(combatant.HasHyperdrive);
+            CollectionAssert.AreEqual(
+                new[] { 1, 1, 0 },
+                TacticalTestData.DisabledDrives(combatant)
+            );
+
+            TacticalCombatDamage.ApplyComponentEvent(
+                combatant,
+                TacticalShipSystem.Hyperdrive,
+                isRepair: false
+            );
+
+            Assert.IsFalse(combatant.HasHyperdrive);
+            CollectionAssert.AreEqual(
+                new[] { 1, 1, 1 },
+                TacticalTestData.DisabledDrives(combatant)
+            );
+        }
+
+        [Test]
+        public void ApplyComponentEvent_BackupOnlyShip_UpdatesTheBattleCopy()
+        {
+            CapitalShip source = new()
+            {
+                MaxHullStrength = 100,
+                CurrentHullStrength = 100,
+                Hyperdrives = new[]
+                {
+                    new Hyperdrive(),
+                    new Hyperdrive { Rating = 4 },
+                },
+                SublightEngine = new SublightEngine { CurrentHealth = 75 },
+            };
+            CombatUnit combatant = TacticalCombatDeployment.CreateUnit(
+                source,
+                CombatSide.Attacker,
+                1
+            );
+            CapitalShip battleShip = (CapitalShip)combatant.Unit;
+
+            TacticalCombatDamage.ApplyComponentEvent(
+                combatant,
+                TacticalShipSystem.Hyperdrive,
+                isRepair: false
+            );
+            TacticalCombatDamage.ApplyComponentEvent(
+                combatant,
+                TacticalShipSystem.Engines,
+                isRepair: true
+            );
+
+            Assert.AreEqual(0, (battleShip.Components.GetDrive(0).IsOperational ? 0 : 1));
+            Assert.AreEqual(1, (battleShip.Components.GetDrive(1).IsOperational ? 0 : 1));
+            Assert.AreEqual(
+                0,
+                TacticalTestData.ComponentDamage(battleShip, TacticalShipSystem.Engines)
+            );
+            Assert.IsFalse(combatant.HasHyperdrive);
+            Assert.AreEqual(
+                1,
+                TacticalTestData.ComponentDamage(source, TacticalShipSystem.Engines)
+            );
+            Assert.AreEqual(0, (source.Components.GetDrive(1).IsOperational ? 0 : 1));
+        }
+    }
+
+    [TestFixture]
+    public sealed class CombatUnitCopyTests
+    {
+        [Test]
+        public void Capture_CampaignShipChanges_RetainsEntryHardwareAndComponentValues()
+        {
+            CapitalShip ship = new()
+            {
+                InstanceID = "captured-ship",
+                DisplayName = "Entry name",
+                MaxHullStrength = 100,
+                CurrentHullStrength = 80,
+                MaxShieldStrength = 40,
+                Hyperdrive = 1,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+            };
+            TacticalTestData.DamageComponents(ship, TacticalShipSystem.Engines, 1);
+            ship.SetPrimaryWeapon(HardpointWeaponType.LaserCannon, new[] { 10, 20, 30, 40, 50 });
+            CombatUnit combatant = CombatUnit.Create(ship);
+
+            ship.DisplayName = "Changed name";
+            ship.CurrentHullStrength = 1;
+            ship.MaxHullStrength = 200;
+            ship.Hyperdrive = 0;
+            TacticalTestData.DamageComponents(ship, TacticalShipSystem.Engines, 4);
+            ship.SetPrimaryWeaponStrength(
+                HardpointWeaponType.LaserCannon,
+                TacticalWeaponArc.Forward,
+                999
+            );
+            TacticalCombatDeployment.InitializeUnit(combatant, CombatSide.Attacker, 1);
+            CombatUnit unit = combatant;
+
+            Assert.AreEqual("Entry name", unit.DisplayName);
+            Assert.AreEqual(80, unit.InitialHull);
+            Assert.AreEqual(100, unit.MaximumHull);
+            Assert.AreEqual(1, TacticalCombatDamage.GetDamage(unit, TacticalShipSystem.Engines));
+            Assert.IsTrue(unit.HasHyperdriveAt(0));
+            Assert.AreEqual(
+                10,
+                unit.GetWeaponStrength(TacticalWeaponArc.Forward, HardpointWeaponType.LaserCannon)
+            );
+            Assert.AreEqual(
+                50,
+                unit.GetWeaponRange(TacticalWeaponArc.Forward, HardpointWeaponType.LaserCannon)
+            );
+        }
+
+        [Test]
+        public void Capture_FighterStrengthChanges_RetainsEntrySquadronAndWeaponPools()
+        {
+            Starfighter fighter = new()
+            {
+                InstanceID = "captured-fighter",
+                MaxSquadronSize = 12,
+                CurrentSquadronSize = 7,
+                LaserCannon = 3,
+                LaserRange = 40,
+                ShieldStrength = 2,
+            };
+            CombatUnit combatant = CombatUnit.Create(fighter);
+
+            fighter.MaxSquadronSize = 4;
+            fighter.CurrentSquadronSize = 0;
+            fighter.LaserCannon = 0;
+            fighter.ShieldStrength = 0;
+            TacticalCombatDeployment.InitializeUnit(combatant, CombatSide.Attacker, 1);
+            CombatUnit unit = combatant;
+
+            Assert.IsTrue(unit.IsFighter);
+            Assert.AreEqual(7, unit.InitialSquadronSize);
+            Assert.AreEqual(56, unit.InitialHull);
+            Assert.AreEqual(96, unit.MaximumHull);
+            Assert.AreEqual(24, unit.MaximumShields);
+            Assert.AreEqual(
+                36,
+                unit.GetWeaponStrength(TacticalWeaponArc.Forward, HardpointWeaponType.LaserCannon)
+            );
         }
     }
 }

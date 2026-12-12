@@ -230,6 +230,9 @@ namespace Rebellion.Gameplay
                 )
                     return false;
 
+                if (!CanStartTravel(liveUnit, destinationPlanet))
+                    return false;
+
                 int unitTransitTicks =
                     IsManufacturingDestinationChange(liveUnit)
                     || ReferenceEquals(destinationPlanet, origin)
@@ -558,6 +561,13 @@ namespace Rebellion.Gameplay
                     reservedChildren.Add(resolvedDestination, destinationChildren);
                 }
 
+                if (!CanStartTravel(unit, RequireDestinationPlanet(resolvedDestination)))
+                {
+                    rejectionReason =
+                        $"{unit.GetDisplayName()} requires working hyperdrives to travel between planets.";
+                    return false;
+                }
+
                 destinationChildren.Add(unit);
                 resolvedDestinations.Add(resolvedDestination);
             }
@@ -806,6 +816,14 @@ namespace Rebellion.Gameplay
                 || ReferenceEquals(origin, destinations[0])
             )
                 return false;
+
+            foreach (CapitalShip ship in capitalShips)
+                if (!CanStartTravel(ship, destinations[0]))
+                {
+                    rejectionReason =
+                        $"{ship.GetDisplayName()} requires working hyperdrives to travel between planets.";
+                    return false;
+                }
 
             return TryGetTransitTicks(
                 capitalShips.Cast<IMovable>().ToList(),
