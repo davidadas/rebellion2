@@ -169,15 +169,8 @@ namespace Rebellion.Game.Scripting
     [PersistableObject(Name = "Participants")]
     public sealed class MissionParticipantFilter
     {
-        [PersistableIgnore]
-        [PersistableMember(Name = "LegacyUnits")]
-        [PersistableReadAlias("Units", Deprecated = true)]
-        private List<GameUnitReference> _legacyUnits = new List<GameUnitReference>();
-
         [PersistableInlineCollection]
         public List<GameSelector> Selectors { get; set; } = new List<GameSelector>();
-
-        internal IReadOnlyList<GameUnitReference> LegacyUnits => _legacyUnits;
     }
 
     /// <summary>

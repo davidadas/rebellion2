@@ -8,7 +8,6 @@ namespace Rebellion.Tests.UI.Runtime.Themes
     [TestFixture]
     public class MessagesWindowThemeTests
     {
-        [TestCase("ChatButton")]
         [TestCase("StoryButton")]
         public void Deserialize_StoryButtonNames_RetainsCategoryArtwork(string element)
         {
@@ -20,6 +19,18 @@ namespace Rebellion.Tests.UI.Runtime.Themes
                 new GameSerializer(typeof(MessagesWindowTheme)).Deserialize(reader);
 
             Assert.AreEqual("story.png", theme.StoryButton.UpImagePath);
+        }
+
+        [Test]
+        public void Deserialize_DeprecatedChatButton_RejectsTheTheme()
+        {
+            using StringReader reader = new(
+                "<MessagesWindowTheme><ChatButton /></MessagesWindowTheme>"
+            );
+
+            Assert.Throws<System.InvalidOperationException>(() =>
+                new GameSerializer(typeof(MessagesWindowTheme)).Deserialize(reader)
+            );
         }
 
         [Test]

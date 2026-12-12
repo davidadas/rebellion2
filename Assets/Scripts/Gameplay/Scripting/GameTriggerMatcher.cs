@@ -269,19 +269,6 @@ namespace Rebellion.Gameplay.Scripting
             if (definition == null)
                 return true;
 
-            if (definition.LegacyUnits.Count > 0)
-            {
-                HashSet<string> participantIDs = (
-                    participants ?? Array.Empty<IMissionParticipant>()
-                )
-                    .Where(participant => participant != null)
-                    .Select(participant => participant.GetInstanceID())
-                    .ToHashSet(StringComparer.Ordinal);
-                return definition.LegacyUnits.Any(unit =>
-                    participantIDs.Contains(unit.UnitInstanceID)
-                );
-            }
-
             IReadOnlyCollection<GameSelector> selectors = definition.Selectors;
             if (selectors == null || selectors.Count == 0)
                 return true;

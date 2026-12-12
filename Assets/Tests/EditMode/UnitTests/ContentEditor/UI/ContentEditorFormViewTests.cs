@@ -571,6 +571,10 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .SelectMany(record => record.Planets)
                 .First();
 
+            planet.Element.SetElementValue(
+                "SpaceCombatImagePath",
+                "Pack/Shared/Planets/tactical-background-blue-brown-continental"
+            );
             SelectRecord(planet);
 
             ContentEditorFieldView[] fields =

@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using System.Xml.Serialization;
-using Rebellion.Util.Serialization;
 
 /// <summary>
 /// Selects the active content pack and scenario from an external content root.
@@ -112,11 +111,8 @@ public sealed class ContentPackDefinition
     [XmlElement]
     public string EncyclopediaEntriesPath { get; set; }
 
-    internal string LegacyNeutralThemePath { get; set; }
-
     [XmlArray]
     [XmlArrayItem("Path")]
-    [PersistableReadAlias("NeutralThemePath", Deprecated = true)]
     public List<string> ThemePaths { get; set; } = new List<string>();
 
     [XmlArray]
