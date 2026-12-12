@@ -170,8 +170,7 @@ namespace Rebellion.Gameplay.GameEvents
         }
 
         /// <summary>
-        /// Requires one supported mission-participant selector collection or one deprecated unit
-        /// collection, with no activation-time bindings.
+        /// Requires a mission-participant selector collection with no activation-time bindings.
         /// </summary>
         /// <param name="gameEvent">The event that owns the participant filter.</param>
         /// <param name="participants">The participant filter to validate.</param>
@@ -183,25 +182,10 @@ namespace Rebellion.Gameplay.GameEvents
             if (participants == null)
                 return;
 
-            bool hasLegacyUnits = participants.LegacyUnits.Count > 0;
-            bool hasSelectors = participants.Selectors?.Count > 0;
-            if (hasLegacyUnits == hasSelectors)
+            if (participants.Selectors == null || participants.Selectors.Count == 0)
                 throw new InvalidOperationException(
-                    $"Event '{gameEvent.InstanceID}' Participants requires exactly one unit list or selector collection."
+                    $"Event '{gameEvent.InstanceID}' Participants requires a selector collection."
                 );
-
-            if (hasLegacyUnits)
-            {
-                if (
-                    participants.LegacyUnits.Any(unit =>
-                        string.IsNullOrWhiteSpace(unit?.UnitInstanceID)
-                    )
-                )
-                    throw new InvalidOperationException(
-                        $"Event '{gameEvent.InstanceID}' Participants contains a missing unit ID."
-                    );
-                return;
-            }
 
             foreach (GameSelector selector in participants.Selectors)
             {

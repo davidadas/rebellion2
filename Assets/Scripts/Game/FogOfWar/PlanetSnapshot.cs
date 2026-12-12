@@ -57,11 +57,9 @@ namespace Rebellion.Game.FogOfWar
         private int _tickCaptured;
 
         [PersistableMember(Name = nameof(FullyObservedAtTick))]
-        [PersistableReadAlias("FullObservationTick", Deprecated = true)]
         private int? _fullyObservedAtTick;
 
         [PersistableMember(Name = nameof(FleetsObservedAtTick))]
-        [PersistableReadAlias("OrbitalTickCaptured", Deprecated = true)]
         private int _fleetsObservedAtTick = -1;
 
         [PersistableMember(Name = nameof(OwnerInstanceID))]

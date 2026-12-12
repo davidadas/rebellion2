@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
@@ -89,23 +90,14 @@ namespace Rebellion.Tests.Game.Scripting
         }
 
         [Test]
-        public void Triggers_DeprecatedMissionParticipantFields_ReadWithoutBeingWritten()
+        public void Deserialize_DeprecatedMissionParticipantList_RejectsTheEvent()
         {
             const string xml =
-                @"<GameEvent><Triggers><MissionStarted><Participants><Units><Unit UnitInstanceID=""FIRST""/><Unit UnitInstanceID=""SECOND""/></Units></Participants></MissionStarted></Triggers></GameEvent>";
+                "<GameEvent><Triggers><MissionStarted><Participants><Units><Unit UnitInstanceID='FIRST'/></Units></Participants></MissionStarted></Triggers></GameEvent>";
 
-            GameEvent restored = SerializationHelper.Deserialize<GameEvent>(xml);
-
-            MissionStartedTrigger trigger = restored.Triggers.Single() as MissionStartedTrigger;
-            Assert.IsNotNull(trigger);
-            CollectionAssert.AreEqual(
-                new[] { "FIRST", "SECOND" },
-                trigger.Participants.LegacyUnits.Select(unit => unit.UnitInstanceID)
+            Assert.Throws<InvalidOperationException>(() =>
+                SerializationHelper.Deserialize<GameEvent>(xml)
             );
-
-            string restoredXml = SerializationHelper.Serialize(restored);
-            StringAssert.DoesNotContain("Match=", restoredXml);
-            StringAssert.DoesNotContain("<Units>", restoredXml);
         }
     }
 }
