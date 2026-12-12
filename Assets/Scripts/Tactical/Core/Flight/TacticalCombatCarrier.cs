@@ -114,7 +114,7 @@ namespace Rebellion.Tactical
             if (!IsAvailable)
                 return false;
             Bay bay = Array.Find(_bays, candidate => candidate.LaunchQueue.Contains(fighter));
-            if (bay == null || !bay.Definition.IsOperational)
+            if (bay?.Definition.IsOperational != true)
                 return false;
 
             bay.LaunchQueue.Remove(fighter);
@@ -166,7 +166,7 @@ namespace Rebellion.Tactical
             if (!IsAvailable)
                 return false;
             Bay bay = Array.Find(_bays, candidate => candidate.Approaching.ContainsKey(fighter));
-            if (bay == null || !bay.Definition.IsOperational)
+            if (bay?.Definition.IsOperational != true)
                 return false;
 
             bay.Approaching.Remove(fighter);
