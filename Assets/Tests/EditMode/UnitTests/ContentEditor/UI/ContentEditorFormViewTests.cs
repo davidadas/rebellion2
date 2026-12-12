@@ -517,7 +517,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
-        public void Render_PlanetGeneral_ShowsOnlyTheMapImageSelectorBesideItsMapProperties()
+        public void Render_PlanetGeneral_ShowsMapAndSpaceCombatImageSelectors()
         {
             ContentPackEditorRecord planet = project
                 .GetCatalogs()
@@ -526,11 +526,16 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .SelectMany(record => record.Planets)
                 .First();
 
+            planet.Element.SetElementValue(
+                "SpaceCombatImagePath",
+                "Pack/Shared/Planets/tactical-background-blue-brown-continental"
+            );
             SelectRecord(planet);
 
             ContentEditorFieldView[] fields =
                 view.GetComponentsInChildren<ContentEditorFieldView>();
             Assert.IsTrue(fields.Any(field => field.Field.MemberName == "PlanetIconPath"));
+            Assert.IsTrue(fields.Any(field => field.Field.MemberName == "SpaceCombatImagePath"));
             Assert.IsFalse(fields.Any(field => field.Field.MemberName == "EncyclopediaImagePath"));
             Assert.IsTrue(fields.Any(field => field.Field.MemberName == "PositionX"));
             Assert.IsTrue(
