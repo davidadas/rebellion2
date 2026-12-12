@@ -5186,32 +5186,6 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void CompleteTacticalCombat_DisabledHardpoint_PersistsHealthForCampaignRepair()
-        {
-            (_, SpaceCombatCommands commands, CapitalShip attacker) = CreateTacticalEncounter();
-            Hardpoint turret = attacker.GetHardpoints().First();
-            turret.ComponentID = "bow-turret";
-            turret.Health = 10;
-            TacticalCombatSession battle = commands.BeginTacticalCombat();
-            CapitalShip detachedShip = (CapitalShip)battle.GetUnit(attacker.InstanceID).Unit;
-            detachedShip
-                .GetHardpoints()
-                .Single(mount => mount.ComponentID == turret.ComponentID)
-                .CurrentHealth = 0;
-            battle.Units.Single(unit => unit.Side != battle.PlayerSide).Status =
-                CombatUnitStatus.Destroyed;
-
-            for (int frame = 0; frame < 6000 && !battle.IsComplete; frame++)
-                battle.Advance(50);
-
-            Assert.IsTrue(battle.IsComplete);
-            Assert.IsNull(turret.CurrentHealth);
-            commands.CompleteTacticalCombat(battle);
-            Assert.AreEqual(0, turret.CurrentHealth);
-            Assert.That(attacker.NextRepairTick, Is.GreaterThan(0));
-        }
-
-        [Test]
         public void CompleteTacticalCombat_WithdrawalWithImmobileShip_MovesOnlyEscapedSurvivor()
         {
             (GameRoot game, SpaceCombatCommands commands, CapitalShip attacker) =
@@ -5246,6 +5220,34 @@ namespace Rebellion.Tests.Gameplay
                     .Events.OfType<GameObjectDestroyedResult>()
                     .Any(item => ReferenceEquals(item.DestroyedObject, stranded))
             );
+        }
+
+        [Test]
+        public void CompleteTacticalCombat_DisabledHardpoint_PersistsHealthForCampaignRepair()
+        {
+            (_, SpaceCombatCommands commands, CapitalShip attacker) = CreateTacticalEncounter();
+            TacticalTestData.DamageComponents(attacker, TacticalShipSystem.Weapons, 0);
+            Hardpoint turret = attacker.GetHardpoints().First();
+            turret.ComponentID = "bow-turret";
+            turret.Health = 10;
+            turret.CurrentHealth = null;
+            TacticalCombatSession battle = commands.BeginTacticalCombat();
+            CapitalShip detachedShip = (CapitalShip)battle.GetUnit(attacker.InstanceID).Unit;
+            detachedShip
+                .GetHardpoints()
+                .Single(mount => mount.ComponentID == turret.ComponentID)
+                .CurrentHealth = 0;
+            battle.Units.Single(unit => unit.Side != battle.PlayerSide).Status =
+                CombatUnitStatus.Destroyed;
+
+            for (int frame = 0; frame < 6000 && !battle.IsComplete; frame++)
+                battle.Advance(50);
+
+            Assert.IsTrue(battle.IsComplete);
+            Assert.IsNull(turret.CurrentHealth);
+            commands.CompleteTacticalCombat(battle);
+            Assert.AreEqual(0, turret.CurrentHealth);
+            Assert.That(attacker.NextRepairTick, Is.GreaterThan(0));
         }
 
         [Test]

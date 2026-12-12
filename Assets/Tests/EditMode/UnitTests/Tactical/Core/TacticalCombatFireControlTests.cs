@@ -426,7 +426,6 @@ namespace Rebellion.Tests.Tactical
                 CurrentHullStrength = 1000,
                 MaxShieldStrength = shieldLimit,
             };
-            TacticalTestData.DamageComponents(ship, TacticalShipSystem.Weapons, weaponDamage);
             ship.SetPrimaryWeapon(
                 HardpointWeaponType.LaserCannon,
                 new[] { lasers, lasers, lasers, lasers, 100 }
@@ -439,6 +438,7 @@ namespace Rebellion.Tests.Tactical
                 HardpointWeaponType.Turbolaser,
                 new[] { turbolasers, turbolasers, turbolasers, turbolasers, 100 }
             );
+            TacticalTestData.DamageComponents(ship, TacticalShipSystem.Weapons, weaponDamage);
             return TacticalCombatDeployment.CreateUnit(ship, CombatSide.Attacker, 1);
         }
 
