@@ -193,7 +193,11 @@ namespace Rebellion.Tests.Multiplayer.Tactical
                     ShieldRechargeSample = (float)random.NextDouble() * 10000,
                     ComponentDamage = Enumerable
                         .Range(0, 5)
-                        .Select(_ => (uint)random.Next())
+                        .Select(component => new ComponentDamageResult
+                        {
+                            ComponentID = $"component-{component}",
+                            CurrentHealth = random.NextDouble() * 10000,
+                        })
                         .ToArray(),
                     Charge = Enumerable
                         .Range(0, 4)

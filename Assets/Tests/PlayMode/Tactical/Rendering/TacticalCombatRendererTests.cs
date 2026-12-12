@@ -1194,7 +1194,7 @@ namespace Rebellion.Tests.Tactical.Rendering
 
             Assert.AreSame(
                 assets.GetTexture(
-                    ((Starfighter)fighter.Unit).Model.MediumDetailSprites.SpritePaths[
+                    ((Starfighter)fighter.Unit).Model.MediumDetailSpritePaths[
                         encounter.GetRequestedGroup(fighter).FighterCategory
                     ]
                 ),
@@ -1326,7 +1326,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                 new TacticalCombatShot(
                     source,
                     target,
-                    mount.Weapon.WeaponType,
+                    mount.Banks[0].WeaponType,
                     1,
                     TacticalWeaponArc.Forward,
                     0
@@ -3354,7 +3354,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                 ship.ManufacturingStatus = ManufacturingStatus.Complete;
                 ship.Hyperdrive = 1;
                 ship.HasGravityWell = false;
-                ship.GetHardpoints().Clear();
+                ship.Components.Hardpoints.Clear();
                 CombatUnit unit = CombatUnit.Create(ship);
                 TacticalCombatDeployment.InitializeUnit(unit, side, units.Count + 1);
                 unit.Position = CreateSide(side).Forward * -50;

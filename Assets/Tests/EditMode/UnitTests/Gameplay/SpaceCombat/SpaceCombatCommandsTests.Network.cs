@@ -5,6 +5,7 @@ using NUnit.Framework;
 using Rebellion.Game;
 using Rebellion.Game.Combat;
 using Rebellion.Game.Results;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 using Rebellion.Tactical;
@@ -141,6 +142,7 @@ namespace Rebellion.Tests.Gameplay
         {
             (GameRoot game, SpaceCombatCommands commands, CapitalShip attacker) =
                 CreateNetworkEncounter();
+            attacker.SublightEngine = new SublightEngine { ComponentID = "main-engine" };
             TacticalCombatSession battle = AdmitNetworkBattle(commands);
             CombatUnit combatant = battle.GetUnit(attacker.InstanceID);
             combatant.ApplyHullLoss(100);

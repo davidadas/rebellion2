@@ -71,7 +71,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                     }
                 )
                 {
-                    CombatEffect effect = new() { CapitalShipsOnly = true };
+                    ProjectileImpactEffect effect = new() { CapitalShipsOnly = true };
                     CreateEffectFrames(effect, name, 4, png);
                     _projectileEffects.Add(name, effect);
                 }
