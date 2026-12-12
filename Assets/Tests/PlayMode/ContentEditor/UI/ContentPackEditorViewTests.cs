@@ -147,6 +147,142 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(updated, Is.Not.SameAs(original));
         }
 
+        [UnityTest]
+        public IEnumerator Fit_CardMovedFarAway_KeepsTheCardInsideTheViewport()
+        {
+            RectTransform viewport = OpenEventCanvas();
+            ContentEventCard card = viewport.GetComponentsInChildren<ContentEventCard>().First();
+            DragCanvasCard(card, Vector2.Scale(viewport.rect.size, new Vector2(12f, -12f)));
+
+            FitCanvas(viewport);
+            yield return new WaitForSecondsRealtime(1f);
+
+            Rect visible = CardRectInViewport(card, viewport);
+            Assert.That(viewport.rect.Contains(visible.min), Is.True);
+            Assert.That(viewport.rect.Contains(visible.max), Is.True);
+        }
+
+        [UnityTest]
+        public IEnumerator Fit_TallGraph_KeepsTheBottomCardClearOfTheToolbar()
+        {
+            RectTransform viewport = OpenEventCanvas();
+            ContentEventCard card = viewport.GetComponentsInChildren<ContentEventCard>().First();
+            DragCanvasCard(card, new Vector2(0f, -3f * viewport.rect.height));
+
+            FitCanvas(viewport);
+            yield return new WaitForSecondsRealtime(1f);
+
+            Rect visible = CardRectInViewport(card, viewport);
+            Bounds toolbar = RectTransformUtility.CalculateRelativeRectTransformBounds(
+                viewport,
+                viewport.Find("CanvasZoom")
+            );
+            Assert.That(visible.yMin, Is.GreaterThan(toolbar.max.y));
+        }
+
+        [UnityTest]
+        public IEnumerator Fit_WholeGraphMoved_SettlesAtTheSameZoom()
+        {
+            RectTransform viewport = OpenEventCanvas();
+            RectTransform graph = (RectTransform)viewport.Find("Graph");
+            FitCanvas(viewport);
+            yield return new WaitForSecondsRealtime(1f);
+            float originalScale = graph.localScale.x;
+
+            foreach (ContentEventCard card in viewport.GetComponentsInChildren<ContentEventCard>())
+                DragCanvasCard(card, new Vector2(5000f, 5000f));
+
+            FitCanvas(viewport);
+            yield return new WaitForSecondsRealtime(1f);
+
+            Assert.That(graph.localScale.x, Is.EqualTo(originalScale).Within(0.0001f));
+        }
+
+        [UnityTest]
+        public IEnumerator OnScroll_ZoomInAfterFittingALargeGraph_IncreasesByOnePercent()
+        {
+            RectTransform viewport = OpenEventCanvas();
+            ContentEventCard card = viewport.GetComponentsInChildren<ContentEventCard>().First();
+            DragCanvasCard(card, Vector2.Scale(viewport.rect.size, new Vector2(12f, -12f)));
+            RectTransform graph = (RectTransform)viewport.Find("Graph");
+            FitCanvas(viewport);
+            yield return new WaitForSecondsRealtime(1f);
+            float fittedScale = graph.localScale.x;
+            Assert.That(fittedScale, Is.LessThan(0.15f));
+
+            viewport
+                .GetComponent<ContentEventCanvasViewport>()
+                .OnScroll(
+                    new PointerEventData(EventSystem.current)
+                    {
+                        position = RectTransformUtility.WorldToScreenPoint(
+                            null,
+                            viewport.TransformPoint(viewport.rect.center)
+                        ),
+                        scrollDelta = Vector2.up,
+                    }
+                );
+            yield return new WaitForSecondsRealtime(1f);
+
+            Assert.That(graph.localScale.x, Is.EqualTo(fittedScale * 1.01f).Within(0.0001f));
+        }
+
+        /// <summary>
+        /// Opens the first event and lays out its canvas for the PlayMode checks.
+        /// </summary>
+        /// <returns>The displayed graph viewport.</returns>
+        private RectTransform OpenEventCanvas()
+        {
+            workspace.RenderProject(project, assets, selectFirstEvent: true);
+            Canvas.ForceUpdateCanvases();
+            return (RectTransform)
+                view.GetComponentInChildren<ContentEventCanvasViewport>().transform;
+        }
+
+        /// <summary>
+        /// Runs the same Fit command as the canvas button.
+        /// </summary>
+        /// <param name="viewport">The active canvas surface.</param>
+        private static void FitCanvas(RectTransform viewport) =>
+            viewport
+                .GetComponentsInChildren<Button>()
+                .Single(button => button.name == "CanvasFit")
+                .onClick.Invoke();
+
+        /// <summary>
+        /// Measures the visible card frame in the canvas's local coordinates.
+        /// </summary>
+        /// <param name="card">The displayed card.</param>
+        /// <param name="viewport">The clipping canvas surface.</param>
+        /// <returns>The displayed card rectangle.</returns>
+        private static Rect CardRectInViewport(ContentEventCard card, RectTransform viewport)
+        {
+            var rect = (RectTransform)card.transform;
+            Vector2 lower = viewport.InverseTransformPoint(rect.TransformPoint(rect.rect.min));
+            Vector2 upper = viewport.InverseTransformPoint(rect.TransformPoint(rect.rect.max));
+            return Rect.MinMaxRect(lower.x, lower.y, upper.x, upper.y);
+        }
+
+        /// <summary>
+        /// Moves a card through the same pointer handlers as a canvas drag.
+        /// </summary>
+        /// <param name="card">The displayed card to move.</param>
+        /// <param name="offset">The drag distance in graph coordinates.</param>
+        private static void DragCanvasCard(ContentEventCard card, Vector2 offset)
+        {
+            Transform rect = card.transform;
+            var pointer = new PointerEventData(EventSystem.current)
+            {
+                button = PointerEventData.InputButton.Left,
+                position = RectTransformUtility.WorldToScreenPoint(null, rect.position),
+            };
+            card.OnPointerDown(pointer);
+            card.OnBeginDrag(pointer);
+            pointer.position += (Vector2)rect.parent.TransformVector(offset);
+            card.OnDrag(pointer);
+            card.OnEndDrag(pointer);
+        }
+
         /// <summary>
         /// Skips pixel capture checks when Unity is running without a graphics device.
         /// </summary>

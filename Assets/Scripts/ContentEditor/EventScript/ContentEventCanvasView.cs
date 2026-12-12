@@ -891,8 +891,8 @@ public sealed class ContentEventCanvasView
             );
         }
 
-        Vector2 lower = Vector2.zero;
-        Vector2 upper = Vector2.zero;
+        Vector2 lower = Vector2.positiveInfinity;
+        Vector2 upper = Vector2.negativeInfinity;
         foreach (ContentEventCard card in _cards.Values)
         {
             card.RefreshOutputSockets();
@@ -900,6 +900,8 @@ public sealed class ContentEventCanvasView
             lower = Vector2.Min(lower, rect.anchoredPosition + Vector2.down * rect.rect.height);
             upper = Vector2.Max(upper, rect.anchoredPosition + Vector2.right * rect.rect.width);
         }
+        if (_cards.Count == 0)
+            lower = upper = Vector2.zero;
         Rect bounds = Rect.MinMaxRect(
             lower.x - _margin,
             lower.y - _margin,

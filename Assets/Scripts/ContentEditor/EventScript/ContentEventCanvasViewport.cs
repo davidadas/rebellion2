@@ -28,7 +28,11 @@ public sealed class ContentEventCanvasViewport : MonoBehaviour, IScrollHandler
     [SerializeField]
     private Button fitButton;
 
+    [SerializeField]
+    private RectTransform compactPaletteButton;
+
     private Rect _bounds;
+    private float _minimumZoom = _minZoom;
     private float _targetScale = 1f;
     private float _zoomResponse = _defaultResponse;
     private Vector2 _targetPosition;
@@ -57,6 +61,7 @@ public sealed class ContentEventCanvasViewport : MonoBehaviour, IScrollHandler
     /// </summary>
     internal void ShowStart()
     {
+        _minimumZoom = _minZoom;
         _targetScale = Mathf.Clamp(Viewport.rect.width / Mathf.Max(1f, _bounds.width), 0.75f, 1f);
         _targetPosition = new Vector2(
             Mathf.Max(0, (Viewport.rect.width - _bounds.width * _targetScale) * 0.5f)
@@ -177,17 +182,41 @@ public sealed class ContentEventCanvasViewport : MonoBehaviour, IScrollHandler
     /// </summary>
     public void Fit()
     {
-        Vector2 size = Viewport.rect.size;
-        if (_bounds.width <= 0f || _bounds.height <= 0f || size.x <= 0f || size.y <= 0f)
+        Rect frame = FitFrame();
+        if (_bounds.width <= 0f || _bounds.height <= 0f || frame.width <= 0f || frame.height <= 0f)
             return;
-        _targetScale = Mathf.Clamp(
-            Mathf.Min(size.x / _bounds.width, size.y / _bounds.height),
-            _minZoom,
-            1f
+        _targetScale = Mathf.Min(
+            1f,
+            Mathf.Min(frame.width / _bounds.width, frame.height / _bounds.height)
         );
-        _targetPosition =
-            new Vector2(size.x * 0.5f, -size.y * 0.5f) - _bounds.center * _targetScale;
+        _minimumZoom = Mathf.Min(_minZoom, _targetScale);
+        _targetPosition = frame.center - _bounds.center * _targetScale;
         _framing = true;
+    }
+
+    /// <summary>
+    /// Finds the area clear of canvas controls, measured from the graph's top-left anchor.
+    /// </summary>
+    /// <returns>The available area for framing cards.</returns>
+    private Rect FitFrame()
+    {
+        Rect viewport = Viewport.rect;
+        Rect frame = viewport;
+        Bounds footer = RectTransformUtility.CalculateRelativeRectTransformBounds(
+            Viewport,
+            fitButton.transform.parent
+        );
+        frame.yMin = Mathf.Max(frame.yMin, footer.max.y);
+        if (compactPaletteButton != null && compactPaletteButton.gameObject.activeInHierarchy)
+        {
+            Bounds header = RectTransformUtility.CalculateRelativeRectTransformBounds(
+                Viewport,
+                compactPaletteButton
+            );
+            frame.yMax = Mathf.Min(frame.yMax, header.min.y);
+        }
+        frame.position -= new Vector2(viewport.xMin, viewport.yMax);
+        return frame;
     }
 
     /// <summary>
@@ -215,7 +244,7 @@ public sealed class ContentEventCanvasViewport : MonoBehaviour, IScrollHandler
         CancelFraming();
         _zoomScreen = screen;
         _zoomResponse = response;
-        _targetScale = Mathf.Clamp(_targetScale * factor, _minZoom, _maxZoom);
+        _targetScale = Mathf.Clamp(_targetScale * factor, _minimumZoom, _maxZoom);
     }
 
     /// <summary>

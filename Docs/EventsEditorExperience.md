@@ -2,7 +2,8 @@
 
 Open **Game events** in a project and select an event. The canvas connects activation, bindings,
 conditions, and actions. Drag cards to arrange the canvas, drag the background to pan, and use the
-mouse wheel or zoom controls to change scale. **Fit** frames the graph.
+mouse wheel or zoom controls to change scale. **Fit** frames all visible cards clear of the
+canvas controls.
 Use **Expand all** and **Collapse all** beside the canvas controls to open or fold nested cards.
 
 - Shift-click cards to add or remove them from the selection. Shift-drag from empty canvas

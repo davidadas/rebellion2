@@ -164,6 +164,7 @@ internal static class ContentEventEditorPanelBuilder
         UILayout.SetTopRightRect((RectTransform)palette.transform, 12, 10, 78, 32);
         Button details = PlainButton("EventDetails", parent, "Event details");
         UILayout.SetTopRightRect((RectTransform)details.transform, 96, 10, 112, 32);
+        Assign(viewport, "compactPaletteButton", palette.transform);
         Assign(view, "paletteButton", palette);
         Assign(view, "detailsButton", details);
     }
