@@ -68,12 +68,20 @@ public sealed class ContentPackEditorController : MonoBehaviour
             view.ModManager,
             contentRootPath,
             GetProtectedContentIDs,
-            view.ConfirmModRemoval,
+            view.ShowPackageAction,
             () =>
                 view.Initialize(ContentPackLoader.DiscoverPacks(contentRootPath), contentRootPath),
-            packageStore
+            packageStore,
+            view.ShowMissingPack,
+            page =>
+            {
+                view.SetWorkspaceNavigation(page);
+                modManager.Show(page == ContentEditorPage.Library, refresh: false);
+            },
+            CloseProject
         );
         view.ModManagerRequested += ShowModManager;
+        view.DiagnosticsRequested += OpenDiagnostics;
         modManager.OperationChanged += view.RenderPackageOperation;
         view.CancelPackageOperationRequested += modManager.Cancel;
         view.PublishingRequested += ShowPublishing;
@@ -284,6 +292,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
             view.ExportRequested -= ExportPack;
             view.ConvertToModRequested -= ConfirmConvertPack;
             view.ModManagerRequested -= ShowModManager;
+            view.DiagnosticsRequested -= OpenDiagnostics;
             modManager.OperationChanged -= view.RenderPackageOperation;
             view.CancelPackageOperationRequested -= modManager.Cancel;
             view.PublishingRequested -= ShowPublishing;
@@ -507,18 +516,33 @@ public sealed class ContentPackEditorController : MonoBehaviour
     )
     {
         ContinueAfterChanges(() =>
-            OpenProject(
-                ContentPackEditorStorage.CreateInFolder(
-                    contentRootPath,
-                    basePackID,
-                    Path.Combine(folder, packID),
-                    packID,
-                    displayName,
-                    version,
-                    asMod: asMod
+        {
+            try
+            {
+                OpenProject(
+                    ContentPackEditorStorage.CreateInFolder(
+                        contentRootPath,
+                        basePackID,
+                        Path.Combine(folder, packID),
+                        packID,
+                        displayName,
+                        version,
+                        asMod: asMod
+                    )
+                );
+            }
+            catch (Exception exception)
+                when (!modManager.IsBusy
+                    && ContentPackNotFoundException.FromException(exception) != null
                 )
-            )
-        );
+            {
+                GameLogger.Warning(exception.ToString());
+                modManager.RecoverMissingPack(
+                    ContentPackNotFoundException.FromException(exception),
+                    () => CreatePack(basePackID, packID, displayName, version, folder, asMod)
+                );
+            }
+        });
     }
 
     /// <summary>
@@ -555,7 +579,28 @@ public sealed class ContentPackEditorController : MonoBehaviour
             );
             return;
         }
-        OpenProject(ContentPackEditorStorage.OpenFolder(contentRootPath, folder), selectFirstEvent);
+        try
+        {
+            OpenProject(
+                ContentPackEditorStorage.OpenFolder(contentRootPath, folder),
+                selectFirstEvent
+            );
+        }
+        catch (Exception exception)
+            when (!modManager.IsBusy
+                && ContentPackNotFoundException.FromException(exception) != null
+            )
+        {
+            GameLogger.Warning(exception.ToString());
+            modManager.RecoverMissingPack(
+                ContentPackNotFoundException.FromException(exception),
+                () =>
+                    ContinueAfterChanges(() =>
+                        OpenWorkingFolder(folder, afterOpen, selectFirstEvent)
+                    )
+            );
+            return;
+        }
         afterOpen?.Invoke();
     }
 
@@ -2392,6 +2437,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
+                GameLogger.Warning(exception.ToString());
                 errors = new[]
                 {
                     ContentEditorValidationIssue.FromException(exception)
@@ -2581,7 +2627,11 @@ public sealed class ContentPackEditorController : MonoBehaviour
                 _ => throw new ArgumentOutOfRangeException(nameof(rule)),
             };
             var choices = ContentPackLoader
-                .DiscoverCompatibleMods(contentRootPath, project.Mod.BasePackID)
+                .DiscoverCompatibleMods(
+                    contentRootPath,
+                    project.Mod.BasePackID,
+                    project.Mod.BasePackVersion
+                )
                 .Where(mod => mod.ID != project.ID)
                 .ToDictionary(mod => mod.ID, mod => mod.DisplayName, StringComparer.Ordinal);
             IReadOnlyList<string> current = ContentPackEditorStorage.GetModRuleIDs(
@@ -2655,6 +2705,28 @@ public sealed class ContentPackEditorController : MonoBehaviour
     {
         view.SetWorkspaceNavigation(page);
         modManager.Show(page == ContentEditorPage.Library);
+    }
+
+    /// <summary>
+    /// Opens the active application log, or its user-data folder when file logging is unavailable.
+    /// </summary>
+    private void OpenDiagnostics()
+    {
+        try
+        {
+            string path = Application.consoleLogPath;
+            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+                path = UserDataPaths.Root;
+            Application.OpenURL(new Uri(Path.GetFullPath(path)).AbsoluteUri);
+        }
+        catch (Exception exception)
+        {
+            GUIUtility.systemCopyBuffer = exception.ToString();
+            view.RenderStatus(
+                "The log could not be opened. The error details were copied to the clipboard.",
+                false
+            );
+        }
     }
 
     /// <summary>
@@ -3193,7 +3265,13 @@ public sealed class ContentPackEditorController : MonoBehaviour
     /// <summary>
     /// Closes the project after saving or explicitly discarding pending edits.
     /// </summary>
-    private void ClosePack()
+    private void ClosePack() => CloseProject(null);
+
+    /// <summary>
+    /// Releases project files through the existing unsaved-change guard before continuing.
+    /// </summary>
+    /// <param name="continued">The operation waiting for the project to close.</param>
+    private void CloseProject(Action continued)
     {
         ContinueAfterChanges(() =>
         {
@@ -3203,6 +3281,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
             assets?.Dispose();
             assets = null;
             ContentBindings.Apply(view.gameObject, applicationAssets);
+            continued?.Invoke();
         });
     }
 
@@ -3387,6 +3466,14 @@ public sealed class ContentPackEditorController : MonoBehaviour
     /// <param name="message">An optional user-facing explanation of the failure.</param>
     private void ReportError(Exception exception, string message = null)
     {
+        for (Exception detail = exception; detail != null; detail = detail.InnerException)
+        {
+            if (detail is not ContentPackNotFoundException missing || modManager.IsBusy)
+                continue;
+            GameLogger.Warning(exception.ToString());
+            modManager.RecoverMissingPack(missing);
+            return;
+        }
         if (
             ContentPackEditorFileConflict.FromException(exception)
                 is { Document: not null } conflict

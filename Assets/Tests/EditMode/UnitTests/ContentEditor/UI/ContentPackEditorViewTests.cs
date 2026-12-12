@@ -17,6 +17,260 @@ namespace Rebellion.Tests.ContentEditor.UI
     [Category("RequiresMedia")]
     public sealed class ContentPackEditorViewTests : ContentEditorViewTestBase
     {
+        [TestCase("publishing", "PublishingStatus")]
+        [TestCase("connection", "ConnectionStatus")]
+        [TestCase("creation", "Error")]
+        public void RenderValidationIssue_UnlocatedError_KeepsItsOwningDialogOpen(
+            string surface,
+            string control
+        )
+        {
+            bool opened = false;
+            view.DiagnosticsRequested += () => opened = true;
+            var creation = view.GetComponentInChildren<ContentEditorPackDialogView>(true);
+            if (surface == "publishing")
+                view.Publishing.Show(project, new ContentEditorPublishingSettings());
+            if (surface == "connection")
+                view.Connection.Show();
+            if (surface == "creation")
+                creation.Show();
+            var input = view
+                .Connection.GetComponentsInChildren<TMP_InputField>(true)
+                .FirstOrDefault();
+            if (surface == "connection")
+                input.text = "unsaved-token";
+            view.RenderValidationIssue(
+                new ContentEditorValidationIssue(
+                    new InvalidDataException("Unavailable validation detail.")
+                )
+            );
+            view.GetComponentsInChildren<Button>()
+                .Single(button => button.name == control)
+                .onClick.Invoke();
+            Assert.That(opened, Is.True);
+            Assert.That(
+                surface == "publishing" ? view.Publishing.IsOpen
+                    : surface == "connection" ? view.Connection.IsOpen
+                    : creation.IsOpen,
+                Is.True
+            );
+            if (surface == "connection")
+                Assert.That(input.text, Is.EqualTo("unsaved-token"));
+        }
+
+        [TestCase("workspace")]
+        [TestCase("publishing")]
+        [TestCase("connection")]
+        [TestCase("creation")]
+        public void RenderStatus_UnlocatedError_ProvidesWorkingDiagnosticLink(string surface)
+        {
+            bool opened = false;
+            view.DiagnosticsRequested += () => opened = true;
+            string control = "OpenInvalidField";
+            if (surface == "publishing")
+            {
+                view.Publishing.Show(project, new ContentEditorPublishingSettings());
+                control = "PublishingStatus";
+            }
+            else if (surface == "connection")
+            {
+                view.Connection.Show();
+                control = "ConnectionStatus";
+            }
+            else if (surface == "creation")
+            {
+                view.GetComponentInChildren<ContentEditorPackDialogView>(true).Show();
+                control = "Error";
+            }
+
+            view.RenderStatus("The operation could not finish.", true);
+            Button link = view.GetComponentsInChildren<Button>()
+                .Single(button => button.name == control);
+            Assert.That(link.interactable, Is.True);
+            link.onClick.Invoke();
+
+            Assert.That(opened, Is.True);
+        }
+
+        [TestCase(1)]
+        [TestCase(3)]
+        public void RenderValidationErrors_UnknownDocument_OffersWorkingDiagnosticLinks(int count)
+        {
+            int opened = 0;
+            view.DiagnosticsRequested += () => opened++;
+            view.RenderValidationErrors(
+                Enumerable
+                    .Range(0, count)
+                    .Select(index => new ContentEditorValidationIssue(
+                        new InvalidDataException("Failure " + index)
+                    ))
+                    .ToArray()
+            );
+            Button[] links = view.GetComponentsInChildren<Button>()
+                .Where(button =>
+                    button.name == (count == 1 ? "OpenInvalidField" : "OpenValidationIssue")
+                )
+                .ToArray();
+            foreach (Button link in links)
+            {
+                Assert.That(link.interactable, Is.True);
+                link.onClick.Invoke();
+            }
+
+            Assert.That(opened, Is.EqualTo(count));
+        }
+
+        [TestCase(1024, 600)]
+        [TestCase(1600, 900)]
+        [TestCase(2560, 1440)]
+        public void ShowFailure_LongExternalMessage_KeepsActionsInsideWindow(int width, int height)
+        {
+            RectTransform window = (RectTransform)view.transform;
+            window.sizeDelta = new Vector2(width, height);
+            string message =
+                "<size=200>"
+                + string.Join(
+                    " ",
+                    Enumerable.Repeat("A long external package name or error path.", 100)
+                )
+                + "</size>";
+            view.ModManager.ShowFailure(message, "Retry operation", () => { }, message);
+            Canvas.ForceUpdateCanvases();
+            ActionDialogView dialog = view.GetComponentsInChildren<ActionDialogView>()
+                .Single(item => item.name == "Confirmation");
+            foreach (Button button in dialog.GetComponentsInChildren<Button>())
+            {
+                Bounds bounds = RectTransformUtility.CalculateRelativeRectTransformBounds(
+                    window,
+                    button.transform
+                );
+                Assert.That(bounds.min.y, Is.GreaterThanOrEqualTo(window.rect.yMin));
+                Assert.That(bounds.max.y, Is.LessThanOrEqualTo(window.rect.yMax));
+                Assert.That(bounds.min.x, Is.GreaterThanOrEqualTo(window.rect.xMin));
+                Assert.That(bounds.max.x, Is.LessThanOrEqualTo(window.rect.xMax));
+            }
+            Assert.That(
+                dialog
+                    .GetComponentsInChildren<TMP_Text>()
+                    .Where(text => text.text == message)
+                    .All(text => !text.richText),
+                Is.True
+            );
+        }
+
+        [Test]
+        public void ShowMissingPack_OpenModManager_RequestsBrowseAndPreservesProject()
+        {
+            ContentEditorPage? requested = null;
+            view.ModManagerRequested += page => requested = page;
+            string[] documents = project.AllDocuments.Select(document => document.Text).ToArray();
+
+            view.ShowMissingPack("Game pack 'fotg' couldn't be found in this installation.");
+            ActionDialogView dialog = view.GetComponentInChildren<ActionDialogView>();
+            Button open = dialog
+                .GetComponentsInChildren<Button>()
+                .Single(button =>
+                    button.GetComponentInChildren<TMP_Text>().text == "Open mod manager"
+                );
+            open.onClick.Invoke();
+
+            Assert.That(requested, Is.EqualTo(ContentEditorPage.Browse));
+            Assert.That(dialog.gameObject.activeSelf, Is.False);
+            Assert.That(
+                project.AllDocuments.Select(document => document.Text),
+                Is.EqualTo(documents)
+            );
+        }
+
+        [Test]
+        public void ShowMissingPack_Cancel_DoesNotNavigate()
+        {
+            bool requested = false;
+            view.ModManagerRequested += _ => requested = true;
+            view.ShowMissingPack("Game pack 'fotg' couldn't be found in this installation.");
+            ActionDialogView dialog = view.GetComponentInChildren<ActionDialogView>();
+
+            dialog
+                .GetComponentsInChildren<Button>()
+                .Single(button => button.GetComponentInChildren<TMP_Text>().text == "Cancel")
+                .onClick.Invoke();
+
+            Assert.That(requested, Is.False);
+            Assert.That(dialog.gameObject.activeSelf, Is.False);
+        }
+
+        [TestCase("Install and continue", true)]
+        [TestCase("Import from file", false)]
+        public void ShowMissingPack_RecoveryAction_RoutesOnlyTheSelectedAction(
+            string action,
+            bool installs
+        )
+        {
+            int installed = 0;
+            int imported = 0;
+            view.ShowMissingPack(
+                "This content needs FotG 1.0.0.",
+                "Install and continue",
+                () => installed++,
+                () => imported++
+            );
+
+            view.GetComponentInChildren<ActionDialogView>()
+                .GetComponentsInChildren<Button>()
+                .Single(button => button.GetComponentInChildren<TMP_Text>().text == action)
+                .onClick.Invoke();
+
+            Assert.That(installed, Is.EqualTo(installs ? 1 : 0));
+            Assert.That(imported, Is.EqualTo(installs ? 0 : 1));
+        }
+
+        [Test]
+        public void ShowMissingPack_CreationDialogOpen_ClosesItBeforeBrowsing()
+        {
+            ContentEditorPackDialogView creation =
+                view.GetComponentInChildren<ContentEditorPackDialogView>(true);
+            creation.Show();
+            bool creationOpenOnNavigation = true;
+            view.ModManagerRequested += _ => creationOpenOnNavigation = creation.IsOpen;
+            view.ShowMissingPack("Game pack 'fotg' couldn't be found in this installation.");
+
+            view.GetComponentInChildren<ActionDialogView>()
+                .GetComponentsInChildren<Button>()
+                .Single(button =>
+                    button.GetComponentInChildren<TMP_Text>().text == "Open mod manager"
+                )
+                .onClick.Invoke();
+
+            Assert.That(creationOpenOnNavigation, Is.False);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void ShowMissingPack_PublishingOpen_RequiresDraftClosureBeforeBrowsing(bool closes)
+        {
+            view.Publishing.Show(project, new ContentEditorPublishingSettings());
+            bool closed = false;
+            bool navigated = false;
+            view.Publishing.CloseRequested += () =>
+            {
+                closed = true;
+                if (closes)
+                    view.Publishing.Hide();
+            };
+            view.ModManagerRequested += _ => navigated = true;
+            view.ShowMissingPack("Game pack 'fotg' couldn't be found in this installation.");
+
+            view.GetComponentInChildren<ActionDialogView>()
+                .GetComponentsInChildren<Button>()
+                .Single(button =>
+                    button.GetComponentInChildren<TMP_Text>().text == "Open mod manager"
+                )
+                .onClick.Invoke();
+
+            Assert.That(closed, Is.True);
+            Assert.That(navigated, Is.EqualTo(closes));
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void RenderProject_FinderButtonOverrideCleared_RestoresItsAuthoredPosition(

@@ -63,6 +63,21 @@ internal sealed class ContentEditorValidationIssue
     }
 
     /// <summary>
+    /// Preserves a known correction target while retaining save restrictions from wrapping failures.
+    /// </summary>
+    /// <param name="source">The issue whose target and message are retained.</param>
+    /// <param name="blocksSave">The combined save restriction.</param>
+    private ContentEditorValidationIssue(ContentEditorValidationIssue source, bool blocksSave)
+    {
+        exception = source.exception;
+        Field = source.Field;
+        FieldError = source.FieldError;
+        DocumentAddress = source.DocumentAddress;
+        Section = source.Section;
+        BlocksSave = blocksSave;
+    }
+
+    /// <summary>
     /// Retains the correction link when the failure propagates through the operation's error handler.
     /// </summary>
     /// <returns>The original exception carrying this issue.</returns>
@@ -77,6 +92,25 @@ internal sealed class ContentEditorValidationIssue
     /// </summary>
     /// <param name="exception">The reported failure.</param>
     /// <returns>The validation issue, or null for an error without an authoring target.</returns>
-    public static ContentEditorValidationIssue FromException(Exception exception) =>
-        exception?.Data[_issueDataKey] as ContentEditorValidationIssue;
+    public static ContentEditorValidationIssue FromException(Exception exception)
+    {
+        ContentEditorValidationIssue first = null;
+        ContentEditorValidationIssue target = null;
+        bool blocksSave = false;
+        for (Exception current = exception; current != null; current = current.InnerException)
+            if (current.Data[_issueDataKey] is ContentEditorValidationIssue issue)
+            {
+                first ??= issue;
+                if (
+                    issue.DocumentAddress != null
+                    && (target == null || target.Field == null && issue.Field != null)
+                )
+                    target = issue;
+                blocksSave |= issue.BlocksSave;
+            }
+        ContentEditorValidationIssue result = target ?? first;
+        return result != null && blocksSave != result.BlocksSave
+            ? new ContentEditorValidationIssue(result, blocksSave)
+            : result;
+    }
 }

@@ -157,6 +157,12 @@ Custom games expose **World generation > AI behavior > AI decision interval (tic
 value overrides the selected difficulty for that campaign and is retained in custom presets and
 saves. Use a positive whole number; 1 evaluates new assignments every tick.
 
+### Installed versions
+
+Updates install required dependencies while keeping older versions and your current setup.
+Select a release to activate or uninstall it. Missing content can be installed, found in the
+catalog, or imported from a ZIP.
+
 ### 4. Enable the mod
 
 Launch Rebellion 2 and open **Options > Mods**. A compatible definition appears by its

@@ -60,15 +60,21 @@ internal static class ContentPackEditorExporter
             ContentPackDefinition campaign =
                 ContentDefinitionSerializer.Deserialize<ContentPackDefinition>(campaignPath);
             ContentFileResolver original = project.CreateResolver(campaign);
-            ContentFileResolver baseline = ContentPackLoader.CreatePackResolver(
-                project.ContentRootPath,
-                campaign.BasePackID
-            );
-            if (!original.PackRootPaths.Skip(1).SequenceEqual(baseline.PackRootPaths))
-                throw new InvalidDataException(
-                    "Install the game pack releases this project inherits before converting it."
-                );
+            ContentFileResolver baseline = original.CreateInheritedResolver();
 
+            ContentPackDefinition baselineDefinition =
+                ContentDefinitionSerializer.Deserialize<ContentPackDefinition>(
+                    Path.Combine(baseline.PackRootPath, ContentPackageManifest.FileName)
+                );
+            ContentFileResolver reopened = ContentPackLoader.CreatePackResolver(
+                project.ContentRootPath,
+                baselineDefinition.ID,
+                baselineDefinition.Version
+            );
+            if (!baseline.PackRootPaths.SequenceEqual(reopened.PackRootPaths))
+                throw new InvalidDataException(
+                    "This project's inherited releases differ from the selected base pack. Align the inherited releases before converting it."
+                );
             using (
                 ContentPackEditorStorage.CreateInFolder(
                     project.ContentRootPath,
@@ -77,7 +83,8 @@ internal static class ContentPackEditorExporter
                     campaign.ID + "-mod",
                     campaign.DisplayName,
                     campaign.Version,
-                    asMod: true
+                    asMod: true,
+                    basePackVersion: baselineDefinition.Version
                 )
             ) { }
 

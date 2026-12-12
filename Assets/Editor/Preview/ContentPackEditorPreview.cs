@@ -80,6 +80,11 @@ public static class ContentPackEditorPreview
             view.ApplySettings(new ContentEditorSettings { AdvancedEditing = true });
             view.Initialize(new[] { project.Definition }, contentRoot);
             workspace.RenderProject(project, assets);
+            if (arguments.Contains("-previewDependencies"))
+            {
+                ExportDependencyRecovery(preview, root, view);
+                return;
+            }
             if (arguments.Contains("-previewInterfaces"))
             {
                 ExportInterfaceWorkspace(preview, root, view);
@@ -112,6 +117,56 @@ public static class ContentPackEditorPreview
             if (projectPathIndex < 0 && Directory.Exists(workingFolder))
                 Directory.Delete(workingFolder, true);
         }
+    }
+
+    /// <summary>
+    /// Captures the dependency recovery actions using the workspace's authored dialog and theme.
+    /// </summary>
+    /// <param name="preview">The active preview renderer.</param>
+    /// <param name="root">The workspace canvas.</param>
+    /// <param name="view">The rendered editor workspace.</param>
+    private static void ExportDependencyRecovery(
+        PreviewRenderUtility preview,
+        GameObject root,
+        ContentPackEditorView view
+    )
+    {
+        view.SetColorMode(ContentEditorColorMode.Dark);
+        view.ShowMissingPack(
+            "This content needs 25th Anniversary 1.0.7.",
+            "Install and continue",
+            () => { },
+            () => { },
+            "Downloading 25th Anniversary 1.0.7. We will verify the required content before installing. Other installed versions will be kept."
+        );
+        SavePreview(preview, root, "_screenshots/ContentEditor/Dependency-install.png");
+        view.ShowMissingPack(
+            "This content needs fotg 1.0.0.",
+            "Find required pack",
+            () => { },
+            () => { },
+            "We searched the community catalog. You can also import the required pack from a ZIP file."
+        );
+        SavePreview(preview, root, "_screenshots/ContentEditor/Dependency-search.png");
+        view.ShowPackageAction(
+            "This release does not provide game pack 'fotg' version '1.0.0'. Choose another release or import the required pack. No installed content was changed.",
+            "Choose another release",
+            () => { },
+            "Previously installed content was retained."
+        );
+        SavePreview(preview, root, "_screenshots/ContentEditor/Dependency-wrong-release.png");
+        view.ModManager.ShowFailure(
+            "The download was interrupted. Previously installed content was retained.",
+            "Retry operation",
+            () => { }
+        );
+        SavePreview(preview, root, "_screenshots/ContentEditor/Dependency-retry.png");
+        view.ModManager.ShowFailure(
+            "FotG requires 25th Anniversary 1.0.7. Uninstall FotG before removing that release.",
+            "View FotG",
+            () => { }
+        );
+        SavePreview(preview, root, "_screenshots/ContentEditor/Dependency-blocked.png");
     }
 
     /// <summary>

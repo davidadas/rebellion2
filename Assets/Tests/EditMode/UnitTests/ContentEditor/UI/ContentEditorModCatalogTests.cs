@@ -6,6 +6,89 @@ namespace Rebellion.Tests.ContentEditor.UI
     [TestFixture]
     public sealed class ContentEditorModCatalogTests
     {
+        [TestCase(null, "1.0.10")]
+        [TestCase("1.0.9", "1.0.9")]
+        [TestCase("2.0.0", null)]
+        public void SelectPackRelease_MultipleVersions_SelectsExactOrNewestRelease(
+            string requested,
+            string expected
+        )
+        {
+            var releases = new[]
+            {
+                new ContentPackDefinition { ID = "example", Version = "1.0.9" },
+                new ContentPackDefinition { ID = "example", Version = "1.0.10" },
+                new ContentPackDefinition { ID = "another", Version = "9.0.0" },
+            };
+
+            Assert.That(
+                ContentEditorModCatalog.SelectPackRelease(releases, "example", requested)?.Version,
+                Is.EqualTo(expected)
+            );
+        }
+
+        [TestCase("1.0.9", true)]
+        [TestCase("1.0.10", false)]
+        public void HasUpdate_DisplayingOlderActiveRelease_ComparesWithNewestInstallation(
+            string newestInstalled,
+            bool expected
+        )
+        {
+            var listing = Listing("Remote");
+            listing.versions[0].version_number = "1.0.10";
+            var active = Installation("Team-Remote", false);
+            active.Version = "1.0.9";
+            var entry = new ContentEditorModEntry(
+                listing,
+                active,
+                latestInstalledVersion: newestInstalled
+            );
+
+            Assert.That(entry.HasUpdate, Is.EqualTo(expected));
+            Assert.That(entry.Version, Is.EqualTo("1.0.9"));
+        }
+
+        [Test]
+        public void Find_PackAcronym_ReturnsTheFullPackageName()
+        {
+            ThunderstorePackage listing = Listing("Fate_of_the_Galaxy");
+
+            var results = ContentEditorModCatalog.Find(
+                new[] { listing },
+                new InstalledModPackage[0],
+                false,
+                "fotg",
+                new ContentEditorModFilterOptions(),
+                ContentEditorModSort.Relevance
+            );
+
+            Assert.That(results.Single().Listing, Is.SameAs(listing));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Find_MultipleInstalledReleases_ShowsOnePackageWithLatestInstallation(
+            bool installedOnly
+        )
+        {
+            InstalledModPackage first = Installation("Team-Remote", false);
+            InstalledModPackage latest = Installation("Team-Remote", false);
+            first.Version = "1.0.9";
+            latest.Version = "1.0.10";
+
+            var result = ContentEditorModCatalog.Find(
+                new[] { Listing("Remote") },
+                new[] { first, latest },
+                installedOnly,
+                "",
+                new ContentEditorModFilterOptions(),
+                ContentEditorModSort.Name
+            );
+
+            Assert.That(result.Count, Is.EqualTo(1));
+            Assert.That(result.Single().Installation, Is.SameAs(latest));
+        }
+
         [Test]
         public void Find_LocalFilter_IncludesInstallationsWithoutPublicListings()
         {

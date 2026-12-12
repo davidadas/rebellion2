@@ -272,6 +272,11 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
     /// <param name="issue">The failure and its authoring location.</param>
     private void ShowValidationIssue(ContentEditorValidationIssue issue)
     {
+        if (issue.DocumentAddress == null)
+        {
+            view.RequestDiagnostics();
+            return;
+        }
         ContentPackEditorCatalog catalog = Project
             ?.GetCatalogs()
             .FirstOrDefault(item => item.Document.Address == issue.DocumentAddress);
@@ -292,14 +297,16 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
         }
         ContentPackEditorRecord record = catalog
             ?.Records.SelectMany(record => new[] { record }.Concat(record.Planets))
-            .FirstOrDefault(record => record.Key == source.Record.Key);
+            .FirstOrDefault(record => source != null && record.Key == source.Record.Key);
         ContentPackEditorField field =
             record == null ? null : ResolveValidationField(record, source);
         if (field == null)
         {
             view.RenderStatus(
                 "That content changed after validation. Validate the pack again.",
-                true
+                true,
+                view.RequestPackValidation,
+                "Validate again"
             );
             return;
         }
