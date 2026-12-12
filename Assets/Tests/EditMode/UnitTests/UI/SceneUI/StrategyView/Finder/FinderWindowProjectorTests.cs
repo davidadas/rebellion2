@@ -454,7 +454,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Finder
         [TestCase(FinderMode.Fleets, true, "Ship Name")]
         [TestCase(FinderMode.Troops, false, "Troop Location")]
         [TestCase(FinderMode.Personnel, false, "Personnel Name")]
-        [TestCase(FinderMode.Personnel, true, "Special Forces Location")]
+        [TestCase(FinderMode.Personnel, true, "System Name")]
         [TestCase((FinderMode)99, false, "")]
         public void GetWindowLabel_ModeAndPanel_ReturnsExpectedLabel(
             FinderMode mode,

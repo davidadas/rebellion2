@@ -4,10 +4,12 @@ using Rebellion.SceneGraph;
 using UnityEngine;
 
 /// <summary>
-/// Orders unit images inside their existing slots while keeping selection and badges above them.
+/// Defines shared sizing and layering for strategy artwork.
 /// </summary>
 internal static class GameplayArtworkLayout
 {
+    internal const int PlanetIconSize = 37;
+
     /// <summary>
     /// Reads a unit's authored drawing order or selects its presentation default.
     /// </summary>

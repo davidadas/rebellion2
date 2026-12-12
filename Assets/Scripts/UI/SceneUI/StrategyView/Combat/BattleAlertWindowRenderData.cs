@@ -91,6 +91,8 @@ internal static class BattleAlertPanelCatalog
 /// </summary>
 internal static class BattleResultCategoryCatalog
 {
+    private static readonly int[] _planetaryButtonOffsets = { 36, 98, 160, 222, 284, 348 };
+
     private static readonly IReadOnlyList<BattleResultCategory> _spaceCategories = Array.AsReadOnly(
         new[]
         {
@@ -128,6 +130,19 @@ internal static class BattleResultCategoryCatalog
     )
     {
         return result?.UsesPlanetaryLayout == true ? _planetaryCategories : _spaceCategories;
+    }
+
+    /// <summary>
+    /// Returns the default button bounds for a slot in a result category strip.
+    /// </summary>
+    /// <param name="planetary">Whether the result uses the planetary strip.</param>
+    /// <param name="slot">The button's position in the selected strip.</param>
+    /// <returns>The source-space bounds for that button.</returns>
+    internal static RectInt GetDefaultButtonBounds(bool planetary, int slot)
+    {
+        const int buttonWidth = 49;
+        int x = planetary ? _planetaryButtonOffsets[slot] : 130 + slot * buttonWidth;
+        return new RectInt(x, 59, buttonWidth, 41);
     }
 }
 

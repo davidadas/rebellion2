@@ -880,6 +880,54 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
             Assert.IsNotNull(data.BackgroundTexture);
         }
 
+        [TestCase(false, 277)]
+        [TestCase(true, 348)]
+        public void ProjectResultPreview_MissingPersonnelLayout_UsesCurrentStrip(
+            bool planetary,
+            int expectedX
+        )
+        {
+            SourceRectLayout otherStrip = new SourceRectLayout
+            {
+                X = 200,
+                Y = 62,
+                Width = 40,
+                Height = 30,
+            };
+            FactionTheme theme = new FactionTheme
+            {
+                StrategyWindows = new StrategyWindowsTheme
+                {
+                    BattleAlert = new BattleAlertWindowTheme
+                    {
+                        ResultPersonnelButton = new WindowButtonImageTheme
+                        {
+                            SourceLayout = planetary ? otherStrip : null,
+                        },
+                        PlanetaryResultPersonnelLayout = planetary ? null : otherStrip,
+                    },
+                },
+            };
+
+            BattleAlertWindowRenderData data = BattleAlertWindowProjector.ProjectResultPreview(
+                theme,
+                BattleResultPanel.FirstForces,
+                BattleResultCategory.Personnel,
+                planetary,
+                true,
+                null,
+                _ => null,
+                Array.Empty<(string, Texture2D)>()
+            );
+
+            Assert.AreEqual(
+                new RectInt(expectedX, 59, 49, 41),
+                data.Result.ResultCategories.Single(item =>
+                    item.Category == BattleResultCategory.Personnel
+                ).Button.Bounds
+            );
+        }
+
         [Test]
         public void Project_ResultPersonnel_ReturnsPersonnelColumnsCategoriesAndTable()
         {

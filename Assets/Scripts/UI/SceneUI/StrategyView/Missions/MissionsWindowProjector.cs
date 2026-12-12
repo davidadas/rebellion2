@@ -65,7 +65,8 @@ internal sealed class MissionsWindowProjector
             selectedMission == null ? null : GetTargetTexture(uiContext, target),
             BuildMissionRows(uiContext, session.Missions, session.SelectedMissionIndex),
             BuildTabs(uiContext, session.ActiveRole),
-            BuildParticipantRows(uiContext, session.ActiveParticipants)
+            BuildParticipantRows(uiContext, session.ActiveParticipants),
+            targetIsPlanet: selectedMission != null && target is Planet
         );
     }
 
