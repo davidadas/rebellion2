@@ -197,7 +197,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     private Button referenceTab;
 
     [SerializeField]
-    private Button missionPresentationTab;
+    private Button missionsTab;
 
     [SerializeField]
     private Button[] generationTabs;
@@ -357,18 +357,13 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     internal event Action<ContentPackEditorCatalog, Vector2Int> AddSectorRequested;
     internal event Action<ContentPackEditorRecord, Vector2Int> AddPlanetRequested;
     internal event Action<ContentPackEditorRecord, MessageType> AddMessageRequested;
-    internal event Action<
-        ContentPackEditorCatalog,
-        ContentPackEditorRecord,
-        string
-    > AddMissionArticleRequested;
+    internal event Action<ContentPackEditorRecord> AddNamePoolRequested;
+    internal event Action<ContentPackEditorField> RemoveMessageRequested;
     internal event Action<
         ContentPackEditorRecord,
         ContentEditorMissionReport,
         bool
     > MissionReportOverrideRequested;
-    internal event Action<ContentPackEditorRecord> AddNamePoolRequested;
-    internal event Action<ContentPackEditorField> RemoveMessageRequested;
     internal event Action<IReadOnlyList<ContentPackEditorField>> ClearFieldsRequested;
     internal event Action<ContentPackEditorRecord> DeleteRequested;
     internal event Action<ContentEditorXmlScope, string, int> XmlSubmitted;
@@ -556,7 +551,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             || shipNamesTab == null
             || factionMessagesTab == null
             || referenceTab == null
-            || missionPresentationTab == null
+            || missionsTab == null
             || xml == null
             || checkmark == null
             || tabRoot == null
@@ -618,14 +613,8 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         rulesTab.onClick.AddListener(() => ShowSection("Rules"));
         shipNamesTab.onClick.AddListener(() => ShowSection("Ship names"));
         factionMessagesTab.onClick.AddListener(() => ShowSection("Messages"));
-        missionPresentationTab.onClick.AddListener(() => ShowSection("Mission presentation"));
-        referenceTab.onClick.AddListener(() =>
-            ShowSection(
-                selectedPage?.IsMissionPresentation == true
-                    ? ContentEditorMissionReport.Section
-                    : "Encyclopedia"
-            )
-        );
+        missionsTab.onClick.AddListener(OpenFactionMissions);
+        referenceTab.onClick.AddListener(() => ShowSection("Encyclopedia"));
         for (int index = 0; index < generationTabs.Length; index++)
         {
             string caption = ContentEditorContentSections.GenerationSections[index];
@@ -980,7 +969,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         }
         StopAudioPreview();
         xml.Clear();
-        form.Clear();
+        form.Clear(preserveMissionSelection: project == value);
         selectedRecord = null;
         selectedPage = null;
         textRedoTarget = null;
@@ -1001,8 +990,9 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         {
             if (restoredScope != null)
                 form.SetInterfaceScope(restoredScope);
-            SelectRecord(restoredPage.Record, restoredPage);
-            if (restoredSection != "General")
+            string missionTab = restoredPage.MissionID == null ? null : restoredSection;
+            SelectRecord(restoredPage.Record, restoredPage, tab: missionTab);
+            if (missionTab == null && restoredSection != "General")
                 ShowSection(restoredSection);
             return;
         }
@@ -1081,18 +1071,20 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             selectedRecord.Kind == "GameGenerationConfig"
                 ? "Starting setup"
                 : selectedPage?.Caption ?? selectedRecord.Name;
+        ContentEditorXmlScope missionXml =
+            selectedPage?.MissionID != null && section == "Advanced" ? xml.Scope : null;
         string kind =
             selectedPage?.InterfaceCategory != null ? "Interface appearance"
             : selectedPage?.Key == ContentEditorContentSections.NeutralThemePageKey
                 ? "Neutral interface appearance and colors"
-            : selectedPage?.IsMissionPresentation == true ? "Mission presentation"
-            : selectedPage?.MissionID != null ? "Mission"
+            : selectedPage?.MissionID != null ? missionXml?.Caption ?? "Mission"
             : selectedRecord.Kind is "PlanetSector" or "PlanetSectors" ? "Galaxy"
             : selectedRecord.Kind == "GameConfig" ? "Game rules"
             : selectedRecord.Kind == "GameGenerationConfig" ? "New-game settings"
             : selectedRecord.Kind == "Faction" ? "Faction"
             : ContentPackEditorField.FormatName(selectedRecord.Kind);
         string faction = navigation.GetUnitGroup(selectedRecord);
+        bool dirty = (missionXml?.Record ?? selectedRecord).Catalog.Document.IsDirty;
         recordSubtitle.text =
             kind
             + (
@@ -1102,7 +1094,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                     ? string.Empty
                     : " · " + faction
             )
-            + (selectedRecord.Catalog.Document.IsDirty ? " · Unsaved changes" : string.Empty);
+            + (dirty ? " · Unsaved changes" : string.Empty);
     }
 
     /// <summary>
@@ -1843,6 +1835,31 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     }
 
     /// <summary>
+    /// Opens the shared Missions workspace with the current faction selected.
+    /// </summary>
+    private void OpenFactionMissions()
+    {
+        ContentPackEditorRecord theme = selectedPage?.RelatedRecords.FirstOrDefault(record =>
+            record.Kind == nameof(FactionTheme)
+        );
+        ContentEditorTreeNode page =
+            theme == null
+                ? null
+                : navigation
+                    .Find("missions")
+                    ?.Children.FirstOrDefault(mission =>
+                        mission
+                            .GetAvailableMissionPresentations()
+                            .Any(scope => scope.Theme == theme)
+                    );
+        if (page == null || !ResolveXmlDraft(OpenFactionMissions) || !CommitFields())
+            return;
+        searchInput.SetTextWithoutNotify(string.Empty);
+        form.SetMissionScope(page, theme.Key);
+        SelectRecord(page.Record, page, tab: "General");
+    }
+
+    /// <summary>
     /// Filters the current navigation tree as the author types.
     /// </summary>
     /// <param name="text">The entered filter.</param>
@@ -1928,24 +1945,14 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     }
 
     /// <summary>
-    /// Refreshes thumbnails after project edits and captures at most one visible row each frame.
+    /// Captures at most one missing visible interface thumbnail each frame.
     /// </summary>
     private void RenderNextInterfaceThumbnail()
     {
         if (project == null || !projectWorkspace.activeInHierarchy)
             return;
-
-        int revision = project.EditRevision;
-        if (interfaceThumbnailRevision != revision)
-        {
-            interfaceThumbnailRevision = revision;
-            interfaceThumbnails.Clear();
-            interfaceThumbnailsPending = ContentEditorInterfaceThumbnails.CanCapture;
-            foreach (ContentEditorRecordRowView row in recordList.Rows)
-                if (row.isActiveAndEnabled && ContentEditorInterfaceThumbnails.Supports(row.Node))
-                    row.SetInterfaceThumbnail(null);
-        }
-
+        if (interfaceThumbnailRevision != project.EditRevision)
+            InvalidateInterfaceThumbnails(pageKey: null);
         if (!interfaceThumbnailsPending)
             return;
 
@@ -2714,12 +2721,14 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <param name="data">The selected record and derived inspector context.</param>
     internal void RenderSelection(ContentPackEditorSelection data)
     {
+        navigation.Render(catalogs);
         ContentPackEditorRecord record = data.Record;
-        ContentEditorTreeNode page = data.Page;
+        ContentEditorTreeNode page =
+            data.Page == null ? null : navigation.Find(data.Page.Key) ?? data.Page;
         ContentPackEditorRecord sector = data.Sector;
         eventEditor?.Hide();
         selectedRecord = record;
-        selectedPage = data.Page;
+        selectedPage = page;
         section = data.Section;
         if (
             !navigatingValidationIssue
@@ -2732,7 +2741,6 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         }
         BindInspectorXml();
         textRedoTarget = null;
-        navigation.Render(catalogs);
         navigation.Reveal(record, page?.Key);
         bool isMap = record?.Catalog.IsMap == true;
         bool advanced = record != null && section == "Advanced";
@@ -2746,11 +2754,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         tabRoot.gameObject.SetActive(record != null);
         form.gameObject.SetActive(record != null && !advanced);
         resetSectionButton.gameObject.SetActive(false);
-        duplicateButton.interactable =
-            page?.IsMissionPresentation != true
-            && record?.Element.Parent != null
-            && record.Catalog.CanDuplicate;
-        deleteButton.interactable = record?.Kind == "Faction" || duplicateButton.interactable;
+        UpdateRecordActions();
         if (record == null)
         {
             recordTitle.text = "No matching entries";
@@ -2839,6 +2843,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         {
             if (
                 selectedRecord?.Catalog.Document.IsModPackOverlay == true
+                || selectedPage?.MissionID != null
                 || selectedPage?.Key
                     is ContentEditorMainMenuSettings.PageKey
                         or ContentEditorContentSections.PlanetSectorWindowPageKey
@@ -2854,6 +2859,8 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         map.gameObject.SetActive(
             !advanced && name != "Encyclopedia" && selectedRecord?.Catalog.IsMap == true
         );
+        if (selectedPage?.MissionID != null)
+            RefreshProjectState();
         RenderFields();
     }
 
@@ -2913,6 +2920,8 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                 }
             );
         }
+        else if (selectedPage?.MissionID != null)
+            BindMissionXml();
         else if (selectedRecord?.Catalog.Document is { IsModPackOverlay: true } overlay)
             xml.BindScopes(
                 new[]
@@ -2927,6 +2936,76 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             );
         else
             xml.Bind(selectedRecord, selectedPage?.Fields);
+    }
+
+    /// <summary>
+    /// Opens the complete shared mission rules or the current reference article as one XML block.
+    /// </summary>
+    private void BindMissionXml()
+    {
+        ContentPackEditorRecord rules = selectedPage
+            .Fields.FirstOrDefault(field => field.Record.Kind == nameof(GameConfig))
+            ?.Record;
+        if (
+            rules == null
+            && ContentPackEditorFieldSchema.MissionIDs.Contains(
+                ContentEditorContentSections.GetMissionTypeID(selectedPage.MissionID)
+            )
+        )
+            rules = catalogs.FirstOrDefault(catalog => catalog.Name == "Rules")?.DocumentRecord;
+        XElement mission = rules
+            ?.Element.Element(nameof(GameConfig.ProbabilityTables))
+            ?.Element(nameof(GameConfig.ProbabilityTablesConfig.Mission));
+        if (mission != null)
+        {
+            xml.BindScopes(
+                new[] { new ContentEditorXmlScope(rules, mission, "Shared mission rules") }
+            );
+            return;
+        }
+
+        string themeKey = form.GetMissionScopeKey(selectedPage);
+        ContentEditorMissionPresentation[] available = selectedPage
+            .GetAvailableMissionPresentations()
+            .ToArray();
+        ContentEditorMissionPresentation presentation =
+            available.FirstOrDefault(scope => scope.Theme?.Key == themeKey)
+            ?? available.FirstOrDefault();
+        ContentPackEditorRecord article = (
+            presentation?.Fields ?? Array.Empty<ContentPackEditorField>()
+        )
+            .Concat(selectedPage.Fields)
+            .Select(field => field.Record)
+            .FirstOrDefault(record => record.Kind == "EncyclopediaEntry");
+        if (article != null)
+            xml.BindScopes(
+                new[]
+                {
+                    new ContentEditorXmlScope(
+                        article,
+                        article.Element,
+                        article.Catalog.Faction + " · Encyclopedia article"
+                    ),
+                }
+            );
+        else
+            xml.BindScopes(
+                ContentEditorXmlScope
+                    .Create(selectedRecord, presentation?.Fields ?? selectedPage.Fields)
+                    .Take(1)
+                    .ToArray()
+            );
+    }
+
+    /// <summary>
+    /// Displays a single mission XML block while retaining the current navigation page.
+    /// </summary>
+    /// <param name="scope">The authored block to show.</param>
+    private void ShowMissionXml(ContentEditorXmlScope scope)
+    {
+        xml.BindScopes(new[] { scope });
+        xml.Show();
+        RefreshProjectState();
     }
 
     /// <summary>
@@ -2996,6 +3075,8 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         bool faction = selectedPage?.Key.StartsWith("factions/", StringComparison.Ordinal) == true;
         bool neutral = selectedPage?.Key == ContentEditorContentSections.NeutralThemePageKey;
         bool generation = selectedRecord.Kind == "GameGenerationConfig";
+        bool mission = selectedPage?.MissionID != null;
+        bool hasMissionRules = selectedPage?.HasMissionRules == true;
         cutscenesTab.gameObject.SetActive(
             faction && !neutral
                 ? selectedPage.Fields.Any(field =>
@@ -3004,10 +3085,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                 )
                 : selectedPage?.Fields == null && selectedRecord.Kind == "ContentPack"
         );
-        bool missionRulesOnly =
-            selectedPage?.MissionID != null
-            && selectedPage.Fields.Count > 0
-            && selectedPage.Fields.All(field => field.Record.Kind == "GameConfig");
+        bool missionRulesOnly = hasMissionRules && selectedPage.MissionPresentations.Count == 0;
         artworkTab.GetComponentInChildren<TMP_Text>().text = faction ? "Interfaces" : "Artwork";
         interfaceLinkIcon.gameObject.SetActive(faction);
         RectTransform artworkLabel = artworkTab.GetComponentInChildren<TMP_Text>().rectTransform;
@@ -3016,7 +3094,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             selectedPage?.Key == ContentEditorContentSections.MapMarkersPageKey ? "Artwork"
             : selectedPage?.InterfaceCategory != null ? "Appearance"
             : faction ? "Faction"
-            : selectedPage?.IsMissionPresentation == true ? "Presentation"
+            : mission ? "Artwork & text"
             : "General";
         defaultBackgroundsTab.GetComponentInChildren<TMP_Text>().text = "Default backgrounds";
         propertiesTab.gameObject.SetActive(!neutral && !generation && !missionRulesOnly);
@@ -3040,10 +3118,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             artworkTab.gameObject.SetActive(false);
             audioTab.gameObject.SetActive(false);
         }
-        rulesTab.gameObject.SetActive(
-            selectedPage?.MissionID != null
-                && selectedPage.Fields.Any(field => field.Record.Kind == "GameConfig")
-        );
+        rulesTab.gameObject.SetActive(hasMissionRules);
         shipNamesTab.gameObject.SetActive(
             faction
                 && selectedPage.RelatedRecords.Any(record =>
@@ -3056,32 +3131,34 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                     record.Kind == "Faction" && record.Element.Element("InstanceID") != null
                 )
         );
-        missionPresentationTab.gameObject.SetActive(faction && selectedPage.MissionPages.Count > 0);
+        missionsTab.gameObject.SetActive(
+            faction
+                && !neutral
+                && advancedEditing
+                && navigation.Find("missions")?.Children.Count > 0
+                && selectedPage.RelatedRecords.Any(record => record.Kind == nameof(FactionTheme))
+        );
         referenceTab.gameObject.SetActive(
             faction && selectedPage.RelatedRecords.Any(record => record.Kind == "EncyclopediaEntry")
-                || selectedPage?.MissionReports.Count > 0
         );
-        referenceTab.GetComponentInChildren<TMP_Text>().text =
-            selectedPage?.IsMissionPresentation == true
-                ? ContentEditorMissionReport.Section
-                : "Encyclopedia";
         foreach (Button tab in generationTabs)
             tab.gameObject.SetActive(generation);
         Button[] tabs =
             generation ? generationTabs.Concat(new[] { advancedTab }).ToArray()
             : neutral ? new[] { colorsTab, defaultBackgroundsTab, artworkTab, advancedTab }
+            : mission ? new[] { rulesTab, propertiesTab, advancedTab }
             : faction
                 ? new[]
                 {
                     propertiesTab,
                     colorsTab,
                     shipNamesTab,
-                    factionMessagesTab,
-                    missionPresentationTab,
                     cutscenesTab,
                     defaultBackgroundsTab,
-                    referenceTab,
+                    factionMessagesTab,
                     artworkTab,
+                    missionsTab,
+                    referenceTab,
                     advancedTab,
                 }
             : new[]
@@ -3091,8 +3168,6 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                 artworkTab,
                 audioTab,
                 cutscenesTab,
-                rulesTab,
-                referenceTab,
                 advancedTab,
             };
         string[] names =
@@ -3101,18 +3176,19 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                     .GenerationSections.Concat(new[] { "Advanced" })
                     .ToArray()
             : neutral ? new[] { "Colors", "Default backgrounds", "Interfaces", "Advanced" }
+            : mission ? new[] { "Rules", "General", "Advanced" }
             : faction
                 ? new[]
                 {
                     "General",
                     "Colors",
                     "Ship names",
-                    "Messages",
-                    "Mission presentation",
                     ContentEditorContentSections.CutscenesSection,
                     "Default backgrounds",
-                    "Encyclopedia",
+                    "Messages",
                     "Interfaces",
+                    "Missions",
+                    "Encyclopedia",
                     "Advanced",
                 }
             : new[]
@@ -3122,8 +3198,6 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                 "Artwork",
                 "Audio",
                 ContentEditorContentSections.CutscenesSection,
-                "Rules",
-                ContentEditorMissionReport.Section,
                 "Advanced",
             };
         if (!advancedEditing)
@@ -3136,9 +3210,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                 .Any(index => tabs[index].gameObject.activeSelf && names[index] == section)
         )
             SectionRequested?.Invoke(
-                missionRulesOnly
-                    ? "Rules"
-                    : names[Array.FindIndex(tabs, tab => tab.gameObject.activeSelf)]
+                names[Array.FindIndex(tabs, tab => tab.gameObject.activeSelf)]
             );
         ArrangeInspectorTabs(tabs, names, faction);
     }
@@ -3163,7 +3235,11 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                     Mathf.Max(
                         64,
                         caption.GetPreferredValues(caption.text).x
-                            + (tabs[i] == artworkTab && faction ? 46 : 28)
+                            + (
+                                (tabs[i] == artworkTab && faction || tabs[i] == missionsTab)
+                                    ? 46
+                                    : 28
+                            )
                     )
                 )
             );
@@ -3201,6 +3277,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         if (selectedPage != null)
             selectedPage = navigation.Find(selectedPage.Key) ?? selectedPage;
         RenderTabSelection();
+        UpdateRecordActions();
         if (selectedRecord?.Catalog.IsMap == true)
         {
             RectTransform rect = (RectTransform)form.transform;
@@ -3224,15 +3301,44 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     }
 
     /// <summary>
+    /// Offers whole-record actions only on pages that edit the record itself.
+    /// </summary>
+    private void UpdateRecordActions()
+    {
+        bool recordPage = selectedPage?.MissionID == null;
+        duplicateButton.gameObject.SetActive(recordPage);
+        deleteButton.gameObject.SetActive(recordPage);
+        duplicateButton.interactable =
+            recordPage
+            && selectedRecord?.Element.Parent != null
+            && selectedRecord.Catalog.CanDuplicate;
+        deleteButton.interactable =
+            recordPage && (selectedRecord?.Kind == "Faction" || duplicateButton.interactable);
+    }
+
+    /// <summary>
     /// Refreshes workspace summaries after a form commits a field.
     /// </summary>
     private void HandleFieldChanged()
     {
         RefreshProjectState();
+        UpdateResetSectionPresentation();
+        fieldLayoutDirty = true;
+        if (selectedRecord?.Catalog.IsMap == true)
+            RenderMap();
+    }
+
+    /// <summary>
+    /// Updates sorting and membership after an edit changes a sidebar label or relationship.
+    /// </summary>
+    private void RefreshNavigationAfterEdit()
+    {
         bool selectionWasVisible = navigation
             .GetRows(searchInput.text, advancedEditing)
             .Any(IsSelected);
         navigation.Render(catalogs);
+        if (selectedPage != null)
+            selectedPage = navigation.Find(selectedPage.Key) ?? navigation.Find(selectedRecord.Key);
         IReadOnlyList<ContentEditorTreeNode> rows = navigation.GetRows(
             searchInput.text,
             advancedEditing
@@ -3244,10 +3350,6 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             rows = navigation.GetRows(searchInput.text, advancedEditing);
         }
         RenderRecordRows(rows, revealSelection);
-        UpdateResetSectionPresentation();
-        fieldLayoutDirty = true;
-        if (selectedRecord?.Catalog.IsMap == true)
-            RenderMap();
     }
 
     /// <summary>
@@ -3780,7 +3882,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// </summary>
     private void DuplicateRecord()
     {
-        if (selectedRecord != null && CommitFields())
+        if (duplicateButton.interactable && selectedRecord != null && CommitFields())
             DuplicateRequested?.Invoke(selectedRecord);
     }
 
@@ -3905,17 +4007,6 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <param name="anchor">The form command that owns the popup.</param>
     private void ShowAddMessageMenu(Button anchor)
     {
-        ContentEditorTreeNode mission = form.ActiveMissionPage;
-        if (mission != null)
-        {
-            if (CommitFields())
-                AddMissionArticleRequested?.Invoke(
-                    mission.MissionArticleCatalog,
-                    mission.Record,
-                    mission.Key[(mission.Key.LastIndexOf('/') + 1)..]
-                );
-            return;
-        }
         ShowMenu(
             anchor,
             Enum.GetValues(typeof(MessageType))
@@ -4026,15 +4117,15 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// </summary>
     private void ConfirmDeleteRecord()
     {
-        if (selectedRecord == null)
+        ContentPackEditorRecord record = selectedRecord;
+        if (!deleteButton.interactable || record == null)
             return;
         confirmation.Show(
             "Delete "
-                + selectedRecord.Name
+                + record.Name
                 + (
-                    selectedRecord.Kind == "Faction" ? " and its faction-specific data"
-                    : selectedRecord.Planets.Count > 0
-                        ? " and its " + selectedRecord.Planets.Count + " planets"
+                    record.Kind == "Faction" ? " and its faction-specific data"
+                    : record.Planets.Count > 0 ? " and its " + record.Planets.Count + " planets"
                     : string.Empty
                 )
                 + "?",
@@ -4043,7 +4134,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             {
                 try
                 {
-                    DeleteRequested?.Invoke(selectedRecord);
+                    DeleteRequested?.Invoke(record);
                 }
                 catch (InvalidOperationException exception)
                 {
@@ -4067,6 +4158,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// </summary>
     internal void ShowArrangedMap()
     {
+        InvalidateInterfaceThumbnails(ContentEditorContentSections.PlanetSectorWindowPageKey);
         RefreshProjectState();
         RenderMap();
         RenderFields();
@@ -4147,7 +4239,10 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         if (!mapDragging)
             return;
         mapDragging = false;
+        int? revision = project?.EditRevision;
         MapEditEnded?.Invoke();
+        if (revision != project?.EditRevision)
+            InvalidateInterfaceThumbnails(ContentEditorContentSections.PlanetSectorWindowPageKey);
     }
 
     /// <summary>
@@ -4267,6 +4362,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <param name="isAuthoredDocument">Whether the edit was made to the source file.</param>
     internal void ShowAppliedXml(ContentPackEditorRecord record, int index, bool isAuthoredDocument)
     {
+        ContentEditorXmlScope missionXml = selectedPage?.MissionID == null ? null : xml.Scope;
         selectedRecord = record;
         RenderProject(project, assets);
         if (isAuthoredDocument)
@@ -4274,7 +4370,17 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         else if (selectedRecord.Kind != "GameEvent")
         {
             ShowSection("Advanced");
-            xml.SelectScope(Mathf.Min(index, xml.ScopeCount - 1));
+            if (missionXml != null)
+            {
+                XElement element = ContentEditorXmlScope.FindInCopy(
+                    missionXml.Element,
+                    record.Element.Document
+                );
+                if (element != xml.Scope?.Element)
+                    ShowMissionXml(new ContentEditorXmlScope(record, element, missionXml.Caption));
+            }
+            else
+                xml.SelectScope(Mathf.Min(index, xml.ScopeCount - 1));
         }
     }
 
@@ -4389,7 +4495,17 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         ShowSection(targetSection);
         if (targetSection != "Advanced" && !form.FocusField(field, validationError))
             ShowSection("Advanced");
-        if (section == "Advanced" && page?.Key == ContentEditorContentSections.NeutralThemePageKey)
+        if (section != "Advanced")
+            return;
+        if (page?.MissionID != null && !xml.SelectFieldScope(field))
+        {
+            ContentEditorXmlScope scope = ContentEditorXmlScope
+                .Create(field.Record, new[] { field })
+                .FirstOrDefault();
+            if (scope != null)
+                ShowMissionXml(scope);
+        }
+        else if (page?.Key == ContentEditorContentSections.NeutralThemePageKey)
             xml.SelectFieldScope(field);
     }
 
@@ -4406,10 +4522,6 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         ContentPackEditorRecord record
     )
     {
-        if (page?.IsMissionPresentation == true)
-            return field.Record.Kind == "MessageDefinition"
-                ? ContentEditorMissionReport.Section
-                : "General";
         if (page?.Key.StartsWith("factions/", StringComparison.Ordinal) == true)
             return ContentEditorContentSections.FactionSection(
                 field,
@@ -4532,20 +4644,122 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     }
 
     /// <summary>
-    /// Forwards a semantic field edit to the workspace controller.
+    /// Submits a field edit and updates only the sidebar data affected by the change.
     /// </summary>
     /// <param name="field">The edited member.</param>
     /// <param name="values">The complete proposed values.</param>
-    private void SubmitField(ContentPackEditorField field, IReadOnlyList<string> values) =>
+    private void SubmitField(ContentPackEditorField field, IReadOnlyList<string> values)
+    {
+        ContentPackEditorRecord record = field.Record;
+        string name = record.Name;
+        string key = record.Key;
+        int? revision = project?.EditRevision;
         FieldSubmitted?.Invoke(field, values);
+        if (revision == project?.EditRevision)
+            return;
+        if (
+            record.Name != name
+            || record.Key != key
+            || ContentEditorNavigation.ChangesHierarchy(field)
+        )
+            RefreshNavigationAfterEdit();
+        else
+            RefreshRecordThumbnails(field);
+        InvalidateInterfaceThumbnails(field);
+    }
+
+    /// <summary>
+    /// Refreshes visible artwork only when the edited value can change the image source.
+    /// </summary>
+    /// <param name="field">The committed field.</param>
+    private void RefreshRecordThumbnails(ContentPackEditorField field)
+    {
+        bool sharedMessageImage =
+            field.Record.Kind == nameof(FactionTheme)
+            && ContentEditorContentSections.FactionArtworkCategory(field) == "Messages"
+            && field.MediaType == ContentPackEditorMediaType.Image;
+        if (sharedMessageImage)
+            navigation.RefreshMessageThumbnailThemes(catalogs);
+        if (
+            !sharedMessageImage
+            && field.MediaType != ContentPackEditorMediaType.Image
+            && field.Record.Kind != nameof(MessageDefinition)
+        )
+            return;
+        foreach (ContentEditorRecordRowView row in recordList.Rows)
+            if (
+                row.isActiveAndEnabled
+                && row.Node != null
+                && (
+                    row.Node.Record?.Element == field.Record.Element
+                    || row.Node.RelatedRecords.Any(record => record.Element == field.Record.Element)
+                    || sharedMessageImage
+                        && row.Node.Record?.Kind is nameof(MessageDefinition) or "GameEvent"
+                )
+                && !ContentEditorInterfaceThumbnails.Supports(row.Node)
+            )
+                row.RefreshThumbnail(assets);
+    }
+
+    /// <summary>
+    /// Invalidates previews of windows whose layout or theme the author changed.
+    /// </summary>
+    /// <param name="field">The committed edit.</param>
+    private void InvalidateInterfaceThumbnails(ContentPackEditorField field)
+    {
+        string category =
+            field.Record.Kind == nameof(FactionTheme)
+                ? ContentEditorContentSections.FactionArtworkCategory(field)
+                : null;
+        bool all = field.IsFactionColor || category == "Default backgrounds";
+        string pageKey = category switch
+        {
+            "Galaxy map icons" => ContentEditorContentSections.PlanetSectorWindowPageKey,
+            null => field.Record.Catalog.IsMap
+                ? ContentEditorContentSections.PlanetSectorWindowPageKey
+            : field.Record.Kind == "ContentPack"
+            && ContentEditorInterfaceThumbnails.Supports(selectedPage)
+                ? selectedPage.Key
+            : null,
+            _ => ContentEditorContentSections.GetInterfacePageKey(category),
+        };
+        if (all || pageKey != null)
+            InvalidateInterfaceThumbnails(all ? null : pageKey);
+    }
+
+    /// <summary>
+    /// Retains previews of unchanged windows and queues updated captures for the visible rows.
+    /// </summary>
+    /// <param name="pageKey">The affected window, or null for changes shared by all windows.</param>
+    private void InvalidateInterfaceThumbnails(string pageKey)
+    {
+        int revision = project?.EditRevision ?? 0;
+        if (pageKey == null || revision - interfaceThumbnailRevision > 1)
+            interfaceThumbnails.Clear();
+        else
+            interfaceThumbnails.Invalidate(pageKey);
+        interfaceThumbnailRevision = revision;
+        interfaceThumbnailsPending = ContentEditorInterfaceThumbnails.CanCapture;
+        foreach (ContentEditorRecordRowView row in recordList.Rows)
+            if (
+                row.isActiveAndEnabled
+                && ContentEditorInterfaceThumbnails.Supports(row.Node)
+                && !interfaceThumbnails.TryGet(row.Node, out _)
+            )
+                row.SetInterfaceThumbnail(null);
+    }
 
     /// <summary>
     /// Forwards one composed-preview placement to the project-owning controller.
     /// </summary>
     /// <param name="changes">The authored source-coordinate replacements.</param>
-    private void SubmitArtworkPlacement(
-        IReadOnlyList<ContentEditorArtworkPlacementChange> changes
-    ) => ArtworkPlacementSubmitted?.Invoke(changes);
+    private void SubmitArtworkPlacement(IReadOnlyList<ContentEditorArtworkPlacementChange> changes)
+    {
+        int? revision = project?.EditRevision;
+        ArtworkPlacementSubmitted?.Invoke(changes);
+        if (revision != project?.EditRevision && changes.Count > 0)
+            InvalidateInterfaceThumbnails(changes[0].Field);
+    }
 
     /// <summary>
     /// Forwards unchanged-field validation without mutating project data in the view.

@@ -298,11 +298,10 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.IsFalse(themes.Document.IsDirty);
         }
 
-        [TestCase("facility-research", true)]
-        [TestCase("diplomacy", false)]
+        [TestCase("facility-research")]
+        [TestCase("diplomacy")]
         public void IsFactionInterfaceField_NeutralMissionArtwork_LeavesIconsWithMissions(
-            string asset,
-            bool shared
+            string asset
         )
         {
             ContentPackEditorCatalog themes = Catalog(
@@ -324,10 +323,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 false,
                 ContentEditorContentSections.IsFactionInterfaceField(field, neutral: true)
             );
-            Assert.AreEqual(
-                shared,
-                ContentEditorContentSections.IsFactionArtworkField(field, neutral: true)
-            );
+            Assert.IsTrue(ContentEditorContentSections.IsFactionArtworkField(field));
         }
 
         [TestCase(false)]

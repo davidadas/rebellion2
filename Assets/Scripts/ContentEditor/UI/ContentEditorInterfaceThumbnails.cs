@@ -119,6 +119,20 @@ internal sealed class ContentEditorInterfaceThumbnails
     }
 
     /// <summary>
+    /// Releases previews of an edited window and any modes of that window.
+    /// </summary>
+    /// <param name="pageKey">The affected interface page key.</param>
+    internal void Invalidate(string pageKey)
+    {
+        foreach (string key in new List<string>(images.Keys))
+            if (
+                (key == pageKey || key.StartsWith(pageKey + "/", StringComparison.Ordinal))
+                && images.Remove(key, out Texture2D image)
+            )
+                Destroy(image);
+    }
+
+    /// <summary>
     /// Draws a window with the game's rendering pipeline and preserves its aspect ratio.
     /// </summary>
     /// <param name="camera">The isolated preview camera.</param>

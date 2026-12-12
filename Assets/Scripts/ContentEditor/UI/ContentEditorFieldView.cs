@@ -85,18 +85,17 @@ public sealed class ContentEditorFieldView : MonoBehaviour
         && this.field.Value != renderedMediaValue;
 
     /// <summary>
-    /// Displays the authored asset name when the editor field has no replacement value.
+    /// Shows the default asset and makes the effective file available for preview.
     /// </summary>
-    /// <param name="assetName">The display name of the built-in artwork.</param>
+    /// <param name="assetName">The display name of the default asset.</param>
     /// <param name="address">The default file available for preview.</param>
     internal void ShowBuiltInArtwork(string assetName, string address = null)
     {
         selectedMedia.text = assetName;
-        if (string.IsNullOrEmpty(address))
-            return;
         builtInPreviewAddress = address;
-        previewButton.interactable = true;
-        previewButton.gameObject.SetActive(true);
+        previewButton.interactable = !string.IsNullOrWhiteSpace(address);
+        if (previewButton.interactable)
+            previewButton.gameObject.SetActive(true);
     }
 
     /// <summary>
@@ -870,6 +869,7 @@ public sealed class ContentEditorFieldView : MonoBehaviour
             bool isPicker =
                 field.IsList
                 && referenceLabels != null
+                && field.Choices.Count == 0
                 && !field.IsFactionReference
                 && !field.IsTraitReference;
             bool isChecklist =
@@ -958,9 +958,9 @@ public sealed class ContentEditorFieldView : MonoBehaviour
                                 )
                                     ? referenceName
                                     : (
-                                        field.IsTraitReference
-                                            ? "Unknown trait: "
-                                            : "Unknown faction: "
+                                        field.IsTraitReference ? "Unknown trait: "
+                                        : field.IsFactionReference ? "Unknown faction: "
+                                        : string.Empty
                                     ) + choiceValues[i]
                             )
                             : ContentPackEditorField.FormatName(choiceValues[i]);

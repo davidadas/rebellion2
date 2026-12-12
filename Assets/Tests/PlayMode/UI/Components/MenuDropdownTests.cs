@@ -91,5 +91,33 @@ namespace Rebellion.Tests.UI.Components
                 .ToArray();
             Assert.That(thumbnails.Select(item => item.sprite), Is.EqualTo(new[] { null, sprite }));
         }
+
+        [UnityTest]
+        public IEnumerator Show_DisabledOption_IsVisibleAndCannotBeSelected()
+        {
+            dropdown.SetOptions(
+                new List<TMP_Dropdown.OptionData> { new("Unavailable"), new("Available") }
+            );
+            dropdown.CanSelectOption = index => index == 1;
+            dropdown.SetValueWithoutNotify(1);
+            yield return null;
+
+            dropdown.Show();
+            Toggle[] choices = dropdown.GetComponentsInChildren<Toggle>();
+            Assert.That(
+                choices.Select(item => item.interactable),
+                Is.EqualTo(new[] { false, true })
+            );
+
+            choices[0]
+                .OnPointerClick(
+                    new PointerEventData(EventSystem.current)
+                    {
+                        button = PointerEventData.InputButton.Left,
+                    }
+                );
+
+            Assert.That(dropdown.value, Is.EqualTo(1));
+        }
     }
 }

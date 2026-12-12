@@ -66,7 +66,7 @@ public sealed class ContentEditorSectorPreview
     /// <param name="layout">The optional sector-window overrides.</param>
     /// <param name="assets">The working content assets.</param>
     internal void ApplyWindowLayout(PlanetSectorWindowLayout layout, ContentAssets assets) =>
-        window.ApplyLayout(layout, LoadTexture(assets, layout?.BackgroundImagePath));
+        window.ApplyLayout(layout, assets.GetTexture);
 
     /// <summary>
     /// Gets the shared press visuals attached directly to the sector window.

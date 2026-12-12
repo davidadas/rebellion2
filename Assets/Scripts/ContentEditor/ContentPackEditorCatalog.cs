@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Xml.Linq;
 using Rebellion.Game;
+using Rebellion.Game.Encyclopedia;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Messages;
 
@@ -584,31 +585,48 @@ public sealed class ContentPackEditorCatalog
     }
 
     /// <summary>
-    /// Adds a scoped mission article to the faction's encyclopedia.
+    /// Projects a missing mission article without adding XML until a field is edited.
     /// </summary>
-    /// <param name="missionID">The mission associated with the article.</param>
-    /// <param name="factionID">The faction allowed to see the article.</param>
-    /// <returns>The title field of the new entry.</returns>
-    internal ContentPackEditorField AddMissionArticle(string missionID, string factionID)
+    /// <param name="missionID">The mission's article ID.</param>
+    /// <param name="factionID">The faction that owns the mission article.</param>
+    /// <returns>The editable fields of the pending article.</returns>
+    internal IReadOnlyList<ContentPackEditorField> CreateMissionArticleFields(
+        string missionID,
+        string factionID
+    )
     {
         if (recordName != "EncyclopediaEntry" || Records.Any(record => record.ID == missionID))
-            throw new InvalidOperationException(
-                "The encyclopedia already has an entry for this mission or is unavailable."
-            );
+            return Array.Empty<ContentPackEditorField>();
 
         XElement article = new(
             recordName,
             new XElement("TypeID", missionID),
-            new XElement("DisplayName", ContentPackEditorField.FormatName(missionID)),
             new XElement("Category", "Mission"),
-            new XElement("VisibleFactionInstanceID", factionID),
-            new XElement("ImagePath"),
-            new XElement("Description")
+            new XElement("VisibleFactionInstanceID", factionID)
         );
-        xml.Root.Add(article);
-        Commit();
-        RefreshRecords();
-        return Records.Single(record => record.Element == article).GetField("DisplayName");
+        ContentPackEditorRecord owner = DocumentRecord;
+        return new[] { "DisplayName", "Description", "ImagePath" }
+            .Select(member =>
+                ContentPackEditorField.CreateOptional(
+                    owner,
+                    article,
+                    member,
+                    typeof(string),
+                    attachOwner: () =>
+                    {
+                        if (article.Parent != null)
+                            return;
+                        if (Records.Any(record => record.ID == missionID))
+                            throw new ArgumentException(
+                                "The mission entry changed. Reopen the mission before editing it."
+                            );
+                        xml.Root.Add(article);
+                        RefreshRecords();
+                    },
+                    containerTypeOverride: typeof(EncyclopediaEntry)
+                )
+            )
+            .ToArray();
     }
 
     /// <summary>

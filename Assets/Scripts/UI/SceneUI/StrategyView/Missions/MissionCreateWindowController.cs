@@ -327,6 +327,9 @@ public sealed class MissionCreateWindowController
 
         MissionCreateWindowSession session = GetSession(view);
 
+        view.ApplyLayout(
+            getUIContext()?.GetPlayerFactionTheme()?.StrategyWindows?.MissionCreate?.Layout
+        );
         view.Render(projector.Build(session, window));
     }
 

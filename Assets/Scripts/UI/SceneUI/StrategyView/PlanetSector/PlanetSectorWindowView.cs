@@ -113,8 +113,11 @@ public sealed class PlanetSectorWindowView : MonoBehaviour
     /// Applies pack-wide sector chrome and restores the prefab defaults for unset values.
     /// </summary>
     /// <param name="layout">The optional presentation overrides.</param>
-    /// <param name="backgroundTexture">The resolved background image, when configured.</param>
-    public void ApplyLayout(PlanetSectorWindowLayout layout, Texture2D backgroundTexture = null)
+    /// <param name="getTexture">The active content source's texture lookup.</param>
+    public void ApplyLayout(
+        PlanetSectorWindowLayout layout,
+        Func<string, Texture2D> getTexture = null
+    )
     {
         if (background != null)
         {
@@ -128,8 +131,9 @@ public sealed class PlanetSectorWindowView : MonoBehaviour
                 )
             )
                 color = new Color(configured.r, configured.g, configured.b, color.a);
-            background.texture = backgroundTexture;
-            background.color = backgroundTexture != null ? Color.white : color;
+            Texture2D texture = LoadArtwork(getTexture, layout?.BackgroundImagePath);
+            background.texture = texture;
+            background.color = texture != null ? Color.white : color;
         }
 
         if (swapButton != null)
@@ -137,6 +141,19 @@ public sealed class PlanetSectorWindowView : MonoBehaviour
             authoredSwapPosition ??= swapButton.anchoredPosition;
             swapButton.anchoredPosition =
                 authoredSwapPosition.Value + GetButtonOffset(layout?.SwapButton);
+            if (
+                getTexture != null
+                && swapButton.TryGetComponent(out ContentPressVisualBinding binding)
+            )
+            {
+                Texture2D released =
+                    LoadArtwork(getTexture, layout?.SwapButtonImagePath)
+                    ?? LoadArtwork(getTexture, binding.UpAddress);
+                Texture2D pressed =
+                    LoadArtwork(getTexture, layout?.SwapButtonPressedImagePath)
+                    ?? LoadArtwork(getTexture, binding.DownAddress);
+                swapButton.GetComponent<RawImagePressVisual>().SetTextures(released, pressed);
+            }
         }
         if (closeButton != null)
         {
@@ -145,6 +162,15 @@ public sealed class PlanetSectorWindowView : MonoBehaviour
                 authoredClosePosition.Value + GetButtonOffset(layout?.CloseButton);
         }
     }
+
+    /// <summary>
+    /// Loads optional sector artwork from the active content source.
+    /// </summary>
+    /// <param name="getTexture">The current texture lookup.</param>
+    /// <param name="path">The optional content address.</param>
+    /// <returns>The resolved texture, if supplied.</returns>
+    private static Texture2D LoadArtwork(Func<string, Texture2D> getTexture, string path) =>
+        string.IsNullOrWhiteSpace(path) ? null : getTexture?.Invoke(path);
 
     /// <summary>
     /// Converts an optional source-space placement to an anchored UI offset.

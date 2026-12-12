@@ -50,18 +50,27 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
-        public void Select_MissionWithoutArtwork_OpensItsRules()
+        public void Select_MissionWithRulesOnly_OpensRules()
         {
             using ContentPackEditorSession session = new ContentPackEditorSession();
-            ContentEditorTreeNode page = new ContentEditorTreeNode(
-                "mission/test",
-                "Test mission",
+            string path = Path.Combine(Path.GetTempPath(), "game-config.xml");
+            ContentPackEditorRecord rules = new ContentPackEditorCatalog(
+                new ContentPackEditorDocument(
+                    "Pack/game-config.xml",
+                    path,
+                    path,
+                    "<GameConfig><Espionage><CoreSectorBonus><Base>1</Base></CoreSectorBonus></Espionage></GameConfig>"
+                )
+            ).DocumentRecord;
+            ContentEditorTreeNode page = new(
+                "missions/Espionage",
+                "Espionage",
                 0,
-                record: officer,
-                fields: officer.GetFields(),
-                missionID: "Test"
+                record: rules,
+                fields: rules.GetFields(),
+                missionID: "Espionage"
             );
-            session.Select(officer, page, null);
+            session.Select(rules, page, null);
             Assert.AreSame(page, session.Selection.Page);
             Assert.AreEqual("Rules", session.Selection.Section);
         }

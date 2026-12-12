@@ -7,6 +7,7 @@ using System.Xml;
 using System.Xml.Linq;
 using System.Xml.Schema;
 using Rebellion.Game;
+using Rebellion.Game.Factions;
 using Rebellion.Game.GameEvents;
 using Rebellion.Game.Messages;
 using Rebellion.Game.Units;
@@ -670,11 +671,12 @@ public sealed class ContentPackEditorProject : IDisposable
         }
         if (field.IsTraitReference && nonempty.Any(value => !traits.ContainsKey(value)))
             throw new ArgumentException("Choose a listed trait.");
-        if (
-            field.MemberName is "DisallowedMissionTypeIDs" or "AllowedMissionTypeIDs"
-            && nonempty.Any(value => !ContentPackEditorFieldSchema.MissionIDs.Contains(value))
-        )
-            throw new ArgumentException("Choose a listed mission.");
+        if (field.MemberName is nameof(Faction.DisallowedMissionTypeIDs) or "AllowedMissionTypeIDs")
+        {
+            IEnumerable<string> missionIDs = GetReferenceOptions(field)?.Keys ?? field.Choices;
+            if (nonempty.Any(value => !missionIDs.Contains(value)))
+                throw new ArgumentException("Choose a listed mission.");
+        }
         if (
             field.IsIdentity
             && nonempty.Any(value => value != field.Value)
@@ -769,6 +771,35 @@ public sealed class ContentPackEditorProject : IDisposable
             );
 
     /// <summary>
+    /// Lists gameplay missions and authored mission articles that factions can disable.
+    /// </summary>
+    /// <returns>The mission restrictions keyed by their authored identifiers.</returns>
+    private IReadOnlyDictionary<string, string> GetFactionMissionOptions()
+    {
+        var options = ContentPackEditorFieldSchema.MissionIDs.ToDictionary(
+            id => id,
+            ContentPackEditorField.FormatName,
+            StringComparer.Ordinal
+        );
+        foreach (
+            ContentPackEditorRecord article in GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .Where(record =>
+                    record.Kind == "EncyclopediaEntry"
+                    && record.Element.Element("Category")?.Value == "Mission"
+                )
+        )
+        {
+            string id = ContentEditorContentSections.GetMissionTypeID(article.ID);
+            if (!string.IsNullOrWhiteSpace(id))
+                options.TryAdd(id, article.Name);
+        }
+        return options
+            .OrderBy(option => option.Value, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(option => option.Key, option => option.Value, StringComparer.Ordinal);
+    }
+
+    /// <summary>
     /// Resolves named choices for supported references while retaining editable definition IDs and ordered lists.
     /// </summary>
     /// <param name="field">The authored member to present.</param>
@@ -779,6 +810,8 @@ public sealed class ContentPackEditorProject : IDisposable
             return GetFactionOptions();
         if (field.IsTraitReference)
             return GetTraitOptions();
+        if (field.MemberName == nameof(Faction.DisallowedMissionTypeIDs))
+            return GetFactionMissionOptions();
         if (field.IsIdentity)
             return null;
         if (field.MemberName == "GalaxySize" && field.Record.Kind == "GameGenerationConfig")
@@ -1385,34 +1418,6 @@ public sealed class ContentPackEditorProject : IDisposable
         RequireOwnedRecord(faction);
         using (BeginEdit("Add ship name pool"))
             return faction.Catalog.AddFactionNamePool(faction);
-    }
-
-    /// <summary>
-    /// Creates one editable encyclopedia article for a faction's mission.
-    /// </summary>
-    /// <param name="catalog">The faction's linked encyclopedia catalog.</param>
-    /// <param name="theme">The faction theme represented by the mission page.</param>
-    /// <param name="missionID">The mission icon key also used by the encyclopedia.</param>
-    /// <returns>The field for editing the article title.</returns>
-    internal ContentPackEditorField AddMissionArticle(
-        ContentPackEditorCatalog catalog,
-        ContentPackEditorRecord theme,
-        string missionID
-    )
-    {
-        RequireOwnedCatalog(catalog);
-        RequireOwnedRecord(theme);
-        string factionID = theme.Element.Element(nameof(FactionTheme.FactionInstanceID))?.Value;
-        if (
-            theme.Kind != nameof(FactionTheme)
-            || catalog.Faction == "Shared"
-            || catalog.Faction != theme.Catalog.Faction
-            || string.IsNullOrWhiteSpace(factionID)
-            || !ContentEditorContentSections.FactionMissionIconKeys.Contains(missionID)
-        )
-            throw new ArgumentException("Choose a faction mission.");
-        using (BeginEdit("Add mission encyclopedia entry"))
-            return catalog.AddMissionArticle(missionID, factionID);
     }
 
     /// <summary>
