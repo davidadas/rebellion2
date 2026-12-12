@@ -309,14 +309,9 @@ namespace Rebellion.Tests.Tactical
             Assert.AreEqual(Vector3.UnitX, group.GetMemberHeading(member));
         }
 
-        [TestCase(false, false)]
-        [TestCase(false, true)]
-        [TestCase(true, false)]
-        [TestCase(true, true)]
-        public void GetMemberHeading_AuthoredRearArc_TurnsSoTheWeaponCanFire(
-            bool independentlyFired,
-            bool blockedCenter
-        )
+        [TestCase(false)]
+        [TestCase(true)]
+        public void GetMemberHeading_AuthoredRearArc_TurnsSoTheWeaponCanFire(bool blockedCenter)
         {
             CapitalShip ship = new() { InstanceID = "rear-weapon", MaxHullStrength = 1000 };
             Hardpoint hardpoint = new()

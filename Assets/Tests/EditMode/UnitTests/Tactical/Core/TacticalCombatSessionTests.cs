@@ -68,11 +68,8 @@ namespace Rebellion.Tests.Tactical
             }
         }
 
-        [TestCase(false)]
-        [TestCase(true)]
-        public void Advance_AuthoredFiringArc_OnlyFiresMountWithUnrestrictedCoverage(
-            bool independent
-        )
+        [Test]
+        public void Advance_AuthoredFiringArc_OnlyFiresMountWithUnrestrictedCoverage()
         {
             CapitalShip attacker = CreateShip("a", 1000, 0);
             CapitalShip defender = CreateShip("b", 1000, 0);
@@ -113,7 +110,6 @@ namespace Rebellion.Tests.Tactical
                     {
                         FacingDegrees = 90,
                         FiringArcs = arc,
-
                         Banks = new()
                         {
                             new()
