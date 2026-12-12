@@ -70,7 +70,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Finder
             Assert.AreSame(_texture, FindComponent<RawImage>("OverlayFrameImage").texture);
             Assert.AreSame(_texture, FindComponent<RawImage>("ButtonStripImage").texture);
             Assert.AreEqual("Systems Finder", FindText("TitleTextField").text);
-            Assert.AreEqual("System name:", FindText("LabelTextField").text);
+            Assert.AreEqual("System Name", FindText("LabelTextField").text);
             Assert.AreEqual("cor", FindComponent<TMP_InputField>("LabelInputField").text);
             Assert.AreEqual("All Systems", FindText("TabTitleTextField").text);
             Assert.IsTrue(FindObject("TabSlot0ButtonImage").activeSelf);
@@ -332,6 +332,27 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Finder
         }
 
         [Test]
+        public void Render_SpecialForcesPanel_SearchLabelFitsBeforeInput()
+        {
+            _view.Render(
+                CreateRenderData(
+                    FinderMode.Personnel,
+                    true,
+                    CreateFrame(false, CreateDialogButtons(2)),
+                    CreateTabs(2),
+                    Array.Empty<FinderWindowRowRenderData>()
+                )
+            );
+
+            TextMeshProUGUI label = FindText("LabelTextField");
+            RectInt labelBounds = UILayout.GetSourceRect(label.rectTransform);
+            RectInt searchBounds = UILayout.GetSourceRect(FindRect("LabelInputField"));
+            Assert.AreEqual("System Name", label.text);
+            Assert.Less(labelBounds.xMax, searchBounds.xMin);
+            Assert.LessOrEqual(label.GetPreferredValues(label.text).x, labelBounds.width);
+        }
+
+        [Test]
         public void Render_ShorterRowCollection_HidesUnusedCachedRows()
         {
             _view.Render(
@@ -545,7 +566,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Finder
                 rows.Length == 0 ? -1 : 0,
                 "cor",
                 $"{mode} Finder",
-                "System name:",
+                FinderWindowProjector.GetWindowLabel(mode, panel),
                 mode == FinderMode.Systems ? "All Systems" : mode.ToString(),
                 frame,
                 tabs,
