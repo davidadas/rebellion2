@@ -1,6 +1,8 @@
+using System.Linq;
 using System.Numerics;
 using Rebellion.Content;
 using Rebellion.Game;
+using Rebellion.Game.Combat;
 using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
@@ -188,4 +190,80 @@ internal static class TacticalTestData
         {
             new() { FactionInstanceID = factionID, SpaceCombat = theme },
         };
+
+    /// <summary>
+    /// Sets the condition of matching parts in a tactical test ship.
+    /// </summary>
+    /// <param name="ship">The fixture ship.</param>
+    /// <param name="system">The system to assess.</param>
+    /// <param name="steps">The number of damage steps to apply.</param>
+    internal static void DamageComponents(CapitalShip ship, TacticalShipSystem system, int steps)
+    {
+        var parts = ship.Components;
+        switch (system)
+        {
+            case TacticalShipSystem.Engines when !parts.Items.OfType<SublightEngine>().Any():
+                parts.Items.Add(new SublightEngine());
+                break;
+            case TacticalShipSystem.Weapons when parts.Hardpoints.Count == 0:
+                parts.Hardpoints.Add(new Hardpoint());
+                break;
+            case TacticalShipSystem.Shields when !parts.Items.OfType<ShieldGenerator>().Any():
+                parts.Items.Add(new ShieldGenerator());
+                break;
+            case TacticalShipSystem.TractorBeam when !parts.Items.OfType<TractorBeam>().Any():
+                parts.Items.Add(new TractorBeam());
+                break;
+        }
+        foreach (ShipComponent part in parts.EnumerateComponents())
+        {
+            bool matches = system switch
+            {
+                TacticalShipSystem.Engines => part is SublightEngine,
+                TacticalShipSystem.Weapons => part is Hardpoint,
+                TacticalShipSystem.Shields => part is ShieldGenerator,
+                TacticalShipSystem.TractorBeam => part is TractorBeam,
+                _ => false,
+            };
+            if (matches)
+                part.CurrentHealth = steps == 0 ? null : part.Health * (1 - steps / 4d);
+        }
+    }
+
+    /// <summary>
+    /// Reads the aggregate damage level for a fixture system.
+    /// </summary>
+    /// <param name="ship">The fixture ship.</param>
+    /// <param name="system">The system to assess.</param>
+    /// <returns>The system damage in combat steps.</returns>
+    internal static int ComponentDamage(CapitalShip ship, TacticalShipSystem system) =>
+        new SpaceCombatComponentDamage(ship.Components, detached: false).GetLevel(system);
+
+    /// <summary>
+    /// Totals component damage and disabled drives for the fixture.
+    /// </summary>
+    /// <param name="ship">The fixture ship.</param>
+    /// <returns>The sum of the fixture's combat damage steps.</returns>
+    internal static int TotalComponentDamage(CapitalShip ship) =>
+        ComponentDamage(ship, TacticalShipSystem.Engines)
+        + ComponentDamage(ship, TacticalShipSystem.Weapons)
+        + ComponentDamage(ship, TacticalShipSystem.Shields)
+        + ComponentDamage(ship, TacticalShipSystem.TractorBeam)
+        + ship.Components.GetDriveSlots().Count(drive => !drive.IsOperational);
+
+    /// <summary>
+    /// Records the status of each installed drive.
+    /// </summary>
+    /// <param name="unit">The tactical participant.</param>
+    /// <returns>Zero for an operational drive and one for a disabled drive.</returns>
+    internal static int[] DisabledDrives(CombatUnit unit)
+    {
+        ShipComponentCollection components = unit.Unit switch
+        {
+            CapitalShip ship => ship.Components,
+            Starfighter fighter => fighter.Components,
+            _ => null,
+        };
+        return components.GetDriveSlots().Select(drive => drive.IsOperational ? 0 : 1).ToArray();
+    }
 }

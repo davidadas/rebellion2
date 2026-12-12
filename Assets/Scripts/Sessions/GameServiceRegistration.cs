@@ -1,14 +1,17 @@
 using System;
 using Rebellion.AI;
+using Rebellion.AI.Tactical;
 using Rebellion.Game;
 using Rebellion.Game.FogOfWar;
 using Rebellion.Game.Units;
+using Rebellion.Gameplay;
 using Rebellion.Gameplay.GameEvents;
 using Rebellion.Gameplay.Scripting;
+using Rebellion.Tactical;
 using Rebellion.Util.DependencyInjection;
 using Rebellion.Util.Random;
 
-namespace Rebellion.Gameplay
+namespace Rebellion.Sessions
 {
     /// <summary>
     /// Registers the runtime components belonging to one active game.
@@ -144,12 +147,26 @@ namespace Rebellion.Gameplay
                 locator.GetService<PersonnelCommands>()
             ));
             services.AddSingleton<SpaceCombatQueries>();
+            services.AddSingleton<TacticalCombatFactory>(locator => new TacticalCombatFactory(
+                locator.GetService<GameRoot>(),
+                TacticalCombatAudio.CreateFactory(
+                    locator.GetService<GameDataCatalog>().CombatAudioThemes
+                ),
+                locator.GetService<SpaceCombatQueries>(),
+                TacticalCombatPlanner.Attach
+            ));
+            services.AddSingleton<SpaceCombatAftermath>(locator => new SpaceCombatAftermath(
+                locator.GetService<GameRoot>(),
+                locator.GetService<PersonnelCommands>()
+            ));
             services.AddSingleton<SpaceCombatCommands>(locator => new SpaceCombatCommands(
                 locator.GetService<GameRoot>(),
                 locator.GetService<MovementCommands>(),
                 locator.GetService<SpaceCombatQueries>(),
                 locator.GetService<BlockadeTransitionResolver>(),
-                locator.GetService<GameDataCatalog>().Starfighters
+                locator.GetService<TacticalCombatFactory>(),
+                locator.GetService<GameDataCatalog>().Starfighters,
+                locator.GetService<SpaceCombatAftermath>()
             ));
             services.AddSingleton<BombardmentQueries>();
             services.AddSingleton<BombardmentCommands>();

@@ -10,6 +10,7 @@ using Rebellion.Game.Results;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay.GameEvents;
 using Rebellion.SceneGraph;
+using Rebellion.Sessions;
 using Rebellion.Util.DependencyInjection;
 using Rebellion.Util.Random;
 
@@ -49,11 +50,10 @@ namespace Rebellion.Gameplay
         /// Gets whether settled state can be saved, including the completed-tick callback before
         /// its iterator releases the execution guard. Executing commands remain excluded.
         /// </summary>
-        public bool CanCaptureSettledState =>
-            IsOperationBoundaryClear
-            && !HasPendingGameplayResults
-            && !HasPendingOwnershipChanges
-            && Tick.IsSettled;
+        public bool CanCaptureSettledState => IsCaptureBoundaryClear && Tick.IsSettled;
+
+        private bool IsCaptureBoundaryClear =>
+            IsOperationBoundaryClear && !HasPendingGameplayResults && !HasPendingOwnershipChanges;
 
         private bool HasPendingGameplayResults =>
             !_disposed
@@ -93,10 +93,7 @@ namespace Rebellion.Gameplay
             _gameData = gameData ?? throw new ArgumentNullException(nameof(gameData));
             _canExecuteCommands = canExecuteCommands;
             Pipeline = new GameResultPipeline(() => Results, () => MessageObserver);
-            Tick = new GameTickProcessor(
-                (results, processMessages) => Pipeline.ProcessResults(results, processMessages),
-                results => Pipeline.ProcessMessageReactions(results)
-            );
+            Tick = new GameTickProcessor(Pipeline);
             _commands = new SimulationCommandQueue(() =>
                 Tick.CanAcceptPlayerActions
                 && _canExecuteCommands?.Invoke() != false
