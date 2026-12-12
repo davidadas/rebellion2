@@ -1,7 +1,6 @@
 using System.Collections.Generic;
 using Rebellion.Game.Encyclopedia;
 using Rebellion.SceneGraph;
-using Rebellion.Util.Serialization;
 
 namespace Rebellion.Game.Units
 {
@@ -33,10 +32,7 @@ namespace Rebellion.Game.Units
         // Status Info.
         public string ProducerOwnerID { get; set; }
         public string ProducerPlanetID { get; set; }
-
-        [PersistableMember(Name = nameof(IManufacturable.ManufacturingDestinationID))]
-        string IManufacturable.ManufacturingDestinationID { get; set; }
-
+        public string ManufacturingDestinationID { get; set; }
         public long ManufacturingQueueSequence { get; set; }
         public int ManufacturingProgress { get; set; } = 0;
         public ManufacturingStatus ManufacturingStatus { get; set; } = ManufacturingStatus.Building;

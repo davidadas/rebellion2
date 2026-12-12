@@ -58,10 +58,7 @@ namespace Rebellion.Game.Units
         // Manufacture Info.
         public string ProducerOwnerID { get; set; }
         public string ProducerPlanetID { get; set; }
-
-        [PersistableMember(Name = nameof(IManufacturable.ManufacturingDestinationID))]
-        string IManufacturable.ManufacturingDestinationID { get; set; }
-
+        public string ManufacturingDestinationID { get; set; }
         public long ManufacturingQueueSequence { get; set; }
         public int ConstructionCost { get; set; }
         public int MaintenanceCost { get; set; }

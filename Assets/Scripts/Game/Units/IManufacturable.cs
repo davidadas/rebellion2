@@ -41,17 +41,13 @@ namespace Rebellion.Game.Units
         // Manufacturing Info.
         public string ProducerOwnerID { get; set; }
         public string ProducerPlanetID { get; set; }
+        public string ManufacturingDestinationID { get; set; }
         public long ManufacturingQueueSequence { get; set; }
         public int ManufacturingProgress { get; set; }
         public ManufacturingStatus ManufacturingStatus { get; set; }
 
         /// <summary>
-        /// Gets or sets the selected destination when it differs from the container holding the queued item.
-        /// </summary>
-        public string ManufacturingDestinationID { get; set; }
-
-        /// <summary>
-        /// Records the selected destination once the item has been assigned to its delivery container.
+        /// Records the selected destination when it differs from the item's assigned container.
         /// </summary>
         /// <param name="destination">The destination selected for the item.</param>
         public void RecordManufacturingDestination(ISceneNode destination)
@@ -69,10 +65,10 @@ namespace Rebellion.Game.Units
         {
             destination.ProducerOwnerID = ProducerOwnerID;
             destination.ProducerPlanetID = ProducerPlanetID;
+            destination.ManufacturingDestinationID = ManufacturingDestinationID;
             destination.ManufacturingQueueSequence = ManufacturingQueueSequence;
             destination.ManufacturingProgress = ManufacturingProgress;
             destination.ManufacturingStatus = ManufacturingStatus;
-            destination.ManufacturingDestinationID = ManufacturingDestinationID;
         }
 
         /// <summary>
