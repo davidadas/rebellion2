@@ -565,6 +565,7 @@ namespace Rebellion.Gameplay
         private void MarkCompleteAndDispatch(Planet productionPlanet, IManufacturable item)
         {
             item.ManufacturingQueueSequence = 0;
+            item.ManufacturingDestinationID = null;
 
             ContainerNode destination = item.GetParent() as ContainerNode;
             if (destination == null)

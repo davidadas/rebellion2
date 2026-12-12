@@ -697,7 +697,7 @@ namespace Rebellion.Gameplay
                 }
             );
 
-            CommitToQueue(planet, item);
+            CommitToQueue(planet, item, destination);
             return true;
         }
 
@@ -782,7 +782,7 @@ namespace Rebellion.Gameplay
                 }
             );
 
-            CommitToQueue(planet, item);
+            CommitToQueue(planet, item, destination);
             return true;
         }
 
@@ -844,7 +844,7 @@ namespace Rebellion.Gameplay
                 }
             );
 
-            CommitToQueue(planet, item);
+            CommitToQueue(planet, item, destination);
             return true;
         }
 
@@ -992,12 +992,14 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="planet">The planet producing the item.</param>
         /// <param name="item">The item to enqueue for production.</param>
-        private void CommitToQueue(Planet planet, IManufacturable item)
+        /// <param name="destination">The selected delivery destination.</param>
+        private void CommitToQueue(Planet planet, IManufacturable item, ContainerNode destination)
         {
             item.ManufacturingStatus = ManufacturingStatus.Building;
             item.ManufacturingProgress = 0;
             item.ProducerOwnerID = planet.GetOwnerInstanceID();
             item.ProducerPlanetID = planet.GetInstanceID();
+            item.RecordManufacturingDestination(destination);
 
             planet.AddToManufacturingQueue(item);
 
