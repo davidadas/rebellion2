@@ -54,12 +54,12 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
     private Button fullElevation;
 
     private IReadOnlyList<FiringArcSector> arcs = Array.Empty<FiringArcSector>();
-    private FiringArcSector original;
-    private Action<IReadOnlyList<FiringArcSector>> submit;
+    private Func<IReadOnlyList<FiringArcSector>, bool> submit;
     private Action<IReadOnlyList<FiringArcSector>, int> preview;
     private int selected;
     private bool authored;
     private bool showOptions;
+    private bool submitting;
     private int SummaryTop => arcs.Count > 1 ? 70 : 33;
     internal int Height => SummaryTop + (showOptions ? 140 : 24);
     internal event Action LayoutChanged;
@@ -90,18 +90,19 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
     /// </summary>
     /// <param name="mount">The hardpoint being edited.</param>
     /// <param name="newMount">Whether the selected mount has changed.</param>
-    /// <param name="apply">The action that commits an arc edit.</param>
+    /// <param name="apply">The operation that reports whether the form accepted an arc edit.</param>
     /// <param name="show">The action that displays the regions and active selection.</param>
     internal void Bind(
         Hardpoint mount,
         bool newMount,
-        Action<IReadOnlyList<FiringArcSector>> apply,
+        Func<IReadOnlyList<FiringArcSector>, bool> apply,
         Action<IReadOnlyList<FiringArcSector>, int> show
     )
     {
         authored = mount.HasCustomFiringArc;
-        original = mount.CreateStandardFiringArc();
-        arcs = mount.FiringArcs is { Count: > 0 } ? mount.FiringArcs : new[] { original };
+        arcs = mount.FiringArcs is { Count: > 0 }
+            ? mount.FiringArcs
+            : new[] { mount.CreateStandardFiringArc() };
         submit = apply;
         preview = show;
         selected = newMount ? 0 : Mathf.Clamp(selected, 0, arcs.Count - 1);
@@ -137,7 +138,8 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
     /// </summary>
     private void ToggleOptions()
     {
-        Commit();
+        if (!Commit())
+            return;
         showOptions = !showOptions;
         FitOptions();
         LayoutChanged?.Invoke();
@@ -171,7 +173,7 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
     /// <param name="complete">Whether to commit the gesture.</param>
     internal void EditFromModel(FiringArcSector coverage, bool complete)
     {
-        if (arcs.Count == 0)
+        if (arcs.Count == 0 || submitting)
             return;
         if (coverage == null)
         {
@@ -183,7 +185,7 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
         if (complete)
         {
             Show(arcs);
-            submit?.Invoke(edited);
+            SubmitCoverage(edited, selected);
         }
         else
             Show(edited);
@@ -210,19 +212,48 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
         if ((uint)index >= (uint)arcs.Count)
             return;
         selected = index;
+        region?.SetValueWithoutNotify(selected);
         Show(arcs);
     }
 
     /// <summary>
-    /// Finishes an active angle-field edit before changing selection.
+    /// Applies angle text that is still being edited before saving or changing selection.
     /// </summary>
-    internal void Commit()
+    /// <returns>Whether the pending arc edit was accepted.</returns>
+    internal bool Commit()
     {
-        if (!isActiveAndEnabled)
-            return;
+        if (!isActiveAndEnabled || arcs.Count == 0 || submitting)
+            return true;
+        FiringArcSector current = arcs[selected];
+        FiringArcSector edited = current;
         foreach (TMP_InputField input in AngleInputs())
-            if (input && input.isFocused)
-                input.DeactivateInputField();
+            if (input?.isActiveAndEnabled == true)
+                edited = ReadAngleEdit(edited, input, input.text) ?? edited;
+        return edited == current || SubmitCoverage(ReplaceSelected(edited), selected);
+    }
+
+    /// <summary>
+    /// Applies coverage and selects the requested region after the document accepts the edit.
+    /// </summary>
+    /// <param name="coverage">The edited regions, or null for the standard firing arc.</param>
+    /// <param name="nextSelection">The region to select after applying the edit.</param>
+    /// <returns>Whether the document accepted the edit.</returns>
+    private bool SubmitCoverage(IReadOnlyList<FiringArcSector> coverage, int nextSelection)
+    {
+        if (submitting || submit == null)
+            return false;
+        submitting = true;
+        try
+        {
+            if (!submit(coverage))
+                return false;
+            SelectRegion(nextSelection);
+            return true;
+        }
+        finally
+        {
+            submitting = false;
+        }
     }
 
     /// <summary>
@@ -246,7 +277,7 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
     {
         if (arcs.Count == 0)
             return;
-        FiringArcSector changed = ReadAngleEdit(input, value);
+        FiringArcSector changed = ReadAngleEdit(arcs[selected], input, value);
         preview?.Invoke(changed == null ? arcs : ReplaceSelected(changed), selected);
     }
 
@@ -259,18 +290,22 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
     {
         if (arcs.Count == 0)
             return;
-        EditFromModel(ReadAngleEdit(input, value), complete: true);
+        EditFromModel(ReadAngleEdit(arcs[selected], input, value), complete: true);
     }
 
     /// <summary>
     /// Applies one numeric draft to a copy of the selected arc.
     /// </summary>
+    /// <param name="current">The current region, including other accepted angle edits.</param>
     /// <param name="input">The angle input being edited.</param>
     /// <param name="value">The proposed numeric text.</param>
     /// <returns>The changed region, or null for invalid input.</returns>
-    private FiringArcSector ReadAngleEdit(TMP_InputField input, string value)
+    private FiringArcSector ReadAngleEdit(
+        FiringArcSector current,
+        TMP_InputField input,
+        string value
+    )
     {
-        FiringArcSector current = arcs[selected];
         float before =
             input == bearing ? Center(current)
             : input == width ? current.SweepDegrees
@@ -343,8 +378,7 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
                 Mode = mode,
             },
         };
-        selected = edited.Count - 1;
-        submit?.Invoke(edited);
+        SubmitCoverage(edited, edited.Count - 1);
     }
 
     /// <summary>
@@ -354,18 +388,13 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
     {
         List<FiringArcSector> edited = new(arcs);
         edited.RemoveAt(selected);
-        selected = Mathf.Max(0, Mathf.Min(selected, edited.Count - 1));
-        submit?.Invoke(edited);
+        SubmitCoverage(edited, Mathf.Max(0, Mathf.Min(selected, edited.Count - 1)));
     }
 
     /// <summary>
     /// Restores the mount's standard coverage.
     /// </summary>
-    private void RestoreOriginal()
-    {
-        selected = 0;
-        submit?.Invoke(new[] { original });
-    }
+    private void RestoreOriginal() => SubmitCoverage(null, 0);
 
     /// <summary>
     /// Extends the selected region to both vertical limits.

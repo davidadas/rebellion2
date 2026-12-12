@@ -56,7 +56,11 @@ namespace Rebellion.Tests.ContentEditor.UI
                         FiringArcs = new() { low, high },
                     },
                     true,
-                    arcs => saved = arcs,
+                    arcs =>
+                    {
+                        saved = arcs;
+                        return true;
+                    },
                     (arcs, _) => shown = arcs
                 );
                 editor.SelectRegion(1);
@@ -80,14 +84,20 @@ namespace Rebellion.Tests.ContentEditor.UI
             try
             {
                 var editor = panel.GetComponent<ContentEditorFiringArc>();
+                int writes = 0;
                 editor.Bind(
                     new Hardpoint(),
                     true,
-                    _ => Assert.Fail("Selection should not write an arc."),
+                    _ =>
+                    {
+                        writes++;
+                        return true;
+                    },
                     (_, _) => { }
                 );
                 editor.SelectRegion(0);
                 editor.EditFromModel(null, complete: true);
+                Assert.Zero(writes);
             }
             finally
             {
@@ -730,7 +740,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             GameObject rig = new("Preview rig", typeof(Canvas));
             try
             {
-                WriteTriangle(Path.Combine(folder, "ship.glb"));
+                WriteTriangle(Path.Combine(folder, "ship.glb"), withAttachment: attached);
                 using ContentAssets assets = new(new ContentFileResolver(folder, folder));
                 Camera camera = new GameObject(
                     "Preview camera",
@@ -753,6 +763,14 @@ namespace Rebellion.Tests.ContentEditor.UI
                 float fittedShip = camera.orthographicSize;
 
                 Transform mount = rig.transform.Find("Preview model");
+                if (attached)
+                {
+                    Transform modelNode = mount.GetComponentInChildren<MeshFilter>().transform;
+                    Transform attachment = ContentModelInstance.FindNode(modelNode, "MountAnchor");
+                    Assert.IsNotNull(attachment);
+                    Assert.That(attachment.localPosition, Is.Not.EqualTo(Vector3.zero));
+                    Assert.That(attachment.localRotation, Is.Not.EqualTo(Quaternion.identity));
+                }
                 ShipPosition position = new(0.25f, 0.3f, 0f);
                 var changes = new System.Collections.Generic.List<ShipPosition>();
                 preview.ShowComponents(
@@ -761,14 +779,13 @@ namespace Rebellion.Tests.ContentEditor.UI
                         new Hardpoint
                         {
                             Position = position,
-                            ModelNodePath = attached ? "." : null,
+                            ModelNodePath = attached ? "MountAnchor" : null,
                         },
                     },
                     0,
                     _ => Assert.Fail("Expected a drag"),
                     (_, moved) => changes.Add(moved)
                 );
-                Transform modelNode = mount.GetComponentInChildren<MeshFilter>().transform;
                 Vector3 start = camera.WorldToViewportPoint(ToWorld(position));
                 var pointer = new PointerEventData(null)
                 {
@@ -875,13 +892,8 @@ namespace Rebellion.Tests.ContentEditor.UI
                 Assert.That(Vector3.Distance(added, hull), Is.LessThan(0.0001f));
                 Assert.IsFalse(preview.PlacingNewHardpoint);
 
-                Vector3 ToWorld(ShipPosition point)
-                {
-                    Vector3 offset = ContentModelInstance.ToModelPosition(point);
-                    return attached
-                        ? modelNode.TransformPoint(offset)
-                        : mount.TransformPoint(offset * scale);
-                }
+                Vector3 ToWorld(ShipPosition point) =>
+                    mount.TransformPoint(ContentModelInstance.ToModelPosition(point) * scale);
 
                 Vector2 Screen(Vector3 point) =>
                     RectTransformUtility.WorldToScreenPoint(
@@ -939,12 +951,18 @@ namespace Rebellion.Tests.ContentEditor.UI
         /// Writes a single-node GLB whose scene can be instantiated directly under its parent.
         /// </summary>
         /// <param name="path">The destination file.</param>
-        private static void WriteTriangle(string path)
+        /// <param name="withAttachment">Whether the model includes a transformed attachment node.</param>
+        private static void WriteTriangle(string path, bool withAttachment = false)
         {
             const int byteLength = 9 * sizeof(float);
+            string nodes = withAttachment
+                ? @"[{""mesh"":0,""children"":[1]},{""name"":""MountAnchor"",""translation"":[1.25,0.3,0],""rotation"":[0,0.38268343,0,0.92387953]}]"
+                : @"[{""mesh"":0}]";
             string document =
                 @"{""asset"":{""version"":""2.0""},""scene"":0,""scenes"":[{""nodes"":[0]}],"
-                + @"""nodes"":[{""mesh"":0}],""meshes"":[{""primitives"":[{""attributes"":{""POSITION"":0}}]}],"
+                + @"""nodes"":"
+                + nodes
+                + @",""meshes"":[{""primitives"":[{""attributes"":{""POSITION"":0}}]}],"
                 + @"""buffers"":[{""byteLength"":36}],""bufferViews"":[{""buffer"":0,""byteLength"":36}],"
                 + @"""accessors"":[{""bufferView"":0,""componentType"":5126,""count"":3,"
                 + @"""type"":""VEC3"",""min"":[0,0,0],""max"":[1,1,0]}]}";

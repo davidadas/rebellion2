@@ -202,7 +202,6 @@ public sealed class ContentEditorShipModelPreview
             if (TryGetPreviewPoint(eventData, out Vector2 cursor))
             {
                 draggedPosition = FromPreviewWorld(
-                    draggedHardpoint,
                     camera.ViewportToWorldPoint(new Vector3(cursor.x, cursor.y, 0f) + dragOffset)
                 );
                 UpdateMarkers();
@@ -701,7 +700,6 @@ public sealed class ContentEditorShipModelPreview
                     components,
                     (next, previous) =>
                         next.Position == previous.Position
-                        && next.ModelNodePath == previous.ModelNodePath
                         && (next as Hardpoint)?.FacingDegrees
                             == (previous as Hardpoint)?.FacingDegrees
                 )
@@ -939,8 +937,7 @@ public sealed class ContentEditorShipModelPreview
             return;
         dragPointer = eventData.pointerId;
         draggedPosition = components[draggedHardpoint].Position.GetValueOrDefault();
-        dragOffset =
-            Project(draggedHardpoint, draggedPosition) - new Vector3(cursor.x, cursor.y, 0f);
+        dragOffset = Project(draggedPosition) - new Vector3(cursor.x, cursor.y, 0f);
         UpdateMarkers();
     }
 
@@ -1016,7 +1013,7 @@ public sealed class ContentEditorShipModelPreview
         {
             Action<ShipPosition> add = placeNewHardpoint;
             int index = add == null ? selectedHardpoint : -1;
-            ShipPosition position = FromPreviewWorld(index, hit);
+            ShipPosition position = FromPreviewWorld(hit);
             SetHullPlacement(false);
             if (add != null)
                 add(position);
@@ -1055,57 +1052,32 @@ public sealed class ContentEditorShipModelPreview
     }
 
     /// <summary>
-    /// Resolves the model node for the selected mount.
-    /// </summary>
-    /// <param name="index">The selected component index.</param>
-    /// <returns>The component transform when the model contains it.</returns>
-    private Transform ComponentNode(int index) =>
-        (uint)index < (uint)components.Count
-            ? ContentModelInstance.FindNode(instance?.ModelRoot, components[index].ModelNodePath)
-            : null;
-
-    /// <summary>
     /// Projects a component point into the model viewport.
     /// </summary>
-    /// <param name="index">The installed component.</param>
-    /// <param name="position">The point in its authored coordinate frame.</param>
+    /// <param name="position">The point in ship coordinates.</param>
     /// <returns>The normalized viewport point and its depth.</returns>
-    private Vector3 Project(int index, ShipPosition position)
-    {
-        return camera.WorldToViewportPoint(GetComponentWorldPosition(index, position));
-    }
+    private Vector3 Project(ShipPosition position) =>
+        camera.WorldToViewportPoint(GetComponentWorldPosition(position));
 
     /// <summary>
     /// Resolves an authored component point in the preview rig.
     /// </summary>
-    /// <param name="index">The installed component.</param>
-    /// <param name="position">The point relative to its hull or model node.</param>
+    /// <param name="position">The point in ship coordinates.</param>
     /// <returns>The point in preview world coordinates.</returns>
-    private Vector3 GetComponentWorldPosition(int index, ShipPosition position)
-    {
-        Vector3 offset = ContentModelInstance.ToModelPosition(position);
-        Transform node = ComponentNode(index);
-        return node != null
-            ? node.TransformPoint(offset)
-            : modelMount.transform.TransformPoint(offset * (appliedModelScale ?? 1f));
-    }
+    private Vector3 GetComponentWorldPosition(ShipPosition position) =>
+        modelMount.transform.TransformPoint(
+            ContentModelInstance.ToModelPosition(position) * (appliedModelScale ?? 1f)
+        );
 
     /// <summary>
-    /// Converts a preview point into the mount's authored coordinates.
+    /// Converts a preview point into the ship coordinates used for hardpoint placement.
     /// </summary>
-    /// <param name="index">The zero-based selection index.</param>
     /// <param name="worldPoint">The position in the preview scene.</param>
-    /// <returns>The point in ship or component coordinates.</returns>
-    private ShipPosition FromPreviewWorld(int index, Vector3 worldPoint)
-    {
-        Transform node = ComponentNode(index);
-        Vector3 offset =
-            node != null
-                ? node.InverseTransformPoint(worldPoint)
-                : modelMount.transform.InverseTransformPoint(worldPoint)
-                    / (appliedModelScale ?? 1f);
-        return ContentModelInstance.ToShipPosition(offset);
-    }
+    /// <returns>The point in ship coordinates.</returns>
+    private ShipPosition FromPreviewWorld(Vector3 worldPoint) =>
+        ContentModelInstance.ToShipPosition(
+            modelMount.transform.InverseTransformPoint(worldPoint) / (appliedModelScale ?? 1f)
+        );
 
     /// <summary>
     /// Finds the nearest model surface under the pointer.
@@ -1167,8 +1139,8 @@ public sealed class ContentEditorShipModelPreview
             ShipPosition? position = components[index].Position;
             if (index == draggedHardpoint)
                 position = draggedPosition;
-            if (position.HasValue || ComponentNode(index) != null)
-                points[index] = Project(index, position.GetValueOrDefault());
+            if (position is { } point)
+                points[index] = Project(point);
         }
         ArcVolume[] volumes = Array.Empty<ArcVolume>();
         Vector3[] handles = Array.Empty<Vector3>();
@@ -1325,7 +1297,6 @@ public sealed class ContentEditorShipModelPreview
     /// <returns>The world-space origin of the firing overlay.</returns>
     private Vector3 MuzzlePosition(Hardpoint mount) =>
         GetComponentWorldPosition(
-            selectedHardpoint,
             draggedHardpoint == selectedHardpoint
                 ? draggedPosition
                 : mount.Position.GetValueOrDefault()

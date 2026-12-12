@@ -566,12 +566,17 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// Commits visible drafts and reports whether the form can be left safely.
     /// </summary>
     /// <returns>True when every pending field edit has been accepted.</returns>
-    public bool Commit()
+    public bool Commit() => firingArcEditor?.Commit() != false && CommitFieldDrafts();
+
+    /// <summary>
+    /// Commits regular fields before accepting an edit to the selected firing arc.
+    /// </summary>
+    /// <returns>Whether the regular fields and colors were accepted.</returns>
+    private bool CommitFieldDrafts()
     {
-        foreach (
-            ContentEditorFieldView field in fieldViews.Where(field => field.gameObject.activeSelf)
-        )
-            field.Commit();
+        foreach (ContentEditorFieldView field in fieldViews.ToArray())
+            if (field.gameObject.activeSelf)
+                field.Commit();
         bool colorsAccepted = true;
         foreach (ContentEditorColorPickerView picker in colorPickers)
             if (picker.gameObject.activeSelf && !picker.Commit())
@@ -2209,6 +2214,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             return ContentEditorContentSections.GetHardpoint(field) != null;
         if (ContentEditorContentSections.GetHardpoint(field) != null)
             return false;
+        if (ContentEditorContentSections.GetShipModelSection(field) is { } modelSection)
+            return section == modelSection;
         if (ContentEditorPlanetArtwork.IsImageField(field))
             return section == ContentEditorPlanetArtwork.GetSection(field);
         if (section == "Encyclopedia")
@@ -7392,6 +7399,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 RequestImport,
                 RequestPreview
             );
+        else if (view.Field != field)
+            view.Rebind(field, () => HandleFieldChanged(field));
         Rect rect = PrepareFormRect((RectTransform)view.transform, x, y, width, height);
         if (videoPreviewAddress != null)
             return view.SetVideoActionLayout(rect, videoPreviewAddress, videoResolutions);
@@ -7415,10 +7424,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 && view.Field.Name == field.Name
                 && view.Field.MemberName == field.MemberName
         )
-        && (
-            field.Record.Kind != "CapitalShip"
-            || view.Field.XmlAttributeName == field.XmlAttributeName
-        );
+        && view.Field.XmlAttributeName == field.XmlAttributeName;
 
     /// <summary>
     /// Places a pooled heading or skill caption without introducing another boxed panel.

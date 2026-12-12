@@ -48,7 +48,12 @@ internal static class ContentEditorInspectorLayout
     {
         List<ContentPackEditorField> fields = record.GetFields().ToList();
         if (record.Kind is nameof(CapitalShip) or nameof(Starfighter))
-            fields.RemoveAll(field => !IsUsedShipField(field) || !IsGeneralShipField(field));
+            fields.RemoveAll(field =>
+                !IsUsedShipField(field)
+                || ContentEditorContentSections.GetHardpoint(field) != null
+                || ContentEditorContentSections.GetShipModelSection(field)
+                    == ContentEditorContentSections.ModelSection
+            );
         if (record.Kind == nameof(Officer))
         {
             fields.RemoveAll(field => field.Group == nameof(Officer.VoiceSet));
@@ -146,30 +151,6 @@ internal static class ContentEditorInspectorLayout
     }
 
     /// <summary>
-    /// Keeps settings with a dedicated ship tab out of the General form.
-    /// </summary>
-    /// <param name="field">The authored ship field.</param>
-    /// <returns>Whether the General tab displays this field.</returns>
-    private static bool IsGeneralShipField(ContentPackEditorField field)
-    {
-        if (field.Group is nameof(CapitalShip.Model) or nameof(CapitalShip.Bounds))
-            return false;
-
-        bool isMountField =
-            field.Group == "Components"
-            && field
-                .XmlElement.AncestorsAndSelf()
-                .Any(node => node.Name == "Hardpoints" && node.Parent?.Name == "Components");
-        return !isMountField
-            || field.Record.Kind == nameof(Starfighter)
-                && field.MemberName
-                    is nameof(WeaponBank.WeaponType)
-                        or nameof(WeaponBank.Range)
-                        or nameof(ProjectileData.Damage)
-                        or nameof(WeaponBank.ShotsPerVolley);
-    }
-
-    /// <summary>
     /// Limits ship controls to settings consumed by the game and its presentation.
     /// </summary>
     /// <param name="field">The authored ship field.</param>
@@ -229,13 +210,18 @@ internal static class ContentEditorInspectorLayout
     /// </summary>
     /// <param name="field">An authored field in the hardpoint layout.</param>
     /// <returns>Whether the setting contributes to an active mount.</returns>
-    private static bool IsUsedHardpointField(ContentPackEditorField field)
+    internal static bool IsUsedHardpointField(ContentPackEditorField field)
     {
         var ancestry = field.XmlElement.AncestorsAndSelf().ToArray();
         XElement bank = ancestry.FirstOrDefault(node => node.Name == "Bank");
         if (bank != null)
         {
             XElement setting = ancestry.FirstOrDefault(node => node.Parent == bank);
+            if (
+                setting?.Name == nameof(WeaponBank.ShotsPerVolley)
+                && bank.Element(nameof(WeaponBank.FiringSequence)) != null
+            )
+                return false;
             if (setting?.Name == nameof(WeaponBank.Projectile))
                 return ancestry.FirstOrDefault(node => node.Parent == setting)?.Name.LocalName
                     is nameof(ProjectileData.Damage)

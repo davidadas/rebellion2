@@ -236,8 +236,15 @@ public sealed partial class ContentEditorFormView
                 firingArcMount != arcMount,
                 coverage =>
                 {
-                    if (selectedRecord == record && selectedHardpoint == arcMount && Commit())
-                        HardpointArcSubmitted?.Invoke(record, arcMount, coverage);
+                    if (
+                        selectedRecord != record
+                        || selectedHardpoint != arcMount
+                        || HardpointArcSubmitted == null
+                        || !CommitFieldDrafts()
+                    )
+                        return false;
+                    HardpointArcSubmitted.Invoke(record, arcMount, coverage);
+                    return true;
                 },
                 modelPreview.ShowFiringArcs
             );

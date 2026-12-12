@@ -1076,6 +1076,17 @@ public sealed class ContentEditorFieldView : MonoBehaviour
     }
 
     /// <summary>
+    /// Updates a retained control's XML binding while keeping its input draft.
+    /// </summary>
+    /// <param name="value">The field from the current form projection.</param>
+    /// <param name="onChanged">The notification after a valid edit.</param>
+    internal void Rebind(ContentPackEditorField value, Action onChanged)
+    {
+        field = value;
+        changed = onChanged;
+    }
+
+    /// <summary>
     /// Keeps a direct-edit gesture in sync with its existing validated field.
     /// </summary>
     /// <param name="text">The value shown by the input.</param>

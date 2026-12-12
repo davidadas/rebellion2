@@ -170,12 +170,18 @@ namespace Rebellion.Tests.ContentEditor.UI
             components.Elements("Hardpoints").Remove();
             components.Add(
                 XElement.Parse(
-                    "<Hardpoints><Hardpoint ComponentID='mount'><Banks>"
+                    "<Hardpoints><Hardpoint ComponentID='mount'>"
+                        + "<ModelNodePath>Turret</ModelNodePath>"
+                        + "<YawPivot><ModelNodePath>Turret/Yaw</ModelNodePath></YawPivot>"
+                        + "<Muzzles><Muzzle>Turret/Yaw/Left</Muzzle></Muzzles><Banks>"
                         + "<Bank BankID='laser'><WeaponType>Turbolaser</WeaponType><Range>100</Range>"
                         + "<RandomCooldownSeconds Min='2' Max='3'/>"
-                        + "<Projectile><Damage>2</Damage></Projectile></Bank>"
+                        + "<Projectile><Damage>2</Damage><Length>3</Length><Width>1</Width><ColorHex>ff0000</ColorHex>"
+                        + "<DamageMultiplierByTarget><Entry><Key>Starfighter</Key><Value>2</Value></Entry></DamageMultiplierByTarget>"
+                        + "</Projectile></Bank>"
                         + "<Bank BankID='ion'><WeaponType>IonCannon</WeaponType><Range>200</Range>"
                         + "<RandomCooldownSeconds Min='4' Max='5'/>"
+                        + "<FiringSequence><Step><Muzzles><Muzzle>Turret/Yaw/Left</Muzzle></Muzzles></Step></FiringSequence>"
                         + "<Projectile><Damage>4</Damage></Projectile></Bank>"
                         + "</Banks></Hardpoint></Hardpoints>"
                 )
@@ -183,6 +189,21 @@ namespace Rebellion.Tests.ContentEditor.UI
 
             SelectRecord(ship);
             RenderSection(ContentEditorContentSections.HardpointsSection);
+            ContentPackEditorField[] mountFields =
+                view.GetComponentsInChildren<ContentEditorFieldView>()
+                    .Select(control => control.Field)
+                    .ToArray();
+            Assert.That(
+                mountFields.Any(field => field.XmlElement.Parent?.Name == "YawPivot"),
+                Is.True
+            );
+            Assert.That(mountFields.Select(field => field.MemberName), Does.Contain("Muzzles"));
+            Assert.That(
+                mountFields.Any(field =>
+                    field.XmlElement.Ancestors("DamageMultiplierByTarget").Any()
+                ),
+                Is.True
+            );
             TMP_Dropdown banks = view.GetComponentsInChildren<CollectionEditorView>()[1]
                 .GetComponentInChildren<TMP_Dropdown>();
 
@@ -190,26 +211,131 @@ namespace Rebellion.Tests.ContentEditor.UI
             for (int index = 0; index < bankIDs.Length; index++)
             {
                 banks.value = index;
-                ContentPackEditorField[] fields =
+                ContentPackEditorField[] controls =
                     view.GetComponentsInChildren<ContentEditorFieldView>()
                         .Select(control => control.Field)
-                        .Where(field =>
-                            (string)
-                                field
-                                    .XmlElement.Ancestors("Bank")
-                                    .FirstOrDefault()
-                                    ?.Attribute("BankID") == bankIDs[index]
-                        )
                         .ToArray();
+                ContentPackEditorField[] fields = controls
+                    .Where(field =>
+                        (string)
+                            field.XmlElement.Ancestors("Bank").FirstOrDefault()?.Attribute("BankID")
+                        == bankIDs[index]
+                    )
+                    .ToArray();
                 Assert.That(
                     fields.Select(field => field.MemberName),
                     Is.SupersetOf(new[] { "WeaponType", "Damage", "Range", "Min", "Max" })
+                );
+                Assert.That(
+                    controls.Select(field => field.MemberName),
+                    Is.SupersetOf(new[] { "Length", "Width", "ColorHex" })
+                );
+                Assert.That(
+                    controls.Any(field => field.MemberName == "ShotsPerVolley"),
+                    Is.EqualTo(index == 0)
                 );
                 Assert.AreEqual(
                     (index + 1) * 100,
                     (int)fields.Single(field => field.MemberName == "Range").XmlElement
                 );
             }
+        }
+
+        [Test]
+        public void Render_Hardpoints_ReflowKeepsProjectileControlsOnOneXmlElement()
+        {
+            ContentPackEditorRecord ship = project
+                .GetCatalogs()
+                .First(catalog => catalog.Name == "Capital ships")
+                .Records.First();
+            XElement bank = XElement.Parse(
+                "<Bank BankID='main'><WeaponType>Turbolaser</WeaponType><Range>100</Range></Bank>"
+            );
+            ship.ShipHardpoints.ReplaceNodes(
+                new XElement("Hardpoint", new XElement("Banks", bank))
+            );
+            SelectRecord(ship);
+            RenderSection(ContentEditorContentSections.HardpointsSection);
+
+            Assert.IsNotNull(ReadField("DeliveryMode"));
+            Assert.IsNotNull(ReadField("Speed"));
+            SetText("Min", "2");
+            SetText("Max", "3");
+            UIComponentTestHelper.InvokeLifecycle(view, "LateUpdate");
+            SetText("Speed", "45");
+            SetText("Damage", "11");
+
+            XElement projectile = bank.Elements("Projectile").Single();
+            Assert.That((int)projectile.Element("Speed"), Is.EqualTo(45));
+            Assert.That((int)projectile.Element("Damage"), Is.EqualTo(11));
+
+            ContentEditorFieldView ReadField(string member) =>
+                view.GetComponentsInChildren<ContentEditorFieldView>()
+                    .Single(field => field.Field.MemberName == member);
+
+            void SetText(string member, string value)
+            {
+                TMP_InputField input = ReadField(member).GetComponentInChildren<TMP_InputField>();
+                input.SetTextWithoutNotify(value);
+                input.onEndEdit.Invoke(value);
+            }
+        }
+
+        [TestCase("CapitalShip")]
+        [TestCase("Starfighter")]
+        public void Render_ShipGeneral_KeepsCombatSettingsOutsideTheModelPicker(string kind)
+        {
+            ContentPackEditorRecord ship = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .First(record => record.Kind == kind);
+            ship.Element.Elements("Model").Remove();
+            ship.Element.Add(
+                XElement.Parse(
+                    "<Model><ModelPath>Pack/ship</ModelPath><Scale>2</Scale>"
+                        + "<BillboardImagePath>Pack/ship-image</BillboardImagePath>"
+                        + "<DestructionEffect><ModelPath>Pack/ship-explosion</ModelPath></DestructionEffect></Model>"
+                )
+            );
+            if (kind == "CapitalShip")
+            {
+                ship.Element.Elements("Bounds").Remove();
+                ship.Element.Add(XElement.Parse("<Bounds><Size X='3' Y='4' Z='5'/></Bounds>"));
+            }
+            else
+            {
+                XElement bank = ship.Element.Descendants("Bank").First();
+                bank.Elements("RandomCooldownSeconds").Remove();
+                bank.Add(XElement.Parse("<RandomCooldownSeconds Min='2' Max='3'/>"));
+            }
+
+            SelectRecord(ship);
+            ContentPackEditorField[] fields = view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Select(control => control.Field)
+                .ToArray();
+            Assert.That(
+                fields.Select(field => field.MemberName),
+                Is.SupersetOf(new[] { "Scale", "BillboardImagePath" })
+            );
+            Assert.That(
+                fields.Any(field => field.XmlElement.Parent?.Name == "DestructionEffect"),
+                Is.True
+            );
+            Assert.That(
+                fields.Any(field =>
+                    field.MemberName == "ModelPath" && field.XmlElement.Parent?.Name == "Model"
+                ),
+                Is.False
+            );
+            if (kind == "CapitalShip")
+                Assert.That(fields.Count(field => field.Group == "Bounds"), Is.EqualTo(3));
+            else
+                Assert.That(
+                    fields
+                        .Where(field => field.XmlElement.Name == "RandomCooldownSeconds")
+                        .Select(field => field.MemberName),
+                    Is.SupersetOf(new[] { "Min", "Max" })
+                );
         }
 
         [TestCase("Officer")]
@@ -3190,9 +3316,59 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .ReadShipHardpoints(ship)
                 .Single(item => item.Element == mount)
                 .Component;
-            Assert.That(restored.FiringArcs, Has.Count.EqualTo(1));
+            Assert.IsNull(mount.Element("FiringArcs"));
             Assert.IsFalse(restored.HasCustomFiringArc);
             Assert.IsTrue(project.Undo());
+
+            void Click(string name) =>
+                editor
+                    .GetComponentsInChildren<Button>()
+                    .Single(button => button.name == name)
+                    .onClick.Invoke();
+        }
+
+        [Test]
+        public void Commit_HardpointAngleDraft_StaysEditableAfterARejectedArcAddition()
+        {
+            ContentPackEditorRecord ship = project
+                .GetCatalogs()
+                .First(catalog => catalog.Name == "Capital ships")
+                .Records.First();
+            XElement mount = ship.GetShipHardpoints().First();
+            project.SetHardpointFiringArc(ship, mount, null);
+            SelectRecord(ship);
+            RenderSection(ContentEditorContentSections.HardpointsSection);
+            view.HardpointArcSubmitted += (record, selected, coverage) =>
+            {
+                project.SetHardpointFiringArc(record, selected, coverage);
+                view.Refresh();
+            };
+            var editor = view.GetComponentsInChildren<ContentEditorFiringArc>().Single();
+            UIComponentTestHelper.InvokeLifecycle(editor, "Awake");
+            Click("FiringArcOptions");
+
+            TMP_InputField range = view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Single(field => field.Field.MemberName == "Range")
+                .GetComponentInChildren<TMP_InputField>();
+            string validRange = range.text;
+            range.SetTextWithoutNotify("bad range");
+            Click("AddFireArc");
+            Click("AddBlockedArc");
+            Assert.IsNull(mount.Element("FiringArcs"));
+
+            range.SetTextWithoutNotify(validRange);
+            Click("AddFireArc");
+            Assert.That(mount.Element("FiringArcs").Elements("Arc").Count(), Is.EqualTo(2));
+            TMP_InputField top = editor
+                .GetComponentsInChildren<TMP_InputField>()
+                .Single(input => input.transform.parent.name == "Top");
+            top.SetTextWithoutNotify("42.5");
+            Assert.IsTrue(view.Commit());
+            Hardpoint saved = ContentEditorContentSections
+                .ReadShipHardpoints(ship)
+                .Single(item => item.Element == mount)
+                .Component;
+            Assert.That(saved.FiringArcs[1].MaxElevationDegrees, Is.EqualTo(42.5));
 
             void Click(string name) =>
                 editor

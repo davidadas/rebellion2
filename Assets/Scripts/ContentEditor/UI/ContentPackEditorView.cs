@@ -4507,6 +4507,8 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             return ContentEditorPlanetArtwork.GetSection(field);
         if (ContentEditorContentSections.GetHardpoint(field) != null)
             return ContentEditorContentSections.HardpointsSection;
+        if (ContentEditorContentSections.GetShipModelSection(field) is { } modelSection)
+            return modelSection;
         if (
             record.Element != field.Record.Element
             || ContentEditorContentSections.HasEncyclopedia(record)

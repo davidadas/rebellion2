@@ -1056,14 +1056,12 @@ public sealed class ContentPackEditorProject : IDisposable
                 .Select(node => (string)node.Attribute(nameof(ShipComponent.ComponentID))),
             StringComparer.Ordinal
         );
+        string prefix = Mod == null ? "hardpoint" : $"{Mod.ID}-hardpoint";
         int number = 1;
-        while (usedIDs.Contains($"hardpoint-{number}"))
-            number++;
-        XElement mount = ContentEditorUnitFactory.CreateHardpoint(
-            $"hardpoint-{number}",
-            facing,
-            position
-        );
+        string id;
+        do id = FormattableString.Invariant($"{prefix}-{number++}");
+        while (usedIDs.Contains(id));
+        XElement mount = ContentEditorUnitFactory.CreateHardpoint(id, facing, position);
         using (BeginEdit("Add hardpoint"))
         {
             (ship.ShipHardpoints ?? CreateHardpoints(ship.Element)).Add(mount);

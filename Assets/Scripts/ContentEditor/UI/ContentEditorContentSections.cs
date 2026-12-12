@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Xml;
 using System.Xml.Linq;
+using Rebellion.Content;
 using Rebellion.Game.Missions;
 using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
@@ -119,6 +120,27 @@ internal static class ContentEditorContentSections
             : _factionCutsceneMembers.Select(theme.GetField);
 
     /// <summary>
+    /// Classifies a ship's model picker fields and its other combat model settings.
+    /// </summary>
+    /// <param name="field">The authoring field.</param>
+    /// <returns>The inspector tab for a ship model field, or null for other fields.</returns>
+    internal static string GetShipModelSection(ContentPackEditorField field)
+    {
+        if (
+            field.Record.Kind is not (nameof(CapitalShip) or nameof(Starfighter))
+            || field.Group != nameof(CapitalShip.Model)
+        )
+            return null;
+
+        bool hasDedicatedPicker =
+            ContentPackEditorFieldMetadata.IsShipModelPath(field)
+            || field.Record.Kind == nameof(Starfighter)
+                && field.ContainerType == typeof(ShipModel)
+                && ShipModelArtwork.SpriteDetailNames.Contains(field.MemberName);
+        return hasDedicatedPicker ? ModelSection : "General";
+    }
+
+    /// <summary>
     /// Finds the capital-ship mount that owns a form field.
     /// </summary>
     /// <param name="field">The authoring field.</param>
@@ -212,7 +234,8 @@ internal static class ContentEditorContentSections
             "",
             "Firing sounds"
         );
-        Add(bank, typeof(WeaponBank), nameof(WeaponBank.ShotsPerVolley), timingSection, "1");
+        if (bank.Element(nameof(WeaponBank.FiringSequence)) == null)
+            Add(bank, typeof(WeaponBank), nameof(WeaponBank.ShotsPerVolley), timingSection, "1");
         Add(
             cooldown,
             typeof(CooldownRange),
@@ -229,15 +252,6 @@ internal static class ContentEditorContentSections
             "",
             "Max cooldown (s)"
         );
-        string[] projectileSection = weaponSection.Append("Projectile").ToArray();
-        Add(
-            projectile,
-            typeof(ProjectileData),
-            nameof(ProjectileData.Damage),
-            projectileSection,
-            "0",
-            "Damage per shot"
-        );
         if (
             data.Banks?.ElementAtOrDefault(bankIndex)?.RandomCooldownSeconds
             is { Min: not null }
@@ -253,21 +267,52 @@ internal static class ContentEditorContentSections
                 "Time between shots (s)"
             );
             Add(bank, typeof(WeaponBank), nameof(WeaponBank.Accuracy), timingSection, "");
-            Add(
-                projectile,
-                typeof(ProjectileData),
-                nameof(ProjectileData.DeliveryMode),
-                projectileSection,
-                ""
-            );
-            Add(
-                projectile,
-                typeof(ProjectileData),
-                nameof(ProjectileData.Speed),
-                projectileSection,
-                "0"
-            );
         }
+        string[] projectileSection = weaponSection.Append("Projectile").ToArray();
+        Add(
+            projectile,
+            typeof(ProjectileData),
+            nameof(ProjectileData.Damage),
+            projectileSection,
+            "0",
+            "Damage per shot"
+        );
+        Add(
+            projectile,
+            typeof(ProjectileData),
+            nameof(ProjectileData.DeliveryMode),
+            projectileSection,
+            ""
+        );
+        Add(
+            projectile,
+            typeof(ProjectileData),
+            nameof(ProjectileData.Speed),
+            projectileSection,
+            "0"
+        );
+        Add(
+            projectile,
+            typeof(ProjectileData),
+            nameof(ProjectileData.ColorHex),
+            projectileSection,
+            "",
+            "Color"
+        );
+        Add(
+            projectile,
+            typeof(ProjectileData),
+            nameof(ProjectileData.Length),
+            projectileSection,
+            "0"
+        );
+        Add(
+            projectile,
+            typeof(ProjectileData),
+            nameof(ProjectileData.Width),
+            projectileSection,
+            "0"
+        );
         AddImpact(
             "Shield impact",
             nameof(ProjectileData.ShieldImpactSoundPaths),
@@ -277,6 +322,28 @@ internal static class ContentEditorContentSections
             "Hull impact",
             nameof(ProjectileData.HullImpactSoundPaths),
             nameof(ProjectileData.HullImpactEffect)
+        );
+        fields.AddRange(
+            record
+                .GetFields(mount)
+                .Where(ContentEditorInspectorLayout.IsUsedHardpointField)
+                .Where(field =>
+                    !field
+                        .XmlElement.AncestorsAndSelf()
+                        .Any(node =>
+                            node.Name == "Bank" && node != bank
+                            || node.Parent == mount
+                                && node.Name.LocalName
+                                    is nameof(Hardpoint.Position)
+                                        or nameof(Hardpoint.FiringArcs)
+                        )
+                )
+                .Where(field =>
+                    !fields.Any(displayed =>
+                        displayed.XmlElement == field.XmlElement
+                        && displayed.XmlAttributeName == field.XmlAttributeName
+                    )
+                )
         );
         return fields;
 
