@@ -81,6 +81,9 @@ namespace Rebellion.Gameplay.Scripting
                 case ApplyOfficerInjuryAction definition:
                     Execute(definition, context);
                     break;
+                case HealOfficerAction definition:
+                    Execute(definition, context);
+                    break;
                 case SetOfficerImagesAction definition:
                     Execute(definition, context);
                     break;
@@ -1050,36 +1053,122 @@ namespace Rebellion.Gameplay.Scripting
         }
 
         /// <summary>
-        /// Rolls and applies an injury within the authored severity range.
+        /// Resolves and applies an authored injury amount to every selected officer.
         /// </summary>
         /// <param name="action">The authored action definition.</param>
         /// <param name="context">The context.</param>
         private static void Execute(ApplyOfficerInjuryAction action, GameActionContext context)
         {
             GameRoot game = context.Game;
-            Officer officer = game.GetSceneNodeByInstanceID<Officer>(
-                action.OfficerInstanceID,
-                includeDisabled: true
-            );
-            if (officer == null)
+            bool hasLegacyRange = action.MinimumInjury.HasValue || action.MaximumInjury.HasValue;
+            bool hasAmount =
+                action.Amount.HasValue
+                || !string.IsNullOrWhiteSpace(action.AmountBinding)
+                || action.RollInteger != null;
+            if (hasLegacyRange == hasAmount)
                 throw new InvalidOperationException(
-                    $"ApplyOfficerInjury could not resolve officer '{action.OfficerInstanceID}'."
+                    "ApplyOfficerInjury requires exactly one legacy injury range or amount source."
+                );
+            if (
+                hasLegacyRange
+                && (
+                    !action.MinimumInjury.HasValue
+                    || !action.MaximumInjury.HasValue
+                    || action.MinimumInjury.Value < 0
+                    || action.MaximumInjury.Value < action.MinimumInjury.Value
+                )
+            )
+                throw new InvalidOperationException(
+                    "ApplyOfficerInjury requires a valid non-negative inclusive injury range."
                 );
 
-            int injury = context.Random.NextInt(
-                action.MinimumInjury,
-                checked(action.MaximumInjury + 1)
-            );
-            officer.ApplyInjury(injury, game.Config.Recovery.MaxInjuryPoints);
-            context.Record(
-                new OfficerInjuredResult
+            List<GameResult> results = new List<GameResult>();
+            foreach (
+                Officer officer in ResolveOfficers(
+                    nameof(ApplyOfficerInjuryAction),
+                    action.OfficerInstanceID,
+                    action.Selectors,
+                    context
+                )
+            )
+            {
+                int injury = hasLegacyRange
+                    ? context.Random.NextInt(
+                        action.MinimumInjury.Value,
+                        checked(action.MaximumInjury.Value + 1)
+                    )
+                    : GameActionNumericValue.ResolveInteger(
+                        action.Amount,
+                        action.AmountBinding,
+                        action.RollInteger,
+                        context,
+                        "ApplyOfficerInjury",
+                        "Amount"
+                    );
+                if (!hasLegacyRange && injury <= 0)
+                    throw new InvalidOperationException(
+                        "ApplyOfficerInjury requires a positive amount."
+                    );
+
+                officer.ApplyInjury(injury, game.Config.Recovery.MaxInjuryPoints);
+                results.Add(
+                    new OfficerInjuredResult
+                    {
+                        Officer = officer,
+                        ParentAtInjury = officer.GetParent(),
+                        Severity = injury,
+                        Tick = game.CurrentTick,
+                    }
+                );
+            }
+            context.Record(results);
+        }
+
+        /// <summary>
+        /// Removes the authored amount of injury from every selected officer.
+        /// </summary>
+        /// <param name="action">The authored action definition.</param>
+        /// <param name="context">The current action execution context.</param>
+        private static void Execute(HealOfficerAction action, GameActionContext context)
+        {
+            GameRoot game = context.Game;
+            List<GameResult> results = new List<GameResult>();
+            foreach (
+                Officer officer in ResolveOfficers(
+                    nameof(HealOfficerAction),
+                    action.OfficerInstanceID,
+                    action.Selectors,
+                    context
+                )
+            )
+            {
+                int amount = GameActionNumericValue.ResolveInteger(
+                    action.Amount,
+                    action.AmountBinding,
+                    action.RollInteger,
+                    context,
+                    "HealOfficer",
+                    "Amount"
+                );
+                if (amount <= 0)
+                    throw new InvalidOperationException("HealOfficer requires a positive amount.");
+
+                int previousInjury = officer.InjuryPoints;
+                officer.Heal(amount);
+                if (previousInjury > 0 && officer.InjuryPoints == 0)
                 {
-                    Officer = officer,
-                    ParentAtInjury = officer.GetParent(),
-                    Severity = injury,
-                    Tick = game.CurrentTick,
+                    results.Add(
+                        new OfficerInjuredResult
+                        {
+                            Officer = officer,
+                            ParentAtInjury = officer.GetParent(),
+                            Severity = 0,
+                            Tick = game.CurrentTick,
+                        }
+                    );
                 }
-            );
+            }
+            context.Record(results);
         }
 
         /// <summary>

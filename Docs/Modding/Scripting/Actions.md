@@ -686,19 +686,51 @@ rolled value from zero through `JediLevelVariance`. Existing nonzero values are 
 
 ### ApplyOfficerInjury
 
-Applies a randomly selected amount of injury to an officer.
+Applies injury to one or more officers. The legacy inclusive range remains supported for existing
+content.
 
 **Required options**
 
-- `OfficerInstanceID` **[Required]:** The `InstanceID` of the officer to injure.
-- `MinimumInjury` **[Required]:** The minimum injury amount that may be applied; cannot be negative.
-- `MaximumInjury` **[Required]:** The maximum injury amount that may be applied; cannot be lower than `MinimumInjury`.
+- Officer source **[Required]:** Provide at least one:
+  - `OfficerInstanceID`: The `InstanceID` of an officer to injure.
+  - `Officers`: Selectors identifying officers to injure; may be combined with `OfficerInstanceID`.
+- Injury source **[Required]:** Provide exactly one:
+  - `Amount`: A positive fixed injury amount applied to each officer.
+  - `AmountBinding`: A binding containing the positive injury amount applied to each officer.
+  - `RollInteger`: Rolls a positive injury amount for each officer from its inclusive `Minimum` and
+    `Maximum`.
+  - Legacy range: `MinimumInjury` and `MaximumInjury` form an inclusive range retained for existing
+    event content.
 
 ```xml
 <ApplyOfficerInjury OfficerInstanceID="LUKE_SKYWALKER">
-  <MinimumInjury>1</MinimumInjury>
-  <MaximumInjury>5</MaximumInjury>
+  <RollInteger Minimum="1" Maximum="5"/>
 </ApplyOfficerInjury>
+```
+
+### HealOfficer
+
+Removes injury from one or more officers. Each officer that reaches zero injury produces a recovery
+result.
+
+**Required options**
+
+- Officer source **[Required]:** Provide at least one:
+  - `OfficerInstanceID`: The `InstanceID` of an officer to heal.
+  - `Officers`: Selectors identifying officers to heal; may be combined with `OfficerInstanceID`.
+- Healing source **[Required]:** Provide exactly one:
+  - `Amount`: A positive fixed amount of injury to remove from each officer.
+  - `AmountBinding`: A binding containing the positive amount to remove from each officer.
+  - `RollInteger`: Rolls a positive amount for each officer from its inclusive `Minimum` and
+    `Maximum`.
+
+```xml
+<HealOfficer>
+  <Amount>10</Amount>
+  <Officers>
+    <SelectBinding Binding="$injuredOfficers"/>
+  </Officers>
+</HealOfficer>
 ```
 
 ### TriggerDuel
