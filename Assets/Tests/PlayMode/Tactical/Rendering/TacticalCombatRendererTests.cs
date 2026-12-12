@@ -13,6 +13,7 @@ using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 using Rebellion.Multiplayer;
 using Rebellion.Multiplayer.Tactical;
+using Rebellion.SceneGraph;
 using Rebellion.Tactical;
 using Rebellion.Tactical.Rendering;
 using Rebellion.Tactical.Synchronization;
@@ -104,6 +105,60 @@ namespace Rebellion.Tests.Tactical.Rendering
             if (_audioVolumeCaptured)
                 AudioListener.volume = _audioVolume;
             _audioVolumeCaptured = false;
+        }
+
+        [UnityTest]
+        public IEnumerator HasParticipantArtworkAsync_RequiresBothSidesAndAcceptsFighterSprites()
+        {
+            assets = new ContentAssets(_pack.FileResolver);
+            models = new ContentModelCache(assets);
+            CapitalShip attacker = (CapitalShip)
+                _pack.GameData.CapitalShips.Single(ship => ship.TypeID == "CSEM006").CreateCopy();
+            CapitalShip defender = (CapitalShip)
+                _pack.GameData.CapitalShips.Single(ship => ship.TypeID == "CSAL009").CreateCopy();
+            Starfighter fighter = (Starfighter)
+                _pack
+                    .GameData.Starfighters.First(unit =>
+                        unit.Model?.HighDetailSpritePaths?.Count > 0
+                    )
+                    .CreateCopy();
+            fighter.Model.ModelPath = null;
+            CapitalShip station = _pack.GameData.CapitalShips.Single(ship =>
+                ship.CanDestroyPlanets
+            );
+            BaseSceneNode[] participants = { attacker, defender, fighter, station };
+
+            Task<bool> available = TacticalCombatRenderer.HasParticipantArtworkAsync(
+                participants,
+                models,
+                assets,
+                CancellationToken.None
+            );
+            while (!available.IsCompleted)
+                yield return null;
+            Assert.IsTrue(available.GetAwaiter().GetResult());
+
+            defender.Model.ModelPath = "Pack/missing-combat-model";
+            Task<bool> missing = TacticalCombatRenderer.HasParticipantArtworkAsync(
+                participants,
+                models,
+                assets,
+                CancellationToken.None
+            );
+            while (!missing.IsCompleted)
+                yield return null;
+            Assert.IsFalse(missing.GetAwaiter().GetResult());
+
+            defender.Model = null;
+            Task<bool> undefined = TacticalCombatRenderer.HasParticipantArtworkAsync(
+                participants,
+                models,
+                assets,
+                CancellationToken.None
+            );
+            while (!undefined.IsCompleted)
+                yield return null;
+            Assert.IsFalse(undefined.GetAwaiter().GetResult());
         }
 
         [UnityTest]

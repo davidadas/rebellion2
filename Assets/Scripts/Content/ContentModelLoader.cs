@@ -88,6 +88,36 @@ internal sealed class ContentModelResource : IDisposable
     }
 
     /// <summary>
+    /// Checks for imported geometry reachable from the selected scene's roots.
+    /// </summary>
+    /// <param name="sceneIndex">The scene to inspect.</param>
+    /// <returns>Whether the selected scene contains a mesh with vertices.</returns>
+    internal bool HasGeometry(int sceneIndex)
+    {
+        if (importer.GetSourceScene(sceneIndex)?.nodes is not { Length: > 0 } roots)
+            return false;
+
+        Stack<uint> remaining = new(roots);
+        HashSet<uint> visited = new();
+        while (remaining.TryPop(out uint index))
+        {
+            if (!visited.Add(index) || importer.GetSourceNode((int)index) is not { } node)
+                continue;
+
+            if (node.mesh >= 0)
+                foreach (Mesh mesh in importer.GetMeshes(node.mesh))
+                    if (mesh?.vertexCount > 0)
+                        return true;
+
+            if (node.children != null)
+                foreach (uint child in node.children)
+                    remaining.Push(child);
+        }
+
+        return false;
+    }
+
+    /// <summary>
     /// Creates one scene hierarchy backed by this parsed model resource.
     /// </summary>
     /// <param name="parent">The parent.</param>

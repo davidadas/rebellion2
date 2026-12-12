@@ -383,21 +383,24 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
         )
         {
             BattleAlertWindowView requested = null;
+            _pipeline.ResultsResolved -= _controller.PresentResolvedResults;
             _controller = CreateController(available, view => requested = view);
             _controller.Initialize(_actions);
-            BattleAlertWindowView view = OpenWindow(out UIWindow _);
+            _pipeline.ResultsResolved += _controller.PresentResolvedResults;
+            BattleAlertWindowView view = OpenWindow(out UIWindow window);
+            _controller.RenderWindow(view, window);
 
-            FindButton(view, "TakeCommandButtonImage").onClick.Invoke();
-
-            BattleAlertWindowRenderData data = _controller.CreateRenderData(
-                view,
-                _playerFactionId,
-                0,
-                0
-            );
-            Assert.AreEqual(available, data.Pending.CommandButtons[2].Interactable);
+            Button takeCommand = FindButton(view, "TakeCommandButtonImage");
+            Assert.AreEqual(available, takeCommand.gameObject.activeSelf);
+            takeCommand.onClick.Invoke();
             Assert.AreSame(available ? view : null, requested);
             Assert.IsFalse(_controller.HasCombatResult(view));
+
+            Button autoResolve = FindButton(view, "AutoResolveButtonImage");
+            Assert.IsTrue(autoResolve.gameObject.activeSelf);
+            Assert.IsTrue(autoResolve.interactable);
+            autoResolve.onClick.Invoke();
+            Assert.IsTrue(_controller.HasCombatResult(view));
         }
 
         [TestCase(true)]

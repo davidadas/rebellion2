@@ -60,6 +60,25 @@ public sealed class ContentModelCache : IDisposable
     }
 
     /// <summary>
+    /// Checks whether the selected scene has imported mesh geometry.
+    /// </summary>
+    /// <param name="address">The model's content address.</param>
+    /// <param name="sceneIndex">The scene to inspect.</param>
+    /// <param name="cancellationToken">Cancels access to the model.</param>
+    /// <returns>Whether the scene contains a mesh with vertices.</returns>
+    internal async Task<bool> HasGeometryAsync(
+        string address,
+        int sceneIndex,
+        CancellationToken cancellationToken
+    )
+    {
+        ThrowIfDisposed();
+        ContentModelResource resource = await GetOrLoadAsync(address);
+        cancellationToken.ThrowIfCancellationRequested();
+        return resource.HasGeometry(sceneIndex);
+    }
+
+    /// <summary>
     /// Instantiates a parsed model beneath an authored scene transform.
     /// </summary>
     /// <param name="address">The address.</param>

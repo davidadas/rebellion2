@@ -141,13 +141,6 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Checks admission against the same roster used by deployment.
-        /// </summary>
-        /// <param name="decision">The pending campaign encounter.</param>
-        /// <returns>Whether all required participants and tactical data are available.</returns>
-        internal bool Supports(SpaceCombatDecision decision) => TryPrepare(decision, out _);
-
-        /// <summary>
         /// Checks whether a pending campaign decision has a deployable roster.
         /// </summary>
         /// <param name="decision">The pending campaign encounter to prepare.</param>

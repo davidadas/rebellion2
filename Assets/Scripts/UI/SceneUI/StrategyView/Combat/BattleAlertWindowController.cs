@@ -438,7 +438,7 @@ public sealed class BattleAlertWindowController
             y,
             getUIContext(),
             pendingPlanet,
-            canTakeCommand()
+            pending != null && session.Result == null && canTakeCommand()
         );
     }
 

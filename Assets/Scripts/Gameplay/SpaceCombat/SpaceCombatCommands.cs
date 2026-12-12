@@ -75,8 +75,19 @@ namespace Rebellion.Gameplay
         /// <summary>
         /// Gets whether the waiting encounter has complete tactical deployment definitions.
         /// </summary>
-        public bool CanTakeCommand =>
-            _pendingDecision != null && _tacticalFactory?.Supports(_pendingDecision) == true;
+        public bool CanTakeCommand => TryGetPendingTacticalRoster(out _);
+
+        /// <summary>
+        /// Gets the same pending participants used when entering tactical combat.
+        /// </summary>
+        /// <param name="roster">The participants admitted by the deployment rules.</param>
+        /// <returns>Whether the pending combat can be deployed.</returns>
+        internal bool TryGetPendingTacticalRoster(out TacticalCombatFactory.EncounterRoster roster)
+        {
+            roster = null;
+            return _tacticalFactory != null
+                && _tacticalFactory.TryPrepare(_pendingDecision, out roster);
+        }
 
         /// <summary>
         /// Captures the active encounter and the campaign forces awaiting its result.
@@ -159,10 +170,7 @@ namespace Rebellion.Gameplay
         {
             if (_tacticalEncounter.HasValue)
                 throw new InvalidOperationException("A tactical encounter is already active.");
-            if (
-                _tacticalFactory == null
-                || !_tacticalFactory.TryPrepare(_pendingDecision, out var roster)
-            )
+            if (!TryGetPendingTacticalRoster(out var roster))
                 throw new InvalidOperationException(
                     "Tactical deployment is unavailable for this encounter."
                 );
