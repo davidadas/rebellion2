@@ -3286,6 +3286,10 @@ namespace Rebellion.Tests.ContentEditor.UI
                 image.texture,
                 Is.SameAs(assets.GetTexture(planet.Element.Element("PlanetIconPath").Value))
             );
+            Assert.That(
+                UILayout.GetSourceRect(image.rectTransform).size,
+                Is.EqualTo(new Vector2Int(37, 37))
+            );
         }
 
         [Test]
@@ -6300,7 +6304,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             "BattleResultImagePath",
             "Battle result",
             46,
-            133,
+            127,
             122,
             50,
             400,
@@ -6313,7 +6317,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             "BattleResultImagePath",
             "Battle result",
             46,
-            133,
+            127,
             122,
             50,
             400,

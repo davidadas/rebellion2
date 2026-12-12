@@ -146,15 +146,21 @@ internal sealed class BattleAlertWindowProjector
                 titleColor,
                 GetCategoryTitle(category),
                 GetColumnHeaders(category),
-                categories.Select(item => new BattleResultCategoryRenderData(
-                    item,
-                    CreatePreviewButton(
-                        GetCategoryButtonTheme(artwork, item),
-                        getTexture,
-                        item == category,
-                        planetary ? GetPlanetaryCategoryLayout(artwork, item) : null
-                    )
-                )),
+                categories.Select(
+                    (item, slot) =>
+                    {
+                        WindowButtonImageTheme buttonTheme = GetCategoryButtonTheme(artwork, item);
+                        return new BattleResultCategoryRenderData(
+                            item,
+                            CreatePreviewButton(
+                                buttonTheme,
+                                getTexture,
+                                item == category,
+                                GetCategoryButtonBounds(artwork, buttonTheme, planetary, item, slot)
+                            )
+                        );
+                    }
+                ),
                 planetary,
                 new[]
                 {
@@ -172,19 +178,19 @@ internal sealed class BattleAlertWindowProjector
     /// <param name="theme">The button artwork.</param>
     /// <param name="getTexture">Resolves artwork addresses.</param>
     /// <param name="selected">Whether the preview shows the button pressed.</param>
-    /// <param name="layout">The panel's alternative layout when configured.</param>
+    /// <param name="bounds">The optional panel-specific bounds.</param>
     /// <returns>The preview button presentation.</returns>
     private static BattleAlertButtonRenderData CreatePreviewButton(
         WindowButtonImageTheme theme,
         Func<string, Texture2D> getTexture,
         bool selected = false,
-        SourceRectLayout layout = null
+        RectInt? bounds = null
     ) =>
         new(
             true,
             getTexture(theme?.GetImagePath(selected)),
             getTexture(theme?.DownImagePath),
-            GetSourceBounds(layout ?? theme?.SourceLayout)
+            bounds ?? GetSourceBounds(theme?.SourceLayout)
         );
 
     /// <summary>
@@ -480,14 +486,21 @@ internal sealed class BattleAlertWindowProjector
         List<BattleResultCategoryRenderData> categories = new List<BattleResultCategoryRenderData>(
             resultCategories.Count
         );
-        foreach (BattleResultCategory category in resultCategories)
+        for (int slot = 0; slot < resultCategories.Count; slot++)
         {
+            BattleResultCategory category = resultCategories[slot];
             WindowButtonImageTheme buttonTheme = GetCategoryButtonTheme(theme, category);
-            SourceRectLayout layout = GetCategoryButtonLayout(theme, buttonTheme, result, category);
+            RectInt bounds = GetCategoryButtonBounds(
+                theme,
+                buttonTheme,
+                result.UsesPlanetaryLayout,
+                category,
+                slot
+            );
             categories.Add(
                 new BattleResultCategoryRenderData(
                     category,
-                    CreateButton(uiContext, buttonTheme, true, activeCategory == category, layout)
+                    CreateButton(uiContext, buttonTheme, true, activeCategory == category, bounds)
                 )
             );
         }
@@ -545,14 +558,14 @@ internal sealed class BattleAlertWindowProjector
     /// <param name="theme">The button theme.</param>
     /// <param name="enabled">Whether the button accepts input.</param>
     /// <param name="selected">Whether the selected-state texture is displayed.</param>
-    /// <param name="sourceLayout">The optional context-specific source layout.</param>
+    /// <param name="bounds">The optional panel-specific bounds.</param>
     /// <returns>The immutable button presentation.</returns>
     private static BattleAlertButtonRenderData CreateButton(
         UIContext uiContext,
         WindowButtonImageTheme theme,
         bool enabled,
         bool selected,
-        SourceRectLayout sourceLayout = null
+        RectInt? bounds = null
     )
     {
         string normalPath = enabled
@@ -564,7 +577,7 @@ internal sealed class BattleAlertWindowProjector
             enabled,
             GetTexture(uiContext, normalPath),
             enabled ? GetTexture(uiContext, theme?.DownImagePath) : null,
-            GetSourceBounds(sourceLayout ?? theme?.SourceLayout),
+            bounds ?? GetSourceBounds(theme?.SourceLayout),
             selected,
             uiContext?.GetPlayerFactionTheme()?.GetHighlightTextColor() ?? Color.white
         );
@@ -1261,23 +1274,27 @@ internal sealed class BattleAlertWindowProjector
     }
 
     /// <summary>
-    /// Returns the configured source-space layout for one result category button.
+    /// Resolves a result category button's bounds within its own strip.
     /// </summary>
     /// <param name="theme">The active battle-alert theme.</param>
     /// <param name="buttonTheme">The selected category button theme.</param>
-    /// <param name="result">The completed combat result.</param>
+    /// <param name="planetary">Whether the result uses the planetary strip.</param>
     /// <param name="category">The requested result category.</param>
-    /// <returns>The category button layout.</returns>
-    private static SourceRectLayout GetCategoryButtonLayout(
+    /// <param name="slot">The category's position in the selected strip.</param>
+    /// <returns>The category button bounds.</returns>
+    private static RectInt GetCategoryButtonBounds(
         BattleAlertWindowTheme theme,
         WindowButtonImageTheme buttonTheme,
-        BattleResultPresentation result,
-        BattleResultCategory category
+        bool planetary,
+        BattleResultCategory category,
+        int slot
     )
     {
-        return result.UsesPlanetaryLayout
+        SourceRectLayout layout = planetary
             ? GetPlanetaryCategoryLayout(theme, category)
             : buttonTheme?.SourceLayout;
+        return GetSourceBounds(layout)
+            ?? BattleResultCategoryCatalog.GetDefaultButtonBounds(planetary, slot);
     }
 
     /// <summary>

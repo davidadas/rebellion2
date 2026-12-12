@@ -217,8 +217,6 @@ public static class StrategyViewPrefabBuilder
     private const int _planetSectorGalacticInformationMarkerBottomOverhang = 4;
     private const int _planetSectorGalacticInformationMarkerHeight = 15;
     private const int _planetSectorGalacticInformationMarkerWidth = 15;
-    private const int _planetSectorPlanetImageWidth = 37;
-    private const int _planetSectorPlanetImageHeight = 37;
     private const int _planetSectorFacilityIconWidth = 27;
     private const int _planetSectorFacilityIconHeight = 18;
     private const int _planetSectorDefenseIconWidth = 27;
@@ -2897,6 +2895,8 @@ public static class StrategyViewPrefabBuilder
         MissionParticipantRowView participantRowPrefab = BuildMissionsParticipantRowPrefab();
         const int windowWidth = _planetWindowWidth;
         const int windowHeight = _planetWindowHeight;
+        const int detailX = 108;
+        const int detailWidth = 117;
 
         GameObject window = new GameObject(
             "MissionsWindow",
@@ -2958,17 +2958,25 @@ public static class StrategyViewPrefabBuilder
         targetTitle.color = Color.white;
         targetTitle.fontSize = 13;
         targetTitle.alignment = TextAlignmentOptions.Top;
-        SetSourceRect(targetTitle.rectTransform, 116, 27, 100, 16);
+        SetSourceRect(targetTitle.rectTransform, detailX, 24, detailWidth, 16);
 
-        RawImage targetImage = CreateRawImage("TargetImage", window.transform, null, 135, 44);
-        SetSourceRect(targetImage.rectTransform, 135, 44, 73, 48);
+        RawImage targetImage = CreateRawImage(
+            "TargetImage",
+            window.transform,
+            null,
+            detailX,
+            37,
+            detailWidth,
+            50
+        );
 
         TextMeshProUGUI targetName = CreateTextLabel("TargetNameTextField", window.transform);
         targetName.text = "Corellia";
         targetName.color = Color.white;
         targetName.fontSize = 13;
         targetName.alignment = TextAlignmentOptions.Top;
-        SetSourceRect(targetName.rectTransform, 109, 94, 115, 16);
+        targetName.overflowMode = TextOverflowModes.Ellipsis;
+        SetSourceRect(targetName.rectTransform, detailX, 91, detailWidth, 18);
 
         RectTransform tabs = CreateSourceRectLayer(
             "Tabs",
@@ -2995,9 +3003,9 @@ public static class StrategyViewPrefabBuilder
         ScrollAreaView participantsScrollArea = CreateScrollAreaView(
             window.transform,
             "ParticipantsScrollArea",
-            108,
+            detailX,
             146,
-            117,
+            detailWidth,
             146,
             0,
             0,
@@ -4610,7 +4618,8 @@ public static class StrategyViewPrefabBuilder
         label.color = Color.white;
         label.fontSize = 12;
         label.alignment = TextAlignmentOptions.TopLeft;
-        SetSourceRect(label.rectTransform, 37, 48, 120, 16);
+        label.overflowMode = TextOverflowModes.Ellipsis;
+        SetSourceRect(label.rectTransform, 37, 48, 96, 16);
 
         TMP_InputField labelInput = CreateTextInputField(
             "LabelInputField",
@@ -6174,13 +6183,16 @@ public static class StrategyViewPrefabBuilder
         ConfigureVerticalContent(rowsContent);
         BattleAlertRowView rowTemplate = CreateBattleAlertRowTemplate(rowsContent);
 
+        const int standardColumnWidth = 165;
+        const int personnelColumnWidth = 110;
+        const int scrollbarWidth = 13;
+        RectInt resultTable = new RectInt(37, 136, 347, 166);
         TextMeshProUGUI resultPlanetaryTitle = CreateBattleResultText(
             "ResultPlanetaryTitleTextField",
             window.transform,
             "Battle at System",
-            new RectInt(12, 13, 400, 24),
+            new RectInt(12, 13, 400, 28),
             24,
-            FontStyles.Normal,
             TextAlignmentOptions.Top
         );
         resultPlanetaryTitle.GetComponent<Shadow>().enabled = false;
@@ -6188,179 +6200,122 @@ public static class StrategyViewPrefabBuilder
             "ResultFleetTitleTextField",
             window.transform,
             "Battle at System",
-            new RectInt(12, 13, 400, 24),
+            new RectInt(12, 17, 400, 28),
             24,
-            FontStyles.Normal,
             TextAlignmentOptions.Top
         );
         resultFleetTitle.GetComponent<Shadow>().enabled = false;
+        const int summaryWidth = 374;
+        const int summaryHeight = 97;
+        ScrollAreaView resultSummaryScrollArea = CreateScrollAreaView(
+            window.transform,
+            "ResultSummaryScrollArea",
+            25,
+            212,
+            summaryWidth,
+            summaryHeight,
+            0,
+            0,
+            summaryWidth - scrollbarWidth,
+            summaryHeight,
+            summaryWidth - scrollbarWidth,
+            0,
+            scrollbarWidth,
+            summaryHeight,
+            out RectTransform resultSummaryContent
+        );
+        resultSummaryScrollArea.gameObject.SetActive(false);
         TextMeshProUGUI resultSummary = CreateBattleResultText(
             "ResultSummaryTextField",
-            window.transform,
+            resultSummaryContent,
             "Battle summary",
-            new RectInt(25, 215, 350, 70),
-            18,
-            FontStyles.Normal,
+            new RectInt(0, 0, summaryWidth - scrollbarWidth - 2, summaryHeight),
+            16,
             TextAlignmentOptions.TopLeft
         );
         resultSummary.textWrappingMode = TextWrappingModes.Normal;
+        resultSummary.overflowMode = TextOverflowModes.Overflow;
         TextMeshProUGUI resultDirectPrompt = CreateBattleResultText(
             "ResultDirectPromptTextField",
             window.transform,
             "Select one of the following buttons to close this display and go directly to...",
-            new RectInt(29, 141, 350, 36),
-            18,
-            FontStyles.Normal,
-            TextAlignmentOptions.TopLeft
+            new RectInt(29, 128, 366, 48),
+            16,
+            TextAlignmentOptions.BottomLeft
         );
         resultDirectPrompt.textWrappingMode = TextWrappingModes.Normal;
         TextMeshProUGUI resultPlanetaryForceHeader = CreateBattleResultText(
             "ResultPlanetaryForceHeaderTextField",
             window.transform,
             "Forces",
-            new RectInt(12, 36, 347, 20),
-            18,
-            FontStyles.Normal,
-            TextAlignmentOptions.Top
+            new RectInt(12, 38, 400, 19),
+            16,
+            TextAlignmentOptions.Center
         );
         TextMeshProUGUI resultFleetForceHeader = CreateBattleResultText(
             "ResultFleetForceHeaderTextField",
             window.transform,
             "Forces",
-            new RectInt(12, 36, 347, 20),
-            18,
-            FontStyles.Normal,
-            TextAlignmentOptions.Top
+            new RectInt(12, 40, 400, 19),
+            16,
+            TextAlignmentOptions.Center
         );
         TextMeshProUGUI resultFleetFilters = CreateBattleResultText(
             "ResultFleetFiltersTextField",
             window.transform,
             "Filters",
-            new RectInt(86, 70, 165, 18),
-            16,
-            FontStyles.Normal,
-            TextAlignmentOptions.TopLeft
+            new RectInt(82, 69, 44, 18),
+            14,
+            TextAlignmentOptions.Left
         );
         TextMeshProUGUI resultPlanetaryTableTitle = CreateBattleResultText(
             "ResultPlanetaryTableTitleTextField",
             window.transform,
             "Capital Ships",
-            new RectInt(38, 100, 400, 18),
-            16,
-            FontStyles.Normal,
-            TextAlignmentOptions.TopLeft
+            new RectInt(resultTable.x + 2, 100, resultTable.width - 4, 17),
+            14,
+            TextAlignmentOptions.Left
         );
         TextMeshProUGUI resultFleetTableTitle = CreateBattleResultText(
             "ResultFleetTableTitleTextField",
             window.transform,
             "Capital Ships",
-            new RectInt(38, 100, 400, 18),
-            16,
-            FontStyles.Normal,
-            TextAlignmentOptions.TopLeft
+            new RectInt(resultTable.x + 2, 100, resultTable.width - 4, 17),
+            14,
+            TextAlignmentOptions.Left
         );
-        TextMeshProUGUI[] resultPlanetaryStandardColumnHeaders =
-        {
-            CreateBattleResultText(
-                "ResultPlanetaryOperationalHeaderTextField",
-                window.transform,
-                "Operational",
-                new RectInt(38, 117, 165, 18),
-                16,
-                FontStyles.Normal,
-                TextAlignmentOptions.Top
-            ),
-            CreateBattleResultText(
-                "ResultPlanetaryDestroyedHeaderTextField",
-                window.transform,
-                "Destroyed",
-                new RectInt(204, 117, 165, 18),
-                16,
-                FontStyles.Normal,
-                TextAlignmentOptions.Top
-            ),
-        };
-        TextMeshProUGUI[] resultFleetStandardColumnHeaders =
-        {
-            CreateBattleResultText(
-                "ResultFleetOperationalHeaderTextField",
-                window.transform,
-                "Operational",
-                new RectInt(38, 117, 165, 18),
-                16,
-                FontStyles.Normal,
-                TextAlignmentOptions.Top
-            ),
-            CreateBattleResultText(
-                "ResultFleetDestroyedHeaderTextField",
-                window.transform,
-                "Destroyed",
-                new RectInt(204, 117, 165, 18),
-                16,
-                FontStyles.Normal,
-                TextAlignmentOptions.Top
-            ),
-        };
-        TextMeshProUGUI[] resultPlanetaryPersonnelColumnHeaders =
-        {
-            CreateBattleResultText(
-                "ResultPlanetarySurvivorsHeaderTextField",
-                window.transform,
-                "Survivors",
-                new RectInt(38, 117, 110, 18),
-                16,
-                FontStyles.Normal,
-                TextAlignmentOptions.Top
-            ),
-            CreateBattleResultText(
-                "ResultPlanetaryCapturedHeaderTextField",
-                window.transform,
-                "Captured",
-                new RectInt(165, 117, 110, 18),
-                16,
-                FontStyles.Normal,
-                TextAlignmentOptions.Top
-            ),
-            CreateBattleResultText(
-                "ResultPlanetaryKilledHeaderTextField",
-                window.transform,
-                "Killed",
-                new RectInt(275, 117, 110, 18),
-                16,
-                FontStyles.Normal,
-                TextAlignmentOptions.Top
-            ),
-        };
-        TextMeshProUGUI[] resultFleetPersonnelColumnHeaders =
-        {
-            CreateBattleResultText(
-                "ResultFleetSurvivorsHeaderTextField",
-                window.transform,
-                "Survivors",
-                new RectInt(38, 117, 110, 18),
-                16,
-                FontStyles.Normal,
-                TextAlignmentOptions.Top
-            ),
-            CreateBattleResultText(
-                "ResultFleetCapturedHeaderTextField",
-                window.transform,
-                "Captured",
-                new RectInt(165, 117, 110, 18),
-                16,
-                FontStyles.Normal,
-                TextAlignmentOptions.Top
-            ),
-            CreateBattleResultText(
-                "ResultFleetKilledHeaderTextField",
-                window.transform,
-                "Killed",
-                new RectInt(275, 117, 110, 18),
-                16,
-                FontStyles.Normal,
-                TextAlignmentOptions.Top
-            ),
-        };
+        RectInt standardHeader = new RectInt(resultTable.x, 118, standardColumnWidth, 16);
+        RectInt personnelHeader = new RectInt(resultTable.x, 118, personnelColumnWidth, 16);
+        TextMeshProUGUI[] resultPlanetaryStandardColumnHeaders = CreateBattleResultColumnHeaders(
+            "ResultPlanetary",
+            window.transform,
+            standardHeader,
+            "Operational",
+            "Destroyed"
+        );
+        TextMeshProUGUI[] resultFleetStandardColumnHeaders = CreateBattleResultColumnHeaders(
+            "ResultFleet",
+            window.transform,
+            standardHeader,
+            "Operational",
+            "Destroyed"
+        );
+        TextMeshProUGUI[] resultPlanetaryPersonnelColumnHeaders = CreateBattleResultColumnHeaders(
+            "ResultPlanetary",
+            window.transform,
+            personnelHeader,
+            "Survivors",
+            "Captured",
+            "Killed"
+        );
+        TextMeshProUGUI[] resultFleetPersonnelColumnHeaders = CreateBattleResultColumnHeaders(
+            "ResultFleet",
+            window.transform,
+            personnelHeader,
+            "Survivors",
+            "Captured",
+            "Killed"
+        );
         TextMeshProUGUI[] resultDetailTextFields =
         {
             resultPlanetaryForceHeader,
@@ -6371,61 +6326,63 @@ public static class StrategyViewPrefabBuilder
         };
         foreach (TextMeshProUGUI textField in resultDetailTextFields)
             textField.GetComponent<Shadow>().enabled = false;
-        foreach (TextMeshProUGUI textField in resultPlanetaryStandardColumnHeaders)
-            textField.GetComponent<Shadow>().enabled = false;
-        foreach (TextMeshProUGUI textField in resultFleetStandardColumnHeaders)
-            textField.GetComponent<Shadow>().enabled = false;
-        foreach (TextMeshProUGUI textField in resultPlanetaryPersonnelColumnHeaders)
-            textField.GetComponent<Shadow>().enabled = false;
-        foreach (TextMeshProUGUI textField in resultFleetPersonnelColumnHeaders)
-            textField.GetComponent<Shadow>().enabled = false;
 
         ScrollAreaView resultRowsScrollArea = CreateScrollAreaView(
             window.transform,
             "ResultRowsScrollArea",
-            37,
-            136,
-            347,
-            166,
+            resultTable.x,
+            resultTable.y,
+            resultTable.width,
+            resultTable.height,
             0,
             0,
-            347,
-            166,
-            334,
+            resultTable.width,
+            resultTable.height,
+            resultTable.width - scrollbarWidth,
             0,
-            13,
-            166,
+            scrollbarWidth,
+            resultTable.height,
             out RectTransform resultRowsContent
         );
         resultRowsScrollArea.gameObject.SetActive(false);
         RectTransform resultStandardOperationalColumn = CreateSourceRectLayer(
             "ResultStandardOperationalColumn",
             resultRowsContent,
-            165,
-            166
+            standardColumnWidth,
+            resultTable.height
         );
-        SetSourceRect(resultStandardOperationalColumn, 0, 0, 165, 166);
         RectTransform resultStandardDestroyedColumn = CreateSourceRectLayer(
             "ResultStandardDestroyedColumn",
             resultRowsContent,
-            165,
-            166
+            standardColumnWidth,
+            resultTable.height
         );
-        SetSourceRect(resultStandardDestroyedColumn, 165, 0, 165, 166);
+        SetSourceRect(
+            resultStandardDestroyedColumn,
+            standardColumnWidth,
+            0,
+            standardColumnWidth,
+            resultTable.height
+        );
         RectTransform resultPersonnelOperationalColumn = CreateSourceRectLayer(
             "ResultPersonnelOperationalColumn",
             resultRowsContent,
-            110,
-            166
+            personnelColumnWidth,
+            resultTable.height
         );
-        SetSourceRect(resultPersonnelOperationalColumn, 0, 0, 110, 166);
         RectTransform resultPersonnelDestroyedColumn = CreateSourceRectLayer(
             "ResultPersonnelDestroyedColumn",
             resultRowsContent,
-            110,
-            166
+            personnelColumnWidth,
+            resultTable.height
         );
-        SetSourceRect(resultPersonnelDestroyedColumn, 220, 0, 110, 166);
+        SetSourceRect(
+            resultPersonnelDestroyedColumn,
+            personnelColumnWidth * 2,
+            0,
+            personnelColumnWidth,
+            resultTable.height
+        );
 
         RectTransform resultLayoutTemplates = CreateChildLayer(
             "ResultLayoutTemplates",
@@ -6440,18 +6397,16 @@ public static class StrategyViewPrefabBuilder
         BattleResultItemView resultStandardItemTemplate = CreateBattleResultItemTemplate(
             resultLayoutTemplates,
             "ResultStandardItemTemplate",
-            new RectInt(0, 0, 165, 70),
-            new RectInt(21, 10, 122, 50),
-            new RectInt(0, 60, 165, 70),
-            new RectInt(0, 10, 165, 70)
+            new RectInt(0, 0, standardColumnWidth, 70),
+            new RectInt(21, 4, standardColumnWidth - 42, 50),
+            14
         );
         BattleResultItemView resultPersonnelItemTemplate = CreateBattleResultItemTemplate(
             resultLayoutTemplates,
             "ResultPersonnelItemTemplate",
-            new RectInt(0, 0, 110, 50),
-            new RectInt(0, 0, 110, 50),
-            new RectInt(0, 50, 110, 50),
-            new RectInt(0, 10, 110, 50)
+            new RectInt(0, 0, personnelColumnWidth, 50),
+            new RectInt(0, 2, personnelColumnWidth, 32),
+            12
         );
 
         WindowButtonImageTheme[] viewButtonThemes =
@@ -6562,23 +6517,27 @@ public static class StrategyViewPrefabBuilder
             "ResultTroopsButtonImage",
             "ResultPersonnelButtonImage",
         };
-        int[] resultCategoryButtonFallbackXs = { 36, 98, 160, 222, 284, 348 };
         List<RawImage> resultCategoryButtonImages = new List<RawImage>();
         List<RawImagePressVisual> resultCategoryButtonPressVisuals =
             new List<RawImagePressVisual>();
         List<Button> resultCategoryButtons = new List<Button>();
         for (int i = 0; i < resultCategoryButtonThemes.Length; i++)
         {
-            RawImage image = CreateBattleAlertButtonImage(
-                resultCategoryButtonNames[i],
-                window.transform,
-                resultCategoryButtonThemes[i],
-                resultCategoryButtonFallbackXs[i],
-                59,
-                49,
-                41,
-                resultCategoryButtonLayouts[i]
-            );
+            RectInt bounds = BattleResultCategoryCatalog.GetDefaultButtonBounds(true, i);
+            SourceRectLayout layout = resultCategoryButtonLayouts[i];
+            string path = resultCategoryButtonThemes[i]?.UpImagePath;
+            RawImage image =
+                layout != null
+                    ? CreateRawImage(resultCategoryButtonNames[i], window.transform, path, layout)
+                    : CreateRawImage(
+                        resultCategoryButtonNames[i],
+                        window.transform,
+                        path,
+                        bounds.x,
+                        bounds.y,
+                        bounds.width,
+                        bounds.height
+                    );
             resultCategoryButtonImages.Add(image);
             resultCategoryButtons.Add(CreateButton(image));
             resultCategoryButtonPressVisuals.Add(image.GetComponent<RawImagePressVisual>());
@@ -6625,6 +6584,7 @@ public static class StrategyViewPrefabBuilder
         AssignReference(view, "rowTemplate", rowTemplate);
         AssignReference(view, "resultPlanetaryTitleTextField", resultPlanetaryTitle);
         AssignReference(view, "resultFleetTitleTextField", resultFleetTitle);
+        AssignReference(view, "resultSummaryScrollArea", resultSummaryScrollArea);
         AssignReference(view, "resultSummaryTextField", resultSummary);
         AssignReference(view, "resultDirectPromptTextField", resultDirectPrompt);
         AssignReference(view, "resultPlanetaryForceHeaderTextField", resultPlanetaryForceHeader);
@@ -6702,7 +6662,6 @@ public static class StrategyViewPrefabBuilder
     /// <param name="fallbackY">The fallback vertical source coordinate.</param>
     /// <param name="fallbackWidth">The fallback source width.</param>
     /// <param name="fallbackHeight">The fallback source height.</param>
-    /// <param name="sourceLayout">An optional context-specific source rectangle.</param>
     /// <returns>The authored button image.</returns>
     private static RawImage CreateBattleAlertButtonImage(
         string name,
@@ -6711,13 +6670,9 @@ public static class StrategyViewPrefabBuilder
         int fallbackX,
         int fallbackY,
         int fallbackWidth,
-        int fallbackHeight,
-        SourceRectLayout sourceLayout = null
+        int fallbackHeight
     )
     {
-        if (sourceLayout != null)
-            return CreateRawImage(name, parent, theme?.UpImagePath, sourceLayout);
-
         if (theme?.SourceLayout != null)
             return CreateRawImage(name, parent, theme.UpImagePath, theme.SourceLayout);
 
@@ -6778,7 +6733,6 @@ public static class StrategyViewPrefabBuilder
     /// <param name="previewText">The preview text.</param>
     /// <param name="rect">The source-space text rectangle.</param>
     /// <param name="fontSize">The authored font size.</param>
-    /// <param name="fontStyle">The authored font style.</param>
     /// <param name="alignment">The authored text alignment.</param>
     /// <returns>The configured text element.</returns>
     private static TextMeshProUGUI CreateBattleResultText(
@@ -6787,7 +6741,6 @@ public static class StrategyViewPrefabBuilder
         string previewText,
         RectInt rect,
         float fontSize,
-        FontStyles fontStyle,
         TextAlignmentOptions alignment
     )
     {
@@ -6795,13 +6748,47 @@ public static class StrategyViewPrefabBuilder
         text.text = previewText;
         text.color = Color.white;
         text.fontSize = fontSize;
-        text.fontStyle = fontStyle;
+        text.fontStyle = FontStyles.Normal;
         text.alignment = alignment;
         text.textWrappingMode = TextWrappingModes.NoWrap;
-        text.overflowMode = TextOverflowModes.Overflow;
+        text.overflowMode = TextOverflowModes.Ellipsis;
         SetSourceRect(text.rectTransform, rect.x, rect.y, rect.width, rect.height);
         text.gameObject.SetActive(false);
         return text;
+    }
+
+    /// <summary>
+    /// Authors the headers for equal-width columns in a battle-result table.
+    /// </summary>
+    /// <param name="prefix">The result layout's object name prefix.</param>
+    /// <param name="parent">The owning result transform.</param>
+    /// <param name="bounds">The first column header rectangle.</param>
+    /// <param name="labels">The preview labels in column order.</param>
+    /// <returns>The header text elements in column order.</returns>
+    private static TextMeshProUGUI[] CreateBattleResultColumnHeaders(
+        string prefix,
+        Transform parent,
+        RectInt bounds,
+        params string[] labels
+    )
+    {
+        TextMeshProUGUI[] headers = new TextMeshProUGUI[labels.Length];
+        for (int i = 0; i < labels.Length; i++)
+        {
+            TextMeshProUGUI header = CreateBattleResultText(
+                $"{prefix}{labels[i]}HeaderTextField",
+                parent,
+                labels[i],
+                bounds,
+                14,
+                TextAlignmentOptions.Center
+            );
+            header.GetComponent<Shadow>().enabled = false;
+            headers[i] = header;
+            bounds.x += bounds.width;
+        }
+
+        return headers;
     }
 
     /// <summary>
@@ -6811,16 +6798,14 @@ public static class StrategyViewPrefabBuilder
     /// <param name="name">The template object name.</param>
     /// <param name="itemRect">The item source-space rectangle.</param>
     /// <param name="imageRect">The result-image source-space rectangle.</param>
-    /// <param name="nameRect">The result-name source-space rectangle.</param>
-    /// <param name="emptyRect">The empty-state source-space rectangle.</param>
+    /// <param name="nameFontSize">The font size supported by the column width.</param>
     /// <returns>The configured battle-result item template.</returns>
     private static BattleResultItemView CreateBattleResultItemTemplate(
         Transform parent,
         string name,
         RectInt itemRect,
         RectInt imageRect,
-        RectInt nameRect,
-        RectInt emptyRect
+        int nameFontSize
     )
     {
         GameObject item = new GameObject(name, typeof(RectTransform), typeof(BattleResultItemView));
@@ -6887,35 +6872,29 @@ public static class StrategyViewPrefabBuilder
         TextMeshProUGUI nameText = CreateTextLabel("NameTextField", item.transform);
         nameText.text = "Corellian Corvette";
         nameText.color = Color.white;
-        nameText.fontSize = 14;
+        nameText.fontSize = nameFontSize;
         nameText.fontStyle = FontStyles.Normal;
         nameText.alignment = TextAlignmentOptions.Top;
         nameText.textWrappingMode = TextWrappingModes.NoWrap;
-        nameText.overflowMode = TextOverflowModes.Overflow;
+        nameText.overflowMode = TextOverflowModes.Ellipsis;
         nameText.GetComponent<Shadow>().enabled = false;
         SetSourceRect(
             nameText.rectTransform,
-            nameRect.x,
-            nameRect.y,
-            nameRect.width,
-            nameRect.height
+            0,
+            imageRect.yMax,
+            itemRect.width,
+            itemRect.height - imageRect.yMax
         );
         TextMeshProUGUI emptyText = CreateTextLabel("EmptyTextField", item.transform);
         emptyText.text = "None";
         emptyText.color = Color.white;
-        emptyText.fontSize = 18;
+        emptyText.fontSize = 14;
         emptyText.fontStyle = FontStyles.Normal;
         emptyText.alignment = TextAlignmentOptions.Center;
         emptyText.textWrappingMode = TextWrappingModes.NoWrap;
-        emptyText.overflowMode = TextOverflowModes.Overflow;
+        emptyText.overflowMode = TextOverflowModes.Ellipsis;
         emptyText.GetComponent<Shadow>().enabled = false;
-        SetSourceRect(
-            emptyText.rectTransform,
-            emptyRect.x,
-            emptyRect.y,
-            emptyRect.width,
-            emptyRect.height
-        );
+        SetSourceRect(emptyText.rectTransform, 0, 0, itemRect.width, itemRect.height);
 
         BattleResultItemView view = EnableRuntimeComponent(
             item.GetComponent<BattleResultItemView>()
@@ -7722,8 +7701,8 @@ public static class StrategyViewPrefabBuilder
             _planetPreviewPath,
             10,
             1,
-            _planetSectorPlanetImageWidth,
-            _planetSectorPlanetImageHeight
+            GameplayArtworkLayout.PlanetIconSize,
+            GameplayArtworkLayout.PlanetIconSize
         );
         RawImage uprising = CreateRawImage(
             "UprisingImage",
@@ -7731,8 +7710,8 @@ public static class StrategyViewPrefabBuilder
             PreviewTheme?.PlanetOverlayTheme?.PlanetSectorUprisingImagePath,
             10,
             1,
-            _planetSectorPlanetImageWidth,
-            _planetSectorPlanetImageHeight
+            GameplayArtworkLayout.PlanetIconSize,
+            GameplayArtworkLayout.PlanetIconSize
         );
         uprising.raycastTarget = false;
         RawImage galacticInformation = CreateRawImage(
@@ -7741,7 +7720,7 @@ public static class StrategyViewPrefabBuilder
             PreviewTheme?.GalaxyBackground?.PlanetIcons?.Small,
             10,
             1
-                + _planetSectorPlanetImageHeight
+                + GameplayArtworkLayout.PlanetIconSize
                 + _planetSectorGalacticInformationMarkerBottomOverhang
                 - _planetSectorGalacticInformationMarkerHeight,
             _planetSectorGalacticInformationMarkerWidth,
@@ -7790,8 +7769,8 @@ public static class StrategyViewPrefabBuilder
             PreviewTheme?.PlanetOverlayTheme?.PlanetSectorHeadquartersImagePath,
             10,
             1,
-            _planetSectorPlanetImageWidth,
-            _planetSectorPlanetImageHeight
+            GameplayArtworkLayout.PlanetIconSize,
+            GameplayArtworkLayout.PlanetIconSize
         );
         int segmentedBarCellCount = PlanetSectorPlanetRenderData.ResourceBarCellLimit;
         BarPrefabParts energyBar = CreateBar(
