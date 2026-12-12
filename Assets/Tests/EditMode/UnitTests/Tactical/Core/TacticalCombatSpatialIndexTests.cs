@@ -40,6 +40,25 @@ namespace Rebellion.Tests.Tactical
             CollectionAssert.AreEqual(new[] { low, high }, candidates);
         }
 
+        [TestCase(-1)]
+        [TestCase(1)]
+        public void QueryCollision_SeparatedSmallShip_FindsTheFartherOverlappingShip(int direction)
+        {
+            CombatUnit source = CreateCapital(1);
+            CombatUnit small = CreateCapital(2);
+            CombatUnit large = CreateCapital(3);
+            source.CollisionRadius = small.CollisionRadius = 3.6f;
+            large.CollisionRadius = 19;
+            small.Position = new Vector3(5 * direction, 0, 0);
+            large.Position = new Vector3(10 * direction, 0, 0);
+            TacticalCombatSpatialIndex spatial = new(new[] { source, small, large });
+            List<CombatUnit> candidates = new();
+
+            spatial.QueryCollision(source, 0, candidates);
+
+            CollectionAssert.AreEqual(new[] { large }, candidates);
+        }
+
         /// <summary>
         /// Creates a capital ship with an explicit battle registration key.
         /// </summary>

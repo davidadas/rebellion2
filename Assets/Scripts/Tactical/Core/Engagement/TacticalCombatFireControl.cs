@@ -24,7 +24,7 @@ namespace Rebellion.Tactical
         public Hardpoint Mount =>
             HardpointIndex is int index ? ResolveHardpoint(Source, Arc, index) : null;
         public WeaponBank MountedWeapon => FindWeapon(Mount, Weapon, BankID);
-        public bool IsTimedFire => Mount?.UsesTimedFire == true;
+        public bool IsTimedFire => MountedWeapon?.UsesTimedFire == true;
         public int FiringDelay => Weapon == HardpointWeaponType.IonCannon ? 1 : 0;
 
         internal IReadOnlyList<Hardpoint> BatteryHardpoints => GetBatteryHardpoints(Source, Arc);
@@ -39,9 +39,9 @@ namespace Rebellion.Tactical
             if (HardpointIndex.HasValue && HardpointIndex != index)
                 return null;
             Hardpoint mount = ResolveHardpoint(Source, Arc, index);
-            if (mount is not { IsOperational: true, UsesTimedFire: false })
+            if (mount?.IsOperational != true)
                 return null;
-            WeaponBank bank = FindWeapon(mount, Weapon, BankID);
+            WeaponBank bank = FindWeapon(mount, Weapon, BankID, batteryOnly: true);
             return bank is { VolleyDamage: not 0 } ? bank : null;
         }
 
@@ -85,14 +85,18 @@ namespace Rebellion.Tactical
         /// <param name="mount">The installed hardpoint.</param>
         /// <param name="weapon">The expected weapon type.</param>
         /// <param name="bankID">The exact bank identity when known.</param>
+        /// <param name="batteryOnly">Whether to skip independently timed banks.</param>
         /// <returns>The matching bank, if present.</returns>
         private static WeaponBank FindWeapon(
             Hardpoint mount,
             HardpointWeaponType weapon,
-            string bankID = null
+            string bankID = null,
+            bool batteryOnly = false
         ) =>
             mount?.Banks?.Find(bank =>
-                bank.WeaponType == weapon && (bankID == null || bank.BankID == bankID)
+                bank.WeaponType == weapon
+                && (bankID == null || bank.BankID == bankID)
+                && (!batteryOnly || !bank.UsesTimedFire)
             );
 
         /// <summary>
@@ -395,16 +399,20 @@ namespace Rebellion.Tactical
             ranges.Fill(double.NaN);
             foreach (Hardpoint mount in ship.GetHardpoints())
             {
-                if (mount is not { IsOperational: true, UsesTimedFire: false, Banks: { } banks })
+                if (mount is not { IsOperational: true, Banks: { } banks })
                     continue;
                 foreach (WeaponBank weapon in banks)
                 {
-                    if (weapon.VolleyDamage == 0)
+                    if (weapon.UsesTimedFire || weapon.VolleyDamage == 0)
                         continue;
                     int lane = Array.IndexOf(_batteryWeapons, weapon.WeaponType);
                     if (lane < 0)
                         continue;
-                    if (mount.HasCustomFiringArc || !(weapon.Range >= 0))
+                    if (
+                        mount.HasCustomFiringArc
+                        || mount.UsesTimedFire && mount.FacingDegrees != (int)mount.BatteryArc * 90
+                        || !(weapon.Range >= 0)
+                    )
                         return true;
                     int index = (int)mount.BatteryArc * lanes + lane;
                     if (double.IsNaN(ranges[index]))
@@ -461,7 +469,7 @@ namespace Rebellion.Tactical
                 {
                     if (weapon.VolleyDamage <= 0 || !(weapon.Range >= distance))
                         continue;
-                    damage += mount.UsesTimedFire
+                    damage += weapon.UsesTimedFire
                         ? GetIndependentAttackRate(weapon, target.IsFighter)
                         : GetRangeScalar(weapon.WeaponType, target.IsFighter) * weapon.VolleyDamage;
                 }
@@ -617,7 +625,8 @@ namespace Rebellion.Tactical
             if (!batteryOnly)
                 foreach (CombatUnit.WeaponTimer timer in unit.GetWeaponTimers())
                     if (
-                        timer.Bank is { Projectile.Damage: > 0 } weapon
+                        timer.Mount.IsOperational
+                        && timer.Bank is { Projectile.Damage: > 0 } weapon
                         && double.IsFinite(weapon.Range)
                     )
                         range = Math.Max(range, (float)Math.Min(weapon.Range, float.MaxValue));
@@ -744,7 +753,7 @@ namespace Rebellion.Tactical
 
             double strength = 0;
             foreach (WeaponBank bank in banks)
-                if (bank.WeaponType == type && bank.Range >= distance)
+                if (!bank.UsesTimedFire && bank.WeaponType == type && bank.Range >= distance)
                     strength += bank.VolleyDamage;
             return strength;
         }
@@ -898,6 +907,7 @@ namespace Rebellion.Tactical
                 foreach (WeaponBank bank in banks)
                     if (
                         bank.WeaponType == weapon
+                        && !bank.UsesTimedFire
                         && bank.VolleyDamage != 0
                         && (!aimIndividually || bank.Range >= distance)
                     )
@@ -1003,7 +1013,11 @@ namespace Rebellion.Tactical
         {
             double damage = 0;
             foreach (CombatUnit.WeaponTimer timer in unit.GetWeaponTimers())
-                if (timer.Arc == arc && timer.Bank is WeaponBank weapon)
+                if (
+                    timer.Mount.IsOperational
+                    && timer.Arc == arc
+                    && timer.Bank is WeaponBank weapon
+                )
                     damage += GetIndependentAttackRate(weapon, targetIsFighter);
             return damage;
         }

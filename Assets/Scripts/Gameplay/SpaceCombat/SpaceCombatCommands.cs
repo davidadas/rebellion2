@@ -1800,12 +1800,17 @@ namespace Rebellion.Gameplay
                     var installed = ship.GetInstalledComponents()
                         .Where(part => !string.IsNullOrEmpty(part.ComponentID))
                         .ToDictionary(part => part.ComponentID, StringComparer.Ordinal);
+                    List<ComponentDamageResult> changedHealth = null;
                     foreach (ComponentDamageResult change in changes)
                     {
                         ShipComponent part = installed[change.ComponentID];
+                        if (change.CurrentHealth == (part.CurrentHealth ?? part.Health))
+                            continue;
                         part.CurrentHealth =
                             change.CurrentHealth == part.Health ? null : change.CurrentHealth;
+                        (changedHealth ??= new()).Add(change);
                     }
+                    damage.ComponentDamage = changedHealth?.ToArray();
                 }
 
                 ship.CurrentHullStrength = damage.HullAfter;

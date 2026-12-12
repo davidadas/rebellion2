@@ -302,13 +302,16 @@ namespace Rebellion.Tactical
                 RemoveRequestedMember(requested, unit);
             TacticalCombatGroup applied = GetGroup(unit);
             if (applied != null)
+            {
                 RemoveAppliedMember(applied, unit);
-            if (requested?.Members.Count == 0 && requested.RequestedMembers.Count == 0)
-                DeregisterGroup(requested);
+                DeregisterEmptyGroup(applied);
+            }
+            if (requested != null && !ReferenceEquals(requested, applied))
+                DeregisterEmptyGroup(requested);
         }
 
         /// <summary>
-        /// Applies membership removal and deletes the group after its final active member leaves.
+        /// Removes a member from the applied roster and its matching ownership index.
         /// </summary>
         /// <param name="group">The previous applied owner.</param>
         /// <param name="unit">The departing member.</param>
@@ -317,17 +320,27 @@ namespace Rebellion.Tactical
             group.RemoveMember(unit);
             if (ReferenceEquals(GetGroup(unit), group))
                 _appliedGroups.Remove(unit);
-            if (group.Members.Count == 0)
+        }
+
+        /// <summary>
+        /// Releases groups whose applied and requested rosters are both empty.
+        /// </summary>
+        /// <param name="group">The group whose membership changed.</param>
+        private void DeregisterEmptyGroup(TacticalCombatGroup group)
+        {
+            if (group.Members.Count == 0 && group.RequestedMembers.Count == 0)
                 DeregisterGroup(group);
         }
 
         /// <summary>
         /// Releases a group's registry, requested ownership, and lifecycle subscriptions.
         /// </summary>
-        /// <param name="group">The group whose active roster is empty.</param>
+        /// <param name="group">The group leaving the encounter.</param>
         private void DeregisterGroup(TacticalCombatGroup group)
         {
             ClearGroupCategories(group);
+            while (group.Members.Count != 0)
+                RemoveAppliedMember(group, group.Members[0]);
             while (group.RequestedMembers.Count != 0)
                 RemoveRequestedMember(group, group.RequestedMembers[0]);
             group.HyperspaceRequested -= RequestHyperspace;

@@ -54,6 +54,58 @@ namespace Rebellion.Tests.Tactical
         }
 
         [Test]
+        public void Update_DisabledTimedMounts_UsesOnlyOperationalRangeAndAttackRate()
+        {
+            CapitalShip ship = new()
+            {
+                InstanceID = "source",
+                MaxHullStrength = 100,
+                CurrentHullStrength = 100,
+            };
+            ship.Components.Hardpoints.Add(
+                new Hardpoint
+                {
+                    Banks = new()
+                    {
+                        new()
+                        {
+                            WeaponType = HardpointWeaponType.LaserCannon,
+                            Range = 15,
+                            MinCooldownSeconds = 1,
+                            Projectile = new() { Damage = 2 },
+                        },
+                    },
+                }
+            );
+            ship.Components.Hardpoints.Add(
+                new Hardpoint
+                {
+                    Health = 10,
+                    CurrentHealth = 0,
+                    Banks = new()
+                    {
+                        new()
+                        {
+                            WeaponType = HardpointWeaponType.LaserCannon,
+                            Range = 200,
+                            MinCooldownSeconds = 1,
+                            Projectile = new() { Damage = 100 },
+                        },
+                    },
+                }
+            );
+            CombatUnit unit = TacticalCombatDeployment.CreateUnit(ship, CombatSide.Attacker, 1);
+            CombatUnit target = CreateCapital(100, 100, 0, 0, 0, 0);
+            TacticalCombatEngagement engagement = new();
+
+            engagement.Update(new[] { unit }, target, closeAttack: false);
+
+            Assert.AreEqual(15, engagement.MaximumRange);
+            Assert.AreEqual(15, TacticalCombatFireControl.GetMaximumRange(unit));
+            Assert.AreEqual(2, TacticalCombatEngagement.GetAttackRate(unit, target));
+        }
+
+        [Test]
         public void GetAttackRate_UnorderedFighterHull_ReturnsZero()
         {
             CombatUnit unit = CreateFighter();

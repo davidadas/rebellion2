@@ -14,6 +14,7 @@ namespace Rebellion.Tactical
         private readonly List<CombatUnit> _fighters = new();
         private readonly Dictionary<CombatUnit, float> _indexedPositions = new();
         private static readonly Comparison<CombatUnit> _compareBattleOrder = CompareIndices;
+        private float _maximumCapitalProximity;
 
         /// <summary>
         /// Builds the spatial indexes from the battle's active units.
@@ -53,6 +54,13 @@ namespace Rebellion.Tactical
                 return;
             index.Insert(Find(index, unit.Position.X, unit.Index), unit);
             _indexedPositions.Add(unit, unit.Position.X);
+            // Retain a conservative bound as indexed ships move or leave the encounter.
+            if (!unit.IsFighter)
+            {
+                float proximity = GetProximity(unit);
+                if (proximity > _maximumCapitalProximity)
+                    _maximumCapitalProximity = proximity;
+            }
         }
 
         /// <summary>
@@ -70,14 +78,17 @@ namespace Rebellion.Tactical
             results.Clear();
             int center = Find(_capitalShips, unit.Position.X, unit.Index);
             float verticalRange = (float)((double)movementDistance * 0.4f + unit.HalfHeight);
+            float proximity = GetProximity(unit);
+            float maximumRange = (float)((double)_maximumCapitalProximity + proximity);
             for (int index = center - 1; index >= 0; index--)
             {
                 CombatUnit candidate = _capitalShips[index];
-                float horizontalRange = (float)(
-                    (double)GetProximity(candidate) + GetProximity(unit)
-                );
-                if ((double)unit.Position.X - candidate.Position.X > horizontalRange)
+                double separation = (double)unit.Position.X - candidate.Position.X;
+                if (separation > maximumRange)
                     break;
+                float horizontalRange = (float)((double)GetProximity(candidate) + proximity);
+                if (separation > horizontalRange)
+                    continue;
                 AddCollisionCandidate(unit, candidate, horizontalRange, verticalRange, results);
             }
             for (int index = center; index < _capitalShips.Count; index++)
@@ -85,11 +96,12 @@ namespace Rebellion.Tactical
                 CombatUnit candidate = _capitalShips[index];
                 if (ReferenceEquals(candidate, unit))
                     continue;
-                float horizontalRange = (float)(
-                    (double)GetProximity(candidate) + GetProximity(unit)
-                );
-                if ((double)candidate.Position.X - unit.Position.X > horizontalRange)
+                double separation = (double)candidate.Position.X - unit.Position.X;
+                if (separation > maximumRange)
                     break;
+                float horizontalRange = (float)((double)GetProximity(candidate) + proximity);
+                if (separation > horizontalRange)
+                    continue;
                 AddCollisionCandidate(unit, candidate, horizontalRange, verticalRange, results);
             }
             results.Sort(_compareBattleOrder);
