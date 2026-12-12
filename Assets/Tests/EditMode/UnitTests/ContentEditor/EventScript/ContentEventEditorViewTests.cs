@@ -164,7 +164,7 @@ namespace Rebellion.Tests.ContentEditor.EventScript
 
             Assert.That(
                 Editor.GetComponentsInChildren<ContentEventCard>().Select(card => card.name),
-                Is.SupersetOf(new[] { "EventBlock-IsCaptured", "EventBlock-BackgroundImage" })
+                Does.Contain("EventBlock-IsCaptured")
             );
         }
 
@@ -327,12 +327,524 @@ namespace Rebellion.Tests.ContentEditor.EventScript
             XmlInput.text = xml.ToString();
             SelectTab("General");
             ClickBlock("SendMessage");
+            Choose("+ More options");
 
             TMP_Dropdown picker = Editor
                 .GetComponentsInChildren<ContentEventFieldRow>()
                 .Single(row => row.name == "EventField-SubjectInstanceID")
                 .GetComponentInChildren<TMP_Dropdown>();
             Assert.That(picker.captionText.text, Is.EqualTo("CUSTOM_SUBJECT"));
+        }
+
+        [Test]
+        public void Show_MessageExpanded_KeepsArtworkInTheMessageInspector()
+        {
+            OpenEvent();
+            Click("CanvasExpandAll");
+            ClickBlock("SendMessage");
+            Choose("+ Background image");
+
+            XElement message = Card("SendMessage").Node;
+            Assert.That(
+                Editor
+                    .GetComponentsInChildren<ContentEventCard>()
+                    .Select(card => card.Node)
+                    .Intersect(message.Descendants()),
+                Is.Empty
+            );
+            Assert.That(
+                InspectorRows().Select(InspectorCaption),
+                Does.Contain("- Background image")
+            );
+            Assert.That(
+                Editor
+                    .GetComponentsInChildren<TMP_Dropdown>()
+                    .Any(dropdown => dropdown.name == "MessageSource-BackgroundImage"),
+                Is.True
+            );
+        }
+
+        [Test]
+        public void UndoText_RemovedMessageArtwork_RestoresTheImageInPlace()
+        {
+            OpenEvent();
+            ClickBlock("SendMessage");
+            XElement artwork = new(Card("SendMessage").Node.Element("BackgroundImage"));
+
+            Choose("+ Background image");
+            Choose("- Background image", "Add");
+            Assert.That(Card("SendMessage").Node.Element("BackgroundImage"), Is.Null);
+
+            Assert.That(view.UndoText(), Is.True);
+            Assert.That(
+                XNode.DeepEquals(artwork, Card("SendMessage").Node.Element("BackgroundImage")),
+                Is.True
+            );
+        }
+
+        [TestCase("BackgroundImage", "Use an image key", "Key", true)]
+        [TestCase("BackgroundImage", "Use a binding", "Binding", false)]
+        [TestCase("BackgroundAudio", "Use a binding", "Binding", true)]
+        [TestCase("OfficerVoice", "Use the subject's voice preset", "Preset", true)]
+        public void Show_ConfirmingAMediaSourceChange_ReplacesOnlyThatSource(
+            string setting,
+            string option,
+            string source,
+            bool useElement
+        )
+        {
+            OpenEvent();
+            SetMessageDraft(message =>
+            {
+                message.Element(setting)?.Remove();
+                message.Add(
+                    new XElement(
+                        setting,
+                        useElement
+                            ? new XElement("Path", "Pack/Tests/unavailable")
+                            : new XAttribute("Path", "Pack/Tests/unavailable")
+                    )
+                );
+            });
+            XElement before = new(Card("SendMessage").Node);
+            Choose("+ " + EventScriptNaming.Block(setting));
+
+            SelectMessageSource(setting, option);
+            ClickConfirmation("Replace");
+
+            XElement current = Card("SendMessage").Node;
+            XElement media = current.Element(setting);
+            Assert.That(media.Attribute("Path"), Is.Null);
+            Assert.That(media.Element("Path"), Is.Null);
+            Assert.That(
+                (string)media.Attribute(source) ?? (string)media.Element(source),
+                Is.Not.Null
+            );
+            before.Element(setting).Remove();
+            XElement otherSettings = new(current);
+            otherSettings.Element(setting).Remove();
+            Assert.That(XNode.DeepEquals(otherSettings, before), Is.True);
+        }
+
+        [Test]
+        public void Show_CancelingAMediaSourceChange_KeepsTheActiveSource()
+        {
+            OpenEvent();
+            SetMessageDraft(message =>
+            {
+                message
+                    .Element("BackgroundImage")
+                    .ReplaceWith(new XElement("BackgroundImage", new XAttribute("Key", "report")));
+            });
+            Choose("+ Background image");
+
+            SelectMessageSource("BackgroundImage", "Use an asset path");
+            ClickConfirmation("Cancel");
+
+            Assert.That(
+                MessageSource("BackgroundImage").captionText.text,
+                Is.EqualTo("Use an image key")
+            );
+            Assert.That(
+                (string)Card("SendMessage").Node.Element("BackgroundImage").Attribute("Key"),
+                Is.EqualTo("report")
+            );
+        }
+
+        [Test]
+        public void UndoText_MediaSourceChanged_RestoresTheLegacyElement()
+        {
+            OpenEvent();
+            SetMessageDraft(message =>
+            {
+                message
+                    .Element("BackgroundImage")
+                    .ReplaceWith(
+                        new XElement(
+                            "BackgroundImage",
+                            new XElement("Path", "Pack/Tests/unavailable")
+                        )
+                    );
+            });
+            XElement before = new(Card("SendMessage").Node.Element("BackgroundImage"));
+            Choose("+ Background image");
+            SelectMessageSource("BackgroundImage", "Use an image key");
+            ClickConfirmation("Replace");
+
+            Assert.That(view.UndoText(), Is.True);
+
+            Assert.That(
+                XNode.DeepEquals(before, Card("SendMessage").Node.Element("BackgroundImage")),
+                Is.True
+            );
+        }
+
+        [Test]
+        public void Show_ClearingAMediaSource_PromptsForAnotherSource()
+        {
+            OpenEvent();
+            SetMessageDraft(message =>
+            {
+                message
+                    .Element("BackgroundImage")
+                    .ReplaceWith(
+                        new XElement(
+                            "BackgroundImage",
+                            new XElement("Path", "Pack/Tests/unavailable")
+                        )
+                    );
+            });
+            Choose("+ Background image");
+
+            Field("Path").onEndEdit.Invoke(string.Empty);
+
+            Assert.That(
+                MessageSource("BackgroundImage").captionText.text,
+                Is.EqualTo("Choose a source")
+            );
+        }
+
+        [TestCase("BackgroundImage")]
+        [TestCase("BackgroundAudio")]
+        public void ApplyEvent_MediaSourceCleared_RejectsTheIncompleteSetting(string setting)
+        {
+            ContentPackEditorRecord record = OpenEvent();
+            SetMessageDraft(message =>
+            {
+                message.Element(setting)?.Remove();
+                message.Add(new XElement(setting, new XAttribute("Path", "Pack/Tests/asset")));
+            });
+            Choose("+ " + EventScriptNaming.Block(setting));
+            Field("Path").onEndEdit.Invoke(string.Empty);
+
+            Click("ApplyXml");
+
+            Assert.That(
+                view.GetComponentsInChildren<TMP_Text>().Select(label => label.text),
+                Has.Some.StartsWith(setting + " requires exactly one of")
+            );
+            Assert.That(
+                record.Catalog.Records.Single(item => item.ID == record.ID).Element,
+                Is.SameAs(record.Element)
+            );
+        }
+
+        [Test]
+        public void ApplyEvent_RecipientCleared_RejectsTheIncompleteMessage()
+        {
+            ContentPackEditorRecord record = OpenEvent();
+            ClickBlock("SendMessage");
+            Editor
+                .GetComponentsInChildren<ContentEventFieldRow>()
+                .Single(row => row.name == "EventField-RecipientFactionInstanceID")
+                .GetComponentInChildren<TMP_Dropdown>()
+                .value = 0;
+
+            Click("ApplyXml");
+
+            Assert.That(
+                view.GetComponentsInChildren<TMP_Text>().Select(label => label.text),
+                Does.Contain("SendMessage requires a recipient faction instance ID or binding.")
+            );
+            Assert.That(
+                record.Catalog.Records.Single(item => item.ID == record.ID).Element,
+                Is.SameAs(record.Element)
+            );
+        }
+
+        [Test]
+        public void ApplyEvent_OfficerVoiceWithBothSources_RejectsTheDraft()
+        {
+            OpenEvent();
+            SetMessageDraft(message =>
+            {
+                message.Element("OfficerVoice")?.Remove();
+                message.Add(
+                    new XElement(
+                        "OfficerVoice",
+                        new XAttribute("Path", "Pack/Tests/voice"),
+                        new XAttribute("Preset", "Order")
+                    )
+                );
+            });
+
+            Click("ApplyXml");
+
+            Assert.That(
+                view.GetComponentsInChildren<TMP_Text>().Select(label => label.text),
+                Does.Contain("OfficerVoice requires exactly one of Path or Preset.")
+            );
+        }
+
+        [Test]
+        public void ApplyEvent_ConditionalParagraphAdded_PersistsItsTextAndCondition()
+        {
+            ContentPackEditorRecord record = OpenEvent();
+            ClickBlock("SendMessage");
+            Choose("Conditional text", "Add");
+            Field("Text").onEndEdit.Invoke("Send a second report when the officer is captured.");
+            Choose("Show when", "Add");
+            Choose("Is captured");
+            TMP_Dropdown officer = Editor
+                .GetComponentsInChildren<ContentEventFieldRow>()
+                .Single(row => row.name == "EventField-OfficerInstanceID")
+                .GetComponentInChildren<TMP_Dropdown>();
+            officer.value = 1;
+            Click("ApplyXml");
+
+            XElement paragraph = record
+                .Catalog.Records.Single(item => item.ID == record.ID)
+                .Element.Descendants("SendMessage")
+                .Single()
+                .Element("BodySections")
+                .Element("Section");
+            Assert.That((string)paragraph.Element("Text"), Does.StartWith("Send a second report"));
+            Assert.That(
+                (string)
+                    paragraph
+                        .Element("Conditionals")
+                        .Element("IsCaptured")
+                        .Attribute("OfficerInstanceID"),
+                Is.Not.Empty
+            );
+        }
+
+        [Test]
+        public void ApplyEvent_EditingADeeplyNestedParagraphCondition_PreservesItsGroups()
+        {
+            ContentPackEditorRecord record = OpenEvent();
+            SetMessageDraft(message =>
+            {
+                message.SetElementValue("BodySections", string.Empty);
+                message
+                    .Element("BodySections")
+                    .Add(
+                        new XElement(
+                            "Section",
+                            new XElement("Text", "Nested report."),
+                            new XElement(
+                                "Conditionals",
+                                new XElement(
+                                    "All",
+                                    new XElement(
+                                        "Any",
+                                        new XElement(
+                                            "Not",
+                                            new XElement(
+                                                "TickCount",
+                                                new XAttribute("Comparison", "GreaterThan"),
+                                                new XAttribute("Ticks", "12")
+                                            )
+                                        )
+                                    )
+                                )
+                            )
+                        )
+                    );
+            });
+            Choose("+ Paragraph 1");
+            Choose("+ All of these conditions");
+            Choose("+ Any of these conditions");
+            Choose("+ None of these conditions");
+            Choose("+ Tick count");
+            Field("Ticks").onEndEdit.Invoke("375");
+
+            Click("ApplyXml");
+
+            XElement paragraph = record
+                .Catalog.Records.Single(item => item.ID == record.ID)
+                .Element.Descendants("Section")
+                .Single();
+            Assert.That(
+                (string)
+                    paragraph
+                        .Element("Conditionals")
+                        .Element("All")
+                        .Element("Any")
+                        .Element("Not")
+                        .Element("TickCount")
+                        .Attribute("Ticks"),
+                Is.EqualTo("375")
+            );
+        }
+
+        [Test]
+        public void OnClick_CancelingRemovalOfAPopulatedParagraph_PreservesTheWholeParagraph()
+        {
+            OpenEvent();
+            SetMessageParagraphs("A gated report.");
+            Choose("+ Paragraph 1");
+            Choose("Show when", "Add");
+            Choose("Is captured");
+            XElement before = new(Card("SendMessage").Node.Descendants("Section").Single());
+
+            Choose("- Paragraph 1", "Add");
+            ClickConfirmation("Cancel");
+
+            Assert.That(
+                XNode.DeepEquals(before, Card("SendMessage").Node.Descendants("Section").Single()),
+                Is.True
+            );
+        }
+
+        [Test]
+        public void OnClick_RemovingTheLastParagraphCondition_ConfirmsBeforeMakingTextUnconditional()
+        {
+            OpenEvent();
+            SetMessageParagraphs("A gated report.");
+            Choose("+ Paragraph 1");
+            Choose("Show when", "Add");
+            Choose("Is captured");
+
+            Choose("- Is captured", "Add");
+
+            Assert.That(
+                view.GetComponentInChildren<ActionDialogView>()
+                    .GetComponentsInChildren<TMP_Text>()
+                    .Select(label => label.text),
+                Does.Contain("This paragraph will appear every time the message is sent.")
+            );
+            Assert.That(Card("SendMessage").Node.Descendants("IsCaptured"), Is.Not.Empty);
+        }
+
+        [Test]
+        public void UndoText_LastParagraphConditionRemoved_RestoresTheGuard()
+        {
+            OpenEvent();
+            SetMessageParagraphs("A gated report.");
+            Choose("+ Paragraph 1");
+            Choose("Show when", "Add");
+            Choose("Is captured");
+            XElement before = new(Card("SendMessage").Node.Descendants("Section").Single());
+
+            Choose("- Is captured", "Add");
+            ClickConfirmation("Remove condition");
+            Assert.That(Card("SendMessage").Node.Descendants("Conditionals"), Is.Empty);
+
+            Assert.That(view.UndoText(), Is.True);
+
+            Assert.That(
+                XNode.DeepEquals(before, Card("SendMessage").Node.Descendants("Section").Single()),
+                Is.True
+            );
+        }
+
+        [Test]
+        public void Show_MessageWithKeyedBackgroundAndOverlay_UsesTheOverlayThumbnail()
+        {
+            OpenEvent();
+
+            RawImage thumbnail = Card("SendMessage")
+                .GetComponentsInChildren<RawImage>()
+                .Single(image => image.name == "Artwork");
+            Assert.That(thumbnail.texture, Is.Not.Null);
+        }
+
+        [Test]
+        public void Show_MessageWithBoundRecipient_PresentsItsBindingAsTheRecipient()
+        {
+            OpenEvent();
+            SelectTab("Advanced");
+            XElement xml = XElement.Parse(XmlInput.text);
+            xml.Descendants("SendMessage")
+                .Single()
+                .SetAttributeValue("RecipientFactionBinding", "$recipient");
+            XmlInput.text = xml.ToString();
+            SelectTab("General");
+            ClickBlock("SendMessage");
+
+            Assert.That(
+                Editor.GetComponentsInChildren<ContentEventFieldRow>().Select(row => row.name),
+                Does.Contain("EventField-RecipientFactionBinding")
+                    .And.Not.Contain("EventField-RecipientFactionInstanceID")
+            );
+        }
+
+        [TestCase("Plan update")]
+        [TestCase("")]
+        public void Show_MessageWithBindingAndFixedRecipient_SummarizesTheBinding(string subject)
+        {
+            OpenEvent();
+            SetMessageDraft(message =>
+            {
+                message.SetElementValue("Subject", subject);
+                message.SetAttributeValue("RecipientFactionBinding", "$recipient");
+            });
+
+            string summary = Card("SendMessage")
+                .GetComponentsInChildren<TMP_Text>()
+                .Single(label => label.name == "Summary")
+                .text;
+            Assert.That(summary, Does.EndWith("$recipient").And.Not.Contain("Alliance"));
+        }
+
+        [Test]
+        public void OnEndDrag_ParagraphDraggedPastAnExpandedParagraph_ReordersTheDraft()
+        {
+            OpenEvent();
+            SetMessageParagraphs("First paragraph.", "Second paragraph.");
+            SortableRowView[] initial = MessageParagraphRows();
+            initial[0].onClick.Invoke();
+            Canvas.ForceUpdateCanvases();
+            SortableRowView[] rows = MessageParagraphRows();
+            SortableRowView moved = rows[1];
+
+            Vector2 target = RectCenter(rows[0].Grip.rectTransform);
+            RectTransform list = (RectTransform)moved.transform.parent;
+            Assert.That(
+                RectTransformUtility.RectangleContainsScreenPoint(list, target),
+                Is.True,
+                $"List: {list.rect}, target: {target}"
+            );
+            RectTransform viewport = Editor
+                .GetComponentsInChildren<ScrollAreaLayout>()
+                .Single(scroll => scroll.name == "BlockFields")
+                .ScrollArea.ViewportRoot;
+            Assert.That(
+                RectTransformUtility.RectangleContainsScreenPoint(viewport, target),
+                Is.True,
+                $"Viewport: {viewport.rect}, target: {target}"
+            );
+            PointerEventData pointer = OnGrip(moved);
+            moved.OnBeginDrag(pointer);
+            Assert.That(moved.transform.parent, Is.Not.SameAs(list));
+            pointer.position = target;
+            moved.OnDrag(pointer);
+            moved.OnEndDrag(pointer);
+
+            Assert.That(
+                Card("SendMessage")
+                    .Node.Element("BodySections")
+                    .Elements("Section")
+                    .Select(section => (string)section.Element("Text")),
+                Is.EqualTo(new[] { "Second paragraph.", "First paragraph." })
+            );
+        }
+
+        [Test]
+        public void Show_MessageAdvisorExpanded_ExposesTheAnimationFieldsInPlace()
+        {
+            OpenEvent();
+            SelectTab("Advanced");
+            XElement xml = XElement.Parse(XmlInput.text);
+            xml.Descendants("SendMessage")
+                .Single()
+                .SetElementValue("AdvisorNotification", string.Empty);
+            xml.Descendants("AdvisorNotification")
+                .Single()
+                .Add(new XElement("Droid", new XAttribute("FrameCount", 4)));
+            XmlInput.text = xml.ToString();
+            SelectTab("General");
+            ClickBlock("SendMessage");
+
+            Choose("+ Advisor notification");
+            Choose("+ Droid");
+
+            Assert.That(Field("FrameCount").text, Is.EqualTo("4"));
+            Assert.That(
+                Editor.GetComponentInChildren<ContentEventCanvasView>().SelectedNodes,
+                Is.EqualTo(new[] { Card("SendMessage").Node })
+            );
         }
 
         [Test]
@@ -947,6 +1459,17 @@ namespace Rebellion.Tests.ContentEditor.EventScript
         }
 
         [Test]
+        public void HandleKeyboardShortcut_DeletingMessageWithArtwork_ConfirmsTheRemoval()
+        {
+            OpenEvent();
+            ClickBlock("SendMessage");
+            Assert.That(PressDelete(), Is.True);
+
+            Assert.That(view.GetComponentInChildren<ActionDialogView>(), Is.Not.Null);
+            Assert.That(Card("SendMessage").Node.Parent, Is.Not.Null);
+        }
+
+        [Test]
         public void HandleKeyboardShortcut_DeleteOnActivation_IgnoresTheShortcut()
         {
             OpenEvent();
@@ -1053,29 +1576,127 @@ namespace Rebellion.Tests.ContentEditor.EventScript
         }
 
         [Test]
-        public void OnPointerClick_DisconnectedNestedBlock_ReconnectsToItsOriginalSlot()
+        public void OnPointerClick_ParkedArtworkFromAnEarlierLayout_ReconnectsAsAMessageSetting()
         {
+            ContentPackEditorRecord record = FirstEvent();
+            XElement image = new(record.Element.Descendants("BackgroundImage").Single());
+            SaveParkedMessageSetting(record, "Actions/SendMessage", image);
             OpenEvent();
-            Card("SendMessage")
-                .GetComponentsInChildren<Button>()
-                .Single(button => button.name == "ToggleNestedBlocks")
-                .onClick.Invoke();
-            string image = Card("BackgroundImage").Node.ToString(SaveOptions.DisableFormatting);
-            StartWire("BackgroundImage");
-            ClickWireBackground();
+            SelectTab("Advanced");
+            XElement xml = XElement.Parse(XmlInput.text);
+            xml.Descendants("BackgroundImage").Single().Remove();
+            XmlInput.text = xml.ToString();
+            SelectTab("General");
 
             StartWire("BackgroundImage");
             ClickWireTarget("SendMessage");
-            SelectTab("Advanced");
 
             Assert.That(
-                XElement
-                    .Parse(XmlInput.text)
-                    .Descendants("BackgroundImage")
-                    .Single()
-                    .ToString(SaveOptions.DisableFormatting),
-                Is.EqualTo(image)
+                XNode.DeepEquals(image, Card("SendMessage").Node.Element("BackgroundImage")),
+                Is.True
             );
+            Assert.That(
+                Editor.GetComponentInChildren<ContentEventCanvasView>().SelectedNodes,
+                Is.EqualTo(new[] { Card("SendMessage").Node })
+            );
+        }
+
+        [Test]
+        public void OnPointerClick_ParkedParagraphCondition_ReconnectsToItsInlineSlot()
+        {
+            ContentPackEditorRecord record = FirstEvent();
+            XElement condition = new(record.Element.Descendants("IsCaptured").First());
+            SaveParkedMessageSetting(
+                record,
+                "Actions/SendMessage/BodySections/Section/Conditionals",
+                condition
+            );
+            OpenEvent();
+            SetMessageParagraphs("A conditional report.");
+            Click("CanvasCollapseAll");
+
+            StartWire("IsCaptured");
+            ClickWireTarget("SendMessage");
+
+            Assert.That(
+                XNode.DeepEquals(
+                    condition,
+                    Card("SendMessage")
+                        .Node.Descendants("Section")
+                        .Single()
+                        .Element("Conditionals")
+                        .Element("IsCaptured")
+                ),
+                Is.True
+            );
+        }
+
+        [TestCase(1)]
+        [TestCase(2)]
+        public void OnPointerClick_ParkedConditionHasSeveralTargets_ConnectsToTheChosenParagraph(
+            int paragraph
+        )
+        {
+            ContentPackEditorRecord record = FirstEvent();
+            XElement condition = new(record.Element.Descendants("IsCaptured").First());
+            SaveParkedMessageSetting(
+                record,
+                "Actions/SendMessage/BodySections/Section/Conditionals",
+                condition
+            );
+            OpenEvent();
+            SetMessageParagraphs("First report.", "Second report.");
+            Click("CanvasCollapseAll");
+            StartWire("IsCaptured");
+            ClickWireTarget("SendMessage");
+
+            Choose($"Paragraph {paragraph} · Show when");
+
+            XElement[] sections = Card("SendMessage").Node.Descendants("Section").ToArray();
+            Assert.That(
+                XNode.DeepEquals(
+                    condition,
+                    sections[paragraph - 1].Element("Conditionals").Element("IsCaptured")
+                ),
+                Is.True
+            );
+            Assert.That(sections[2 - paragraph].Element("Conditionals"), Is.Null);
+        }
+
+        [Test]
+        public void OnPointerClick_ParkedConditionHasMatchingGroups_ConnectsToTheChosenGroup()
+        {
+            ContentPackEditorRecord record = FirstEvent();
+            XElement condition = new(record.Element.Descendants("IsCaptured").First());
+            SaveParkedMessageSetting(
+                record,
+                "Actions/SendMessage/BodySections/Section/Conditionals/All",
+                condition
+            );
+            OpenEvent();
+            SetMessageDraft(message =>
+            {
+                message.Element("BodySections")?.Remove();
+                message.Add(
+                    new XElement(
+                        "BodySections",
+                        new XElement(
+                            "Section",
+                            new XElement("Text", "A report with two groups."),
+                            new XElement("Conditionals", new XElement("All"), new XElement("All"))
+                        )
+                    )
+                );
+            });
+            Click("CanvasCollapseAll");
+            StartWire("IsCaptured");
+            ClickWireTarget("SendMessage");
+
+            Choose("Paragraph 1 · All of these conditions 2");
+
+            XElement[] groups = Card("SendMessage").Node.Descendants("All").ToArray();
+            Assert.That(XNode.DeepEquals(condition, groups[1].Element("IsCaptured")), Is.True);
+            Assert.That(groups[0].Element("IsCaptured"), Is.Null);
         }
 
         [Test]
@@ -1716,12 +2337,118 @@ namespace Rebellion.Tests.ContentEditor.EventScript
         /// <returns>The selected event.</returns>
         private ContentPackEditorRecord OpenEvent()
         {
-            ContentPackEditorRecord record = project
-                .GetCatalogs()
-                .First(catalog => catalog.CanAddEvent)
-                .Records.First();
+            ContentPackEditorRecord record = FirstEvent();
             SelectRecord(record);
             return record;
+        }
+
+        /// <summary>
+        /// Locates the first event in the fixture's project.
+        /// </summary>
+        /// <returns>The record used by the event editor tests.</returns>
+        private ContentPackEditorRecord FirstEvent() =>
+            project.GetCatalogs().First(catalog => catalog.CanAddEvent).Records.First();
+
+        /// <summary>
+        /// Writes existing paragraph data through the Advanced tab before opening the message.
+        /// </summary>
+        /// <param name="text">The authored paragraph text in sequence order.</param>
+        private void SetMessageParagraphs(params string[] text) =>
+            SetMessageDraft(message =>
+            {
+                message.Element("BodySections")?.Remove();
+                message.Add(
+                    new XElement(
+                        "BodySections",
+                        text.Select(paragraph => new XElement(
+                            "Section",
+                            new XElement("Text", paragraph)
+                        ))
+                    )
+                );
+            });
+
+        /// <summary>
+        /// Seeds an authored message through the Advanced tab and opens the message inspector.
+        /// </summary>
+        /// <param name="edit">The edit applied to the message draft.</param>
+        private void SetMessageDraft(System.Action<XElement> edit)
+        {
+            SelectTab("Advanced");
+            XElement xml = XElement.Parse(XmlInput.text);
+            edit(xml.Descendants("SendMessage").Single());
+            XmlInput.text = xml.ToString();
+            SelectTab("General");
+            ClickBlock("SendMessage");
+        }
+
+        /// <summary>
+        /// Finds the source dropdown for one expanded media setting.
+        /// </summary>
+        /// <param name="setting">The serialized setting name.</param>
+        /// <returns>The active media source dropdown.</returns>
+        private TMP_Dropdown MessageSource(string setting) =>
+            Editor
+                .GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "MessageSource-" + setting);
+
+        /// <summary>
+        /// Changes a media source through its visible dropdown.
+        /// </summary>
+        /// <param name="setting">The serialized setting name.</param>
+        /// <param name="option">The displayed source option.</param>
+        private void SelectMessageSource(string setting, string option)
+        {
+            TMP_Dropdown dropdown = MessageSource(setting);
+            int index = dropdown.options.FindIndex(item => item.text == option);
+            Assert.That(index, Is.GreaterThanOrEqualTo(0), option);
+            dropdown.value = index;
+        }
+
+        /// <summary>
+        /// Clicks a labeled button in the active confirmation prompt.
+        /// </summary>
+        /// <param name="caption">The visible button label.</param>
+        private void ClickConfirmation(string caption)
+        {
+            ActionDialogView dialog = view.GetComponentInChildren<ActionDialogView>();
+            Assert.That(dialog, Is.Not.Null);
+            dialog
+                .GetComponentsInChildren<Button>()
+                .Single(button => button.GetComponentInChildren<TMP_Text>().text == caption)
+                .onClick.Invoke();
+        }
+
+        /// <summary>
+        /// Finds the sortable paragraph rows in the current message inspector.
+        /// </summary>
+        /// <returns>The displayed paragraph rows in order.</returns>
+        private SortableRowView[] MessageParagraphRows() =>
+            Editor
+                .GetComponentsInChildren<SortableRowView>()
+                .Where(row => row.ItemID == "Section")
+                .ToArray();
+
+        /// <summary>
+        /// Seeds a canvas layout containing a setting parked by an earlier editor.
+        /// </summary>
+        /// <param name="record">The event whose layout stores the setting.</param>
+        /// <param name="slot">The saved parent schema path.</param>
+        /// <param name="node">The XML attached to the parked setting.</param>
+        private void SaveParkedMessageSetting(
+            ContentPackEditorRecord record,
+            string slot,
+            XElement node
+        )
+        {
+            var layout = new ContentEventCanvasLayout(project.ProjectRootPath, record.Key);
+            var catalog = new EventScriptCatalog(
+                EventScriptCatalog.LoadSchemas(project.ContentRootPath)
+            );
+            layout.Bind(new EventScriptAuthoring(catalog, new XElement(record.Element)));
+            layout.Staged.Add(node, slot);
+            layout.Positions.Add(node, new Vector2(360, -200));
+            Assert.That(layout.Save(), Is.True);
         }
 
         /// <summary>

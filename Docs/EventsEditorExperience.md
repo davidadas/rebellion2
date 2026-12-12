@@ -22,6 +22,10 @@ Use **Expand all** and **Collapse all** beside the canvas controls to open or fo
 - Select a card to edit its fields in the inspector. An **If** card accepts conditions and has
   separate **Then** and **Else** slots. Use the command beside a section heading to add a block
   or choose its source. Selecting a different source asks you to replace the current one.
+- Select **Send a message** to edit its text, recipient, artwork, and sound. Use
+  **Add paragraph** to append text under **Conditional text**. Add rules under **Show when**
+  to control when that paragraph appears, and drag the grips to change the order. If a
+  recipient binding is set, it supplies the receiving faction.
 - Arrows show execution order and branch entry. Dashed links connect cards to their conditions
   and configuration. Select the parent card and drag the six-dot grips in its inspector to
   reorder its child blocks. Hover over a row to highlight its canvas card. Click the grip for
@@ -34,6 +38,7 @@ Use **Expand all** and **Collapse all** beside the canvas controls to open or fo
   supplied by the game or another event.
 
 **General** shows the canvas and **Advanced** shows the event XML. Both tabs edit the same draft.
-**Apply event** validates the draft and records one undoable project edit. **Discard** restores
-the accepted configuration after confirmation. Save the project to write the accepted changes to
-the working pack.
+**Apply event** validates the draft and records one undoable project edit. If a card is
+unconnected, use the validation link to find it on the canvas. **Discard** restores the accepted
+configuration after confirmation. Save the project to write the accepted changes to the working
+pack.

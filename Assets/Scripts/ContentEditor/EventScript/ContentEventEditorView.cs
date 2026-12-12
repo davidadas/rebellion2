@@ -13,7 +13,7 @@ using UnityEngine.UI;
 /// <summary>
 /// Edits a game's event draft through a draggable canvas and its block inspector.
 /// </summary>
-public sealed class ContentEventEditorView : UIBehaviour
+public sealed partial class ContentEventEditorView : UIBehaviour
 {
     private const float _sideBySideWidth = 970;
     private const float _paletteWidth = 254;
@@ -105,7 +105,12 @@ public sealed class ContentEventEditorView : UIBehaviour
     private RawImage previewTemplate;
 
     private readonly Dictionary<XElement, bool> expansion = new();
-    private readonly List<(LayoutElement Layout, SortableRowView[] Rows)> orderGroups = new();
+    private readonly List<(
+        LayoutElement Layout,
+        SortableRowView[] Rows,
+        RectTransform[] Details,
+        int Inset
+    )> orderGroups = new();
     private readonly Stack<(XElement Node, float Scroll)> inspectorHistory = new();
     private EventScriptCatalog catalog;
     private EventScriptCatalog paletteCatalog;
@@ -120,7 +125,12 @@ public sealed class ContentEventEditorView : UIBehaviour
     private string projectRoot;
     private string recordKey;
     private ContentEventCanvasLayout layout;
-    private (XElement Owner, EventScriptSlot Slot, string Title)? inspectorChoice;
+    private (
+        XElement Owner,
+        EventScriptSlot Slot,
+        string Title,
+        float ScrollOffset
+    )? inspectorChoice;
     private EventScriptConnection[] connectionChoices;
     private bool wired;
     private bool showingSource;
@@ -184,6 +194,7 @@ public sealed class ContentEventEditorView : UIBehaviour
         if (!sameEvent)
         {
             inspectorHistory.Clear();
+            messageExpansion.Clear();
             projectRoot = project.ProjectRootPath;
             layout = new ContentEventCanvasLayout(projectRoot, recordKey);
             selection = null;
@@ -529,6 +540,7 @@ public sealed class ContentEventEditorView : UIBehaviour
             return;
         }
         expansion.Clear();
+        messageExpansion.Clear();
         inspectorHistory.Clear();
         XElement previous = selection;
         bool staged = previous != null && layout.Staged.ContainsKey(previous);
@@ -715,15 +727,18 @@ public sealed class ContentEventEditorView : UIBehaviour
     }
 
     /// <summary>
-    /// Finds a block's background artwork for its card preview.
+    /// Finds direct background or overlay artwork for the card's thumbnail.
     /// </summary>
     /// <param name="node">The block displayed on the canvas.</param>
     /// <returns>The referenced image, or null when the block has none.</returns>
     private Texture BlockMedia(XElement node)
     {
-        XElement image = node.Element("BackgroundImage");
-        string path = (string)image?.Attribute("Path") ?? (string)image?.Element("Path");
-        return string.IsNullOrEmpty(path) ? null : assets?.GetTexture(path);
+        string background = MessageAssetPath(node.Element("BackgroundImage"));
+        string overlay = MessageAssetPath(node.Element("OverlayImage"));
+        Texture texture = string.IsNullOrWhiteSpace(background)
+            ? null
+            : assets?.GetTexture(background);
+        return texture ?? (string.IsNullOrWhiteSpace(overlay) ? null : assets?.GetTexture(overlay));
     }
 
     /// <summary>
@@ -731,12 +746,18 @@ public sealed class ContentEventEditorView : UIBehaviour
     /// </summary>
     /// <param name="node">The block owning the entries.</param>
     /// <param name="type">The block's schema declaration.</param>
-    /// <returns>The child elements represented by cards or card collections.</returns>
+    /// <param name="includeMessageDetails">Whether to count entries edited in a message inspector.</param>
+    /// <returns>The child blocks and slot wrappers.</returns>
     private IEnumerable<(XElement Element, EventScriptField Field)> BlockChildren(
         XElement node,
-        XmlSchemaType type
+        XmlSchemaType type,
+        bool includeMessageDetails = false
     ) =>
-        node.Elements()
+        (
+            !includeMessageDetails && node.Name.LocalName == "SendMessage"
+                ? Enumerable.Empty<XElement>()
+                : node.Elements()
+        )
             .Select(child => (Element: child, Field: catalog.Child(type, child.Name.LocalName)))
             .Where(child => child.Field is not { IsScalar: true, Repeats: false });
 
@@ -996,11 +1017,9 @@ public sealed class ContentEventEditorView : UIBehaviour
         CommitFocused();
         if (draft == null)
             return;
-        EventScriptField source = ConnectionField(block);
-        XElement moving = block.Parent != null ? block : null;
         BeginWire(
             block,
-            target => draft.Connections(target, source, moving).Any(),
+            target => Connections(target, block).Any(),
             target => DropConnection(block, target)
         );
     }
@@ -1047,13 +1066,78 @@ public sealed class ContentEventEditorView : UIBehaviour
         XElement block,
         bool sideways
     ) =>
-        draft
-            .Connections(source, ConnectionField(block), block.Parent != null ? block : null)
+        Connections(source, block)
             .Where(connection =>
                 sideways
-                    ? connection.Owner == source && connection.After == null
+                    ? connection.After == null
+                        && (connection.Owner == source || MessageOwner(connection.Owner) == source)
                     : connection.After == source || connection.Owner == draft.Event
             );
+
+    /// <summary>
+    /// Finds canvas placements, including message settings parked by an earlier layout.
+    /// </summary>
+    /// <param name="target">The canvas card receiving the wire.</param>
+    /// <param name="block">The card being connected.</param>
+    /// <returns>The available positions in the event draft.</returns>
+    private IEnumerable<EventScriptConnection> Connections(XElement target, XElement block)
+    {
+        EventScriptField field = ConnectionField(block);
+        XElement moving = block.Parent != null ? block : null;
+        foreach (EventScriptConnection connection in draft.Connections(target, field, moving))
+            yield return connection;
+
+        if (
+            field == null
+            || target?.Name.LocalName != "SendMessage"
+            || !layout.Staged.TryGetValue(block, out string path)
+        )
+            yield break;
+
+        string[] pathParts = path.Split('/');
+        int messageIndex = Array.IndexOf(pathParts, "SendMessage");
+        if (messageIndex < 0 || messageIndex == pathParts.Length - 1)
+            yield break;
+
+        foreach (EventScriptConnection connection in MessageDetailConnections(target, field))
+        {
+            IEnumerable<string> receiving = connection
+                .Owner.AncestorsAndSelf()
+                .TakeWhile(node => node != target)
+                .Reverse()
+                .Select(node => node.Name.LocalName);
+            if (connection.Container != null)
+                receiving = receiving.Append(connection.Container.Name);
+            if (receiving.SequenceEqual(pathParts.Skip(messageIndex + 1)))
+                yield return connection;
+        }
+    }
+
+    /// <summary>
+    /// Finds receiving slots inside a message for settings created as cards by older editors.
+    /// </summary>
+    /// <param name="message">The message receiving the setting.</param>
+    /// <param name="field">The parked card's schema declaration.</param>
+    /// <returns>The matching slots for the setting.</returns>
+    private IEnumerable<EventScriptConnection> MessageDetailConnections(
+        XElement message,
+        EventScriptField field
+    )
+    {
+        foreach (XElement owner in message.Descendants())
+        {
+            if (
+                catalog.Child(draft.TypeOf(owner.Parent), owner.Name.LocalName) is { } detail
+                && catalog.IsSlotWrapper(detail)
+            )
+                continue;
+            foreach (EventScriptConnection connection in draft.Connections(owner, field))
+            {
+                if (connection.After == null && connection.Owner == owner)
+                    yield return connection;
+            }
+        }
+    }
 
     /// <summary>
     /// Selects the fixed end of a wire and starts tracking its free end.
@@ -1086,20 +1170,16 @@ public sealed class ContentEventEditorView : UIBehaviour
     {
         if (draft == null)
             return;
-        EventScriptField source = ConnectionField(block);
         if (target == null)
         {
             canvas.CancelConnection();
-            if (block.Parent != null && source != null)
+            if (block.Parent != null && ConnectionField(block) != null)
                 DisconnectBlock(block);
             else
                 RenderInspector();
             return;
         }
-        PlaceConnection(
-            block,
-            draft.Connections(target, source, block.Parent != null ? block : null)
-        );
+        PlaceConnection(block, Connections(target, block));
     }
 
     /// <summary>
@@ -1141,7 +1221,8 @@ public sealed class ContentEventEditorView : UIBehaviour
 
         Vector2 position = layout.Positions[block];
         layout.Unstage(block);
-        layout.Positions[attached] = position;
+        if (MessageOwner(attached) is not { } message || message == attached)
+            layout.Positions[attached] = position;
         WriteStagedChange(block, slotPath, position, parkedInDraft: false);
         RevealBlock(attached);
     }
@@ -1303,13 +1384,16 @@ public sealed class ContentEventEditorView : UIBehaviour
         string maximum = (string)node.Attribute("MaximumTicks");
         if (minimum != null && maximum != null)
             return minimum + " to " + maximum + " ticks";
-        string subject = (string)node.Element("Subject");
-        if (!string.IsNullOrWhiteSpace(subject))
+        if (node.Name == "SendMessage")
         {
-            string recipient = references.NameOf(
-                (string)node.Attribute("RecipientFactionInstanceID")
+            string subject = (string)node.Element("Subject");
+            string recipient =
+                MessageRecipientBinding(node)
+                ?? references.NameOf((string)node.Attribute("RecipientFactionInstanceID"));
+            return string.Join(
+                "  ·  ",
+                new[] { subject, recipient }.Where(value => !string.IsNullOrWhiteSpace(value))
             );
-            return string.IsNullOrWhiteSpace(recipient) ? subject : subject + "  ·  " + recipient;
         }
         return string.Join(
             "  ·  ",
@@ -1442,8 +1526,11 @@ public sealed class ContentEventEditorView : UIBehaviour
         {
             foreach (EventScriptConnection connection in connectionChoices)
             {
+                XElement message = MessageOwner(connection.Owner);
+                bool inline = message != null && message != connection.Owner;
                 string caption =
                     connection.After != null ? "After " + BlockCaption(connection.After)
+                    : inline ? MessageConnectionCaption(connection)
                     : connection.Container == null ? "Inside " + BlockCaption(connection.Owner)
                     : EventScriptNaming.Section(
                         connection.Owner.Name.LocalName,
@@ -1452,7 +1539,7 @@ public sealed class ContentEventEditorView : UIBehaviour
                 Row(
                     inspectorScroll,
                     caption,
-                    string.Empty,
+                    inline ? MessageConnectionSummary(connection.Owner) : string.Empty,
                     42,
                     () => CompleteConnection(block, connection)
                 );
@@ -1648,7 +1735,7 @@ public sealed class ContentEventEditorView : UIBehaviour
     private void OpenChoices(XElement owner, EventScriptSlot slot, string title)
     {
         CommitFocused();
-        inspectorChoice = (owner, slot, title);
+        inspectorChoice = (owner, slot, title, InspectorOffset());
         inspectorSearch.SetTextWithoutNotify(string.Empty);
         inspectorSearch.GetComponent<TextInputHistory>().ClearHistory();
         RenderInspector();
@@ -1708,8 +1795,11 @@ public sealed class ContentEventEditorView : UIBehaviour
         }
         else if (inspectorChoice != null)
         {
+            var choice = inspectorChoice.Value;
             inspectorChoice = null;
             RenderInspector();
+            if (MessageOwner(choice.Owner) != null)
+                RestoreInspectorOffset(choice.ScrollOffset);
         }
         else if (inspectorHistory.TryPop(out var previous))
         {
@@ -1763,7 +1853,7 @@ public sealed class ContentEventEditorView : UIBehaviour
     /// <param name="node">The inspected block.</param>
     /// <returns>The visible card's element.</returns>
     private XElement CanvasSelection(XElement node) =>
-        IsActivationDetail(node) ? draft.Event : node;
+        IsActivationDetail(node) ? draft.Event : MessageOwner(node) ?? node;
 
     /// <summary>
     /// Renders a block's controls and its available structural edits.
@@ -1781,12 +1871,13 @@ public sealed class ContentEventEditorView : UIBehaviour
                 "This element has no field definition in the event schema.",
                 54
             );
+        else if (node.Name.LocalName == "SendMessage")
+            RenderMessageInspector(node);
         else if (type.Datatype != null)
             AddTextNodeField(node);
         else
         {
-            RenderImagePreview(node);
-            RenderFields(node, false);
+            RenderFields(node, false, preview: RenderImagePreview(node));
             RenderChildCommands(node);
         }
     }
@@ -1820,22 +1911,34 @@ public sealed class ContentEventEditorView : UIBehaviour
     /// Shows authored message artwork when the selected image has a resolvable pack path.
     /// </summary>
     /// <param name="node">The image block being inspected.</param>
-    private void RenderImagePreview(XElement node)
+    /// <param name="content">The column containing the image controls.</param>
+    /// <returns>The preview, or null for a block with no artwork preview.</returns>
+    private RawImage RenderImagePreview(XElement node, RectTransform content = null)
     {
         if (node.Name.LocalName is not ("BackgroundImage" or "OverlayImage"))
-            return;
-        string path = (string)node.Attribute("Path") ?? (string)node.Element("Path");
-        Texture2D texture = assets?.GetTexture(path);
-        if (texture == null)
-            return;
+            return null;
         Transform frame = Instantiate(
             previewTemplate.transform.parent,
-            inspectorScroll.ScrollArea.ContentRoot
+            content ?? inspectorScroll.ScrollArea.ContentRoot
         );
         RawImage image = frame.GetComponentInChildren<RawImage>(true);
+        UpdateImagePreview(node, image);
+        return image;
+    }
+
+    /// <summary>
+    /// Updates the preview beside an artwork field after its source changes.
+    /// </summary>
+    /// <param name="node">The authored image settings.</param>
+    /// <param name="image">The preview surface in the inspector.</param>
+    private void UpdateImagePreview(XElement node, RawImage image)
+    {
+        Texture2D texture = assets?.GetTexture(MessageAssetPath(node));
         image.texture = texture;
-        image.GetComponent<AspectRatioFitter>().aspectRatio = (float)texture.width / texture.height;
-        frame.gameObject.SetActive(true);
+        if (texture != null)
+            image.GetComponent<AspectRatioFitter>().aspectRatio =
+                (float)texture.width / texture.height;
+        image.transform.parent.gameObject.SetActive(texture != null);
     }
 
     /// <summary>
@@ -1843,7 +1946,16 @@ public sealed class ContentEventEditorView : UIBehaviour
     /// </summary>
     /// <param name="node">The owning block.</param>
     /// <param name="eventSettings">Whether the owner is the event itself.</param>
-    private void RenderFields(XElement node, bool eventSettings)
+    /// <param name="content">The nested inspector column, when supplied.</param>
+    /// <param name="include">An optional filter for the fields in this section.</param>
+    /// <param name="preview">The optional artwork preview beside these fields.</param>
+    private void RenderFields(
+        XElement node,
+        bool eventSettings,
+        RectTransform content = null,
+        Func<EventScriptField, bool> include = null,
+        RawImage preview = null
+    )
     {
         string owner = node.Name.LocalName;
         XmlSchemaType type = draft.TypeOf(node);
@@ -1855,12 +1967,13 @@ public sealed class ContentEventEditorView : UIBehaviour
                 field.Name switch
                 {
                     "Subject" => 0,
-                    "Body" => 1,
-                    "Type" => 2,
-                    "RecipientFactionInstanceID" or "RecipientFactionBinding" => 3,
-                    _ => 4,
+                    "RecipientFactionInstanceID" or "RecipientFactionBinding" => 1,
+                    "Body" => 2,
+                    _ => 3,
                 }
             );
+        if (include != null)
+            fields = fields.Where(include);
 
         foreach (EventScriptField field in fields)
         {
@@ -1885,7 +1998,7 @@ public sealed class ContentEventEditorView : UIBehaviour
                     : value;
             ContentEventFieldRow row = Instantiate(
                 fieldTemplate,
-                inspectorScroll.ScrollArea.ContentRoot
+                content ?? inspectorScroll.ScrollArea.ContentRoot
             );
             row.name = "EventField-" + field.Name;
             row.gameObject.SetActive(true);
@@ -1904,23 +2017,40 @@ public sealed class ContentEventEditorView : UIBehaviour
                     if (!draft.SetValue(node, field, changed))
                         return;
                     WriteDraft();
+                    XElement message = MessageOwner(node);
                     if (IsActivationDetail(node))
                         canvas.SetSummary(draft.Event, ActivationSummary());
+                    else if (message != null)
+                        canvas.SetSummary(message, Summary(message, draft.TypeOf(message)));
                     else
                         canvas.SetSummary(node, Summary(node, type));
-                    if (owner is "BackgroundImage" or "OverlayImage")
+                    if (preview != null)
                     {
-                        RenderFlow(false);
-                        RenderInspector();
+                        float offset = InspectorOffset();
+                        UpdateImagePreview(node, preview);
+                        if (message != null)
+                            RenderFlow(false);
+                        PositionOrderRows();
+                        Fit(inspectorScroll, false);
+                        RestoreInspectorOffset(offset);
                     }
                     if (
+                        node == message
+                        && field.Name == "RecipientFactionBinding"
+                        && string.IsNullOrWhiteSpace(value) != string.IsNullOrWhiteSpace(changed)
+                    )
+                        RefreshMessageInspector(0);
+                    else if (
                         string.IsNullOrEmpty(changed)
                         && draft
                             .Slots(node)
-                            .Any(slot => slot.IsChoice && slot.Options.Contains(field))
+                            .Any(slot =>
+                                slot.IsChoice
+                                && slot.Options.Any(option => option.Name == field.Name)
+                            )
                     )
                     {
-                        RenderInspector();
+                        RefreshInspectorAfterSetting(message);
                     }
                 }
             );
@@ -1931,11 +2061,12 @@ public sealed class ContentEventEditorView : UIBehaviour
     /// Binds one scalar collection entry to its own editable value.
     /// </summary>
     /// <param name="node">The repeated scalar element.</param>
-    private void AddTextNodeField(XElement node)
+    /// <param name="content">The nested inspector column, when supplied.</param>
+    private void AddTextNodeField(XElement node, RectTransform content = null)
     {
         ContentEventFieldRow row = Instantiate(
             fieldTemplate,
-            inspectorScroll.ScrollArea.ContentRoot
+            content ?? inspectorScroll.ScrollArea.ContentRoot
         );
         row.gameObject.SetActive(true);
         row.Bind(
@@ -1949,7 +2080,8 @@ public sealed class ContentEventEditorView : UIBehaviour
             {
                 node.Value = changed;
                 WriteDraft();
-                canvas.SetSummary(node, changed);
+                if (MessageOwner(node) == null)
+                    canvas.SetSummary(node, changed);
             }
         );
     }
@@ -1968,16 +2100,7 @@ public sealed class ContentEventEditorView : UIBehaviour
 
             string caption = EventScriptNaming.Section(node.Name.LocalName, slot.Name);
             XElement parent = slot.Parent(node);
-            XElement[] entries =
-                parent
-                    ?.Elements()
-                    .Where(entry =>
-                        slot.Options.Any(field =>
-                            field.Name == entry.Name && (!field.IsScalar || field.Repeats)
-                        )
-                    )
-                    .ToArray()
-                ?? Array.Empty<XElement>();
+            XElement[] entries = SlotEntries(node, slot);
             bool canAdd =
                 slot.Repeats || slot.Options.Any(field => !EventScriptSlot.HasEntry(parent, field));
             string action = (slot.Container?.Type?.Name ?? type) switch
@@ -2004,6 +2127,23 @@ public sealed class ContentEventEditorView : UIBehaviour
             InspectRows(entries);
         }
     }
+
+    /// <summary>
+    /// Gets the blocks or repeatable values stored in an author's slot.
+    /// </summary>
+    /// <param name="owner">The block declaring the slot.</param>
+    /// <param name="slot">The position containing the values.</param>
+    /// <returns>The authored entries in display order.</returns>
+    private static XElement[] SlotEntries(XElement owner, EventScriptSlot slot) =>
+        slot.Parent(owner)
+            ?.Elements()
+            .Where(entry =>
+                slot.Options.Any(field =>
+                    field.Name == entry.Name && (!field.IsScalar || field.Repeats)
+                )
+            )
+            .ToArray()
+        ?? Array.Empty<XElement>();
 
     /// <summary>
     /// Displays an existing block as a link to its inspector.
@@ -2059,11 +2199,18 @@ public sealed class ContentEventEditorView : UIBehaviour
     /// Embeds a sortable sequence in the same scroll area as the block fields.
     /// </summary>
     /// <param name="siblings">All movable blocks in one schema slot.</param>
-    private void RenderOrderRows(IReadOnlyList<XElement> siblings)
+    /// <param name="content">The message column receiving an inline list, when supplied.</param>
+    /// <param name="inset">The width occupied by the column's nested insets.</param>
+    private void RenderOrderRows(
+        IReadOnlyList<XElement> siblings,
+        RectTransform content = null,
+        int inset = 0
+    )
     {
         var group = new GameObject("Ordered blocks", typeof(RectTransform), typeof(LayoutElement));
-        group.transform.SetParent(inspectorScroll.ScrollArea.ContentRoot, false);
+        group.transform.SetParent(content ?? inspectorScroll.ScrollArea.ContentRoot, false);
         var rows = new SortableRowView[siblings.Count];
+        RectTransform[] details = content == null ? null : new RectTransform[siblings.Count];
         for (int index = 0; index < siblings.Count; index++)
         {
             int origin = index;
@@ -2071,14 +2218,20 @@ public sealed class ContentEventEditorView : UIBehaviour
             SortableRowView row = Instantiate(orderRowTemplate, group.transform);
             row.Render(
                 node.Name.LocalName,
-                BlockCaption(node),
+                details != null ? MessageItemCaption(node) : BlockCaption(node),
                 string.Empty,
-                Summary(node, draft.TypeOf(node)),
+                details != null ? MessageItemSummary(node) : Summary(node, draft.TypeOf(node)),
                 true
             );
             row.HoverChanged += entered => HoverInspectorBlock(node, entered);
             row.DragStarted += input =>
             {
+                if (
+                    details != null
+                    && input.pointerPressRaycast.gameObject?.transform.IsChildOf(row.Grip.transform)
+                        != true
+                )
+                    return;
                 orderMenu?.Hide();
                 orderDrag ??= new CardReorderDrag(inspectorScroll.ScrollArea, drawer);
                 orderDrag.Accent = OrderColor(ContentEditorColorRole.Accent);
@@ -2093,7 +2246,17 @@ public sealed class ContentEventEditorView : UIBehaviour
                 else
                     FitOrderRows();
             };
-            row.onClick.AddListener(() => InspectChild(node));
+            if (details == null)
+                row.onClick.AddListener(() => InspectChild(node));
+            else
+            {
+                row.onClick.AddListener(() => ToggleMessageEntry(node));
+                if (MessageEntryExpanded(node))
+                {
+                    AddMessageRemoveButton(row, node);
+                    details[index] = BuildMessageEntryEditor(row.Rect, node, inset);
+                }
+            }
             Button grip = row.Grip.GetComponent<Button>();
             grip.onClick.AddListener(() =>
             {
@@ -2109,7 +2272,7 @@ public sealed class ContentEventEditorView : UIBehaviour
             row.gameObject.SetActive(true);
             rows[index] = row;
         }
-        orderGroups.Add((group.GetComponent<LayoutElement>(), rows));
+        orderGroups.Add((group.GetComponent<LayoutElement>(), rows, details, inset));
     }
 
     /// <summary>
@@ -2122,11 +2285,26 @@ public sealed class ContentEventEditorView : UIBehaviour
         ScrollAreaView scroll = inspectorScroll.ScrollArea;
         int inset = scroll.ContentRoot.GetComponent<VerticalLayoutGroup>().padding.horizontal;
         int width = Mathf.Max(1, Mathf.FloorToInt(scroll.ViewportWidth) - inset);
-        foreach (var (layout, rows) in orderGroups)
+        foreach (var (layout, rows, details, nestedInset) in orderGroups)
         {
             int top = 0;
-            foreach (SortableRowView row in rows)
-                top += row.Place(0, top, width) + SortableRowView.Gap;
+            int rowWidth = Mathf.Max(1, width - nestedInset);
+            for (int index = 0; index < rows.Length; index++)
+            {
+                SortableRowView row = rows[index];
+                RectTransform editor = details?[index];
+                int height = row.Place(0, top, rowWidth, editor == null ? 0 : _messageRemoveWidth);
+                if (editor != null)
+                {
+                    UILayout.SetSourceRect(editor, 0, height, rowWidth, 0);
+                    LayoutRebuilder.ForceRebuildLayoutImmediate(editor);
+                    int editorHeight = Mathf.CeilToInt(LayoutUtility.GetPreferredHeight(editor));
+                    editor.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, editorHeight);
+                    height += editorHeight;
+                    row.Rect.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, height);
+                }
+                top += height + SortableRowView.Gap;
+            }
             layout.preferredHeight = top - SortableRowView.Gap;
         }
     }
@@ -2204,7 +2382,9 @@ public sealed class ContentEventEditorView : UIBehaviour
             .Where(node => !node.Ancestors().Any(selected.Contains))
             .ToArray();
 
-        int count = blocks.Sum(node => layout.Staged.ContainsKey(node) ? 1 : CountCards(node));
+        int count = blocks.Sum(node =>
+            layout.Staged.ContainsKey(node) ? 1 : CountRemovableBlocks(node)
+        );
         XElement gate = root.Element("Conditionals");
         if (
             gate?.HasElements == true
@@ -2227,17 +2407,17 @@ public sealed class ContentEventEditorView : UIBehaviour
     }
 
     /// <summary>
-    /// Counts the cards belonging to a block, including its currently collapsed children.
+    /// Counts the blocks affected by a deletion, including entries edited inside a message.
     /// </summary>
     /// <param name="node">The block whose subtree will be removed.</param>
-    /// <returns>The number of cards represented by the subtree.</returns>
-    private int CountCards(XElement node) =>
+    /// <returns>The number of blocks represented by the subtree.</returns>
+    private int CountRemovableBlocks(XElement node) =>
         1
-        + BlockChildren(node, draft.TypeOf(node))
+        + BlockChildren(node, draft.TypeOf(node), includeMessageDetails: true)
             .Sum(child =>
                 child.Field != null && catalog.IsSlotWrapper(child.Field)
-                    ? child.Element.Elements().Sum(CountCards)
-                    : CountCards(child.Element)
+                    ? child.Element.Elements().Sum(CountRemovableBlocks)
+                    : CountRemovableBlocks(child.Element)
             );
 
     /// <summary>
@@ -2299,6 +2479,7 @@ public sealed class ContentEventEditorView : UIBehaviour
         foreach (XElement element in block.DescendantsAndSelf())
         {
             expansion.Remove(element);
+            messageExpansion.Remove(element);
             layout.Positions.Remove(element);
         }
     }
@@ -2312,6 +2493,16 @@ public sealed class ContentEventEditorView : UIBehaviour
         if (node == null)
             return;
         WriteDraft();
+        if (node != selection && MessageOwner(node) is { } message && message == selection)
+        {
+            float offset = inspectorChoice?.ScrollOffset ?? InspectorOffset();
+            inspectorChoice = null;
+            ExpandMessageDetails(node, message);
+            if (IsMessageArtwork(node))
+                RenderFlow(false);
+            RefreshMessageInspector(offset);
+            return;
+        }
         RevealBlock(node);
     }
 
@@ -2322,6 +2513,11 @@ public sealed class ContentEventEditorView : UIBehaviour
     /// <param name="bringIntoView">Whether to pan to the card if it is outside the view.</param>
     private void RevealBlock(XElement node, bool bringIntoView = true)
     {
+        if (MessageOwner(node) is { } message && message != node)
+        {
+            ExpandMessageDetails(node, message);
+            node = message;
+        }
         selection = node;
         inspecting = true;
         compactPaletteOpen = false;
@@ -2365,6 +2561,7 @@ public sealed class ContentEventEditorView : UIBehaviour
     /// <param name="first">The primary slot command.</param>
     /// <param name="hover">The optional pointer enter and exit callback.</param>
     /// <param name="section">Whether the row labels a child collection.</param>
+    /// <param name="content">The nested column receiving the row, when supplied.</param>
     private void Row(
         ScrollAreaLayout scroll,
         string caption,
@@ -2373,10 +2570,14 @@ public sealed class ContentEventEditorView : UIBehaviour
         Action click = null,
         (string, Action) first = default,
         Action<bool> hover = null,
-        bool section = false
+        bool section = false,
+        RectTransform content = null
     )
     {
-        ContentEventEditorRow row = Instantiate(rowTemplate, scroll.ScrollArea.ContentRoot);
+        ContentEventEditorRow row = Instantiate(
+            rowTemplate,
+            content ?? scroll.ScrollArea.ContentRoot
+        );
         row.gameObject.SetActive(true);
         row.Bind(caption, detail, height, click, first, hover, section);
     }

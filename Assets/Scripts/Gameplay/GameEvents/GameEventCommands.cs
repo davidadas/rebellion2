@@ -85,10 +85,10 @@ namespace Rebellion.Gameplay.GameEvents
         }
 
         /// <summary>
-        /// Validates one event's schedule, scope, trigger, and binding contracts without runtime state.
+        /// Validates one event's schedule, scope, trigger, binding, and action contracts.
         /// </summary>
         /// <param name="gameEvent">The authored definition being loaded or edited.</param>
-        /// <exception cref="InvalidOperationException">Thrown when the definition has an invalid activation contract.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the definition has an invalid contract.</exception>
         public static void ValidateDefinition(GameEvent gameEvent)
         {
             if (string.IsNullOrWhiteSpace(gameEvent.InstanceID))
@@ -240,6 +240,16 @@ namespace Rebellion.Gameplay.GameEvents
             {
                 switch (action)
                 {
+                    case SendMessageAction message:
+                        if (
+                            string.IsNullOrWhiteSpace(message.RecipientFactionInstanceID)
+                            && string.IsNullOrWhiteSpace(message.RecipientFactionBinding)
+                        )
+                            throw new InvalidOperationException(
+                                "SendMessage requires a recipient faction instance ID or binding."
+                            );
+                        MessageMediaResolver.ValidateSources(message);
+                        break;
                     case TriggerDuelAction duel:
                         ValidateTriggerDuelAction(gameEvent, duel);
                         break;

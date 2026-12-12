@@ -204,8 +204,7 @@ internal static class EventScriptDescriptions
                 "Changes a saved number that any event can read. Use it to count something or remember what happened in the story.",
             ("RevealToFaction", _) =>
                 "Gives the chosen faction up-to-date intel about a planet or selected objects.",
-            ("SendMessage", _) =>
-                "Sends a campaign message to the faction you choose. You can include artwork, sound, and a voice line.",
+            ("SendMessage", _) => "Sends a campaign message to the faction you choose.",
             ("ChangeEnergyCapacity", _) =>
                 "Adds or removes energy capacity on the selected planets.",
             ("ChangeRawResourceNodes", _) =>

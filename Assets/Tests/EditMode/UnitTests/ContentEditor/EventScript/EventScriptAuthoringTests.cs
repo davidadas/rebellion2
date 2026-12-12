@@ -102,7 +102,8 @@ namespace Rebellion.Tests.ContentEditor.EventScript
         {
             EventScriptAuthoring draft = MakeDraft(
                 "<Schedule><At Tick='10'/></Schedule>"
-                    + "<Actions><SendMessage/><SetNodeState InstanceID='OFFICER' State='Inactive'/></Actions>"
+                    + "<Actions><SendMessage RecipientFactionInstanceID='FACTION'/>"
+                    + "<SetNodeState InstanceID='OFFICER' State='Inactive'/></Actions>"
             );
 
             draft.Move(draft.Event.Element("Actions").Element("SetNodeState"), -1);
