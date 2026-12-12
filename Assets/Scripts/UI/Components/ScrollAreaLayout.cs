@@ -26,6 +26,15 @@ public sealed class ScrollAreaLayout : MonoBehaviour
     public ScrollAreaView ScrollArea => scrollArea;
 
     /// <summary>
+    /// Gets the usable width from the current pane bounds before the next scroll layout.
+    /// </summary>
+    public float ViewportWidth =>
+        Mathf.Max(
+            1,
+            ((RectTransform)transform).rect.width - viewportInset.x - scrollbarWidth - scrollbarGap
+        );
+
+    /// <summary>
     /// Associates the responsive layout with an authored scroll control.
     /// </summary>
     /// <param name="view">The reusable scrolling control.</param>
@@ -45,10 +54,7 @@ public sealed class ScrollAreaLayout : MonoBehaviour
         Rect rect = ((RectTransform)transform).rect;
         scrollArea.SetLayout(
             viewportInset,
-            new Vector2(
-                Mathf.Max(1, rect.width - viewportInset.x - scrollbarWidth - scrollbarGap),
-                Mathf.Max(1, rect.height - viewportInset.y)
-            ),
+            new Vector2(ViewportWidth, Mathf.Max(1, rect.height - viewportInset.y)),
             new Vector2(rect.width - scrollbarWidth, viewportInset.y),
             new Vector2(scrollbarWidth, Mathf.Max(24, rect.height - viewportInset.y))
         );

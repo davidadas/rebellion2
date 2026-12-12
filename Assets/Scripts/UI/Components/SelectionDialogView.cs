@@ -41,6 +41,7 @@ public sealed class SelectionDialogView : MonoBehaviour, ICancelable
     private ItemSelection selection;
     private Action<IReadOnlyDictionary<string, int>> accepted;
     private bool quantities;
+    private bool singleChoice;
     private bool bound;
     private (
         float PanelHeight,
@@ -113,13 +114,15 @@ public sealed class SelectionDialogView : MonoBehaviour, ICancelable
     /// <param name="confirmed">The callback receiving an accepted draft.</param>
     /// <param name="quantityLabel">The quantity column title, or null for a set selection.</param>
     /// <param name="compact">Whether to fit the initial number of options.</param>
+    /// <param name="singleChoice">Whether selecting a row replaces the previous selection.</param>
     public void Show(
         string title,
         IReadOnlyDictionary<string, string> choices,
         IReadOnlyDictionary<string, int> current,
         Action<IReadOnlyDictionary<string, int>> confirmed,
         string quantityLabel = null,
-        bool compact = false
+        bool compact = false,
+        bool singleChoice = false
     )
     {
         Bind();
@@ -128,6 +131,7 @@ public sealed class SelectionDialogView : MonoBehaviour, ICancelable
         selection = new ItemSelection(current);
         accepted = confirmed;
         quantities = quantityLabel != null;
+        this.singleChoice = singleChoice;
         quantityHeading.text = quantityLabel ?? string.Empty;
         options = choices
             .Concat(
@@ -143,6 +147,35 @@ public sealed class SelectionDialogView : MonoBehaviour, ICancelable
         FitList(compact);
         scroll.SetContentHeight(0, true);
         Render();
+    }
+
+    /// <summary>
+    /// Opens a searchable picker for one named value.
+    /// </summary>
+    /// <param name="title">The field or command being selected.</param>
+    /// <param name="choices">The available keys and names.</param>
+    /// <param name="current">The currently selected key, if any.</param>
+    /// <param name="confirmed">The action receiving the confirmed key.</param>
+    public void ShowSingle(
+        string title,
+        IReadOnlyDictionary<string, string> choices,
+        string current,
+        Action<string> confirmed
+    )
+    {
+        Dictionary<string, int> selected = new(StringComparer.Ordinal);
+        if (!string.IsNullOrEmpty(current))
+            selected.Add(current, 1);
+        Show(
+            title,
+            choices,
+            selected,
+            values => confirmed(values.Keys.SingleOrDefault()),
+            compact: true,
+            singleChoice: true
+        );
+        search.Select();
+        search.ActivateInputField();
     }
 
     /// <summary>
@@ -211,7 +244,8 @@ public sealed class SelectionDialogView : MonoBehaviour, ICancelable
     /// <summary>
     /// Reuses standard checkbox/input rows for matching options.
     /// </summary>
-    private void Render()
+    /// <param name="resetScroll">Whether the current scroll position should reset.</param>
+    private void Render(bool resetScroll = true)
     {
         foreach (SelectionOptionView row in rows)
             row.gameObject.SetActive(false);
@@ -253,7 +287,7 @@ public sealed class SelectionDialogView : MonoBehaviour, ICancelable
             );
             index++;
         }
-        scroll.SetContentHeight(index * 64, true);
+        scroll.SetContentHeight(index * 64, resetScroll);
         RefreshSummary();
     }
 
@@ -264,6 +298,12 @@ public sealed class SelectionDialogView : MonoBehaviour, ICancelable
     /// <param name="amount">Its selected quantity.</param>
     private void Change(string key, int amount)
     {
+        if (singleChoice && amount > 0 && !selection.Counts.ContainsKey(key))
+        {
+            selection = new ItemSelection(new Dictionary<string, int> { [key] = 1 });
+            Render(resetScroll: false);
+            return;
+        }
         selection.SetCount(key, amount);
         RefreshSummary();
     }

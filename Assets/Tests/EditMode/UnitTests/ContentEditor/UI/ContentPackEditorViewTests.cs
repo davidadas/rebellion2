@@ -146,7 +146,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(
                 view.GetComponentsInChildren<ContentEditorRecordRowView>()
                     .Select(row => row.Node.Caption),
-                Is.EqualTo(new[] { "Factions", "Galaxy", "Units" })
+                Is.EqualTo(new[] { "Factions", "Galaxy", "Game events", "Units" })
             );
             Assert.That(
                 view.GetComponentsInChildren<Button>().Any(button => button.name == "Tab3"),

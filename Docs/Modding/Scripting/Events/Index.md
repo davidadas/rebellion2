@@ -27,6 +27,17 @@ An event with a `Schedule` is driven by campaign time. An event with `Triggers` 
 
 ## Adding an event
 
+In the content editor, open **Game events** and choose **Add game event**. Use **When** to choose a
+campaign schedule or gameplay trigger, **Only if** to add conditions, and **Then** to add the actions
+in the order they should run. To start with a player message, choose **Send a message** and pick its
+recipient by faction name.
+
+Choose **Apply event**, then save your project to keep the changes. **Test in game** opens the
+campaign test menu for your working content. The **XML** tab gives you direct access to the
+current event's source.
+
+## Editing the XML
+
 Open the standard game-event catalog:
 
 ```text

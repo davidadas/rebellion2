@@ -469,9 +469,9 @@ namespace Rebellion.Tests.ContentEditor.UI
                 {
                     "Factions",
                     "Galaxy",
+                    "Game events",
                     "Units",
                     "Officer traits",
-                    "Game events",
                     "Interfaces",
                     "Pack settings",
                 },
@@ -479,22 +479,25 @@ namespace Rebellion.Tests.ContentEditor.UI
             );
             Assert.That(
                 navigation.GetRows(string.Empty, advanced: false).Select(node => node.Caption),
-                Is.EqualTo(new[] { "Factions", "Galaxy", "Units" })
+                Is.EqualTo(new[] { "Factions", "Galaxy", "Game events", "Units" })
             );
             Assert.That(
                 navigation.Find("units").Children.Select(node => node.Caption),
                 Does.Contain("Buildings")
             );
-            Assert.IsEmpty(navigation.GetRows("Game events", advanced: false));
+            Assert.That(
+                navigation.GetCreationCatalogs(advanced: false).Select(catalog => catalog.Name),
+                Does.Contain("Game events")
+            );
             string[] expected =
             {
                 "Pack settings",
                 "Galaxy map",
+                "Game events",
                 "Buildings",
                 "Capital ships",
                 "Officers",
                 "Officer traits",
-                "Game events",
             };
             CollectionAssert.AreEqual(
                 expected,

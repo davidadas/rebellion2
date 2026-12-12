@@ -214,6 +214,9 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     private ContentEditorXmlView xml;
 
     [SerializeField]
+    private ContentEditorEventView eventEditor;
+
+    [SerializeField]
     private ContextMenuView menu;
 
     [SerializeField]
@@ -548,6 +551,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             || referenceTab == null
             || missionPresentationTab == null
             || xml == null
+            || eventEditor == null
             || checkmark == null
             || tabRoot == null
             || map == null
@@ -652,6 +656,9 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         xml.ApplyRequested += ApplyXmlDraft;
         xml.DiscardRequested += RequestDiscardXml;
         xml.ScopeRequested += RequestXmlScope;
+        eventEditor.ApplyRequested += RequestApplyEvent;
+        eventEditor.DiscardRequested += RequestDiscardEvent;
+        eventEditor.PlayRequested += ShowEventTest;
         duplicateButton.onClick.AddListener(DuplicateRecord);
         resetSectionButton.onClick.AddListener(RequestSectionReset);
         addUnitButton.onClick.AddListener(AddUnit);
@@ -713,6 +720,9 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             xml.ApplyRequested -= ApplyXmlDraft;
             xml.DiscardRequested -= RequestDiscardXml;
             xml.ScopeRequested -= RequestXmlScope;
+            eventEditor.ApplyRequested -= RequestApplyEvent;
+            eventEditor.DiscardRequested -= RequestDiscardEvent;
+            eventEditor.PlayRequested -= ShowEventTest;
             form.WidthChanged -= HandleFieldAreaResize;
             form.AddMessageRequested -= ShowAddMessageMenu;
             form.MissionReportOverrideRequested -= ForwardMissionReportOverride;
@@ -956,6 +966,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         }
         StopAudioPreview();
         xml.Clear();
+        eventEditor.Clear();
         form.Clear();
         selectedRecord = null;
         selectedPage = null;
@@ -1087,6 +1098,8 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <returns>True when the current form contains no rejected drafts.</returns>
     public bool CommitFields()
     {
+        if (eventEditor.HasDraft && !ApplyEventDraft())
+            return false;
         if (selectedRecord != null && xml.HasDraft)
         {
             if (!ApplyXml())
@@ -1562,6 +1575,8 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         HideValidationIssues();
         form.ResetGenerationSelection();
         xml.Clear();
+        eventEditor.Clear();
+        eventEditor.gameObject.SetActive(false);
         FinishMapEdit();
         map.Clear();
         StopAudioPreview();
@@ -2358,14 +2373,17 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <summary>
     /// Presents playable factions and test settings from the current authored scenario.
     /// </summary>
-    private void ShowTestMenu()
+    private void ShowTestMenu() => ShowTestMenu(testButton);
+
+    /// <summary>
+    /// Presents the current scenario's playable factions from the requesting test control.
+    /// </summary>
+    /// <param name="anchor">The button that opened the test menu.</param>
+    private void ShowTestMenu(Button anchor)
     {
         if (project == null)
         {
-            ShowMenu(
-                testButton,
-                new ContentEditorMenuCommand("Open a project first", enabled: false)
-            );
+            ShowMenu(anchor, new ContentEditorMenuCommand("Open a project first", enabled: false));
             return;
         }
         ContentPackEditorRecord[] scenarios = catalogs
@@ -2426,7 +2444,17 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                     .ToArray()
             )
         );
-        ShowMenu(testButton, commands.ToArray());
+        ShowMenu(anchor, commands.ToArray());
+    }
+
+    /// <summary>
+    /// Applies the event draft before offering a campaign test from the event editor.
+    /// </summary>
+    /// <param name="anchor">The event editor's test button.</param>
+    private void ShowEventTest(Button anchor)
+    {
+        if (CommitFields())
+            ShowTestMenu(anchor);
     }
 
     /// <summary>
@@ -2491,6 +2519,8 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         selectedRecord = record;
         selectedPage = data.Page;
         section = data.Section;
+        eventEditor.gameObject.SetActive(false);
+        eventEditor.Clear();
         if (
             !navigatingValidationIssue
             && section == "Interfaces"
@@ -2572,7 +2602,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             return;
         if (!CommitFields())
             return;
-        if (!advancedEditing && !IsNormalSection(name))
+        if (!advancedEditing && selectedRecord?.Kind != "GameEvent" && !IsNormalSection(name))
         {
             SetEditingMode(advanced: true);
             RenderRecords(revealSelection: false);
@@ -2589,6 +2619,11 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     internal void RenderSection(string name)
     {
         section = name;
+        if (selectedRecord?.Kind == "GameEvent")
+        {
+            ShowEventConfiguration();
+            return;
+        }
         RenderTabSelection();
         bool advanced = section == "Advanced";
         if (advanced)
@@ -2618,7 +2653,9 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// </summary>
     private void BindInspectorXml()
     {
-        if (selectedPage?.Key == ContentEditorMainMenuSettings.PageKey)
+        if (selectedRecord?.Kind == "GameEvent")
+            xml.Bind(selectedRecord, fields: null);
+        else if (selectedPage?.Key == ContentEditorMainMenuSettings.PageKey)
             xml.BindScopes(ContentEditorMainMenuSettings.GetXmlScopes(project, selectedRecord));
         else if (selectedPage?.Key == ContentEditorContentSections.ConfirmationWindowPageKey)
         {
@@ -2692,6 +2729,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     {
         if (selectedRecord == null)
             return;
+        advancedTab.GetComponentInChildren<TMP_Text>(true).text = "Advanced";
         advancedTab.gameObject.SetActive(
             !selectedRecord.Catalog.Document.IsModManifest
                 && selectedRecord.Kind != "PlanetSectors"
@@ -3060,19 +3098,88 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     }
 
     /// <summary>
-    /// Shows a complete event configuration instead of an incomplete generated action form.
+    /// Switches between visual event authoring and the complete source editor.
     /// </summary>
     private void ShowEventConfiguration()
     {
         form.Clear();
-
         form.HidePreview();
         map.gameObject.SetActive(false);
         form.gameObject.SetActive(false);
-        tabRoot.gameObject.SetActive(false);
         resetSectionButton.gameObject.SetActive(false);
-        xml.Show(eventConfiguration: true);
+
+        foreach (Transform child in tabRoot)
+            child.gameObject.SetActive(
+                child == propertiesTab.transform || child == advancedTab.transform
+            );
+        tabRoot.gameObject.SetActive(true);
+        bool source = section == "Advanced";
+        propertiesTab.GetComponentInChildren<TMP_Text>(true).text = "Event builder";
+        advancedTab.GetComponentInChildren<TMP_Text>(true).text = "XML";
+        propertiesTab.transform.Find("Selection").gameObject.SetActive(!source);
+        advancedTab.transform.Find("Selection").gameObject.SetActive(source);
+        var tabs = new (RectTransform Rect, float Width)[]
+        {
+            ((RectTransform)propertiesTab.transform, 126),
+            ((RectTransform)advancedTab.transform, 64),
+        };
+        inspectorTop = 102 + UILayout.ArrangeWrappingRow(tabs, tabRoot.rect.width, 34, 6);
+        tabRoot.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, inspectorTop - 102);
+        xml.SetHeaderOffset(inspectorTop);
+        ((RectTransform)eventEditor.transform).offsetMax = new Vector2(0, -inspectorTop);
+        if (source)
+        {
+            eventEditor.gameObject.SetActive(false);
+            xml.Show();
+        }
+        else
+        {
+            xml.Hide();
+            eventEditor.Show(project, selectedRecord, selectionDialog, confirmation);
+        }
     }
+
+    /// <summary>
+    /// Validates and applies visual edits through the existing event submission contract.
+    /// </summary>
+    /// <returns>Whether the draft was accepted.</returns>
+    private bool ApplyEventDraft()
+    {
+        if (eventEditor.InputError is string inputError)
+        {
+            eventEditor.SetFeedback(inputError);
+            return false;
+        }
+        try
+        {
+            XmlSubmitted?.Invoke(
+                new ContentEditorXmlScope(
+                    selectedRecord,
+                    selectedRecord.Element,
+                    selectedRecord.Name
+                ),
+                eventEditor.Text,
+                0
+            );
+            return true;
+        }
+        catch (Exception error)
+        {
+            eventEditor.SetFeedback(error.Message);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Applies edits to the currently displayed event.
+    /// </summary>
+    private void RequestApplyEvent() => ApplyEventDraft();
+
+    /// <summary>
+    /// Requests confirmation before restoring the last applied event.
+    /// </summary>
+    private void RequestDiscardEvent() =>
+        confirmation.Show("Discard unapplied event changes?", "Discard", eventEditor.ResetDraft);
 
     /// <summary>
     /// Previews a media reference without changing the authored path.
@@ -3939,11 +4046,12 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <param name="isAuthoredDocument">Whether the edit was made to the source file.</param>
     internal void ShowAppliedXml(ContentPackEditorRecord record, int index, bool isAuthoredDocument)
     {
+        bool eventSource = record.Kind == "GameEvent" && section == "Advanced";
         selectedRecord = record;
         RenderProject(project, assets);
         if (isAuthoredDocument)
             ShowValidationDocument(record.Catalog, null);
-        else if (selectedRecord.Kind != "GameEvent")
+        else if (eventSource || selectedRecord.Kind != "GameEvent")
         {
             ShowSection("Advanced");
             xml.SelectScope(Mathf.Min(index, xml.ScopeCount - 1));

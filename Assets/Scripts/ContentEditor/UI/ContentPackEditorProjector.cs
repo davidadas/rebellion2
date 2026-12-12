@@ -38,7 +38,7 @@ internal static class ContentPackEditorProjector
             )
                 ? "Interfaces"
                 : "Colors";
-        if (record?.Catalog.IsMap == true)
+        if (record?.Catalog.IsMap == true || record?.Kind == "GameEvent")
             section = "General";
         return new ContentPackEditorSelection(record, visiblePage, sector, section);
     }

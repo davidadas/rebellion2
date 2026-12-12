@@ -912,6 +912,7 @@ public sealed class ContentEditorNavigation
             return false;
         return record == null
             || page?.Key.StartsWith("factions/", StringComparison.Ordinal) == true
+            || record.Catalog.CanAddEvent
             || record.Catalog.Name is "Factions" or "Galaxy map" or "Mod settings"
             || _unitCategories.Contains(record.Catalog.Name);
     }
@@ -927,10 +928,15 @@ public sealed class ContentEditorNavigation
     /// Checks the shared navigation visibility for Simplified mode.
     /// </summary>
     /// <param name="node">The navigation entry.</param>
-    /// <returns>Whether the entry can appear under Factions, Galaxy, or Units.</returns>
+    /// <returns>Whether the entry can appear in Simplified mode.</returns>
     private static bool IsNormalNode(ContentEditorTreeNode node) =>
         node.Depth == 0
-            ? node.Key is "factions" or "galaxy" or "units" or "category/Mod settings"
+            ? node.Key
+                is "factions"
+                    or "galaxy"
+                    or "units"
+                    or "category/Game events"
+                    or "category/Mod settings"
             : node.Key
                 is not (
                     ContentEditorContentSections.NeutralThemePageKey
@@ -1281,10 +1287,10 @@ public sealed class ContentEditorNavigation
         {
             "Factions" => 0,
             "Galaxy" => 1,
-            "Units" => 2,
-            "Officer traits" => 3,
+            "Game events" => 2,
+            "Units" => 3,
+            "Officer traits" => 4,
             "Missions" => 5,
-            "Game events" => 6,
             "Game rules" => 7,
             "Reference" => 8,
             "Starting setup" => 10,

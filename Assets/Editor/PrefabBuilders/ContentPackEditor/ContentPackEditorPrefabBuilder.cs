@@ -731,6 +731,7 @@ public static class ContentPackEditorPrefabBuilder
         discardXml.gameObject.SetActive(false);
         Assign(xmlView, "discardButton", discardXml);
         xmlRoot.gameObject.SetActive(false);
+        BuildEventEditor(editor, view);
         BuildMap(editor, view);
 
         Image transfers = Surface("Downloads", canvasRoot, ContentEditorColorRole.Background);
@@ -1320,6 +1321,76 @@ public static class ContentPackEditorPrefabBuilder
         rect.pivot = Vector2.up;
         rect.offsetMin = new Vector2(left, -top - height);
         rect.offsetMax = new Vector2(-right, -top);
+    }
+
+    /// <summary>
+    /// Builds the event cards' shared controls and the fixed authoring footer.
+    /// </summary>
+    /// <param name="parent">The inspector pane.</param>
+    /// <param name="workspace">The editor workspace receiving the event view.</param>
+    private static void BuildEventEditor(Transform parent, ContentPackEditorView workspace)
+    {
+        RectTransform root = Layer("EventBuilder", parent);
+        Stretch(root, 0, 136, 0, 0);
+        ContentEditorEventView view = root.gameObject.AddComponent<ContentEditorEventView>();
+        Assign(workspace, "eventEditor", view);
+
+        ScrollAreaLayout cards = Scroll("EventCards", root);
+        Stretch((RectTransform)cards.transform, 0, 0, 0, 96);
+        Assign(view, "scroll", cards);
+
+        TMP_Text feedback = Label("EventFeedback", root, string.Empty, 15, muted: true);
+        Stretch(feedback.rectTransform, 10, 0, 10, 0);
+        feedback.rectTransform.anchorMin = Vector2.zero;
+        feedback.rectTransform.anchorMax = Vector2.right;
+        feedback.rectTransform.offsetMin = new Vector2(10, 58);
+        feedback.rectTransform.offsetMax = new Vector2(-10, 92);
+        feedback.textWrappingMode = TextWrappingModes.Normal;
+        Assign(view, "feedback", feedback);
+
+        RectTransform footer = Layer("EventActions", root);
+        footer.anchorMin = Vector2.zero;
+        footer.anchorMax = Vector2.right;
+        footer.offsetMin = new Vector2(10, 16);
+        footer.offsetMax = new Vector2(-10, 52);
+        HorizontalLayoutGroup commands = footer.gameObject.AddComponent<HorizontalLayoutGroup>();
+        commands.spacing = 8;
+        commands.childControlWidth = commands.childControlHeight = true;
+        commands.childForceExpandWidth = false;
+        commands.childForceExpandHeight = true;
+
+        Button apply = Button("ApplyEvent", footer, "Apply event");
+        Button discard = PlainButton("DiscardEvent", footer, "Discard edits");
+        Button play = Button("TestEvent", footer, "Test in game");
+        apply.gameObject.AddComponent<LayoutElement>().preferredWidth = 124;
+        discard.gameObject.AddComponent<LayoutElement>().preferredWidth = 108;
+        play.gameObject.AddComponent<LayoutElement>().preferredWidth = 132;
+        Assign(view, "apply", apply);
+        Assign(view, "discard", discard);
+        Assign(view, "play", play);
+
+        TMP_Text label = Label("EventLabelTemplate", root, string.Empty);
+        TMP_InputField input = Input("EventInputTemplate", root, string.Empty);
+        Button button = PlainButton("EventButtonTemplate", root, string.Empty);
+        Button choice = Button("EventChoiceTemplate", root, string.Empty);
+        Image choiceSurface = choice.GetComponent<Image>();
+        Outline border = choiceSurface.gameObject.AddComponent<Outline>();
+        border.effectDistance = new Vector2(1, -1);
+        border.useGraphicAlpha = false;
+        BindColor(choiceSurface, ContentEditorColorRole.Input, choice);
+        TMP_Text choiceLabel = choice.GetComponentInChildren<TMP_Text>();
+        Stretch(choiceLabel.rectTransform, 10, 0, 34, 0);
+        BindColor(choiceLabel, ContentEditorColorRole.Text);
+        AddDropdownArrow(choice.transform);
+        label.gameObject.SetActive(false);
+        input.gameObject.SetActive(false);
+        button.gameObject.SetActive(false);
+        choice.gameObject.SetActive(false);
+        Assign(view, "labelTemplate", label);
+        Assign(view, "inputTemplate", input);
+        Assign(view, "buttonTemplate", button);
+        Assign(view, "choiceTemplate", choice);
+        root.gameObject.SetActive(false);
     }
 
     /// <summary>
