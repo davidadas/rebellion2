@@ -58,6 +58,10 @@ namespace Rebellion.Game.Units
         // Manufacture Info.
         public string ProducerOwnerID { get; set; }
         public string ProducerPlanetID { get; set; }
+
+        [PersistableMember(Name = nameof(IManufacturable.ManufacturingDestinationID))]
+        string IManufacturable.ManufacturingDestinationID { get; set; }
+
         public long ManufacturingQueueSequence { get; set; }
         public int ConstructionCost { get; set; }
         public int MaintenanceCost { get; set; }
@@ -569,9 +573,6 @@ namespace Rebellion.Game.Units
             copy.BackgroundImagePath = BackgroundImagePath;
             copy.ShipNamePoolID = ShipNamePoolID;
             copy._hasAssignedName = _hasAssignedName;
-            copy.ProducerOwnerID = ProducerOwnerID;
-            copy.ProducerPlanetID = ProducerPlanetID;
-            copy.ManufacturingQueueSequence = ManufacturingQueueSequence;
             copy.ConstructionCost = ConstructionCost;
             copy.MaintenanceCost = MaintenanceCost;
             copy.BaseBuildSpeed = BaseBuildSpeed;
@@ -605,8 +606,7 @@ namespace Rebellion.Game.Units
             copy.Roles = new List<CapitalShipRole>(Roles);
             copy.WeaponRecharge = WeaponRecharge;
             copy.Bombardment = Bombardment;
-            copy.ManufacturingProgress = ManufacturingProgress;
-            copy.ManufacturingStatus = ManufacturingStatus;
+            ((IManufacturable)this).CopyManufacturingStateTo(copy);
             copy.RefinedMaterialProgress = RefinedMaterialProgress;
             copy.ProductionCapacity = ProductionCapacity;
             copy.ProductionCapacityUsed = ProductionCapacityUsed;
