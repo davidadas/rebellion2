@@ -57,6 +57,7 @@ namespace Rebellion.Tests.Tactical
                 MaxHullStrength = 1000,
                 CurrentHullStrength = 1000,
                 SublightSpeed = 4,
+                SublightEngine = new SublightEngine(),
                 Hyperdrive = 1,
                 WeaponRecharge = 10,
                 ManufacturingStatus = ManufacturingStatus.Complete,

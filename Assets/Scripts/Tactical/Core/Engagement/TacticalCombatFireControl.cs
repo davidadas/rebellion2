@@ -37,10 +37,12 @@ namespace Rebellion.Tactical
         /// <returns>The contributing weapon, or null when it did not fire.</returns>
         internal WeaponBank GetParticipatingWeapon(int index)
         {
+            if (HardpointIndex.HasValue && HardpointIndex != index)
+                return null;
             Hardpoint mount = ResolveHardpoint(Source, Arc, index);
             if (mount is not { IsOperational: true, UsesTimedFire: false })
                 return null;
-            WeaponBank bank = FindWeapon(mount, Weapon);
+            WeaponBank bank = FindWeapon(mount, Weapon, BankID);
             return bank is { VolleyDamage: not 0 } ? bank : null;
         }
 
@@ -779,24 +781,29 @@ namespace Rebellion.Tactical
         /// <returns>Three when no damage is available, otherwise four.</returns>
         private int FireSelectedBattery(CombatUnit unit, bool aimIndividually = false)
         {
-            int selected = -1;
-            float best = 0;
+            Span<double> scoresByFacing = stackalloc double[4];
+            scoresByFacing.Clear();
             for (int battery = 0; battery < unit.BatteryCount; battery++)
-            {
-                double total =
+                scoresByFacing[(int)unit.GetBatteryFacing(battery)] +=
                     (double)_scores[battery, _turbolaserLane]
                     + _scores[battery, _ionLane]
                     + _scores[battery, _laserLane];
+
+            int selected = -1;
+            float best = 0;
+            for (int facing = 0; facing < scoresByFacing.Length; facing++)
+            {
+                double total = scoresByFacing[facing];
                 if (total > best)
                 {
                     best = (float)total;
-                    selected = battery;
+                    selected = facing;
                 }
             }
             if (selected < 0)
                 return 3;
 
-            TacticalWeaponArc direction = unit.GetBatteryFacing(selected);
+            TacticalWeaponArc direction = (TacticalWeaponArc)selected;
             for (int battery = 0; battery < unit.BatteryCount; battery++)
             {
                 if (unit.GetBatteryFacing(battery) != direction)
@@ -1031,7 +1038,10 @@ namespace Rebellion.Tactical
         private static bool HasReadyBattery(CombatUnit unit)
         {
             for (int battery = 0; battery < unit.BatteryCount; battery++)
-                if (unit.IsBatteryReady(battery))
+                if (
+                    unit.IsBatteryReady(battery)
+                    && unit.GetBatteryMount(battery)?.IsOperational != false
+                )
                     return true;
             return false;
         }

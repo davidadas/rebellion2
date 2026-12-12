@@ -5226,9 +5226,11 @@ namespace Rebellion.Tests.Gameplay
         public void CompleteTacticalCombat_DisabledHardpoint_PersistsHealthForCampaignRepair()
         {
             (_, SpaceCombatCommands commands, CapitalShip attacker) = CreateTacticalEncounter();
+            TacticalTestData.DamageComponents(attacker, TacticalShipSystem.Weapons, 0);
             Hardpoint turret = attacker.GetHardpoints().First();
             turret.ComponentID = "bow-turret";
             turret.Health = 10;
+            turret.CurrentHealth = null;
             TacticalCombatSession battle = commands.BeginTacticalCombat();
             CapitalShip detachedShip = (CapitalShip)battle.GetUnit(attacker.InstanceID).Unit;
             detachedShip

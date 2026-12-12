@@ -2,6 +2,7 @@ using System.Numerics;
 using NUnit.Framework;
 using Rebellion.Game.Combat;
 using Rebellion.Game.Results;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 using Rebellion.Tactical;
@@ -143,6 +144,7 @@ namespace Rebellion.Tests.Tactical
                     Agility = 5,
                 }
             );
+            ((Starfighter)unit.Unit).Components.Items.Add(new SublightEngine());
             TacticalCombatDeployment.InitializeUnit(unit, CombatSide.Attacker, 1);
             return unit;
         }

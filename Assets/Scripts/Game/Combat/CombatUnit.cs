@@ -654,9 +654,9 @@ namespace Rebellion.Game.Combat
         {
             Hardpoint mount = GetBatteryMount(battery);
             return (float)(
-                AddMountStrength(mount, HardpointWeaponType.LaserCannon, 0)
-                + AddMountStrength(mount, HardpointWeaponType.IonCannon, 0)
-                + AddMountStrength(mount, HardpointWeaponType.Turbolaser, 0)
+                AddMountStrength(mount, HardpointWeaponType.LaserCannon, 0, operationalOnly: false)
+                + AddMountStrength(mount, HardpointWeaponType.IonCannon, 0, operationalOnly: false)
+                + AddMountStrength(mount, HardpointWeaponType.Turbolaser, 0, operationalOnly: false)
             );
         }
 
@@ -669,7 +669,7 @@ namespace Rebellion.Game.Combat
         {
             float total = 0;
             for (int index = 0; index < BatteryCount; index++)
-                if (GetBatteryFacing(index) == arc)
+                if (GetBatteryFacing(index) == arc && GetBatteryMount(index)?.IsOperational == true)
                     total += GetBatteryCapacity(index);
             return total;
         }
@@ -760,14 +760,16 @@ namespace Rebellion.Game.Combat
         /// <param name="mount">The hardpoint to inspect.</param>
         /// <param name="type">The weapon type to include.</param>
         /// <param name="strength">The damage already counted for this direction.</param>
+        /// <param name="operationalOnly">Whether to skip a disabled mount.</param>
         /// <returns>The total damage before applying combat modifiers.</returns>
         private static double AddMountStrength(
             Hardpoint mount,
             HardpointWeaponType type,
-            double strength
+            double strength,
+            bool operationalOnly = true
         )
         {
-            if (mount is { IsOperational: true, Banks: { } banks })
+            if (mount is { Banks: { } banks } && (!operationalOnly || mount.IsOperational))
                 foreach (WeaponBank bank in banks)
                     if (bank?.WeaponType == type)
                         strength += bank.VolleyDamage;

@@ -1183,6 +1183,8 @@ namespace Rebellion.Tests.Tactical
                         .Select(_ => new Hyperdrive { Rating = 1 })
                         .ToArray(),
                 };
+            if (ship is Starfighter squadron)
+                squadron.Components.Items.Add(new SublightEngine());
             if (ship is CapitalShip capitalShip)
             {
                 capitalShip.Components.Items.Add(new ShieldGenerator());
