@@ -170,7 +170,7 @@ namespace Rebellion.Multiplayer
     /// </summary>
     internal sealed class MultiplayerRecoveryStore
     {
-        private const string _signature = "Rebellion multiplayer recovery 2";
+        private const string _signature = "Rebellion multiplayer recovery 1";
         private readonly string _directory;
 
         /// <summary>

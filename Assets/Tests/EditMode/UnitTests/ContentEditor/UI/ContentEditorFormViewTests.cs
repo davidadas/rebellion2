@@ -517,7 +517,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
-        public void Render_PlanetGeneral_ShowsTheMapImageSelectorBesideItsMapProperties()
+        public void Render_PlanetGeneral_ShowsMapAndSpaceCombatImageSelectors()
         {
             ContentPackEditorRecord planet = project
                 .GetCatalogs()
@@ -526,19 +526,26 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .SelectMany(record => record.Planets)
                 .First();
 
+            planet.Element.SetElementValue(
+                "SpaceCombatImagePath",
+                "Pack/Shared/Planets/tactical-background-blue-brown-continental"
+            );
             SelectRecord(planet);
 
             ContentEditorFieldView[] fields =
                 view.GetComponentsInChildren<ContentEditorFieldView>();
-            ContentEditorFieldView mapImage = fields.Single(field =>
-                field.Field.MemberName == "PlanetIconPath"
-            );
+            Assert.IsTrue(fields.Any(field => field.Field.MemberName == "PlanetIconPath"));
+            Assert.IsTrue(fields.Any(field => field.Field.MemberName == "SpaceCombatImagePath"));
             Assert.IsFalse(fields.Any(field => field.Field.MemberName == "EncyclopediaImagePath"));
             Assert.IsTrue(fields.Any(field => field.Field.MemberName == "PositionX"));
             Assert.IsTrue(
-                mapImage
-                    .GetComponentInChildren<TMP_Dropdown>()
-                    .options.Any(option => option.image != null)
+                fields
+                    .Where(field => ContentEditorPlanetArtwork.IsImageField(field.Field))
+                    .All(field =>
+                        field
+                            .GetComponentInChildren<TMP_Dropdown>()
+                            .options.Any(option => option.image != null)
+                    )
             );
             RenderSection("Encyclopedia");
             fields = view.GetComponentsInChildren<ContentEditorFieldView>();
