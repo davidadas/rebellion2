@@ -392,7 +392,11 @@ namespace Rebellion.Gameplay
             RebuildContentBindings();
             GetService<JediCommands>().ReconcileDiscoveryState();
             GetService<ManufacturingObserver>().RebuildQueues();
+            IReadOnlyList<GameResult> relocations = GetService<MovementCommands>()
+                .ReconcileStarfighterStationing();
             GetService<FogOfWarObserver>().ReconcileKnowledge();
+            if (relocations.Count > 0)
+                ProcessImmediateResults(relocations);
         }
 
         /// <summary>

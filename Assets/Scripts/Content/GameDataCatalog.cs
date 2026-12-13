@@ -510,14 +510,21 @@ public sealed class GameDataCatalog
                 throw new InvalidDataException("Every officer trait requires an ID.");
             if (!traitsByID.TryAdd(trait.ID, trait))
                 throw new InvalidDataException($"Duplicate officer trait ID '{trait.ID}'.");
-            if (trait.LeadershipBonusPercent < 0)
-                throw new InvalidDataException(
-                    $"Officer trait '{trait.ID}' has a negative leadership bonus."
-                );
-            if (trait.PersonnelTravelTimePercent is < 1 or > 100)
-                throw new InvalidDataException(
-                    $"Officer trait '{trait.ID}' requires a personnel travel-time percentage from 1 through 100."
-                );
+            foreach (OfficerTraitModifier modifier in trait.Modifiers)
+            {
+                if (
+                    modifier == null
+                    || modifier.Stat == OfficerTraitStat.None
+                    || !Enum.IsDefined(typeof(OfficerTraitStat), modifier.Stat)
+                    || !Enum.IsDefined(typeof(OfficerTraitModifierScope), modifier.Scope)
+                    || modifier.Stat != OfficerTraitStat.PersonnelTravelTime
+                        && modifier.Scope != OfficerTraitModifierScope.Self
+                    || (!modifier.Amount.HasValue && !modifier.Percent.HasValue)
+                )
+                    throw new InvalidDataException(
+                        $"Officer trait '{trait.ID}' requires a valid stat and an amount or percentage for each modifier."
+                    );
+            }
         }
 
         foreach (Officer officer in officers)

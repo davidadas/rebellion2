@@ -119,6 +119,111 @@ namespace Rebellion.Tests.ContentEditor
         }
 
         [Test]
+        public void AddCollectionEntry_TraitModifiers_AddsEditableSignedValuesAndSupportsUndo()
+        {
+            ContentPackEditorCatalog catalog = project
+                .GetCatalogs()
+                .Single(item => item.CanAddTrait);
+            ContentPackEditorRecord trait = project.AddTrait(catalog);
+            ContentPackEditorCollection collection = project.GetCollection(
+                trait,
+                trait.Element,
+                "Modifiers"
+            );
+
+            project.AddCollectionEntry(collection);
+            Assert.AreEqual(2, collection.Entries.Count);
+            XElement modifier = collection.Entries.Last();
+            ContentPackEditorField amount = trait
+                .GetFields(modifier)
+                .Single(field => field.MemberName == "Amount");
+            project.SetField(amount, "-10");
+
+            Assert.AreEqual("-10", modifier.Attribute("Amount")?.Value);
+            Assert.IsTrue(project.Undo());
+            trait = project
+                .GetCatalogs()
+                .Single(item => item.CanAddTrait)
+                .Records.Single(item => item.ID == trait.ID);
+            Assert.AreEqual(
+                "0",
+                trait
+                    .Element.Element("Modifiers")
+                    .Elements("Modifier")
+                    .Last()
+                    .Attribute("Amount")
+                    ?.Value
+            );
+            Assert.IsTrue(project.Undo());
+            Assert.AreEqual(
+                1,
+                project
+                    .GetCatalogs()
+                    .Single(item => item.CanAddTrait)
+                    .Records.Single(item => item.ID == trait.ID)
+                    .Element.Element("Modifiers")
+                    .Elements("Modifier")
+                    .Count()
+            );
+        }
+
+        [Test]
+        public void SetField_OmittedModifierAttribute_AttachesOnlyAfterEditing()
+        {
+            ContentPackEditorCatalog catalog = project
+                .GetCatalogs()
+                .Single(item => item.CanAddTrait);
+            ContentPackEditorRecord trait = project.AddTrait(catalog);
+            project.SetXml(
+                ContentEditorXmlScope.Create(trait, null).Single(),
+                "<Trait ID=\""
+                    + trait.ID
+                    + "\"><Modifiers><Modifier Stat=\"Combat\" Percent=\"25\"/></Modifiers></Trait>"
+            );
+            trait = project
+                .GetCatalogs()
+                .Single(item => item.CanAddTrait)
+                .Records.Single(item => item.ID == trait.ID);
+            XElement modifier = trait.Element.Element("Modifiers").Element("Modifier");
+            ContentPackEditorField amount = trait
+                .GetFields(modifier)
+                .Single(field => field.MemberName == "Amount");
+            Assert.IsNull(modifier.Attribute("Amount"));
+
+            project.SetField(amount, "-10");
+
+            Assert.AreEqual("-10", modifier.Attribute("Amount")?.Value);
+            Assert.AreEqual("25", modifier.Attribute("Percent")?.Value);
+        }
+
+        [Test]
+        public void GetFields_MissingModifierStat_DoesNotInventAValidRating()
+        {
+            ContentPackEditorCatalog catalog = project
+                .GetCatalogs()
+                .Single(item => item.CanAddTrait);
+            ContentPackEditorRecord trait = project.AddTrait(catalog);
+            project.SetXml(
+                ContentEditorXmlScope.Create(trait, null).Single(),
+                "<Trait ID=\""
+                    + trait.ID
+                    + "\"><Modifiers><Modifier Amount=\"10\"/></Modifiers></Trait>"
+            );
+            trait = project
+                .GetCatalogs()
+                .Single(item => item.CanAddTrait)
+                .Records.Single(item => item.ID == trait.ID);
+            XElement modifier = trait.Element.Element("Modifiers").Element("Modifier");
+
+            ContentPackEditorField stat = trait
+                .GetFields(modifier)
+                .Single(field => field.MemberName == "Stat");
+
+            Assert.AreEqual("None", stat.Value);
+            Assert.IsNull(modifier.Attribute("Stat"));
+        }
+
+        [Test]
         public void AddTrait_BlankDefinition_UsesNeutralValuesAndCanBeUndone()
         {
             ContentPackEditorCatalog catalog = project
@@ -127,8 +232,12 @@ namespace Rebellion.Tests.ContentEditor
             int count = catalog.Records.Count;
             ContentPackEditorRecord trait = project.AddTrait(catalog);
             Assert.AreEqual("Trait", trait.Kind);
-            Assert.AreEqual("100", trait.GetField("PersonnelTravelTimePercent").Value);
-            Assert.AreEqual("0", trait.GetField("LeadershipBonusPercent").Value);
+            Assert.IsNull(trait.Element.Element("PersonnelTravelTimePercent"));
+            XElement modifier = trait.Element.Element("Modifiers").Elements("Modifier").Single();
+            Assert.AreEqual("Leadership", modifier.Attribute("Stat")?.Value);
+            Assert.AreEqual("0", modifier.Attribute("Amount")?.Value);
+            Assert.IsNull(modifier.Attribute("Percent"));
+            Assert.IsNull(trait.Element.Element("LeadershipBonusPercent"));
             Assert.IsTrue(project.Undo());
             Assert.AreEqual(
                 count,

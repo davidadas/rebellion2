@@ -1018,11 +1018,12 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         }
 
         [Test]
-        public void Render_PendingMod_MarksThePendingCard()
+        public void Render_PendingMod_ShowsStatusInFooter()
         {
             _view.Render(
                 CreateRenderDataForTab(
                     OptionsMenuTab.Mods,
+                    statusMessage: "Pending Apply",
                     mods: new[]
                     {
                         new OptionsModRow("loaded", "1.0.0", "Already applied", loadOrder: 1),
@@ -1037,25 +1038,18 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
                 )
             );
 
-            TextMeshProUGUI status = _view
-                .GetComponentsInChildren<SortableRowView>()
-                .Single(card => card.ItemID == "pending")
-                .Details;
+            TextMeshProUGUI status = GetField<TextMeshProUGUI>("_settingsStatusTextField");
+            Assert.That(status.gameObject.activeSelf, Is.True);
             Assert.That(status.text, Is.EqualTo("Pending Apply"));
-            Assert.That(
-                status
-                    .transform.parent.GetComponentsInChildren<TMP_Text>()
-                    .Any(label => label.text == "New installation"),
-                Is.True
-            );
+            SortableRowView row = _view
+                .GetComponentsInChildren<SortableRowView>()
+                .Single(card => card.ItemID == "pending");
+            Assert.That(row.Details.gameObject.activeSelf, Is.False);
         }
 
         [Test]
-        public void ModsPage_MoveLater_RequestsTheFirstDisplayedModByID()
+        public void ModsPage_ClickingAnOrderedMod_LeavesTheListWithoutMoveCommands()
         {
-            string movedID = null;
-            int destination = 0;
-            _view.ModMoveRequested += (id, order) => (movedID, destination) = (id, order);
             _view.Render(
                 CreateRenderDataForTab(
                     OptionsMenuTab.Mods,
@@ -1067,17 +1061,15 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
                 )
             );
 
+            Button[] buttons = _view.GetComponentsInChildren<Button>();
             _view
                 .GetComponentsInChildren<SortableRowView>()
                 .Single(card => card.ItemID == "first")
-                .onClick.Invoke();
-            _view
-                .GetComponentsInChildren<Button>()
-                .Single(button => button.name == "Move later" && button.interactable)
-                .onClick.Invoke();
+                .OnPointerClick(
+                    new PointerEventData(null) { button = PointerEventData.InputButton.Left }
+                );
 
-            Assert.AreEqual("first", movedID);
-            Assert.AreEqual(2, destination);
+            Assert.That(_view.GetComponentsInChildren<Button>(), Is.EqualTo(buttons));
         }
 
         [Test]
@@ -1292,6 +1284,9 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
             );
             Assert.AreEqual("ERROR", GetPrivateField<TextMeshProUGUI>(row, "_stateTextField").text);
             Assert.IsFalse(GetPrivateField<Button>(row, "_button").interactable);
+            SortableRowView card = _view.GetComponentsInChildren<SortableRowView>().Single();
+            Assert.That(card.Details.gameObject.activeSelf, Is.False);
+            Assert.That(card.Trailing.GetComponentInChildren<HelpTooltipView>(), Is.Not.Null);
         }
 
         [Test]

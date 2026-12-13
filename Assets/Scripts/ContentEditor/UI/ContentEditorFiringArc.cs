@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using Rebellion.Game.ShipComponents;
 using TMPro;
 using UnityEngine;
@@ -60,9 +61,21 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
     private bool authored;
     private bool showOptions;
     private bool submitting;
+    private bool showingDraftError;
     private int SummaryTop => arcs.Count > 1 ? 70 : 33;
     internal int Height => SummaryTop + (showOptions ? 140 : 24);
     internal event Action LayoutChanged;
+    internal event Action<Action> NavigationRequested;
+    internal bool HasDraft
+    {
+        get
+        {
+            if (!isActiveAndEnabled || arcs.Count == 0)
+                return false;
+            FiringArcSector current = arcs[selected];
+            return ReadAngleDraft(current, out string error) != current || error != null;
+        }
+    }
 
     /// <summary>
     /// Connects the firing-arc controls to the selected region.
@@ -70,13 +83,13 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
     private void Awake()
     {
         options?.onClick.AddListener(ToggleOptions);
-        region?.onValueChanged.AddListener(SelectRegion);
+        region?.onValueChanged.AddListener(RequestRegion);
         foreach (TMP_InputField input in AngleInputs())
         {
             if (input == null)
                 continue;
-            input.onValueChanged.AddListener(value => PreviewAngle(input, value));
-            input.onEndEdit.AddListener(value => EditAngle(input, value));
+            input.onValueChanged.AddListener(_ => PreviewAngles());
+            input.onEndEdit.AddListener(_ => Commit());
         }
         addFire?.onClick.AddListener(() => AddArc(FiringArcMode.Fire));
         addBlock?.onClick.AddListener(() => AddArc(FiringArcMode.Blocked));
@@ -99,6 +112,7 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
         Action<IReadOnlyList<FiringArcSector>, int> show
     )
     {
+        bool preserveDraft = !newMount && !submitting && HasDraft;
         authored = mount.HasCustomFiringArc;
         arcs = mount.FiringArcs is { Count: > 0 }
             ? mount.FiringArcs
@@ -130,7 +144,7 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
         if (reset != null)
             reset.gameObject.SetActive(authored);
         FitOptions();
-        Show(arcs);
+        Show(arcs, preserveDraft);
     }
 
     /// <summary>
@@ -204,6 +218,19 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
     }
 
     /// <summary>
+    /// Keeps the current region selected until the new selection is accepted.
+    /// </summary>
+    /// <param name="index">The region requested by the picker.</param>
+    private void RequestRegion(int index)
+    {
+        region.SetValueWithoutNotify(selected);
+        if (NavigationRequested != null)
+            NavigationRequested(() => SelectRegion(index));
+        else if (Commit())
+            SelectRegion(index);
+    }
+
+    /// <summary>
     /// Highlights one firing region and updates the controls.
     /// </summary>
     /// <param name="index">The zero-based selection index.</param>
@@ -220,16 +247,51 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
     /// Applies angle text that is still being edited before saving or changing selection.
     /// </summary>
     /// <returns>Whether the pending arc edit was accepted.</returns>
-    internal bool Commit()
+    internal bool Commit() => ApplyAngleDraft(discardRejected: false);
+
+    /// <summary>
+    /// Applies valid angle edits and restores the accepted values of rejected inputs.
+    /// </summary>
+    internal void DiscardRejectedDraft()
+    {
+        if (!HasDraft || !ApplyAngleDraft(discardRejected: true))
+            return;
+        foreach (TMP_InputField input in AngleInputs())
+            input?.GetComponent<TextInputHistory>()?.ClearHistory();
+    }
+
+    /// <summary>
+    /// Applies a combined edit to the selected arc through the existing project operation.
+    /// </summary>
+    /// <param name="discardRejected">Whether to restore rejected angles and apply the rest.</param>
+    /// <returns>Whether the remaining draft was accepted.</returns>
+    private bool ApplyAngleDraft(bool discardRejected)
     {
         if (!isActiveAndEnabled || arcs.Count == 0 || submitting)
             return true;
         FiringArcSector current = arcs[selected];
-        FiringArcSector edited = current;
-        foreach (TMP_InputField input in AngleInputs())
-            if (input?.isActiveAndEnabled == true)
-                edited = ReadAngleEdit(edited, input, input.text) ?? edited;
-        return edited == current || SubmitCoverage(ReplaceSelected(edited), selected);
+        FiringArcSector edited = ReadAngleDraft(current, out string error);
+        if (error != null && !discardRejected)
+        {
+            if (summary != null)
+            {
+                summary.text = error;
+                showingDraftError = true;
+            }
+            return false;
+        }
+        if (edited != current)
+            return SubmitCoverage(ReplaceSelected(edited), selected);
+        if (
+            showingDraftError
+            || AngleInputs()
+                .Any(input =>
+                    input?.isActiveAndEnabled == true
+                    && input.text != FormatAngle(GetAngle(current, input))
+                )
+        )
+            Show(arcs);
+        return true;
     }
 
     /// <summary>
@@ -269,88 +331,102 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
     }
 
     /// <summary>
-    /// Updates the preview with a valid angle draft.
+    /// Updates the preview with the usable values of the current draft.
     /// </summary>
-    /// <param name="input">The angle input being edited.</param>
-    /// <param name="value">The proposed numeric text.</param>
-    private void PreviewAngle(TMP_InputField input, string value)
+    private void PreviewAngles()
     {
         if (arcs.Count == 0)
             return;
-        FiringArcSector changed = ReadAngleEdit(arcs[selected], input, value);
-        preview?.Invoke(changed == null ? arcs : ReplaceSelected(changed), selected);
+        FiringArcSector current = arcs[selected];
+        FiringArcSector edited = ReadAngleDraft(current, out _);
+        preview?.Invoke(edited == current ? arcs : ReplaceSelected(edited), selected);
     }
 
     /// <summary>
-    /// Commits a valid angle edit to the selected region.
+    /// Reads the independent angles and validates the two elevation limits together.
     /// </summary>
-    /// <param name="input">The angle input being edited.</param>
-    /// <param name="value">The proposed numeric text.</param>
-    private void EditAngle(TMP_InputField input, string value)
+    /// <param name="current">The accepted region.</param>
+    /// <param name="error">The rejected input, if any.</param>
+    /// <returns>The region with the valid edits applied.</returns>
+    private FiringArcSector ReadAngleDraft(FiringArcSector current, out string error)
     {
-        if (arcs.Count == 0)
-            return;
-        EditFromModel(ReadAngleEdit(arcs[selected], input, value), complete: true);
-    }
-
-    /// <summary>
-    /// Applies one numeric draft to a copy of the selected arc.
-    /// </summary>
-    /// <param name="current">The current region, including other accepted angle edits.</param>
-    /// <param name="input">The angle input being edited.</param>
-    /// <param name="value">The proposed numeric text.</param>
-    /// <returns>The changed region, or null for invalid input.</returns>
-    private FiringArcSector ReadAngleEdit(
-        FiringArcSector current,
-        TMP_InputField input,
-        string value
-    )
-    {
-        float before =
-            input == bearing ? Center(current)
-            : input == width ? current.SweepDegrees
-            : input == bottom ? current.MinElevationDegrees
-            : current.MaxElevationDegrees;
+        bool validNumbers = true;
+        float center = Center(current);
+        float nextCenter = Read(bearing, center);
+        float sweep = Read(width, current.SweepDegrees, 1, 360);
+        float lower = Read(bottom, current.MinElevationDegrees, -90, 90);
+        float upper = Read(top, current.MaxElevationDegrees, -90, 90);
+        error = validNumbers ? null : "Enter a number for each angle.";
         if (
-            value == FormatAngle(before)
-            || !float.TryParse(
-                value,
-                NumberStyles.Float,
-                CultureInfo.InvariantCulture,
-                out float angle
-            )
-            || !float.IsFinite(angle)
+            lower > upper
+            && (lower != current.MinElevationDegrees || upper != current.MaxElevationDegrees)
         )
-            return null;
-
-        FiringArcSector changed = new()
         {
-            StartDegrees = current.StartDegrees,
-            SweepDegrees = current.SweepDegrees,
-            MinElevationDegrees = current.MinElevationDegrees,
-            MaxElevationDegrees = current.MaxElevationDegrees,
+            lower = current.MinElevationDegrees;
+            upper = current.MaxElevationDegrees;
+            error ??= "Bottom must be at or below Top.";
+        }
+
+        float start =
+            nextCenter == center && sweep == current.SweepDegrees
+                ? current.StartDegrees
+                : Mathf.Repeat(nextCenter - sweep / 2, 360);
+        if (
+            Mathf.DeltaAngle(start, current.StartDegrees) == 0
+            && sweep == current.SweepDegrees
+            && lower == current.MinElevationDegrees
+            && upper == current.MaxElevationDegrees
+        )
+            return current;
+        return new FiringArcSector
+        {
+            StartDegrees = start,
+            SweepDegrees = sweep,
+            MinElevationDegrees = lower,
+            MaxElevationDegrees = upper,
             Mode = current.Mode,
         };
-        if (input == bearing)
-            changed.StartDegrees = Mathf.Repeat(angle - changed.SweepDegrees / 2, 360);
-        else if (input == width)
-        {
-            changed.SweepDegrees = Mathf.Clamp(angle, 1, 360);
-            changed.StartDegrees = Mathf.Repeat(Center(current) - changed.SweepDegrees / 2, 360);
-        }
-        else if (input == bottom)
-            changed.MinElevationDegrees = Mathf.Clamp(angle, -90, current.MaxElevationDegrees);
-        else
-            changed.MaxElevationDegrees = Mathf.Clamp(angle, current.MinElevationDegrees, 90);
-        if (
-            Mathf.DeltaAngle(changed.StartDegrees, current.StartDegrees) == 0
-            && changed.SweepDegrees == current.SweepDegrees
-            && changed.MinElevationDegrees == current.MinElevationDegrees
-            && changed.MaxElevationDegrees == current.MaxElevationDegrees
+
+        float Read(
+            TMP_InputField input,
+            float accepted,
+            float minimum = float.MinValue,
+            float maximum = float.MaxValue
         )
-            return null;
-        return changed;
+        {
+            string displayed = FormatAngle(accepted);
+            if (input?.isActiveAndEnabled != true || input.text == displayed)
+                return accepted;
+            if (
+                !float.TryParse(
+                    input.text,
+                    NumberStyles.Float,
+                    CultureInfo.InvariantCulture,
+                    out float angle
+                ) || !float.IsFinite(angle)
+            )
+            {
+                validNumbers = false;
+                return accepted;
+            }
+            // Keep the authored precision when the input only changes how the shown value is written.
+            if (angle == float.Parse(displayed, CultureInfo.InvariantCulture))
+                return accepted;
+            return Mathf.Clamp(angle, minimum, maximum);
+        }
     }
+
+    /// <summary>
+    /// Reads the authored angle displayed by the given field.
+    /// </summary>
+    /// <param name="arc">The region to read.</param>
+    /// <param name="input">The field whose angle is needed.</param>
+    /// <returns>The angle in degrees.</returns>
+    private float GetAngle(FiringArcSector arc, TMP_InputField input) =>
+        input == bearing ? Center(arc)
+        : input == width ? arc.SweepDegrees
+        : input == bottom ? arc.MinElevationDegrees
+        : arc.MaxElevationDegrees;
 
     /// <summary>
     /// Adds a region of the selected mode to the mount.
@@ -417,13 +493,14 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
     /// Refreshes the selected region in the form and preview.
     /// </summary>
     /// <param name="regions">The mount's authored firing regions.</param>
-    private void Show(IReadOnlyList<FiringArcSector> regions)
+    /// <param name="preserveDraft">Whether to keep the current angle field text.</param>
+    private void Show(IReadOnlyList<FiringArcSector> regions, bool preserveDraft = false)
     {
+        showingDraftError = false;
         FiringArcSector arc = regions[selected];
-        bearing?.SetTextWithoutNotify(FormatAngle(Center(arc)));
-        width?.SetTextWithoutNotify(FormatAngle(arc.SweepDegrees));
-        bottom?.SetTextWithoutNotify(FormatAngle(arc.MinElevationDegrees));
-        top?.SetTextWithoutNotify(FormatAngle(arc.MaxElevationDegrees));
+        if (!preserveDraft)
+            foreach (TMP_InputField input in AngleInputs())
+                input?.SetTextWithoutNotify(FormatAngle(GetAngle(arc, input)));
         bool unlimited = arc.MinElevationDegrees == -90f && arc.MaxElevationDegrees == 90f;
         if (fullElevation != null)
         {

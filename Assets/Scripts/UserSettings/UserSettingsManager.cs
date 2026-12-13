@@ -518,11 +518,16 @@ public sealed class UserSettingsManager
                     packVersion: packVersion
                 );
                 CampaignContentValidator.ValidateCampaigns(candidate);
+                string[] preferredOrder = ContentModLoadOrder.MergePriority(
+                    requested,
+                    settings.Content.GetPreferredModOrder(packID, packVersion)
+                );
                 settings.Content.SetModLoadOrder(
                     packID,
                     requested,
                     versions,
-                    candidate.Definition.Version
+                    candidate.Definition.Version,
+                    preferredOrder
                 );
                 return JsonUtility.ToJson(settings, true);
             }
@@ -670,6 +675,11 @@ public sealed class UserSettingsManager
             : previous.Except(ids, StringComparer.Ordinal).ToArray();
         if (!enabled && requested.Length == previous.Count)
             return;
+
+        string[] preferredOrder = (selection.GetPreferredModOrder(packID, packVersion) ?? previous)
+            .Union(requested, StringComparer.Ordinal)
+            .ToArray();
+        requested = preferredOrder.Intersect(requested, StringComparer.Ordinal).ToArray();
         ContentFileResolver installed = ContentPackLoader.DiscoverModResolver(
             contentRoot,
             packID,
@@ -724,7 +734,8 @@ public sealed class UserSettingsManager
             packID,
             candidate.FileResolver.Mods.Select(mod => mod.ID),
             candidate.FileResolver.Mods.Select(mod => mod.Version),
-            candidate.Definition.Version
+            candidate.Definition.Version,
+            preferredOrder
         );
     }
 

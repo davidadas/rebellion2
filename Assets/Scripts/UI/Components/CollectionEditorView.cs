@@ -87,8 +87,7 @@ public sealed class CollectionEditorView : MonoBehaviour
                 ? new List<string> { compact ? "No hardpoints" : "No entries" }
                 : names.ToList()
         );
-        entries.SetValueWithoutNotify(Math.Max(0, selected));
-        entries.RefreshShownValue();
+        SetSelectionWithoutNotify(selected);
         entries.interactable = names.Count > 0;
         remove.interactable = names.Count > 0;
         int width = Mathf.RoundToInt(((RectTransform)transform).rect.width);
@@ -113,6 +112,16 @@ public sealed class CollectionEditorView : MonoBehaviour
         );
         UILayout.SetSourceRect((RectTransform)remove.transform, width - 108, actionsTop, 100, 32);
         gameObject.SetActive(true);
+    }
+
+    /// <summary>
+    /// Shows the accepted selection without submitting another request.
+    /// </summary>
+    /// <param name="index">The accepted entry index.</param>
+    public void SetSelectionWithoutNotify(int index)
+    {
+        entries.SetValueWithoutNotify(Math.Max(0, index));
+        entries.RefreshShownValue();
     }
 
     /// <summary>

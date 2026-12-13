@@ -65,7 +65,7 @@ jobs:
 
       - name: Checkout repository
         if: inputs.reviewed_head_sha == ''
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ inputs.checkout_ref }}
           fetch-depth: 2
@@ -73,7 +73,7 @@ jobs:
 
       - name: Checkout PR base
         if: inputs.reviewed_head_sha != ''
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ inputs.base_sha }}
           fetch-depth: 0
@@ -81,7 +81,7 @@ jobs:
 
       - name: Checkout reviewed PR head
         if: inputs.reviewed_head_sha != ''
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: ${{ inputs.reviewed_head_repository }}
           ref: ${{ inputs.reviewed_head_sha }}
@@ -123,7 +123,7 @@ jobs:
 
       - name: Checkout media (git only, no LFS)
         if: inputs.media_sha != ''
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: adasgames/rebellion2-media
           persist-credentials: false

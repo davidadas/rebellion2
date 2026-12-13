@@ -3,8 +3,10 @@ using System.Collections;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Xml;
 using System.Xml.Linq;
 using NUnit.Framework;
+using Rebellion.Game.ShipComponents;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -46,8 +48,6 @@ namespace Rebellion.Tests.ContentEditor.UI
             string control
         )
         {
-            bool opened = false;
-            view.DiagnosticsRequested += () => opened = true;
             var creation = view.GetComponentInChildren<ContentEditorPackDialogView>(true);
             if (surface == "publishing")
                 view.Publishing.Show(project, new ContentEditorPublishingSettings());
@@ -65,10 +65,13 @@ namespace Rebellion.Tests.ContentEditor.UI
                     new InvalidDataException("Unavailable validation detail.")
                 )
             );
-            view.GetComponentsInChildren<Button>()
-                .Single(button => button.name == control)
-                .onClick.Invoke();
-            Assert.That(opened, Is.True);
+            Button status = view.GetComponentsInChildren<Button>()
+                .Single(button => button.name == control);
+            Assert.That(status.interactable, Is.False);
+            Assert.That(
+                status.GetComponentInChildren<TMP_Text>().text,
+                Is.EqualTo("Unavailable validation detail.")
+            );
             Assert.That(
                 surface == "publishing" ? view.Publishing.IsOpen
                     : surface == "connection" ? view.Connection.IsOpen
@@ -83,10 +86,8 @@ namespace Rebellion.Tests.ContentEditor.UI
         [TestCase("publishing")]
         [TestCase("connection")]
         [TestCase("creation")]
-        public void RenderStatus_UnlocatedError_ProvidesWorkingDiagnosticLink(string surface)
+        public void RenderStatus_UnlocatedError_DisplaysTheMessageWithoutALink(string surface)
         {
-            bool opened = false;
-            view.DiagnosticsRequested += () => opened = true;
             string control = "OpenInvalidField";
             if (surface == "publishing")
             {
@@ -105,20 +106,21 @@ namespace Rebellion.Tests.ContentEditor.UI
             }
 
             view.RenderStatus("The operation could not finish.", true);
-            Button link = view.GetComponentsInChildren<Button>()
-                .Single(button => button.name == control);
-            Assert.That(link.interactable, Is.True);
-            link.onClick.Invoke();
-
-            Assert.That(opened, Is.True);
+            Assert.That(
+                view.GetComponentsInChildren<TMP_Text>().Select(text => text.text),
+                Does.Contain("The operation could not finish.")
+            );
+            Assert.That(
+                view.GetComponentsInChildren<Button>()
+                    .Any(button => button.name == control && button.interactable),
+                Is.False
+            );
         }
 
         [TestCase(1)]
         [TestCase(3)]
-        public void RenderValidationErrors_UnknownDocument_OffersWorkingDiagnosticLinks(int count)
+        public void RenderValidationErrors_UnknownDocument_ShowsMessagesWithoutLinks(int count)
         {
-            int opened = 0;
-            view.DiagnosticsRequested += () => opened++;
             view.RenderValidationErrors(
                 Enumerable
                     .Range(0, count)
@@ -127,19 +129,567 @@ namespace Rebellion.Tests.ContentEditor.UI
                     ))
                     .ToArray()
             );
-            Button[] links = view.GetComponentsInChildren<Button>()
-                .Where(button =>
-                    button.name == (count == 1 ? "OpenInvalidField" : "OpenValidationIssue")
-                )
-                .ToArray();
-            foreach (Button link in links)
-            {
-                Assert.That(link.interactable, Is.True);
-                link.onClick.Invoke();
-            }
-
-            Assert.That(opened, Is.EqualTo(count));
+            Assert.That(
+                view.GetComponentsInChildren<TMP_Text>()
+                    .Count(text => text.text.StartsWith("Failure ")),
+                Is.EqualTo(count)
+            );
+            Assert.That(
+                view.GetComponentsInChildren<Button>()
+                    .Any(button => button.name is "OpenInvalidField" or "OpenValidationIssue"),
+                Is.False
+            );
         }
+
+        [Test]
+        public void ShowFailure_WithoutACorrection_CanBeClosed()
+        {
+            view.ModManager.ShowFailure("The download failed.", null, null);
+            ActionDialogView dialog = view.GetComponentInChildren<ActionDialogView>();
+
+            dialog.GetComponentsInChildren<Button>().Single().onClick.Invoke();
+
+            Assert.That(dialog.gameObject.activeSelf, Is.False);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ApplyXml_MalformedOfficerXml_FocusesTheErrorAndClearsItOnDiscard(bool validate)
+        {
+            view.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "Tab3")
+                .onClick.Invoke();
+            TMP_InputField input = view.GetComponentsInChildren<TMP_InputField>()
+                .Single(field => field.name == "AdvancedXml");
+            string accepted = input.text;
+            const string draft = "<Officer>\r\n  <TypeID>\r\n</Officer>";
+            XmlException error = Assert.Throws<XmlException>(() => XElement.Parse(draft));
+            int lineStart = draft
+                .Split('\n')
+                .Take(error.LineNumber - 1)
+                .Sum(line => line.Length + 1);
+            input.text = draft;
+
+            if (validate)
+                Assert.That(
+                    view.CommitFields("Fix the highlighted fields before validating."),
+                    Is.False
+                );
+            else
+                view.GetComponentsInChildren<Button>()
+                    .Single(button => button.name == "ApplyXml")
+                    .onClick.Invoke();
+
+            Assert.That(input.stringPosition, Is.EqualTo(lineStart + error.LinePosition - 1));
+            Transform notice = view.GetComponentsInChildren<Transform>()
+                .Single(child => child.name == "Notification");
+            Assert.That(
+                notice.GetComponentInChildren<TMP_Text>().text,
+                Does.StartWith($"Line {error.LineNumber}")
+            );
+
+            view.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "DiscardXml")
+                .onClick.Invoke();
+            view.GetComponentInChildren<ActionDialogView>()
+                .GetComponentsInChildren<Button>()
+                .Single(button => button.GetComponentInChildren<TMP_Text>().text == "Discard")
+                .onClick.Invoke();
+
+            Assert.That(notice.gameObject.activeSelf, Is.False);
+            Assert.That(input.text, Is.EqualTo(accepted));
+        }
+
+        [Test]
+        public void CommitFields_RejectedFormInput_ShowsTheValidationFeedback()
+        {
+            ContentPackEditorCatalog officers = project
+                .GetCatalogs()
+                .First(item => item.Name == "Officers");
+            SelectRecord(officers.Records[0]);
+            ContentEditorFieldView field = view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Single(control => control.Field?.MemberName == "TypeID");
+            field.GetComponentInChildren<TMP_InputField>().text = officers.Records[1].ID;
+            const string message = "Fix the highlighted fields before validating.";
+
+            Assert.That(view.CommitFields(message), Is.False);
+
+            Assert.That(field.HasRejectedDraft, Is.True);
+            Transform notice = view.GetComponentsInChildren<Transform>()
+                .Single(child => child.name == "Notification");
+            Assert.That(notice.GetComponentInChildren<TMP_Text>().text, Is.EqualTo(message));
+        }
+
+        [Test]
+        public void RevertField_RejectedValue_ClearsItsInlineError()
+        {
+            var officers = project
+                .GetCatalogs()
+                .First(catalog => catalog.Name == "Officers")
+                .Records;
+            SelectRecord(officers[0]);
+            ContentEditorFieldView field = view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Single(control => control.Field?.MemberName == "TypeID");
+            TMP_InputField input = field.GetComponentInChildren<TMP_InputField>();
+            string accepted = input.text;
+            input.text = officers[1].ID;
+            field.Commit();
+
+            Assert.That(field.HasError, Is.True);
+            Assert.That(
+                view.GetComponentsInChildren<Transform>()
+                    .Any(child => child.name == "Notification"),
+                Is.False
+            );
+
+            field
+                .GetComponentsInChildren<Button>()
+                .Single(button => button.name == "Revert")
+                .onClick.Invoke();
+
+            Assert.That(field.HasError, Is.False);
+            Assert.That(input.text, Is.EqualTo(accepted));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void LeaveInspector_RejectedOfficerDraft_CanKeepEditingOrDiscard(bool changeTab)
+        {
+            ContentPackEditorCatalog catalog = project
+                .GetCatalogs()
+                .First(item => item.Name == "Officers");
+            ContentPackEditorRecord officer = catalog.Records[0];
+            ContentPackEditorRecord otherOfficer = catalog.Records[1];
+            SelectRecord(officer);
+            ContentEditorFieldView id = Field("TypeID");
+            TMP_InputField input = id.GetComponentInChildren<TMP_InputField>();
+            input.text = otherOfficer.ID;
+            const string acceptedName = "Renamed officer";
+            Field("DisplayName").GetComponentInChildren<TMP_InputField>().text = acceptedName;
+
+            Navigate();
+            Assert.That(id.HasRejectedDraft, Is.True);
+            Assert.That(input.text, Is.EqualTo(otherOfficer.ID));
+            ClickNavigationDecision("Keep editing");
+
+            Assert.That(view.GetComponentInChildren<ActionDialogView>(), Is.Null);
+            Assert.That(input.gameObject.activeInHierarchy, Is.True);
+            Assert.That(input.text, Is.EqualTo(otherOfficer.ID));
+            Navigate();
+            ClickNavigationDecision("Discard");
+
+            Assert.That(view.GetComponentInChildren<ActionDialogView>(), Is.Null);
+            ContentPackEditorRecord accepted = catalog.Records.Single(item =>
+                item.ID == officer.ID
+            );
+            Assert.That(accepted.Name, Is.EqualTo(acceptedName));
+            Assert.That(accepted.GetField("TypeID").Value, Is.EqualTo(officer.ID));
+            if (changeTab)
+            {
+                TMP_InputField xml = view.GetComponentsInChildren<TMP_InputField>()
+                    .Single(control => control.name == "AdvancedXml");
+                Assert.That(
+                    XElement.Parse(xml.text).Element("TypeID")?.Value,
+                    Is.EqualTo(officer.ID)
+                );
+            }
+            else
+                Assert.That(Field("TypeID").Field.Record.ID, Is.EqualTo(otherOfficer.ID));
+
+            ContentEditorFieldView Field(string member) =>
+                view.GetComponentsInChildren<ContentEditorFieldView>()
+                    .Single(control => control.Field?.MemberName == member);
+
+            void Navigate()
+            {
+                if (changeTab)
+                    view.GetComponentsInChildren<Button>()
+                        .Single(button => button.name == "Tab3")
+                        .onClick.Invoke();
+                else
+                    SelectRecord(otherOfficer);
+            }
+        }
+
+        [Test]
+        public void LeaveInspector_RejectedColorDraft_CanDiscardAndSelectAnotherRecord()
+        {
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(navigation.Find("factions/Alliance"));
+            view.GetComponentsInChildren<Button>()
+                .Single(button => button.GetComponentInChildren<TMP_Text>()?.text == "Colors")
+                .onClick.Invoke();
+            ContentEditorColorPickerView picker =
+                view.GetComponentsInChildren<ContentEditorColorPickerView>()
+                    .Single(control => control.Field.MemberName == "PrimaryColorHex");
+            ContentPackEditorField color = picker.Field;
+            string accepted = color.Value;
+            TMP_InputField input = picker.GetComponentInChildren<TMP_InputField>();
+            input.text = "ZZZZZZ";
+            ContentPackEditorRecord officer = project
+                .GetCatalogs()
+                .First(catalog => catalog.Name == "Officers")
+                .Records.First();
+
+            SelectRecord(officer);
+            Assert.That(input.text, Is.EqualTo("ZZZZZZ"));
+            ClickNavigationDecision("Discard");
+
+            Assert.That(color.Value, Is.EqualTo(accepted));
+            Assert.That(
+                view.GetComponentsInChildren<TMP_Text>()
+                    .Single(label => label.name == "RecordName")
+                    .text,
+                Is.EqualTo(officer.Name)
+            );
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void LeaveInspector_PendingArcDraft_DiscardsOnlyRejectedInput(bool rejectedRange)
+        {
+            ContentPackEditorRecord ship = project
+                .GetCatalogs()
+                .First(catalog => catalog.Name == "Capital ships")
+                .Records.First(record => record.ID == "CSAL001");
+            SelectRecord(ship);
+            view.GetComponentsInChildren<Button>(true)
+                .Single(button => button.name == "HardpointsTab")
+                .onClick.Invoke();
+            var arc = view.GetComponentInChildren<ContentEditorFiringArc>();
+            UIComponentTestHelper.InvokeLifecycle(arc, "Awake");
+            arc.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "FiringArcOptions")
+                .onClick.Invoke();
+            TMP_InputField angle = arc.GetComponentsInChildren<TMP_InputField>()
+                .Single(input => input.transform.parent.name == "Top");
+            string original = ship.Element.ToString();
+            if (rejectedRange)
+                view.GetComponentsInChildren<ContentEditorFieldView>()
+                    .Single(field => field.Field?.MemberName == "Range")
+                    .GetComponentInChildren<TMP_InputField>()
+                    .SetTextWithoutNotify("bad range");
+            string draft = rejectedRange ? "42.5" : "-";
+            angle.text = draft;
+            angle.onEndEdit.Invoke(angle.text);
+            ContentPackEditorRecord officer = project
+                .GetCatalogs()
+                .First(catalog => catalog.Name == "Officers")
+                .Records.First();
+
+            SelectRecord(officer);
+            Assert.That(angle.text, Is.EqualTo(draft));
+            ClickNavigationDecision("Discard");
+
+            if (rejectedRange)
+            {
+                var accepted = ContentEditorContentSections.ReadShipHardpoints(ship).First();
+                Assert.That(
+                    accepted.Component.FiringArcs[0].MaxElevationDegrees,
+                    Is.EqualTo(42.5f)
+                );
+            }
+            else
+                Assert.That(ship.Element.ToString(), Is.EqualTo(original));
+            Assert.That(
+                view.GetComponentsInChildren<TMP_Text>()
+                    .Single(label => label.name == "RecordName")
+                    .text,
+                Is.EqualTo(officer.Name)
+            );
+        }
+
+        [Test]
+        public void LeaveInspector_InvalidElevation_KeepsValidSweepOnDiscard()
+        {
+            ContentPackEditorRecord ship = FindTestShip();
+            OpenHardpoints(ship);
+            ContentEditorFiringArc arc = OpenArcDetails();
+            TMP_InputField top = AngleInput(arc, "Top");
+            TMP_InputField sweep = AngleInput(arc, "Sweep");
+            top.text = "-";
+            top.onEndEdit.Invoke(top.text);
+            sweep.text = "15.5";
+            sweep.onEndEdit.Invoke(sweep.text);
+
+            SelectRecord(FirstOfficer());
+            ClickNavigationDecision("Discard");
+
+            FiringArcSector accepted = ContentEditorContentSections
+                .ReadShipHardpoints(ship)
+                .First()
+                .Component.FiringArcs[0];
+            Assert.That(accepted.SweepDegrees, Is.EqualTo(15.5f));
+            Assert.That(accepted.MaxElevationDegrees, Is.EqualTo(90f));
+        }
+
+        [Test]
+        public void LeaveInspector_RejectedRange_AppliesBothElevationLimitsOnDiscard()
+        {
+            ContentPackEditorRecord ship = FindTestShip();
+            XElement mount = ship.GetShipHardpoints().First();
+            project.SetHardpointFiringArc(
+                ship,
+                mount,
+                new[]
+                {
+                    new FiringArcSector
+                    {
+                        SweepDegrees = 90,
+                        MinElevationDegrees = -40,
+                        MaxElevationDegrees = 10,
+                    },
+                }
+            );
+            OpenHardpoints(ship);
+            ContentEditorFiringArc arc = OpenArcDetails();
+            HardpointRangeInput().SetTextWithoutNotify("-");
+            TMP_InputField bottom = AngleInput(arc, "Bottom");
+            TMP_InputField top = AngleInput(arc, "Top");
+            bottom.text = "30";
+            bottom.onEndEdit.Invoke(bottom.text);
+            top.text = "50";
+            top.onEndEdit.Invoke(top.text);
+
+            Assert.That(view.CommitFields(), Is.False);
+            Assert.That(bottom.text, Is.EqualTo("30"));
+            Assert.That(top.text, Is.EqualTo("50"));
+            SelectRecord(FirstOfficer());
+            ClickNavigationDecision("Discard");
+
+            FiringArcSector accepted = ContentEditorContentSections
+                .ReadShipHardpoints(ship)
+                .First()
+                .Component.FiringArcs[0];
+            Assert.That(accepted.MinElevationDegrees, Is.EqualTo(30f));
+            Assert.That(accepted.MaxElevationDegrees, Is.EqualTo(50f));
+        }
+
+        [Test]
+        public void SelectHardpoint_RejectedDraft_KeepsPickerAlignedUntilDiscard()
+        {
+            ContentPackEditorRecord ship = FindTestShip();
+            project.AddHardpoint(ship, 90, null);
+            ContentEditorFormView form = OpenHardpoints(ship);
+            TMP_InputField range = HardpointRangeInput();
+            range.SetTextWithoutNotify("-");
+            TMP_Dropdown picker = HardpointPicker(form, "Hardpoint");
+
+            picker.value = 1;
+            Assert.That(picker.value, Is.Zero);
+            ClickNavigationDecision("Keep editing");
+            Assert.That(form.HardpointSelection.Index, Is.Zero);
+            Assert.That(range.text, Is.EqualTo("-"));
+
+            picker.value = 1;
+            ClickNavigationDecision("Discard");
+            Assert.That(HardpointPicker(form, "Hardpoint").value, Is.EqualTo(1));
+            Assert.That(form.HardpointSelection.Index, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void SelectWeaponBank_RejectedDraft_ChangesSelectionAfterDiscard()
+        {
+            ContentPackEditorRecord ship = FindTestShip();
+            XElement banks = ship.GetShipHardpoints().First().Element("Banks");
+            XElement second = new(banks.Elements().First());
+            second.SetAttributeValue("BankID", "second");
+            banks.Add(second);
+            ContentEditorFormView form = OpenHardpoints(ship);
+            HardpointRangeInput().SetTextWithoutNotify("-");
+            TMP_Dropdown picker = HardpointPicker(form, "Weapon bank");
+
+            picker.value = 1;
+            Assert.That(picker.value, Is.Zero);
+            ClickNavigationDecision("Discard");
+
+            Assert.That(HardpointPicker(form, "Weapon bank").value, Is.EqualTo(1));
+            Assert.That(form.HardpointSelection.BankIndex, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void SelectArcRegion_PendingAngleText_OnlyPromptsForRejectedInput()
+        {
+            ContentPackEditorRecord ship = FindTestShip();
+            project.SetHardpointFiringArc(
+                ship,
+                ship.GetShipHardpoints().First(),
+                new[]
+                {
+                    new FiringArcSector { SweepDegrees = 70, MaxElevationDegrees = 10 },
+                    new FiringArcSector
+                    {
+                        StartDegrees = 180,
+                        SweepDegrees = 40,
+                        MaxElevationDegrees = 20,
+                    },
+                }
+            );
+            OpenHardpoints(ship);
+            ContentEditorFiringArc arc = OpenArcDetails();
+            TMP_InputField sweep = AngleInput(arc, "Sweep");
+            TMP_InputField top = AngleInput(arc, "Top");
+            TMP_Dropdown region = arc.GetComponentsInChildren<TMP_Dropdown>().Single();
+            sweep.text = "70.00";
+            Assert.That(arc.HasDraft, Is.False);
+
+            region.value = 1;
+            Assert.That(view.GetComponentInChildren<ActionDialogView>(), Is.Null);
+            Assert.That(sweep.text, Is.EqualTo("40"));
+            top.text = "-";
+            top.onEndEdit.Invoke(top.text);
+            region.value = 0;
+            Assert.That(region.value, Is.EqualTo(1));
+            ClickNavigationDecision("Discard");
+
+            Assert.That(region.value, Is.Zero);
+            Assert.That(top.text, Is.EqualTo("10"));
+        }
+
+        [Test]
+        public void OpenValidationLink_KeepEditing_PreservesTheCorrection()
+        {
+            ContentPackEditorRecord officer = FirstOfficer();
+            SelectRecord(officer);
+            TMP_InputField id = view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Single(field => field.Field?.MemberName == "TypeID")
+                .GetComponentInChildren<TMP_InputField>();
+            id.text = officer.Catalog.Records[1].ID;
+            const string message = "The officer document has a validation issue.";
+            view.RenderValidationIssue(
+                new ContentEditorValidationIssue(
+                    new InvalidOperationException(message),
+                    officer.Catalog.Document.Address,
+                    blocksSave: true
+                )
+            );
+            Button link = view.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "OpenInvalidField");
+
+            link.onClick.Invoke();
+            ClickNavigationDecision("Keep editing");
+
+            Assert.That(link.gameObject.activeInHierarchy, Is.True);
+            Assert.That(
+                link.transform.parent.Find("Text").GetComponent<TMP_Text>().text,
+                Is.EqualTo(message)
+            );
+            link.onClick.Invoke();
+            ClickNavigationDecision("Discard");
+            Assert.That(link.gameObject.activeInHierarchy, Is.False);
+            Assert.That(
+                view.GetComponentsInChildren<TMP_InputField>()
+                    .Any(input => input.name == "AdvancedXml"),
+                Is.True
+            );
+        }
+
+        [Test]
+        public void ExpandCatalogGroup_PendingXml_KeepsTheCurrentInspector()
+        {
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            view.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "Tab3")
+                .onClick.Invoke();
+            TMP_InputField source = view.GetComponentsInChildren<TMP_InputField>()
+                .Single(input => input.name == "AdvancedXml");
+            source.text = "<Officer>";
+
+            SelectPage(navigation.Find("units/Capital ships"));
+
+            Assert.That(view.GetComponentInChildren<ActionDialogView>(), Is.Null);
+            Assert.That(source.gameObject.activeInHierarchy, Is.True);
+            Assert.That(source.text, Is.EqualTo("<Officer>"));
+        }
+
+        /// <summary>
+        /// Finds the capital ship used for hardpoint editing checks.
+        /// </summary>
+        /// <returns>The fixture's capital ship definition.</returns>
+        private ContentPackEditorRecord FindTestShip() =>
+            project
+                .GetCatalogs()
+                .First(catalog => catalog.Name == "Capital ships")
+                .Records.First(record => record.ID == "CSAL001");
+
+        /// <summary>
+        /// Finds the first officer in the project.
+        /// </summary>
+        /// <returns>The officer used for navigation checks.</returns>
+        private ContentPackEditorRecord FirstOfficer() =>
+            project.GetCatalogs().First(catalog => catalog.Name == "Officers").Records.First();
+
+        /// <summary>
+        /// Opens the hardpoint editor through its tab.
+        /// </summary>
+        /// <param name="ship">The ship whose hardpoints will be displayed.</param>
+        /// <returns>The active form.</returns>
+        private ContentEditorFormView OpenHardpoints(ContentPackEditorRecord ship)
+        {
+            SelectRecord(ship);
+            view.GetComponentsInChildren<Button>(true)
+                .Single(button => button.name == "HardpointsTab")
+                .onClick.Invoke();
+            return view.GetComponentInChildren<ContentEditorFormView>();
+        }
+
+        /// <summary>
+        /// Expands the firing arc's numeric controls.
+        /// </summary>
+        /// <returns>The active arc editor.</returns>
+        private ContentEditorFiringArc OpenArcDetails()
+        {
+            var arc = view.GetComponentInChildren<ContentEditorFiringArc>();
+            UIComponentTestHelper.InvokeLifecycle(arc, "Awake");
+            arc.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "FiringArcOptions")
+                .onClick.Invoke();
+            return arc;
+        }
+
+        /// <summary>
+        /// Finds a visible angle input.
+        /// </summary>
+        /// <param name="arc">The current firing arc editor.</param>
+        /// <param name="name">The name of the angle's row.</param>
+        /// <returns>The numeric input.</returns>
+        private static TMP_InputField AngleInput(ContentEditorFiringArc arc, string name) =>
+            arc.GetComponentsInChildren<TMP_InputField>()
+                .Single(input => input.transform.parent.name == name);
+
+        /// <summary>
+        /// Finds the range field for the active weapon bank.
+        /// </summary>
+        /// <returns>The numeric range input.</returns>
+        private TMP_InputField HardpointRangeInput() =>
+            view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Single(field => field.Field?.MemberName == "Range")
+                .GetComponentInChildren<TMP_InputField>();
+
+        /// <summary>
+        /// Finds the collection picker identified by its heading.
+        /// </summary>
+        /// <param name="form">The form displaying the hardpoint controls.</param>
+        /// <param name="heading">The picker heading.</param>
+        /// <returns>The requested dropdown.</returns>
+        private static TMP_Dropdown HardpointPicker(ContentEditorFormView form, string heading) =>
+            form.GetComponentsInChildren<CollectionEditorView>()
+                .Single(picker =>
+                    picker.GetComponentsInChildren<TMP_Text>().Any(text => text.text == heading)
+                )
+                .GetComponentInChildren<TMP_Dropdown>();
+
+        /// <summary>
+        /// Chooses an action in the draft navigation prompt.
+        /// </summary>
+        /// <param name="label">The visible text of the action button.</param>
+        private void ClickNavigationDecision(string label) =>
+            view.GetComponentInChildren<ActionDialogView>()
+                .GetComponentsInChildren<Button>()
+                .Single(button => button.GetComponentInChildren<TMP_Text>().text == label)
+                .onClick.Invoke();
 
         [TestCase(1024, 600)]
         [TestCase(1600, 900)]

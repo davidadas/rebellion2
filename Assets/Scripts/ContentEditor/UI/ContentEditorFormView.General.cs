@@ -169,7 +169,11 @@ public sealed partial class ContentEditorFormView
             left: pickerLeft,
             compact: true
         );
-        mountsView.Selected += value => SelectMarker(value);
+        mountsView.Selected += index =>
+        {
+            mountsView.SetSelectionWithoutNotify(selection);
+            SelectPreviewMount(index);
+        };
         mountsView.AddRequested += () =>
         {
             if (!Commit())
@@ -197,6 +201,7 @@ public sealed partial class ContentEditorFormView
             MovePreviewMount,
             selectedWeaponBank
         );
+        XElement arcMount = selectedHardpoint;
         int pickerBottom = controlsTop + 78;
         if (banks is { Count: > 1 })
         {
@@ -217,14 +222,17 @@ public sealed partial class ContentEditorFormView
             );
             bankView.Selected += index =>
             {
-                if (!Commit())
-                    return;
-                selectedWeaponBank = index;
-                Refresh();
+                bankView.SetSelectionWithoutNotify(selectedWeaponBank);
+                RequestNavigation(() =>
+                {
+                    if (record != selectedRecord || arcMount != selectedHardpoint)
+                        return;
+                    selectedWeaponBank = index;
+                    Refresh();
+                });
             };
             pickerBottom += 42;
         }
-        XElement arcMount = selectedHardpoint;
         int top = CompleteInspectorCard(titleTop, pickerBottom);
         if (arcMount != null && selectedBank is { WeaponType: not HardpointWeaponType.None })
         {
@@ -257,12 +265,19 @@ public sealed partial class ContentEditorFormView
         firingArcMount = arcMount;
         UpdateHardpointPlacementAction();
 
-        void SelectPreviewMount(int index) => SelectMarker(index);
+        void SelectPreviewMount(int index)
+        {
+            if (index != selection)
+                RequestNavigation(() => SelectMarker(index));
+        }
 
         void MovePreviewMount(int index, System.Numerics.Vector3 position)
         {
-            if (SelectMarker(index, refresh: false))
-                HardpointMoved?.Invoke(record, mounts[index].Element, position);
+            RequestNavigation(() =>
+            {
+                if (SelectMarker(index, refresh: false))
+                    HardpointMoved?.Invoke(record, mounts[index].Element, position);
+            });
         }
 
         int fieldIndex = 0;
@@ -308,7 +323,7 @@ public sealed partial class ContentEditorFormView
 
         bool SelectMarker(int marker, bool refresh = true)
         {
-            if (record != selectedRecord || !Commit())
+            if (record != selectedRecord)
                 return false;
             if (selectedHardpoint != mounts[marker].Element)
                 selectedWeaponBank = 0;

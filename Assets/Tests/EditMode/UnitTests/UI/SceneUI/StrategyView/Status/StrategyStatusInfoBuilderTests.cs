@@ -503,7 +503,21 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Status
                 NextReplacementTick = 102,
                 ReplacementIntervalTicks = 2,
             };
-            _game.AttachNode(starfighter, _planet);
+            GameFleet fleet = new()
+            {
+                InstanceID = "opponent-fleet",
+                OwnerInstanceID = _opponentId,
+            };
+            CapitalShip carrier = new()
+            {
+                InstanceID = "opponent-carrier",
+                OwnerInstanceID = _opponentId,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+                StarfighterCapacity = 1,
+            };
+            _game.AttachNode(fleet, _planet);
+            _game.AttachNode(carrier, fleet);
+            _game.AttachNode(starfighter, carrier);
 
             StrategyStatusInfo info = _builder.Build(
                 new StrategyStatusTarget(_mapPlanet, starfighter)

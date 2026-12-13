@@ -32,6 +32,7 @@ internal sealed class ContentLoadOperation
     private GameSummary _customGameSummary;
     private bool _isContentReload;
     private bool _rememberModOrder;
+    private string[] _preferredModOrder;
     private LoadState _state;
 
     /// <summary>
@@ -126,8 +127,9 @@ internal sealed class ContentLoadOperation
         packVersion ??= _previousSettings.GetPackVersion(packID);
         string[] disabled = (disabledModIDs ?? Array.Empty<string>()).ToArray();
         string[] order = (
-            preferredModOrder ?? _previousSettings.GetModLoadOrder(packID, packVersion)
+            preferredModOrder ?? _previousSettings.GetPreferredModOrder(packID, packVersion)
         )?.ToArray();
+        _preferredModOrder = order;
         ContentPack candidate = await Task.Run(() =>
             {
                 if (
@@ -296,7 +298,8 @@ internal sealed class ContentLoadOperation
                         _candidate.Definition.ID,
                         _candidate.FileResolver.Mods.Select(mod => mod.ID),
                         _candidate.FileResolver.Mods.Select(mod => mod.Version),
-                        _candidate.Definition.Version
+                        _candidate.Definition.Version,
+                        _preferredModOrder
                     );
                 try
                 {
@@ -452,6 +455,7 @@ internal sealed class ContentLoadOperation
                     PackVersion = order.PackVersion,
                     ModIDs = order.ModIDs?.ToArray() ?? Array.Empty<string>(),
                     ModVersions = order.ModVersions?.ToArray(),
+                    PreferredModIDs = order.PreferredModIDs?.ToArray(),
                 })
                 .ToArray(),
         };

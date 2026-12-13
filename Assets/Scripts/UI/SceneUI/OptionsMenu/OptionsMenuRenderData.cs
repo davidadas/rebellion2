@@ -17,7 +17,7 @@ public enum OptionsMenuTab
 }
 
 /// <summary>
-/// Represents one loaded mod in the Mods menu.
+/// Represents one installed mod or installation issue in the Mods menu.
 /// </summary>
 public sealed class OptionsModRow
 {
@@ -33,15 +33,15 @@ public sealed class OptionsModRow
     public string Details { get; }
 
     /// <summary>
-    /// Creates a loaded-mod row.
+    /// Creates a mod row.
     /// </summary>
     /// <param name="id">The stable mod identifier.</param>
     /// <param name="version">The loaded mod version.</param>
     /// <param name="displayName">The player-facing mod name.</param>
-    /// <param name="enabled">Whether the player wants the mod enabled after restarting.</param>
+    /// <param name="enabled">Whether the player wants the mod enabled after applying.</param>
     /// <param name="loaded">Whether the mod is loaded in the current process.</param>
     /// <param name="errorMessage">The reason the mod could not be loaded, if any.</param>
-    /// <param name="loadOrder">The one-based position in the pending load order.</param>
+    /// <param name="loadOrder">The one-based position in the pending priority, or zero for unresolved entries.</param>
     /// <param name="details">Overrides from other enabled mods.</param>
     /// <param name="canToggleWithoutVersion">Whether the row manages an ambiguous installed ID.</param>
     public OptionsModRow(

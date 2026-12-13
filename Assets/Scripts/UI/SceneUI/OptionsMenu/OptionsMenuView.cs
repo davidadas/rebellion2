@@ -282,6 +282,7 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
     /// </summary>
     private void Awake()
     {
+        RemoveObsoleteGameplayRows();
         VerifyReferences();
         EnsureChoiceFields();
         CaptureTabSourceRects();
@@ -324,7 +325,7 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
         if (data.ActiveTab != OptionsMenuTab.UserInterface && _idleBarLocationDropdown.IsExpanded)
             _idleBarLocationDropdown.Hide();
         if (data.ActiveTab != OptionsMenuTab.Mods || !data.ShowModsTab)
-            CancelModOrdering();
+            TryCancelModDrag();
         RenderTabs(data.ActiveTab, data.ShowModsTab);
         RenderFooter(data);
         switch (data.ActiveTab)
@@ -606,7 +607,7 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
         UILayout.SetTextContent(_modsStatusTextField, status);
         _modsStatusTextField.gameObject.SetActive(status.Length != 0);
 
-        CancelModOrdering();
+        TryCancelModDrag();
         _sortableModCount = orderedCount > 1 ? orderedCount : 0;
         RectInt template = UILayout.GetSourceRect(_modRowTemplate.Rect);
         int y =
@@ -626,27 +627,25 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
             OptionsModRow mod = entry.Mod;
             string details = string.Join(
                 "\n",
-                new[]
-                {
-                    mod.ErrorMessage,
-                    mod.Enabled && !mod.Loaded && !mod.HasError ? "Pending Apply" : string.Empty,
-                    mod.Details,
-                }.Where(text => !string.IsNullOrEmpty(text))
+                new[] { mod.ErrorMessage, mod.Details }.Where(text => !string.IsNullOrEmpty(text))
             );
             bar.Render(
                 mod.ID,
                 mod.DisplayName,
                 mod.Version,
-                details,
+                string.Empty,
                 mod.LoadOrder > 0 && orderedCount > 1
             );
             toggle.SetOptionIndex(entry.Index);
+            toggle.ShowDetails(details, mod.HasError ? _errorColor : _accentColor);
             if (!mod.CanToggle && mod.HasError)
                 toggle.RenderError(mod.DisplayName);
             else
                 toggle.Render(mod.Enabled);
 
-            y += bar.Place(template.x, y, template.width, ModEnableWidth) + SortableRowView.Gap;
+            y +=
+                bar.Place(template.x, y, template.width, ModEnableWidth + ModInfoWidth)
+                + SortableRowView.Gap;
             bar.gameObject.SetActive(true);
         }
 
@@ -659,7 +658,6 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
             resetScroll,
             preserveScrollOffset: true
         );
-        RestoreModRowFocus();
     }
 
     /// <summary>
@@ -682,7 +680,6 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
             bar.DragStarted += input => BeginModDrag(bar, input);
             bar.Dragged += input => _modDrag?.PointAt(bar.Rect, input.position);
             bar.DragEnded += input => EndModDrag(bar, input);
-            bar.onClick.AddListener(() => ShowModMoveMenu(bar));
             _modCards.Add(bar);
             _modRows.Add(toggle);
         }
@@ -1185,6 +1182,27 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
     }
 
     /// <summary>
+    /// Hides rows for settings that have been removed since the prefab was generated.
+    /// </summary>
+    private void RemoveObsoleteGameplayRows()
+    {
+        List<OptionsToggleRowView> retainedRows = new(_gameplayRows.Length);
+        foreach (OptionsToggleRowView row in _gameplayRows)
+        {
+            if (row != null && !Enum.IsDefined(typeof(UserGameplayOption), row.OptionIndex))
+            {
+                row.gameObject.SetActive(false);
+                continue;
+            }
+
+            retainedRows.Add(row);
+        }
+
+        if (retainedRows.Count != _gameplayRows.Length)
+            _gameplayRows = retainedRows.ToArray();
+    }
+
+    /// <summary>
     /// Checks the Options menu references.
     /// </summary>
     private void VerifyReferences()
@@ -1245,6 +1263,11 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
             || _modRowTemplate == null
         )
             throw new MissingReferenceException($"{name} is missing Mods controls.");
+        OptionsToggleRowView modToggleTemplate =
+            _modRowTemplate.Trailing.GetComponentInChildren<OptionsToggleRowView>(true);
+        if (modToggleTemplate == null)
+            throw new MissingReferenceException($"{name} is missing its mod toggle.");
+        modToggleTemplate.VerifyDetailsIcon();
         if (
             _autosaveIntervalInputField == null
             || _autosaveIntervalBadgeImage == null

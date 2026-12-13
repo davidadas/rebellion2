@@ -57,6 +57,7 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
         view.HardpointMoved += MoveHardpoint;
         view.HardpointArcSubmitted += SetHardpointFiringArc;
         view.CollectionRemoveRequested += RemoveCollectionEntry;
+        view.TraitModifierTypeRequested += SetTraitModifierType;
         view.CollectionQuantitiesSubmitted += ApplyCollectionQuantities;
         view.MapEditStarted += session.BeginMapEdit;
         view.MapMoved += MoveRecord;
@@ -292,6 +293,22 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
     }
 
     /// <summary>
+    /// Changes a trait modifier's operation through project history and refreshes its value control.
+    /// </summary>
+    /// <param name="record">The owning trait.</param>
+    /// <param name="modifier">The selected modifier row.</param>
+    /// <param name="percentage">Whether the row applies a percentage.</param>
+    private void SetTraitModifierType(
+        ContentPackEditorRecord record,
+        XElement modifier,
+        bool percentage
+    )
+    {
+        Project.SetTraitModifierType(record, modifier, percentage);
+        view.RefreshInspector();
+    }
+
+    /// <summary>
     /// Deletes one setup entry through project history.
     /// </summary>
     /// <param name="collection">The owning collection.</param>
@@ -329,10 +346,7 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
     private void ShowValidationIssue(ContentEditorValidationIssue issue)
     {
         if (issue.DocumentAddress == null)
-        {
-            view.RequestDiagnostics();
             return;
-        }
         ContentPackEditorCatalog catalog = Project
             ?.GetCatalogs()
             .FirstOrDefault(item => item.Document.Address == issue.DocumentAddress);
@@ -684,6 +698,7 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
         view.HardpointMoved -= MoveHardpoint;
         view.HardpointArcSubmitted -= SetHardpointFiringArc;
         view.CollectionRemoveRequested -= RemoveCollectionEntry;
+        view.TraitModifierTypeRequested -= SetTraitModifierType;
         view.CollectionQuantitiesSubmitted -= ApplyCollectionQuantities;
         view.MapEditStarted -= session.BeginMapEdit;
         view.MapMoved -= MoveRecord;

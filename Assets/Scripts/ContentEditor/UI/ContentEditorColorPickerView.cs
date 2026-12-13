@@ -38,7 +38,6 @@ public sealed class ContentEditorColorPickerView : MonoBehaviour
     private ContentPackEditorField field;
     private Action<ContentPackEditorField, string> submitted;
     private Action changed;
-    private Action<string> validationFailed;
     private Texture2D artwork;
     private Texture2D tintMask;
     private Color? fallbackColor;
@@ -54,6 +53,8 @@ public sealed class ContentEditorColorPickerView : MonoBehaviour
     /// </summary>
     public ContentPackEditorField Field => this.field;
     internal ContentPackEditorField LinkField { get; private set; }
+    internal bool HasDraft =>
+        isActiveAndEnabled && field != null && !linked && hexInput.text != acceptedHex;
 
     private bool RetainsOpacity =>
         this.field.IsFactionColor
@@ -74,15 +75,13 @@ public sealed class ContentEditorColorPickerView : MonoBehaviour
     /// <param name="link">The optional link field and its effective state and color.</param>
     /// <param name="onSubmitted">The validated color submission.</param>
     /// <param name="onChanged">The notification after a successful change.</param>
-    /// <param name="onValidationFailed">The validation failure notification.</param>
     public void Render(
         ContentPackEditorField value,
         (Texture2D Artwork, Texture2D Mask) sampleTextures,
         Color? defaultColor,
         (ContentPackEditorField Field, bool Linked, Color Primary) link,
         Action<ContentPackEditorField, string> onSubmitted,
-        Action onChanged,
-        Action<string> onValidationFailed
+        Action onChanged
     )
     {
         string draft =
@@ -96,7 +95,6 @@ public sealed class ContentEditorColorPickerView : MonoBehaviour
         field = value ?? throw new ArgumentNullException(nameof(value));
         submitted = onSubmitted ?? throw new ArgumentNullException(nameof(onSubmitted));
         changed = onChanged;
-        validationFailed = onValidationFailed;
         (artwork, tintMask) = sampleTextures;
         fallbackColor = defaultColor;
         LinkField = link.Field;
@@ -215,7 +213,6 @@ public sealed class ContentEditorColorPickerView : MonoBehaviour
         LinkField = null;
         submitted = null;
         changed = null;
-        validationFailed = null;
         artwork = null;
         tintMask = null;
         sample.texture = null;
@@ -417,6 +414,15 @@ public sealed class ContentEditorColorPickerView : MonoBehaviour
     internal bool Commit() => CommitColor(hexInput.text);
 
     /// <summary>
+    /// Restores the accepted color and clears the local edit history.
+    /// </summary>
+    internal void RevertDraft()
+    {
+        RenderAcceptedValue();
+        hexInput.GetComponent<TextInputHistory>()?.ClearHistory();
+    }
+
+    /// <summary>
     /// Submits a valid tint or clears the authored color when the draft is blank.
     /// </summary>
     /// <param name="value">The proposed color.</param>
@@ -488,11 +494,7 @@ public sealed class ContentEditorColorPickerView : MonoBehaviour
     /// Shows a validation error while leaving the draft available for correction.
     /// </summary>
     /// <param name="message">The validation failure.</param>
-    private void ShowError(string message)
-    {
-        error.text = message;
-        validationFailed?.Invoke(message);
-    }
+    private void ShowError(string message) => error.text = message;
 
     /// <summary>
     /// Parses serialized hexadecimal colors with the same rules as the theme.

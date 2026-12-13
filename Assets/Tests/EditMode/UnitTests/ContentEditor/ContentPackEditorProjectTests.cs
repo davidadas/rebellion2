@@ -28,6 +28,126 @@ namespace Rebellion.Tests.ContentEditor
             "InTransitSmallImagePath",
         };
 
+        [TestCase(true, "0")]
+        [TestCase(true, "-10")]
+        [TestCase(false, "0")]
+        [TestCase(false, "25")]
+        public void SetTraitModifierType_ChangedOperation_PreservesValueAndSupportsUndo(
+            bool percentage,
+            string value
+        )
+        {
+            string previous = percentage ? "Amount" : "Percent";
+            string selected = percentage ? "Percent" : "Amount";
+            WriteFixtureFile(
+                "Data/units.xml",
+                "<OfficerTraits><Trait ID=\"test\"><Modifiers><Modifier Stat=\"Combat\" "
+                    + previous
+                    + "=\""
+                    + value
+                    + "\"/></Modifiers></Trait></OfficerTraits>"
+            );
+            using ContentPackEditorProject project = CreateWorkingProject();
+            ContentPackEditorRecord trait = project
+                .GetCatalogs()
+                .Single(catalog => catalog.CanAddTrait)
+                .Records.Single();
+            XElement modifier = trait.Element.Element("Modifiers").Element("Modifier");
+
+            project.SetTraitModifierType(trait, modifier, percentage);
+
+            Assert.AreEqual(value, (string)modifier.Attribute(selected));
+            Assert.IsNull(modifier.Attribute(previous));
+            Assert.IsTrue(project.Undo());
+            trait = project.GetCatalogs().Single(catalog => catalog.CanAddTrait).Records.Single();
+            modifier = trait.Element.Element("Modifiers").Element("Modifier");
+            Assert.AreEqual(value, (string)modifier.Attribute(previous));
+            Assert.IsNull(modifier.Attribute(selected));
+        }
+
+        [Test]
+        public void SetField_TravelModifierChangedToSkill_RemovesGroupScopeAndSupportsUndo()
+        {
+            WriteFixtureFile(
+                "Data/units.xml",
+                "<OfficerTraits><Trait ID=\"test\"><Modifiers>"
+                    + "<Modifier Stat=\"PersonnelTravelTime\" Percent=\"-50\" Scope=\"Group\"/>"
+                    + "</Modifiers></Trait></OfficerTraits>"
+            );
+            using ContentPackEditorProject project = CreateWorkingProject();
+            ContentPackEditorRecord trait = project
+                .GetCatalogs()
+                .Single(catalog => catalog.CanAddTrait)
+                .Records.Single();
+            XElement modifier = trait.Element.Element("Modifiers").Element("Modifier");
+            ContentPackEditorField stat = trait
+                .GetFields(modifier)
+                .Single(field => field.MemberName == "Stat");
+
+            project.SetField(stat, "Combat");
+
+            Assert.AreEqual("Combat", (string)modifier.Attribute("Stat"));
+            Assert.IsNull(modifier.Attribute("Scope"));
+            Assert.IsTrue(project.Undo());
+            trait = project.GetCatalogs().Single(catalog => catalog.CanAddTrait).Records.Single();
+            modifier = trait.Element.Element("Modifiers").Element("Modifier");
+            Assert.AreEqual("PersonnelTravelTime", (string)modifier.Attribute("Stat"));
+            Assert.AreEqual("Group", (string)modifier.Attribute("Scope"));
+        }
+
+        [TestCase("10", "25", 2)]
+        [TestCase("0", "25", 1)]
+        [TestCase("10", "0", 1)]
+        [TestCase("0", "0", 1)]
+        public void GetCatalogs_CombinedTraitModifier_PreservesEffectsWithoutEditingDocument(
+            string amount,
+            string percent,
+            int count
+        )
+        {
+            WriteFixtureFile(
+                "Data/units.xml",
+                "<OfficerTraits><Trait ID=\"test\"><Modifiers><Modifier Stat=\"Combat\" Amount=\""
+                    + amount
+                    + "\" Percent=\""
+                    + percent
+                    + "\"/></Modifiers></Trait></OfficerTraits>"
+            );
+            using ContentPackEditorProject project = CreateWorkingProject();
+
+            ContentPackEditorRecord trait = project
+                .GetCatalogs()
+                .Single(catalog => catalog.CanAddTrait)
+                .Records.Single();
+
+            XElement[] modifiers = trait.Element.Element("Modifiers").Elements().ToArray();
+            Assert.AreEqual(count, modifiers.Length);
+            Assert.IsTrue(
+                modifiers.All(modifier =>
+                    (modifier.Attribute("Amount") != null)
+                    != (modifier.Attribute("Percent") != null)
+                )
+            );
+            Assert.AreEqual(
+                int.Parse(amount, CultureInfo.InvariantCulture),
+                modifiers.Sum(modifier => (int?)modifier.Attribute("Amount") ?? 0)
+            );
+            Assert.AreEqual(
+                int.Parse(percent, CultureInfo.InvariantCulture),
+                modifiers.Sum(modifier => (int?)modifier.Attribute("Percent") ?? 0)
+            );
+            Assert.AreEqual(
+                1,
+                XElement
+                    .Parse(trait.Catalog.Document.Text)
+                    .Element("Trait")
+                    .Element("Modifiers")
+                    .Elements()
+                    .Count()
+            );
+            Assert.IsFalse(project.IsDirty);
+        }
+
         [Test]
         public void SetXml_ShipEquipment_ReopensWithUniquePartsAndEditedOrder()
         {

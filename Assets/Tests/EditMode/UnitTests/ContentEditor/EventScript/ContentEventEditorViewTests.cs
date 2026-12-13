@@ -224,6 +224,136 @@ namespace Rebellion.Tests.ContentEditor.EventScript
         }
 
         [Test]
+        public void ApplyEvent_MissingScheduleTick_FocusesTheFieldAndKeepsTheDraft()
+        {
+            ContentPackEditorRecord record = OpenEvent();
+            SelectActivation("At a specific tick");
+            ClickBlock("SendMessage");
+            EventSystem previous = EventSystem.current;
+            var events = new GameObject("Event validation focus", typeof(EditModeEventSystem));
+            try
+            {
+                EventSystem.current = events.GetComponent<EventSystem>();
+
+                Click("ApplyXml");
+
+                TMP_InputField tick = Field("Tick");
+                Assert.That(
+                    EventSystem.current.currentSelectedGameObject,
+                    Is.SameAs(tick.gameObject)
+                );
+                Assert.That(
+                    view.GetComponentsInChildren<TMP_Text>().Select(text => text.text),
+                    Does.Contain("Enter a value for Tick under “At a specific tick”.")
+                );
+                Assert.That(
+                    view.GetComponentsInChildren<Button>()
+                        .Any(button => button.name == "OpenInvalidField"),
+                    Is.False
+                );
+                Assert.That(
+                    record.Catalog.Records.Single(item => item.ID == record.ID).Element,
+                    Is.SameAs(record.Element)
+                );
+
+                tick.onEndEdit.Invoke("42");
+                Assert.That(
+                    view.GetComponentsInChildren<TMP_Text>()
+                        .Any(label => label.text.StartsWith("Enter a value for Tick")),
+                    Is.False
+                );
+                Click("ApplyXml");
+
+                XElement accepted = record
+                    .Catalog.Records.Single(item => item.ID == record.ID)
+                    .Element;
+                Assert.That(
+                    (int?)accepted.Element("Schedule")?.Element("At")?.Attribute("Tick"),
+                    Is.EqualTo(42)
+                );
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(events);
+                if (previous != null && previous != EventSystem.current)
+                    EventSystem.current = previous;
+            }
+        }
+
+        [Test]
+        public void ApplyEvent_MissingScheduleTickInAdvanced_FocusesTheSourcePosition()
+        {
+            OpenEvent();
+            SelectActivation("At a specific tick");
+            SelectTab("Advanced");
+            string source = XmlInput.text;
+
+            Click("ApplyXml");
+
+            Assert.That(XmlInput.text, Is.EqualTo(source));
+            Assert.That(source, Does.Contain("<At />"));
+            Assert.That(
+                XmlInput.stringPosition,
+                Is.EqualTo(source.IndexOf("<At ", System.StringComparison.Ordinal) + 1)
+            );
+            Assert.That(Tab("Advanced").transform.Find("Selection").gameObject.activeSelf, Is.True);
+        }
+
+        [Test]
+        public void ApplyEvent_FirstLineSchemaError_FocusesLineOne()
+        {
+            OpenEvent();
+            SelectTab("Advanced");
+            XElement source = XElement.Parse(XmlInput.text);
+            source.SetAttributeValue("UnexpectedAttribute", "value");
+            XmlInput.text = source.ToString();
+
+            Click("ApplyXml");
+
+            Assert.That(XmlInput.stringPosition, Is.InRange(1, XmlInput.text.IndexOf('\n') - 1));
+            Assert.That(
+                view.GetComponentsInChildren<TMP_Text>()
+                    .Single(label =>
+                        label.name == "Text" && label.transform.parent.name == "Notification"
+                    )
+                    .text,
+                Does.StartWith("Line 1:")
+            );
+        }
+
+        [Test]
+        public void RevealValidationField_MalformedSource_FallsBackToXml()
+        {
+            OpenEvent();
+            TMP_InputField source = view.GetComponentsInChildren<TMP_InputField>(true)
+                .Single(input => input.name == "AdvancedXml");
+            source.SetTextWithoutNotify("<GameEvent>");
+
+            Assert.That(Editor.RevealValidationField(1, 2, "Edit this field."), Is.Null);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void DiscardEvent_AfterFailedApply_ClearsOnlyTheDraftError(bool replaceNotice)
+        {
+            OpenEvent();
+            SelectActivation("At a specific tick");
+            Click("ApplyXml");
+            GameObject notice = view.GetComponentsInChildren<TMP_Text>()
+                .Single(label => label.text.StartsWith("Enter a value for Tick"))
+                .transform.parent.gameObject;
+            if (replaceNotice)
+                view.RenderStatus("Project saved.", false);
+
+            Click("DiscardXml");
+            Assert.That(notice.activeSelf, Is.True);
+            ClickConfirmation("Discard");
+
+            Assert.That(view.GetComponentInChildren<ContentEditorXmlView>().HasDraft, Is.False);
+            Assert.That(notice.activeSelf, Is.EqualTo(replaceNotice));
+        }
+
+        [Test]
         public void Show_RecurringActivationConfiguredForEach_WritesItsTargetAndAlias()
         {
             OpenEvent();
@@ -1711,15 +1841,15 @@ namespace Rebellion.Tests.ContentEditor.EventScript
             OpenEvent();
             StartWire("SetNodeState");
             ClickWireBackground();
+            Click("ApplyXml");
+            Button errorLink = view.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "OpenInvalidField");
             Click("DiscardXml");
-
-            view.GetComponentInChildren<ActionDialogView>()
-                .GetComponentsInChildren<Button>()
-                .Single(button => button.GetComponentInChildren<TMP_Text>().text == "Discard")
-                .onClick.Invoke();
+            ClickConfirmation("Discard");
 
             Assert.That(Card("SetNodeState").Node.Parent?.Name.LocalName, Is.EqualTo("Actions"));
             Assert.That(view.FindUnconnectedEvent(), Is.Null);
+            Assert.That(errorLink.transform.parent.gameObject.activeSelf, Is.False);
         }
 
         [Test]

@@ -185,7 +185,7 @@ public static class ContentPackLoader
     /// <param name="preferredModOrder">The pending order for the pack.</param>
     /// <param name="packVersion">The selected base release, when specified.</param>
     /// <param name="preferredModVersions">Remembered releases aligned with the preferred order.</param>
-    /// <param name="reportMissingMods">Whether unavailable remembered mods remain selectable inventory issues.</param>
+    /// <param name="reportedMissingModIDs">Selections to report as inventory issues when missing.</param>
     /// <returns>True when the selected pack and its mods were discovered.</returns>
     internal static bool TryDiscoverModResolver(
         string contentRootPath,
@@ -196,7 +196,7 @@ public static class ContentPackLoader
         IReadOnlyList<string> preferredModOrder = null,
         string packVersion = null,
         IReadOnlyList<string> preferredModVersions = null,
-        bool reportMissingMods = false
+        IReadOnlyCollection<string> reportedMissingModIDs = null
     )
     {
         try
@@ -208,7 +208,7 @@ public static class ContentPackLoader
                 preferredModOrder,
                 packVersion: packVersion,
                 preferredModVersions: preferredModVersions,
-                reportMissingMods: reportMissingMods
+                reportedMissingModIDs: reportedMissingModIDs
             );
             errorMessage = string.Empty;
             return true;
@@ -250,7 +250,7 @@ public static class ContentPackLoader
     /// <param name="appliedModVersions">The versions recorded for that set.</param>
     /// <param name="packVersion">The selected pack release, or null for the default installed release.</param>
     /// <param name="preferredModVersions">Remembered releases aligned with the preferred order.</param>
-    /// <param name="reportMissingMods">Whether unavailable remembered mods remain selectable inventory issues.</param>
+    /// <param name="reportedMissingModIDs">Selections to report as inventory issues when missing.</param>
     /// <returns>A resolver containing the selected pack's compatible mods.</returns>
     internal static ContentFileResolver DiscoverModResolver(
         string contentRootPath,
@@ -261,7 +261,7 @@ public static class ContentPackLoader
         IReadOnlyList<string> appliedModVersions = null,
         string packVersion = null,
         IReadOnlyList<string> preferredModVersions = null,
-        bool reportMissingMods = false
+        IReadOnlyCollection<string> reportedMissingModIDs = null
     )
     {
         IReadOnlyList<string> packRoots = ResolvePackRoots(
@@ -283,7 +283,7 @@ public static class ContentPackLoader
             appliedModIDs: appliedModIDs,
             appliedModVersions: appliedModVersions,
             preferredModVersions: preferredModVersions,
-            reportMissingMods: reportMissingMods
+            reportedMissingModIDs: reportedMissingModIDs
         );
     }
 

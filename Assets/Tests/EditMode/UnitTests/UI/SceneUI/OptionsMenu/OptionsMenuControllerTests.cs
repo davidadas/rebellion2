@@ -12,6 +12,7 @@ using Rebellion.Game.Galaxy;
 using TMPro;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.LowLevel;
 using UnityEngine.TestTools;
@@ -112,25 +113,27 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
             GameLaunchContext.Reset(TestContent.Pack);
         }
 
-        [TestCase(0, false, false, false)]
-        [TestCase(0, false, true, false)]
-        [TestCase(0, true, false, false)]
-        [TestCase(0, true, true, false)]
-        [TestCase(1, false, false, false)]
-        [TestCase(1, false, true, false)]
-        [TestCase(1, true, false, false)]
-        [TestCase(1, true, true, false)]
-        [TestCase(2, false, false, false)]
-        [TestCase(2, false, true, false)]
-        [TestCase(2, true, false, false)]
-        [TestCase(2, true, true, false)]
-        [TestCase(0, true, false, true)]
-        [TestCase(2, false, true, true)]
+        [TestCase(0, false, false, false, false)]
+        [TestCase(0, false, true, false, false)]
+        [TestCase(0, true, false, false, false)]
+        [TestCase(0, true, true, false, false)]
+        [TestCase(1, false, false, false, false)]
+        [TestCase(1, false, true, false, false)]
+        [TestCase(1, true, false, false, false)]
+        [TestCase(1, true, true, false, false)]
+        [TestCase(2, false, false, false, false)]
+        [TestCase(2, false, true, false, false)]
+        [TestCase(2, true, false, false, false)]
+        [TestCase(2, true, true, false, false)]
+        [TestCase(0, true, false, true, false)]
+        [TestCase(2, false, true, true, false)]
+        [TestCase(0, true, false, false, true)]
         public void HandleModMove_MissingRelease_PreservesItsSelectionAndPriority(
             int missingIndex,
             bool pinned,
             bool earlier,
-            bool newlyEnabled
+            bool newlyEnabled,
+            bool disabled
         )
         {
             PrepareReleaseMembership(true, additionalRelease: false);
@@ -167,6 +170,14 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
                 ),
                 pack.Definition.Version
             );
+            if (disabled)
+                selection.SetModLoadOrder(
+                    pack.Definition.ID,
+                    new[] { "missing-selection" },
+                    new string[] { pinned ? "2.0.0" : null },
+                    pack.Definition.Version,
+                    preferredModIDs: order
+                );
             selection.DisabledModIDs = Array.Empty<string>();
             _controller.Dispose();
             _controller = CreateController(GetPrefab());
@@ -180,26 +191,39 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
                     .onClick.Invoke();
                 _controller.RenderWindows();
             }
-            var source = window
-                .GetComponentsInChildren<SortableRowView>()
-                .Single(row => row.ItemID == (earlier ? "healthy-second" : "versioned-selection"));
-            source.onClick.Invoke();
-            var move = window
-                .GetComponentsInChildren<Button>()
-                .Single(button => button.name == (earlier ? "Move earlier" : "Move later"));
-            Assert.That(move.interactable, Is.True);
-            move.onClick.Invoke();
+            SortableRowView[] cards = window.GetComponentsInChildren<SortableRowView>();
+            var source = cards.Single(row =>
+                row.ItemID == (earlier ? "healthy-second" : "versioned-selection")
+            );
+            var target = cards.Single(row =>
+                row.ItemID == (earlier ? "versioned-selection" : "healthy-second")
+            );
+            var pointer = new PointerEventData(null)
+            {
+                button = PointerEventData.InputButton.Left,
+                position = RectTransformUtility.WorldToScreenPoint(
+                    null,
+                    source.Rect.TransformPoint(source.Rect.rect.center)
+                ),
+                pointerPressRaycast = new RaycastResult { gameObject = source.gameObject },
+            };
+            source.OnBeginDrag(pointer);
+            Vector2 dropPoint = target.Rect.rect.center;
+            dropPoint.y += (earlier ? 0.25f : -0.25f) * target.Rect.rect.height;
+            pointer.position = RectTransformUtility.WorldToScreenPoint(
+                null,
+                target.Rect.TransformPoint(dropPoint)
+            );
+            source.OnDrag(pointer);
+            source.OnEndDrag(pointer);
             _controller.RenderWindows();
             var missing = window
                 .GetComponentsInChildren<SortableRowView>()
                 .Single(row => row.ItemID == "missing-selection");
-            Assert.That(
-                missing.GetComponentsInChildren<TMP_Text>().Select(text => text.text),
-                Has.Some.Contains("not installed")
-            );
+            Assert.That(missing.Trailing.GetComponentInChildren<HelpTooltipView>(), Is.Not.Null);
             Assert.That(
                 selection.GetModLoadOrder(pack.Definition.ID, pack.Definition.Version),
-                Is.EqualTo(order)
+                Is.EqualTo(disabled ? new[] { "missing-selection" } : order.ToArray())
             );
             string restored = Path.Combine(modsRoot, "restored-" + Guid.NewGuid().ToString("N"));
             try
@@ -716,6 +740,19 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
             Assert.That(
                 row.Trailing.GetComponentsInChildren<TMP_Text>().Select(label => label.text),
                 Does.Contain(enabled ? "ON" : "OFF")
+            );
+        }
+
+        [Test]
+        public void RenderWindows_EnabledModIsNotLoaded_ShowsPendingApply()
+        {
+            PrepareReleaseMembership(true, additionalRelease: false);
+
+            OptionsMenuView view = OpenAndRender(OptionsMenuTab.Mods);
+
+            Assert.That(
+                GetField<TextMeshProUGUI>(view, "_settingsStatusTextField").text,
+                Is.EqualTo("Pending Apply")
             );
         }
 

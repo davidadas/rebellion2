@@ -545,13 +545,36 @@ namespace Rebellion.Gameplay
             result.DefendingUnits = encounter.DefendingUnits;
             bool wasBlockaded = BlockadeQueries.IsBlockaded(_game, planet.InstanceID);
             List<GameResult> events = ApplyFighterResults(result, recoveryMoves);
-            events.AddRange(ApplyShipResults(result, attackers, defenders));
+            HashSet<Starfighter> airborne = result
+                .FighterRecovery.Where(recovery =>
+                    recovery.Carrier == null
+                    && (immediateResult || !planet.CanAcceptChild(recovery.Fighter))
+                    && SpaceCombatQueries.IsActiveStarfighter(recovery.Fighter)
+                )
+                .Select(recovery => recovery.Fighter)
+                .ToHashSet();
+            HashSet<ISceneNode> launchCarriers = airborne
+                .Select(fighter => fighter.GetParent())
+                .ToHashSet();
+            List<ShipDamageResult> deferredDestructions = result
+                .ShipDamage.Where(damage =>
+                    damage.HullAfter <= 0 && launchCarriers.Contains(damage.Ship)
+                )
+                .ToList();
+            foreach (ShipDamageResult damage in deferredDestructions)
+                damage.Ship.CurrentHullStrength = 0;
+            events.AddRange(
+                ApplyShipDamage(result.ShipDamage.Except(deferredDestructions), planet)
+            );
+            RemoveEmptyFleets(attackers, defenders);
             if (immediateResult)
                 result = ResolveImmediateTacticalContinuation(
                     decision,
                     result,
                     wasBlockaded,
-                    events
+                    events,
+                    airborne,
+                    deferredDestructions
                 );
             else
             {
@@ -574,6 +597,24 @@ namespace Rebellion.Gameplay
                 result.DefenderRetreatPlanetInstanceID = defenderPlan.GetRetreatPlanetInstanceID();
                 CompleteFighterWithdrawal(attackerPlan);
                 CompleteFighterWithdrawal(defenderPlan);
+                if (airborne.Count != 0)
+                {
+                    RecoverAirborneFighters(
+                        result,
+                        airborne,
+                        attackers,
+                        defenders,
+                        attackerPlan,
+                        defenderPlan,
+                        events
+                    );
+                    RecordFinalFighterRecovery(result);
+                }
+                if (deferredDestructions.Count != 0)
+                {
+                    events.AddRange(ApplyShipDamage(deferredDestructions, planet));
+                    RemoveEmptyFleets(attackers, defenders);
+                }
                 result.Events = CompleteCombatResult(
                     result,
                     attackerPlan,
@@ -620,24 +661,38 @@ namespace Rebellion.Gameplay
         /// <param name="tactical">The already-applied tactical damage snapshot.</param>
         /// <param name="wasBlockaded">The blockade state before either resolution phase.</param>
         /// <param name="events">The events produced while importing tactical losses.</param>
+        /// <param name="airborne">Squadrons that still need their final placement.</param>
+        /// <param name="deferredDestructions">Destroyed launch carriers still holding campaign references to airborne fighters.</param>
         /// <returns>The single result spanning both resolution phases.</returns>
         private SpaceCombatResult ResolveImmediateTacticalContinuation(
             SpaceCombatDecision decision,
             SpaceCombatResult tactical,
             bool wasBlockaded,
-            List<GameResult> events
+            List<GameResult> events,
+            HashSet<Starfighter> airborne,
+            IReadOnlyList<ShipDamageResult> deferredDestructions
         )
         {
-            SpaceCombatResult result = ResolveAutomaticFleetEncounter(decision)
+            SpaceCombatResult result = ResolveFleetEncounter(decision, airborne)
                 .OfType<SpaceCombatResult>()
                 .SingleOrDefault();
+            List<Fleet> attackers = _queries.GetFleets(decision.AttackerFleetInstanceIDs);
+            List<Fleet> defenders = _queries.GetFleets(decision.DefenderFleetInstanceIDs);
             if (result == null)
             {
                 result = tactical;
-                UpdateCombatEncounterResultOutcomes(result, decision);
+                RecoverAirborneFighters(result, airborne, attackers, defenders, null, null, events);
             }
             else
                 MergeTacticalLosses(result, tactical);
+
+            if (deferredDestructions.Count != 0)
+            {
+                events.AddRange(ApplyShipDamage(deferredDestructions, result.Planet));
+                RemoveEmptyFleets(attackers, defenders);
+            }
+            RecordFinalFighterRecovery(result);
+            UpdateCombatEncounterResultOutcomes(result, decision);
 
             result.Events = events
                 .Concat(result.Events)
@@ -653,11 +708,136 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
+        /// Places airborne survivors after withdrawals and before removing destroyed ships.
+        /// </summary>
+        /// <param name="result">The result receiving any unrecoverable squadron losses.</param>
+        /// <param name="airborne">The squadrons that require final placement.</param>
+        /// <param name="attackers">The attacking fleets.</param>
+        /// <param name="defenders">The defending fleets.</param>
+        /// <param name="attackerPlan">The attacking withdrawal plan when available.</param>
+        /// <param name="defenderPlan">The defending withdrawal plan when available.</param>
+        /// <param name="events">The combat events receiving the carrier placements.</param>
+        private void RecoverAirborneFighters(
+            SpaceCombatResult result,
+            ISet<Starfighter> airborne,
+            IReadOnlyList<Fleet> attackers,
+            IReadOnlyList<Fleet> defenders,
+            SpaceCombatWithdrawalPlan attackerPlan,
+            SpaceCombatWithdrawalPlan defenderPlan,
+            List<GameResult> events
+        )
+        {
+            if (airborne == null || airborne.Count == 0)
+                return;
+            Planet planet = result.Planet;
+            var airborneByOwner = airborne
+                .Where(fighter =>
+                {
+                    if (
+                        !SpaceCombatQueries.IsActiveStarfighter(fighter)
+                        || attackerPlan?.FighterRecoveryAssignments.ContainsKey(fighter) == true
+                        || defenderPlan?.FighterRecoveryAssignments.ContainsKey(fighter) == true
+                    )
+                        return false;
+
+                    if (fighter.GetParent() != null)
+                        return true;
+
+                    GameLogger.Warning(
+                        $"Airborne squadron '{fighter.InstanceID}' has no host for combat recovery."
+                    );
+                    return false;
+                })
+                .ToLookup(fighter => fighter.OwnerInstanceID);
+            if (airborneByOwner.Count == 0)
+                return;
+
+            HashSet<CapitalShip> destroyed = result
+                .ShipDamage.Where(damage => damage.HullAfter <= 0)
+                .Select(damage => damage.Ship)
+                .ToHashSet();
+            var carriersByOwner = attackers
+                .Concat(defenders)
+                .Where(fleet => fleet.Movement == null && fleet.GetParentOfType<Planet>() == planet)
+                .SelectMany(SpaceCombatQueries.GetActiveCapitalShips)
+                .Where(ship =>
+                    !destroyed.Contains(ship)
+                    && attackerPlan?.Contains(ship) != true
+                    && defenderPlan?.Contains(ship) != true
+                )
+                .ToLookup(ship => ship.OwnerInstanceID);
+            List<FighterRecoveryResult> landings = new();
+            List<FighterLossResult> losses = new();
+            foreach (var side in airborneByOwner)
+            {
+                List<CapitalShip> carriers = carriersByOwner[side.Key].Distinct().ToList();
+                Dictionary<CapitalShip, int> freeBays = carriers.ToDictionary(
+                    carrier => carrier,
+                    carrier => carrier.GetExcessStarfighterCapacity()
+                );
+                foreach (Starfighter fighter in side)
+                    if (fighter.GetParent() is CapitalShip carrier && freeBays.ContainsKey(carrier))
+                        freeBays[carrier]++;
+
+                foreach (
+                    Starfighter fighter in side.OrderBy(fighter =>
+                        fighter.GetOperationalHyperdrive() > 0
+                    )
+                )
+                {
+                    CapitalShip carrier = fighter.GetParent() as CapitalShip;
+                    if (carrier == null || freeBays.GetValueOrDefault(carrier) <= 0)
+                        carrier = carriers.FirstOrDefault(candidate => freeBays[candidate] > 0);
+                    if (carrier != null)
+                        freeBays[carrier]--;
+                    if (carrier != null || planet.CanAcceptChild(fighter))
+                        landings.Add(
+                            new FighterRecoveryResult { Fighter = fighter, Carrier = carrier }
+                        );
+                    else if (
+                        fighter.GetOperationalHyperdrive() <= 0
+                        || !_movement.TryEvacuateToNearestFriendlyPlanet(
+                            fighter,
+                            events,
+                            leaveOriginPlanet: true,
+                            noDestinationLogLevel: GameLogger.LogLevel.Debug
+                        )
+                    )
+                        losses.Add(
+                            new FighterLossResult
+                            {
+                                Fighter = fighter,
+                                SquadsBefore = fighter.CurrentSquadronSize,
+                                SquadsAfter = 0,
+                            }
+                        );
+                }
+            }
+            foreach (FighterLossResult loss in losses)
+            {
+                result.WithdrawnUnits.Remove(loss.Fighter);
+                result.WithdrawnUnitInstanceIDs.Remove(loss.Fighter.InstanceID);
+                FighterLossResult recorded = result.FighterLosses.FirstOrDefault(item =>
+                    item.Fighter == loss.Fighter
+                );
+                if (recorded == null)
+                    result.FighterLosses.Add(loss);
+                else
+                    recorded.SquadsAfter = 0;
+            }
+            events.AddRange(ApplyFighterSquadronLosses(losses, planet));
+            events.AddRange(_movement.RecoverStarfighters(planet, landings));
+        }
+
+        /// <summary>
         /// Retains original hull and squadron counts and participants lost before automatic continuation.
         /// </summary>
         /// <param name="result">The automatic continuation's result.</param>
         /// <param name="tactical">The previously imported tactical losses.</param>
-        private void MergeTacticalLosses(SpaceCombatResult result, SpaceCombatResult tactical)
+        private static void MergeTacticalLosses(
+            SpaceCombatResult result,
+            SpaceCombatResult tactical
+        )
         {
             Dictionary<CapitalShip, ShipDamageResult> ships = result.ShipDamage.ToDictionary(
                 damage => damage.Ship
@@ -679,7 +859,14 @@ namespace Rebellion.Gameplay
                     loss.SquadsBefore = previous.SquadsBefore;
                 else
                     result.FighterLosses.Add(previous);
+        }
 
+        /// <summary>
+        /// Records the carriers that actually hold the surviving squadrons at the end of combat.
+        /// </summary>
+        /// <param name="result">The result spanning the tactical battle and its automatic continuation.</param>
+        private void RecordFinalFighterRecovery(SpaceCombatResult result)
+        {
             result.FighterRecovery.Clear();
             foreach (FighterLossResult loss in result.FighterLosses)
             {
@@ -704,7 +891,13 @@ namespace Rebellion.Gameplay
                         carrier = parent;
                 }
                 result.FighterRecovery.Add(
-                    new FighterRecoveryResult { Fighter = fighter, Carrier = carrier }
+                    new FighterRecoveryResult
+                    {
+                        Fighter = fighter,
+                        FighterInstanceID = fighter.InstanceID,
+                        Carrier = carrier,
+                        CarrierInstanceID = carrier?.InstanceID,
+                    }
                 );
             }
         }
@@ -1044,8 +1237,12 @@ namespace Rebellion.Gameplay
         /// Resolves an entire fleet encounter through the shared automatic tactical resolver.
         /// </summary>
         /// <param name="decision">Encounter context to resolve.</param>
+        /// <param name="airborne">Squadrons continuing an interactive battle.</param>
         /// <returns>The result for the encounter.</returns>
-        private List<GameResult> ResolveFleetEncounter(SpaceCombatDecision decision)
+        private List<GameResult> ResolveFleetEncounter(
+            SpaceCombatDecision decision,
+            ISet<Starfighter> airborne = null
+        )
         {
             List<GameResult> results = new List<GameResult>();
             List<Fleet> attackerFleets = _queries.GetFleets(decision.AttackerFleetInstanceIDs);
@@ -1054,8 +1251,13 @@ namespace Rebellion.Gameplay
 
             try
             {
-                if (_queries.AreForcesContestingPlanet(decision))
-                    combatResult = ResolveCombat(decision, attackerFleets, defenderFleets);
+                if (_queries.AreForcesContestingPlanet(decision, airborne))
+                    combatResult = ResolveCombat(
+                        decision,
+                        attackerFleets,
+                        defenderFleets,
+                        airborne
+                    );
             }
             finally
             {
@@ -1252,11 +1454,13 @@ namespace Rebellion.Gameplay
         /// <param name="decision">The combat decision identifying both sides.</param>
         /// <param name="attackerFleets">Attacking fleets.</param>
         /// <param name="defenderFleets">Defending fleets.</param>
+        /// <param name="airborne">Squadrons continuing an interactive battle.</param>
         /// <returns>The applied combat result, or null when the encounter is no longer valid.</returns>
         private SpaceCombatResult ResolveCombat(
             SpaceCombatDecision decision,
             IReadOnlyList<Fleet> attackerFleets,
-            IReadOnlyList<Fleet> defenderFleets
+            IReadOnlyList<Fleet> defenderFleets,
+            ISet<Starfighter> airborne
         )
         {
             Planet planet = _queries.ResolveCombatPlanet(decision);
@@ -1274,14 +1478,16 @@ namespace Rebellion.Gameplay
                 planet,
                 _game.CurrentTick,
                 out SpaceCombatWithdrawalPlan attackerWithdrawalPlan,
-                out SpaceCombatWithdrawalPlan defenderWithdrawalPlan
+                out SpaceCombatWithdrawalPlan defenderWithdrawalPlan,
+                airborne
             );
             result.Events = ApplyCombatResult(
                 result,
                 attackerFleets,
                 defenderFleets,
                 attackerWithdrawalPlan,
-                defenderWithdrawalPlan
+                defenderWithdrawalPlan,
+                airborne
             );
 
             GameLogger.Log(
@@ -1368,6 +1574,7 @@ namespace Rebellion.Gameplay
         /// <param name="tick">Current game tick (recorded on the result).</param>
         /// <param name="attackerWithdrawalPlan">Receives the attacking side's reserved withdrawal.</param>
         /// <param name="defenderWithdrawalPlan">Receives the defending side's reserved withdrawal.</param>
+        /// <param name="airborne">Squadrons continuing an interactive battle.</param>
         /// <returns>The combat result with winner, per-ship damage, and fighter losses.</returns>
         private SpaceCombatResult ResolveSpace(
             IReadOnlyList<Fleet> attackerFleets,
@@ -1377,7 +1584,8 @@ namespace Rebellion.Gameplay
             Planet planet,
             int tick,
             out SpaceCombatWithdrawalPlan attackerWithdrawalPlan,
-            out SpaceCombatWithdrawalPlan defenderWithdrawalPlan
+            out SpaceCombatWithdrawalPlan defenderWithdrawalPlan,
+            ISet<Starfighter> airborne
         )
         {
             List<CapitalShip> attackerShips = attackerFleets
@@ -1394,6 +1602,15 @@ namespace Rebellion.Gameplay
             List<Starfighter> defenderPlanetaryFighters = SpaceCombatQueries
                 .GetActivePlanetStarfighters(planet, defenderOwnerInstanceId)
                 .ToList();
+            if (airborne != null)
+            {
+                attackerPlanetaryFighters.AddRange(
+                    airborne.Where(fighter => fighter.OwnerInstanceID == attackerOwnerInstanceId)
+                );
+                defenderPlanetaryFighters.AddRange(
+                    airborne.Where(fighter => fighter.OwnerInstanceID == defenderOwnerInstanceId)
+                );
+            }
             List<Starfighter> attackerFighters = attackerShips
                 .SelectMany(ship => ship.GetChildren<Starfighter>())
                 .Concat(attackerPlanetaryFighters)
@@ -1409,12 +1626,14 @@ namespace Rebellion.Gameplay
             bool attackerCanWithdraw = _withdrawalResolver.CanAutomaticallyWithdraw(
                 attackerFleets,
                 planet,
-                attackerOwnerInstanceId
+                attackerOwnerInstanceId,
+                airborne == null ? null : attackerFighters
             );
             bool defenderCanWithdraw = _withdrawalResolver.CanAutomaticallyWithdraw(
                 defenderFleets,
                 planet,
-                defenderOwnerInstanceId
+                defenderOwnerInstanceId,
+                airborne == null ? null : defenderFighters
             );
             (Officer Admiral, Officer Commander) attackerCommandOfficers = GetCommandOfficers(
                 attackerFleets,
@@ -1458,7 +1677,8 @@ namespace Rebellion.Gameplay
                 defenderUsesRetreatThreshold: ShouldUseRetreatThreshold(
                     defenderOwnerInstanceId,
                     attackerOwnerInstanceId
-                )
+                ),
+                airborneFighters: airborne
             );
             IncludeCommandOfficers(result.AttackingUnits, attackerCommandOfficers);
             IncludeCommandOfficers(result.DefendingUnits, defenderCommandOfficers);
@@ -1478,7 +1698,8 @@ namespace Rebellion.Gameplay
                         attackerOwnerInstanceId,
                         attackerRetreated: true,
                         planet,
-                        tacticallyWithdrawnUnits
+                        tacticallyWithdrawnUnits,
+                        airborne == null ? null : attackerFighters
                     )
                     : new SpaceCombatWithdrawalPlan();
             defenderWithdrawalPlan =
@@ -1489,7 +1710,8 @@ namespace Rebellion.Gameplay
                         defenderOwnerInstanceId,
                         attackerRetreated: false,
                         planet,
-                        tacticallyWithdrawnUnits
+                        tacticallyWithdrawnUnits,
+                        airborne == null ? null : defenderFighters
                     )
                     : new SpaceCombatWithdrawalPlan();
             return result;
@@ -1543,8 +1765,8 @@ namespace Rebellion.Gameplay
         )
         {
             List<Officer> fleetOfficers = (fleets ?? Array.Empty<Fleet>())
-                .Where(fleet => fleet != null)
-                .SelectMany(fleet => fleet.GetOfficers())
+                .SelectMany(SpaceCombatQueries.GetActiveCapitalShips)
+                .SelectMany(ship => ship.GetChildren<Officer>())
                 .ToList();
             Officer admiral = SelectBestCommandOfficer(
                 fleetOfficers,
@@ -1755,22 +1977,43 @@ namespace Rebellion.Gameplay
         /// <param name="defenderFleets">The defending fleets to clean up.</param>
         /// <param name="attackerWithdrawalPlan">The attacking side's reserved withdrawal.</param>
         /// <param name="defenderWithdrawalPlan">The defending side's reserved withdrawal.</param>
+        /// <param name="airborne">Squadrons continuing an interactive battle.</param>
         /// <returns>Events generated from ship damage and destruction.</returns>
         private List<GameResult> ApplyCombatResult(
             SpaceCombatResult result,
             IReadOnlyList<Fleet> attackerFleets,
             IReadOnlyList<Fleet> defenderFleets,
             SpaceCombatWithdrawalPlan attackerWithdrawalPlan,
-            SpaceCombatWithdrawalPlan defenderWithdrawalPlan
+            SpaceCombatWithdrawalPlan defenderWithdrawalPlan,
+            ISet<Starfighter> airborne = null
         )
         {
             bool wasBlockaded = BlockadeQueries.IsBlockaded(_game, result.Planet);
             List<GameResult> events = ApplyFighterResults(result);
             CompleteFighterWithdrawal(attackerWithdrawalPlan);
             CompleteFighterWithdrawal(defenderWithdrawalPlan);
-            events.AddRange(
-                RecoverFightersFromDestroyedCarriers(result, attackerFleets, defenderFleets)
-            );
+            if (airborne is { Count: > 0 })
+            {
+                HashSet<Starfighter> displaced = airborne.ToHashSet();
+                displaced.UnionWith(
+                    result
+                        .ShipDamage.Where(damage => damage.Ship != null && damage.HullAfter <= 0)
+                        .SelectMany(damage => damage.Ship.GetChildren<Starfighter>())
+                );
+                RecoverAirborneFighters(
+                    result,
+                    displaced,
+                    attackerFleets,
+                    defenderFleets,
+                    attackerWithdrawalPlan,
+                    defenderWithdrawalPlan,
+                    events
+                );
+            }
+            else
+                events.AddRange(
+                    RecoverFightersFromDestroyedCarriers(result, attackerFleets, defenderFleets)
+                );
             events.AddRange(ApplyShipResults(result, attackerFleets, defenderFleets));
             return CompleteCombatResult(
                 result,
@@ -1813,7 +2056,18 @@ namespace Rebellion.Gameplay
         ) =>
             _movement.PlanStarfighterRecovery(
                 planet,
-                result.FighterRecovery,
+                result
+                    .FighterRecovery.Where(recovery =>
+                        planet == null
+                        || recovery?.Fighter == null
+                        || recovery.Carrier != null
+                        || !MovementQueries.HasStarfighterOwnerConflict(
+                            recovery.Fighter,
+                            planet,
+                            planet
+                        )
+                    )
+                    .ToList(),
                 result.FighterLosses,
                 result.ShipDamage
             );
@@ -2016,7 +2270,9 @@ namespace Rebellion.Gameplay
             foreach (
                 Fleet fleet in attackerFleets
                     .Concat(defenderFleets)
-                    .Where(fleet => fleet?.GetChildren<CapitalShip>().Count == 0)
+                    .Where(fleet =>
+                        fleet?.GetParent() != null && fleet.GetChildren<CapitalShip>().Count == 0
+                    )
                     .ToList()
             )
             {
@@ -2032,7 +2288,7 @@ namespace Rebellion.Gameplay
         /// <param name="planet">The planet where combat occurred.</param>
         /// <returns>A GameObjectDamagedResult per damaged ship.</returns>
         private List<GameResult> ApplyShipDamage(
-            List<ShipDamageResult> damageResults,
+            IEnumerable<ShipDamageResult> damageResults,
             Planet planet
         )
         {

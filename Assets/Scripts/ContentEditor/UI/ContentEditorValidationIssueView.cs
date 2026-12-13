@@ -45,14 +45,7 @@ public sealed class ContentEditorValidationIssueView : MonoBehaviour
         Bind();
         issue = value ?? throw new ArgumentNullException(nameof(value));
         selected = selection ?? throw new ArgumentNullException(nameof(selection));
-        openButton.interactable = true;
-        openButton
-            .GetComponent<HelpTooltipView>()
-            ?.Configure(
-                value.DocumentAddress == null
-                    ? "Open the log for details about this error."
-                    : "Go to the setting that needs attention."
-            );
+        openButton.gameObject.SetActive(value.DocumentAddress != null);
         message.text = value.Message;
         gameObject.SetActive(true);
     }
@@ -75,5 +68,9 @@ public sealed class ContentEditorValidationIssueView : MonoBehaviour
     /// <summary>
     /// Requests navigation to this row's authored field.
     /// </summary>
-    private void Select() => selected?.Invoke(issue);
+    private void Select()
+    {
+        if (issue?.DocumentAddress != null)
+            selected?.Invoke(issue);
+    }
 }

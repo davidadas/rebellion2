@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Rebellion.Game.Units;
 
 /// <summary>
 /// Projects authored records into form choices and workspace navigation targets.
@@ -92,6 +93,34 @@ internal static class ContentPackEditorProjector
                 roles[role] = ContentPackEditorField.FormatName(role);
             referenceLabels = roles;
         }
+        if (
+            referenceLabels == null
+            && field.Record.Kind == "Trait"
+            && field.XmlElement.Name.LocalName == "Modifier"
+            && field.MemberName == "Stat"
+        )
+            referenceLabels = field.Choices.ToDictionary(
+                choice => choice,
+                choice =>
+                    choice switch
+                    {
+                        "ShipResearch" => "Ship research success",
+                        "FacilityResearch" => "Facility research success",
+                        "TroopResearch" => "Troop research success",
+                        _ => ContentPackEditorField.FormatName(choice),
+                    }
+            );
+        if (
+            referenceLabels == null
+            && field.Record.Kind == "Trait"
+            && field.XmlElement.Name.LocalName == "Modifier"
+            && field.MemberName == "Scope"
+        )
+            referenceLabels = new Dictionary<string, string>
+            {
+                [nameof(OfficerTraitModifierScope.Self)] = "This officer",
+                [nameof(OfficerTraitModifierScope.Group)] = "Officer group",
+            };
         return new ContentPackEditorFieldRenderData(
             field,
             referenceLabels,

@@ -2080,7 +2080,7 @@ namespace Rebellion.AI.Planners
                 if (!ResearchMission.HasResearchFacility(planet, discipline))
                     continue;
 
-                if (officer.GetBaseRating(discipline) <= 0)
+                if (officer.GetEffectiveRating(discipline) <= 0)
                     continue;
 
                 yield return discipline;

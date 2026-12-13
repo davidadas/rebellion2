@@ -297,10 +297,6 @@ internal static class ContentPackEditorFieldMetadata
             "Percentage points added to the chance of missions being foiled for the affected difficulty.",
         ["MissionExecutionSpeedIncreasePercent"] =
             "The mission execution speed bonus for the affected difficulty.",
-        ["PersonnelTravelTimePercent"] =
-            "The percentage of normal personnel travel time used when this trait applies.",
-        ["SharesPersonnelTravelTimeModifier"] =
-            "Applies this trait's travel-time modifier to accompanying personnel.",
         ["LeadershipBonus"] = "Leadership points added while this trait is active.",
         ["BasePackID"] = "The installed pack that supplies files not overridden by this pack.",
         ["Version"] =
@@ -354,10 +350,26 @@ internal static class ContentPackEditorFieldMetadata
             return "Adds an independent random amount from zero through this value, including both endpoints.";
         if (field.Record.Kind == "GameGenerationConfig" && field.MemberName == "Base")
             return "The starting amount before random additions and configured limits are applied.";
-        if (field.MemberName == "PersonnelTravelTimePercent")
-            return "Percentage of normal personnel travel time: 100 is unchanged; 50 halves the duration.";
-        if (field.MemberName == "LeadershipBonusPercent")
-            return "Percentage added to the officer's base leadership while the trait is active.";
+        if (field.Record.Kind == "Trait" && field.XmlElement.Name.LocalName == "Modifier")
+        {
+            bool travel =
+                (string)field.XmlElement.Attribute("Stat")
+                == nameof(OfficerTraitStat.PersonnelTravelTime);
+            return field.MemberName switch
+            {
+                "Stat" =>
+                    "The officer skill or journey duration adjusted while the trait is active.",
+                "Scope" =>
+                    "Whether the modifier affects only this officer or an officer-only travel group.",
+                "Amount" => travel
+                    ? "Ticks added to the journey after its percentage adjustment. Use a negative value for faster travel."
+                    : "Points added to the skill after its percentage adjustment. Use a negative value to reduce it.",
+                "Percent" => travel
+                    ? "Percentage change to the journey duration. For example, -50 halves travel time."
+                    : "Percentage of the stored skill added while the trait is active. Percentages combine before flat adjustments are added.",
+                _ => string.Empty,
+            };
+        }
         if (field.MemberName == nameof(FactionTheme.MainMenuMedallionModelPath))
             return "A GLB model displayed as this faction's rotating main-menu medallion. The model is centered and scaled to fit automatically.";
         if (
@@ -472,10 +484,16 @@ internal static class ContentPackEditorFieldMetadata
             "IsRecruitable" => "Recruitable",
             "IsKnownJedi" => "Known Force user",
             "IsJediTrainer" => "Can train Force users",
-            "SharesPersonnelTravelTimeModifier" => "Share travel modifier with companions",
             "Bombardment" when field.Record.Kind == "Building" => "Bombardment resistance",
-            "LeadershipBonusPercent" => "Leadership bonus (%)",
-            "PersonnelTravelTimePercent" => "Personnel travel time (%)",
+            "Amount"
+                when field.Record.Kind == "Trait"
+                    && field.XmlElement.Name.LocalName == "Modifier" => "Change (points)",
+            "Percent"
+                when field.Record.Kind == "Trait"
+                    && field.XmlElement.Name.LocalName == "Modifier" => "Change (%)",
+            "Scope"
+                when field.Record.Kind == "Trait"
+                    && field.XmlElement.Name.LocalName == "Modifier" => "Applies to",
             "NamePoolID" => "Pool ID",
             "FallbackNamePoolID" => "Fallback pool",
             "Names" when field.XmlElement.Parent?.Name.LocalName == "NamePool" => "Ship names",
