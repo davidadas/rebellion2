@@ -64,13 +64,12 @@ public static class StandalonePlayerBuild
 
         try
         {
-            string builtPlayerPath = BuildPlayer(
+            string builtPlayerPath = BuildPlayerWithEditor(
                 target,
                 outputPath,
                 enableDiagnostics: false,
                 enableAnalytics: false
             );
-            ContentPackEditorBuild.BuildBesideGame(target, builtPlayerPath, false);
             LaunchPlayer(target, builtPlayerPath, contentPath);
         }
         finally
@@ -131,16 +130,11 @@ public static class StandalonePlayerBuild
 #if UNITY_STANDALONE_OSX
             ApplyBuildArchitecture(target);
 #endif
-            string builtPlayerPath = BuildPlayer(
+            BuildPlayerWithEditor(
                 target,
                 outputPath,
                 HasArgument(_enableDiagnosticsArgument),
                 HasArgument(_enableAnalyticsArgument)
-            );
-            ContentPackEditorBuild.BuildBesideGame(
-                target,
-                builtPlayerPath,
-                HasArgument(_enableDiagnosticsArgument)
             );
         }
         finally
@@ -153,6 +147,37 @@ public static class StandalonePlayerBuild
             }
 #endif
         }
+    }
+
+    /// <summary>
+    /// Builds the game and companion editor in the order required by each desktop package layout.
+    /// Windows and Linux build the game last so game-level post-processing owns their shared output
+    /// directory. macOS embeds and signs the editor only after the game application exists.
+    /// </summary>
+    /// <param name="target">The desktop platform to build.</param>
+    /// <param name="outputPath">The requested game player artifact path.</param>
+    /// <param name="enableDiagnostics">Whether the built players may report engine diagnostics.</param>
+    /// <param name="enableAnalytics">Whether the game player may send opted-in analytics.</param>
+    /// <returns>The platform-correct game player artifact path.</returns>
+    private static string BuildPlayerWithEditor(
+        BuildTarget target,
+        string outputPath,
+        bool enableDiagnostics,
+        bool enableAnalytics
+    )
+    {
+        if (target != BuildTarget.StandaloneOSX)
+            ContentPackEditorBuild.BuildBesideGame(target, outputPath, enableDiagnostics);
+
+        string builtPlayerPath = BuildPlayer(
+            target,
+            outputPath,
+            enableDiagnostics,
+            enableAnalytics
+        );
+        if (target == BuildTarget.StandaloneOSX)
+            ContentPackEditorBuild.BuildBesideGame(target, builtPlayerPath, enableDiagnostics);
+        return builtPlayerPath;
     }
 
 #if UNITY_STANDALONE_OSX
@@ -244,6 +269,11 @@ public static class StandalonePlayerBuild
         if (missingScene != null)
             throw new FileNotFoundException("Generated player scene not found.", missingScene);
 
+        Rebellion.Util.IO.EosBuildConfiguration.Validate(
+            Path.Combine(Application.streamingAssetsPath, "EOS"),
+            GetEosPlatformConfigurationFileName(target)
+        );
+
         BuildPlayerOptions options = new BuildPlayerOptions
         {
             scenes = scenes,
@@ -310,6 +340,7 @@ public static class StandalonePlayerBuild
             }
 
             VerifyDevelopmentContentWasNotPacked(report);
+            VerifyBuiltEosConfiguration(target, outputPath);
             CopyLegalDocuments(target, outputPath);
 
             if (!File.Exists(outputPath) && !Directory.Exists(outputPath))
@@ -339,6 +370,45 @@ public static class StandalonePlayerBuild
             }
 #endif
         }
+    }
+
+    /// <summary>
+    /// Returns the EOS configuration file required by a desktop build target.
+    /// </summary>
+    /// <param name="target">The desktop platform being built.</param>
+    /// <returns>The platform configuration file name.</returns>
+    private static string GetEosPlatformConfigurationFileName(BuildTarget target)
+    {
+        return target switch
+        {
+            BuildTarget.StandaloneWindows => "eos_windows_config.json",
+            BuildTarget.StandaloneWindows64 => "eos_windows_config.json",
+            BuildTarget.StandaloneLinux64 => "eos_linux_config.json",
+            BuildTarget.StandaloneOSX => "eos_macos_config.json",
+            _ => throw new InvalidOperationException(
+                $"EOS player builds do not support target '{target}'."
+            ),
+        };
+    }
+
+    /// <summary>
+    /// Confirms that Unity copied the required EOS configuration into the completed player.
+    /// </summary>
+    /// <param name="target">The desktop platform that was built.</param>
+    /// <param name="outputPath">The completed player artifact path.</param>
+    private static void VerifyBuiltEosConfiguration(BuildTarget target, string outputPath)
+    {
+        string dataDirectory =
+            target == BuildTarget.StandaloneOSX
+                ? Path.Combine(outputPath, "Contents", "Resources", "Data")
+                : Path.Combine(
+                    Path.GetDirectoryName(outputPath) ?? string.Empty,
+                    Path.GetFileNameWithoutExtension(outputPath) + "_Data"
+                );
+        Rebellion.Util.IO.EosBuildConfiguration.Validate(
+            Path.Combine(dataDirectory, "StreamingAssets", "EOS"),
+            GetEosPlatformConfigurationFileName(target)
+        );
     }
 
     /// <summary>
