@@ -62,6 +62,11 @@ namespace Rebellion.Game.Galaxy
 
         // Planet Asset Info.
         public string PlanetIconPath { get; set; }
+
+        /// <summary>
+        /// The image of this planet displayed in space combat.
+        /// </summary>
+        public string SpaceCombatImagePath { get; set; }
         public string EncyclopediaImagePath { get; set; }
         public List<EncyclopediaEntryStat> EncyclopediaStats { get; set; } =
             new List<EncyclopediaEntryStat>();
@@ -181,6 +186,7 @@ namespace Rebellion.Game.Galaxy
             copy.PositionX = PositionX;
             copy.PositionY = PositionY;
             copy.PlanetIconPath = PlanetIconPath;
+            copy.SpaceCombatImagePath = SpaceCombatImagePath;
             ((IEncyclopediaSource)this).CopyEncyclopediaStateTo(copy);
             copy.IsUnexploredView = IsUnexploredView;
             copy.IsDestroyed = IsDestroyed;

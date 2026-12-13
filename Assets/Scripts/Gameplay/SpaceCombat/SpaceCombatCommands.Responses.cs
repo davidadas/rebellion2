@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Rebellion.Game;
@@ -16,27 +17,34 @@ namespace Rebellion.Gameplay
         /// <param name="factionID">The authenticated responding faction.</param>
         /// <param name="retreat">Whether that faction chooses withdrawal.</param>
         /// <param name="results">The resolved results, or null while another human response is outstanding.</param>
+        /// <param name="tacticalRoster">The admitted roster for a response taking manual control.</param>
         /// <returns>Whether the response was valid for the pending encounter.</returns>
         internal bool TrySubmitResponse(
             string factionID,
             bool retreat,
-            out List<GameResult> results
+            out List<GameResult> results,
+            TacticalCombatFactory.EncounterRoster tacticalRoster = null
         )
         {
             results = null;
             SpaceCombatDecision decision = _pendingDecision;
             if (
                 decision == null
+                || _tacticalEncounter.HasValue
                 || (
                     factionID != decision.AttackerOwnerInstanceID
                     && factionID != decision.DefenderOwnerInstanceID
                 )
             )
                 return false;
+            bool takeCommand = tacticalRoster != null;
             bool attacker = factionID == decision.AttackerOwnerInstanceID;
             bool? previous = attacker
                 ? decision.AttackerRetreatResponse
                 : decision.DefenderRetreatResponse;
+            bool previousCommand = attacker
+                ? decision.AttackerTakeCommand
+                : decision.DefenderTakeCommand;
             if (retreat)
             {
                 PendingCombatResult pending = _queries.BuildPendingCombatResult(decision);
@@ -44,9 +52,15 @@ namespace Rebellion.Gameplay
                     return false;
             }
             if (attacker)
+            {
                 decision.AttackerRetreatResponse = retreat;
+                decision.AttackerTakeCommand = takeCommand;
+            }
             else
+            {
                 decision.DefenderRetreatResponse = retreat;
+                decision.DefenderTakeCommand = takeCommand;
+            }
             if (
                 (
                     RequiresHumanResponse(decision.AttackerOwnerInstanceID)
@@ -76,15 +90,75 @@ namespace Rebellion.Gameplay
                         ? decision.AttackerOwnerInstanceID
                         : decision.DefenderOwnerInstanceID
                 );
+            else if (decision.AttackerTakeCommand && decision.DefenderTakeCommand)
+            {
+                BeginNetworkTacticalCombat(decision, tacticalRoster);
+                return true;
+            }
             else
                 results = ResolvePending(true);
             if (results != null)
                 return true;
             if (attacker)
+            {
                 decision.AttackerRetreatResponse = previous;
+                decision.AttackerTakeCommand = previousCommand;
+            }
             else
+            {
                 decision.DefenderRetreatResponse = previous;
+                decision.DefenderTakeCommand = previousCommand;
+            }
             return false;
+        }
+
+        /// <summary>
+        /// Records a manual preference through the same participant response barrier as automatic combat and retreat.
+        /// </summary>
+        /// <param name="factionID">The authenticated participant taking command.</param>
+        /// <param name="battleID">The host-issued identity of the first manual response.</param>
+        /// <param name="seed">The host-issued battle seed.</param>
+        /// <param name="scenerySeed">The host-issued scenery seed.</param>
+        /// <param name="results">The automatic combat or withdrawal result, or null while waiting or entering manual combat.</param>
+        /// <returns>Whether this pending encounter admitted the manual response.</returns>
+        internal bool TrySubmitTacticalResponse(
+            string factionID,
+            string battleID,
+            uint seed,
+            int scenerySeed,
+            out List<GameResult> results
+        )
+        {
+            results = null;
+            SpaceCombatDecision decision = _pendingDecision;
+            if (
+                _game.Metadata?.IsMultiplayer != true
+                || !Guid.TryParseExact(battleID, "N", out _)
+                || _tacticalEncounter.HasValue
+                || decision == null
+                || factionID != decision.AttackerOwnerInstanceID
+                    && factionID != decision.DefenderOwnerInstanceID
+                || !TryGetPendingTacticalRoster(out var roster)
+            )
+                return false;
+            try
+            {
+                _aftermath?.ValidateBattle(roster);
+            }
+            catch (InvalidOperationException)
+            {
+                return false;
+            }
+            if (
+                string.IsNullOrEmpty(decision.TacticalBattleID)
+                || !decision.AttackerTakeCommand && !decision.DefenderTakeCommand
+            )
+            {
+                decision.TacticalBattleID = battleID;
+                decision.TacticalSeed = seed;
+                decision.TacticalScenerySeed = scenerySeed;
+            }
+            return TrySubmitResponse(factionID, false, out results, roster);
         }
 
         /// <summary>
@@ -131,7 +205,7 @@ namespace Rebellion.Gameplay
             );
             if (attackerPlan == null || defenderPlan == null)
                 return null;
-            result.Winner = CombatSide.Draw;
+            result.Winner = SpaceCombatResult.BattleOutcome.Draw;
             result.AttackerRetreatPlanetInstanceID = attackerPlan.GetRetreatPlanetInstanceID();
             result.DefenderRetreatPlanetInstanceID = defenderPlan.GetRetreatPlanetInstanceID();
             result.Events = ApplyCombatResult(

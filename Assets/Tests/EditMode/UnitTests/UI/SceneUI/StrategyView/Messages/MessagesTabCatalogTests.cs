@@ -7,9 +7,8 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Messages
     [TestFixture]
     public class MessagesTabCatalogTests
     {
-        [TestCase("Chat")]
         [TestCase("Story")]
-        public void GetMessageType_CompatibleStoryTabNames_ReturnsStoryCategory(string name)
+        public void GetMessageType_StoryTab_ReturnsStoryCategory(string name)
         {
             MessagesTab tab = (MessagesTab)Enum.Parse(typeof(MessagesTab), name);
 

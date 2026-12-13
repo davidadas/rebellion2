@@ -5,6 +5,7 @@ using Rebellion.Game;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Missions;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 using Rebellion.SceneGraph;
@@ -356,6 +357,36 @@ namespace Rebellion.Tests.Game.Units
             CollectionAssert.AreEqual(_fleet.Waypoints, deserialized.Waypoints);
         }
 
+        [TestCase(ManufacturingType.Troop)]
+        [TestCase(ManufacturingType.Ship)]
+        public void SerializeAndDeserialize_QueuedPassengers_RestoresManufacturingDestination(
+            ManufacturingType type
+        )
+        {
+            IManufacturable item =
+                type == ManufacturingType.Troop ? new Regiment() : new Starfighter();
+            item.InstanceID = "QUEUED1";
+            item.OwnerInstanceID = _fleet.OwnerInstanceID;
+            _fleet.AddTestChild(_capitalShip1);
+            _capitalShip1.AddTestChild(item);
+            item.RecordManufacturingDestination(_fleet);
+
+            Fleet snapshot = (Fleet)_fleet.CreateCopy(recursive: true);
+            Fleet restored = SerializationHelper.Deserialize<Fleet>(
+                SerializationHelper.Serialize(snapshot)
+            );
+
+            Assert.AreEqual(
+                _fleet.InstanceID,
+                restored
+                    .GetChildren<CapitalShip>()
+                    .Single()
+                    .GetChildren<IManufacturable>()
+                    .Single()
+                    .ManufacturingDestinationID
+            );
+        }
+
         [Test]
         public void CreateCopy_FleetWithWaypoints_CopiesIndependentRoute()
         {
@@ -545,7 +576,7 @@ namespace Rebellion.Tests.Game.Units
                 OwnerInstanceID = "empire",
                 ManufacturingStatus = ManufacturingStatus.Complete,
             };
-            ship.PrimaryWeapons[PrimaryWeaponType.Turbolaser] = new[] { 100 };
+            ship.SetPrimaryWeapon(HardpointWeaponType.Turbolaser, new[] { 100 });
             fleet.AddChild(ship);
 
             Officer general = new Officer
@@ -571,7 +602,7 @@ namespace Rebellion.Tests.Game.Units
                 OwnerInstanceID = "empire",
                 ManufacturingStatus = ManufacturingStatus.Complete,
             };
-            ship.PrimaryWeapons[PrimaryWeaponType.Turbolaser] = new[] { 100 };
+            ship.SetPrimaryWeapon(HardpointWeaponType.Turbolaser, new[] { 100 });
             fleet.AddChild(ship);
 
             Officer admiral = new Officer
@@ -598,7 +629,7 @@ namespace Rebellion.Tests.Game.Units
                 OwnerInstanceID = "empire",
                 ManufacturingStatus = ManufacturingStatus.Complete,
             };
-            ship.PrimaryWeapons[PrimaryWeaponType.Turbolaser] = new[] { 100 };
+            ship.SetPrimaryWeapon(HardpointWeaponType.Turbolaser, new[] { 100 });
             fleet.AddChild(ship);
 
             // (0 / 10 + 1) * 100 = 100

@@ -1,3 +1,5 @@
+using Rebellion.Util.Serialization;
+
 namespace Rebellion.Game.Results
 {
     /// <summary>
@@ -12,6 +14,7 @@ namespace Rebellion.Game.Results
         /// Gets or sets the encompassing result whose report includes this consequence.
         /// Observers still process the consequence, while message selection belongs to its context.
         /// </summary>
+        [PersistableIgnore]
         public GameResult ReportContext { get; set; }
     }
 }

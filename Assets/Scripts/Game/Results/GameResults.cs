@@ -9,6 +9,7 @@ using Rebellion.Game.Missions;
 using Rebellion.Game.Research;
 using Rebellion.Game.Units;
 using Rebellion.SceneGraph;
+using Rebellion.Util.Serialization;
 
 namespace Rebellion.Game.Results
 {
@@ -54,29 +55,21 @@ namespace Rebellion.Game.Results
         Detection,
     }
 
-    public enum CombatSide
-    {
-        Attacker,
-        Defender,
-        Draw,
-    }
-
-    public enum SpaceCombatSideOutcome
-    {
-        Unknown,
-        Active,
-        Destroyed,
-        Withdrawn,
-    }
-
     public enum PlanetOwnershipChangeReason
     {
         None,
         PopularSupport,
         GarrisonRemoved,
+        Assault,
     }
 
     #endregion
+
+    public enum CombatSide
+    {
+        Attacker,
+        Defender,
+    }
 
     #region Planet
 
@@ -312,6 +305,12 @@ namespace Rebellion.Game.Results
             new List<IMissionParticipant>();
         public MissionOutcome Outcome { get; set; }
         public MissionCompletionReason CompletionReason { get; set; }
+
+        /// <summary>
+        /// Gets or sets whether the attempt lowered popular support for the enemy faction still controlling the target.
+        /// </summary>
+        public bool ReducedEnemySupport { get; set; }
+
         public string FoilingFactionInstanceID { get; set; }
         public bool CanContinue { get; set; }
     }
@@ -603,6 +602,7 @@ namespace Rebellion.Game.Results
     {
         public IGameEntity DestroyedObject { get; set; }
         public IGameEntity DestroyedBy { get; set; }
+        internal bool CountsAsMilitaryLoss { get; set; }
         public IGameEntity Context { get; set; }
 
         /// <summary>
@@ -672,18 +672,47 @@ namespace Rebellion.Game.Results
     #region Combat
 
     /// <summary>
-    /// Records the complete outcome of a linked-officer encounter.
+    /// Records the complete outcome of a duel between two mission participants.
     /// </summary>
     public class DuelResult : GameResult
     {
-        public Officer EncounteredOfficer { get; set; }
-        public Officer OpposingOfficer { get; set; }
+        public IMissionParticipant EncounteredParticipant { get; set; }
+        public IMissionParticipant OpposingParticipant { get; set; }
+
+        /// <summary>
+        /// Gets or sets the encountered participant when it is an officer.
+        /// </summary>
+        public Officer EncounteredOfficer
+        {
+            get => EncounteredParticipant as Officer;
+            set => EncounteredParticipant = value;
+        }
+
+        /// <summary>
+        /// Gets or sets the opposing participant when it is an officer.
+        /// </summary>
+        public Officer OpposingOfficer
+        {
+            get => OpposingParticipant as Officer;
+            set => OpposingParticipant = value;
+        }
+
         public Planet Location { get; set; }
+        public bool EncounteredParticipantDefeated { get; set; }
+        public bool OpposingParticipantDefeated { get; set; }
         public bool EncounteredOfficerCaptured { get; set; }
         public int EncounteredOfficerInjury { get; set; }
         public int OpposingOfficerInjury { get; set; }
         public string ImagePath { get; set; }
         public string AudioPath { get; set; }
+    }
+
+    /// <summary>
+    /// Requests playback of one content-addressed video after an authored event resolves.
+    /// </summary>
+    public sealed class VideoPlaybackRequestedResult : GameResult
+    {
+        public string Path { get; set; }
     }
 
     /// <summary>
@@ -709,21 +738,67 @@ namespace Rebellion.Game.Results
     }
 
     /// <summary>
-    /// Hull damage sustained by a single capital ship during space combat (nested in SpaceCombatResult).
+    /// Hull and component damage sustained by a capital ship during space combat.
     /// </summary>
+    [PersistableObject]
     public class ShipDamageResult
     {
+        [PersistableIgnore]
         public CapitalShip Ship { get; set; }
+
+        [PersistableMember]
+        internal string ShipInstanceID { get; set; }
+
         public int HullBefore { get; set; }
         public int HullAfter { get; set; }
+
+        [PersistableCollectionItem(Name = "Component")]
+        public ComponentDamageResult[] ComponentDamage { get; set; }
     }
 
     /// <summary>
-    /// Losses sustained by a single fighter squadron during space combat (nested in SpaceCombatResult).
+    /// Records the remaining health of a component by its ship-local identity.
     /// </summary>
+    [PersistableObject]
+    public sealed class ComponentDamageResult
+    {
+        [PersistableAttribute]
+        public string ComponentID { get; set; }
+
+        public double CurrentHealth { get; set; }
+    }
+
+    /// <summary>
+    /// Assigns a surviving fighter squadron to a carrier or to the combat planet after recovery.
+    /// </summary>
+    [PersistableObject]
+    public sealed class FighterRecoveryResult
+    {
+        [PersistableIgnore]
+        public Starfighter Fighter { get; set; }
+
+        [PersistableIgnore]
+        public CapitalShip Carrier { get; set; }
+
+        [PersistableMember]
+        internal string FighterInstanceID { get; set; }
+
+        [PersistableMember]
+        internal string CarrierInstanceID { get; set; }
+    }
+
+    /// <summary>
+    /// Losses sustained by a fighter squadron during space combat.
+    /// </summary>
+    [PersistableObject]
     public class FighterLossResult
     {
+        [PersistableIgnore]
         public Starfighter Fighter { get; set; }
+
+        [PersistableMember]
+        internal string FighterInstanceID { get; set; }
+
         public int SquadsBefore { get; set; }
         public int SquadsAfter { get; set; }
     }
@@ -749,11 +824,20 @@ namespace Rebellion.Game.Results
         /// </summary>
         /// <param name="unit">The unit to capture.</param>
         public CombatUnitSnapshot(ISceneNode unit)
+            : this(unit, null) { }
+
+        // A deployed participant already owns a detached copy of its campaign unit.
+        /// <summary>
+        /// Captures report fields and reuses the detached battle copy when available.
+        /// </summary>
+        /// <param name="unit">The battle participant being evaluated or updated.</param>
+        /// <param name="battleCopy">The already detached copy of the participant, when available.</param>
+        internal CombatUnitSnapshot(ISceneNode unit, ISceneNode battleCopy)
         {
             if (unit == null)
                 throw new ArgumentNullException(nameof(unit));
 
-            Unit = unit.CreateCopy();
+            Unit = battleCopy ?? unit.CreateCopy();
             Unit.ParentInstanceID = unit.ParentInstanceID;
             Unit.LastParentInstanceID = unit.LastParentInstanceID;
             WasOperational =
@@ -847,33 +931,166 @@ namespace Rebellion.Game.Results
     /// <summary>
     /// Outcome of space combat between two fleets.
     /// </summary>
+    [PersistableObject]
     public class SpaceCombatResult : GameResult
     {
+        // Names and numeric values are part of saved reports and synchronized battle results.
+        public enum BattleOutcome
+        {
+            Attacker,
+            Defender,
+            Draw,
+        }
+
+        public enum SideOutcome
+        {
+            Unknown,
+            Active,
+            Destroyed,
+            Withdrawn,
+        }
+
+        /// <summary>
+        /// Gets whether this encounter imported a manually played battle, including any continuation.
+        /// </summary>
+        internal bool IsTacticalCombat { get; set; }
+
         /// <summary>
         /// Gets the faction that explicitly requested withdrawal, or null for an automatic resolution.
         /// </summary>
         public string ManualRetreatingFactionID { get; set; }
 
+        [PersistableIgnore]
         public Fleet AttackerFleet { get; set; }
+
+        [PersistableIgnore]
         public Fleet DefenderFleet { get; set; }
         public string AttackerOwnerInstanceID { get; set; }
         public string DefenderOwnerInstanceID { get; set; }
+
+        [PersistableIgnore]
         public Planet Planet { get; set; }
         public string PlanetOwnerInstanceID { get; set; }
         public string AttackerRetreatPlanetInstanceID { get; set; }
         public string DefenderRetreatPlanetInstanceID { get; set; }
-        public CombatSide Winner { get; set; }
-        public SpaceCombatSideOutcome AttackerOutcome { get; set; }
-        public SpaceCombatSideOutcome DefenderOutcome { get; set; }
+        public BattleOutcome Winner { get; set; }
+        public SideOutcome AttackerOutcome { get; set; }
+        public SideOutcome DefenderOutcome { get; set; }
         public List<ShipDamageResult> ShipDamage { get; set; } = new List<ShipDamageResult>();
         public List<FighterLossResult> FighterLosses { get; set; } = new List<FighterLossResult>();
+        public List<FighterRecoveryResult> FighterRecovery { get; set; } = new();
+
+        [PersistableIgnore]
         public List<CombatUnitSnapshot> AttackingUnits { get; set; } =
             new List<CombatUnitSnapshot>();
+
+        [PersistableIgnore]
         public List<CombatUnitSnapshot> DefendingUnits { get; set; } =
             new List<CombatUnitSnapshot>();
+
+        [PersistableIgnore]
         public List<ISceneNode> WithdrawnUnits { get; set; } = new List<ISceneNode>();
+
+        [PersistableMember]
+        [PersistableCollectionItem(Name = "InstanceID")]
+        internal List<string> WithdrawnUnitInstanceIDs { get; set; } = new();
+
         public int IterationsCompleted { get; set; }
+
+        [PersistableIgnore]
         public List<GameResult> Events { get; set; } = new List<GameResult>();
+
+        public CombatSide? WinningSide => GetWinningSide(Winner);
+
+        public CombatSide? RemainingSide =>
+            (AttackerOutcome == SideOutcome.Active, DefenderOutcome == SideOutcome.Active) switch
+            {
+                (true, false) => CombatSide.Attacker,
+                (false, true) => CombatSide.Defender,
+                _ => null,
+            };
+
+        /// <summary>
+        /// Reads the recorded outcome of one participating side.
+        /// </summary>
+        /// <param name="side">The side identified by the encounter.</param>
+        /// <returns>The side's recorded status.</returns>
+        public SideOutcome GetOutcome(CombatSide? side) =>
+            SelectOutcome(side, AttackerOutcome, DefenderOutcome);
+
+        /// <summary>
+        /// Translates a battle outcome into a participant identity.
+        /// </summary>
+        /// <param name="winner">The recorded battle outcome.</param>
+        /// <returns>The winning side, or null for a draw.</returns>
+        public static CombatSide? GetWinningSide(BattleOutcome winner) =>
+            winner switch
+            {
+                BattleOutcome.Attacker => CombatSide.Attacker,
+                BattleOutcome.Defender => CombatSide.Defender,
+                _ => null,
+            };
+
+        /// <summary>
+        /// Selects the appropriate participation outcome by side.
+        /// </summary>
+        /// <param name="side">The side identified by the encounter.</param>
+        /// <param name="attacker">The attacker's recorded participation outcome.</param>
+        /// <param name="defender">The defender's recorded participation outcome.</param>
+        /// <returns>The recorded outcome, or Unknown for an unrecognized side.</returns>
+        public static SideOutcome SelectOutcome(
+            CombatSide? side,
+            SideOutcome attacker,
+            SideOutcome defender
+        ) =>
+            side switch
+            {
+                CombatSide.Attacker => attacker,
+                CombatSide.Defender => defender,
+                _ => SideOutcome.Unknown,
+            };
+
+        /// <summary>
+        /// Finds the other participant in a two-sided battle.
+        /// </summary>
+        /// <param name="side">The side identified by the encounter.</param>
+        /// <returns>The opposite side, or null when no side is given.</returns>
+        public static CombatSide? OpposingSide(CombatSide? side) =>
+            side switch
+            {
+                CombatSide.Attacker => CombatSide.Defender,
+                CombatSide.Defender => CombatSide.Attacker,
+                _ => null,
+            };
+
+        /// <summary>
+        /// Reads the campaign owner recorded for a side.
+        /// </summary>
+        /// <param name="side">The side identified by the encounter.</param>
+        /// <returns>The owner's instance ID, or null for an unrecognized side.</returns>
+        internal string GetOwner(CombatSide side) =>
+            side switch
+            {
+                CombatSide.Attacker => AttackerOwnerInstanceID,
+                CombatSide.Defender => DefenderOwnerInstanceID,
+                _ => null,
+            };
+
+        /// <summary>
+        /// Finds the side whose recorded owner matches the supplied identifier.
+        /// </summary>
+        /// <param name="ownerInstanceID">The campaign faction's instance ID.</param>
+        /// <returns>The represented side, or null when the faction did not participate.</returns>
+        internal CombatSide? GetSideForOwner(string ownerInstanceID)
+        {
+            if (string.IsNullOrEmpty(ownerInstanceID))
+                return null;
+            if (ownerInstanceID == AttackerOwnerInstanceID)
+                return CombatSide.Attacker;
+            if (ownerInstanceID == DefenderOwnerInstanceID)
+                return CombatSide.Defender;
+            return null;
+        }
     }
 
     /// <summary>

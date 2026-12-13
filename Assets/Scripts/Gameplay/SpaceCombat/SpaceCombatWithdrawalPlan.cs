@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Rebellion.Game.Galaxy;
+using Rebellion.Game.Results;
 using Rebellion.Game.Units;
 using Rebellion.SceneGraph;
 
@@ -181,6 +182,53 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
+        /// Reserves strategic destinations while preserving the carriers selected during interactive combat.
+        /// </summary>
+        /// <param name="fleets">The participating fleets.</param>
+        /// <param name="planet">The encounter's planet.</param>
+        /// <param name="ownerInstanceId">The departing faction.</param>
+        /// <param name="departures">The units that actually escaped.</param>
+        /// <param name="recoveries">The final fighter-to-carrier assignments.</param>
+        /// <returns>The reserved departure plan.</returns>
+        internal SpaceCombatWithdrawalPlan CreateTacticalPlan(
+            IReadOnlyList<Fleet> fleets,
+            Planet planet,
+            string ownerInstanceId,
+            ISet<ISceneNode> departures,
+            IReadOnlyList<FighterRecoveryResult> recoveries
+        )
+        {
+            SpaceCombatWithdrawalPlan plan = new();
+            AddFleetDestinations(
+                plan,
+                fleets,
+                planet,
+                GetParticipatingShips(fleets).Where(departures.Contains).ToList()
+            );
+            List<Starfighter> independent = new();
+            foreach (FighterRecoveryResult recovery in recoveries)
+            {
+                if (
+                    !departures.Contains(recovery.Fighter)
+                    || recovery.Fighter.GetOwnerInstanceID() != ownerInstanceId
+                )
+                    continue;
+                if (recovery.Carrier != null)
+                    plan.AddFighterRecovery(recovery.Fighter, recovery.Carrier);
+                else
+                    independent.Add(recovery.Fighter);
+            }
+            AddFighterDestinations(
+                plan,
+                planet,
+                Array.Empty<CapitalShip>(),
+                independent,
+                independent
+            );
+            return plan;
+        }
+
+        /// <summary>
         /// Reserves a shared safe planet for every fleet with a mobile ship.
         /// </summary>
         /// <param name="plan">The plan receiving fleet destinations.</param>
@@ -195,7 +243,7 @@ namespace Rebellion.Gameplay
         )
         {
             List<CapitalShip> mobileShips = (eligibleShips ?? Array.Empty<CapitalShip>())
-                .Where(ship => ship.Hyperdrive > 0)
+                .Where(ship => MovementQueries.CanTravelBetweenPlanets(ship))
                 .ToList();
             List<Fleet> mobileFleets = (fleets ?? Array.Empty<Fleet>())
                 .Where(fleet =>
@@ -209,8 +257,13 @@ namespace Rebellion.Gameplay
             if (representativeFleet == null)
                 return;
 
+            // Each ship in the retreating group has already passed its drive check.
             Planet destination = _movement
-                .FindSafeRelocationDestinations(representativeFleet, planet)
+                .FindSafeRelocationDestinations(
+                    representativeFleet,
+                    planet,
+                    forceInterplanetaryTravel: true
+                )
                 .OfType<Planet>()
                 .FirstOrDefault();
             if (destination == null)
@@ -243,7 +296,7 @@ namespace Rebellion.Gameplay
         )
         {
             List<Starfighter> recoveryOrder = (participatingFighters ?? Array.Empty<Starfighter>())
-                .OrderBy(fighter => fighter.Hyperdrive > 0 ? 1 : 0)
+                .OrderBy(fighter => fighter.GetOperationalHyperdrive() > 0 ? 1 : 0)
                 .ToList();
             Dictionary<Starfighter, CapitalShip> recoveryAssignments = GetRecoveryAssignments(
                 eligibleShips.Where(plan.Contains),
@@ -254,7 +307,7 @@ namespace Rebellion.Gameplay
                 plan.AddFighterRecovery(assignment.Key, assignment.Value);
 
             List<Starfighter> mobileFighters = (eligibleFighters ?? Array.Empty<Starfighter>())
-                .Where(fighter => fighter.Hyperdrive > 0 && !plan.Contains(fighter))
+                .Where(fighter => fighter.GetOperationalHyperdrive() > 0 && !plan.Contains(fighter))
                 .ToList();
             IReadOnlyList<ContainerNode> destinations =
                 mobileFighters.Count == 0
@@ -350,7 +403,7 @@ namespace Rebellion.Gameplay
                     Starfighter fighter in carrier
                         .GetChildren<Starfighter>()
                         .Where(fighter =>
-                            fighter.Hyperdrive <= 0
+                            fighter.GetOperationalHyperdrive() <= 0
                             && recoverableFighters?.Contains(fighter) == true
                         )
                 )
@@ -459,7 +512,8 @@ namespace Rebellion.Gameplay
                 fighter =>
                     ReferenceEquals(fighter?.GetParentOfType<CapitalShip>(), carrier)
                     && (
-                        fighter.Hyperdrive > 0 || !(recoverableFighters?.Contains(fighter) ?? false)
+                        fighter.GetOperationalHyperdrive() > 0
+                        || !(recoverableFighters?.Contains(fighter) ?? false)
                     )
             );
             return Math.Max(carrier.GetExcessStarfighterCapacity() + releasedCapacity, 0);

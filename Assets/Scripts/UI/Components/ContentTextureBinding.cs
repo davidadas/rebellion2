@@ -17,6 +17,7 @@ public sealed class ContentTextureBinding : MonoBehaviour
     private string windowBackgroundID;
 
     private RawImage cachedImage;
+    private Vector2? authoredBackgroundPosition;
 
     /// <summary>
     /// Gets the stable content address resolved by this binding.
@@ -68,13 +69,21 @@ public sealed class ContentTextureBinding : MonoBehaviour
         if (string.IsNullOrWhiteSpace(address))
             throw new MissingReferenceException($"{name} content texture address is missing.");
 
-        string replacement = string.IsNullOrEmpty(windowBackgroundID)
+        WindowBackgroundArtwork background = string.IsNullOrEmpty(windowBackgroundID)
             ? null
-            : pack?.GetWindowBackgroundPath(windowBackgroundID);
-        Texture2D texture = string.IsNullOrWhiteSpace(replacement)
+            : pack?.GetWindowBackground(windowBackgroundID);
+        Texture2D texture = string.IsNullOrWhiteSpace(background?.ImagePath)
             ? null
-            : contentAssets.GetTexture(replacement);
-        ResolveImage().texture = texture ?? ContentBindings.RequireTexture(contentAssets, address);
+            : contentAssets.GetTexture(background.ImagePath);
+        RawImage image = ResolveImage();
+        image.texture = texture ?? ContentBindings.RequireTexture(contentAssets, address);
+        SourcePointLayout offset = background?.PositionOffset;
+        if (!string.IsNullOrEmpty(windowBackgroundID))
+        {
+            authoredBackgroundPosition ??= image.rectTransform.anchoredPosition;
+            image.rectTransform.anchoredPosition =
+                authoredBackgroundPosition.Value + new Vector2(offset?.X ?? 0, -(offset?.Y ?? 0));
+        }
     }
 
     /// <summary>

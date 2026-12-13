@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -162,6 +163,17 @@ public sealed class GalacticInformationDisplayView : MonoBehaviour
         RenderCategories(data.Categories);
         RenderDisplayOffRow(data.DisplayOffRow);
     }
+
+    /// <summary>
+    /// Gets the authored icon slot for a category or one of its filters.
+    /// </summary>
+    /// <param name="category">The category index.</param>
+    /// <param name="filter">The filter index, when inspecting a submenu row.</param>
+    /// <returns>The icon image, or null when the slot does not exist.</returns>
+    public RawImage GetIconImage(int category, int? filter) =>
+        filter.HasValue
+            ? submenuViews.ElementAtOrDefault(category)?.GetIconImage(filter.Value)
+            : categoryIconImages.ElementAtOrDefault(category);
 
     /// <summary>
     /// Applies projected categories to authored selector slots.

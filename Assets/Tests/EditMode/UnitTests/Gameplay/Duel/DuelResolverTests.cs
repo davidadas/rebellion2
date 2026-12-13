@@ -65,6 +65,29 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
+        public void Resolve_CapturedOfficerWithoutInitialInjury_AppliesFallbackInjury()
+        {
+            (GameRoot game, Officer encountered, Officer opposing) = BuildEncounter();
+            game.CurrentTick = 100;
+            encountered.IsMain = true;
+            opposing.IsMain = true;
+            game.Config.Captive.EscapeAttemptInterval.Minimum = 48;
+            game.Config.Captive.EscapeAttemptInterval.Maximum = 108;
+            DuelResolver commands = new DuelResolver(
+                game,
+                new SequenceRNG(intValues: new[] { 99, 99, 60, 0, 0, 9, 99 })
+            );
+
+            List<GameResult> results = commands.Resolve(encountered, opposing);
+
+            Assert.IsTrue(encountered.IsCaptured);
+            Assert.AreEqual(10, encountered.InjuryPoints);
+            Assert.AreEqual(10, results.OfType<DuelResult>().Single().EncounteredOfficerInjury);
+            Assert.AreEqual(1, results.OfType<OfficerInjuredResult>().Count());
+            Assert.AreEqual(51, opposing.GetBaseRating(SkillRating.Combat));
+        }
+
+        [Test]
         public void Resolve_EligibleOfficerEvadesCapture_AppliesForceGrowthAfterInitialInjury()
         {
             (GameRoot game, Officer encountered, Officer opposing) = BuildEncounter();
@@ -318,6 +341,121 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(51, encountered.GetBaseRating(SkillRating.Combat));
             Assert.AreEqual(51, opposing.GetBaseRating(SkillRating.Combat));
             Assert.AreEqual(2, results.OfType<OfficerInjuredResult>().Count());
+        }
+
+        [Test]
+        public void Resolve_SpecialForcesFailsAvoidance_DestroysEncounteredUnit()
+        {
+            (GameRoot game, _, Officer opposing) = BuildEncounter();
+            Planet planet = opposing.GetParentOfType<Planet>();
+            SpecialForces encountered = new SpecialForces
+            {
+                InstanceID = "commandos",
+                OwnerInstanceID = "rebels",
+                ManufacturingStatus = ManufacturingStatus.Complete,
+            };
+            encountered.SetBaseRating(SkillRating.Combat, 50);
+            game.AttachNode(encountered, planet);
+            DuelResolver system = new DuelResolver(game, new FixedRandomProvider(new[] { 0.99 }));
+
+            List<GameResult> results = system.Resolve(encountered, opposing);
+
+            GameObjectDestroyedResult destroyed = results
+                .OfType<GameObjectDestroyedResult>()
+                .Single();
+            DuelResult duel = results.OfType<DuelResult>().Single();
+            Assert.IsNull(encountered.GetParent());
+            Assert.AreSame(encountered, destroyed.DestroyedObject);
+            Assert.AreSame(opposing, destroyed.DestroyedBy);
+            Assert.AreEqual(UnitDestructionReason.Combat, destroyed.Reason);
+            Assert.AreSame(encountered, duel.EncounteredParticipant);
+            Assert.IsTrue(duel.EncounteredParticipantDefeated);
+            Assert.IsFalse(duel.OpposingParticipantDefeated);
+        }
+
+        [Test]
+        public void Resolve_SpecialForcesTakesDamage_DestroysOpposingUnit()
+        {
+            (GameRoot game, Officer encountered, _) = BuildEncounter();
+            Planet planet = encountered.GetParentOfType<Planet>();
+            encountered.SetBaseRating(SkillRating.Combat, 100);
+            SpecialForces opposing = new SpecialForces
+            {
+                InstanceID = "dark-troopers",
+                OwnerInstanceID = "empire",
+                ManufacturingStatus = ManufacturingStatus.Complete,
+            };
+            opposing.SetBaseRating(SkillRating.Combat, 0);
+            Fleet fleet = new Fleet { InstanceID = "fleet", OwnerInstanceID = "empire" };
+            CapitalShip ship = new CapitalShip
+            {
+                InstanceID = "ship",
+                OwnerInstanceID = "empire",
+                ManufacturingStatus = ManufacturingStatus.Complete,
+            };
+            game.AttachNode(fleet, planet);
+            game.AttachNode(ship, fleet);
+            game.AttachNode(opposing, ship);
+            DuelResolver system = new DuelResolver(
+                game,
+                new FixedRandomProvider(new[] { 0.0, 0.99, 0.99, 0.0 })
+            );
+
+            List<GameResult> results = system.Resolve(encountered, opposing);
+
+            GameObjectDestroyedResult destroyed = results
+                .OfType<GameObjectDestroyedResult>()
+                .Single();
+            DuelResult duel = results.OfType<DuelResult>().Single();
+            Assert.IsNull(opposing.GetParent());
+            Assert.AreSame(opposing, destroyed.DestroyedObject);
+            Assert.AreSame(encountered, destroyed.DestroyedBy);
+            Assert.AreEqual(UnitDestructionReason.Combat, destroyed.Reason);
+            Assert.AreSame(opposing, duel.OpposingParticipant);
+            Assert.IsFalse(duel.EncounteredParticipantDefeated);
+            Assert.IsTrue(duel.OpposingParticipantDefeated);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void Resolve_UnfinishedSpecialForcesParticipant_ReturnsNoResultsWithoutRolling(
+            bool unfinishedEncountered
+        )
+        {
+            (GameRoot game, Officer encountered, Officer opposing) = BuildEncounter();
+            Planet planet = encountered.GetParentOfType<Planet>();
+            SpecialForces unfinished = new SpecialForces
+            {
+                InstanceID = "unfinished-special-forces",
+                OwnerInstanceID = unfinishedEncountered ? "rebels" : "empire",
+                ManufacturingStatus = ManufacturingStatus.Building,
+            };
+            if (unfinishedEncountered)
+            {
+                game.AttachNode(unfinished, planet);
+            }
+            else
+            {
+                Fleet fleet = new Fleet { InstanceID = "fleet", OwnerInstanceID = "empire" };
+                CapitalShip ship = new CapitalShip
+                {
+                    InstanceID = "ship",
+                    OwnerInstanceID = "empire",
+                    ManufacturingStatus = ManufacturingStatus.Complete,
+                };
+                game.AttachNode(fleet, planet);
+                game.AttachNode(ship, fleet);
+                game.AttachNode(unfinished, ship);
+            }
+            DuelResolver system = new DuelResolver(game, new ThrowingRNG());
+
+            List<GameResult> results = system.Resolve(
+                unfinishedEncountered ? unfinished : encountered,
+                unfinishedEncountered ? opposing : unfinished
+            );
+
+            Assert.IsEmpty(results);
+            Assert.AreSame(planet, unfinished.GetParentOfType<Planet>());
         }
 
         [Test]

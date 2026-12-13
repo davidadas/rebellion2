@@ -440,6 +440,36 @@ namespace Rebellion.Tests.Game.Missions
             Assert.AreEqual(reason, report.CompletionReason);
         }
 
+        [TestCase(100, -2, true)]
+        [TestCase(100, 0, false)]
+        [TestCase(0, -2, false)]
+        public void TryExecuteMission_EnemyRetainsControl_ReportsActualSupportReduction(
+            int attemptChance,
+            int supportShift,
+            bool reducedEnemySupport
+        )
+        {
+            GameConfig config = CreateCompletionConfig();
+            config.ProbabilityTables.Mission.InciteUprising[-1000] = attemptChance;
+            config.SupportShift.OwnershipTransferThreshold = 60;
+            config.Uprising.InciteMissionSupportShift = supportShift;
+            config.Uprising.PrimaryConsequenceTable.Clear();
+            config.Uprising.SecondaryConsequenceTable.Clear();
+            var (game, planet, mission) = BuildCompletionScene(config, 0, 80, core: true);
+
+            CreateCompletionResolver(game, new QueueRNG(0.5))
+                .TryExecuteMission(mission, out List<GameResult> results);
+            MissionCompletedResult report = results.OfType<MissionCompletedResult>().Single();
+
+            Assert.AreEqual("empire", planet.OwnerInstanceID);
+            Assert.AreEqual(
+                80 + (attemptChance == 100 ? supportShift : 0),
+                planet.GetPopularSupport("empire")
+            );
+            Assert.AreEqual(MissionOutcome.Failed, report.Outcome);
+            Assert.AreEqual(reducedEnemySupport, report.ReducedEnemySupport);
+        }
+
         [Test]
         public void GetObjectiveSuccessProbability_ObservedSnapshot_DoesNotMutateSupportGarrisonOrTimers()
         {

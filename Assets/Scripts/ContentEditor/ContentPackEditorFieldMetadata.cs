@@ -2,8 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Xml.Linq;
+using Rebellion.Content;
 using Rebellion.Game;
 using Rebellion.Game.Missions;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using UnityEngine;
 
@@ -275,12 +277,10 @@ internal static class ContentPackEditorFieldMetadata
             "The base value used by this unit's manufacturing-progress calculation.",
         ["Hyperdrive"] =
             "Controls hyperspace travel duration together with distance and movement rules.",
-        ["HyperdriveCount"] =
-            "The number of hyperdrive systems on each craft. Combat damage can disable them; losing all systems prevents independent retreat. This does not change travel speed.",
         ["Roles"] = "The combat tasks this unit design is intended to perform.",
         ["Role"] = "The combat role assigned to this starfighter design. Choose one role.",
-        ["FormationPriority"] =
-            "Sets a fixed place in the faction's formation order, including when this design is absent. Lower values come first. Leave blank to order present fighter types by role, then type ID.",
+        ["FormationOrder"] =
+            "Orders the design in the faction's initial formations even when it is absent. Lower numbers come first. Without a number, present designs are ordered by combat role and type ID.",
         ["DistanceDivisor"] =
             "Divides travel distance when calculating transit duration. Larger values shorten trips.",
         ["MinTransitTicks"] = "The minimum number of turns for a trip between different sectors.",
@@ -424,9 +424,24 @@ internal static class ContentPackEditorFieldMetadata
     internal static string GetCaption(ContentPackEditorField field, string fallback)
     {
         if (ContentEditorPlanetArtwork.IsImageField(field))
-            return field.MemberName == "PlanetIconPath" ? "Map image" : "Encyclopedia image";
+            return field.MemberName switch
+            {
+                "PlanetIconPath" => "Map image",
+                "SpaceCombatImagePath" => "Space combat image",
+                _ => "Encyclopedia image",
+            };
         if (IsAIDecisionInterval(field))
             return "Decision interval (ticks)";
+        if (
+            field.Group == nameof(CapitalShip.MaximumVelocity)
+            && field.MemberName == nameof(System.Numerics.Vector3.Z)
+        )
+            return "Maximum forward speed";
+        if (
+            field.Group == nameof(CapitalShip.TurnTimeSeconds)
+            && field.MemberName == nameof(ShipTurnTime.Yaw)
+        )
+            return "Full turn time (s)";
 
         string caption = field.MemberName switch
         {
@@ -467,7 +482,6 @@ internal static class ContentPackEditorFieldMetadata
             "IsKnownJedi" => "Known Force user",
             "IsJediTrainer" => "Can train Force users",
             "Bombardment" when field.Record.Kind == "Building" => "Bombardment resistance",
-            "TractorBeamnRange" => "Tractor beam range",
             "Amount"
                 when field.Record.Kind == "Trait"
                     && field.XmlElement.Name.LocalName == "Modifier" => "Change (points)",
@@ -477,6 +491,14 @@ internal static class ContentPackEditorFieldMetadata
             "NamePoolID" => "Pool ID",
             "FallbackNamePoolID" => "Fallback pool",
             "Names" when field.XmlElement.Parent?.Name.LocalName == "NamePool" => "Ship names",
+            "ImagePath" when field.Container?.Name == nameof(FactionTheme.SaveIndicatorAnimation) =>
+                "Autosave indicator animation",
+            "ImagePath" when field.Container?.Name == nameof(FactionTheme.TacticalHUDLayout) =>
+                "Strategy frame",
+            "ImagePath" when field.Record.Kind == "EncyclopediaEntry" => "Encyclopedia image",
+            "Path" when field.Container?.Name == "BackgroundImage" => "Message background image",
+            "Path" when field.Container?.Name == "OverlayImage" => "Message overlay image",
+            "DisplayImagePath" when field.Container?.Name == "Message" => "Message illustration",
             "BackgroundImagePath" => "Background override",
             nameof(ContentFactionDefinition.EditorIconImagePath) => "Faction icon",
             nameof(FactionTheme.SavedGameSlotIconImagePath) => "Save badge fallback",
@@ -501,6 +523,15 @@ internal static class ContentPackEditorFieldMetadata
         {
             if (caption.EndsWith(" path", StringComparison.OrdinalIgnoreCase))
                 caption = caption[..^5];
+            if (caption == "Image")
+            {
+                string owner = field.XmlElement.Parent?.Name.LocalName;
+                if (string.IsNullOrWhiteSpace(owner) || owner == field.Record.Kind)
+                    owner = field.Record.Name;
+                caption = string.IsNullOrWhiteSpace(owner)
+                    ? "Artwork file"
+                    : ContentPackEditorField.FormatName(owner) + " artwork";
+            }
             string expected = GetExpectedImageDimensions(field);
             if (expected != null)
                 caption += " (" + expected + ")";
@@ -651,9 +682,42 @@ internal static class ContentPackEditorFieldMetadata
     /// </summary>
     /// <param name="field">The authored member.</param>
     /// <returns>The supported media category.</returns>
+    internal static bool IsShipModelPath(ContentPackEditorField field) =>
+        field.Record.Kind is "CapitalShip" or "Starfighter"
+        && field.ContainerType == typeof(ShipModel)
+        && field.MemberName == nameof(ShipModel.ModelPath);
+
+    /// <summary>
+    /// Identifies the asset picker appropriate for an authored value.
+    /// </summary>
+    /// <param name="field">The authoring field.</param>
+    /// <returns>The editor media type, or None for ordinary values.</returns>
     internal static ContentPackEditorMediaType GetMediaType(ContentPackEditorField field)
     {
-        if (IsMapMarker(field))
+        if (
+            IsShipModelPath(field)
+            || field.ContainerType == typeof(CombatEffect)
+                && field.MemberName == nameof(CombatEffect.ModelPath)
+        )
+            return ContentPackEditorMediaType.Model;
+        if (
+            field.MemberName
+            is nameof(WeaponBank.FiringSoundPaths)
+                or nameof(ProjectileData.ShieldImpactSoundPaths)
+                or nameof(ProjectileData.HullImpactSoundPaths)
+        )
+            return ContentPackEditorMediaType.Audio;
+        if (
+            field.ContainerType is { } type
+            && typeof(CombatEffect).IsAssignableFrom(type)
+            && field.MemberName == nameof(CombatEffect.FramePaths)
+        )
+            return ContentPackEditorMediaType.Image;
+        if (
+            IsMapMarker(field)
+            || field.ContainerType == typeof(ShipModel)
+                && ShipModelArtwork.SpriteDetailNames.Contains(field.MemberName)
+        )
             return ContentPackEditorMediaType.Image;
 
         string ancestry = string.Join(
@@ -736,6 +800,24 @@ internal static class ContentPackEditorFieldMetadata
         if (field.IsMedia)
             return "Artwork";
         string member = field.Group;
+        if (field.Record.Kind is nameof(CapitalShip) or nameof(Starfighter))
+        {
+            Type owner = field.ContainerType;
+            if (
+                owner == typeof(Hyperdrive)
+                || owner == typeof(SublightEngine)
+                || member
+                    is nameof(CapitalShip.MaximumVelocity)
+                        or nameof(CapitalShip.TurnTimeSeconds)
+            )
+                return "Movement";
+            if (owner == typeof(ShieldGenerator))
+                return "Durability";
+            if (owner == typeof(StarfighterBay))
+                return "Capacity";
+            if (owner == typeof(WeaponBank) || owner == typeof(ProjectileData))
+                return "Weapons";
+        }
         if (field.Record.Kind == "Faction")
         {
             if (field.Container?.Name.LocalName == "Headquarters")
@@ -771,7 +853,7 @@ internal static class ContentPackEditorFieldMetadata
             return "Command and missions";
         if (field.Record.Kind == "CapitalShip" && member is "Roles" or "ShipNamePoolID")
             return "Fleet assignment";
-        if (field.Record.Kind == "Starfighter" && member is "Role" or "FormationPriority")
+        if (field.Record.Kind == "Starfighter" && member is "Role" or "FormationOrder")
             return "Fleet assignment";
         if (field.Record.Kind == "Building" && member == "Upgrades")
             return "Production";
@@ -805,6 +887,7 @@ internal static class ContentPackEditorFieldMetadata
                 or "IsMain"
                 or "IsRecruitable"
                 or "RecruitingFactionInstanceIDs"
+                or "ShipNamePoolID"
         )
             return "Identity";
         if (
@@ -848,20 +931,13 @@ internal static class ContentPackEditorFieldMetadata
             member.Contains("Weapon", StringComparison.Ordinal)
             || member.Contains("Attack", StringComparison.Ordinal)
             || member.Contains("Bombard", StringComparison.Ordinal)
-            || member
-                is "LaserCannon"
-                    or "IonCannon"
-                    or "Torpedoes"
-                    or "LaserRange"
-                    or "IonRange"
-                    or "TorpedoRange"
-            || member.StartsWith("TractorBeam", StringComparison.Ordinal)
         )
             return "Weapons";
         if (
             member.Contains("Hull", StringComparison.Ordinal)
             || member.Contains("Shield", StringComparison.Ordinal)
             || member.Contains("Defense", StringComparison.Ordinal)
+            || member == "DamageControl"
         )
             return "Durability";
         if (

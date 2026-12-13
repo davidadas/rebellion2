@@ -517,6 +517,22 @@ namespace Rebellion.Gameplay
                 EvictDisplacedUnits(change, results);
             }
 
+            if (
+                change.Reason == PlanetOwnershipChangeReason.Assault
+                && change.NewOwner != null
+                && change.Planet.GetOwnerInstanceID() == change.NewOwner.InstanceID
+            )
+            {
+                List<Officer> evacuees = change
+                    .Planet.GetChildren<Officer>()
+                    .Where(officer =>
+                        officer.GetOwnerInstanceID() != change.NewOwner.InstanceID
+                        && IsStationedFreeOfficer(officer)
+                    )
+                    .ToList();
+                _movement.EvacuateOfficers(evacuees, change.Planet, change.NewOwner, results);
+            }
+
             bool wasBlockaded = change.BlockadedFactionInstanceIDs?.Count > 0;
             BlockadeChangedResult blockade = _blockadeTransitionResolver.Resolve(
                 change.Planet,
@@ -629,6 +645,11 @@ namespace Rebellion.Gameplay
                     unit.GetOwnerInstanceID() != newOwnerInstanceId
                     && unit is not Fleet
                     && unit is not Building
+                    // The occupying troops must be in place before officers attempt to flee.
+                    && (
+                        change.Reason != PlanetOwnershipChangeReason.Assault
+                        || !IsStationedFreeOfficer(unit)
+                    )
                 )
                 .ToList();
 
@@ -716,6 +737,14 @@ namespace Rebellion.Gameplay
                 );
             }
         }
+
+        /// <summary>
+        /// Returns whether a surface officer can attempt to flee an occupation.
+        /// </summary>
+        /// <param name="unit">A unit directly stationed at the planet.</param>
+        /// <returns>True for an active officer who is free and has no travel in progress.</returns>
+        private static bool IsStationedFreeOfficer(IMovable unit) =>
+            unit is Officer { IsEnabled: true, IsKilled: false, IsCaptured: false, Movement: null };
 
         /// <summary>
         /// Limits support-driven cascades to one reaction per displaced faction each tick.

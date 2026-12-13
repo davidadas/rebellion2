@@ -19,6 +19,9 @@ public sealed class ContentPackEditorController : MonoBehaviour
 
     [SerializeField]
     private string gameProductName;
+
+    [SerializeField]
+    private Shader[] modelShaders;
     private string contentRootPath;
     private ContentPackEditorProject project;
     private ContentPackEditorWorkspaceController workspace;
@@ -45,6 +48,8 @@ public sealed class ContentPackEditorController : MonoBehaviour
     private void Awake()
     {
         UserDataPaths.ConfigureGameProfile(gameProductName);
+        if (!Application.isEditor)
+            ContentModelLoader.ConfigureMaterialShaders(modelShaders);
         if (view == null)
             throw new MissingReferenceException("ContentPackEditorController has no view.");
         workspace = new ContentPackEditorWorkspaceController(view);
@@ -68,12 +73,20 @@ public sealed class ContentPackEditorController : MonoBehaviour
             view.ModManager,
             contentRootPath,
             GetProtectedContentIDs,
-            view.ConfirmModRemoval,
+            view.ShowPackageAction,
             () =>
                 view.Initialize(ContentPackLoader.DiscoverPacks(contentRootPath), contentRootPath),
-            packageStore
+            packageStore,
+            view.ShowMissingPack,
+            page =>
+            {
+                view.SetWorkspaceNavigation(page);
+                modManager.Show(page == ContentEditorPage.Library, refresh: false);
+            },
+            CloseProject
         );
         view.ModManagerRequested += ShowModManager;
+        view.DiagnosticsRequested += OpenDiagnostics;
         modManager.OperationChanged += view.RenderPackageOperation;
         view.CancelPackageOperationRequested += modManager.Cancel;
         view.PublishingRequested += ShowPublishing;
@@ -144,46 +157,67 @@ public sealed class ContentPackEditorController : MonoBehaviour
             view.Initialize(ContentPackLoader.DiscoverPacks(contentRootPath), contentRootPath);
             string[] arguments = Environment.GetCommandLineArgs();
             int packPathIndex = Array.IndexOf(arguments, "-packPath");
+            int pageIndex = Array.IndexOf(arguments, "-startPage");
+            ContentEditorPage page = ContentEditorPage.Projects;
+            string folder = null;
             if (packPathIndex >= 0)
             {
                 if (packPathIndex + 1 >= arguments.Length)
                     throw new ArgumentException("A content-pack folder must follow -packPath.");
-                string folder = arguments[packPathIndex + 1];
+                folder = arguments[packPathIndex + 1];
+            }
+            else if (pageIndex < 0)
+                folder = settings
+                    .ProjectFolders.Select(ContentEditorLocalProject.Read)
+                    .FirstOrDefault(candidate => candidate.Error == null)
+                    ?.Folder;
+            else if (
+                pageIndex + 1 >= arguments.Length
+                || !Enum.TryParse(arguments[pageIndex + 1], true, out page)
+                || !Enum.IsDefined(typeof(ContentEditorPage), page)
+            )
+                throw new ArgumentException(
+                    "Choose Library, Browse, or Projects after -startPage."
+                );
+
+            if (folder != null)
+            {
                 if (settings.AlphaNoticeAcknowledged)
-                    OpenWorkingFolder(folder);
+                    OpenStartupFolder(folder);
                 else
                     view.ShowAlphaNotice(() =>
                         RunOperation(() =>
                         {
                             settingsManager.AcknowledgeAlphaNotice();
-                            OpenWorkingFolder(folder);
+                            OpenStartupFolder(folder);
                         })
                     );
                 return;
             }
-            if (packPathIndex < 0)
-            {
-                ContentEditorPage page = ContentEditorPage.Library;
-                int pageIndex = Array.IndexOf(arguments, "-startPage");
-                if (
-                    pageIndex >= 0
-                    && (
-                        pageIndex + 1 >= arguments.Length
-                        || !Enum.TryParse(arguments[pageIndex + 1], true, out page)
-                        || !Enum.IsDefined(typeof(ContentEditorPage), page)
-                    )
-                )
-                    throw new ArgumentException(
-                        "Choose Library, Browse, or Projects after -startPage."
-                    );
-                if (page == ContentEditorPage.Projects)
-                    view.ShowProjects();
-                else
-                    ShowModManager(page);
-            }
+            if (page == ContentEditorPage.Projects)
+                view.ShowProjects();
+            else
+                ShowModManager(page);
             if (!settings.AlphaNoticeAcknowledged)
                 view.ShowAlphaNotice(AcknowledgeAlphaNotice);
         });
+    }
+
+    /// <summary>
+    /// Opens the startup project and leaves project navigation available after an error.
+    /// </summary>
+    /// <param name="folder">The working project chosen at startup.</param>
+    private void OpenStartupFolder(string folder)
+    {
+        try
+        {
+            OpenWorkingFolder(folder);
+        }
+        catch
+        {
+            view.ShowProjects();
+            throw;
+        }
     }
 
     /// <summary>
@@ -263,6 +297,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
             view.ExportRequested -= ExportPack;
             view.ConvertToModRequested -= ConfirmConvertPack;
             view.ModManagerRequested -= ShowModManager;
+            view.DiagnosticsRequested -= OpenDiagnostics;
             modManager.OperationChanged -= view.RenderPackageOperation;
             view.CancelPackageOperationRequested -= modManager.Cancel;
             view.PublishingRequested -= ShowPublishing;
@@ -325,7 +360,20 @@ public sealed class ContentPackEditorController : MonoBehaviour
                     throw new FileNotFoundException(
                         "Image could not be opened. Check the file or use Import."
                     );
-                view.ShowImagePreview(texture, address);
+                view.ShowImagePreview(
+                    texture,
+                    address,
+                    OpenAssetLocation(ResolveArtworkAddress(address))
+                );
+            }
+            else if (field.MediaType == ContentPackEditorMediaType.Model)
+            {
+                string model =
+                    assets.ResolveFile(address, ".glb")
+                    ?? throw new FileNotFoundException(
+                        "Model could not be opened. Check the file or use Import."
+                    );
+                await view.ShowModelPreviewAsync(assets, address, OpenAssetLocation(model));
             }
             else if (field.MediaType == ContentPackEditorMediaType.Video && resolution is { } size)
             {
@@ -379,6 +427,16 @@ public sealed class ContentPackEditorController : MonoBehaviour
     }
 
     /// <summary>
+    /// Creates the file-location action for a resolved content file.
+    /// </summary>
+    /// <param name="file">The effective image or model file, including inherited content.</param>
+    /// <returns>The action that opens its containing folder, when known.</returns>
+    private static Action OpenAssetLocation(string file) =>
+        file == null
+            ? null
+            : () => Application.OpenURL(new Uri(Path.GetDirectoryName(file)).AbsoluteUri);
+
+    /// <summary>
     /// Invalidates an outstanding preview when its UI is stopped, rebound, or destroyed.
     /// </summary>
     private void InvalidateMediaPreview()
@@ -420,7 +478,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
     {
         await RunOperationAsync(async cancellationToken =>
         {
-            if (project == null || !view.CommitFields())
+            if (project == null || !view.CheckEventConnections() || !view.CommitFields())
                 return;
             view.RenderStatus("Preparing test game. Press Escape to cancel.", false);
             ContentEditorPlaySession session = await ContentEditorPlaySession.PrepareAsync(
@@ -463,18 +521,33 @@ public sealed class ContentPackEditorController : MonoBehaviour
     )
     {
         ContinueAfterChanges(() =>
-            OpenProject(
-                ContentPackEditorStorage.CreateInFolder(
-                    contentRootPath,
-                    basePackID,
-                    Path.Combine(folder, packID),
-                    packID,
-                    displayName,
-                    version,
-                    asMod: asMod
+        {
+            try
+            {
+                OpenProject(
+                    ContentPackEditorStorage.CreateInFolder(
+                        contentRootPath,
+                        basePackID,
+                        Path.Combine(folder, packID),
+                        packID,
+                        displayName,
+                        version,
+                        asMod: asMod
+                    )
+                );
+            }
+            catch (Exception exception)
+                when (!modManager.IsBusy
+                    && ContentPackNotFoundException.FromException(exception) != null
                 )
-            )
-        );
+            {
+                GameLogger.Warning(exception.ToString());
+                modManager.RecoverMissingPack(
+                    ContentPackNotFoundException.FromException(exception),
+                    () => CreatePack(basePackID, packID, displayName, version, folder, asMod)
+                );
+            }
+        });
     }
 
     /// <summary>
@@ -506,7 +579,22 @@ public sealed class ContentPackEditorController : MonoBehaviour
             );
             return;
         }
-        OpenProject(ContentPackEditorStorage.OpenFolder(contentRootPath, folder));
+        try
+        {
+            OpenProject(ContentPackEditorStorage.OpenFolder(contentRootPath, folder));
+        }
+        catch (Exception exception)
+            when (!modManager.IsBusy
+                && ContentPackNotFoundException.FromException(exception) != null
+            )
+        {
+            GameLogger.Warning(exception.ToString());
+            modManager.RecoverMissingPack(
+                ContentPackNotFoundException.FromException(exception),
+                () => ContinueAfterChanges(() => OpenWorkingFolder(folder, afterOpen))
+            );
+            return;
+        }
         afterOpen?.Invoke();
     }
 
@@ -621,9 +709,12 @@ public sealed class ContentPackEditorController : MonoBehaviour
             if (project == null || !view.CommitFields())
                 return;
             string source = ContentEditorFileDialog.OpenFile(
-                field.MediaType == ContentPackEditorMediaType.Image
-                    ? GetImageImportDirectory()
-                    : GetAssetPickerDirectory(field),
+                field.MediaType switch
+                {
+                    ContentPackEditorMediaType.Image => GetImageImportDirectory(),
+                    ContentPackEditorMediaType.Model => project.PackRootPath,
+                    _ => GetAssetPickerDirectory(field),
+                },
                 field.MediaExtensions
             );
             if (!string.IsNullOrEmpty(source))
@@ -766,6 +857,22 @@ public sealed class ContentPackEditorController : MonoBehaviour
     {
         if (project == null)
             return;
+        bool shipModel = ContentPackEditorFieldMetadata.IsShipModelPath(field);
+        if (shipModel)
+        {
+            using (project.BeginEdit("Change ship model"))
+            {
+                string address = field.Value;
+                if (replace)
+                    ContentPackEditorStorage.ReplaceAsset(project, source, field);
+                else
+                    address = ContentPackEditorStorage.ImportAsset(project, source, field);
+                project.SetField(field, address);
+            }
+            OpenProject(project);
+            return;
+        }
+
         if (replace)
         {
             ContentPackEditorStorage.ReplaceAsset(project, source, field);
@@ -2263,25 +2370,30 @@ public sealed class ContentPackEditorController : MonoBehaviour
     }
 
     /// <summary>
-    /// Creates a replacement asset store before releasing the previous project.
+    /// Creates replacement assets and rebinds the current records if reloading fails.
     /// </summary>
     /// <param name="value">The project to open.</param>
     private void OpenProject(ContentPackEditorProject value)
     {
         bool differentProject = project?.ProjectRootPath != value.ProjectRootPath;
-        ContentAssets replacement = ContentPackEditorStorage.CreateAssets(value);
         ContentAssets previous = assets;
+        ContentAssets replacement = null;
         try
         {
+            replacement = ContentPackEditorStorage.CreateAssets(value);
             workspace.RenderProject(value, replacement);
         }
         catch
         {
             try
             {
-                if (project != null)
+                // Discard can replace a ship and its mounts before the asset store is ready.
+                if (
+                    project != null
+                    && (replacement != null || (value == project && workspace.IsEditingCapitalShip))
+                )
                     workspace.RenderProject(project, previous);
-                else
+                else if (replacement != null)
                 {
                     workspace.ClearProject();
                     ContentBindings.Apply(view.gameObject, applicationAssets);
@@ -2289,7 +2401,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
             }
             finally
             {
-                replacement.Dispose();
+                replacement?.Dispose();
             }
             throw;
         }
@@ -2313,6 +2425,10 @@ public sealed class ContentPackEditorController : MonoBehaviour
     private async Task SaveCurrentProjectAsync(Action saved = null)
     {
         ContentPackEditorProject source = project;
+        if (source == null)
+            return;
+        if (!view.CheckEventConnections())
+            return;
         bool hasUnappliedInput = false;
         IReadOnlyList<ContentEditorValidationIssue> errors = null;
         await RunOperationAsync(async cancellationToken =>
@@ -2338,6 +2454,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
+                GameLogger.Warning(exception.ToString());
                 errors = new[]
                 {
                     ContentEditorValidationIssue.FromException(exception)
@@ -2359,6 +2476,11 @@ public sealed class ContentPackEditorController : MonoBehaviour
                 return;
             }
 
+            if (errors.Any(issue => issue.BlocksSave))
+            {
+                view.RenderValidationErrors(errors);
+                return;
+            }
             if (errors.Count > 0 && !hasUnappliedInput)
                 view.RenderValidationErrors(errors);
             view.ConfirmSaveWithErrors(
@@ -2482,7 +2604,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
     {
         await RunOperationAsync(async cancellationToken =>
         {
-            if (project == null)
+            if (project == null || !view.CheckEventConnections())
                 return;
             if (!view.CommitFields())
                 throw new ArgumentException("Fix the highlighted fields before validating.");
@@ -2522,7 +2644,11 @@ public sealed class ContentPackEditorController : MonoBehaviour
                 _ => throw new ArgumentOutOfRangeException(nameof(rule)),
             };
             var choices = ContentPackLoader
-                .DiscoverCompatibleMods(contentRootPath, project.Mod.BasePackID)
+                .DiscoverCompatibleMods(
+                    contentRootPath,
+                    project.Mod.BasePackID,
+                    project.Mod.BasePackVersion
+                )
                 .Where(mod => mod.ID != project.ID)
                 .ToDictionary(mod => mod.ID, mod => mod.DisplayName, StringComparer.Ordinal);
             IReadOnlyList<string> current = ContentPackEditorStorage.GetModRuleIDs(
@@ -2599,13 +2725,39 @@ public sealed class ContentPackEditorController : MonoBehaviour
     }
 
     /// <summary>
+    /// Opens the active application log, or its user-data folder when file logging is unavailable.
+    /// </summary>
+    private void OpenDiagnostics()
+    {
+        try
+        {
+            string path = Application.consoleLogPath;
+            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+                path = UserDataPaths.Root;
+            Application.OpenURL(new Uri(Path.GetFullPath(path)).AbsoluteUri);
+        }
+        catch (Exception exception)
+        {
+            GUIUtility.systemCopyBuffer = exception.ToString();
+            view.RenderStatus(
+                "The log could not be opened. The error details were copied to the clipboard.",
+                false
+            );
+        }
+    }
+
+    /// <summary>
     /// Opens the saved listing draft for the currently authored pack.
     /// </summary>
     private void ShowPublishing()
     {
         RunOperation(() =>
         {
-            if (project?.IsInstalled != false || !view.CommitFields())
+            if (
+                project?.IsInstalled != false
+                || !view.CheckEventConnections()
+                || !view.CommitFields()
+            )
                 return;
             ContentEditorPublishingSettings settings = ContentEditorPublishingStorage.Load(project);
             view.Publishing.Show(project, settings);
@@ -2926,7 +3078,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
         await RunOperationAsync(
             async cancellationToken =>
             {
-                if (!view.CommitFields())
+                if (!view.CheckEventConnections() || !view.CommitFields())
                     return;
                 ContentEditorPublishingSettings settings = view.Publishing.ReadSettings();
                 settings.Validate(project.ID, project.Version);
@@ -3005,6 +3157,8 @@ public sealed class ContentPackEditorController : MonoBehaviour
     {
         await RunOperationAsync(async cancellationToken =>
         {
+            if (!view.CheckEventConnections() || !view.CommitFields())
+                return;
             ContentEditorPublishingSettings settings = view.Publishing.ReadSettings();
             settings.Validate(project.ID, project.Version);
             string destination = ContentEditorFileDialog.SaveFile(
@@ -3034,7 +3188,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
     {
         await RunOperationAsync(async cancellationToken =>
         {
-            if (project == null || !view.CommitFields())
+            if (project == null || !view.CheckEventConnections() || !view.CommitFields())
                 return;
             string filePath = ContentEditorFileDialog.SaveFile(
                 Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
@@ -3128,7 +3282,13 @@ public sealed class ContentPackEditorController : MonoBehaviour
     /// <summary>
     /// Closes the project after saving or explicitly discarding pending edits.
     /// </summary>
-    private void ClosePack()
+    private void ClosePack() => CloseProject(null);
+
+    /// <summary>
+    /// Releases project files through the existing unsaved-change guard before continuing.
+    /// </summary>
+    /// <param name="continued">The operation waiting for the project to close.</param>
+    private void CloseProject(Action continued)
     {
         ContinueAfterChanges(() =>
         {
@@ -3138,6 +3298,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
             assets?.Dispose();
             assets = null;
             ContentBindings.Apply(view.gameObject, applicationAssets);
+            continued?.Invoke();
         });
     }
 
@@ -3193,6 +3354,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
                 );
                 return;
             }
+            view.DiscardPendingEventDraft();
             OpenProject(project);
         }
         next();
@@ -3321,6 +3483,14 @@ public sealed class ContentPackEditorController : MonoBehaviour
     /// <param name="message">An optional user-facing explanation of the failure.</param>
     private void ReportError(Exception exception, string message = null)
     {
+        for (Exception detail = exception; detail != null; detail = detail.InnerException)
+        {
+            if (detail is not ContentPackNotFoundException missing || modManager.IsBusy)
+                continue;
+            GameLogger.Warning(exception.ToString());
+            modManager.RecoverMissingPack(missing);
+            return;
+        }
         if (
             ContentPackEditorFileConflict.FromException(exception)
                 is { Document: not null } conflict

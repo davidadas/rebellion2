@@ -8,6 +8,9 @@ using System.Xml.Linq;
 using System.Xml.Schema;
 using NUnit.Framework;
 using Rebellion.Game;
+using Rebellion.Game.Factions;
+using Rebellion.Game.Messages;
+using Rebellion.Game.Missions;
 using Rebellion.SceneGraph;
 using Rebellion.Tests.ContentEditor.UI;
 using TMPro;
@@ -256,44 +259,400 @@ namespace Rebellion.Tests.ContentEditor.Integration
         }
 
         [Test]
-        public void RenderProject_NewFactionMissionPresentation_ExposesBothUnsetIconSlots()
+        public void RenderSelection_MissionWithRules_ShowsRulesFirstAndSelected()
+        {
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+
+            SelectPage(navigation.Find("missions/Diplomacy"));
+            Canvas.ForceUpdateCanvases();
+
+            Button[] tabs = view.GetComponentsInChildren<Button>()
+                .Where(button => button.transform.parent.name == "InspectorTabs")
+                .OrderByDescending(button => ((RectTransform)button.transform).anchoredPosition.y)
+                .ThenBy(button => ((RectTransform)button.transform).anchoredPosition.x)
+                .ToArray();
+            Assert.That(
+                tabs.Select(tab => tab.GetComponentInChildren<TMP_Text>().text),
+                Is.EqualTo(new[] { "Rules", "Artwork & text", "Advanced" })
+            );
+            Assert.That(tabs[0].transform.Find("Selection").gameObject.activeSelf, Is.True);
+            Assert.That(view.GetComponentInChildren<LineChartGraphic>(), Is.Not.Null);
+        }
+
+        [TestCase("Rules")]
+        [TestCase("Artwork & text")]
+        [TestCase("Advanced")]
+        public void RenderSelection_SwitchingBetweenMissions_KeepsTheCurrentTab(string section)
+        {
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(navigation.Find("missions/Diplomacy"));
+            view.GetComponentsInChildren<Button>()
+                .Single(button =>
+                    button.transform.parent.name == "InspectorTabs"
+                    && button.GetComponentInChildren<TMP_Text>().text == section
+                )
+                .onClick.Invoke();
+
+            SelectPage(navigation.Find("missions/Sabotage"));
+
+            Button selected = view.GetComponentsInChildren<Button>()
+                .Single(button =>
+                    button.transform.parent.name == "InspectorTabs"
+                    && button.transform.Find("Selection").gameObject.activeSelf
+                );
+            Assert.That(selected.GetComponentInChildren<TMP_Text>().text, Is.EqualTo(section));
+        }
+
+        [Test]
+        public void RenderSection_MissionAdvanced_ShowsTheSharedRulesInOneEditor()
+        {
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(navigation.Find("missions/Sabotage"));
+
+            view.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "Tab3")
+                .onClick.Invoke();
+
+            ContentEditorXmlView xml = view.GetComponentInChildren<ContentEditorXmlView>();
+            Assert.That(xml.ScopeCount, Is.EqualTo(1));
+            Assert.That(
+                xml.GetComponentsInChildren<TMP_Dropdown>(true)
+                    .Single(dropdown => dropdown.name == "XmlScope")
+                    .gameObject.activeSelf,
+                Is.False
+            );
+            XElement rules = project
+                .GetCatalogs()
+                .Single(catalog => catalog.Name == "Rules")
+                .DocumentRecord.Element.Element("ProbabilityTables")
+                .Element("Mission");
+            Assert.That(XNode.DeepEquals(rules, XElement.Parse(xml.Text)), Is.True);
+            Assert.That(
+                view.GetComponentsInChildren<TMP_Text>()
+                    .Single(label => label.name == "RecordInfo")
+                    .text,
+                Is.EqualTo("Shared mission rules")
+            );
+        }
+
+        [Test]
+        public void ApplyXml_SharedMissionRules_UpdatesTheEditableBlock()
+        {
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(navigation.Find("missions/Sabotage"));
+            view.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "Tab3")
+                .onClick.Invoke();
+            TMP_InputField input = view.GetComponentsInChildren<TMP_InputField>()
+                .Single(field => field.name == "AdvancedXml");
+            XElement draft = XElement.Parse(input.text);
+            draft.Element("TickRanges").Element("Sabotage").SetElementValue("Base", 19);
+            input.text = draft.ToString();
+
+            view.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "ApplyXml")
+                .onClick.Invoke();
+
+            ContentEditorXmlView xml = view.GetComponentInChildren<ContentEditorXmlView>();
+            Assert.That(XNode.DeepEquals(draft, XElement.Parse(xml.Text)), Is.True);
+            Assert.That(project.CanUndo, Is.True);
+        }
+
+        [Test]
+        public void RenderProject_RefreshingMissionArtwork_KeepsTheFactionArtworkVisible()
+        {
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectMissionFaction(navigation.Find("missions/Diplomacy"), "Empire");
+
+            workspace.RenderProject(project, assets);
+
+            TMP_Dropdown scope = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(dropdown => dropdown.name == "PresentationScopeDropdown");
+            Assert.That(scope.captionText.text, Is.EqualTo("Empire"));
+        }
+
+        [Test]
+        public void Select_FactionMissionsShortcut_OpensTheSharedMissionWithFactionSelected()
+        {
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(navigation.Find("factions/Empire"));
+
+            view.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "MissionsTab")
+                .onClick.Invoke();
+
+            ContentEditorRecordRowView selected =
+                view.GetComponentsInChildren<ContentEditorRecordRowView>()
+                    .Single(row => row.GetComponent<RawImage>().color.a > 0);
+            Assert.That(selected.Node.Key, Does.StartWith("missions/"));
+            TMP_Dropdown faction = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(dropdown => dropdown.name == "PresentationScopeDropdown");
+            Assert.That(faction.captionText.text, Is.EqualTo("Empire"));
+        }
+
+        [Test]
+        public void RenderSelection_MissionArtwork_ListsOnlyPlayableFactions()
+        {
+            SetNeutralMissionIcon(MissionIconKeys.ResearchFacilityDesign);
+            workspace.RenderProject(project, assets);
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+
+            SelectMissionArtwork(navigation.Find("missions/ResearchFacilityDesign"));
+
+            TMP_Dropdown faction = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(dropdown => dropdown.name == "PresentationScopeDropdown");
+            Assert.That(
+                faction.options.Select(option => option.text),
+                Is.EqualTo(new[] { "Alliance", "Empire" })
+            );
+        }
+
+        [TestCase(MissionIconKeys.Assassination, MissionTypeIDs.Assassination)]
+        [TestCase(MissionIconKeys.ResearchFacilityDesign, MissionTypeIDs.Research)]
+        public void RenderSelection_DisabledMission_DisablesItsFactionChoice(
+            string mission,
+            string missionType
+        )
+        {
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            ContentPackEditorField restrictions = navigation
+                .Find("factions/Alliance")
+                .Fields.Single(field =>
+                    field.MemberName == nameof(Faction.DisallowedMissionTypeIDs)
+                );
+            project.SetFieldValues(restrictions, new[] { missionType });
+
+            SelectMissionArtwork(navigation.Find("missions/" + mission));
+
+            MenuDropdown faction = view.GetComponentsInChildren<MenuDropdown>()
+                .Single(dropdown => dropdown.name == "PresentationScopeDropdown");
+            CollectionAssert.AreEqual(
+                new[] { "Alliance", "Empire" },
+                faction.options.Select(option => option.text)
+            );
+            Assert.That(faction.interactable, Is.True);
+            Assert.That(faction.CanSelectOption(0), Is.False);
+            Assert.That(faction.CanSelectOption(1), Is.True);
+            faction.value = 0;
+            Assert.That(faction.captionText.text, Is.EqualTo("Empire"));
+        }
+
+        [Test]
+        public void RenderSelection_DisabledReferenceMission_DisablesItsFactionChoice()
+        {
+            const string missionID = "DeathStarSabotage";
+            ContentPackEditorCatalog catalog = project
+                .GetCatalogs()
+                .Single(item => item.Name == "Encyclopedia entries" && item.Faction == "Alliance");
+            XElement articles = XElement.Parse(catalog.Document.Text);
+            articles.Add(
+                new XElement(
+                    "EncyclopediaEntry",
+                    new XElement("TypeID", missionID),
+                    new XElement("DisplayName", "Death Star sabotage"),
+                    new XElement("Category", "Mission"),
+                    new XElement("VisibleFactionInstanceID", "FNALL1")
+                )
+            );
+            project.SetDocumentText(catalog.Document, articles.ToString());
+            workspace.RenderProject(project, assets);
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(navigation.Find("factions/Empire"));
+            ContentEditorFieldView restrictions =
+                view.GetComponentsInChildren<ContentEditorFieldView>()
+                    .Single(control =>
+                        control.Field.MemberName == nameof(Faction.DisallowedMissionTypeIDs)
+                    );
+            UICheckboxView checkbox = restrictions
+                .GetComponentsInChildren<UICheckboxView>()
+                .Single(choice =>
+                    choice.GetComponentInChildren<TMP_Text>().text == "Death Star sabotage"
+                );
+            UIComponentTestHelper.InvokeLifecycle(checkbox, "Awake");
+            checkbox.GetComponent<Toggle>().isOn = true;
+            UIComponentTestHelper.InvokeLifecycle(view, "LateUpdate");
+
+            SelectPage(navigation.Find("missions/" + missionID));
+
+            MenuDropdown picker = view.GetComponentsInChildren<MenuDropdown>()
+                .Single(control => control.name == "PresentationScopeDropdown");
+            int empire = picker.options.FindIndex(option => option.text == "Empire");
+            Assert.That(empire, Is.GreaterThanOrEqualTo(0));
+            Assert.That(picker.CanSelectOption(empire), Is.False);
+        }
+
+        [Test]
+        public void RenderSelection_ReenabledMission_RestoresAuthoredFactionPresentation()
+        {
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            ContentEditorTreeNode alliance = navigation.Find("factions/Alliance");
+            ContentEditorTreeNode mission = navigation.Find("missions/Diplomacy");
+            var authoredFields = mission
+                .MissionPresentations.Single(scope => scope.Caption == "Alliance")
+                .Fields.Where(field => field.MemberName is "ImagePath" or "Description")
+                .ToDictionary(field => field.MemberName, field => field.Value);
+            Assert.That(authoredFields.Values, Is.All.Not.Empty);
+            ContentPackEditorField restrictions = alliance.Fields.Single(field =>
+                field.MemberName == nameof(Faction.DisallowedMissionTypeIDs)
+            );
+            project.SetFieldValues(restrictions, new[] { MissionTypeIDs.Diplomacy });
+            SelectPage(mission);
+
+            SelectPage(alliance);
+            project.SetFieldValues(restrictions, Array.Empty<string>());
+            SelectMissionFaction(mission, "Alliance");
+
+            var displayedFields = view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Select(row => row.Field)
+                .Where(field => authoredFields.ContainsKey(field.MemberName))
+                .ToDictionary(field => field.MemberName, field => field.Value);
+            CollectionAssert.AreEquivalent(authoredFields, displayedFields);
+        }
+
+        [Test]
+        public void RenderSelection_MissionDisabledForEveryFaction_ShowsUnselectableFactions()
+        {
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            ContentEditorTreeNode mission = navigation.Find("missions/Diplomacy");
+            foreach (ContentEditorMissionPresentation scope in mission.MissionPresentations)
+                project.SetFieldValues(
+                    scope.Faction.GetField(nameof(Faction.DisallowedMissionTypeIDs)),
+                    new[] { MissionTypeIDs.Diplomacy }
+                );
+
+            SelectMissionArtwork(mission);
+
+            MenuDropdown faction = view.GetComponentsInChildren<MenuDropdown>()
+                .Single(dropdown => dropdown.name == "PresentationScopeDropdown");
+            Assert.That(faction.interactable, Is.True);
+            Assert.That(faction.options, Has.Count.EqualTo(2));
+            Assert.That(
+                Enumerable.Range(0, faction.options.Count).Any(faction.CanSelectOption.Invoke),
+                Is.False
+            );
+            Assert.That(faction.value, Is.EqualTo(-1));
+            Assert.That(faction.placeholder.enabled, Is.True);
+            Assert.That(view.GetComponentsInChildren<ContentEditorFieldView>(), Is.Empty);
+        }
+
+        [Test]
+        public void ShowField_DisabledFactionMissionArtwork_OpensItsAuthoredXml()
+        {
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            ContentEditorMissionPresentation alliance = navigation
+                .Find("missions/Diplomacy")
+                .MissionPresentations.Single(scope => scope.Caption == "Alliance");
+            project.SetFieldValues(
+                alliance.Faction.GetField(nameof(Faction.DisallowedMissionTypeIDs)),
+                new[] { MissionTypeIDs.Diplomacy }
+            );
+            ContentPackEditorField artwork = alliance.Fields.Single(field =>
+                field.MemberName == "ImagePath"
+            );
+
+            view.ShowField(artwork, "Check this image.");
+
+            ContentEditorXmlView xml = view.GetComponentInChildren<ContentEditorXmlView>();
+            Assert.That(xml, Is.Not.Null);
+            Assert.That(xml.ScopeCount, Is.EqualTo(1));
+            Assert.That(artwork.XmlElement.AncestorsAndSelf(), Does.Contain(xml.Scope.Element));
+        }
+
+        [TestCase(MissionIconKeys.ResearchFacilityDesign)]
+        [TestCase(MissionIconKeys.Espionage)]
+        public void RenderProject_UnsetFactionMissionIcon_LeavesThePickerEmpty(string missionKey)
+        {
+            ContentPackEditorRecord faction = project.AddFaction();
+            SetNeutralMissionIcon(missionKey);
+            workspace.RenderProject(project, assets);
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+
+            SelectMissionFaction(navigation.Find("missions/" + missionKey), faction.Name);
+
+            ContentEditorFieldView icon = view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Single(row => row.Field.MemberName == nameof(MissionIconTheme.LargeImagePath));
+            Assert.That(icon.Field.Value, Is.Empty);
+            Assert.That(
+                icon.GetComponentsInChildren<TMP_Text>()
+                    .Any(label => label.text == "No file selected"),
+                Is.True
+            );
+            Assert.That(
+                view.GetComponentsInChildren<RawImage>()
+                    .Any(image =>
+                        image.name.EndsWith("-Selected-LargeImagePath", StringComparison.Ordinal)
+                    ),
+                Is.False
+            );
+            Assert.That(
+                icon.GetComponentsInChildren<Button>()
+                    .Any(button => button.name == "Preview" && button.interactable),
+                Is.False
+            );
+        }
+
+        [Test]
+        public void RenderProject_NewFactionMissionArtwork_ExposesBothUnsetIconSlots()
         {
             ContentPackEditorRecord faction = project.AddFaction();
             workspace.RenderProject(project, assets);
             ContentEditorNavigation navigation = new();
             navigation.Render(project.GetCatalogs());
-            ContentEditorTreeNode page = navigation.Find(
-                "mission-presentation/" + faction.Catalog.Faction + "/Espionage"
-            );
-            SelectFactionMission(navigation, page);
+            ContentEditorTreeNode page = navigation.Find("missions/Espionage");
+            SelectMissionFaction(page, faction.Name);
 
-            ContentEditorFieldView[] fields =
-                view.GetComponentsInChildren<ContentEditorFieldView>();
+            ContentEditorFieldView[] fields = view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Where(row => ContentEditorContentSections.IsFactionMissionIcon(row.Field))
+                .ToArray();
             CollectionAssert.AreEquivalent(
                 new[] { "LargeImagePath", "SmallImagePath" },
                 fields.Select(field => field.Field.MemberName)
             );
-            Assert.IsTrue(
+            Assert.That(
                 fields.All(field =>
                     field
                         .GetComponentsInChildren<Button>()
-                        .Any(button =>
-                            button.GetComponentInChildren<TMP_Text>()?.text == "Choose image..."
-                        )
-                )
+                        .Any(button => button.name == "Import" && button.interactable)
+                ),
+                Is.True
             );
-            Assert.IsNull(page.Record.Element.Element(nameof(FactionTheme.MissionIcons)));
+            Assert.That(
+                fields
+                    .SelectMany(field => field.GetComponentsInChildren<TMP_Text>())
+                    .Count(label => label.text == "No file selected"),
+                Is.EqualTo(fields.Length)
+            );
+            ContentPackEditorRecord theme = fields[0].Field.Record;
+            Assert.That(
+                theme
+                    .Element.Descendants(nameof(MissionIconTheme))
+                    .Any(icon => (string)icon.Element("Key") == MissionIconKeys.Espionage),
+                Is.False
+            );
         }
 
         [Test]
-        public void RenderProject_NewFactionIconEdits_SaveBothSizesOnOneRuntimeKey()
+        public void Save_NewFactionMissionIcons_WritesBothSizesOnOneRuntimeKey()
         {
             ContentPackEditorRecord faction = project.AddFaction();
             ContentEditorNavigation navigation = new();
             navigation.Render(project.GetCatalogs());
-            ContentEditorTreeNode page = navigation.Find(
-                "mission-presentation/" + faction.Catalog.Faction + "/Espionage"
-            );
+            ContentEditorMissionPresentation presentation = navigation
+                .Find("missions/Espionage")
+                .MissionPresentations.Single(item => item.Caption == faction.Name);
             string source = Path.Combine(folder, "mission-art.png");
             Texture2D image = new(2, 2);
             try
@@ -304,19 +663,20 @@ namespace Rebellion.Tests.ContentEditor.Integration
             {
                 UnityEngine.Object.DestroyImmediate(image);
             }
-            ContentPackEditorField large = page.Fields.Single(field =>
+            ContentPackEditorField large = presentation.Fields.Single(field =>
                 field.MemberName == "LargeImagePath"
             );
-            ContentPackEditorField small = page.Fields.Single(field =>
+            ContentPackEditorField small = presentation.Fields.Single(field =>
                 field.MemberName == "SmallImagePath"
             );
             project.SetField(large, ContentPackEditorStorage.ImportAsset(project, source, large));
             project.SetField(small, ContentPackEditorStorage.ImportAsset(project, source, small));
             ContentPackEditorStorage.Save(project);
 
-            XDocument saved = XDocument.Load(page.Record.Catalog.Document.TargetPath);
-            XElement icon = saved.Descendants(nameof(MissionIconTheme)).Single();
-            Assert.AreEqual(MissionIconKeys.Espionage, (string)icon.Element("Key"));
+            XDocument saved = XDocument.Load(large.Document.TargetPath);
+            XElement icon = saved
+                .Descendants(nameof(MissionIconTheme))
+                .Single(item => (string)item.Element("Key") == MissionIconKeys.Espionage);
             string expected =
                 "Pack/Factions/" + faction.Catalog.Faction + "/Assets/mission-art.png";
             Assert.AreEqual(expected, (string)icon.Element("LargeImagePath"));
@@ -324,31 +684,48 @@ namespace Rebellion.Tests.ContentEditor.Integration
             Assert.IsTrue(File.Exists(Path.Combine(project.PackRootPath, expected[5..])));
         }
 
-        [Test]
-        public void RenderProject_NewFactionMissionArticle_AddsAnEditableFactionScopedEntry()
+        [TestCase("Espionage")]
+        [TestCase("DeathStarSabotage")]
+        public void Save_NewMissionDescription_WritesTheSelectedFactionsArticle(string missionKey)
         {
             ContentPackEditorRecord faction = project.AddFaction();
+            if (missionKey == "DeathStarSabotage")
+            {
+                ContentPackEditorDocument shared = project.Documents.Single(document =>
+                    document.Address == "Pack/" + project.Definition.EncyclopediaEntriesPath
+                );
+                XDocument articles = XDocument.Parse(shared.Text);
+                articles.Root.Add(
+                    new XElement(
+                        "EncyclopediaEntry",
+                        new XElement("TypeID", missionKey),
+                        new XElement("DisplayName", "Death Star sabotage"),
+                        new XElement("Category", "Mission"),
+                        new XElement("Description", "Shared description")
+                    )
+                );
+                project.SetDocumentText(shared, articles.ToString());
+            }
             workspace.RenderProject(project, assets);
             ContentEditorNavigation navigation = new();
             navigation.Render(project.GetCatalogs());
-            SelectFactionMission(
-                navigation,
-                navigation.Find("mission-presentation/" + faction.Catalog.Faction + "/Espionage")
-            );
+            ContentEditorTreeNode page = navigation.Find("missions/" + missionKey);
+            SelectMissionFaction(page, faction.Name);
 
-            view.GetComponentsInChildren<Button>()
-                .Single(button => button.name == "AddMissionArticle")
-                .onClick.Invoke();
+            ContentEditorFieldView row = view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Single(field => field.Field.MemberName == "Description");
+            const string wording = "An editable mission description.";
+            TMP_InputField input = row.GetComponentInChildren<TMP_InputField>();
+            input.SetTextWithoutNotify(wording);
+            input.onEndEdit.Invoke(wording);
+            ContentPackEditorStorage.Save(project);
 
-            ContentPackEditorField description =
-                view.GetComponentsInChildren<ContentEditorFieldView>()
-                    .Single(field => field.Field.MemberName == "Description")
-                    .Field;
-            Assert.AreEqual("Espionage", description.Record.ID);
-            Assert.AreEqual(
-                faction.ID,
-                (string)description.Record.Element.Element("VisibleFactionInstanceID")
-            );
+            XElement entry = XDocument
+                .Load(row.Field.Document.TargetPath)
+                .Descendants("EncyclopediaEntry")
+                .Single(item => (string)item.Element("TypeID") == missionKey);
+            Assert.That((string)entry.Element("VisibleFactionInstanceID"), Is.EqualTo(faction.ID));
+            Assert.That((string)entry.Element("Description"), Is.EqualTo(wording));
         }
 
         [Test]
@@ -377,10 +754,7 @@ namespace Rebellion.Tests.ContentEditor.Integration
             workspace.RenderProject(project, assets);
             ContentEditorNavigation navigation = new();
             navigation.Render(project.GetCatalogs());
-            SelectFactionMission(
-                navigation,
-                navigation.Find("mission-presentation/" + faction.Catalog.Faction + "/Espionage")
-            );
+            SelectMissionFaction(navigation.Find("missions/Espionage"), faction.Name);
             view.GetComponentsInChildren<Button>()
                 .Single(button => button.GetComponentInChildren<TMP_Text>()?.text == "Show reports")
                 .onClick.Invoke();
@@ -417,6 +791,47 @@ namespace Rebellion.Tests.ContentEditor.Integration
                     .Root.Elements()
                     .Any(entry => (string)entry.Element("FactionInstanceID") == faction.ID)
             );
+        }
+
+        [Test]
+        public void RenderSelection_MissionPresentation_PlacesFactionPickerBelowTabs()
+        {
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectMissionArtwork(navigation.Find("missions/Diplomacy"));
+            Canvas.ForceUpdateCanvases();
+
+            TMP_Dropdown scope = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(dropdown => dropdown.name == "PresentationScopeDropdown");
+            ScrollAreaLayout form = view.GetComponentsInChildren<ScrollAreaLayout>()
+                .Single(area => area.name == "PropertyScroll");
+            RectTransform tabs = (RectTransform)form.transform.parent.Find("InspectorTabs");
+
+            var corners = new Vector3[4];
+            tabs.GetWorldCorners(corners);
+            float tabBottom = corners[0].y;
+            ((RectTransform)scope.transform).GetWorldCorners(corners);
+            Assert.That(corners[1].y, Is.LessThan(tabBottom));
+            float pickerBottom = corners[0].y;
+            form.ScrollArea.ScrollRoot.GetWorldCorners(corners);
+            Assert.That(corners[1].y, Is.LessThan(pickerBottom));
+            Assert.That(scope.transform.IsChildOf(form.ScrollArea.ScrollRoot), Is.False);
+        }
+
+        [Test]
+        public void RenderSelection_MissionWithFactionSelected_HidesWholeRecordActions()
+        {
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+
+            SelectMissionFaction(navigation.Find("missions/Diplomacy"), "Empire");
+
+            Button delete = view.GetComponentsInChildren<Button>(true)
+                .Single(button =>
+                    button.name == "Delete" && button.transform.parent.name == "Inspector"
+                );
+            Assert.That(delete.gameObject.activeInHierarchy, Is.False);
+            Assert.That(delete.interactable, Is.False);
         }
 
         [Test]
@@ -838,6 +1253,9 @@ namespace Rebellion.Tests.ContentEditor.Integration
                 .First(catalog => catalog.CanAddEvent)
                 .Records.First();
             SelectRecord(record);
+            view.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "Tab3")
+                .onClick.Invoke();
             TMP_InputField xml = view.GetComponentsInChildren<TMP_InputField>()
                 .Single(input => input.name == "AdvancedXml");
             Assert.AreEqual(record.Element.ToString(), xml.text);
@@ -855,6 +1273,9 @@ namespace Rebellion.Tests.ContentEditor.Integration
                 .First(catalog => catalog.CanAddEvent)
                 .Records.First();
             SelectRecord(original);
+            view.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "Tab3")
+                .onClick.Invoke();
             view.GetComponentsInChildren<Button>()
                 .Single(button => button.name == "ApplyXml")
                 .onClick.Invoke();
@@ -905,14 +1326,12 @@ namespace Rebellion.Tests.ContentEditor.Integration
             );
             foreach (string faction in new[] { "Alliance", "Empire" })
             {
-                ContentEditorTreeNode presentation = navigation.Find(
-                    "mission-presentation/" + faction + "/Diplomacy"
-                );
-                ContentPackEditorRecord article = presentation
+                ContentPackEditorRecord article = diplomacy
+                    .MissionPresentations.Single(scope => scope.Caption == faction)
                     .Fields.Single(field => field.MemberName == "Description")
                     .Record;
                 Assert.AreEqual(faction, article.Catalog.Faction);
-                SelectFactionMission(navigation, presentation);
+                SelectMissionFaction(diplomacy, faction);
                 Assert.IsTrue(
                     view.GetComponentsInChildren<RawImage>()
                         .Any(image => image.texture == assets.GetTexture(article.ImageAddress))
@@ -1156,47 +1575,73 @@ namespace Rebellion.Tests.ContentEditor.Integration
         }
 
         [Test]
-        public void SelectPage_PlanetSectorWindow_OffersBothScopesFromOneEntry()
+        public void SelectPage_PlanetSectorWindow_ListsSharedAndFactionElementsInOnePicker()
         {
             ContentEditorNavigation navigation = new();
             navigation.Render(project.GetCatalogs());
-            ContentEditorTreeNode page = navigation
-                .Find("interfaces")
-                .Children.Single(node => node.Caption == "Planet sector window");
-            SelectPage(page);
+            SelectPage(navigation.Find(ContentEditorContentSections.PlanetSectorWindowPageKey));
 
-            Button shared = view.GetComponentsInChildren<Button>()
-                .Single(button =>
-                    button.GetComponentInChildren<TMP_Text>()?.text == "Shared layout"
-                );
-            Button artwork = view.GetComponentsInChildren<Button>()
-                .Single(button =>
-                    button.GetComponentInChildren<TMP_Text>()?.text == "Faction artwork"
-                );
-            Assert.IsTrue(shared.transform.Find("Selection").gameObject.activeSelf);
-            ContentEditorSectorPreview preview =
-                view.GetComponentInChildren<ContentEditorSectorPreview>();
-            Assert.IsTrue(
-                preview.GetWindowControls().All(control => control.gameObject.activeInHierarchy)
+            var preview = view.GetComponentInChildren<ContentEditorSectorPreview>();
+            TMP_Dropdown elements = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceElement");
+            CollectionAssert.IsSubsetOf(
+                new[]
+                {
+                    "Background image (shared)",
+                    "Background color (shared)",
+                    "Close (shared)",
+                },
+                elements.options.Select(option => option.text)
             );
-
-            artwork.onClick.Invoke();
-
-            Assert.IsTrue(artwork.transform.Find("Selection").gameObject.activeSelf);
+            Assert.IsTrue(
+                elements.options.Any(option =>
+                    !option.text.EndsWith(" (shared)", StringComparison.Ordinal)
+                )
+            );
             Assert.IsTrue(
                 view.GetComponentsInChildren<TMP_Dropdown>()
                     .Any(control => control.name == "InterfaceScope")
             );
             Assert.IsTrue(
-                preview.GetWindowControls().All(control => !control.gameObject.activeInHierarchy)
-            );
-
-            shared.onClick.Invoke();
-
-            Assert.IsTrue(shared.transform.Find("Selection").gameObject.activeSelf);
-            Assert.IsTrue(
                 preview.GetWindowControls().All(control => control.gameObject.activeInHierarchy)
             );
+        }
+
+        [Test]
+        public void SelectPage_PlanetSectorSwapArtwork_PreviewsBothSavedStates()
+        {
+            const string normal = "Pack/Factions/Alliance/Strategy/Messages/Images/advice";
+            const string pressed = "Pack/Factions/Empire/Strategy/Messages/Images/advice";
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(navigation.Find(ContentEditorContentSections.PlanetSectorWindowPageKey));
+            TMP_Dropdown elements = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceElement");
+            elements.value = elements.options.FindIndex(option => option.text == "Swap (shared)");
+            ContentPackEditorField[] fields = view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Select(control => control.Field)
+                .ToArray();
+            project.SetField(
+                fields.Single(field =>
+                    field.MemberName == nameof(PlanetSectorWindowLayout.SwapButtonImagePath)
+                ),
+                normal
+            );
+            project.SetField(
+                fields.Single(field =>
+                    field.MemberName == nameof(PlanetSectorWindowLayout.SwapButtonPressedImagePath)
+                ),
+                pressed
+            );
+            ContentPackEditorStorage.Save(project);
+
+            workspace.RenderProject(project, assets);
+
+            RawImagePressVisual swap = view.GetComponentInChildren<ContentEditorSectorPreview>()
+                .GetWindowControls()
+                .Single(control => control.name == "SwapButtonImage");
+            Assert.That(swap.ReleasedTexture, Is.SameAs(assets.GetTexture(normal)));
+            Assert.That(swap.PressedTexture, Is.SameAs(assets.GetTexture(pressed)));
         }
 
         [Test]
@@ -1242,6 +1687,12 @@ namespace Rebellion.Tests.ContentEditor.Integration
             project.SetField(imageField.Field, address);
             workspace.RenderProject(project, assets);
             Assert.That(background.texture, Is.SameAs(assets.GetTexture(address)));
+
+            TMP_Dropdown elements = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceElement");
+            elements.value = elements.options.FindIndex(option =>
+                option.text == "Background color (shared)"
+            );
 
             view.GetComponentsInChildren<Button>()
                 .Single(button =>
@@ -3159,7 +3610,7 @@ namespace Rebellion.Tests.ContentEditor.Integration
         {
             ContentPackEditorCatalog catalog = project
                 .GetCatalogs()
-                .First(item => item.Name == "Encyclopedia entries");
+                .Single(item => item.Name == "Encyclopedia entries" && item.Faction == "Alliance");
             XDocument xml = XDocument.Parse(catalog.Document.Text);
             xml.Root.Add(
                 new XElement(
@@ -3167,6 +3618,7 @@ namespace Rebellion.Tests.ContentEditor.Integration
                     new XElement("TypeID", "reference-only-mission"),
                     new XElement("DisplayName", "Reference only mission"),
                     new XElement("Category", "Mission"),
+                    new XElement("VisibleFactionInstanceID", "FNALL1"),
                     new XElement("Description", "Reference text.")
                 )
             );
@@ -3174,23 +3626,27 @@ namespace Rebellion.Tests.ContentEditor.Integration
             workspace.RenderProject(project, assets);
             ContentEditorNavigation navigation = new ContentEditorNavigation();
             navigation.Render(project.GetCatalogs());
-            string key =
-                catalog.Faction == "Shared"
-                    ? "missions/reference-only-mission"
-                    : "mission-presentation/" + catalog.Faction + "/reference-only-mission";
-            if (catalog.Faction == "Shared")
-            {
-                SelectPage(navigation.Find(key));
-                Assert.IsFalse(
-                    view.GetComponentsInChildren<Button>()
-                        .Any(button => button.GetComponentInChildren<TMP_Text>()?.text == "Rules")
-                );
-            }
-            else
-                SelectFactionMission(navigation, navigation.Find(key));
+            ContentEditorTreeNode page = navigation.Find("missions/reference-only-mission");
+            SelectPage(navigation.Find("missions/Diplomacy"));
+            SelectPage(page);
+            Assert.IsFalse(
+                view.GetComponentsInChildren<Button>()
+                    .Any(button => button.GetComponentInChildren<TMP_Text>()?.text == "Rules")
+            );
             Assert.IsTrue(
                 view.GetComponentsInChildren<ContentEditorFieldView>()
                     .Any(field => field.Field.MemberName == "Description")
+            );
+
+            view.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "Tab3")
+                .onClick.Invoke();
+
+            ContentEditorXmlView editor = view.GetComponentInChildren<ContentEditorXmlView>();
+            Assert.That(editor.ScopeCount, Is.EqualTo(1));
+            Assert.That(
+                XElement.Parse(editor.Text).Element("TypeID")?.Value,
+                Is.EqualTo("reference-only-mission")
             );
         }
 
@@ -3367,25 +3823,47 @@ namespace Rebellion.Tests.ContentEditor.Integration
         }
 
         /// <summary>
-        /// Shows the mission in its faction's mission presentation page.
+        /// Sets the Neutral mission icon to an image available to the test pack.
         /// </summary>
-        /// <param name="navigation">The fixture navigation tree.</param>
-        /// <param name="mission">The mission node to open.</param>
-        private void SelectFactionMission(
-            ContentEditorNavigation navigation,
-            ContentEditorTreeNode mission
-        )
+        /// <param name="missionKey">The icon key to assign.</param>
+        private void SetNeutralMissionIcon(string missionKey)
         {
-            string factionKey = "factions/" + mission.Key.Split('/')[1];
-            SelectPage(navigation.Find(factionKey));
+            const string address = "Pack/Factions/Alliance/Strategy/Messages/Images/advice";
+            ContentPackEditorRecord defaults = ContentEditorPresentation.GetNeutralThemeRecord(
+                project.GetCatalogs()
+            );
+            ContentPackEditorField icon = ContentEditorContentSections
+                .FactionMissionIconFields(defaults, missionKey)
+                .Single(field => field.MemberName == nameof(MissionIconTheme.LargeImagePath));
+            project.SetField(icon, address);
+        }
+
+        /// <summary>
+        /// Opens the mission's editable artwork and encyclopedia text.
+        /// </summary>
+        /// <param name="mission">The mission node to open.</param>
+        private void SelectMissionArtwork(ContentEditorTreeNode mission)
+        {
+            SelectPage(mission);
             view.GetComponentsInChildren<Button>()
                 .Single(button =>
-                    button.GetComponentInChildren<TMP_Text>()?.text == "Mission presentation"
+                    button.transform.parent.name == "InspectorTabs"
+                    && button.GetComponentInChildren<TMP_Text>().text == "Artwork & text"
                 )
                 .onClick.Invoke();
+        }
+
+        /// <summary>
+        /// Shows the selected faction's presentation on a mission's canonical page.
+        /// </summary>
+        /// <param name="mission">The mission node to open.</param>
+        /// <param name="faction">The scope's displayed faction name.</param>
+        private void SelectMissionFaction(ContentEditorTreeNode mission, string faction)
+        {
+            SelectMissionArtwork(mission);
             TMP_Dropdown selector = view.GetComponentsInChildren<TMP_Dropdown>()
-                .Single(dropdown => dropdown.name == "MissionPresentationDropdown");
-            int index = selector.options.FindIndex(item => item.text == mission.Caption);
+                .Single(dropdown => dropdown.name == "PresentationScopeDropdown");
+            int index = selector.options.FindIndex(item => item.text == faction);
             Assert.GreaterOrEqual(index, 0, mission.Key);
             selector.value = index;
         }

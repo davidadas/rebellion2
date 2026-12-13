@@ -75,6 +75,7 @@ public sealed class MissionsWindowView : MonoBehaviour, IPointerClickHandler
     ];
     private int selectedMissionIndex;
     private RectInt targetImageSlotRect;
+    private RectInt planetTargetImageSlotRect;
     private TextOverflowModes? targetNameOverflow;
     private TextOverflowModes? targetTitleOverflow;
 
@@ -212,6 +213,10 @@ public sealed class MissionsWindowView : MonoBehaviour, IPointerClickHandler
             layout?.TargetImageArea,
             layoutDefaults
         );
+        planetTargetImageSlotRect =
+            layout?.TargetImageArea == null
+                ? GetPlanetTargetImageSlot(targetImageSlotRect)
+                : targetImageSlotRect;
         UILayout.ApplySourceLayout(
             targetNameTextField.rectTransform,
             layout?.TargetNameArea,
@@ -384,10 +389,30 @@ public sealed class MissionsWindowView : MonoBehaviour, IPointerClickHandler
             return;
         }
 
-        UILayout.SetCenteredImage(targetImage, data.TargetTexture, targetImageSlotRect);
+        RectInt imageSlot = data.TargetIsPlanet ? planetTargetImageSlotRect : targetImageSlotRect;
+        UILayout.SetCenteredImage(targetImage, data.TargetTexture, imageSlot);
         UILayout.SetTextContent(targetNameTextField, data.TargetName);
         RenderTabs(data.Tabs);
         RenderParticipants(data.Participants);
+    }
+
+    /// <summary>
+    /// Centers a planet thumbnail at its strategy-map size within the mission target area.
+    /// </summary>
+    /// <param name="bounds">The authored target area.</param>
+    /// <returns>The fitted planet image slot.</returns>
+    private static RectInt GetPlanetTargetImageSlot(RectInt bounds)
+    {
+        int size = Mathf.Min(
+            GameplayArtworkLayout.PlanetIconSize,
+            Mathf.Min(bounds.width, bounds.height)
+        );
+        return new RectInt(
+            bounds.x + (bounds.width - size) / 2,
+            bounds.y + (bounds.height - size) / 2,
+            size,
+            size
+        );
     }
 
     /// <summary>
@@ -781,6 +806,7 @@ public sealed class MissionsWindowView : MonoBehaviour, IPointerClickHandler
             return;
 
         targetImageSlotRect = UILayout.GetSourceRect(targetImage.rectTransform);
+        planetTargetImageSlotRect = GetPlanetTargetImageSlot(targetImageSlotRect);
         hasTargetImageSlotRect = true;
     }
 }

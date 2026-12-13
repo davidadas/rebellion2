@@ -179,7 +179,7 @@ namespace Rebellion.Tests.ContentEditor.Integration
         }
 
         [Test]
-        public void Save_LegacyThemeReferences_WritesThemePaths()
+        public void Save_FactionThemeReferences_WritesThemePaths()
         {
             WriteFixtureFile(
                 "Factions/Sample/faction.xml",
@@ -192,10 +192,6 @@ namespace Rebellion.Tests.ContentEditor.Integration
             UpdateBasePackDefinition(pack => pack.FactionPaths.Add("Factions/Sample/faction.xml"));
             using ContentPackEditorProject created = CreateWorkingProject();
             string path = Path.Combine(created.PackRootPath, "pack.xml");
-            XElement legacy = XElement.Load(path);
-            legacy.Element("ThemePaths").Remove();
-            legacy.Add(new XElement("NeutralThemePath", "Data/neutral.xml"));
-            legacy.Save(path);
             using ContentPackEditorProject reopened = ContentPackEditorStorage.OpenFolder(
                 contentRoot,
                 created.PackRootPath
@@ -204,7 +200,6 @@ namespace Rebellion.Tests.ContentEditor.Integration
             ContentPackEditorStorage.Save(reopened);
 
             XElement manifest = XElement.Load(path);
-            Assert.That(manifest.Element("NeutralThemePath"), Is.Null);
             Assert.That(
                 manifest.Element("ThemePaths").Elements("Path").Select(element => element.Value),
                 Is.EqualTo(new[] { "Data/neutral.xml", "Data/sample.xml" })
@@ -433,6 +428,51 @@ namespace Rebellion.Tests.ContentEditor.Integration
         }
 
         [Test]
+        public void Save_TwoModsAddHardpointsToTheSameShip_LoadsBothMounts()
+        {
+            const string relativePath = "Factions/Fixture/Data/capital-ships.xml";
+            UpdateBaseFactionDefinition(faction => faction.CapitalShipsPath = relativePath);
+            WriteFixtureFile(
+                relativePath,
+                "<CapitalShips><CapitalShip><TypeID>test-ship</TypeID><DisplayName>Test ship</DisplayName></CapitalShip></CapitalShips>"
+            );
+            string mods = ContentFileResolver.ResolveModsRootPath(contentRoot);
+            foreach (string id in new[] { "upper-turret", "lower-turret" })
+            {
+                using ContentPackEditorProject project = ContentPackEditorStorage.CreateInFolder(
+                    contentRoot,
+                    "base-pack",
+                    Path.Combine(mods, id),
+                    id,
+                    id,
+                    "1.0.0",
+                    asMod: true
+                );
+                ContentPackEditorRecord ship = project
+                    .GetCatalogs()
+                    .Single(catalog => catalog.Name == "Capital ships")
+                    .Records.Single();
+                project.AddHardpoint(ship, 0, null);
+                ContentPackEditorStorage.Save(project);
+            }
+
+            ContentFileResolver resolver = ContentPackLoader.DiscoverModResolver(
+                contentRoot,
+                "base-pack",
+                null
+            );
+            XElement merged = XElement.Parse(
+                ContentXmlOverrides.Load(resolver, "Pack/" + relativePath)
+            );
+            Assert.That(
+                merged
+                    .Descendants("Hardpoint")
+                    .Select(mount => (string)mount.Attribute("ComponentID")),
+                Is.EquivalentTo(new[] { "upper-turret-hardpoint-1", "lower-turret-hardpoint-1" })
+            );
+        }
+
+        [Test]
         public async Task WriteSnapshotAsync_InheritedSettingEdit_ExportsOnlyTheOverrideAsync()
         {
             ContentPackEditorProject project = CreateThemeProject();
@@ -618,6 +658,39 @@ namespace Rebellion.Tests.ContentEditor.Integration
 
         [Test]
         [Category("RequiresMedia")]
+        public void OpenFolder_LegacySparseRules_ShowsTheInheritedMissionCurve()
+        {
+            using ContentPackEditorProject project = CreateLegacyRulesProject();
+
+            ContentEditorNumericGrid curve = SabotageCurve(project);
+
+            CollectionAssert.AreEqual(new[] { "Success" }, curve.Columns);
+            Assert.That(curve.GetCell(0, 0).Value, Is.EqualTo("1"));
+            Assert.That(curve.GetCell(0, 0).IsInherited, Is.True);
+            Assert.That(project.IsDirty, Is.False);
+        }
+
+        [Test]
+        [Category("RequiresMedia")]
+        public void Save_EditedInheritedMissionCurve_KeepsTheOtherPoints()
+        {
+            using ContentPackEditorProject project = CreateLegacyRulesProject();
+            ContentEditorNumericGrid curve = SabotageCurve(project);
+            project.SetField(curve.GetCell(0, 0), "7");
+
+            ContentPackEditorStorage.Save(project);
+
+            GameConfig config = ContentPackLoader.LoadGameConfig(
+                contentRoot,
+                project.PackRootPath,
+                project.Definition.GameConfigPath
+            );
+            Assert.That(config.ProbabilityTables.Mission.Sabotage[0], Is.EqualTo(7));
+            Assert.That(config.ProbabilityTables.Mission.Sabotage[20], Is.EqualTo(20));
+        }
+
+        [Test]
+        [Category("RequiresMedia")]
         public void Save_EditingLegacySparseRules_KeepsUneditedDefaultsUnauthored()
         {
             ContentPackEditorProject project = CreateLegacyRulesProject();
@@ -643,6 +716,22 @@ namespace Rebellion.Tests.ContentEditor.Integration
             Assert.IsTrue(project.Redo());
             Assert.IsNotNull(
                 XElement.Parse(RulesField(project).Document.Text).Element("DifficultyModifiers")
+            );
+        }
+
+        /// <summary>
+        /// Opens the same probability grid the sabotage rules tab uses.
+        /// </summary>
+        /// <param name="project">The working pack with its loaded rules.</param>
+        /// <returns>The editable sabotage success curve.</returns>
+        private static ContentEditorNumericGrid SabotageCurve(ContentPackEditorProject project)
+        {
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            ContentEditorTreeNode page = navigation.Find("missions/Sabotage");
+            return new ContentEditorNumericGrid(
+                page.Fields.Where(field => field.Record.Kind == "GameConfig").ToArray(),
+                page.MissionID
             );
         }
 

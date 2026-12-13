@@ -65,14 +65,21 @@ namespace Rebellion.Game.Messages
         /// <returns>The resolved path.</returns>
         public string ResolvePath(Officer officer, IRandomNumberProvider provider)
         {
-            bool hasPath = !string.IsNullOrWhiteSpace(Path);
-            if (hasPath && Preset.HasValue)
+            ValidateSource();
+            if (!string.IsNullOrWhiteSpace(Path))
+                return Path;
+            return Preset.HasValue ? officer?.GetVoicePath(Preset.Value, provider) : null;
+        }
+
+        /// <summary>
+        /// Checks that the voice settings use at most one source.
+        /// </summary>
+        internal void ValidateSource()
+        {
+            if (!string.IsNullOrWhiteSpace(Path) && Preset.HasValue)
                 throw new InvalidOperationException(
                     "OfficerVoice requires exactly one of Path or Preset."
                 );
-            if (hasPath)
-                return Path;
-            return Preset.HasValue ? officer?.GetVoicePath(Preset.Value, provider) : null;
         }
     }
 
@@ -157,6 +164,7 @@ namespace Rebellion.Game.Messages
         TargetLosses,
         AttackerLosses,
         TargetKilled,
+        Progress,
     }
 
     /// <summary>
@@ -209,6 +217,19 @@ namespace Rebellion.Game.Messages
         public Dictionary<string, string> BackgroundAudioPaths { get; set; } =
             new Dictionary<string, string>();
         public string OfficerVoicePath { get; set; }
+
+        /// <summary>
+        /// Resolves the definition's explicit illustration for a faction.
+        /// </summary>
+        /// <param name="factionID">The faction whose artwork should be used.</param>
+        /// <returns>The faction illustration or the shared illustration path.</returns>
+        public string GetDefaultImagePath(string factionID) =>
+            !string.IsNullOrEmpty(factionID)
+            && ImagePaths != null
+            && ImagePaths.TryGetValue(factionID, out string image)
+            && !string.IsNullOrEmpty(image)
+                ? image
+                : BackgroundImage?.Path;
 
         /// <summary>
         /// Selects the category for a unit based on its immediate attachment.

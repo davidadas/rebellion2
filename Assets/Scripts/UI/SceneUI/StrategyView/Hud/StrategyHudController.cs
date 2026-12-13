@@ -331,7 +331,8 @@ public sealed class StrategyHudController : IContextMenuReceiver
                 SaveGameKind.Manual => "Saving...",
                 _ => string.Empty,
             },
-            saveIndicatorAnimation: CreateSaveIndicatorAnimation(theme?.SaveIndicatorAnimation)
+            saveIndicatorAnimation: CreateSaveIndicatorAnimation(theme?.SaveIndicatorAnimation),
+            saveIndicatorBounds: ToRect(hudTheme?.SaveIndicatorSourceLayout)
         );
     }
 

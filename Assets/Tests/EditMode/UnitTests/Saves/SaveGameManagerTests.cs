@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Xml;
+using System.Xml.Linq;
 using NUnit.Framework;
 using Rebellion.Game;
 using Rebellion.Game.Factions;
@@ -12,9 +13,12 @@ using Rebellion.Game.FogOfWar;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.GameEvents;
 using Rebellion.Game.Messages;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.UIState;
 using Rebellion.Game.Units;
+using Rebellion.Gameplay;
 using Rebellion.Util.Serialization;
+using Thread = global::System.Threading.Thread;
 
 namespace Rebellion.Tests.Managers
 {
@@ -270,8 +274,9 @@ namespace Rebellion.Tests.Managers
         [Test]
         public void LoadGameData_StandardSummaryXml_RestoresSetupWithoutCustomSettings()
         {
-            const string xml =
-                @"<GameRoot>
+            string xml =
+                $@"<GameRoot>
+                    <Metadata><SaveVersion>{GameMetadata.CurrentSaveVersion}</SaveVersion></Metadata>
                     <Summary>
                         <GalaxySize>Small</GalaxySize>
                         <Difficulty>Hard</Difficulty>
@@ -449,18 +454,19 @@ namespace Rebellion.Tests.Managers
         }
 
         [Test]
-        public void LoadGameData_LegacyCampaign_DoesNotAssignIdentityOrRewriteSave()
+        public void LoadGameData_MissingCampaignIdentity_DoesNotAssignIdentityOrRewriteSave()
         {
-            const string legacyXml =
-                "<GameRoot><Metadata/><CurrentTick>100</CurrentTick></GameRoot>";
+            string xml =
+                $"<GameRoot><Metadata><SaveVersion>{GameMetadata.CurrentSaveVersion}</SaveVersion></Metadata>"
+                + "<CurrentTick>100</CurrentTick></GameRoot>";
             Directory.CreateDirectory(_saveDirectoryPath);
             string legacyPath = _saveGameManager.GetSaveFilePath(_saveFileName);
-            File.WriteAllText(legacyPath, legacyXml);
+            File.WriteAllText(legacyPath, xml);
 
             GameRoot loaded = _saveGameManager.LoadGameData(_saveFileName);
 
             Assert.IsNull(loaded.Metadata.CampaignID);
-            Assert.AreEqual(legacyXml, File.ReadAllText(legacyPath));
+            Assert.AreEqual(xml, File.ReadAllText(legacyPath));
         }
 
         [Test]
@@ -631,6 +637,82 @@ namespace Rebellion.Tests.Managers
             GameRoot loadedGame = _saveGameManager.LoadGameData(_saveFileName);
 
             Assert.AreEqual(GameMetadata.CurrentSaveVersion, loadedGame.Metadata.SaveVersion);
+        }
+
+        [Test]
+        public void LoadGameData_AuthoredHardpoints_PreservesMountOrder()
+        {
+            GameRoot game = new GameRoot();
+            PlanetSector sector = new PlanetSector { InstanceID = "sector" };
+            Planet planet = new Planet { InstanceID = "planet" };
+            Fleet fleet = new Fleet { InstanceID = "fleet" };
+            CapitalShip ship = new CapitalShip { InstanceID = "ship" };
+            game.AttachNode(sector, game.Galaxy);
+            game.AttachNode(planet, sector);
+            game.AttachNode(fleet, planet);
+            game.AttachNode(ship, fleet);
+            ship.Components.Hardpoints.Add(
+                new Hardpoint
+                {
+                    ComponentID = "bow",
+                    Banks = new() { new() { WeaponType = HardpointWeaponType.LaserCannon } },
+                }
+            );
+            ship.Components.Hardpoints.Add(
+                new Hardpoint
+                {
+                    ComponentID = "turret",
+                    Banks = new() { new() { WeaponType = HardpointWeaponType.LaserCannon } },
+                }
+            );
+            _saveGameManager.SaveGameData(game, _saveFileName);
+            string path = _saveGameManager.GetSaveFilePath(_saveFileName);
+            GameRoot restored = _saveGameManager.LoadGameData(_saveFileName);
+            using GameSession session = TestGameData.CreateSession(restored);
+            ShipComponentCollection components = restored
+                .GetRegisteredSceneNodesByType<CapitalShip>()
+                .Single()
+                .Components;
+            Assert.That(
+                components.Hardpoints.Select(mount => mount.ComponentID),
+                Is.EqualTo(new[] { "bow", "turret" })
+            );
+
+            _saveGameManager.SaveGameData(restored, _saveFileName);
+            XElement mounts = XDocument.Load(path).Descendants("Hardpoints").Single();
+            Assert.That(
+                mounts.Elements().Select(mount => mount.Name.LocalName),
+                Is.All.EqualTo("Hardpoint")
+            );
+            Assert.That(
+                mounts.Elements().Select(mount => (string)mount.Attribute("ComponentID")),
+                Is.EqualTo(new[] { "bow", "turret" })
+            );
+        }
+
+        [TestCase(-1)]
+        [TestCase(1)]
+        public void LoadGameData_UnsupportedVersion_RejectsBeforeDeserializingCampaign(
+            int versionOffset
+        )
+        {
+            _saveGameManager.SaveGameData(new GameRoot(), _saveFileName);
+            string path = _saveGameManager.GetSaveFilePath(_saveFileName);
+            XDocument xml = XDocument.Load(path);
+            int version = GameMetadata.CurrentSaveVersion + versionOffset;
+            xml.Root.Element(nameof(GameRoot.Metadata))
+                .SetElementValue(nameof(GameMetadata.SaveVersion), version);
+            xml.Root.SetElementValue(nameof(GameRoot.CurrentTick), "invalid");
+            xml.Save(path);
+
+            InvalidDataException error = Assert.Throws<InvalidDataException>(() =>
+                _saveGameManager.LoadGameData(_saveFileName)
+            );
+            InvalidDataException asyncError = Assert.ThrowsAsync<InvalidDataException>(() =>
+                Task.Run(() => _saveGameManager.LoadGameDataAsync(_saveFileName))
+            );
+            StringAssert.Contains($"uses format version {version}", error.Message);
+            Assert.That(asyncError.Message, Is.EqualTo(error.Message));
         }
 
         [Test]
@@ -1232,36 +1314,7 @@ namespace Rebellion.Tests.Managers
         }
 
         [Test]
-        public void LoadGameData_SaveVersionMismatch_LoadsWithoutVersionGate()
-        {
-            GameSummary summary = new GameSummary
-            {
-                GalaxySize = GameSize.Medium,
-                Difficulty = GameDifficulty.Medium,
-                VictoryCondition = GameVictoryCondition.Headquarters,
-                ResourceAvailability = GameResourceAvailability.Normal,
-                PlayerFactionID = "FNALL1",
-            };
-
-            GameRoot game = new GameRoot { Summary = summary, Galaxy = new GalaxyMap() };
-            _saveGameManager.SaveGameData(game, _saveFileName);
-
-            string saveFilePath = _saveGameManager.GetSaveFilePath(_saveFileName);
-            string xml = File.ReadAllText(saveFilePath);
-            int futureVersion = GameMetadata.CurrentSaveVersion + 99;
-            string bumped = xml.Replace(
-                $"<SaveVersion>{GameMetadata.CurrentSaveVersion}</SaveVersion>",
-                $"<SaveVersion>{futureVersion}</SaveVersion>"
-            );
-            File.WriteAllText(saveFilePath, bumped);
-
-            GameRoot loadedGame = _saveGameManager.LoadGameData(_saveFileName);
-
-            Assert.AreEqual(futureVersion, loadedGame.Metadata.SaveVersion);
-        }
-
-        [Test]
-        public void LoadGameData_SaveVersionMissing_DefaultsVersionToZero()
+        public void LoadGameData_SaveVersionMissing_RejectsTheCampaign()
         {
             GameSummary summary = new GameSummary
             {
@@ -1284,9 +1337,7 @@ namespace Rebellion.Tests.Managers
             );
             File.WriteAllText(saveFilePath, stripped);
 
-            GameRoot loadedGame = _saveGameManager.LoadGameData(_saveFileName);
-
-            Assert.AreEqual(0, loadedGame.Metadata.SaveVersion);
+            Assert.Throws<InvalidDataException>(() => _saveGameManager.LoadGameData(_saveFileName));
         }
 
         [Test]
@@ -2403,11 +2454,11 @@ namespace Rebellion.Tests.Managers
         public async Task SaveGameDataAsync_SavingListenerUpdatesModel_CapturesOnCallingThreadAsync()
         {
             GameRoot game = new GameRoot();
-            int caller = System.Threading.Thread.CurrentThread.ManagedThreadId;
+            int caller = Thread.CurrentThread.ManagedThreadId;
             int callbackThread = 0;
             _saveGameManager.Saving += () =>
             {
-                callbackThread = System.Threading.Thread.CurrentThread.ManagedThreadId;
+                callbackThread = Thread.CurrentThread.ManagedThreadId;
                 game.CurrentTick = 42;
             };
 

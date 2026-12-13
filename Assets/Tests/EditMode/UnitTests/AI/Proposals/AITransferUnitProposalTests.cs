@@ -9,6 +9,7 @@ using Rebellion.AI.Selectors;
 using Rebellion.Game;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Tests.AI.Helpers;
 
@@ -59,7 +60,13 @@ namespace Rebellion.Tests.AI.Fleets
             AITransferUnitProposal proposal = CreateDefenseTransfer(out AITurnContext context);
             Fleet donor = (Fleet)proposal.SourceContainer;
             Assert.IsTrue(proposal.CanSelect(context));
-            donor.GetChildren<CapitalShip>()[0].PrimaryWeapons[PrimaryWeaponType.Turbolaser][0] = 1;
+            donor
+                .GetChildren<CapitalShip>()[0]
+                .SetPrimaryWeaponStrength(
+                    HardpointWeaponType.Turbolaser,
+                    TacticalWeaponArc.Forward,
+                    1
+                );
 
             proposal.Execute(context);
 

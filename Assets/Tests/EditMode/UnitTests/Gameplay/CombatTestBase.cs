@@ -58,13 +58,27 @@ namespace Rebellion.Tests.Gameplay
         /// </summary>
         /// <param name="game">The game.</param>
         /// <param name="rng">The rng.</param>
+        /// <param name="resultBus">The bus for tests that exercise ownership reactions.</param>
         /// <returns>The result of make planetary assault.</returns>
         protected PlanetaryAssaultCommands MakePlanetaryAssault(
             GameRoot game,
-            IRandomNumberProvider rng
+            IRandomNumberProvider rng,
+            GameResultBus resultBus = null
         )
         {
-            (_, PlanetaryControlCommands planetaryControl) = CreatePlanetaryCombatSystems(game);
+            (MovementCommands movement, PlanetaryControlCommands planetaryControl) =
+                CreatePlanetaryCombatSystems(game);
+            if (resultBus != null)
+            {
+                PlanetaryControlObserver observer = new(
+                    game,
+                    planetaryControl,
+                    movement,
+                    new PlanetaryControlQueries(game)
+                );
+                observer.Connect(resultBus);
+                planetaryControl.OwnershipChanging += observer.ObserveOwnershipChange;
+            }
             return new PlanetaryAssaultCommands(
                 game,
                 rng,

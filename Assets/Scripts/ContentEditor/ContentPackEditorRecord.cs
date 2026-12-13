@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Xml.Linq;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Util.Serialization;
 
@@ -28,9 +29,9 @@ public sealed class ContentPackEditorRecord
         ?? Element.Attribute("ID")?.Value
         ?? Element.Name.LocalName;
     public string Kind =>
-        Element.Name.LocalName == ContentPackageManifest.RootName
-            ? "ContentPack"
-            : Element.Name.LocalName;
+        Catalog?.Document.IsModManifest == true ? nameof(ContentModDefinition)
+        : Element.Name.LocalName == ContentPackageManifest.RootName ? "ContentPack"
+        : Element.Name.LocalName;
     public string Key =>
         Catalog.Document.Address
         + "#"
@@ -54,6 +55,8 @@ public sealed class ContentPackEditorRecord
             .Select(element => new ContentPackEditorRecord(Catalog, element))
             .ToArray();
 
+    internal XElement ShipHardpoints => Element.Element("Components")?.Element("Hardpoints");
+
     /// <summary>
     /// Wraps an existing record in its owning working catalog.
     /// </summary>
@@ -63,6 +66,87 @@ public sealed class ContentPackEditorRecord
     {
         Catalog = catalog;
         Element = element;
+    }
+
+    /// <summary>
+    /// Reads the ship's mounts in the same order as the combat loader.
+    /// </summary>
+    /// <returns>The ship's hardpoints in authored order.</returns>
+    internal IEnumerable<XElement> GetShipHardpoints() =>
+        ShipHardpoints?.Elements(nameof(Hardpoint)) ?? Enumerable.Empty<XElement>();
+
+    /// <summary>
+    /// Gets the ship's GLB address and creates its XML parent when edited.
+    /// </summary>
+    /// <returns>The editable model path.</returns>
+    internal ContentPackEditorField GetShipModelPath()
+    {
+        XElement model =
+            Element.Element(nameof(CapitalShip.Model)) ?? new XElement(nameof(CapitalShip.Model));
+        XElement path =
+            model.Element(nameof(ShipModel.ModelPath)) ?? new XElement(nameof(ShipModel.ModelPath));
+        return new ContentPackEditorField(
+            this,
+            path,
+            "Ship model",
+            attach: () =>
+            {
+                if (model.Parent == null)
+                    Element.Add(model);
+                if (path.Parent == null)
+                    model.AddFirst(path);
+            },
+            valueTypeOverride: typeof(string),
+            groupOverride: nameof(CapitalShip.Model),
+            parentOverride: model,
+            containerTypeOverride: typeof(ShipModel)
+        );
+    }
+
+    /// <summary>
+    /// Gets the ordered fighter images for an explicit detail level.
+    /// </summary>
+    /// <param name="level">The serialized detail level.</param>
+    /// <returns>The editable list of sprite paths.</returns>
+    internal ContentPackEditorField GetShipSpritePaths(string level)
+    {
+        XElement model =
+            Element.Element(nameof(CapitalShip.Model)) ?? new XElement(nameof(CapitalShip.Model));
+        XElement paths = model.Element(level) ?? new XElement(level);
+        return new ContentPackEditorField(
+            this,
+            paths,
+            "Squadron sprites",
+            attach: () =>
+            {
+                if (model.Parent == null)
+                    Element.Add(model);
+                if (paths.Parent == null)
+                    model.Add(paths);
+            },
+            valueTypeOverride: typeof(List<string>),
+            itemNameOverride: "Path",
+            groupOverride: nameof(CapitalShip.Model),
+            parentOverride: model,
+            containerTypeOverride: typeof(ShipModel)
+        );
+    }
+
+    /// <summary>
+    /// Reads the ship model settings used to preview the current record.
+    /// </summary>
+    /// <returns>The authored model, or null when the record has no artwork.</returns>
+    internal ShipModel ReadShipModel()
+    {
+        XElement model = Element.Element(nameof(CapitalShip.Model));
+        if (model == null)
+            return null;
+        using var reader = model.CreateReader();
+        return (ShipModel)
+            new GameSerializer(
+                typeof(ShipModel),
+                new GameSerializerSettings { RootName = nameof(CapitalShip.Model) }
+            ).Deserialize(reader);
     }
 
     /// <summary>
@@ -80,8 +164,10 @@ public sealed class ContentPackEditorRecord
         )
             return fields;
 
+        ContentPackEditorDocument document = Catalog?.Document;
         fields = Element
             .Attributes()
+            .Where(_ => document?.IsModManifest != true)
             .Select(attribute => new ContentPackEditorField(
                 this,
                 Element,
@@ -92,6 +178,14 @@ public sealed class ContentPackEditorRecord
                 Element
                     .Elements()
                     .Where(element => element.Name.LocalName != "Planets")
+                    .Where(element =>
+                        document?.IsModPackOverlay != true
+                        || !ContentPackLoader.IsModPackIdentityField(element.Name.LocalName)
+                    )
+                    .Where(element =>
+                        document?.IsModManifest != true
+                        || element.Name.LocalName is "DisplayName" or "Version"
+                    )
                     .SelectMany(element =>
                         CreateFields(element, string.Empty, Array.Empty<string>())
                     )
@@ -282,8 +376,6 @@ public sealed class ContentPackEditorRecord
     /// <returns>The editable member, which is attached only when its value changes.</returns>
     public ContentPackEditorField GetField(string memberName)
     {
-        if (Kind == nameof(Starfighter) && memberName == nameof(Starfighter.Role))
-            return GetStarfighterRoleField();
         XElement element = Element.Element(memberName);
         Type type = ContentPackEditorFieldSchema.GetValueType(
             Element,
@@ -311,43 +403,8 @@ public sealed class ContentPackEditorRecord
             this,
             element,
             ContentPackEditorField.FormatName(memberName),
-            detach: optional ? () => element.Remove() : null
-        );
-    }
-
-    /// <summary>
-    /// Shows a deprecated role list as one optional choice and replaces it only after an edit.
-    /// </summary>
-    /// <returns>The single-role field with reversible legacy-list removal.</returns>
-    private ContentPackEditorField GetStarfighterRoleField()
-    {
-        XElement element = Element.Element(nameof(Starfighter.Role));
-        if (element == null)
-        {
-            StarfighterRole? role = Starfighter.ReadLegacyRole(
-                Element.Elements("Roles").Elements().Select(item => item.Value)
-            );
-            element = new XElement(nameof(Starfighter.Role), role?.ToString() ?? string.Empty);
-        }
-        return new ContentPackEditorField(
-            this,
-            element,
-            "Role",
-            parentOverride: Element,
-            valueTypeOverride: typeof(StarfighterRole),
-            legacyMemberName: "Roles",
-            attach: () =>
-            {
-                Element.Elements("Roles").Remove();
-                if (element.Parent == null)
-                    Element.Add(element);
-            },
-            detach: () =>
-            {
-                if (element.Parent != null)
-                    element.Remove();
-                Element.Elements("Roles").Remove();
-            }
+            detach: optional ? () => element.Remove() : null,
+            parentOverride: Element
         );
     }
 
@@ -492,28 +549,6 @@ public sealed class ContentPackEditorRecord
                         key,
                         sectionPath: childrenSections
                     );
-                else if (declaredType == typeof(Dictionary<PrimaryWeaponType, int[]>))
-                {
-                    string[] arcs = CapitalShip
-                        .PrimaryWeaponArcs.Select(arc => arc.ToString())
-                        .Append("Range")
-                        .ToArray();
-                    int arcIndex = 0;
-                    foreach (XElement number in value.Descendants("int"))
-                    {
-                        string arc =
-                            arcIndex < arcs.Length
-                                ? arcs[arcIndex++]
-                                : (++arcIndex).ToString(CultureInfo.InvariantCulture);
-                        yield return new ContentPackEditorField(
-                            this,
-                            number,
-                            key + " / " + arc,
-                            caption: arc,
-                            sectionPath: childrenSections.Append(key).ToArray()
-                        );
-                    }
-                }
                 else
                     foreach (
                         ContentPackEditorField field in CreateFields(

@@ -187,15 +187,57 @@ public sealed class EncyclopediaTabRenderData
 
     public Texture Texture { get; }
 
+    public Vector2Int Offset { get; }
+
     /// <summary>
     /// Creates immutable render data for an Encyclopedia database tab.
     /// </summary>
     /// <param name="tab">The semantic database tab.</param>
     /// <param name="texture">The texture for the tab's current state.</param>
-    public EncyclopediaTabRenderData(EncyclopediaWindowTab tab, Texture texture)
+    /// <param name="offset">The displacement from the authored tab slot.</param>
+    public EncyclopediaTabRenderData(
+        EncyclopediaWindowTab tab,
+        Texture texture,
+        Vector2Int offset = default
+    )
     {
         Tab = tab;
         Texture = texture;
+        Offset = offset;
+    }
+
+    /// <summary>
+    /// Projects the artwork and position of one database tab.
+    /// </summary>
+    /// <param name="theme">The current faction Encyclopedia theme.</param>
+    /// <param name="tab">The semantic database tab.</param>
+    /// <param name="active">Whether the tab is selected.</param>
+    /// <param name="getTexture">Resolves artwork addresses.</param>
+    /// <returns>The tab's immutable presentation.</returns>
+    public static EncyclopediaTabRenderData FromTheme(
+        EncyclopediaWindowTheme theme,
+        EncyclopediaWindowTab tab,
+        bool active,
+        Func<string, Texture> getTexture
+    )
+    {
+        WindowButtonImageTheme button = tab switch
+        {
+            EncyclopediaWindowTab.AllDatabases => theme?.AllDatabasesButton,
+            EncyclopediaWindowTab.Systems => theme?.SystemsButton,
+            EncyclopediaWindowTab.Ships => theme?.ShipButton,
+            EncyclopediaWindowTab.Facilities => theme?.FacilityButton,
+            EncyclopediaWindowTab.Missions => theme?.MissionsButton,
+            EncyclopediaWindowTab.Troops => theme?.TroopButton,
+            EncyclopediaWindowTab.Personnel => theme?.PersonnelButton,
+            _ => null,
+        };
+        SourceRectLayout layout = button?.SourceLayout;
+        return new EncyclopediaTabRenderData(
+            tab,
+            getTexture(button?.GetImagePath(active)),
+            layout == null ? Vector2Int.zero : new Vector2Int(layout.X, layout.Y)
+        );
     }
 }
 

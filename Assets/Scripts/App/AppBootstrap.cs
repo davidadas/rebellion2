@@ -177,7 +177,8 @@ public sealed class AppBootstrap : MonoBehaviour
                     ContentRecoveryMessage = message;
                     GameLogger.Warning(message);
                 },
-                startupContent.GetModVersions
+                startupContent.GetModVersions,
+                startupContent.GetPackVersion
             );
         }
         _mainMenuApplicationPreload = ContentPackLoader.LoadApplicationPreloadManifest(
@@ -276,7 +277,8 @@ public sealed class AppBootstrap : MonoBehaviour
                     preferences.SetModLoadOrder(
                         definition.ID,
                         resolver.Mods.Select(mod => mod.ID),
-                        resolver.Mods.Select(mod => mod.Version)
+                        resolver.Mods.Select(mod => mod.Version),
+                        definition.Version
                     );
             }
         }
@@ -287,7 +289,8 @@ public sealed class AppBootstrap : MonoBehaviour
             preferences.SetModLoadOrder(
                 _contentPack.Definition.ID,
                 _contentPack.FileResolver.Mods.Select(mod => mod.ID),
-                _contentPack.FileResolver.Mods.Select(mod => mod.Version)
+                _contentPack.FileResolver.Mods.Select(mod => mod.Version),
+                _contentPack.Definition.Version
             );
     }
 
@@ -425,11 +428,13 @@ public sealed class AppBootstrap : MonoBehaviour
     /// <param name="packID">The installed pack to select.</param>
     /// <param name="disabledModIDs">The mods excluded from the new selection.</param>
     /// <param name="preferredModOrder">The staged per-pack mod order.</param>
+    /// <param name="packVersion">The selected pack release, when specified.</param>
     /// <returns>True when a main-menu content transition was started.</returns>
     internal bool ReloadContent(
         string packID,
         string[] disabledModIDs,
-        IReadOnlyList<string> preferredModOrder = null
+        IReadOnlyList<string> preferredModOrder = null,
+        string packVersion = null
     )
     {
         if (
@@ -440,7 +445,13 @@ public sealed class AppBootstrap : MonoBehaviour
         )
             return false;
 
-        LoadingScreenController.ReloadContent(this, packID, disabledModIDs, preferredModOrder);
+        LoadingScreenController.ReloadContent(
+            this,
+            packID,
+            disabledModIDs,
+            preferredModOrder,
+            packVersion
+        );
         return true;
     }
 

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Rebellion.Game;
@@ -18,6 +19,70 @@ namespace Rebellion.Gameplay
         private readonly SpaceCombatWithdrawalPlanner _withdrawalPlanner;
 
         /// <summary>
+        /// Resolves the two participants in campaign order so their slots are stable across attacks and defense.
+        /// </summary>
+        /// <param name="campaignFactions">The campaign's ordered factions.</param>
+        /// <param name="attackerID">The attacking faction's instance ID.</param>
+        /// <param name="defenderID">The defending faction's instance ID.</param>
+        /// <param name="factions">The participants in campaign order.</param>
+        /// <returns>Whether both participants are present.</returns>
+        internal static bool TryResolveBattleFactions(
+            List<Faction> campaignFactions,
+            string attackerID,
+            string defenderID,
+            out (Faction First, Faction Second) factions
+        )
+        {
+            factions = default;
+            if (
+                string.IsNullOrEmpty(attackerID)
+                || string.IsNullOrEmpty(defenderID)
+                || attackerID == defenderID
+            )
+                return false;
+            int attacker = campaignFactions.FindIndex(faction => faction.InstanceID == attackerID);
+            int defender = campaignFactions.FindIndex(faction => faction.InstanceID == defenderID);
+            if (attacker < 0 || defender < 0)
+                return false;
+
+            factions = (
+                campaignFactions[Math.Min(attacker, defender)],
+                campaignFactions[Math.Max(attacker, defender)]
+            );
+            return true;
+        }
+
+        /// <summary>
+        /// Orders fighter designs using the faction roster and the designs present in battle.
+        /// </summary>
+        /// <param name="templates">The campaign's available fighter designs.</param>
+        /// <param name="deployed">The squadrons in this battle.</param>
+        /// <param name="ownerID">The faction deploying the squadrons.</param>
+        /// <returns>The unique design IDs in formation order.</returns>
+        internal static List<string> GetFighterTypeOrder(
+            IEnumerable<Starfighter> templates,
+            IEnumerable<Starfighter> deployed,
+            string ownerID
+        )
+        {
+            Dictionary<string, Starfighter> designs = new(StringComparer.Ordinal);
+            foreach (Starfighter design in templates)
+                if (
+                    design.FormationOrder.HasValue
+                    && design.ManufacturingFactionInstanceIDs?.Contains(ownerID) == true
+                )
+                    designs.TryAdd(design.TypeID ?? string.Empty, design);
+            foreach (Starfighter fighter in deployed)
+                designs.TryAdd(fighter.TypeID ?? string.Empty, fighter);
+
+            return designs
+                .OrderBy(entry => entry.Value.GetFormationOrder())
+                .ThenBy(entry => entry.Key, StringComparer.Ordinal)
+                .Select(entry => entry.Key)
+                .ToList();
+        }
+
+        /// <summary>
         /// Creates space-combat queries for the current game.
         /// </summary>
         /// <param name="game">The game containing fleets, factions, and planets.</param>
@@ -27,6 +92,20 @@ namespace Rebellion.Gameplay
             _game = game;
             _withdrawalPlanner = new SpaceCombatWithdrawalPlanner(movement);
         }
+
+        /// <summary>
+        /// Reads the military value of a ship, squadron, or regiment.
+        /// </summary>
+        /// <param name="unit">The battle participant being evaluated or updated.</param>
+        /// <returns>The unit's military value, or zero for other entities.</returns>
+        internal static int GetMilitaryValue(ISceneNode unit) =>
+            unit switch
+            {
+                Regiment regiment => regiment.UprisingDefense,
+                CapitalShip ship => ship.UprisingDefense,
+                Starfighter fighter => fighter.UprisingDefense,
+                _ => 0,
+            };
 
         /// <summary>
         /// Returns whether both sides belong to AI-controlled factions.
@@ -212,6 +291,32 @@ namespace Rebellion.Gameplay
         )
         {
             return _withdrawalPlanner.CreatePlan(fleets, planet, ownerInstanceId, eligibleUnits);
+        }
+
+        /// <summary>
+        /// Reserves destinations for actual departures without replacing tactical recovery assignments.
+        /// </summary>
+        /// <param name="fleets">The participating fleets.</param>
+        /// <param name="planet">The encounter's planet.</param>
+        /// <param name="ownerInstanceId">The departing faction.</param>
+        /// <param name="departures">The units that escaped.</param>
+        /// <param name="recoveries">The completed battle's fighter assignments.</param>
+        /// <returns>The reserved departure plan.</returns>
+        internal SpaceCombatWithdrawalPlan GetTacticalWithdrawalPlan(
+            IReadOnlyList<Fleet> fleets,
+            Planet planet,
+            string ownerInstanceId,
+            ISet<ISceneNode> departures,
+            IReadOnlyList<FighterRecoveryResult> recoveries
+        )
+        {
+            return _withdrawalPlanner.CreateTacticalPlan(
+                fleets,
+                planet,
+                ownerInstanceId,
+                departures,
+                recoveries
+            );
         }
 
         /// <summary>

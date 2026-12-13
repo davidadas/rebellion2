@@ -60,6 +60,8 @@ public class GalacticInformationFilterTheme
 
     public SourceRectLayout RowSourceLayout { get; set; }
 
+    public SourceRectLayout IconSourceLayout { get; set; }
+
     public int LowThreshold { get; set; }
 
     public int MediumThreshold { get; set; }
@@ -78,6 +80,8 @@ public class GalacticInformationCategoryTheme
     public string IconImagePath { get; set; }
 
     public SourceRectLayout RowSourceLayout { get; set; }
+
+    public SourceRectLayout IconSourceLayout { get; set; }
 
     public SourceRectLayout SubmenuSourceLayout { get; set; }
 

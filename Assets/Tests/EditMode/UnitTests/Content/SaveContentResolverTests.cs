@@ -48,7 +48,7 @@ namespace Rebellion.Tests.Content
             GameSummary summary = GameLaunchContext.CreateDefaultSummary(activePack);
             summary.PackVersion = "unavailable-version";
 
-            Assert.Throws<InvalidOperationException>(() =>
+            Assert.Throws<ContentPackNotFoundException>(() =>
                 SaveContentResolver.Open(activePack, summary)
             );
         }
@@ -216,13 +216,13 @@ namespace Rebellion.Tests.Content
         }
 
         [Test]
-        public void Resolve_DifferentPackVersion_ThrowsInvalidOperationException()
+        public void Resolve_DifferentPackVersion_ReportsTheMissingRelease()
         {
             ContentPack activePack = _fixturePack;
             GameMetadata metadata = CreateMetadata(activePack);
             metadata.PackVersion = "unavailable-version";
 
-            Assert.Throws<InvalidOperationException>(() =>
+            Assert.Throws<ContentPackNotFoundException>(() =>
                 SaveContentResolver.Resolve(activePack, metadata)
             );
         }

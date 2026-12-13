@@ -29,6 +29,8 @@ public class TacticalHUDLayout
 
     public SourceRectLayout TickCounterSourceLayout { get; set; }
 
+    public SourceRectLayout SaveIndicatorSourceLayout { get; set; }
+
     public SourceRectLayout RawMaterialsSourceLayout { get; set; }
 
     public SourceRectLayout RefinedMaterialsSourceLayout { get; set; }

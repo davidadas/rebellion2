@@ -51,6 +51,9 @@ public sealed class BattleAlertWindowView : MonoBehaviour
     private TextMeshProUGUI resultFleetTitleTextField;
 
     [SerializeField]
+    private ScrollAreaView resultSummaryScrollArea;
+
+    [SerializeField]
     private TextMeshProUGUI resultSummaryTextField;
 
     [SerializeField]
@@ -183,6 +186,12 @@ public sealed class BattleAlertWindowView : MonoBehaviour
         TMP_Text,
         (TextOverflowModes Overflow, TextWrappingModes Wrapping)
     > textDefaults = new();
+
+    /// <summary>
+    /// Gets whether the current result uses the planetary category positions.
+    /// </summary>
+    public bool UsesPlanetaryResultLayout =>
+        lastRenderData?.Result?.UsesPlanetaryCategoryLayout == true;
 
     /// <summary>
     /// Gets the effective bounds of the window's editable controls.
@@ -347,6 +356,40 @@ public sealed class BattleAlertWindowView : MonoBehaviour
                 buttons,
                 pending,
                 null
+            )
+        );
+
+    /// <summary>
+    /// Displays representative data in the completed battle panels.
+    /// </summary>
+    /// <param name="theme">The faction theme supplying the artwork and colors.</param>
+    /// <param name="panel">The selected battle panel.</param>
+    /// <param name="category">The selected result category.</param>
+    /// <param name="planetary">Whether to use the planetary result layout.</param>
+    /// <param name="firstVictorious">Whether to show the first side as victorious.</param>
+    /// <param name="background">The resolved background for the selected panel.</param>
+    /// <param name="getTexture">Resolves the faction's artwork addresses.</param>
+    /// <param name="examples">The unit names and icons to show in the result table.</param>
+    public void RenderResultPreview(
+        FactionTheme theme,
+        BattleAlertPanel panel,
+        BattleResultCategory category,
+        bool planetary,
+        bool firstVictorious,
+        Texture2D background,
+        Func<string, Texture2D> getTexture,
+        IEnumerable<(string Name, Texture2D Icon)> examples
+    ) =>
+        Render(
+            BattleAlertWindowProjector.ProjectResultPreview(
+                theme,
+                BattleAlertPanelCatalog.ToResultPanel(panel),
+                category,
+                planetary,
+                firstVictorious,
+                background,
+                getTexture,
+                examples
             )
         );
 
@@ -620,6 +663,7 @@ public sealed class BattleAlertWindowView : MonoBehaviour
     {
         BattleAlertResultRenderData result = data.Result;
         HidePendingPresentation();
+        resultSummaryScrollArea.gameObject.SetActive(result.Panel == BattleResultPanel.Summary);
         HideButtons(commandButtonImages, commandButtonPressVisuals, commandButtons);
         RenderButton(
             resultCloseButtonImage,
@@ -658,6 +702,14 @@ public sealed class BattleAlertWindowView : MonoBehaviour
         resultDirectPromptTextField.gameObject.SetActive(false);
         RenderResultTitle(titleColor, result);
         UILayout.SetTextContent(resultSummaryTextField, result.Summary, titleColor);
+        RectTransform summaryRect = resultSummaryTextField.rectTransform;
+        float textHeight = resultSummaryTextField
+            .GetPreferredValues(result.Summary, summaryRect.rect.width, 0f)
+            .y;
+        float contentHeight = Mathf.Ceil(textHeight) + 2f;
+        summaryRect.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, contentHeight);
+        resultSummaryScrollArea.SetContentHeight(contentHeight, 20f, resetRowsScroll);
+        resetRowsScroll = false;
     }
 
     /// <summary>
@@ -992,7 +1044,7 @@ public sealed class BattleAlertWindowView : MonoBehaviour
     /// <param name="pressVisuals">The authored pressed-state visuals.</param>
     /// <param name="buttons">The authored button controls.</param>
     /// <param name="data">The button presentations.</param>
-    private static void RenderButtons(
+    private void RenderButtons(
         IReadOnlyList<RawImage> images,
         IReadOnlyList<RawImagePressVisual> pressVisuals,
         IReadOnlyList<Button> buttons,
@@ -1013,7 +1065,7 @@ public sealed class BattleAlertWindowView : MonoBehaviour
     /// <param name="pressVisual">The authored pressed-state visual.</param>
     /// <param name="button">The authored button control.</param>
     /// <param name="data">The presentation to apply, or null to hide the control.</param>
-    private static void RenderButton(
+    private void RenderButton(
         RawImage image,
         RawImagePressVisual pressVisual,
         Button button,
@@ -1025,16 +1077,7 @@ public sealed class BattleAlertWindowView : MonoBehaviour
             .GetComponentInChildren<UISelectionFrameView>(true)
             ?.Render(data?.Selected == true, data?.SelectionColor ?? Color.white);
         button.interactable = data?.Interactable == true;
-        if (data?.Bounds is RectInt bounds)
-        {
-            UILayout.SetSourceRect(
-                image.rectTransform,
-                bounds.x,
-                bounds.y,
-                bounds.width,
-                bounds.height
-            );
-        }
+        UILayout.ApplyImageLayout(image, data?.Bounds, layoutDefaults);
 
         pressVisual.SetInteractiveTextures(
             visible ? data.Texture : null,
@@ -1048,7 +1091,7 @@ public sealed class BattleAlertWindowView : MonoBehaviour
     /// <param name="images">The authored button images.</param>
     /// <param name="pressVisuals">The authored pressed-state visuals.</param>
     /// <param name="buttons">The authored button controls.</param>
-    private static void HideButtons(
+    private void HideButtons(
         IReadOnlyList<RawImage> images,
         IReadOnlyList<RawImagePressVisual> pressVisuals,
         IReadOnlyList<Button> buttons
@@ -1106,6 +1149,7 @@ public sealed class BattleAlertWindowView : MonoBehaviour
     {
         resultPlanetaryTitleTextField.gameObject.SetActive(false);
         resultFleetTitleTextField.gameObject.SetActive(false);
+        resultSummaryScrollArea.gameObject.SetActive(false);
         resultSummaryTextField.gameObject.SetActive(false);
         resultDirectPromptTextField.gameObject.SetActive(false);
         HideResultDetailLabels();
@@ -1224,7 +1268,11 @@ public sealed class BattleAlertWindowView : MonoBehaviour
             return false;
 
         return previous.Result?.Panel != next.Result?.Panel
-            || previous.Result?.Category != next.Result?.Category;
+            || previous.Result?.Category != next.Result?.Category
+            || (
+                next.Result?.Panel == BattleResultPanel.Summary
+                && previous.Result?.Summary != next.Result.Summary
+            );
     }
 
     /// <summary>
@@ -1241,6 +1289,7 @@ public sealed class BattleAlertWindowView : MonoBehaviour
         RequireReference(rowTemplate, nameof(rowTemplate));
         RequireReference(resultPlanetaryTitleTextField, nameof(resultPlanetaryTitleTextField));
         RequireReference(resultFleetTitleTextField, nameof(resultFleetTitleTextField));
+        RequireReference(resultSummaryScrollArea, nameof(resultSummaryScrollArea));
         RequireReference(resultSummaryTextField, nameof(resultSummaryTextField));
         RequireReference(resultDirectPromptTextField, nameof(resultDirectPromptTextField));
         RequireReference(

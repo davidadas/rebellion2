@@ -13,6 +13,7 @@ with. A mod saved in the default location appears in **Options > Mods**. Select 
 activate it.
 Use **Export** to share a ZIP. Mods can add units, factions, or scenarios.
 **Open project** supports both mods and game packs.
+When the editor reopens a project at launch, it selects the first officer if one is available.
 
 The editor starts in **Full mode**, showing every category and tab. Choose **Simplified mode**
 above the sidebar search for the core faction, galaxy, and unit tools. Your choice is remembered.
@@ -55,7 +56,7 @@ Create a new folder directly inside `Mods`. For this example, create `ModExample
   <Version>1.0.0</Version>
   <DisplayName>Mod Example</DisplayName>
   <BasePackID>classic-galactic-civil-war</BasePackID>
-  <BasePackVersion>1.0.0</BasePackVersion>
+  <BasePackVersion>1.1.0</BasePackVersion>
 </ContentPackage>
 ```
 
@@ -156,6 +157,12 @@ overriding this table, because lookup tables replace the inherited table:
 Custom games expose **World generation > AI behavior > AI decision interval (ticks)**. An edited
 value overrides the selected difficulty for that campaign and is retained in custom presets and
 saves. Use a positive whole number; 1 evaluates new assignments every tick.
+
+### Installed versions
+
+Updates install required dependencies while keeping older versions and your current setup.
+Select a release to activate or uninstall it. Missing content can be installed, found in the
+catalog, or imported from a ZIP.
 
 ### 4. Enable the mod
 
@@ -325,6 +332,7 @@ stored in the operating system's credential store, never in the project or expor
 libsecret and a running Secret Service. Click the connection link after restarting to reconnect.
 
 Select **Review release**, then **Publish release**. Every update needs a new project version.
+Edit a mod's name and version under **File > Mod settings > Name and version**, then save.
 If submission times out, check the package's Thunderstore page before retrying.
 
 ### Sharing an add-on mod

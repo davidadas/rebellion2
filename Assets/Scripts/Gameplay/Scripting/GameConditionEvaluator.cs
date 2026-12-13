@@ -39,6 +39,7 @@ namespace Rebellion.Gameplay.Scripting
                 EvaluateBindingConditional value => IsMet(value, context),
                 BindingIncludesUnitConditional value => IsMet(value, context),
                 OfficerBooleanConditional value => IsMet(value, context),
+                HasOfficerTraitConditional value => IsMet(value, context),
                 HasForceRankConditional value => IsMet(value, context),
                 HasBuildingTypeConditional value => IsMet(value, context),
                 IsOwnedConditional value => IsMet(value, context),
@@ -105,6 +106,7 @@ namespace Rebellion.Gameplay.Scripting
                 IsKilledConditional => officer.IsKilled,
                 IsInjuredConditional => officer.InjuryPoints > 0,
                 IsForceEligibleConditional => officer.IsForceEligible,
+                IsForceSensitiveConditional => officer.IsForceSensitive,
                 _ => throw new InvalidOperationException(
                     $"Unsupported officer condition '{definition.GetType().Name}'."
                 ),
@@ -428,11 +430,36 @@ namespace Rebellion.Gameplay.Scripting
             GameConditionContext context
         )
         {
-            Officer officer = context.Game.GetSceneNodeByInstanceID<Officer>(
+            Officer officer = ResolveExclusiveNode<Officer>(
+                context,
                 definition.OfficerInstanceID,
-                includeDisabled: true
+                definition.OfficerBinding,
+                GetConditionName(definition)
             );
             return officer != null && Evaluate(definition, officer);
+        }
+
+        /// <summary>
+        /// Tests whether the selected officer currently has the requested authored or granted
+        /// trait.
+        /// </summary>
+        /// <param name="definition">The authored condition being evaluated.</param>
+        /// <param name="context">The context providing the current game state and bindings.</param>
+        /// <returns>True when the selected officer has the requested trait.</returns>
+        private static bool IsMet(
+            HasOfficerTraitConditional definition,
+            GameConditionContext context
+        )
+        {
+            if (string.IsNullOrWhiteSpace(definition.TraitID))
+                throw new InvalidOperationException("HasOfficerTrait requires a TraitID.");
+            Officer officer = ResolveExclusiveNode<Officer>(
+                context,
+                definition.OfficerInstanceID,
+                definition.OfficerBinding,
+                "HasOfficerTrait"
+            );
+            return officer?.HasActiveTrait(definition.TraitID) == true;
         }
 
         /// <summary>
@@ -456,9 +483,11 @@ namespace Rebellion.Gameplay.Scripting
         /// <returns>True when the Force-rank comparison succeeds.</returns>
         private static bool IsMet(HasForceRankConditional definition, GameConditionContext context)
         {
-            Officer officer = context.Game.GetSceneNodeByInstanceID<Officer>(
+            Officer officer = ResolveExclusiveNode<Officer>(
+                context,
                 definition.OfficerInstanceID,
-                includeDisabled: true
+                definition.OfficerBinding,
+                "HasForceRank"
             );
             if (officer == null)
                 return false;
@@ -483,12 +512,12 @@ namespace Rebellion.Gameplay.Scripting
             GameConditionContext context
         )
         {
-            Planet planet = !string.IsNullOrWhiteSpace(definition.PlanetBinding)
-                ? context.Evaluation?.GetBindingReference<Planet>(definition.PlanetBinding)
-                : context.Game.GetSceneNodeByInstanceID<Planet>(
-                    definition.PlanetInstanceID,
-                    includeDisabled: true
-                );
+            Planet planet = ResolveExclusiveNode<Planet>(
+                context,
+                definition.PlanetInstanceID,
+                definition.PlanetBinding,
+                "HasBuildingType"
+            );
             return planet
                     ?.GetChildren<Building>(includeDisabled: true)
                     .Any(building =>
@@ -507,12 +536,12 @@ namespace Rebellion.Gameplay.Scripting
         private static bool IsMet(IsOwnedConditional definition, GameConditionContext context)
         {
             GameRoot game = context.Game;
-            Planet planet = string.IsNullOrWhiteSpace(definition.PlanetBinding)
-                ? game.GetSceneNodeByInstanceID<Planet>(
-                    definition.PlanetInstanceID,
-                    includeDisabled: true
-                )
-                : context.Evaluation?.GetBindingReference<Planet>(definition.PlanetBinding);
+            Planet planet = ResolveExclusiveNode<Planet>(
+                context,
+                definition.PlanetInstanceID,
+                definition.PlanetBinding,
+                "IsOwned"
+            );
             if (planet?.IsDestroyed != false)
                 return false;
 
@@ -536,12 +565,12 @@ namespace Rebellion.Gameplay.Scripting
             GameConditionContext context
         )
         {
-            Planet planet = !string.IsNullOrWhiteSpace(definition.PlanetBinding)
-                ? context.Evaluation?.GetBindingReference<Planet>(definition.PlanetBinding)
-                : context.Game.GetSceneNodeByInstanceID<Planet>(
-                    definition.PlanetInstanceID,
-                    includeDisabled: true
-                );
+            Planet planet = ResolveExclusiveNode<Planet>(
+                context,
+                definition.PlanetInstanceID,
+                definition.PlanetBinding,
+                "RollAgainstPopularSupport"
+            );
             if (planet == null || string.IsNullOrWhiteSpace(definition.FactionInstanceID))
                 return false;
 
@@ -557,23 +586,16 @@ namespace Rebellion.Gameplay.Scripting
         /// <returns>True when the condition is met; otherwise false.</returns>
         private static bool IsMet(ShareParentConditional definition, GameConditionContext context)
         {
-            List<ISceneNode> nodes = ResolveDistinctUnits(definition, context);
+            List<ISceneNode> nodes = SceneConditionUnits.ResolveDistinct(
+                context,
+                definition.Units?.Select(reference => reference.UnitInstanceID),
+                definition.Selectors
+            );
             if (nodes == null)
                 return false;
             ISceneNode parent = nodes[0].GetParent();
             return parent != null && nodes.All(node => ReferenceEquals(node.GetParent(), parent));
         }
-
-        /// <summary>
-        /// Resolves distinct units.
-        /// </summary>
-        /// <param name="definition">The authored condition being evaluated.</param>
-        /// <param name="context">The context.</param>
-        /// <returns>The resolved distinct units.</returns>
-        private static List<ISceneNode> ResolveDistinctUnits(
-            ShareParentConditional definition,
-            GameConditionContext context
-        ) => SceneConditionUnits.ResolveDistinct(context.Game, definition.Units);
 
         /// <summary>
         /// Checks whether the condition is met.
@@ -584,8 +606,9 @@ namespace Rebellion.Gameplay.Scripting
         private static bool IsMet(ShareAncestorConditional definition, GameConditionContext context)
         {
             List<ISceneNode> nodes = SceneConditionUnits.ResolveDistinct(
-                context.Game,
-                definition.Units
+                context,
+                definition.Units?.Select(reference => reference.UnitInstanceID),
+                definition.Selectors
             );
             if (nodes == null)
                 return false;
@@ -607,17 +630,14 @@ namespace Rebellion.Gameplay.Scripting
             GameConditionContext context
         )
         {
-            GameRoot game = context.Game;
-            // Get the scene nodes for the units.
-            List<ISceneNode> sceneNodes = definition
-                .UnitInstanceIDs.Select(id =>
-                    game.GetSceneNodeByInstanceID<ISceneNode>(id, includeDisabled: true)
-                )
-                .Where(node => node != null)
-                .ToList();
+            List<ISceneNode> sceneNodes = SceneConditionUnits.ResolveDistinct(
+                context,
+                definition.UnitInstanceIDs,
+                definition.Selectors
+            );
 
             // Check if the units are on opposing factions.
-            return sceneNodes.Count == 2
+            return sceneNodes?.Count == 2
                 && sceneNodes[0].OwnerInstanceID != sceneNodes[1].OwnerInstanceID;
         }
 
@@ -629,9 +649,11 @@ namespace Rebellion.Gameplay.Scripting
         /// <returns>True when the unit's immediate parent is a mission.</returns>
         private static bool IsMet(IsOnMissionConditional definition, GameConditionContext context)
         {
-            ISceneNode sceneNode = context.Game.GetSceneNodeByInstanceID<ISceneNode>(
+            ISceneNode sceneNode = ResolveExclusiveNode<ISceneNode>(
+                context,
                 definition.UnitInstanceID,
-                includeDisabled: true
+                definition.UnitBinding,
+                "IsOnMission"
             );
             return sceneNode?.GetParent() is Mission;
         }
@@ -644,9 +666,11 @@ namespace Rebellion.Gameplay.Scripting
         /// <returns>True when the node and its ancestors are active.</returns>
         private static bool IsMet(IsActiveConditional definition, GameConditionContext context)
         {
-            ISceneNode node = context.Game.GetSceneNodeByInstanceID<ISceneNode>(
+            ISceneNode node = ResolveExclusiveNode<ISceneNode>(
+                context,
                 definition.NodeInstanceID,
-                includeDisabled: true
+                definition.NodeBinding,
+                "IsActive"
             );
             return node?.IsActive() == true;
         }
@@ -661,9 +685,11 @@ namespace Rebellion.Gameplay.Scripting
             IsInTransitConditional definition,
             GameConditionContext context
         ) =>
-            context.Game.GetSceneNodeByInstanceID<ISceneNode>(
+            ResolveExclusiveNode<ISceneNode>(
+                context,
                 definition.UnitInstanceID,
-                includeDisabled: true
+                definition.UnitBinding,
+                "IsInTransit"
             )
                 is IMovable movable
             && movable.GetTransitMovement() != null;
@@ -676,14 +702,17 @@ namespace Rebellion.Gameplay.Scripting
         /// <returns>True when the unit is contained by the location.</returns>
         private static bool IsMet(IsAtLocationConditional definition, GameConditionContext context)
         {
-            GameRoot game = context.Game;
-            ISceneNode unit = game.GetSceneNodeByInstanceID<ISceneNode>(
+            ISceneNode unit = ResolveExclusiveNode<ISceneNode>(
+                context,
                 definition.UnitInstanceID,
-                includeDisabled: true
+                definition.UnitBinding,
+                "IsAtLocation unit"
             );
-            ISceneNode location = game.GetSceneNodeByInstanceID<ISceneNode>(
+            ISceneNode location = ResolveExclusiveNode<ISceneNode>(
+                context,
                 definition.LocationInstanceID,
-                includeDisabled: true
+                definition.LocationBinding,
+                "IsAtLocation location"
             );
             for (ISceneNode current = unit; current != null; current = current.GetParent())
             {
@@ -702,18 +731,79 @@ namespace Rebellion.Gameplay.Scripting
         /// <returns>True when the node's immediate parent matches.</returns>
         private static bool IsMet(HasParentConditional definition, GameConditionContext context)
         {
-            GameRoot game = context.Game;
-            ISceneNode node = game.GetSceneNodeByInstanceID<ISceneNode>(
+            ISceneNode node = ResolveExclusiveNode<ISceneNode>(
+                context,
                 definition.UnitInstanceID,
-                includeDisabled: true
+                definition.UnitBinding,
+                "HasParent unit"
             );
-            ISceneNode parent = string.IsNullOrWhiteSpace(definition.ParentBinding)
-                ? game.GetSceneNodeByInstanceID<ISceneNode>(
-                    definition.ParentInstanceID,
-                    includeDisabled: true
-                )
-                : context.Evaluation?.GetBindingReference<ISceneNode>(definition.ParentBinding);
+            ISceneNode parent = ResolveExclusiveNode<ISceneNode>(
+                context,
+                definition.ParentInstanceID,
+                definition.ParentBinding,
+                "HasParent parent"
+            );
             return node != null && parent != null && ReferenceEquals(node.GetParent(), parent);
+        }
+
+        /// <summary>
+        /// Resolves an authored binding or instance identifier as a registered scene node.
+        /// </summary>
+        /// <typeparam name="T">The required scene-node type.</typeparam>
+        /// <param name="context">The current condition evaluation.</param>
+        /// <param name="instanceID">The optional explicit scene-node identifier.</param>
+        /// <param name="binding">The optional binding holding the scene node.</param>
+        /// <returns>The resolved scene node, or null when the configured reference is absent.</returns>
+        private static T ResolveNode<T>(
+            GameConditionContext context,
+            string instanceID,
+            string binding
+        )
+            where T : class, ISceneNode
+        {
+            return !string.IsNullOrWhiteSpace(binding)
+                ? context.Evaluation?.GetBindingReference<T>(binding)
+                : context.Game.GetSceneNodeByInstanceID<T>(instanceID, includeDisabled: true);
+        }
+
+        /// <summary>
+        /// Returns the authored XML name for one conditional definition.
+        /// </summary>
+        /// <param name="definition">The conditional whose XML name is required.</param>
+        /// <returns>The condition type name without its implementation suffix.</returns>
+        private static string GetConditionName(GameConditional definition)
+        {
+            const string suffix = "Conditional";
+            string name = definition.GetType().Name;
+            return name.EndsWith(suffix, StringComparison.Ordinal)
+                ? name.Substring(0, name.Length - suffix.Length)
+                : name;
+        }
+
+        /// <summary>
+        /// Resolves exactly one authored instance identifier or binding as a registered scene node.
+        /// </summary>
+        /// <typeparam name="T">The required scene-node type.</typeparam>
+        /// <param name="context">The current condition evaluation.</param>
+        /// <param name="instanceID">The optional explicit scene-node identifier.</param>
+        /// <param name="binding">The optional binding holding the scene node.</param>
+        /// <param name="conditionName">The condition name used in validation diagnostics.</param>
+        /// <returns>The resolved scene node, or null when the configured reference is absent.</returns>
+        private static T ResolveExclusiveNode<T>(
+            GameConditionContext context,
+            string instanceID,
+            string binding,
+            string conditionName
+        )
+            where T : class, ISceneNode
+        {
+            bool hasInstanceID = !string.IsNullOrWhiteSpace(instanceID);
+            bool hasBinding = !string.IsNullOrWhiteSpace(binding);
+            if (hasInstanceID == hasBinding)
+                throw new InvalidOperationException(
+                    $"{conditionName} requires exactly one instance ID or binding."
+                );
+            return ResolveNode<T>(context, instanceID, binding);
         }
     }
 
@@ -747,27 +837,39 @@ namespace Rebellion.Gameplay.Scripting
     internal static class SceneConditionUnits
     {
         /// <summary>
-        /// Resolves distinct.
+        /// Resolves distinct scene nodes from legacy identifiers and authored selectors.
         /// </summary>
-        /// <param name="game">The game.</param>
-        /// <param name="references">The references.</param>
-        /// <returns>The resolved distinct.</returns>
+        /// <param name="context">The current condition evaluation.</param>
+        /// <param name="instanceIDs">The explicit scene-node identifiers.</param>
+        /// <param name="selectors">The additional authored selectors.</param>
+        /// <returns>At least two distinct resolved nodes, or null when the references are invalid.</returns>
         public static List<ISceneNode> ResolveDistinct(
-            GameRoot game,
-            IReadOnlyCollection<GameUnitReference> references
+            GameConditionContext context,
+            IEnumerable<string> instanceIDs,
+            IEnumerable<GameSelector> selectors
         )
         {
-            if (references == null || references.Count < 2)
-                return null;
-            List<string> ids = references.Select(reference => reference.UnitInstanceID).ToList();
+            List<string> ids = (instanceIDs ?? Enumerable.Empty<string>()).ToList();
             if (ids.Any(string.IsNullOrWhiteSpace) || ids.Distinct().Count() != ids.Count)
                 return null;
-            List<ISceneNode> nodes = ids.Select(id =>
-                    game.GetSceneNodeByInstanceID<ISceneNode>(id, includeDisabled: true)
-                )
-                .Where(node => node != null)
-                .ToList();
-            return nodes.Count == ids.Count ? nodes : null;
+            List<ISceneNode> nodes = ids.ConvertAll(id =>
+                context.Game.GetSceneNodeByInstanceID<ISceneNode>(id, includeDisabled: true)
+            );
+            if (nodes.Any(node => node == null))
+                return null;
+            foreach (GameSelector selector in selectors ?? Enumerable.Empty<GameSelector>())
+            {
+                nodes.AddRange(
+                    GameSelectorResolver.Select(
+                        selector,
+                        context.Game,
+                        context.Random,
+                        context.Evaluation
+                    )
+                );
+            }
+            nodes = nodes.Distinct().ToList();
+            return nodes.Count >= 2 ? nodes : null;
         }
     }
 }

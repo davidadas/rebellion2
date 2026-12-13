@@ -216,6 +216,50 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Missions
         }
 
         [Test]
+        public void RenderWindow_WithAMovedMissionDropdown_KeepsItsPopupWithTheButton()
+        {
+            MissionCreateWindowView view = OpenWindow(out UIWindow window);
+            RectTransform button = (RectTransform)FindButton(view, "DropdownButtonImage").transform;
+            RectTransform popup = view.GetComponentsInChildren<RectTransform>(true)
+                .Single(rect => rect.name == "Dropdown");
+            RectInt buttonBounds = UILayout.GetSourceRect(button);
+            RectInt popupBounds = UILayout.GetSourceRect(popup);
+            Vector2Int offset = new(14, -20);
+            MissionCreateWindowTheme theme = _uiContext
+                .GetPlayerFactionTheme()
+                .StrategyWindows.MissionCreate;
+            MissionCreateWindowLayout original = theme.Layout;
+            try
+            {
+                theme.Layout = new MissionCreateWindowLayout
+                {
+                    MissionDropdownButtonArea = new SourceRectLayout
+                    {
+                        X = buttonBounds.x + offset.x,
+                        Y = buttonBounds.y + offset.y,
+                        Width = buttonBounds.width,
+                        Height = buttonBounds.height,
+                    },
+                };
+
+                _controller.RenderWindow(view, window);
+
+                Assert.That(
+                    UILayout.GetSourceRect(button).position,
+                    Is.EqualTo(buttonBounds.position + offset)
+                );
+                Assert.That(
+                    UILayout.GetSourceRect(popup).position,
+                    Is.EqualTo(popupBounds.position + offset)
+                );
+            }
+            finally
+            {
+                theme.Layout = original;
+            }
+        }
+
+        [Test]
         public void DropdownButton_InitializedSession_ChangesLocalStateAndInvalidates()
         {
             MissionCreateWindowView view = OpenWindow(out UIWindow window);

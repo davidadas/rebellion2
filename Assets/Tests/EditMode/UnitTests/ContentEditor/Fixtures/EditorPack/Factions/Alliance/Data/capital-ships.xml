@@ -73,63 +73,169 @@
     <MaxHullStrength>1200</MaxHullStrength>
     <CurrentHullStrength>1200</CurrentHullStrength>
     <DamageControl>10</DamageControl>
-    <MaxShieldStrength>200</MaxShieldStrength>
-    <ShieldRechargeRate>10</ShieldRechargeRate>
-    <Hyperdrive>80</Hyperdrive>
-    <HyperdriveCount>1</HyperdriveCount>
-    <SublightSpeed>3</SublightSpeed>
+    <MaximumVelocity X="0" Y="0" Z="3" />
     <Maneuverability>1</Maneuverability>
-    <StarfighterCapacity>1</StarfighterCapacity>
     <RegimentCapacity>2</RegimentCapacity>
-    <PrimaryWeapons>
-      <Entry>
-        <Key>
-          <PrimaryWeaponType>Turbolaser</PrimaryWeaponType>
-        </Key>
-        <Value>
-          <ArrayOfInt>
-            <int>40</int>
-            <int>20</int>
-            <int>70</int>
-            <int>70</int>
-            <int>60</int>
-          </ArrayOfInt>
-        </Value>
-      </Entry>
-      <Entry>
-        <Key>
-          <PrimaryWeaponType>IonCannon</PrimaryWeaponType>
-        </Key>
-        <Value>
-          <ArrayOfInt>
-            <int>0</int>
-            <int>0</int>
-            <int>0</int>
-            <int>0</int>
-            <int>0</int>
-          </ArrayOfInt>
-        </Value>
-      </Entry>
-      <Entry>
-        <Key>
-          <PrimaryWeaponType>LaserCannon</PrimaryWeaponType>
-        </Key>
-        <Value>
-          <ArrayOfInt>
-            <int>0</int>
-            <int>0</int>
-            <int>0</int>
-            <int>0</int>
-            <int>0</int>
-          </ArrayOfInt>
-        </Value>
-      </Entry>
-    </PrimaryWeapons>
+    <Components>
+      <ShieldGenerator ComponentID="shield-generator-1">
+        <Capacity>200</Capacity>
+        <RechargeRate>10</RechargeRate>
+      </ShieldGenerator>
+      <Hyperdrive ComponentID="hyperdrive-1">
+        <Rating>80</Rating>
+      </Hyperdrive>
+      <StarfighterBay ComponentID="starfighter-bay-1">
+        <Capacity>1</Capacity>
+      </StarfighterBay>
+      <Hardpoints>
+        <Hardpoint ComponentID="hardpoint-1">
+          <FacingDegrees>0</FacingDegrees>
+          <Banks>
+            <Bank BankID="bank-1">
+              <WeaponType>Turbolaser</WeaponType>
+              <Range>60</Range>
+              <Projectile>
+                <Damage>40</Damage>
+              </Projectile>
+            </Bank>
+          </Banks>
+        </Hardpoint>
+        <Hardpoint ComponentID="hardpoint-2">
+          <FacingDegrees>0</FacingDegrees>
+          <Banks>
+            <Bank BankID="bank-1">
+              <WeaponType>IonCannon</WeaponType>
+              <Range>0</Range>
+              <Projectile>
+                <Damage>0</Damage>
+              </Projectile>
+            </Bank>
+          </Banks>
+        </Hardpoint>
+        <Hardpoint ComponentID="hardpoint-3">
+          <FacingDegrees>0</FacingDegrees>
+          <Banks>
+            <Bank BankID="bank-1">
+              <WeaponType>LaserCannon</WeaponType>
+              <Range>0</Range>
+              <Projectile>
+                <Damage>0</Damage>
+              </Projectile>
+            </Bank>
+          </Banks>
+        </Hardpoint>
+        <Hardpoint ComponentID="hardpoint-4">
+          <FacingDegrees>180</FacingDegrees>
+          <Banks>
+            <Bank BankID="bank-1">
+              <WeaponType>Turbolaser</WeaponType>
+              <Range>60</Range>
+              <Projectile>
+                <Damage>20</Damage>
+              </Projectile>
+            </Bank>
+          </Banks>
+        </Hardpoint>
+        <Hardpoint ComponentID="hardpoint-5">
+          <FacingDegrees>180</FacingDegrees>
+          <Banks>
+            <Bank BankID="bank-1">
+              <WeaponType>IonCannon</WeaponType>
+              <Range>0</Range>
+              <Projectile>
+                <Damage>0</Damage>
+              </Projectile>
+            </Bank>
+          </Banks>
+        </Hardpoint>
+        <Hardpoint ComponentID="hardpoint-6">
+          <FacingDegrees>180</FacingDegrees>
+          <Banks>
+            <Bank BankID="bank-1">
+              <WeaponType>LaserCannon</WeaponType>
+              <Range>0</Range>
+              <Projectile>
+                <Damage>0</Damage>
+              </Projectile>
+            </Bank>
+          </Banks>
+        </Hardpoint>
+        <Hardpoint ComponentID="hardpoint-7">
+          <FacingDegrees>270</FacingDegrees>
+          <Banks>
+            <Bank BankID="bank-1">
+              <WeaponType>Turbolaser</WeaponType>
+              <Range>60</Range>
+              <Projectile>
+                <Damage>70</Damage>
+              </Projectile>
+            </Bank>
+          </Banks>
+        </Hardpoint>
+        <Hardpoint ComponentID="hardpoint-8">
+          <FacingDegrees>270</FacingDegrees>
+          <Banks>
+            <Bank BankID="bank-1">
+              <WeaponType>IonCannon</WeaponType>
+              <Range>0</Range>
+              <Projectile>
+                <Damage>0</Damage>
+              </Projectile>
+            </Bank>
+          </Banks>
+        </Hardpoint>
+        <Hardpoint ComponentID="hardpoint-9">
+          <FacingDegrees>270</FacingDegrees>
+          <Banks>
+            <Bank BankID="bank-1">
+              <WeaponType>LaserCannon</WeaponType>
+              <Range>0</Range>
+              <Projectile>
+                <Damage>0</Damage>
+              </Projectile>
+            </Bank>
+          </Banks>
+        </Hardpoint>
+        <Hardpoint ComponentID="hardpoint-10">
+          <FacingDegrees>90</FacingDegrees>
+          <Banks>
+            <Bank BankID="bank-1">
+              <WeaponType>Turbolaser</WeaponType>
+              <Range>60</Range>
+              <Projectile>
+                <Damage>70</Damage>
+              </Projectile>
+            </Bank>
+          </Banks>
+        </Hardpoint>
+        <Hardpoint ComponentID="hardpoint-11">
+          <FacingDegrees>90</FacingDegrees>
+          <Banks>
+            <Bank BankID="bank-1">
+              <WeaponType>IonCannon</WeaponType>
+              <Range>0</Range>
+              <Projectile>
+                <Damage>0</Damage>
+              </Projectile>
+            </Bank>
+          </Banks>
+        </Hardpoint>
+        <Hardpoint ComponentID="hardpoint-12">
+          <FacingDegrees>90</FacingDegrees>
+          <Banks>
+            <Bank BankID="bank-1">
+              <WeaponType>LaserCannon</WeaponType>
+              <Range>0</Range>
+              <Projectile>
+                <Damage>0</Damage>
+              </Projectile>
+            </Bank>
+          </Banks>
+        </Hardpoint>
+      </Hardpoints>
+    </Components>
     <WeaponRecharge>7</WeaponRecharge>
     <Bombardment>1</Bombardment>
-    <TractorBeamPower>0</TractorBeamPower>
-    <TractorBeamnRange>0</TractorBeamnRange>
-    <HasGravityWell>false</HasGravityWell>
     <DetectionRating>10</DetectionRating>
   </CapitalShip>
   <CapitalShip>
@@ -205,63 +311,170 @@
     <MaxHullStrength>1200</MaxHullStrength>
     <CurrentHullStrength>1200</CurrentHullStrength>
     <DamageControl>5</DamageControl>
-    <MaxShieldStrength>200</MaxShieldStrength>
-    <ShieldRechargeRate>10</ShieldRechargeRate>
-    <Hyperdrive>80</Hyperdrive>
-    <HyperdriveCount>1</HyperdriveCount>
-    <SublightSpeed>3</SublightSpeed>
+    <MaximumVelocity X="0" Y="0" Z="3" />
     <Maneuverability>1</Maneuverability>
-    <StarfighterCapacity>0</StarfighterCapacity>
     <RegimentCapacity>0</RegimentCapacity>
-    <PrimaryWeapons>
-      <Entry>
-        <Key>
-          <PrimaryWeaponType>Turbolaser</PrimaryWeaponType>
-        </Key>
-        <Value>
-          <ArrayOfInt>
-            <int>15</int>
-            <int>0</int>
-            <int>30</int>
-            <int>30</int>
-            <int>35</int>
-          </ArrayOfInt>
-        </Value>
-      </Entry>
-      <Entry>
-        <Key>
-          <PrimaryWeaponType>IonCannon</PrimaryWeaponType>
-        </Key>
-        <Value>
-          <ArrayOfInt>
-            <int>0</int>
-            <int>0</int>
-            <int>0</int>
-            <int>0</int>
-            <int>0</int>
-          </ArrayOfInt>
-        </Value>
-      </Entry>
-      <Entry>
-        <Key>
-          <PrimaryWeaponType>LaserCannon</PrimaryWeaponType>
-        </Key>
-        <Value>
-          <ArrayOfInt>
-            <int>0</int>
-            <int>0</int>
-            <int>0</int>
-            <int>0</int>
-            <int>0</int>
-          </ArrayOfInt>
-        </Value>
-      </Entry>
-    </PrimaryWeapons>
     <WeaponRecharge>6</WeaponRecharge>
     <Bombardment>1</Bombardment>
-    <TractorBeamPower>1</TractorBeamPower>
-    <TractorBeamnRange>20</TractorBeamnRange>
-    <HasGravityWell>false</HasGravityWell>
     <DetectionRating>10</DetectionRating>
+    <Components>
+      <ShieldGenerator ComponentID="shield-generator-1">
+        <Capacity>200</Capacity>
+        <RechargeRate>10</RechargeRate>
+      </ShieldGenerator>
+      <Hyperdrive ComponentID="hyperdrive-1">
+        <Rating>80</Rating>
+      </Hyperdrive>
+      <TractorBeam ComponentID="tractor-beam-1">
+        <Power>1</Power>
+        <Range>20</Range>
+      </TractorBeam>
+      <Hardpoints>
+        <Hardpoint ComponentID="hardpoint-1">
+          <FacingDegrees>0</FacingDegrees>
+          <Banks>
+            <Bank BankID="bank-1">
+              <WeaponType>Turbolaser</WeaponType>
+              <Range>35</Range>
+              <Projectile>
+                <Damage>15</Damage>
+              </Projectile>
+            </Bank>
+          </Banks>
+        </Hardpoint>
+        <Hardpoint ComponentID="hardpoint-2">
+          <FacingDegrees>0</FacingDegrees>
+          <Banks>
+            <Bank BankID="bank-1">
+              <WeaponType>IonCannon</WeaponType>
+              <Range>0</Range>
+              <Projectile>
+                <Damage>0</Damage>
+              </Projectile>
+            </Bank>
+          </Banks>
+        </Hardpoint>
+        <Hardpoint ComponentID="hardpoint-3">
+          <FacingDegrees>0</FacingDegrees>
+          <Banks>
+            <Bank BankID="bank-1">
+              <WeaponType>LaserCannon</WeaponType>
+              <Range>0</Range>
+              <Projectile>
+                <Damage>0</Damage>
+              </Projectile>
+            </Bank>
+          </Banks>
+        </Hardpoint>
+        <Hardpoint ComponentID="hardpoint-4">
+          <FacingDegrees>180</FacingDegrees>
+          <Banks>
+            <Bank BankID="bank-1">
+              <WeaponType>Turbolaser</WeaponType>
+              <Range>35</Range>
+              <Projectile>
+                <Damage>0</Damage>
+              </Projectile>
+            </Bank>
+          </Banks>
+        </Hardpoint>
+        <Hardpoint ComponentID="hardpoint-5">
+          <FacingDegrees>180</FacingDegrees>
+          <Banks>
+            <Bank BankID="bank-1">
+              <WeaponType>IonCannon</WeaponType>
+              <Range>0</Range>
+              <Projectile>
+                <Damage>0</Damage>
+              </Projectile>
+            </Bank>
+          </Banks>
+        </Hardpoint>
+        <Hardpoint ComponentID="hardpoint-6">
+          <FacingDegrees>180</FacingDegrees>
+          <Banks>
+            <Bank BankID="bank-1">
+              <WeaponType>LaserCannon</WeaponType>
+              <Range>0</Range>
+              <Projectile>
+                <Damage>0</Damage>
+              </Projectile>
+            </Bank>
+          </Banks>
+        </Hardpoint>
+        <Hardpoint ComponentID="hardpoint-7">
+          <FacingDegrees>270</FacingDegrees>
+          <Banks>
+            <Bank BankID="bank-1">
+              <WeaponType>Turbolaser</WeaponType>
+              <Range>35</Range>
+              <Projectile>
+                <Damage>30</Damage>
+              </Projectile>
+            </Bank>
+          </Banks>
+        </Hardpoint>
+        <Hardpoint ComponentID="hardpoint-8">
+          <FacingDegrees>270</FacingDegrees>
+          <Banks>
+            <Bank BankID="bank-1">
+              <WeaponType>IonCannon</WeaponType>
+              <Range>0</Range>
+              <Projectile>
+                <Damage>0</Damage>
+              </Projectile>
+            </Bank>
+          </Banks>
+        </Hardpoint>
+        <Hardpoint ComponentID="hardpoint-9">
+          <FacingDegrees>270</FacingDegrees>
+          <Banks>
+            <Bank BankID="bank-1">
+              <WeaponType>LaserCannon</WeaponType>
+              <Range>0</Range>
+              <Projectile>
+                <Damage>0</Damage>
+              </Projectile>
+            </Bank>
+          </Banks>
+        </Hardpoint>
+        <Hardpoint ComponentID="hardpoint-10">
+          <FacingDegrees>90</FacingDegrees>
+          <Banks>
+            <Bank BankID="bank-1">
+              <WeaponType>Turbolaser</WeaponType>
+              <Range>35</Range>
+              <Projectile>
+                <Damage>30</Damage>
+              </Projectile>
+            </Bank>
+          </Banks>
+        </Hardpoint>
+        <Hardpoint ComponentID="hardpoint-11">
+          <FacingDegrees>90</FacingDegrees>
+          <Banks>
+            <Bank BankID="bank-1">
+              <WeaponType>IonCannon</WeaponType>
+              <Range>0</Range>
+              <Projectile>
+                <Damage>0</Damage>
+              </Projectile>
+            </Bank>
+          </Banks>
+        </Hardpoint>
+        <Hardpoint ComponentID="hardpoint-12">
+          <FacingDegrees>90</FacingDegrees>
+          <Banks>
+            <Bank BankID="bank-1">
+              <WeaponType>LaserCannon</WeaponType>
+              <Range>0</Range>
+              <Projectile>
+                <Damage>0</Damage>
+              </Projectile>
+            </Bank>
+          </Banks>
+        </Hardpoint>
+      </Hardpoints>
+    </Components>
   </CapitalShip>
 </CapitalShips>

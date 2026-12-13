@@ -7,8 +7,10 @@ using System.Xml;
 using System.Xml.Linq;
 using System.Xml.Schema;
 using Rebellion.Game;
+using Rebellion.Game.Factions;
 using Rebellion.Game.GameEvents;
 using Rebellion.Game.Messages;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay.GameEvents;
 using Rebellion.Util.Logging;
@@ -33,7 +35,7 @@ public sealed class ContentPackEditorProject : IDisposable
 
     public string ProjectRootPath { get; }
 
-    public ContentModDefinition Mod { get; }
+    public ContentModDefinition Mod { get; private set; }
 
     public string DisplayName => Mod?.DisplayName ?? Definition.DisplayName;
 
@@ -48,10 +50,11 @@ public sealed class ContentPackEditorProject : IDisposable
     public ContentPackDefinition Definition { get; private set; }
 
     internal IReadOnlyList<ContentPackEditorDocument> AllDocuments => documents;
+    internal ContentPackEditorDocument ModManifest { get; private set; }
     internal string ArtworkConversionReport { get; set; }
 
     public IReadOnlyList<ContentPackEditorDocument> Documents =>
-        documents.Where(document => !document.IsRemoved).ToArray();
+        documents.Where(document => !document.IsRemoved && !document.IsModManifest).ToArray();
 
     internal IEnumerable<string> RemovedDocumentPaths =>
         documents.Where(document => document.IsRemoved).Select(document => document.TargetPath);
@@ -131,6 +134,8 @@ public sealed class ContentPackEditorProject : IDisposable
         else
         {
             var merged = diskDocuments.ToDictionary(item => item.Address, StringComparer.Ordinal);
+            if (ModManifest != null)
+                merged.Add(ModManifest.Address, ModManifest);
             foreach (ContentPackEditorDocument pending in documents)
             {
                 if (pending == document || !pending.IsDirty)
@@ -144,6 +149,11 @@ public sealed class ContentPackEditorProject : IDisposable
         }
         history.ReloadDocuments(updated, savePoints);
         documents = updated;
+        if (document.IsModManifest)
+        {
+            ModManifest = updated.Single(item => item.IsModManifest);
+            Mod = ModManifest.ReadModDefinition();
+        }
         Definition = definition ?? Definition;
         catalogs = null;
     }
@@ -304,6 +314,8 @@ public sealed class ContentPackEditorProject : IDisposable
     public void SetField(ContentPackEditorField field, string value)
     {
         RequireOwnedRecord(field.Record);
+        if (field.Document.IsModManifest)
+            value = value?.Trim();
         ValidateFieldValues(field, new[] { value });
         if (field.Record.Kind == "Building" && field.MemberName == nameof(Building.BuildingType))
         {
@@ -316,8 +328,10 @@ public sealed class ContentPackEditorProject : IDisposable
                 SetFactionColor(field, value);
             else
                 field.SetValue(value);
+            if (field.Document.IsModManifest)
+                Mod = ModManifest.ReadModDefinition();
             LinkRulesOverride(field.Document);
-            if (field.Container?.Name == nameof(WindowBackgroundArtwork))
+            if (field.Container?.AncestorsAndSelf(nameof(WindowBackgroundArtwork)).Any() == true)
                 RefreshDefinition();
         }
     }
@@ -599,6 +613,38 @@ public sealed class ContentPackEditorProject : IDisposable
     }
 
     /// <summary>
+    /// Validates a working document and links invalid campaign overrides to their authored XML.
+    /// </summary>
+    /// <param name="document">The working document being saved or exported.</param>
+    internal void ValidateDocument(ContentPackEditorDocument document)
+    {
+        if (!document.IsModPackOverlay || document.IsRemoved)
+        {
+            document.Validate();
+            return;
+        }
+        try
+        {
+            document.Validate();
+            if (document.InheritsAll)
+                return;
+            if (!Mod.ExtendsPack)
+                throw new InvalidDataException(
+                    "Set ExtendsPack in the mod's top-level pack.xml to edit campaign settings."
+                );
+            ContentPackLoader.ValidateModPackOverlay(document.AuthoredText);
+        }
+        catch (Exception exception) when (exception is InvalidDataException or XmlException)
+        {
+            throw new ContentEditorValidationIssue(
+                exception,
+                document.Address,
+                blocksSave: true
+            ).AttachToException();
+        }
+    }
+
+    /// <summary>
     /// Validates authored values against one shared set of content layers and faction choices.
     /// </summary>
     /// <param name="field">The edited field.</param>
@@ -617,6 +663,8 @@ public sealed class ContentPackEditorProject : IDisposable
         string[] authored = values.ToArray();
         field.ValidateValues(authored);
         string[] nonempty = authored.Where(value => !string.IsNullOrWhiteSpace(value)).ToArray();
+        if (field.Document.IsModManifest && nonempty.Length != 1)
+            throw new ArgumentException(field.Caption + " is required.");
         if (field.IsFactionReference)
         {
             if (nonempty.Any(value => !factions.ContainsKey(value)))
@@ -624,11 +672,12 @@ public sealed class ContentPackEditorProject : IDisposable
         }
         if (field.IsTraitReference && nonempty.Any(value => !traits.ContainsKey(value)))
             throw new ArgumentException("Choose a listed trait.");
-        if (
-            field.MemberName is "DisallowedMissionTypeIDs" or "AllowedMissionTypeIDs"
-            && nonempty.Any(value => !ContentPackEditorFieldSchema.MissionIDs.Contains(value))
-        )
-            throw new ArgumentException("Choose a listed mission.");
+        if (field.MemberName is nameof(Faction.DisallowedMissionTypeIDs) or "AllowedMissionTypeIDs")
+        {
+            IEnumerable<string> missionIDs = GetReferenceOptions(field)?.Keys ?? field.Choices;
+            if (nonempty.Any(value => !missionIDs.Contains(value)))
+                throw new ArgumentException("Choose a listed mission.");
+        }
         if (
             field.IsIdentity
             && nonempty.Any(value => value != field.Value)
@@ -723,6 +772,35 @@ public sealed class ContentPackEditorProject : IDisposable
             );
 
     /// <summary>
+    /// Lists gameplay missions and authored mission articles that factions can disable.
+    /// </summary>
+    /// <returns>The mission restrictions keyed by their authored identifiers.</returns>
+    private IReadOnlyDictionary<string, string> GetFactionMissionOptions()
+    {
+        var options = ContentPackEditorFieldSchema.MissionIDs.ToDictionary(
+            id => id,
+            ContentPackEditorField.FormatName,
+            StringComparer.Ordinal
+        );
+        foreach (
+            ContentPackEditorRecord article in GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .Where(record =>
+                    record.Kind == "EncyclopediaEntry"
+                    && record.Element.Element("Category")?.Value == "Mission"
+                )
+        )
+        {
+            string id = ContentEditorContentSections.GetMissionTypeID(article.ID);
+            if (!string.IsNullOrWhiteSpace(id))
+                options.TryAdd(id, article.Name);
+        }
+        return options
+            .OrderBy(option => option.Value, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(option => option.Key, option => option.Value, StringComparer.Ordinal);
+    }
+
+    /// <summary>
     /// Resolves named choices for supported references while retaining editable definition IDs and ordered lists.
     /// </summary>
     /// <param name="field">The authored member to present.</param>
@@ -733,8 +811,24 @@ public sealed class ContentPackEditorProject : IDisposable
             return GetFactionOptions();
         if (field.IsTraitReference)
             return GetTraitOptions();
+        if (field.MemberName == nameof(Faction.DisallowedMissionTypeIDs))
+            return GetFactionMissionOptions();
         if (field.IsIdentity)
             return null;
+        if (field.Record.Kind == nameof(CapitalShip) && field.Group == "Hardpoints")
+        {
+            if (field.MemberName == nameof(ProjectileData.DeliveryMode))
+                return field
+                    .Choices.Prepend(string.Empty)
+                    .ToDictionary(
+                        name => name,
+                        name =>
+                            name.Length == 0
+                                ? "Automatic"
+                                : ContentPackEditorField.FormatName(name),
+                        StringComparer.Ordinal
+                    );
+        }
         if (field.MemberName == "GalaxySize" && field.Record.Kind == "GameGenerationConfig")
             return Enum.GetValues(typeof(GameSize))
                 .Cast<GameSize>()
@@ -848,7 +942,7 @@ public sealed class ContentPackEditorProject : IDisposable
     }
 
     /// <summary>
-    /// Resolves a typed setup collection without creating an override until it is edited.
+    /// Resolves a typed collection without creating an override until it is edited.
     /// </summary>
     /// <param name="record">The owning setup definition.</param>
     /// <param name="owner">The attached containing object.</param>
@@ -902,10 +996,11 @@ public sealed class ContentPackEditorProject : IDisposable
     }
 
     /// <summary>
-    /// Adds a blank setup entry as one reversible authoring operation.
+    /// Adds a collection entry as one reversible authoring operation.
     /// </summary>
     /// <param name="collection">The destination collection.</param>
-    internal void AddCollectionEntry(ContentPackEditorCollection collection)
+    /// <param name="entry">An optional initialized entry for the selected collection.</param>
+    internal void AddCollectionEntry(ContentPackEditorCollection collection, XElement entry = null)
     {
         RequireOwnedRecord(collection.Record);
         if (
@@ -913,13 +1008,179 @@ public sealed class ContentPackEditorProject : IDisposable
             && !collection.Owner.Ancestors().Contains(collection.Record.Element)
         )
             throw new ArgumentException("Choose a current setup entry.", nameof(collection));
-        XElement entry = ContentEditorGenerationFactory.Create(collection.ItemType);
+        if (
+            entry != null
+            && (
+                entry.Parent != null
+                || entry.Name != SerializationMetadata.GetElementName(collection.ItemType)
+            )
+        )
+            throw new ArgumentException("Choose an entry for this collection.", nameof(entry));
+        entry ??= ContentEditorGenerationFactory.Create(collection.ItemType);
         using (BeginEdit("Add starting setup entry"))
         {
             collection.Attach();
             collection.Element.Add(entry);
             collection.Record.Catalog.Commit();
         }
+    }
+
+    /// <summary>
+    /// Stores one completed hardpoint move in the pack and its undo history.
+    /// </summary>
+    /// <param name="record">The record being edited.</param>
+    /// <param name="mount">The hardpoint being edited.</param>
+    /// <param name="position">The mount's position in authored ship coordinates.</param>
+    internal void MoveHardpoint(
+        ContentPackEditorRecord record,
+        XElement mount,
+        System.Numerics.Vector3 position
+    )
+    {
+        RequireHardpoint(record, mount);
+        if (
+            !float.IsFinite(position.X)
+            || !float.IsFinite(position.Y)
+            || !float.IsFinite(position.Z)
+        )
+            throw new ArgumentException("The hardpoint needs a finite position.", nameof(position));
+
+        XElement authored = mount.Element(nameof(Hardpoint.Position));
+        XElement placement =
+            authored == null ? new XElement(nameof(Hardpoint.Position)) : new XElement(authored);
+        placement.SetAttributeValue("X", XmlConvert.ToString(position.X));
+        placement.SetAttributeValue("Y", XmlConvert.ToString(position.Y));
+        placement.SetAttributeValue("Z", XmlConvert.ToString(position.Z));
+        if (XNode.DeepEquals(authored, placement))
+            return;
+
+        using (BeginEdit("Move hardpoint"))
+        {
+            if (authored == null)
+                mount.AddFirst(placement);
+            else
+                authored.ReplaceWith(placement);
+            record.Catalog.Commit();
+        }
+    }
+
+    /// <summary>
+    /// Commits the coverage painted by one complete gesture to the pack and undo history.
+    /// </summary>
+    /// <param name="record">The ship that owns the mount.</param>
+    /// <param name="mount">The hardpoint being edited.</param>
+    /// <param name="sectors">The new coverage, or null to use standard coverage.</param>
+    internal void SetHardpointFiringArc(
+        ContentPackEditorRecord record,
+        XElement mount,
+        IReadOnlyList<FiringArcSector> sectors
+    )
+    {
+        RequireHardpoint(record, mount);
+        XElement previous = mount.Element(nameof(Hardpoint.FiringArcs));
+        XElement coverage = null;
+        if (sectors?.Count > 0)
+        {
+            using StringWriter text = new(CultureInfo.InvariantCulture);
+            new GameSerializer(typeof(Hardpoint)).Serialize(
+                text,
+                new Hardpoint { FiringArcs = sectors.ToList() }
+            );
+            coverage = XElement.Parse(text.ToString()).Element(nameof(Hardpoint.FiringArcs));
+        }
+        if (XNode.DeepEquals(previous, coverage))
+            return;
+        using (BeginEdit(coverage == null ? "Reset firing arc" : "Edit firing arc"))
+        {
+            if (coverage == null)
+                previous.Remove();
+            else if (previous != null)
+                previous.ReplaceWith(coverage);
+            else
+                mount.Add(coverage);
+            record.Catalog.Commit();
+        }
+    }
+
+    /// <summary>
+    /// Adds an installed mount to the ship as one undoable edit.
+    /// </summary>
+    /// <param name="ship">The ship being edited.</param>
+    /// <param name="facing">The mount's ship-relative bearing in degrees.</param>
+    /// <param name="position">The mount's position in authored ship coordinates.</param>
+    /// <returns>The newly attached hardpoint.</returns>
+    internal XElement AddHardpoint(
+        ContentPackEditorRecord ship,
+        float facing,
+        System.Numerics.Vector3? position
+    )
+    {
+        RequireOwnedRecord(ship);
+        if (ship.Kind != nameof(CapitalShip))
+            throw new ArgumentException("Choose a capital ship.", nameof(ship));
+
+        var usedIDs = new HashSet<string>(
+            ship.Element.Descendants()
+                .Select(node => (string)node.Attribute(nameof(ShipComponent.ComponentID))),
+            StringComparer.Ordinal
+        );
+        string prefix = Mod == null ? "hardpoint" : $"{Mod.ID}-hardpoint";
+        int number = 1;
+        string id;
+        do id = FormattableString.Invariant($"{prefix}-{number++}");
+        while (usedIDs.Contains(id));
+        XElement mount = ContentEditorUnitFactory.CreateHardpoint(id, facing, position);
+        using (BeginEdit("Add hardpoint"))
+        {
+            (ship.ShipHardpoints ?? CreateHardpoints(ship.Element)).Add(mount);
+            ship.Catalog.Commit();
+        }
+        return mount;
+    }
+
+    /// <summary>
+    /// Removes the selected mount as one undoable edit.
+    /// </summary>
+    /// <param name="ship">The ship being edited.</param>
+    /// <param name="mount">The hardpoint being edited.</param>
+    internal void RemoveHardpoint(ContentPackEditorRecord ship, XElement mount)
+    {
+        RequireHardpoint(ship, mount);
+        using (BeginEdit("Remove hardpoint"))
+        {
+            mount.Remove();
+            ship.Catalog.Commit();
+        }
+    }
+
+    /// <summary>
+    /// Validates that the mount still belongs to the selected ship.
+    /// </summary>
+    /// <param name="ship">The ship being edited.</param>
+    /// <param name="mount">The hardpoint being edited.</param>
+    private void RequireHardpoint(ContentPackEditorRecord ship, XElement mount)
+    {
+        RequireOwnedRecord(ship);
+        if (ship.Kind != nameof(CapitalShip) || !ship.GetShipHardpoints().Contains(mount))
+            throw new ArgumentException("Choose a hardpoint on this ship.", nameof(mount));
+    }
+
+    /// <summary>
+    /// Attaches a hardpoint list inside the ship's components.
+    /// </summary>
+    /// <param name="ship">The XML element for the capital ship.</param>
+    /// <returns>The attached hardpoint list.</returns>
+    private static XElement CreateHardpoints(XElement ship)
+    {
+        XElement components = ship.Element("Components");
+        if (components == null)
+        {
+            components = new XElement("Components");
+            ship.Add(components);
+        }
+        var layout = new XElement("Hardpoints");
+        components.Add(layout);
+        return layout;
     }
 
     /// <summary>
@@ -1188,10 +1449,14 @@ public sealed class ContentPackEditorProject : IDisposable
     /// <summary>
     /// Refreshes manifest references after a structural edit or its undo.
     /// </summary>
-    private void RefreshDefinition() =>
+    private void RefreshDefinition()
+    {
         Definition = ContentDefinitionSerializer.DeserializeText<ContentPackDefinition>(
             documents.Single(document => document.Address == _packDefinitionAddress).Text
         );
+        if (ModManifest != null)
+            Mod = ModManifest.ReadModDefinition();
+    }
 
     /// <summary>
     /// Applies advanced XML edits without bypassing project ownership or edit history.
@@ -1201,7 +1466,11 @@ public sealed class ContentPackEditorProject : IDisposable
     public void SetDocumentText(ContentPackEditorDocument document, string text)
     {
         RequireOwnedDocument(document);
-        XDocument.Parse(text);
+        if (document.IsModManifest)
+            throw new InvalidOperationException("Edit the mod's name and version in Mod settings.");
+        XDocument candidate = XDocument.Parse(text);
+        if (ContentEditorUnitFactory.AssignCatalogComponentIDs(candidate.Root, Mod?.ID))
+            text = candidate.ToString();
         using (BeginEdit(document.DisplayName))
         {
             document.SetText(text);
@@ -1222,6 +1491,8 @@ public sealed class ContentPackEditorProject : IDisposable
             throw new ArgumentNullException(nameof(scope));
         ContentPackEditorRecord source = scope.Record;
         RequireOwnedRecord(source);
+        if (source.Catalog.Document.IsModManifest)
+            throw new InvalidOperationException("Edit the mod's name and version in Mod settings.");
         if (source.Kind == "GameEvent")
             return SetEventXml(source, text);
         XElement replacement = XElement.Parse(text);
@@ -1234,6 +1505,14 @@ public sealed class ContentPackEditorProject : IDisposable
         if (scope.IsAuthoredDocument)
         {
             ContentPackEditorDocument document = source.Catalog.Document;
+            if (
+                ContentEditorUnitFactory.AssignCatalogComponentIDs(
+                    replacement,
+                    Mod?.ID,
+                    document.LastValidText
+                )
+            )
+                text = replacement.ToString();
             using (BeginEdit(document.DisplayName))
             {
                 document.RestoreText(text);
@@ -1289,6 +1568,28 @@ public sealed class ContentPackEditorProject : IDisposable
     }
 
     /// <summary>
+    /// Changes installed equipment through the same validation and history as an XML edit.
+    /// </summary>
+    /// <param name="ship">The project-owned ship definition.</param>
+    /// <param name="kind">The installed equipment type.</param>
+    /// <param name="install">Whether to install or remove a component.</param>
+    /// <returns>The edited ship.</returns>
+    internal ContentPackEditorRecord ChangeShipEquipment(
+        ContentPackEditorRecord ship,
+        string kind,
+        bool install
+    )
+    {
+        RequireOwnedRecord(ship);
+        XElement edited = new(ship.Element);
+        if (install)
+            ContentEditorUnitFactory.AddShipEquipment(edited, kind);
+        else
+            edited.Element("Components")?.Elements(kind).LastOrDefault()?.Remove();
+        return SetXml(new ContentEditorXmlScope(ship, ship.Element, ship.Name), edited.ToString());
+    }
+
+    /// <summary>
     /// Creates a blank officer trait using the project's normal edit history.
     /// </summary>
     /// <param name="catalog">The project-owned traits catalog.</param>
@@ -1334,34 +1635,6 @@ public sealed class ContentPackEditorProject : IDisposable
         RequireOwnedRecord(faction);
         using (BeginEdit("Add ship name pool"))
             return faction.Catalog.AddFactionNamePool(faction);
-    }
-
-    /// <summary>
-    /// Creates one editable encyclopedia article for a faction's mission.
-    /// </summary>
-    /// <param name="catalog">The faction's linked encyclopedia catalog.</param>
-    /// <param name="theme">The faction theme represented by the mission page.</param>
-    /// <param name="missionID">The mission icon key also used by the encyclopedia.</param>
-    /// <returns>The field for editing the article title.</returns>
-    internal ContentPackEditorField AddMissionArticle(
-        ContentPackEditorCatalog catalog,
-        ContentPackEditorRecord theme,
-        string missionID
-    )
-    {
-        RequireOwnedCatalog(catalog);
-        RequireOwnedRecord(theme);
-        string factionID = theme.Element.Element(nameof(FactionTheme.FactionInstanceID))?.Value;
-        if (
-            theme.Kind != nameof(FactionTheme)
-            || catalog.Faction == "Shared"
-            || catalog.Faction != theme.Catalog.Faction
-            || string.IsNullOrWhiteSpace(factionID)
-            || !ContentEditorContentSections.FactionMissionIconKeys.Contains(missionID)
-        )
-            throw new ArgumentException("Choose a faction mission.");
-        using (BeginEdit("Add mission encyclopedia entry"))
-            return catalog.AddMissionArticle(missionID, factionID);
     }
 
     /// <summary>
@@ -1506,7 +1779,21 @@ public sealed class ContentPackEditorProject : IDisposable
     /// <param name="source">The event being edited.</param>
     /// <param name="text">The replacement GameEvent element.</param>
     /// <returns>The validated, attached replacement event.</returns>
-    public ContentPackEditorRecord SetEventXml(ContentPackEditorRecord source, string text)
+    public ContentPackEditorRecord SetEventXml(ContentPackEditorRecord source, string text) =>
+        SetEventXml(source, text, null);
+
+    /// <summary>
+    /// Accepts an event and prepares any local canvas state for the same accepted revision.
+    /// </summary>
+    /// <param name="source">The event owned by this project.</param>
+    /// <param name="text">The replacement event XML.</param>
+    /// <param name="prepareLayout">An optional action invoked after validating the replacement.</param>
+    /// <returns>The record that now owns the accepted definition.</returns>
+    internal ContentPackEditorRecord SetEventXml(
+        ContentPackEditorRecord source,
+        string text,
+        Action<XElement> prepareLayout
+    )
     {
         RequireOwnedRecord(source);
         if (!source.Catalog.CanAddEvent)
@@ -1514,10 +1801,7 @@ public sealed class ContentPackEditorProject : IDisposable
         XElement replacement = XElement.Parse(text);
         if (replacement.Name != "GameEvent")
             throw new InvalidDataException("Enter one GameEvent element.");
-        XmlSchemaSet schemas = new XmlSchemaSet();
-        string schema = Path.Combine(ContentRootPath, "Application", "Schemas", "game-events.xsd");
-        using (XmlReader reader = XmlReader.Create(schema))
-            schemas.Add(null, reader);
+        XmlSchemaSet schemas = EventScriptCatalog.LoadSchemas(ContentRootPath);
         using StringReader document = new StringReader("<GameEvents>\n" + text + "\n</GameEvents>");
         GameEvent[] definitions = (GameEvent[])
             new GameSerializer(
@@ -1534,6 +1818,7 @@ public sealed class ContentPackEditorProject : IDisposable
                 .Contains(identity, StringComparer.Ordinal)
         )
             throw new InvalidDataException("ID already in use.");
+        prepareLayout?.Invoke(replacement);
         using (BeginEdit("Edit event"))
             return source.Catalog.Replace(source, replacement);
     }
@@ -1797,7 +2082,8 @@ public sealed class ContentPackEditorProject : IDisposable
     /// <returns>The active catalogs ordered by category and faction.</returns>
     private IReadOnlyList<ContentPackEditorCatalog> CreateCatalogs()
     {
-        ContentPackEditorCatalog[] all = Documents
+        ContentPackEditorCatalog[] all = documents
+            .Where(document => !document.IsRemoved)
             .Select(document => new ContentPackEditorCatalog(document))
             .ToArray();
         ContentPackEditorCatalog[] declarations = all.Where(catalog =>
@@ -1860,12 +2146,14 @@ public sealed class ContentPackEditorProject : IDisposable
     /// <param name="documents">The already resolved editable documents.</param>
     /// <param name="modRoot">The authored project's root for a mod.</param>
     /// <param name="mod">The mod's independent identity, when present.</param>
+    /// <param name="modManifest">The observed package manifest for an editable mod.</param>
     internal ContentPackEditorProject(
         ContentFileResolver resolver,
         ContentPackDefinition definition,
         IEnumerable<ContentPackEditorDocument> documents,
         string modRoot = null,
-        ContentModDefinition mod = null
+        ContentModDefinition mod = null,
+        ContentPackEditorDocument modManifest = null
     )
     {
         ContentRootPath = resolver.ContentRootPath;
@@ -1873,8 +2161,11 @@ public sealed class ContentPackEditorProject : IDisposable
         PackRootPath =
             mod == null ? ProjectRootPath : Path.Combine(ProjectRootPath, "Content", "Pack");
         Mod = mod;
+        ModManifest = modManifest;
         Definition = definition ?? throw new ArgumentNullException(nameof(definition));
         this.documents = documents.ToList();
+        if (modManifest != null)
+            this.documents.Add(modManifest);
         history = new ContentPackEditorHistory(this.documents);
     }
 

@@ -42,6 +42,7 @@ public sealed class SortableRowView : Button, IBeginDragHandler, IDragHandler, I
     public event Action<PointerEventData> DragStarted;
     public event Action<PointerEventData> Dragged;
     public event Action<PointerEventData> DragEnded;
+    public event Action<bool> HoverChanged;
 
     /// <summary>
     /// Displays an item in the shared bar and enables reordering when it can move.
@@ -148,6 +149,26 @@ public sealed class SortableRowView : Button, IBeginDragHandler, IDragHandler, I
         base.DoStateTransition(lifted ? SelectionState.Pressed : state, instant);
         if (activeArtwork != null)
             image.sprite = lifted || state == SelectionState.Pressed ? activeArtwork : idleArtwork;
+    }
+
+    /// <summary>
+    /// Reports entry so hosts can highlight content represented by the row.
+    /// </summary>
+    /// <param name="eventData">The entering pointer.</param>
+    public override void OnPointerEnter(PointerEventData eventData)
+    {
+        base.OnPointerEnter(eventData);
+        HoverChanged?.Invoke(true);
+    }
+
+    /// <summary>
+    /// Reports departure so hosts can clear related highlights.
+    /// </summary>
+    /// <param name="eventData">The departing pointer.</param>
+    public override void OnPointerExit(PointerEventData eventData)
+    {
+        base.OnPointerExit(eventData);
+        HoverChanged?.Invoke(false);
     }
 
     /// <summary>

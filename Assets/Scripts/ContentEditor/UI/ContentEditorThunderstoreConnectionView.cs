@@ -28,6 +28,11 @@ public sealed class ContentEditorThunderstoreConnectionView : MonoBehaviour, ICa
     private TextMeshProUGUI _connectionStatus;
 
     [SerializeField]
+    private ActionNoticeView _statusNotice;
+
+    internal event Action DiagnosticsRequested;
+
+    [SerializeField]
     private RectTransform _panel;
 
     [SerializeField]
@@ -228,9 +233,20 @@ public sealed class ContentEditorThunderstoreConnectionView : MonoBehaviour, ICa
     /// </summary>
     /// <param name="message">The operation result or required action.</param>
     /// <param name="isError">Whether the operation failed.</param>
-    internal void ShowStatus(string message, bool isError = false)
+    /// <param name="correction">The specific correction, or null to open diagnostics.</param>
+    /// <param name="actionLabel">The accessible correction label.</param>
+    internal void ShowStatus(
+        string message,
+        bool isError = false,
+        Action correction = null,
+        string actionLabel = "Open log"
+    )
     {
-        _connectionStatus.text = message;
+        _statusNotice.Show(
+            message,
+            isError ? actionLabel : null,
+            isError ? correction ?? (() => DiagnosticsRequested?.Invoke()) : null
+        );
         _connectionStatus
             .GetComponent<ContentEditorColorBinding>()
             .SetRole(isError ? ContentEditorColorRole.Error : ContentEditorColorRole.Text);

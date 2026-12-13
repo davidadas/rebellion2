@@ -22,7 +22,6 @@ public sealed class ContentPackEditorField
     private readonly Action attach;
     private readonly Action detach;
     private readonly XElement parentOverride;
-    private readonly XName legacyMemberName;
     private readonly Type containerTypeOverride;
 
     internal Type ContainerType =>
@@ -44,19 +43,10 @@ public sealed class ContentPackEditorField
     public bool IsNumber => numeric;
     public bool IsList => list;
     public bool CanInherit =>
-        !IsIdentity && Document.CanInherit(InheritanceElement, Container, attribute?.Name);
+        !IsIdentity && Document.CanInherit(element, Container, attribute?.Name);
     public bool IsInherited =>
-        CanInherit && Document.IsSettingInherited(InheritanceElement, attribute?.Name, Container);
+        CanInherit && Document.IsSettingInherited(element, attribute?.Name, Container);
 
-    /// <summary>
-    /// Checks canonical setting ownership before consulting its deprecated representation.
-    /// </summary>
-    private XElement InheritanceElement =>
-        element.Parent != null
-        || legacyMemberName == null
-        || !Document.IsSettingInherited(element, attribute?.Name, Container)
-            ? element
-            : record.Element.Element(legacyMemberName) ?? new XElement(legacyMemberName);
     internal bool IsFactionColor =>
         record.Kind == nameof(FactionTheme) && Group == nameof(FactionTheme.ColorScheme);
     internal bool CanResetToDefault =>
@@ -79,6 +69,7 @@ public sealed class ContentPackEditorField
         );
     internal ContentPackEditorRecord Record => record;
     internal XElement XmlElement => element;
+    internal XAttribute XmlAttribute => attribute;
     internal XName XmlAttributeName => attribute?.Name;
     internal XElement Container => parentOverride ?? element.Parent;
     internal bool IsIdentity =>
@@ -189,7 +180,6 @@ public sealed class ContentPackEditorField
     /// <param name="detach">The optional removal of a collection entry when its value is cleared.</param>
     /// <param name="itemNameOverride">The serialized item name for a detached optional collection.</param>
     /// <param name="parentOverride">The containing object for an absent optional member.</param>
-    /// <param name="legacyMemberName">The deprecated member represented by an absent canonical field.</param>
     /// <param name="containerTypeOverride">The declared type of a detached containing object.</param>
     internal ContentPackEditorField(
         ContentPackEditorRecord record,
@@ -205,7 +195,6 @@ public sealed class ContentPackEditorField
         Action detach = null,
         XName itemNameOverride = null,
         XElement parentOverride = null,
-        XName legacyMemberName = null,
         Type containerTypeOverride = null
     )
     {
@@ -215,7 +204,6 @@ public sealed class ContentPackEditorField
         this.attach = attach;
         this.detach = detach;
         this.parentOverride = parentOverride;
-        this.legacyMemberName = legacyMemberName;
         this.containerTypeOverride = containerTypeOverride;
         this.groupOverride = groupOverride;
         valueType =
@@ -337,7 +325,10 @@ public sealed class ContentPackEditorField
         if (value.Length == 0 && detach != null)
         {
             detach();
-            element.Value = string.Empty;
+            if (attribute != null)
+                attribute.Value = string.Empty;
+            else
+                element.Value = string.Empty;
             record.Catalog.Commit();
             return;
         }
@@ -417,16 +408,10 @@ public sealed class ContentPackEditorField
     }
 
     /// <summary>
-    /// Restores a field's inherited value together with the deprecated member it replaces.
+    /// Restores a field's inherited value.
     /// </summary>
     internal void ResetToInherited()
     {
-        if (legacyMemberName != null)
-            Document.ResetSetting(
-                record.Element.Element(legacyMemberName) ?? new XElement(legacyMemberName),
-                null,
-                record.Element
-            );
         Document.ResetSetting(element, attribute?.Name, Container);
     }
 

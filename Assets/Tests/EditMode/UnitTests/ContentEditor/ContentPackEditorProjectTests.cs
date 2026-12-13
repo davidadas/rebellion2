@@ -11,6 +11,7 @@ using NUnit.Framework;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Messages;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Util.Serialization;
 
@@ -118,90 +119,226 @@ namespace Rebellion.Tests.ContentEditor
         }
 
         [Test]
-        public void SetField_DeprecatedStarfighterRole_ReplacesTheListAndSupportsUndoAndRedo()
+        public void SetXml_ShipEquipment_ReopensWithUniquePartsAndEditedOrder()
         {
             WriteFixtureFile(
-                "Data/starfighters.xml",
-                "<Starfighters><Starfighter><TypeID>FIGHTER</TypeID>"
-                    + "<Roles><StarfighterRole>Bomber</StarfighterRole>"
-                    + "<StarfighterRole>HeavyAssault</StarfighterRole></Roles>"
-                    + "<FormationPriority>2</FormationPriority></Starfighter></Starfighters>"
+                "Data/capital-ships.xml",
+                "<CapitalShips><CapitalShip><TypeID>SHIP</TypeID><Components>"
+                    + "<Hyperdrive ComponentID='first'><Rating>50</Rating></Hyperdrive>"
+                    + "<Hyperdrive ComponentID='second'><Rating>100</Rating></Hyperdrive>"
+                    + "<SublightEngine ComponentID='engine'><Health>10</Health></SublightEngine>"
+                    + "<StarfighterBay ComponentID='bay'>"
+                    + "<LaunchPaths><FlightPath><Waypoint X='0' Y='0' Z='1'/></FlightPath></LaunchPaths>"
+                    + "<RecoveryPaths><FlightPath><Waypoint X='0' Y='0' Z='2'/></FlightPath></RecoveryPaths>"
+                    + "</StarfighterBay></Components></CapitalShip></CapitalShips>"
             );
             UpdateBaseFactionDefinition(faction =>
-                faction.StarfightersPath = "Data/starfighters.xml"
+                faction.CapitalShipsPath = "Data/capital-ships.xml"
             );
             using ContentPackEditorProject project = CreateWorkingProject();
-            ContentPackEditorRecord record = project
+            ContentPackEditorRecord ship = project
                 .GetCatalogs()
-                .Single(catalog => catalog.Name == "Starfighters")
-                .Records.Single();
+                .SelectMany(catalog => catalog.Records)
+                .Single(record => record.ID == "SHIP");
+            XElement edited = new(ship.Element);
+            XElement components = edited.Element("Components");
+            XElement first = components.Elements("Hyperdrive").First();
+            first.Remove();
+            components.Element("Hyperdrive").AddAfterSelf(first);
+            components.Add(
+                new XElement(components.Element("SublightEngine")),
+                new XElement("SublightEngine", new XElement("Health", 30))
+            );
+            edited
+                .Descendants("RecoveryPaths")
+                .Single()
+                .Element("FlightPath")
+                .Element("Waypoint")
+                .SetAttributeValue("Z", 7);
 
-            project.SetField(record.GetField("Role"), "Interceptor");
+            project.SetXml(ContentEditorXmlScope.Create(ship, null).Single(), edited.ToString());
+            ContentPackEditorStorage.Save(project);
+            using ContentPackEditorProject reopened = ContentPackEditorStorage.OpenFolder(
+                contentRoot,
+                project.PackRootPath
+            );
+            XElement saved = reopened
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .Single(record => record.ID == "SHIP")
+                .Element;
+            CapitalShip loaded = SerializationHelper.Deserialize<CapitalShip>(saved.ToString());
 
-            Assert.AreEqual("Interceptor", record.Element.Element("Role")?.Value);
-            Assert.IsNull(record.Element.Element("Roles"));
-            Assert.IsTrue(project.Undo());
-            record = project
-                .GetCatalogs()
-                .Single(catalog => catalog.Name == "Starfighters")
-                .Records.Single();
-            Assert.IsNull(record.Element.Element("Role"));
-            Assert.AreEqual(2, record.Element.Element("Roles").Elements().Count());
-            Assert.AreEqual("Bomber", record.GetField("Role").Value);
-            Assert.IsTrue(project.Redo());
-            record = project
-                .GetCatalogs()
-                .Single(catalog => catalog.Name == "Starfighters")
-                .Records.Single();
-            Assert.AreEqual("Interceptor", record.Element.Element("Role")?.Value);
-            Assert.IsNull(record.Element.Element("Roles"));
-            Assert.AreEqual("2", record.Element.Element("FormationPriority").Value);
+            Assert.AreEqual(100, loaded.GetOperationalHyperdrive());
+            Assert.AreEqual(1f, loaded.StarfighterBay.LaunchPaths.Single().Waypoints[0].Z);
+            Assert.AreEqual(7f, loaded.StarfighterBay.RecoveryPaths.Single().Waypoints[0].Z);
+            XElement[] engines = saved.Element("Components").Elements("SublightEngine").ToArray();
+            Assert.That(
+                engines.Select(engine => (int)engine.Element("Health")),
+                Is.EqualTo(new[] { 10, 10, 30 })
+            );
+            string[] ids = engines
+                .Select(engine => (string)engine.Attribute("ComponentID"))
+                .ToArray();
+            Assert.That(ids[0], Is.EqualTo("engine"));
+            Assert.IsTrue(ids.All(id => !string.IsNullOrWhiteSpace(id)));
+            Assert.That(ids, Is.Unique);
         }
 
         [Test]
-        public void ResetFieldToInherited_ConvertedStarfighterRole_RestoresTheInheritedRoleList()
+        public void SetDocumentText_IndependentMountAdditions_ComposeWithUpdatedBaseShip()
         {
-            WriteFixtureFile(
-                "Data/starfighters.xml",
-                "<Starfighters><Starfighter><TypeID>FIGHTER</TypeID>"
-                    + "<Roles><StarfighterRole>Bomber</StarfighterRole></Roles>"
-                    + "</Starfighter></Starfighters>"
-            );
-            UpdateBaseFactionDefinition(faction =>
-                faction.StarfightersPath = "Data/starfighters.xml"
-            );
-            using ContentPackEditorProject project = CreateWorkingProject();
-            ContentPackEditorRecord record = project
-                .GetCatalogs()
-                .Single(catalog => catalog.Name == "Starfighters")
-                .Records.Single();
-            project.SetField(record.GetField("Role"), "Interceptor");
+            const string path = "Data/capital-ships.xml";
+            const string baseline =
+                "<CapitalShips><CapitalShip><TypeID>SHIP</TypeID><Components>"
+                + "<GravityWellGenerator/><DockingPort/>"
+                + "<Hardpoints><Hardpoint ComponentID='base'><Health>7</Health></Hardpoint></Hardpoints>"
+                + "</Components></CapitalShip></CapitalShips>";
+            WriteFixtureFile(path, baseline);
+            UpdateBaseFactionDefinition(faction => faction.CapitalShipsPath = path);
+            XElement updatedBase = XElement.Parse(baseline);
+            updatedBase.Descendants("Health").Single().SetValue(19);
+            string effective = updatedBase.ToString();
+            foreach (string modID in new[] { "first-mount", "second-mount" })
+            {
+                using ContentPackEditorProject project = ContentPackEditorStorage.CreateInFolder(
+                    contentRoot,
+                    "base-pack",
+                    Path.Combine(Directory.GetParent(contentRoot).FullName, modID),
+                    modID,
+                    modID,
+                    "1.0.0",
+                    asMod: true
+                );
+                ContentPackEditorDocument document = project.Documents.Single(doc =>
+                    doc.Address == "Pack/" + path
+                );
+                XElement edited = XElement.Parse(document.Text);
+                edited
+                    .Descendants("Hardpoints")
+                    .Single()
+                    .Add(XElement.Parse("<Hardpoint><Health>11</Health></Hardpoint>"));
+                project.SetDocumentText(document, edited.ToString());
+                ContentPackEditorStorage.Save(project);
 
-            project.ResetFieldToInherited(record.GetField("Role"));
+                string patch = File.ReadAllText(document.TargetPath);
+                XElement mount = XElement.Parse(patch).Descendants("Hardpoint").Single();
+                Assert.That(
+                    (string)mount.Attribute("ComponentID"),
+                    Is.EqualTo(modID + "-component-1")
+                );
+                Assert.That(XElement.Parse(patch).Descendants("GravityWellGenerator"), Is.Empty);
+                Assert.That(XElement.Parse(patch).Descendants("DockingPort"), Is.Empty);
+                effective = ContentXmlOverrides.Merge(effective, patch);
+            }
 
-            record = project
-                .GetCatalogs()
-                .Single(catalog => catalog.Name == "Starfighters")
-                .Records.Single();
-            Assert.AreEqual("Bomber", record.GetField("Role").Value);
-            Assert.IsTrue(record.GetField("Role").IsInherited);
+            XElement merged = XElement.Parse(effective);
+            Assert.That(
+                merged
+                    .Descendants("Hardpoint")
+                    .Select(mount => (string)mount.Attribute("ComponentID")),
+                Is.EqualTo(new[] { "base", "first-mount-component-1", "second-mount-component-1" })
+            );
+            Assert.That(
+                merged.Descendants("Health").Select(health => (int)health),
+                Is.EqualTo(new[] { 19, 11, 11 })
+            );
         }
 
-        [TestCase(false)]
-        [TestCase(true)]
-        public void ResetFieldToInherited_ClearedCanonicalRole_RestoresDefaultAcrossHistory(
-            bool hasLegacyRole
-        )
+        [Test]
+        public void SetXml_AuthoredShipCatalog_AssignsNewIDWithoutCopyingInheritedEquipment()
+        {
+            const string path = "Data/capital-ships.xml";
+            const string inheritedId = "ship-equipment-component-1";
+            WriteFixtureFile(
+                path,
+                "<CapitalShips><CapitalShip><TypeID>SHIP</TypeID><Components><Hardpoints>"
+                    + $"<Hardpoint ComponentID='{inheritedId}'><Health>19</Health></Hardpoint>"
+                    + "</Hardpoints></Components></CapitalShip></CapitalShips>"
+            );
+            UpdateBaseFactionDefinition(faction => faction.CapitalShipsPath = path);
+            using ContentPackEditorProject project = ContentPackEditorStorage.CreateInFolder(
+                contentRoot,
+                "base-pack",
+                Path.Combine(Directory.GetParent(contentRoot).FullName, "ship-equipment"),
+                "ship-equipment",
+                "Ship equipment",
+                "1.0.0",
+                asMod: true
+            );
+            ContentPackEditorCatalog catalog = project
+                .GetCatalogs()
+                .Single(item => item.Document.Address == "Pack/" + path);
+            ContentEditorXmlScope scope = new(
+                catalog.DocumentRecord,
+                XElement.Parse(catalog.Document.AuthoredText),
+                "Capital ships",
+                isAuthoredDocument: true
+            );
+
+            const string overlayStart =
+                "<CapitalShips Inherit='true'><CapitalShip><TypeID>SHIP</TypeID><Components><Hardpoints>";
+            const string overlayEnd = "</Hardpoints></Components></CapitalShip></CapitalShips>";
+            foreach (string directive in new[] { "Move", "Remove" })
+                Assert.Throws<InvalidDataException>(() =>
+                    project.SetXml(
+                        scope,
+                        overlayStart + $"<Hardpoint {directive}='true'/>" + overlayEnd
+                    )
+                );
+
+            ContentPackEditorRecord edited = project.SetXml(
+                scope,
+                overlayStart + "<Hardpoint><Health>11</Health></Hardpoint>" + overlayEnd
+            );
+            ContentPackEditorStorage.Save(project);
+
+            XElement authored = XElement.Load(catalog.Document.TargetPath);
+            Assert.That((bool)authored.Attribute("Inherit"), Is.True);
+            XElement authoredMount = authored.Descendants("Hardpoint").Single();
+            Assert.That(
+                (string)authoredMount.Attribute("ComponentID"),
+                Is.EqualTo("ship-equipment-component-2")
+            );
+            Assert.That((int)authoredMount.Element("Health"), Is.EqualTo(11));
+            Assert.That(
+                edited
+                    .Element.Descendants("Hardpoint")
+                    .Select(mount => (int)mount.Element("Health")),
+                Is.EqualTo(new[] { 19, 11 })
+            );
+        }
+
+        [Test]
+        public void SetField_StarfighterRole_KeepsFormationOrderAcrossHistory()
         {
             WriteFixtureFile(
                 "Data/starfighters.xml",
                 "<Starfighters><Starfighter><TypeID>FIGHTER</TypeID><Role>Bomber</Role>"
-                    + (
-                        hasLegacyRole
-                            ? "<Roles><StarfighterRole>HeavyAssault</StarfighterRole></Roles>"
-                            : ""
-                    )
-                    + "<FormationPriority>2</FormationPriority></Starfighter></Starfighters>"
+                    + "<FormationOrder>2</FormationOrder></Starfighter></Starfighters>"
+            );
+            UpdateBaseFactionDefinition(faction =>
+                faction.StarfightersPath = "Data/starfighters.xml"
+            );
+            using ContentPackEditorProject project = CreateWorkingProject();
+
+            project.SetField(GetStarfighterRecord(project).GetField("Role"), "Interceptor");
+
+            Assert.AreEqual("Interceptor", GetStarfighterRecord(project).GetField("Role").Value);
+            Assert.IsTrue(project.Undo());
+            Assert.AreEqual("Bomber", GetStarfighterRecord(project).GetField("Role").Value);
+            Assert.IsTrue(project.Redo());
+            Assert.AreEqual("Interceptor", GetStarfighterRecord(project).GetField("Role").Value);
+            Assert.AreEqual("2", GetStarfighterRecord(project).GetField("FormationOrder").Value);
+        }
+
+        [Test]
+        public void ResetFieldToInherited_ClearedCanonicalRole_RestoresDefaultAcrossHistory()
+        {
+            WriteFixtureFile(
+                "Data/starfighters.xml",
+                "<Starfighters><Starfighter><TypeID>FIGHTER</TypeID><Role>Bomber</Role>"
+                    + "<FormationOrder>2</FormationOrder></Starfighter></Starfighters>"
             );
             UpdateBaseFactionDefinition(faction =>
                 faction.StarfightersPath = "Data/starfighters.xml"
@@ -233,40 +370,7 @@ namespace Rebellion.Tests.ContentEditor
             field = GetStarfighterRecord(reopened).GetField("Role");
             Assert.AreEqual("Bomber", field.Value);
             Assert.IsTrue(field.IsInherited);
-            Assert.AreEqual(
-                "2",
-                GetStarfighterRecord(reopened).GetField("FormationPriority").Value
-            );
-        }
-
-        [TestCase(true)]
-        [TestCase(false)]
-        public void GetField_DeprecatedStarfighterRoleOverride_RemainsAnOverride(bool cleared)
-        {
-            WriteFixtureFile(
-                "Data/starfighters.xml",
-                "<Starfighters><Starfighter><TypeID>FIGHTER</TypeID>"
-                    + "<Roles><StarfighterRole>Bomber</StarfighterRole></Roles>"
-                    + "</Starfighter></Starfighters>"
-            );
-            UpdateBaseFactionDefinition(faction =>
-                faction.StarfightersPath = "Data/starfighters.xml"
-            );
-            using ContentPackEditorProject project = CreateWorkingProject();
-            ContentPackEditorRecord record = project
-                .GetCatalogs()
-                .Single(catalog => catalog.Name == "Starfighters")
-                .Records.Single();
-
-            if (cleared)
-                project.SetField(record.GetField("Role"), string.Empty);
-            else
-                project.SetFieldValues(record.GetField("Roles"), new[] { "HeavyAssault" });
-            ContentPackEditorField field = record.GetField("Role");
-
-            Assert.AreEqual(cleared ? string.Empty : "HeavyAssault", field.Value);
-            Assert.IsFalse(field.IsInherited);
-            Assert.IsTrue(field.CanResetToDefault);
+            Assert.AreEqual("2", GetStarfighterRecord(reopened).GetField("FormationOrder").Value);
         }
 
         [Test]
@@ -2541,6 +2645,106 @@ namespace Rebellion.Tests.ContentEditor
         }
 
         [Test]
+        public void GetFields_SpaceCombatImage_UsesThePlanetImagePicker()
+        {
+            using ContentPackEditorProject project = CreateSpaceCombatProject();
+            ContentPackEditorRecord planet = project
+                .GetCatalogs()
+                .Where(catalog => catalog.IsMap)
+                .SelectMany(catalog => catalog.Records)
+                .SelectMany(record => record.Planets)
+                .First();
+            ContentPackEditorField field = ContentEditorInspectorLayout
+                .GetFields(planet)
+                .Single(item => item.MemberName == nameof(Planet.SpaceCombatImagePath));
+            string before = field.Document.Text;
+
+            var options = ContentEditorPlanetArtwork.GetChoices(project, field);
+
+            Assert.That(field.Value, Is.Null.Or.Empty);
+            Assert.That(field.MediaType, Is.EqualTo(ContentPackEditorMediaType.Image));
+            Assert.That(field.Caption, Is.EqualTo("Space combat image"));
+            Assert.That(options[string.Empty], Is.EqualTo("No image"));
+            Assert.That(field.Document.Text, Is.EqualTo(before));
+            Assert.That(project.IsDirty, Is.False);
+        }
+
+        [TestCase(nameof(WeaponBank.FiringSoundPaths))]
+        [TestCase(nameof(ProjectileData.ShieldImpactSoundPaths))]
+        [TestCase(nameof(ProjectileData.HullImpactSoundPaths))]
+        public void HardpointFields_Sounds_EditOrderedAssetPaths(string member)
+        {
+            using ContentPackEditorProject project = CreateSpaceCombatProject();
+            ContentPackEditorRecord ship = project
+                .GetCatalogs()
+                .First(catalog => catalog.Name == "Capital ships")
+                .Records.First();
+            var mount = ContentEditorContentSections.ReadShipHardpoints(ship).First();
+            ContentPackEditorField field = ContentEditorContentSections
+                .HardpointFields(ship, mount.Element, mount.Component)
+                .Single(item => item.MemberName == member);
+
+            Assert.That(project.GetReferenceOptions(field), Is.Null);
+            Assert.That(field.MediaType, Is.EqualTo(ContentPackEditorMediaType.Audio));
+            Assert.That(field.IsList, Is.True);
+            Assert.That(project.IsDirty, Is.False);
+
+            field.SetListValues(new[] { "Pack/Audio/discharge-a", "Pack/Audio/discharge-b" });
+
+            CollectionAssert.AreEqual(
+                new[] { "Pack/Audio/discharge-a", "Pack/Audio/discharge-b" },
+                mount
+                    .Element.Descendants(member)
+                    .Single()
+                    .Elements("Path")
+                    .Select(item => item.Value)
+            );
+        }
+
+        [Test]
+        public void HardpointFields_ImpactArt_ReplacesFramesWithModelAndCanClearTheEffect()
+        {
+            using ContentPackEditorProject project = CreateSpaceCombatProject();
+            ContentPackEditorRecord ship = project
+                .GetCatalogs()
+                .First(catalog => catalog.Name == "Capital ships")
+                .Records.First();
+            var mount = ContentEditorContentSections.ReadShipHardpoints(ship).First();
+            var fields = ContentEditorContentSections.HardpointFields(
+                ship,
+                mount.Element,
+                mount.Component
+            );
+            ContentPackEditorField frames = fields.Single(field =>
+                field.MemberName == nameof(CombatEffect.FramePaths)
+                && field.SectionPath.Last() == "Shield impact"
+            );
+            ContentPackEditorField model = fields.Single(field =>
+                field.MemberName == nameof(CombatEffect.ModelPath)
+                && field.SectionPath.Last() == "Shield impact"
+            );
+            Assert.That(frames.MediaType, Is.EqualTo(ContentPackEditorMediaType.Image));
+            Assert.That(model.MediaType, Is.EqualTo(ContentPackEditorMediaType.Model));
+            frames.SetListValues(new[] { "Pack/Effects/shield-flash" });
+            model.SetValue("Pack/Effects/shield-ripple");
+            XElement effect = mount
+                .Element.Descendants(nameof(ProjectileData.ShieldImpactEffect))
+                .Single();
+            Assert.That(effect.Element(nameof(CombatEffect.FramePaths)), Is.Null);
+            Assert.That(
+                effect.Element(nameof(CombatEffect.ModelPath))?.Value,
+                Is.EqualTo("Pack/Effects/shield-ripple")
+            );
+
+            model.SetValue(string.Empty);
+
+            Assert.That(
+                mount.Element.Descendants(nameof(ProjectileData.ShieldImpactEffect)),
+                Is.Empty
+            );
+        }
+
+        [Test]
         [Category("RequiresMedia")]
         public void GetReferenceOptions_GenerationMine_ShowsBuildingNamesWithoutChangingTheDocument()
         {
@@ -2589,14 +2793,23 @@ namespace Rebellion.Tests.ContentEditor
                 .First(catalog => catalog.Name == "Capital ships")
                 .Records.First();
             XDocument xml = XDocument.Parse(ship.Catalog.Document.Text);
-            xml.Root.Elements().First().SetElementValue("Hyperdrive", "invalid");
+            xml.Root.Elements()
+                .First()
+                .Element("Components")
+                .Element("Hyperdrive")
+                .SetElementValue("Rating", "invalid");
             project.SetDocumentText(ship.Catalog.Document, xml.ToString());
             ship = project
                 .GetCatalogs()
                 .First(catalog => catalog.Name == "Capital ships")
                 .Records.First();
             Assert.Throws<ArgumentException>(() =>
-                project.ValidateField(ship.GetField("Hyperdrive"))
+                project.ValidateField(
+                    ship.GetFields()
+                        .First(field =>
+                            field.MemberName == "Rating" && field.Container?.Name == "Hyperdrive"
+                        )
+                )
             );
         }
 
@@ -2769,6 +2982,30 @@ namespace Rebellion.Tests.ContentEditor
                     "Pack/Shared/Icons/" + image
                 ))
             );
+
+        /// <summary>
+        /// Opens an inherited fixture pack with named combat sounds and effects on Neutral.
+        /// </summary>
+        /// <returns>The editable working project.</returns>
+        private ContentPackEditorProject CreateSpaceCombatProject()
+        {
+            using ContentPackEditorProject fixture = CreateLoadableProject();
+            WriteFixtureFile(
+                "Shared/Strategy/UI/Neutral/theme.xml",
+                "<FactionThemes><FactionTheme><FactionInstanceID>DEFAULT</FactionInstanceID>"
+                    + "<SpaceCombat><Effects><Effect EffectID=\"customImpact\" /></Effects><SoundEffects>"
+                    + "<Cue Name=\"broadside\"><Paths><Path>Application/Audio/tone</Path></Paths></Cue>"
+                    + "<Cue Name=\"IonHullHit\"><Paths><Path>Application/Audio/tone</Path></Paths></Cue>"
+                    + "</SoundEffects></SpaceCombat></FactionTheme></FactionThemes>"
+            );
+            return ContentPackEditorStorage.Create(
+                contentRoot,
+                "base-pack",
+                "battle-theme-test",
+                "Battle theme test",
+                "1.0.0"
+            );
+        }
 
         /// <summary>
         /// Creates an inherited officer catalog with optional fixture voice data.

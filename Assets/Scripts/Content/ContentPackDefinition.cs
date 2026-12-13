@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using System.Xml.Serialization;
-using Rebellion.Util.Serialization;
 
 /// <summary>
 /// Selects the active content pack and scenario from an external content root.
@@ -112,11 +111,8 @@ public sealed class ContentPackDefinition
     [XmlElement]
     public string EncyclopediaEntriesPath { get; set; }
 
-    internal string LegacyNeutralThemePath { get; set; }
-
     [XmlArray]
     [XmlArrayItem("Path")]
-    [PersistableReadAlias("NeutralThemePath", Deprecated = true)]
     public List<string> ThemePaths { get; set; } = new List<string>();
 
     [XmlArray]
@@ -148,9 +144,9 @@ public sealed class ContentPackDefinition
     /// Finds the pack artwork for an individual window background.
     /// </summary>
     /// <param name="id">The authored background slot identifier.</param>
-    /// <returns>The optional replacement image address.</returns>
-    internal string GetWindowBackgroundPath(string id) =>
-        WindowBackgrounds.Find(background => background.ID == id)?.ImagePath;
+    /// <returns>The optional artwork and placement override.</returns>
+    internal WindowBackgroundArtwork GetWindowBackground(string id) =>
+        WindowBackgrounds.Find(background => background.ID == id);
 }
 
 /// <summary>
@@ -161,6 +157,8 @@ public sealed class PlanetSectorWindowLayout
     public string BackgroundColorHex { get; set; }
     public string BackgroundImagePath { get; set; }
     public SourcePointLayout SwapButton { get; set; }
+    public string SwapButtonImagePath { get; set; }
+    public string SwapButtonPressedImagePath { get; set; }
     public SourcePointLayout CloseButton { get; set; }
 }
 
@@ -200,6 +198,7 @@ public sealed class WindowBackgroundArtwork
 {
     public string ID { get; set; }
     public string ImagePath { get; set; }
+    public SourcePointLayout PositionOffset { get; set; }
 }
 
 /// <summary>
@@ -281,13 +280,28 @@ public sealed class MainMenuControlLayout
 /// <summary>
 /// Identifies an exact inherited content pack release.
 /// </summary>
+[System.Serializable]
 public sealed class ContentPackDependency
 {
-    [XmlAttribute]
-    public string ID { get; set; }
+    [UnityEngine.SerializeField]
+    private string _id;
+
+    [UnityEngine.SerializeField]
+    private string _version;
 
     [XmlAttribute]
-    public string Version { get; set; }
+    public string ID
+    {
+        get => _id;
+        set => _id = value;
+    }
+
+    [XmlAttribute]
+    public string Version
+    {
+        get => _version;
+        set => _version = value;
+    }
 }
 
 /// <summary>

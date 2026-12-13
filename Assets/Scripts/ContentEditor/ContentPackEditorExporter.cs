@@ -60,15 +60,21 @@ internal static class ContentPackEditorExporter
             ContentPackDefinition campaign =
                 ContentDefinitionSerializer.Deserialize<ContentPackDefinition>(campaignPath);
             ContentFileResolver original = project.CreateResolver(campaign);
-            ContentFileResolver baseline = ContentPackLoader.CreatePackResolver(
-                project.ContentRootPath,
-                campaign.BasePackID
-            );
-            if (!original.PackRootPaths.Skip(1).SequenceEqual(baseline.PackRootPaths))
-                throw new InvalidDataException(
-                    "Install the game pack releases this project inherits before converting it."
-                );
+            ContentFileResolver baseline = original.CreateInheritedResolver();
 
+            ContentPackDefinition baselineDefinition =
+                ContentDefinitionSerializer.Deserialize<ContentPackDefinition>(
+                    Path.Combine(baseline.PackRootPath, ContentPackageManifest.FileName)
+                );
+            ContentFileResolver reopened = ContentPackLoader.CreatePackResolver(
+                project.ContentRootPath,
+                baselineDefinition.ID,
+                baselineDefinition.Version
+            );
+            if (!baseline.PackRootPaths.SequenceEqual(reopened.PackRootPaths))
+                throw new InvalidDataException(
+                    "This project's inherited releases differ from the selected base pack. Align the inherited releases before converting it."
+                );
             using (
                 ContentPackEditorStorage.CreateInFolder(
                     project.ContentRootPath,
@@ -77,7 +83,8 @@ internal static class ContentPackEditorExporter
                     campaign.ID + "-mod",
                     campaign.DisplayName,
                     campaign.Version,
-                    asMod: true
+                    asMod: true,
+                    basePackVersion: baselineDefinition.Version
                 )
             ) { }
 
@@ -454,26 +461,31 @@ internal static class ContentPackEditorExporter
         IEnumerable<string> localFiles = null
     )
     {
-        foreach (ContentPackEditorDocument document in project.Documents)
-        {
-            document.Validate();
-            if (project.Mod != null && document.Address == "Pack/pack.xml" && !document.InheritsAll)
-            {
-                if (!project.Mod.ExtendsPack)
-                    throw new InvalidDataException(
-                        "Set ExtendsPack in the package manifest to edit campaign settings."
-                    );
-                ContentPackLoader.ValidateModPackOverlay(document.AuthoredText);
-            }
-        }
+        foreach (ContentPackEditorDocument document in project.AllDocuments)
+            project.ValidateDocument(document);
+        string packStaging = GetSnapshotPackRoot(project, staging);
         var documents = project
             .Documents.Where(document =>
                 (!document.IsInherited || document.IsDirty) && !document.InheritsAll
             )
-            .Select(document => (Path: document.Address[5..], Text: document.AuthoredText))
-            .ToArray();
+            .Select(document =>
+                (
+                    Path: Path.Combine(packStaging, document.Address[5..]),
+                    Text: document.AuthoredText
+                )
+            )
+            .ToList();
+        if (project.ModManifest is { } manifest)
+        {
+            manifest.VerifyUnchangedSources();
+            documents.Add(
+                (
+                    Path.Combine(staging, Path.GetFileName(manifest.TargetPath)),
+                    manifest.AuthoredText
+                )
+            );
+        }
         string root = project.ProjectRootPath;
-        string packStaging = GetSnapshotPackRoot(project, staging);
         var removed = project
             .RemovedDocumentPaths.Concat(
                 project
@@ -524,9 +536,8 @@ internal static class ContentPackEditorExporter
         foreach (var document in documents)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            string target = Path.Combine(packStaging, document.Path);
-            Directory.CreateDirectory(Path.GetDirectoryName(target));
-            File.WriteAllText(target, document.Text);
+            Directory.CreateDirectory(Path.GetDirectoryName(document.Path));
+            File.WriteAllText(document.Path, document.Text);
             await Task.Yield();
         }
     }

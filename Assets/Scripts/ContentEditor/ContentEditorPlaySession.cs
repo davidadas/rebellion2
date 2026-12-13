@@ -227,9 +227,15 @@ public sealed class ContentEditorPlaySession : IDisposable
             .Select(data => data[..^5] + extension)
             .Where(File.Exists)
             .ToArray();
-        if (candidates.Length != 1)
+        if (candidates.Length == 0)
             throw new IOException(
-                "The installation must contain one companion game beside the editor."
+                "The editor couldn't find Rebellion 2 in its folder. "
+                    + "Open the Content Pack Editor from the full game installation."
+            );
+        if (candidates.Length > 1)
+            throw new IOException(
+                "The editor found more than one copy of Rebellion 2 in its folder. "
+                    + "Open the Content Pack Editor from a folder with only one copy of the game."
             );
         return candidates[0];
     }

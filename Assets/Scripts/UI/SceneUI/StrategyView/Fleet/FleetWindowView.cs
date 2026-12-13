@@ -102,6 +102,7 @@ public sealed class FleetWindowView : MonoBehaviour, IPointerClickHandler, IDrop
     private Vector2 renameInputHomeSize;
     private TextMeshProUGUI renameSourceTextField;
     private bool scrollEventsBound;
+    private FleetWindowLayout appliedLayout;
 
     private readonly Dictionary<RectTransform, RectInt> layoutDefaults = new();
     private readonly Dictionary<
@@ -133,6 +134,10 @@ public sealed class FleetWindowView : MonoBehaviour, IPointerClickHandler, IDrop
             ),
             [nameof(FleetWindowLayout.CapacityRightArea)] = UILayout.GetLayoutRegion(
                 capacityRightTextField.rectTransform,
+                transform
+            ),
+            [nameof(FleetWindowLayout.DetailBackgroundArea)] = UILayout.GetLayoutRegion(
+                detailBackgroundImage.rectTransform,
                 transform
             ),
             [nameof(FleetWindowLayout.BannerArea)] = UILayout.GetLayoutRegion(
@@ -248,6 +253,7 @@ public sealed class FleetWindowView : MonoBehaviour, IPointerClickHandler, IDrop
     /// <param name="layout">The owning theme's optional window layout.</param>
     public void ApplyLayout(FleetWindowLayout layout)
     {
+        appliedLayout = layout;
         fleetListScrollArea.ApplySourceLayout(layout?.FleetListArea);
         detailItemsScrollArea.ApplySourceLayout(
             layout?.UnitListArea,
@@ -272,6 +278,12 @@ public sealed class FleetWindowView : MonoBehaviour, IPointerClickHandler, IDrop
             layout?.CapacityRightArea,
             layoutDefaults,
             textDefaults,
+            transform
+        );
+        UILayout.ApplySourceLayout(
+            detailBackgroundImage.rectTransform,
+            layout?.DetailBackgroundArea,
+            layoutDefaults,
             transform
         );
         foreach (
@@ -724,7 +736,7 @@ public sealed class FleetWindowView : MonoBehaviour, IPointerClickHandler, IDrop
             FleetListRowView row = GetFleetRowView(i);
             row.SetAvailableWidth(fleetListScrollArea.ViewportWidth);
             row.SetIndex(i);
-            row.Render(safeRows[i]);
+            row.Render(safeRows[i], appliedLayout);
         }
 
         for (int i = safeRows.Count; i < fleetRowViews.Count; i++)
@@ -793,6 +805,10 @@ public sealed class FleetWindowView : MonoBehaviour, IPointerClickHandler, IDrop
             StrategyUnitCardView item = GetDetailItemView(i);
             item.SetIndex(i);
             item.Render(safeItems[i]);
+            item.ApplyArtworkOffsets(
+                appliedLayout?.DetailCardBackgroundOffset,
+                appliedLayout?.DetailCardSelectionOffset
+            );
         }
 
         for (int i = safeItems.Count; i < detailItemViews.Count; i++)

@@ -87,7 +87,7 @@ internal static class ContentEditorMainMenuSettings
                     typeof(string),
                     control.Model != null ? "Model"
                         : control.IsRenderedBackdrop ? "Static image override"
-                        : "Image",
+                        : control.ArtworkName ?? control.Caption + " artwork",
                     attach
                 ),
             !animatedExit
@@ -97,7 +97,7 @@ internal static class ContentEditorMainMenuSettings
                     entry,
                     nameof(MainMenuControlLayout.AnimationImagePath),
                     typeof(string),
-                    "Animation image",
+                    "Lever animation sheet",
                     attach
                 ),
             !animatedExit
@@ -107,7 +107,7 @@ internal static class ContentEditorMainMenuSettings
                     entry,
                     nameof(MainMenuControlLayout.PressedImagePath),
                     typeof(string),
-                    "Pressed image",
+                    "Lever pressed artwork",
                     attach
                 ),
             control.Selection == null

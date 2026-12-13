@@ -58,10 +58,15 @@ internal sealed class ContentEditorGameplayArtworkEditor
     {
         var values = record.GetField(nameof(BaseGameEntity.ArtworkLayerOrder)).Values;
         return GameplayArtworkOrder.Resolve(
-            values.Select(value =>
-                (GameplayArtworkLayer)Enum.Parse(typeof(GameplayArtworkLayer), value)
-            ),
-            record.Kind is "CapitalShip" or "Starfighter" ? GameplayArtworkOrder.ShipDefault : null
+            values.Count == 0
+                ? null
+                : values.Select(value => Enum.Parse<GameplayArtworkLayer>(value)),
+            record.Kind switch
+            {
+                "Officer" => GameplayArtworkOrder.OfficerDefault,
+                "CapitalShip" or "Starfighter" => GameplayArtworkOrder.ShipDefault,
+                _ => null,
+            }
         );
     }
 

@@ -35,12 +35,12 @@ public sealed class ContentPackEditorDocument
     /// Gets the effective XML before any unfinished edits in the current draft.
     /// </summary>
     internal string LastValidText =>
-        authoredText == lastValidAuthoredText ? text
-        : UsesSettingOverrides ? ContentXmlOverrides.Merge(inheritedText, lastValidAuthoredText)
-        : lastValidAuthoredText;
+        authoredText == lastValidAuthoredText ? text : ResolveAuthoredText(lastValidAuthoredText);
 
     internal string AuthoredText => authoredText;
     internal bool IsApplicationRulesOverride { get; }
+    internal bool IsModPackOverlay { get; }
+    internal bool IsModManifest => Address == ContentPackageManifest.FileName;
     internal bool IsRemoved => authoredText == null;
     internal string SavedText => savedText;
     internal bool InheritsAll =>
@@ -54,6 +54,17 @@ public sealed class ContentPackEditorDocument
     /// </summary>
     public event Action<ContentPackEditorDocument, string> Changed;
     internal event Action<ContentPackEditorDocument, ContentPackEditorDocumentState> StateChanged;
+
+    /// <summary>
+    /// Reads the mod identity from this document's current revision.
+    /// </summary>
+    /// <returns>The validated package definition.</returns>
+    internal ContentModDefinition ReadModDefinition()
+    {
+        var document = new XmlDocument();
+        document.LoadXml(AuthoredText);
+        return ContentFileResolver.ReadValidatedMod(document);
+    }
 
     /// <summary>
     /// Creates a legacy document without setting inheritance.
@@ -81,6 +92,7 @@ public sealed class ContentPackEditorDocument
     /// <param name="sources">The observed source files, including inherited dependencies.</param>
     /// <param name="isApplicationRulesOverride">Whether only application rules exist beneath this rules path.</param>
     /// <param name="legacyRulesDefaults">The resolved application baseline used by legacy sparse rules.</param>
+    /// <param name="isModPackOverlay">Whether this document stores changes to a mod's base game pack.</param>
     internal ContentPackEditorDocument(
         string address,
         string sourcePath,
@@ -89,7 +101,8 @@ public sealed class ContentPackEditorDocument
         string inheritedText,
         IReadOnlyDictionary<string, string> sources,
         bool isApplicationRulesOverride = false,
-        string legacyRulesDefaults = null
+        string legacyRulesDefaults = null,
+        bool isModPackOverlay = false
     )
     {
         Address = address ?? throw new ArgumentNullException(nameof(address));
@@ -102,6 +115,7 @@ public sealed class ContentPackEditorDocument
         this.inheritedText = inheritedText;
         this.legacyRulesDefaults = legacyRulesDefaults;
         IsApplicationRulesOverride = isApplicationRulesOverride;
+        IsModPackOverlay = isModPackOverlay;
         string relative = address.StartsWith("Pack/", StringComparison.Ordinal)
             ? address[5..]
             : address;
@@ -117,9 +131,7 @@ public sealed class ContentPackEditorDocument
         savedAuthoredText = authoredText;
         lastValidAuthoredText = authoredText;
         usesSettingOverrides = ContentXmlOverrides.IsOverlay(authoredText);
-        text = UsesSettingOverrides
-            ? ContentXmlOverrides.Merge(inheritedText, authoredText)
-            : sourceText;
+        text = ResolveAuthoredText(authoredText);
         if (sources != null)
             foreach (var source in sources)
                 observedFiles[source.Key] = source.Value;
@@ -153,7 +165,12 @@ public sealed class ContentPackEditorDocument
     {
         if (
             inheritedText == null
-            || !ContentXmlOverrides.CanResetSetting(element, attribute, container)
+            || !ContentXmlOverrides.CanResetSetting(
+                element,
+                attribute,
+                container,
+                UsesSettingOverrides ? AuthoredRoot : null
+            )
         )
             return false;
         XElement owner = element.Parent ?? container ?? element;
@@ -200,7 +217,7 @@ public sealed class ContentPackEditorDocument
     /// <returns>True when the field has no authored override.</returns>
     internal bool IsSettingInherited(XElement element, XName attribute, XElement container = null)
     {
-        if (!UsesSettingOverrides)
+        if (!UsesSettingOverrides && legacyRulesDefaults == null)
             return false;
         if (element.Parent != null || container == null)
             return !ContentXmlOverrides.IsOverridden(AuthoredRoot, element, attribute);
@@ -220,13 +237,9 @@ public sealed class ContentPackEditorDocument
             throw new InvalidOperationException(
                 "This setting has no independently inherited value."
             );
-        string effective =
-            UsesSettingOverrides || legacyRulesDefaults == null
-                ? text
-                : ContentXmlOverrides.MergeRules(legacyRulesDefaults, text);
         string overlay = UsesSettingOverrides
             ? authoredText
-            : ContentXmlOverrides.Update(inheritedText, effective, authoredText);
+            : ContentXmlOverrides.Update(inheritedText, text, authoredText);
         if (element.Parent == null && container != null)
         {
             XElement copy = new XElement(container.AncestorsAndSelf().Last());
@@ -255,10 +268,33 @@ public sealed class ContentPackEditorDocument
         }
         RestoreText(
             UsesSettingOverrides
-                ? ContentXmlOverrides.Update(inheritedText, value, lastValidAuthoredText)
+                    ? ContentXmlOverrides.Update(inheritedText, value, lastValidAuthoredText)
+                : legacyRulesDefaults != null
+                    ? ContentXmlOverrides.UpdateLegacyRules(
+                        legacyRulesDefaults,
+                        inheritedText,
+                        value,
+                        lastValidAuthoredText
+                    )
                 : value,
             value
         );
+    }
+
+    /// <summary>
+    /// Resolves the editor's display from the same rules layers used by the game.
+    /// </summary>
+    /// <param name="authored">The working authored XML, or null for a removed document.</param>
+    /// <returns>The effective document presented to the editor.</returns>
+    private string ResolveAuthoredText(string authored)
+    {
+        if (authored == null)
+            return null;
+        if (UsesSettingOverrides)
+            return ContentXmlOverrides.Merge(inheritedText, authored);
+        return legacyRulesDefaults == null
+            ? authored
+            : ContentXmlOverrides.MergeRules(legacyRulesDefaults, authored);
     }
 
     /// <summary>
@@ -275,8 +311,7 @@ public sealed class ContentPackEditorDocument
         try
         {
             usesSettingOverrides = ContentXmlOverrides.IsOverlay(value);
-            if (usesSettingOverrides)
-                effective = ContentXmlOverrides.Merge(inheritedText, value);
+            effective = ResolveAuthoredText(value);
             lastValidAuthoredText = value;
         }
         catch (XmlException)

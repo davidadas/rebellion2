@@ -204,7 +204,11 @@ namespace Rebellion.Gameplay
             if (!result.Success)
                 return;
 
-            result.OwnershipChange = _ownership.TransferPlanet(planet, attacker);
+            result.OwnershipChange = _ownership.TransferPlanet(
+                planet,
+                attacker,
+                PlanetOwnershipChangeReason.Assault
+            );
             foreach (Regiment regiment in result.LandedRegiments)
                 _game.MoveNode(regiment, planet);
         }

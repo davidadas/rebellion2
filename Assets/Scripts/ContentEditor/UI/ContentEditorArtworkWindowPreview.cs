@@ -49,15 +49,52 @@ public sealed class ContentEditorArtworkWindowPreview
         string Name,
         string Subject,
         FinderMode Mode,
-        bool Alternate
+        bool Alternate,
+        string BackgroundMember
     )[] FinderPanels =
     {
-        ("System finder", "systems", FinderMode.Systems, false),
-        ("Fleet finder", "fleets", FinderMode.Fleets, false),
-        ("Ship finder", "ships", FinderMode.Fleets, true),
-        ("Troop finder", "troops", FinderMode.Troops, false),
-        ("Officer finder", "officers", FinderMode.Personnel, false),
-        ("Special forces finder", "special forces", FinderMode.Personnel, true),
+        (
+            "System finder",
+            "systems",
+            FinderMode.Systems,
+            false,
+            nameof(FinderWindowTheme.SystemFinderBackgroundImagePath)
+        ),
+        (
+            "Fleet finder",
+            "fleets",
+            FinderMode.Fleets,
+            false,
+            nameof(FinderWindowTheme.FleetFinderBackgroundImagePath)
+        ),
+        (
+            "Ship finder",
+            "ships",
+            FinderMode.Fleets,
+            true,
+            nameof(FinderWindowTheme.ShipFinderBackgroundImagePath)
+        ),
+        (
+            "Troop finder",
+            "troops",
+            FinderMode.Troops,
+            false,
+            nameof(FinderWindowTheme.TroopFinderBackgroundImagePath)
+        ),
+        (
+            "Officer finder",
+            "officers",
+            FinderMode.Personnel,
+            false,
+            nameof(FinderWindowTheme.PersonnelFinderBackgroundImagePath)
+        ),
+        (
+            "Special forces finder",
+            "special forces",
+            FinderMode.Personnel,
+            true,
+            nameof(FinderWindowTheme.SpecialForcesFinderBackgroundImagePath)
+        ),
     };
 
     private static readonly IReadOnlyDictionary<string, string[]> _windowNames = new Dictionary<
@@ -78,7 +115,11 @@ public sealed class ContentEditorArtworkWindowPreview
         ["Status window"] = new[] { "StatusWindow" },
         ["Messages"] = new[] { MessagesWindowName },
         ["Combat"] = new[] { "BattleAlertWindow" },
-        ["Common controls"] = new[] { "CommonControlsPreview" },
+        [ContentEditorContentSections.CombatResultsCategory] = new[]
+        {
+            ContentEditorContentSections.CombatResultsCategory,
+        },
+        ["Window title bars"] = new[] { "WindowTitlePreview" },
         [ConfirmationCategory] = new[] { "ConfirmationDialog" },
         [PlanetHeaderCategory] = new[] { PlanetHeaderWindowName },
         [GalaxyMapCategory] = new[] { GalaxyMapWindowName },
@@ -116,8 +157,7 @@ public sealed class ContentEditorArtworkWindowPreview
     private bool pointerInPreview;
     private Vector2 pointerPosition;
     private Camera pointerCamera;
-    internal bool CanZoom =>
-        (activeCategory == "Strategy view" || AllowZoom) && zoomToolbar != null;
+    internal bool CanZoom => AllowZoom && zoomToolbar != null;
 
     internal bool AllowZoom { get; set; }
     internal bool SelectOnSingleClick { get; set; }
@@ -168,6 +208,7 @@ public sealed class ContentEditorArtworkWindowPreview
     /// <returns>The prefab name that owns the panel's controls.</returns>
     internal static string GetPreviewWindowName(string panel) =>
         panel is MissionResponsePanelName or MessagesIndexPanelName ? MessagesWindowName
+        : panel == ContentEditorContentSections.CombatResultsCategory ? "BattleAlertWindow"
         : FinderPanels.Any(entry => entry.Name == panel) ? FinderWindowName
         : panel;
 
@@ -210,7 +251,13 @@ public sealed class ContentEditorArtworkWindowPreview
     /// <param name="top">The toolbar's top offset in the inspector.</param>
     /// <param name="width">The available inspector width.</param>
     /// <param name="parent">The optional fixed toolbar parent.</param>
-    internal void PlaceZoomControls(int top, int width, Transform parent = null)
+    /// <param name="alignRight">Whether the selector occupies the left side of the toolbar.</param>
+    internal void PlaceZoomControls(
+        int top,
+        int width,
+        Transform parent = null,
+        bool alignRight = false
+    )
     {
         if (!CanZoom)
             return;
@@ -218,7 +265,7 @@ public sealed class ContentEditorArtworkWindowPreview
         const int toolbarWidth = 254;
         UILayout.SetSourceRect(
             zoomToolbar,
-            Mathf.Max(4, (width - toolbarWidth) / 2),
+            Mathf.Max(4, alignRight ? width - toolbarWidth : (width - toolbarWidth) / 2),
             top,
             toolbarWidth,
             34
@@ -270,12 +317,12 @@ public sealed class ContentEditorArtworkWindowPreview
     /// Reports whether a primary-button drag will move the targeted artwork.
     /// </summary>
     /// <param name="target">The artwork hit by the pointer.</param>
-    /// <returns>True for movable artwork and for the galaxy backdrop while Alt is held.</returns>
+    /// <returns>True for movable artwork or a backdrop selected for repositioning.</returns>
     private static bool CanDragArtwork(ContentEditorArtworkEditTarget target) =>
         target?.CanMove == true
         && (
-            !target.IsGalaxyBackdrop
-            || target.IsEditorSelected
+            !target.IsBackdrop
+            || target.IsSelectedForPlacement
             || Input.GetKey(KeyCode.LeftAlt)
             || Input.GetKey(KeyCode.RightAlt)
         );
@@ -446,11 +493,14 @@ public sealed class ContentEditorArtworkWindowPreview
         activeWindowName = GetPreviewWindowName(windowName);
         ContentEditorArtworkPreviewContent content = new(project, theme, assets);
         IReadOnlyList<RectTransform> windows = GetWindows(category);
+        IReadOnlyList<string> panels = GetWindowNames(category);
         gameObject.SetActive(windows.Count > 0);
         foreach (RectTransform window in windows)
             window.gameObject.SetActive(true);
         foreach (RectTransform window in windows)
         {
+            string panel =
+                windowName ?? panels.First(name => GetPreviewWindowName(name) == window.name);
             foreach (
                 ContentEditorArtworkEditTarget target in window.GetComponentsInChildren<ContentEditorArtworkEditTarget>(
                     true
@@ -464,12 +514,12 @@ public sealed class ContentEditorArtworkWindowPreview
                 assets,
                 project.Definition,
                 headerLayout,
-                windowName,
+                panel,
                 selectedField
             );
-            AttachEditCommands(window, themeFields, surfaceFields, assets, state);
+            AttachEditCommands(window, themeFields, surfaceFields, assets, state, panel, content);
             if (category == "Strategy view")
-                AttachHudCounterPlacement(window, themeRecord);
+                AttachHudPlacement(window, themeRecord, surfaceFields);
         }
         activeCategory = category;
         Layout(windows);
@@ -477,30 +527,15 @@ public sealed class ContentEditorArtworkWindowPreview
     }
 
     /// <summary>
-    /// Shows the blank planet window shell and applies the shared header override.
+    /// Changes animation playback while keeping the current preview frame visible.
     /// </summary>
-    /// <param name="assets">The working pack's resolved artwork.</param>
-    /// <param name="layout">The shared header's artwork and placement overrides.</param>
-    /// <returns>The rendered header when the preview shell is available.</returns>
-    internal PlanetWindowHeader RenderPlanetHeader(
-        ContentAssets assets,
-        PlanetWindowHeaderLayout layout
-    )
+    /// <param name="playing">Whether sprite-sheet animations should advance.</param>
+    internal void SetPlayback(bool playing)
     {
-        Clear();
-        IReadOnlyList<RectTransform> windows = GetWindows(PlanetHeaderCategory);
-        if (windows.Count == 0)
-            return null;
-
-        RectTransform shell = windows[0];
-        PlanetWindowHeader header = shell.GetComponent<PlanetWindowHeader>();
-        header.Apply(layout, assets);
-        DisableGameplayInput(shell);
-        shell.gameObject.SetActive(true);
-        gameObject.SetActive(true);
-        activeCategory = PlanetHeaderCategory;
-        Layout(windows);
-        return header;
+        foreach (
+            SpriteSheetAnimationView animation in GetComponentsInChildren<SpriteSheetAnimationView>()
+        )
+            animation.PlaybackPaused = !playing;
     }
 
     /// <summary>
@@ -508,7 +543,12 @@ public sealed class ContentEditorArtworkWindowPreview
     /// </summary>
     /// <param name="assets">The installed content supplying the dialog artwork.</param>
     /// <param name="artwork">The working pack's confirmation artwork overrides.</param>
-    internal void RenderConfirmation(ContentAssets assets, ConfirmationWindowArtwork artwork)
+    /// <param name="messageArea">The working pack's message text rectangle.</param>
+    internal void RenderConfirmation(
+        ContentAssets assets,
+        ConfirmationWindowArtwork artwork,
+        SourceRectLayout messageArea
+    )
     {
         Clear();
         IReadOnlyList<RectTransform> windows = GetWindows(ConfirmationCategory);
@@ -516,6 +556,7 @@ public sealed class ContentEditorArtworkWindowPreview
         foreach (RectTransform window in windows)
         {
             RenderConfirmationWindow(window, assets, artwork);
+            window.GetComponent<ConfirmationDialogView>().SetConfirmationMessageArea(messageArea);
         }
         activeCategory = ConfirmationCategory;
         Layout(windows);
@@ -542,7 +583,8 @@ public sealed class ContentEditorArtworkWindowPreview
     {
         if (!_windowNames.TryGetValue(category, out string[] names))
             return null;
-        string name = GetPreviewWindowName(panel) ?? names[0];
+        string previewPanel = panel ?? names[0];
+        string name = GetPreviewWindowName(previewPanel);
         if (transform.Find(name) is not RectTransform template)
             return null;
 
@@ -557,26 +599,16 @@ public sealed class ContentEditorArtworkWindowPreview
             editTarget.enabled = false;
         }
         window.gameObject.SetActive(true);
-        if (category == ConfirmationCategory)
-        {
-            RenderConfirmationWindow(window, assets, project.Definition.ConfirmationWindowArtwork);
-            window
-                .GetComponent<ConfirmationDialogView>()
-                .SetConfirmationMessageArea(project.Definition.ConfirmationMessageArea);
-        }
-        else
-        {
-            RenderWindow(
-                window,
-                new ContentEditorArtworkPreviewContent(project, theme, assets),
-                theme,
-                assets,
-                project.Definition,
-                project.Definition.PlanetWindowHeaderLayout,
-                panel,
-                null
-            );
-        }
+        RenderWindow(
+            window,
+            new ContentEditorArtworkPreviewContent(project, theme, assets),
+            theme,
+            assets,
+            project.Definition,
+            project.Definition.PlanetWindowHeaderLayout,
+            previewPanel,
+            null
+        );
         return window;
     }
 
@@ -602,6 +634,13 @@ public sealed class ContentEditorArtworkWindowPreview
         ContentPackEditorField selectedField
     )
     {
+        if (window.TryGetComponent(out ConfirmationDialogView dialog))
+        {
+            RenderConfirmationWindow(window, assets, pack.ConfirmationWindowArtwork);
+            dialog.SetConfirmationMessageArea(pack.ConfirmationMessageArea);
+            return;
+        }
+
         foreach (
             var binding in window.GetComponentsInChildren<ContentEditorThemeTextureBinding>(true)
         )
@@ -655,21 +694,28 @@ public sealed class ContentEditorArtworkWindowPreview
     }
 
     /// <summary>
-    /// Makes the rendered HUD counts movable through the same source layouts the game reads.
+    /// Binds the HUD counters and autosave indicator to their gameplay placement settings.
     /// </summary>
     /// <param name="window">The rendered strategy view.</param>
     /// <param name="themeRecord">The faction theme document that owns the counter layouts.</param>
-    private static void AttachHudCounterPlacement(
+    /// <param name="surfaceFields">The HUD's configured artwork fields.</param>
+    private void AttachHudPlacement(
         RectTransform window,
-        ContentPackEditorRecord themeRecord
+        ContentPackEditorRecord themeRecord,
+        IReadOnlyList<ContentPackEditorField> surfaceFields
     )
     {
         StrategyHudView hud = window.GetComponentInChildren<StrategyHudView>(true);
-        if (hud == null)
+        if (hud == null || themeRecord == null)
             return;
 
         string hudMember = nameof(FactionTheme.TacticalHUDLayout);
         XElement hudLayout = themeRecord.Element.Element(hudMember) ?? new XElement(hudMember);
+        Action attach = () =>
+        {
+            if (hudLayout.Parent == null)
+                themeRecord.Element.Add(hudLayout);
+        };
         foreach (TextMeshProUGUI counter in hud.GetComponentsInChildren<TextMeshProUGUI>())
         {
             string layoutName = counter.name switch
@@ -685,46 +731,52 @@ public sealed class ContentEditorArtworkWindowPreview
             if (layoutName == null)
                 continue;
 
-            RectInt bounds = UILayout.GetSourceRect(counter.rectTransform);
-            XElement layout =
-                hudLayout.Element(layoutName)
-                ?? new XElement(
-                    layoutName,
-                    new XElement(nameof(SourceRectLayout.X), bounds.x),
-                    new XElement(nameof(SourceRectLayout.Y), bounds.y),
-                    new XElement(nameof(SourceRectLayout.Width), bounds.width),
-                    new XElement(nameof(SourceRectLayout.Height), bounds.height)
-                );
-            Action attach = () =>
-            {
-                if (hudLayout.Parent == null)
-                    themeRecord.Element.Add(hudLayout);
-                if (layout.Parent == null)
-                    hudLayout.Add(layout);
-            };
-
+            ContentPackEditorField[] fields = ContentEditorArtworkPlacement.CreateRectangleFields(
+                themeRecord,
+                hudLayout,
+                layoutName,
+                UILayout.GetSourceRect(counter.rectTransform),
+                attach
+            );
             ContentEditorArtworkEditTarget target =
                 counter.GetComponent<ContentEditorArtworkEditTarget>()
                 ?? counter.gameObject.AddComponent<ContentEditorArtworkEditTarget>();
-            target.BindPlacement(
-                new ContentEditorArtworkPlacement(
-                    ContentPackEditorField.CreateOptional(
-                        themeRecord,
-                        layout,
-                        nameof(SourceRectLayout.X),
-                        typeof(int),
-                        attachOwner: attach
-                    ),
-                    ContentPackEditorField.CreateOptional(
-                        themeRecord,
-                        layout,
-                        nameof(SourceRectLayout.Y),
-                        typeof(int),
-                        attachOwner: attach
-                    )
-                )
-            );
+            target.BindPlacement(new ContentEditorArtworkPlacement(fields[0], fields[1]));
         }
+
+        RectTransform indicator = hud.SaveIndicatorTransform;
+        foreach (
+            var imageTarget in indicator.GetComponentsInChildren<ContentEditorArtworkEditTarget>()
+        )
+            imageTarget.Clear();
+        if (!indicator.TryGetComponent<RawImage>(out var hitArea))
+        {
+            hitArea = indicator.gameObject.AddComponent<RawImage>();
+            hitArea.color = Color.clear;
+        }
+        ContentPackEditorField[] bounds = ContentEditorArtworkPlacement.CreateRectangleFields(
+            themeRecord,
+            hudLayout,
+            nameof(TacticalHUDLayout.SaveIndicatorSourceLayout),
+            UILayout.GetSourceRect(indicator),
+            attach
+        );
+        ContentPackEditorField artwork = surfaceFields.FirstOrDefault(field =>
+            field.Container?.Name == nameof(FactionTheme.SaveIndicatorAnimation)
+            && field.MemberName == nameof(SpriteSheetAnimationTheme.ImagePath)
+        );
+        ContentEditorArtworkEditTarget saveTarget =
+            indicator.GetComponent<ContentEditorArtworkEditTarget>()
+            ?? indicator.gameObject.AddComponent<ContentEditorArtworkEditTarget>();
+        saveTarget.Bind(
+            artwork ?? bounds[0],
+            artwork ?? bounds[0],
+            OpenArtwork,
+            default,
+            default,
+            null,
+            new[] { new ContentEditorArtworkPlacement(bounds[0], bounds[1]) }
+        );
     }
 
     /// <summary>
@@ -788,8 +840,9 @@ public sealed class ContentEditorArtworkWindowPreview
         if (category == null || !_windowNames.TryGetValue(category, out string[] names))
             return windows;
 
-        foreach (string windowName in names)
+        foreach (string panel in names)
         {
+            string windowName = GetPreviewWindowName(panel);
             if (
                 category == activeCategory
                 && activeWindowName != null
@@ -813,11 +866,14 @@ public sealed class ContentEditorArtworkWindowPreview
 
         GetSourceBounds(windows, out int sourceWidth, out int sourceHeight);
         Rect bounds = ((RectTransform)transform).rect;
+        bool fullScreen = activeCategory == "Strategy view";
+        int padding = fullScreen ? 0 : _surfacePadding;
         float scale = Mathf.Min(
-            _maximumScale,
-            (bounds.width - _surfacePadding * 2f) / sourceWidth,
-            (bounds.height - _surfacePadding * 2f) / sourceHeight
+            (bounds.width - padding * 2f) / sourceWidth,
+            (bounds.height - padding * 2f) / sourceHeight
         );
+        if (!fullScreen)
+            scale = Mathf.Min(_maximumScale, scale);
         scale = Mathf.Max(0.1f, scale);
         Vector2 offset = Vector2.zero;
         if (CanZoom)
@@ -840,7 +896,7 @@ public sealed class ContentEditorArtworkWindowPreview
         {
             RectInt source = GetSourceRect(window);
             float centered = (bounds.height - source.height * scale) * 0.5f;
-            float y = CanZoom ? centered - offset.y : Mathf.Max(_surfacePadding, centered);
+            float y = CanZoom ? centered - offset.y : Mathf.Max(padding, centered);
             window.anchorMin = window.anchorMax = window.pivot = Vector2.up;
             window.anchoredPosition = new Vector2(x, -y);
             window.localScale = Vector3.one * scale;
@@ -870,18 +926,37 @@ public sealed class ContentEditorArtworkWindowPreview
     /// <param name="surfaceFields">The selected interface surface's theme fields.</param>
     /// <param name="assets">The working pack's resolved artwork.</param>
     /// <param name="state">The interaction state displayed by compatible controls.</param>
+    /// <param name="panel">The gameplay panel currently shown.</param>
+    /// <param name="content">The project records used to render this preview.</param>
     private void AttachEditCommands(
         RectTransform window,
         IReadOnlyList<ContentPackEditorField> themeFields,
         IReadOnlyList<ContentPackEditorField> surfaceFields,
         ContentAssets assets,
-        ContentEditorArtworkPreviewState state
+        ContentEditorArtworkPreviewState state,
+        string panel,
+        ContentEditorArtworkPreviewContent content
     )
     {
         Dictionary<string, ContentPackEditorField> fieldsByAddress = new(StringComparer.Ordinal);
         foreach (ContentPackEditorField field in surfaceFields)
             RegisterFieldAddress(field, assets, fieldsByAddress);
-        bool filterSelector = window.TryGetComponent<GalacticInformationDisplayView>(out _);
+        bool filterSelector = window.TryGetComponent(out GalacticInformationDisplayView display);
+        Dictionary<RawImage, ContentPackEditorField> displayIcons = filterSelector
+            ? GetDisplayIconFields(display, surfaceFields)
+            : null;
+        var finderPanel = FinderPanels.FirstOrDefault(item => item.Name == panel);
+        string finderBackground = finderPanel.BackgroundMember;
+        IReadOnlyList<FinderWindowTab> finderTabs = window.TryGetComponent(
+            out FinderWindowView finder
+        )
+            ? content.GetFinderTabs(finderPanel.Mode)
+            : Array.Empty<FinderWindowTab>();
+        bool planetaryResult =
+            window.TryGetComponent(out BattleAlertWindowView battle)
+            && battle.UsesPlanetaryResultLayout;
+        bool encyclopedia = window.TryGetComponent<EncyclopediaWindowView>(out _);
+        bool fleet = window.TryGetComponent<FleetWindowView>(out _);
         foreach (RawImage image in window.GetComponentsInChildren<RawImage>(true))
         {
             if (!image.gameObject.activeInHierarchy || !image.enabled)
@@ -934,19 +1009,38 @@ public sealed class ContentEditorArtworkWindowPreview
                 continue;
             }
             Texture releasedTexture = image.texture;
-            ContentPackEditorField releasedField = ResolveBoundField(image, surfaceFields);
+            int tabIndex = finder != null ? finder.GetTabIndex(image) : -1;
+            bool finderTab = tabIndex >= 0 && tabIndex < finderTabs.Count;
+            bool encyclopediaTab = encyclopedia && image.transform.parent.name == "Tabs";
+            ContentPackEditorField releasedField;
+            if (finderBackground != null && image.name == "BackgroundImage")
+                releasedField = surfaceFields.FirstOrDefault(field =>
+                    field.MemberName == finderBackground
+                );
+            else if (displayIcons != null && displayIcons.TryGetValue(image, out var iconField))
+                releasedField = iconField;
+            else if (finderTab)
+                releasedField = content.GetFinderTabField(
+                    finderTabs[tabIndex],
+                    tabIndex == 0,
+                    surfaceFields
+                );
+            else
+                releasedField =
+                    ResolveBoundField(image, surfaceFields)
+                    ?? ResolveTextureField(releasedTexture, fieldsByAddress, assets);
             ContentEditorArtworkPlacement advisorPlacement = ResolveAdvisorPlacement(
                 image,
                 themeFields
             );
-            releasedField ??= ResolveTextureField(releasedTexture, fieldsByAddress, assets);
             RawImagePressVisual visual = image.GetComponent<RawImagePressVisual>();
             Texture authoredHoverTexture = visual?.PressedTexture;
             ContentPackEditorField hoverField = ResolveCompanionStateField(
                 releasedField,
-                themeFields
+                finderTab ? surfaceFields : themeFields
             );
-            hoverField ??= ResolveTextureField(authoredHoverTexture, fieldsByAddress, assets);
+            if (!finderTab)
+                hoverField ??= ResolveTextureField(authoredHoverTexture, fieldsByAddress, assets);
             hoverField ??= releasedField;
             if (releasedField == null && hoverField == null && advisorPlacement == null)
                 continue;
@@ -974,7 +1068,25 @@ public sealed class ContentEditorArtworkWindowPreview
                 advisorPlacement == null
                     ? ResolvePlacementFields(releasedField, hoverField, themeFields)
                     : new[] { advisorPlacement };
-            XElement owner = releasedField?.XmlElement.Parent;
+            if (fleet && GetFleetArtworkPlacement(releasedField) is { } fleetPlacement)
+                placements = new[] { fleetPlacement };
+            XElement owner = releasedField?.Container;
+            if (
+                planetaryResult
+                && owner?.Parent?.Name.LocalName == nameof(StrategyWindowsTheme.BattleAlert)
+                && owner.Name.LocalName.StartsWith("Result", StringComparison.Ordinal)
+                && owner.Name.LocalName.EndsWith("Button", StringComparison.Ordinal)
+                && System.Enum.TryParse(owner.Name.LocalName[6..^6], out BattleResultCategory _)
+            )
+                placements = new[]
+                {
+                    ContentEditorArtworkPlacement.CreateRectangle(
+                        releasedField.Record,
+                        owner.Parent,
+                        "Planetary" + owner.Name.LocalName[..^6] + "Layout",
+                        UILayout.GetSourceRect(image.rectTransform)
+                    ),
+                };
             if (
                 placements.Count == 0
                 && releasedField?.Group == nameof(FactionTheme.GalaxyBackground)
@@ -1008,21 +1120,57 @@ public sealed class ContentEditorArtworkWindowPreview
                 );
                 placements = new[] { new ContentEditorArtworkPlacement(x, y) };
             }
-            if (
-                placements.Count == 0
-                && window.GetComponent<EncyclopediaWindowView>() != null
-                && owner?.Name.LocalName is "CloseButton" or "TopicButton" or "IndexButton"
-                && owner.Element(nameof(WindowButtonImageTheme.SourceLayout)) == null
-            )
-                placements = new[]
+            if (placements.Count == 0 && owner != null)
+            {
+                RectInt rect = UILayout.GetSourceRect(image.rectTransform);
+                if (displayIcons?.ContainsKey(image) == true)
                 {
-                    ContentEditorArtworkPlacement.CreateRectangle(
-                        releasedField.Record,
-                        owner,
-                        nameof(WindowButtonImageTheme.SourceLayout),
-                        UILayout.GetSourceRect(image.rectTransform)
-                    ),
-                };
+                    XElement row = owner.Element(
+                        nameof(GalacticInformationFilterTheme.RowSourceLayout)
+                    );
+                    rect.position -= new Vector2Int(
+                        (int?)row?.Element(nameof(SourceRectLayout.X)) ?? 0,
+                        (int?)row?.Element(nameof(SourceRectLayout.Y)) ?? 0
+                    );
+                    placements = new[]
+                    {
+                        ContentEditorArtworkPlacement.CreateRectangle(
+                            releasedField.Record,
+                            owner,
+                            nameof(GalacticInformationFilterTheme.IconSourceLayout),
+                            rect
+                        ),
+                    };
+                }
+                else if (
+                    releasedField.ContainerType == typeof(WindowButtonImageTheme)
+                    && (
+                        finderTab
+                        || encyclopediaTab
+                        || owner.Parent?.Name.LocalName == nameof(StrategyWindowsTheme.Finder)
+                        || (
+                            encyclopedia
+                            && owner.Name.LocalName
+                                is "CloseButton"
+                                    or "TopicButton"
+                                    or "IndexButton"
+                        )
+                    )
+                )
+                {
+                    if (finderTab || encyclopediaTab)
+                        rect.position = Vector2Int.zero;
+                    placements = new[]
+                    {
+                        ContentEditorArtworkPlacement.CreateRectangle(
+                            releasedField.Record,
+                            owner,
+                            nameof(WindowButtonImageTheme.SourceLayout),
+                            rect
+                        ),
+                    };
+                }
+            }
             BindArtwork(
                 image,
                 releasedField,
@@ -1033,6 +1181,104 @@ public sealed class ContentEditorArtworkWindowPreview
                 ResolveInteractionArea(image, window)
             );
         }
+    }
+
+    /// <summary>
+    /// Associates each selector icon with the theme row rendered in its slot.
+    /// </summary>
+    /// <param name="view">The rendered galactic information selector.</param>
+    /// <param name="fields">The editable selector artwork.</param>
+    /// <returns>The artwork fields by their rendered image.</returns>
+    private static Dictionary<RawImage, ContentPackEditorField> GetDisplayIconFields(
+        GalacticInformationDisplayView view,
+        IReadOnlyList<ContentPackEditorField> fields
+    )
+    {
+        Dictionary<RawImage, ContentPackEditorField> icons = new();
+        foreach (ContentPackEditorField field in fields)
+        {
+            if (field.MemberName != nameof(GalacticInformationFilterTheme.IconImagePath))
+                continue;
+            XElement row = field.Container;
+            XElement category = row
+                ?.AncestorsAndSelf(nameof(GalacticInformationCategoryTheme))
+                .FirstOrDefault();
+            if (category == null)
+                continue;
+            int categoryIndex = category.ElementsBeforeSelf(category.Name).Count();
+            int? filterIndex = row == category ? null : row.ElementsBeforeSelf(row.Name).Count();
+            RawImage icon = view.GetIconImage(categoryIndex, filterIndex);
+            if (icon != null)
+                icons[icon] = field;
+        }
+        return icons;
+    }
+
+    /// <summary>
+    /// Binds repeated fleet artwork to the window layout used by every rendered row or card.
+    /// </summary>
+    /// <param name="field">The theme field supplying the image.</param>
+    /// <returns>The image's displacement settings when it belongs to a shared row or card.</returns>
+    private static ContentEditorArtworkPlacement GetFleetArtworkPlacement(
+        ContentPackEditorField field
+    )
+    {
+        string member = field?.MemberName switch
+        {
+            nameof(UnitTileIcons.FleetListIconImagePath) => nameof(
+                FleetWindowLayout.ListIconOffset
+            ),
+            nameof(UnitTileIcons.FleetListEnrouteIconImagePath) => nameof(
+                FleetWindowLayout.ListEnrouteOverlayOffset
+            ),
+            nameof(UnitTileIcons.FleetListDamagedIconImagePath) => nameof(
+                FleetWindowLayout.ListDamagedOverlayOffset
+            ),
+            nameof(UnitTileIcons.FleetListSelectionImagePath) => nameof(
+                FleetWindowLayout.ListSelectionOffset
+            ),
+            nameof(UnitTileIcons.FleetStarfightersBadgeImagePath) => nameof(
+                FleetWindowLayout.ListStarfighterBadgeOffset
+            ),
+            nameof(UnitTileIcons.FleetTroopsBadgeImagePath) => nameof(
+                FleetWindowLayout.ListTroopBadgeOffset
+            ),
+            nameof(UnitTileIcons.FleetPersonnelBadgeImagePath) => nameof(
+                FleetWindowLayout.ListPersonnelBadgeOffset
+            ),
+            nameof(UnitTileIcons.FleetDetailSelectionImagePath) => nameof(
+                FleetWindowLayout.DetailCardSelectionOffset
+            ),
+            nameof(UnitTileIcons.FleetConstructionSmallImagePath) => nameof(
+                FleetWindowLayout.DetailCardBackgroundOffset
+            ),
+            _ => null,
+        };
+        if (member == null)
+            return null;
+        XElement strategy =
+            field.Record.Element.Element(nameof(FactionTheme.StrategyWindows))
+            ?? new XElement(nameof(FactionTheme.StrategyWindows));
+        XElement fleet =
+            strategy.Element(nameof(StrategyWindowsTheme.Fleet))
+            ?? new XElement(nameof(StrategyWindowsTheme.Fleet));
+        XElement layout =
+            fleet.Element(nameof(FleetWindowTheme.Layout))
+            ?? new XElement(nameof(FleetWindowTheme.Layout));
+        return ContentEditorArtworkPlacement.CreatePoint(
+            field.Record,
+            layout,
+            member,
+            attachOwner: () =>
+            {
+                if (strategy.Parent == null)
+                    field.Record.Element.Add(strategy);
+                if (fleet.Parent == null)
+                    strategy.Add(fleet);
+                if (layout.Parent == null)
+                    fleet.Add(layout);
+            }
+        );
     }
 
     /// <summary>
@@ -1176,6 +1422,10 @@ public sealed class ContentEditorArtworkWindowPreview
                 continue;
             AddPlacementLayout(layouts, owner.Element(nameof(GalaxyBackground.SourcePosition)));
             AddPlacementLayout(layouts, owner.Element("SourceLayout"));
+            AddPlacementLayout(
+                layouts,
+                owner.Element(nameof(GalacticInformationFilterTheme.IconSourceLayout))
+            );
             if (owner.Name.LocalName == nameof(StrategyHudButtonTheme))
             {
                 AddPlacementLayout(
@@ -1473,7 +1723,7 @@ public sealed class ContentEditorArtworkWindowPreview
             .FirstOrDefault(candidate => target?.transform.IsChildOf(candidate) == true);
         RectTransform coordinates = target?.transform.parent as RectTransform;
         if (
-            target == null
+            !CanDragArtwork(target)
             || window == null
             || coordinates == null
             || !target.BeginMove(eventData)
@@ -1680,16 +1930,24 @@ public sealed class ContentEditorArtworkWindowPreview
                 .Select(target =>
                 {
                     bool hit = target.TryHitScreenPoint(position, camera, out bool onArtwork);
-                    return (Target: target, Hit: hit, DirectPlacement: onArtwork && target.CanMove);
+                    return (Target: target, Hit: hit, OnArtwork: onArtwork);
                 })
                 .Where(candidate => candidate.Hit)
-                .OrderByDescending(candidate => candidate.DirectPlacement)
+                .OrderByDescending(candidate =>
+                    fromPress
+                    && candidate.Target.IsSelectedForPlacement
+                    && CanDragArtwork(candidate.Target)
+                )
+                .ThenBy(candidate => candidate.Target.IsBackdrop)
+                .ThenByDescending(candidate =>
+                    candidate.OnArtwork && (!fromPress || CanDragArtwork(candidate.Target))
+                )
                 .ThenBy(candidate =>
                 {
-                    if (!candidate.Target.IsContentRegion)
+                    if (fromPress && !candidate.Target.IsContentRegion)
                         return 0f;
-                    Rect area = ((RectTransform)candidate.Target.transform).rect;
-                    return area.width * area.height;
+                    Rect rect = ((RectTransform)candidate.Target.transform).rect;
+                    return rect.width * rect.height;
                 })
                 .ThenByDescending(candidate => candidate.Target.GetComponent<Graphic>().depth)
                 .ThenBy(candidate =>

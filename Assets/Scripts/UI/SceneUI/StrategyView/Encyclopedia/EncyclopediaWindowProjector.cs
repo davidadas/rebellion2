@@ -247,43 +247,16 @@ internal static class EncyclopediaWindowProjector
         {
             EncyclopediaWindowTab tab = EncyclopediaWindowTabCatalog.GetTab(index);
             tabs.Add(
-                new EncyclopediaTabRenderData(
+                EncyclopediaTabRenderData.FromTheme(
+                    theme,
                     tab,
-                    GetTabTexture(uiContext, theme, tab, tab == activeTab)
+                    tab == activeTab,
+                    uiContext.GetTexture
                 )
             );
         }
 
         return EncyclopediaWindowRenderData.Copy(tabs);
-    }
-
-    /// <summary>
-    /// Resolves one semantic database tab texture.
-    /// </summary>
-    /// <param name="uiContext">The current UI texture context.</param>
-    /// <param name="theme">The current faction Encyclopedia theme.</param>
-    /// <param name="tab">The semantic database tab.</param>
-    /// <param name="active">Whether the tab is selected.</param>
-    /// <returns>The resolved tab texture.</returns>
-    private static Texture GetTabTexture(
-        UIContext uiContext,
-        EncyclopediaWindowTheme theme,
-        EncyclopediaWindowTab tab,
-        bool active
-    )
-    {
-        string path = tab switch
-        {
-            EncyclopediaWindowTab.AllDatabases => theme?.AllDatabasesButton?.GetImagePath(active),
-            EncyclopediaWindowTab.Systems => theme?.SystemsButton?.GetImagePath(active),
-            EncyclopediaWindowTab.Ships => theme?.ShipButton?.GetImagePath(active),
-            EncyclopediaWindowTab.Facilities => theme?.FacilityButton?.GetImagePath(active),
-            EncyclopediaWindowTab.Missions => theme?.MissionsButton?.GetImagePath(active),
-            EncyclopediaWindowTab.Troops => theme?.TroopButton?.GetImagePath(active),
-            EncyclopediaWindowTab.Personnel => theme?.PersonnelButton?.GetImagePath(active),
-            _ => null,
-        };
-        return uiContext.GetTexture(path);
     }
 
     /// <summary>

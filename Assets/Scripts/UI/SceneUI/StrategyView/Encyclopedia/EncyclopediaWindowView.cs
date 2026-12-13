@@ -43,6 +43,7 @@ public sealed class EncyclopediaWindowView : MonoBehaviour
 
     private readonly List<Button> boundDialogButtons = new List<Button>();
     private readonly List<UnityAction> dialogButtonListeners = new List<UnityAction>();
+    private readonly Dictionary<RectTransform, RectInt> layoutDefaults = new();
     private EncyclopediaWindowRenderData lastData;
     private Texture defaultOverlayFrameTexture;
     private Texture defaultButtonStripTexture;
@@ -586,7 +587,7 @@ public sealed class EncyclopediaWindowView : MonoBehaviour
     /// <param name="texture">The current-state texture.</param>
     /// <param name="pressedTexture">The pressed-state texture.</param>
     /// <param name="index">The authored button slot.</param>
-    private static void SetDialogButton(
+    private void SetDialogButton(
         RawImage image,
         RawImagePressVisual pressVisual,
         Button[] buttons,
@@ -607,34 +608,10 @@ public sealed class EncyclopediaWindowView : MonoBehaviour
             return;
         }
 
-        ApplyButtonLayout(image, sourceRect, texture);
+        UILayout.ApplyImageLayout(image, sourceRect, layoutDefaults, texture);
         pressVisual.SetInteractiveTextures(texture, pressedTexture);
         if (buttons != null && index >= 0 && index < buttons.Length && buttons[index] != null)
             buttons[index].interactable = true;
-    }
-
-    /// <summary>
-    /// Applies configured source-space bounds or preserves right alignment by texture size.
-    /// </summary>
-    /// <param name="image">The command-button image to lay out.</param>
-    /// <param name="sourceRect">The optional configured source-space bounds.</param>
-    /// <param name="texture">The resolved command-button texture.</param>
-    private static void ApplyButtonLayout(RawImage image, RectInt? sourceRect, Texture texture)
-    {
-        if (!sourceRect.HasValue)
-        {
-            UILayout.SetRightAlignedImageSize(image, texture);
-            return;
-        }
-
-        RectInt layout = sourceRect.Value;
-        UILayout.SetSourceRect(
-            image.rectTransform,
-            layout.x,
-            layout.y,
-            layout.width,
-            layout.height
-        );
     }
 
     /// <summary>

@@ -180,6 +180,29 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.PlanetSector
         }
 
         [Test]
+        public void Open_WithSwapButtonArtwork_AppliesBothButtonStates()
+        {
+            const string normal = "Pack/Factions/Alliance/Strategy/Messages/Images/advice";
+            const string pressed = "Pack/Factions/Empire/Strategy/Messages/Images/advice";
+            _controller = CreateController(
+                new PlanetSectorWindowLayout
+                {
+                    SwapButtonImagePath = normal,
+                    SwapButtonPressedImagePath = pressed,
+                }
+            );
+            _controller.Initialize(_actions, _actions, _actions, _actions, (_, _) => { }, _ => { });
+
+            Assert.That(_controller.Open(_sector), Is.True);
+
+            RawImagePressVisual swap = GetOpenView(out _)
+                .GetComponentsInChildren<RawImagePressVisual>()
+                .Single(control => control.name == "SwapButtonImage");
+            Assert.That(swap.ReleasedTexture, Is.SameAs(_uiContext.GetTexture(normal)));
+            Assert.That(swap.PressedTexture, Is.SameAs(_uiContext.GetTexture(pressed)));
+        }
+
+        [Test]
         public void Open_ExistingSector_ReturnsFalseWithoutAdditionalWindow()
         {
             bool first = _controller.Open(_planetSector);

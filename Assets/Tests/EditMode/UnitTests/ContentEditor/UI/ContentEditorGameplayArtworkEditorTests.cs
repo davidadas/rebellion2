@@ -141,7 +141,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             Button("SaveArtwork").onClick.Invoke();
 
             CollectionAssert.AreEqual(
-                new[] { "Entity", "Travel", "Captured", "Damage" },
+                new[] { "Travel", "Entity", "Captured", "Damage" },
                 officer.GetField("ArtworkLayerOrder").Values
             );
             CollectionAssert.AreEqual(
@@ -170,7 +170,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .Single(record => record.Kind == "Officer" && record.ID == officer.ID);
 
             CollectionAssert.AreEqual(
-                new[] { "Entity", "Travel", "Captured", "Damage" },
+                new[] { "Travel", "Entity", "Captured", "Damage" },
                 restored.GetField("ArtworkLayerOrder").Values
             );
         }
@@ -185,7 +185,7 @@ namespace Rebellion.Tests.ContentEditor.UI
 
             Assert.IsFalse(Button("SaveArtwork").interactable);
             CollectionAssert.AreEqual(
-                new[] { "Captured", "Injured", "Travel", "Portrait" },
+                new[] { "Captured", "Injured", "Portrait", "Travel" },
                 LayerNames()
             );
         }
@@ -200,7 +200,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             Button("RedoArtwork").onClick.Invoke();
 
             CollectionAssert.AreEqual(
-                new[] { "Injured", "Captured", "Travel", "Portrait" },
+                new[] { "Injured", "Captured", "Portrait", "Travel" },
                 LayerNames()
             );
         }
@@ -214,7 +214,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             Button("CurrentPreview").onClick.Invoke();
 
             CollectionAssert.AreEqual(
-                new[] { "Captured", "Injured", "Travel", "Portrait" },
+                new[] { "Captured", "Injured", "Portrait", "Travel" },
                 LayerNames()
             );
         }
@@ -230,7 +230,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             Button("CurrentPreview").onClick.Invoke();
 
             CollectionAssert.AreEqual(
-                new[] { "Injured", "Captured", "Travel", "Portrait" },
+                new[] { "Injured", "Captured", "Portrait", "Travel" },
                 LayerNames()
             );
         }
@@ -271,7 +271,7 @@ namespace Rebellion.Tests.ContentEditor.UI
 
             Assert.IsFalse(workspace.gameObject.activeSelf);
             CollectionAssert.AreEqual(
-                new[] { "Entity", "Travel", "Captured", "Damage" },
+                new[] { "Travel", "Entity", "Captured", "Damage" },
                 officer.GetField("ArtworkLayerOrder").Values
             );
         }
