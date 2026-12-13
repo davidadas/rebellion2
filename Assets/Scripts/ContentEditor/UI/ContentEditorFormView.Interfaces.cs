@@ -1304,8 +1304,7 @@ public sealed partial class ContentEditorFormView
                 Color.black,
                 default,
                 (field, value) => SubmitField(field, new[] { value }),
-                HandleFieldChanged,
-                ReportValidationError
+                HandleFieldChanged
             );
             fieldScroll.SetContentHeight(
                 y + picker.SetLayout(4, y, width - 8) + 12,
@@ -1441,8 +1440,7 @@ public sealed partial class ContentEditorFormView
                 artworkSectorPreview.DefaultBackgroundColor,
                 default,
                 (field, value) => SubmitField(field, new[] { value }),
-                HandleFieldChanged,
-                ReportValidationError
+                HandleFieldChanged
             );
             y += picker.SetLayout(4, y, width - 8) + 12;
             PlaceSectorBackgroundColorAction(element, y, width);

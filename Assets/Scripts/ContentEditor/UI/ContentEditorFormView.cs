@@ -337,6 +337,26 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         fieldViews.FirstOrDefault(view =>
             view.gameObject.activeInHierarchy && view.HasRejectedDraft
         );
+    internal bool HasPendingEdits =>
+        RejectedField != null
+        || colorPickers.Any(picker => picker.HasDraft)
+        || firingArcEditor?.HasDraft == true;
+
+    /// <summary>
+    /// Restores the accepted values for the local inputs that still have edits.
+    /// </summary>
+    internal void DiscardPendingEdits()
+    {
+        foreach (ContentEditorFieldView row in fieldViews.ToArray())
+            if (row.isActiveAndEnabled && row.HasRejectedDraft)
+                row.RevertDraft();
+        foreach (ContentEditorColorPickerView picker in colorPickers)
+            if (picker.HasDraft)
+                picker.RevertDraft();
+        // A rejected field can defer an otherwise valid arc edit.
+        if (firingArcEditor?.HasDraft == true && !firingArcEditor.Commit())
+            firingArcEditor.RevertDraft();
+    }
 
     /// <summary>
     /// Connects the authored form controls before displaying any fields.
@@ -510,7 +530,6 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 .onValueChanged.RemoveListener(SetIllustrationBackgroundVisible);
         foreach (ContentEditorFieldView field in fieldViews)
         {
-            field.ValidationFailed -= ReportValidationError;
             field.Submitted -= SubmitField;
             field.ValidationRequested -= ValidateField;
             field.SelectionRequested -= RequestSelection;
@@ -579,7 +598,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// Commits visible drafts and reports whether the form can be left safely.
     /// </summary>
     /// <returns>True when every pending field edit has been accepted.</returns>
-    public bool Commit() => firingArcEditor?.Commit() != false && CommitFieldDrafts();
+    public bool Commit() => CommitFieldDrafts() && firingArcEditor?.Commit() != false;
 
     /// <summary>
     /// Commits regular fields before accepting an edit to the selected firing arc.
@@ -4504,8 +4523,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                     theme.GetPrimaryColor()
                 ),
                 (submittedField, value) => SubmitField(submittedField, new[] { value }),
-                HandleFieldChanged,
-                ReportValidationError
+                HandleFieldChanged
             );
             rowHeight = Mathf.Max(
                 rowHeight,
@@ -7601,7 +7619,6 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 fieldTemplate,
                 fieldScroll.ScrollArea.ContentRoot
             );
-            created.ValidationFailed += ReportValidationError;
             created.Submitted += SubmitField;
             created.TextDraftChanged += PreviewFieldDraft;
             created.ValidationRequested += ValidateField;

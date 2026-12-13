@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Xml.Linq;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -26,6 +27,8 @@ public sealed class ContentEventFieldRow : MonoBehaviour
 
     [SerializeField]
     private LayoutElement layout;
+
+    internal XElement Owner { get; set; }
 
     /// <summary>
     /// Binds a field without treating the displayed value as a new edit.
@@ -107,6 +110,21 @@ public sealed class ContentEventFieldRow : MonoBehaviour
         TMP_InputField field = multiline.isFocused ? multiline : input;
         if (field.isFocused)
             field.onEndEdit.Invoke(field.text);
+    }
+
+    /// <summary>
+    /// Focuses the visible control so the value can be corrected immediately.
+    /// </summary>
+    internal void Focus()
+    {
+        if (dropdown.gameObject.activeSelf)
+        {
+            dropdown.Select();
+            return;
+        }
+        TMP_InputField field = multiline.gameObject.activeSelf ? multiline : input;
+        field.Select();
+        field.ActivateInputField();
     }
 
     /// <summary>

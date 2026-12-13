@@ -197,6 +197,32 @@ public sealed class ContentEditorXmlView : MonoBehaviour
         input.GetComponent<TextInputHistory>().Replace(text, undoEdit, redoEdit);
 
     /// <summary>
+    /// Places the source cursor at a validation error without changing the draft.
+    /// </summary>
+    internal void FocusLocation(int line, int position)
+    {
+        string text = input.text;
+        int cursor = 0;
+        while (line > 1 && cursor < text.Length)
+        {
+            char character = text[cursor++];
+            if (character == '\r' && cursor < text.Length && text[cursor] == '\n')
+                cursor++;
+            if (character is '\r' or '\n')
+                line--;
+        }
+        while (position > 1 && cursor < text.Length && text[cursor] is not ('\r' or '\n'))
+        {
+            cursor++;
+            position--;
+        }
+        input.Select();
+        input.ActivateInputField();
+        input.stringPosition = cursor;
+        input.ForceLabelUpdate();
+    }
+
+    /// <summary>
     /// Shows draft commands for the event and optionally opens its source without resetting edits.
     /// </summary>
     /// <param name="showSource">Whether to show the editable event source.</param>

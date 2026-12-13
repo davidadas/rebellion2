@@ -201,7 +201,6 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
     internal event Action<int> VersionChanged;
     internal event Action CriteriaChanged;
     internal event Action<string[]> IconsRequested;
-    internal event Action DiagnosticsRequested;
     internal event Action<string, string, Action, string> FailureRequested;
     internal bool IsOpen => gameObject.activeSelf;
     internal bool IsChangingFiles => browseLocked;
@@ -949,11 +948,6 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
         );
         OnRectTransformDimensionsChange();
     }
-
-    /// <summary>
-    /// Opens the host's diagnostic log for a failure without a known editable target.
-    /// </summary>
-    internal void RequestDiagnostics() => DiagnosticsRequested?.Invoke();
 
     /// <summary>
     /// Keeps the correction beside the error and asks the host to present the same actionable failure.

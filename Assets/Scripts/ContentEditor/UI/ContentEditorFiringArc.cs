@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using Rebellion.Game.ShipComponents;
 using TMPro;
 using UnityEngine;
@@ -63,6 +64,14 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
     private int SummaryTop => arcs.Count > 1 ? 70 : 33;
     internal int Height => SummaryTop + (showOptions ? 140 : 24);
     internal event Action LayoutChanged;
+    internal bool HasDraft =>
+        isActiveAndEnabled
+        && arcs.Count > 0
+        && AngleInputs()
+            .Any(input =>
+                input?.isActiveAndEnabled == true
+                && input.text != FormatAngle(GetAngle(arcs[selected], input))
+            );
 
     /// <summary>
     /// Connects the firing-arc controls to the selected region.
@@ -70,13 +79,19 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
     private void Awake()
     {
         options?.onClick.AddListener(ToggleOptions);
-        region?.onValueChanged.AddListener(SelectRegion);
+        region?.onValueChanged.AddListener(index =>
+        {
+            if (Commit())
+                SelectRegion(index);
+            else
+                region.SetValueWithoutNotify(selected);
+        });
         foreach (TMP_InputField input in AngleInputs())
         {
             if (input == null)
                 continue;
             input.onValueChanged.AddListener(value => PreviewAngle(input, value));
-            input.onEndEdit.AddListener(value => EditAngle(input, value));
+            input.onEndEdit.AddListener(_ => Commit());
         }
         addFire?.onClick.AddListener(() => AddArc(FiringArcMode.Fire));
         addBlock?.onClick.AddListener(() => AddArc(FiringArcMode.Blocked));
@@ -99,6 +114,7 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
         Action<IReadOnlyList<FiringArcSector>, int> show
     )
     {
+        bool preserveDraft = !newMount && !submitting && HasDraft;
         authored = mount.HasCustomFiringArc;
         arcs = mount.FiringArcs is { Count: > 0 }
             ? mount.FiringArcs
@@ -130,7 +146,7 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
         if (reset != null)
             reset.gameObject.SetActive(authored);
         FitOptions();
-        Show(arcs);
+        Show(arcs, preserveDraft);
     }
 
     /// <summary>
@@ -227,9 +243,26 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
         FiringArcSector current = arcs[selected];
         FiringArcSector edited = current;
         foreach (TMP_InputField input in AngleInputs())
-            if (input?.isActiveAndEnabled == true)
-                edited = ReadAngleEdit(edited, input, input.text) ?? edited;
-        return edited == current || SubmitCoverage(ReplaceSelected(edited), selected);
+            if (
+                input?.isActiveAndEnabled == true
+                && !TryReadAngleEdit(edited, input, input.text, out edited)
+            )
+                return false;
+        if (edited != current)
+            return SubmitCoverage(ReplaceSelected(edited), selected);
+        if (HasDraft)
+            Show(arcs);
+        return true;
+    }
+
+    /// <summary>
+    /// Restores the accepted coverage and clears the local angle edit history.
+    /// </summary>
+    internal void RevertDraft()
+    {
+        Show(arcs);
+        foreach (TMP_InputField input in AngleInputs())
+            input?.GetComponent<TextInputHistory>()?.ClearHistory();
     }
 
     /// <summary>
@@ -277,20 +310,9 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
     {
         if (arcs.Count == 0)
             return;
-        FiringArcSector changed = ReadAngleEdit(arcs[selected], input, value);
-        preview?.Invoke(changed == null ? arcs : ReplaceSelected(changed), selected);
-    }
-
-    /// <summary>
-    /// Commits a valid angle edit to the selected region.
-    /// </summary>
-    /// <param name="input">The angle input being edited.</param>
-    /// <param name="value">The proposed numeric text.</param>
-    private void EditAngle(TMP_InputField input, string value)
-    {
-        if (arcs.Count == 0)
-            return;
-        EditFromModel(ReadAngleEdit(arcs[selected], input, value), complete: true);
+        FiringArcSector current = arcs[selected];
+        bool accepted = TryReadAngleEdit(current, input, value, out FiringArcSector edited);
+        preview?.Invoke(accepted && edited != current ? ReplaceSelected(edited) : arcs, selected);
     }
 
     /// <summary>
@@ -299,29 +321,27 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
     /// <param name="current">The current region, including other accepted angle edits.</param>
     /// <param name="input">The angle input being edited.</param>
     /// <param name="value">The proposed numeric text.</param>
-    /// <returns>The changed region, or null for invalid input.</returns>
-    private FiringArcSector ReadAngleEdit(
+    /// <param name="edited">The pending region after a valid edit.</param>
+    /// <returns>Whether the input is valid.</returns>
+    private bool TryReadAngleEdit(
         FiringArcSector current,
         TMP_InputField input,
-        string value
+        string value,
+        out FiringArcSector edited
     )
     {
-        float before =
-            input == bearing ? Center(current)
-            : input == width ? current.SweepDegrees
-            : input == bottom ? current.MinElevationDegrees
-            : current.MaxElevationDegrees;
+        edited = current;
+        if (value == FormatAngle(GetAngle(current, input)))
+            return true;
         if (
-            value == FormatAngle(before)
-            || !float.TryParse(
+            !float.TryParse(
                 value,
                 NumberStyles.Float,
                 CultureInfo.InvariantCulture,
                 out float angle
-            )
-            || !float.IsFinite(angle)
+            ) || !float.IsFinite(angle)
         )
-            return null;
+            return false;
 
         FiringArcSector changed = new()
         {
@@ -348,9 +368,16 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
             && changed.MinElevationDegrees == current.MinElevationDegrees
             && changed.MaxElevationDegrees == current.MaxElevationDegrees
         )
-            return null;
-        return changed;
+            return true;
+        edited = changed;
+        return true;
     }
+
+    private float GetAngle(FiringArcSector arc, TMP_InputField input) =>
+        input == bearing ? Center(arc)
+        : input == width ? arc.SweepDegrees
+        : input == bottom ? arc.MinElevationDegrees
+        : arc.MaxElevationDegrees;
 
     /// <summary>
     /// Adds a region of the selected mode to the mount.
@@ -417,13 +444,12 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
     /// Refreshes the selected region in the form and preview.
     /// </summary>
     /// <param name="regions">The mount's authored firing regions.</param>
-    private void Show(IReadOnlyList<FiringArcSector> regions)
+    private void Show(IReadOnlyList<FiringArcSector> regions, bool preserveDraft = false)
     {
         FiringArcSector arc = regions[selected];
-        bearing?.SetTextWithoutNotify(FormatAngle(Center(arc)));
-        width?.SetTextWithoutNotify(FormatAngle(arc.SweepDegrees));
-        bottom?.SetTextWithoutNotify(FormatAngle(arc.MinElevationDegrees));
-        top?.SetTextWithoutNotify(FormatAngle(arc.MaxElevationDegrees));
+        if (!preserveDraft)
+            foreach (TMP_InputField input in AngleInputs())
+                input?.SetTextWithoutNotify(FormatAngle(GetAngle(arc, input)));
         bool unlimited = arc.MinElevationDegrees == -90f && arc.MaxElevationDegrees == 90f;
         if (fullElevation != null)
         {
