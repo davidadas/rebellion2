@@ -337,6 +337,9 @@ public sealed partial class ContentEventEditorView : UIBehaviour
     /// <summary>
     /// Opens the inspector field at a rejected attribute's source position.
     /// </summary>
+    /// <param name="line">The one-based line in the event XML.</param>
+    /// <param name="position">The one-based column on that line.</param>
+    /// <param name="message">The schema validation error.</param>
     /// <returns>The field error to display, or null when the position needs the XML editor.</returns>
     internal string RevealValidationField(int line, int position, string message)
     {

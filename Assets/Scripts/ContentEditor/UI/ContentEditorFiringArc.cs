@@ -373,6 +373,12 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
         return true;
     }
 
+    /// <summary>
+    /// Reads the authored angle displayed by the given field.
+    /// </summary>
+    /// <param name="arc">The region to read.</param>
+    /// <param name="input">The field whose angle is needed.</param>
+    /// <returns>The angle in degrees.</returns>
     private float GetAngle(FiringArcSector arc, TMP_InputField input) =>
         input == bearing ? Center(arc)
         : input == width ? arc.SweepDegrees

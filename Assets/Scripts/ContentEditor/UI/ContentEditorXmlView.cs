@@ -199,6 +199,8 @@ public sealed class ContentEditorXmlView : MonoBehaviour
     /// <summary>
     /// Places the source cursor at a validation error without changing the draft.
     /// </summary>
+    /// <param name="line">The one-based line in the draft.</param>
+    /// <param name="position">The one-based column on that line.</param>
     internal void FocusLocation(int line, int position)
     {
         string text = input.text;

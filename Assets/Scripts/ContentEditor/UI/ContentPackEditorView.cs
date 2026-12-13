@@ -424,6 +424,8 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     public bool CanUndoText =>
         TextHistory()?.CanUndo == true || xml.HasDraft || form.RejectedField != null;
     public bool CanRedoText => RedoHistory()?.CanRedo == true;
+    private string XmlDiscardMessage =>
+        selectedRecord?.Kind == "GameEvent" ? "Discard event changes?" : "Discard XML changes?";
     private static string ShortcutModifier =>
         Application.platform is RuntimePlatform.OSXPlayer or RuntimePlatform.OSXEditor
             ? "Cmd"
@@ -3462,6 +3464,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <summary>
     /// Points to a rejected draft's field or source position when validation supplied one.
     /// </summary>
+    /// <param name="exception">The error raised when applying the draft.</param>
     private void ShowXmlDraftError(Exception exception)
     {
         // The serializer wraps schema failures and adds a line for the GameEvents root.
@@ -3514,6 +3517,8 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <summary>
     /// Resolves local input before replacing the current inspector.
     /// </summary>
+    /// <param name="next">The navigation to resume after an explicit discard.</param>
+    /// <returns>Whether navigation can proceed immediately.</returns>
     private bool TryLeaveInspector(Action next)
     {
         eventEditor?.CommitFocused();
@@ -3548,9 +3553,6 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         );
         return false;
     }
-
-    private string XmlDiscardMessage =>
-        selectedRecord?.Kind == "GameEvent" ? "Discard event changes?" : "Discard XML changes?";
 
     /// <summary>
     /// Restores any pending local canvas transfers before a project is discarded.

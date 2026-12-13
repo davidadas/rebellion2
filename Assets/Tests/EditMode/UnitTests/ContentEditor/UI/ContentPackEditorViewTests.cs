@@ -372,6 +372,10 @@ namespace Rebellion.Tests.ContentEditor.UI
             );
         }
 
+        /// <summary>
+        /// Chooses an action in the draft navigation prompt.
+        /// </summary>
+        /// <param name="label">The visible text of the action button.</param>
         private void ClickNavigationDecision(string label) =>
             view.GetComponentInChildren<ActionDialogView>()
                 .GetComponentsInChildren<Button>()
