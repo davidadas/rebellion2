@@ -76,6 +76,46 @@ namespace Rebellion.Tests.Gameplay
             _session.Dispose();
         }
 
+        [TestCase(1)]
+        [TestCase(0)]
+        public void ReplaceGame_SavedFighterAtHostilePlanet_ResolvesItsStationing(int hyperdrive)
+        {
+            Faction enemy = new() { InstanceID = "enemy" };
+            _game.GetFactions().Add(enemy);
+            Planet enemyPlanet = CreatePlanet("enemy-planet", _faction.InstanceID, 10);
+            _game.AttachNode(enemyPlanet, _planet.GetParent());
+            Starfighter fighter = new()
+            {
+                InstanceID = "displaced-squadron",
+                OwnerInstanceID = _faction.InstanceID,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+                MaxSquadronSize = 3,
+                CurrentSquadronSize = 3,
+                Hyperdrive = hyperdrive,
+            };
+            _game.AttachNode(fighter, enemyPlanet);
+            _game.ChangeOwnership(enemyPlanet, enemy.InstanceID);
+            MultiplayerSnapshot snapshot = MultiplayerSnapshotCodec.Capture(_game);
+            GameRoot restored = MultiplayerSnapshotCodec.Restore(snapshot.Payload, snapshot.Hash);
+
+            _session.ReplaceGame(restored);
+
+            Planet restoredHost = restored.GetSceneNodeByInstanceID<Planet>(enemyPlanet.InstanceID);
+            Assert.IsEmpty(restoredHost.GetAllStarfighters());
+            Starfighter repaired = restored.GetSceneNodeByInstanceID<Starfighter>(
+                fighter.InstanceID
+            );
+            if (hyperdrive > 0)
+            {
+                Assert.AreEqual(_planet.InstanceID, repaired.GetParentOfType<Planet>().InstanceID);
+                Assert.IsNotNull(repaired.Movement);
+            }
+            else
+            {
+                Assert.IsNull(repaired);
+            }
+        }
+
         [Test]
         public void ReplaceGame_QueuedProduction_RebuildsPriorityWithoutChangingSavedSequences()
         {

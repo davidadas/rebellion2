@@ -2670,6 +2670,63 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
+        /// Relocates active squadrons restored at planets that cannot station them.
+        /// </summary>
+        /// <returns>The relocation and loss results for the restored squadrons.</returns>
+        internal IReadOnlyList<GameResult> ReconcileStarfighterStationing()
+        {
+            IReadOnlyList<Planet> planets = _game.GetSceneNodesByType<Planet>().ToList();
+            List<(Planet Planet, Starfighter Fighter)> displaced = planets
+                .SelectMany(planet =>
+                    planet
+                        .DirectOrbitalStarfighters.Where(fighter =>
+                            fighter.IsEnabled
+                            && SpaceCombatQueries.IsActiveStarfighter(fighter)
+                            && !planet.CanAcceptChild(fighter)
+                        )
+                        .Select(fighter => (planet, fighter))
+                )
+                .OrderBy(entry => entry.fighter.GetOperationalHyperdrive() > 0)
+                .ToList();
+            if (displaced.Count == 0)
+                return Array.Empty<GameResult>();
+
+            List<ContainerNode> destinations = planets
+                .Cast<ContainerNode>()
+                .Concat(
+                    _game
+                        .GetSceneNodesByType<CapitalShip>()
+                        .Where(ship => ship.CurrentHullStrength > 0)
+                )
+                .ToList();
+            List<GameResult> results = new();
+            foreach ((Planet planet, Starfighter fighter) in displaced)
+            {
+                if (
+                    TryEvacuateToNearestFriendlyPlanet(
+                        fighter,
+                        results,
+                        preferFriendlyPlanets: true,
+                        noDestinationLogLevel: GameLogger.LogLevel.Debug,
+                        receivingContainers: destinations
+                    )
+                )
+                    continue;
+
+                _game.DeleteNode(fighter);
+                results.Add(
+                    new GameObjectDestroyedResult
+                    {
+                        DestroyedObject = fighter,
+                        Context = planet,
+                        Tick = _game.CurrentTick,
+                    }
+                );
+            }
+            return results;
+        }
+
+        /// <summary>
         /// Attempts to move a unit to the nearest friendly destination.
         /// </summary>
         /// <param name="unit">The unit to evacuate.</param>
@@ -2684,6 +2741,7 @@ namespace Rebellion.Gameplay
         /// Whether local carriers take precedence, followed by friendly planets and then remote carriers.
         /// </param>
         /// <param name="noDestinationLogLevel">The severity when no destination accepts the unit.</param>
+        /// <param name="receivingContainers">The registered destinations already collected for this operation, when available.</param>
         /// <returns>True when a safe destination accepts the unit.</returns>
         internal bool TryEvacuateToNearestFriendlyPlanet(
             IMovable unit,
@@ -2692,7 +2750,8 @@ namespace Rebellion.Gameplay
             bool? opposingBlockadeAtDeparture = null,
             bool leaveOriginPlanet = false,
             bool preferFriendlyPlanets = false,
-            GameLogger.LogLevel noDestinationLogLevel = GameLogger.LogLevel.Warning
+            GameLogger.LogLevel noDestinationLogLevel = GameLogger.LogLevel.Warning,
+            IEnumerable<ContainerNode> receivingContainers = null
         )
         {
             if (unit == null)
@@ -2744,7 +2803,8 @@ namespace Rebellion.Gameplay
                     currentPlanet,
                     forceInterplanetaryTravel: force,
                     leaveOriginPlanet: leaveOriginPlanet,
-                    preferFriendlyPlanets: preferFriendlyPlanets
+                    preferFriendlyPlanets: preferFriendlyPlanets,
+                    receivingContainers: receivingContainers
                 )
             )
             {

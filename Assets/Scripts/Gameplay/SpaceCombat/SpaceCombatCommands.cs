@@ -768,7 +768,11 @@ namespace Rebellion.Gameplay
                     if (fighter.GetParent() is CapitalShip carrier && freeBays.ContainsKey(carrier))
                         freeBays[carrier]++;
 
-                foreach (Starfighter fighter in side)
+                foreach (
+                    Starfighter fighter in side.OrderBy(fighter =>
+                        fighter.GetOperationalHyperdrive() > 0
+                    )
+                )
                 {
                     CapitalShip carrier = fighter.GetParent() as CapitalShip;
                     if (carrier == null || freeBays.GetValueOrDefault(carrier) <= 0)
@@ -1750,8 +1754,8 @@ namespace Rebellion.Gameplay
         )
         {
             List<Officer> fleetOfficers = (fleets ?? Array.Empty<Fleet>())
-                .Where(fleet => fleet != null)
-                .SelectMany(fleet => fleet.GetOfficers())
+                .SelectMany(SpaceCombatQueries.GetActiveCapitalShips)
+                .SelectMany(ship => ship.GetChildren<Officer>())
                 .ToList();
             Officer admiral = SelectBestCommandOfficer(
                 fleetOfficers,
@@ -1977,18 +1981,28 @@ namespace Rebellion.Gameplay
             List<GameResult> events = ApplyFighterResults(result);
             CompleteFighterWithdrawal(attackerWithdrawalPlan);
             CompleteFighterWithdrawal(defenderWithdrawalPlan);
-            RecoverAirborneFighters(
-                result,
-                airborne,
-                attackerFleets,
-                defenderFleets,
-                attackerWithdrawalPlan,
-                defenderWithdrawalPlan,
-                events
-            );
-            events.AddRange(
-                RecoverFightersFromDestroyedCarriers(result, attackerFleets, defenderFleets)
-            );
+            if (airborne is { Count: > 0 })
+            {
+                HashSet<Starfighter> displaced = airborne.ToHashSet();
+                displaced.UnionWith(
+                    result
+                        .ShipDamage.Where(damage => damage.Ship != null && damage.HullAfter <= 0)
+                        .SelectMany(damage => damage.Ship.GetChildren<Starfighter>())
+                );
+                RecoverAirborneFighters(
+                    result,
+                    displaced,
+                    attackerFleets,
+                    defenderFleets,
+                    attackerWithdrawalPlan,
+                    defenderWithdrawalPlan,
+                    events
+                );
+            }
+            else
+                events.AddRange(
+                    RecoverFightersFromDestroyedCarriers(result, attackerFleets, defenderFleets)
+                );
             events.AddRange(ApplyShipResults(result, attackerFleets, defenderFleets));
             return CompleteCombatResult(
                 result,
