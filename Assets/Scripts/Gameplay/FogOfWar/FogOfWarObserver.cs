@@ -145,11 +145,10 @@ namespace Rebellion.Gameplay
                     result.AttackingUnits.Concat(result.DefendingUnits)
                 );
                 if (result.PlanetDestroyed)
-                    _commands.ObservePlanetLoss(
-                        FindFaction(result.DefenderOwnerInstanceID),
-                        result.Planet,
-                        result.Tick
-                    );
+                {
+                    foreach (Faction faction in _game.GetFactions())
+                        RecordPlanetDestruction(faction, result.Planet, result.Tick);
+                }
             }
             foreach (PlanetaryAssaultResult result in planetaryAssaults)
                 RecordCombatLosses(
@@ -168,12 +167,7 @@ namespace Rebellion.Gameplay
             foreach (
                 PlanetOwnershipChangedResult result in results.OfType<PlanetOwnershipChangedResult>()
             )
-            {
-                if (_observedOwnershipChanges.Remove(result))
-                    continue;
-
-                RecordOwnershipChange(result);
-            }
+                RecordSettledOwnershipChange(result);
             foreach (PlanetaryAssaultResult result in planetaryAssaults)
                 RecordAssaultLanding(result);
         }
@@ -200,8 +194,48 @@ namespace Rebellion.Gameplay
         internal void ReconcileKnowledge()
         {
             RefreshVisibleKnowledge();
+            ReconcileDestroyedPlanetKnowledge();
             foreach (Faction faction in _game.GetFactions())
                 _recorder.ReconcileEntityLocations(faction);
+        }
+
+        /// <summary>
+        /// Supplies public destruction reports missing from saved faction knowledge.
+        /// </summary>
+        private void ReconcileDestroyedPlanetKnowledge()
+        {
+            foreach (
+                Planet planet in _game
+                    .GetSceneNodesByType<Planet>()
+                    .Where(planet => planet.IsDestroyed)
+            )
+            {
+                PlanetSector sector = planet.GetParentOfType<PlanetSector>();
+                if (sector == null)
+                    continue;
+
+                foreach (Faction faction in _game.GetFactions())
+                {
+                    if (
+                        faction.Fog.Snapshots.TryGetValue(
+                            sector.InstanceID,
+                            out PlanetSectorSnapshot sectorSnapshot
+                        )
+                        && sectorSnapshot.Planets.TryGetValue(
+                            planet.InstanceID,
+                            out PlanetSnapshot snapshot
+                        )
+                        && snapshot.IsDestroyed
+                    )
+                        continue;
+
+                    _commands.ObservePlanetIntelligence(
+                        faction,
+                        planet,
+                        PlanetIntelligenceCategory.Planet
+                    );
+                }
+            }
         }
 
         /// <summary>
@@ -393,12 +427,60 @@ namespace Rebellion.Gameplay
             if (result.PreviousOwner != null)
                 _commands.ObservePlanetLoss(result.PreviousOwner, result.Planet, result.Tick);
 
-            IEnumerable<Faction> observers = (
-                result.ObserverFactionInstanceIDs ?? new List<string>()
-            )
-                .Select(FindFaction)
-                .Where(faction => faction != null);
+            IEnumerable<Faction> observers = result.ObserverFactionInstanceIDs
+                is { Count: > 0 } observerIds
+                ? observerIds.Select(FindFaction).Where(faction => faction != null)
+                : _game
+                    .GetFactions()
+                    .Where(faction => _queries.IsPlanetControlVisible(result.Planet, faction));
             _commands.ObservePlanetOwnership(result.Planet, observers, result.Tick);
+        }
+
+        /// <summary>
+        /// Records ownership and refreshes public Core production intelligence after takeover reactions.
+        /// </summary>
+        /// <param name="result">The completed ownership change.</param>
+        private void RecordSettledOwnershipChange(PlanetOwnershipChangedResult result)
+        {
+            bool alreadyObserved = _observedOwnershipChanges.Remove(result);
+            if (result.Planet is not { IsDestroyed: false } planet)
+                return;
+
+            if (!alreadyObserved)
+                RecordOwnershipChange(result);
+
+            if (planet.GetParentOfType<PlanetSector>()?.SectorType != PlanetSectorType.Core)
+                return;
+
+            foreach (Faction faction in _game.GetFactions())
+                _commands.ObservePlanetIntelligence(
+                    faction,
+                    planet,
+                    PlanetIntelligenceCategory.Buildings | PlanetIntelligenceCategory.Manufacturing,
+                    observedAtTick: result.Tick
+                );
+        }
+
+        /// <summary>
+        /// Records a destroyed planet's status, stationed units, facilities, and production.
+        /// </summary>
+        /// <param name="faction">The faction receiving the public report.</param>
+        /// <param name="planet">The destroyed planet.</param>
+        /// <param name="tick">The tick represented by the report.</param>
+        private void RecordPlanetDestruction(Faction faction, Planet planet, int tick)
+        {
+            _commands.ObservePlanetIntelligence(
+                faction,
+                planet,
+                PlanetIntelligenceCategory.Planet
+                    | PlanetIntelligenceCategory.Buildings
+                    | PlanetIntelligenceCategory.GroundForces
+                    | PlanetIntelligenceCategory.Starfighters
+                    | PlanetIntelligenceCategory.Officers
+                    | PlanetIntelligenceCategory.Manufacturing,
+                includeDescendants: false,
+                observedAtTick: tick
+            );
         }
 
         /// <summary>
