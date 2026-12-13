@@ -124,7 +124,7 @@ namespace Rebellion.Tests.Content
                 disabledModIDs: disabled ? new[] { "missing" } : Array.Empty<string>(),
                 preferredModOrder: new[] { "missing", "available" },
                 preferredModVersions: new[] { "2.0.0", "1.0.0" },
-                reportMissingMods: true
+                reportedMissingModIDs: new[] { "missing", "available" }
             );
             Assert.That(
                 resolver.AvailableMods.Select(mod => mod.ID),
@@ -145,8 +145,8 @@ namespace Rebellion.Tests.Content
                 _packRoot,
                 "base-pack",
                 "1.0.0",
-                preferredModOrder: new[] { "missing" },
-                reportMissingMods: true
+                preferredModOrder: new[] { "missing", "priority-only" },
+                reportedMissingModIDs: new[] { "missing" }
             );
             Assert.That(resolver.ModIssues.Single().IsMissing, Is.True);
             Assert.That(resolver.Mods, Is.Empty);

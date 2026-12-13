@@ -271,7 +271,7 @@ public sealed class ContentFileResolver
     /// <param name="workingModOverride">A proposed manifest to validate in the working folder.</param>
     /// <param name="clientMods">The local presentation selection to retain when opening saved gameplay.</param>
     /// <param name="preferredModVersions">Remembered releases aligned with the preferred order; null entries select the newest installed release.</param>
-    /// <param name="reportMissingMods">Whether unavailable remembered releases are reported as inventory issues instead of preventing discovery.</param>
+    /// <param name="reportedMissingModIDs">Selections to report as inventory issues when missing.</param>
     /// <returns>A resolver containing the compatible discovered mods.</returns>
     internal static ContentFileResolver Discover(
         string contentRootPath,
@@ -288,7 +288,7 @@ public sealed class ContentFileResolver
         ContentModDefinition workingModOverride = null,
         IReadOnlyList<ContentModDefinition> clientMods = null,
         IReadOnlyList<string> preferredModVersions = null,
-        bool reportMissingMods = false
+        IReadOnlyCollection<string> reportedMissingModIDs = null
     )
     {
         string modsRoot = ResolveModsRootPath(contentRootPath);
@@ -428,7 +428,7 @@ public sealed class ContentFileResolver
                 continue;
             bool enabled = !disabledIDs.Contains(id) && appliedIDs?.Contains(id) != false;
             var missing = new ContentModNotFoundException(id, version);
-            if (reportMissingMods)
+            if (reportedMissingModIDs?.Contains(id) == true)
                 issues.Add(
                     new ContentModIssue(
                         id,
@@ -442,7 +442,7 @@ public sealed class ContentFileResolver
                         requiredVersion: version
                     )
                 );
-            else if (enabled && version != null)
+            else if (reportedMissingModIDs == null && enabled && version != null)
                 throw missing;
         }
         var availableDefinitions = new List<ContentModDefinition>();

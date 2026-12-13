@@ -324,7 +324,7 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
         if (data.ActiveTab != OptionsMenuTab.UserInterface && _idleBarLocationDropdown.IsExpanded)
             _idleBarLocationDropdown.Hide();
         if (data.ActiveTab != OptionsMenuTab.Mods || !data.ShowModsTab)
-            CancelModOrdering();
+            TryCancelModDrag();
         RenderTabs(data.ActiveTab, data.ShowModsTab);
         RenderFooter(data);
         switch (data.ActiveTab)
@@ -511,8 +511,15 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
         if (layoutChanged && _backToGameButton.transform.parent is RectTransform navigationRoot)
             LayoutRebuilder.ForceRebuildLayoutImmediate(navigationRoot);
 
-        bool hasStatus = _settingsActions.activeSelf && !string.IsNullOrEmpty(data.StatusMessage);
-        _settingsStatusTextField.text = data.StatusMessage;
+        string status = data.StatusMessage;
+        if (
+            data.ActiveTab == OptionsMenuTab.Mods
+            && string.IsNullOrEmpty(status)
+            && data.Mods.Any(mod => !mod.HasError && mod.Enabled != mod.Loaded)
+        )
+            status = "Pending Apply";
+        bool hasStatus = _settingsActions.activeSelf && !string.IsNullOrEmpty(status);
+        _settingsStatusTextField.text = status;
         _settingsStatusTextField.color = data.StatusIsError ? _errorColor : _accentColor;
         _settingsStatusTextField.gameObject.SetActive(hasStatus);
     }
@@ -606,7 +613,7 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
         UILayout.SetTextContent(_modsStatusTextField, status);
         _modsStatusTextField.gameObject.SetActive(status.Length != 0);
 
-        CancelModOrdering();
+        TryCancelModDrag();
         _sortableModCount = orderedCount > 1 ? orderedCount : 0;
         RectInt template = UILayout.GetSourceRect(_modRowTemplate.Rect);
         int y =
@@ -626,27 +633,25 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
             OptionsModRow mod = entry.Mod;
             string details = string.Join(
                 "\n",
-                new[]
-                {
-                    mod.ErrorMessage,
-                    mod.Enabled && !mod.Loaded && !mod.HasError ? "Pending Apply" : string.Empty,
-                    mod.Details,
-                }.Where(text => !string.IsNullOrEmpty(text))
+                new[] { mod.ErrorMessage, mod.Details }.Where(text => !string.IsNullOrEmpty(text))
             );
             bar.Render(
                 mod.ID,
                 mod.DisplayName,
                 mod.Version,
-                details,
+                string.Empty,
                 mod.LoadOrder > 0 && orderedCount > 1
             );
             toggle.SetOptionIndex(entry.Index);
+            toggle.ShowDetails(details, mod.HasError ? _errorColor : _accentColor);
             if (!mod.CanToggle && mod.HasError)
                 toggle.RenderError(mod.DisplayName);
             else
                 toggle.Render(mod.Enabled);
 
-            y += bar.Place(template.x, y, template.width, ModEnableWidth) + SortableRowView.Gap;
+            y +=
+                bar.Place(template.x, y, template.width, ModEnableWidth + ModInfoWidth)
+                + SortableRowView.Gap;
             bar.gameObject.SetActive(true);
         }
 
@@ -659,7 +664,6 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
             resetScroll,
             preserveScrollOffset: true
         );
-        RestoreModRowFocus();
     }
 
     /// <summary>
@@ -682,7 +686,6 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
             bar.DragStarted += input => BeginModDrag(bar, input);
             bar.Dragged += input => _modDrag?.PointAt(bar.Rect, input.position);
             bar.DragEnded += input => EndModDrag(bar, input);
-            bar.onClick.AddListener(() => ShowModMoveMenu(bar));
             _modCards.Add(bar);
             _modRows.Add(toggle);
         }

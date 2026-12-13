@@ -37,6 +37,21 @@ public sealed class UserContentSettings
             : FindOrder(packID, packVersion)?.ModIDs ?? Array.Empty<string>();
 
     /// <summary>
+    /// Gets the saved priority of compatible choices, including disabled mods.
+    /// </summary>
+    /// <param name="packID">The base pack identity.</param>
+    /// <param name="packVersion">The selected base pack release.</param>
+    /// <returns>The saved priority, with the applied order as the fallback for older settings.</returns>
+    public IReadOnlyList<string> GetPreferredModOrder(string packID, string packVersion)
+    {
+        IReadOnlyList<string> applied = GetModLoadOrder(packID, packVersion);
+        string[] preferred = FindOrder(packID, packVersion)?.PreferredModIDs;
+        return preferred?.Length > 0 && applied != null
+            ? preferred.Union(applied, StringComparer.Ordinal).ToArray()
+            : applied;
+    }
+
+    /// <summary>
     /// Gets the applied mod versions in load order, or null for preferences from older releases.
     /// </summary>
     /// <param name="packID">The selected base pack.</param>
@@ -141,10 +156,10 @@ public sealed class UserContentSettings
     /// <returns>The applied order, or null if none is recorded.</returns>
     private ContentModOrderPreference FindOrder(string packID, string packVersion) =>
         ModLoadOrders?.FirstOrDefault(order =>
-            order?.PackID == packID && order.PackVersion == packVersion
+            order != null && order.PackID == packID && order.PackVersion == packVersion
         )
         ?? ModLoadOrders?.FirstOrDefault(order =>
-            order?.PackID == packID && string.IsNullOrEmpty(order.PackVersion)
+            order != null && order.PackID == packID && string.IsNullOrEmpty(order.PackVersion)
         );
 
     /// <summary>
@@ -154,11 +169,13 @@ public sealed class UserContentSettings
     /// <param name="modIDs">The active mod IDs in application order.</param>
     /// <param name="modVersions">The applied versions in the same order.</param>
     /// <param name="packVersion">The selected base pack release, when known.</param>
+    /// <param name="preferredModIDs">The priority of all choices, or null to retain the earlier priority.</param>
     public void SetModLoadOrder(
         string packID,
         IEnumerable<string> modIDs,
         IEnumerable<string> modVersions = null,
-        string packVersion = null
+        string packVersion = null,
+        IEnumerable<string> preferredModIDs = null
     )
     {
         HasModLoadOrderPreferences = true;
@@ -169,6 +186,8 @@ public sealed class UserContentSettings
             PackVersion = packVersion,
             ModIDs = modIDs.ToArray(),
             ModVersions = modVersions?.ToArray(),
+            PreferredModIDs =
+                preferredModIDs?.ToArray() ?? FindOrder(packID, packVersion)?.PreferredModIDs,
         };
         ModLoadOrders = (ModLoadOrders ?? Array.Empty<ContentModOrderPreference>())
             .Where(order =>
@@ -282,4 +301,5 @@ public sealed class ContentModOrderPreference
     public string PackVersion;
     public string[] ModIDs;
     public string[] ModVersions;
+    public string[] PreferredModIDs;
 }

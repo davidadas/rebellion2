@@ -117,6 +117,33 @@ namespace Rebellion.Tests.UserSettings
         }
 
         [Test]
+        public void GetPreferredModOrder_DisabledMod_RetainsPriorityAfterRoundTrip()
+        {
+            UserContentSettings settings = new();
+            settings.SetModLoadOrder(
+                "pack",
+                new[] { "enabled" },
+                new[] { "1.0.0" },
+                "1.0.0",
+                new[] { "disabled", "enabled" }
+            );
+            var reopened = UnityEngine.JsonUtility.FromJson<UserContentSettings>(
+                UnityEngine.JsonUtility.ToJson(settings)
+            );
+            reopened.Normalize();
+            reopened.SetModLoadOrder("pack", new[] { "enabled" }, new[] { "1.0.0" }, "1.0.0");
+
+            Assert.That(
+                reopened.GetPreferredModOrder("pack", "1.0.0"),
+                Is.EqualTo(new[] { "disabled", "enabled" })
+            );
+            Assert.That(
+                reopened.GetDisabledModsForPack("pack", "1.0.0", new[] { "disabled", "enabled" }),
+                Is.EqualTo(new[] { "disabled" })
+            );
+        }
+
+        [Test]
         public void SetModLoadOrder_LegacyPreference_BindsItToSelectedRelease()
         {
             UserContentSettings settings = new();
