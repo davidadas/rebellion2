@@ -458,7 +458,12 @@ namespace Rebellion.Tests.AI.Fleets
                 ID = "shared-travel",
                 Modifiers = new()
                 {
-                    new() { Stat = OfficerTraitStat.TravelTime, Percent = -50 },
+                    new()
+                    {
+                        Stat = OfficerTraitStat.PersonnelTravelTime,
+                        Percent = -50,
+                        Scope = OfficerTraitModifierScope.Group,
+                    },
                 },
             };
             IReadOnlyDictionary<string, OfficerTraitDefinition> definitions = new Dictionary<

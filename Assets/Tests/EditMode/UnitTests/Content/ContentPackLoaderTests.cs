@@ -359,8 +359,18 @@ namespace Rebellion.Tests.Content
             Assert.AreEqual(
                 -50,
                 smuggler
-                    .Modifiers.Single(modifier => modifier.Stat == OfficerTraitStat.TravelTime)
+                    .Modifiers.Single(modifier =>
+                        modifier.Stat == OfficerTraitStat.PersonnelTravelTime
+                    )
                     .Percent
+            );
+            Assert.AreEqual(
+                OfficerTraitModifierScope.Group,
+                smuggler
+                    .Modifiers.Single(modifier =>
+                        modifier.Stat == OfficerTraitStat.PersonnelTravelTime
+                    )
+                    .Scope
             );
             OfficerTraitModifier modifier = leadershipBonus.Modifiers.Single();
             Assert.AreEqual(OfficerTraitStat.Leadership, modifier.Stat);

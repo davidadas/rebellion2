@@ -774,7 +774,12 @@ namespace Rebellion.Tests.Gameplay
                 ID = "smuggler",
                 Modifiers = new()
                 {
-                    new() { Stat = OfficerTraitStat.TravelTime, Percent = -50 },
+                    new()
+                    {
+                        Stat = OfficerTraitStat.PersonnelTravelTime,
+                        Percent = -50,
+                        Scope = OfficerTraitModifierScope.Group,
+                    },
                 },
             };
             scene.officer.Traits.Add(trait.ID);
@@ -2214,7 +2219,12 @@ namespace Rebellion.Tests.Gameplay
                 ID = "travel",
                 Modifiers = new()
                 {
-                    new() { Stat = OfficerTraitStat.TravelTime, Percent = -50 },
+                    new()
+                    {
+                        Stat = OfficerTraitStat.PersonnelTravelTime,
+                        Percent = -50,
+                        Scope = OfficerTraitModifierScope.Group,
+                    },
                 },
             };
             officer.Traits.Add(trait.ID);
@@ -2768,7 +2778,12 @@ namespace Rebellion.Tests.Gameplay
                 ID = "shared-travel",
                 Modifiers = new()
                 {
-                    new() { Stat = OfficerTraitStat.TravelTime, Percent = -50 },
+                    new()
+                    {
+                        Stat = OfficerTraitStat.PersonnelTravelTime,
+                        Percent = -50,
+                        Scope = OfficerTraitModifierScope.Group,
+                    },
                 },
             };
             officer.Traits.Add(trait.ID);

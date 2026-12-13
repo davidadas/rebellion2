@@ -568,7 +568,12 @@ namespace Rebellion.Tests.Gameplay
                             ID = "travel",
                             Modifiers = new()
                             {
-                                new() { Stat = OfficerTraitStat.TravelTime, Percent = -50 },
+                                new()
+                                {
+                                    Stat = OfficerTraitStat.PersonnelTravelTime,
+                                    Percent = -50,
+                                    Scope = OfficerTraitModifierScope.Group,
+                                },
                             },
                         },
                     }
@@ -605,7 +610,8 @@ namespace Rebellion.Tests.Gameplay
             ((Planet)context.Location).AddVisitor(officer.GetOwnerInstanceID());
             Planet home = officer.GetParentOfType<Planet>();
             OfficerTraitDefinition trait = SerializationHelper.Deserialize<OfficerTraitDefinition>(
-                "<Trait ID=\"travel\"><PersonnelTravelTimePercent>50</PersonnelTravelTimePercent></Trait>"
+                "<Trait ID=\"travel\"><PersonnelTravelTimePercent>50</PersonnelTravelTimePercent>"
+                    + "<SharesPersonnelTravelTimeModifier>true</SharesPersonnelTravelTimeModifier></Trait>"
             );
             decoy.Traits.Add(trait.ID);
             decoy.BindTraitDefinitions(
@@ -664,7 +670,12 @@ namespace Rebellion.Tests.Gameplay
                             ID = "travel",
                             Modifiers = new()
                             {
-                                new() { Stat = OfficerTraitStat.TravelTime, Percent = -50 },
+                                new()
+                                {
+                                    Stat = OfficerTraitStat.PersonnelTravelTime,
+                                    Percent = -50,
+                                    Scope = OfficerTraitModifierScope.Group,
+                                },
                             },
                         },
                     }
@@ -6203,7 +6214,12 @@ namespace Rebellion.Tests.Gameplay
                 ID = "travel",
                 Modifiers = new()
                 {
-                    new() { Stat = OfficerTraitStat.TravelTime, Percent = -50 },
+                    new()
+                    {
+                        Stat = OfficerTraitStat.PersonnelTravelTime,
+                        Percent = -50,
+                        Scope = OfficerTraitModifierScope.Group,
+                    },
                 },
             };
             officer.Traits.Add(trait.ID);

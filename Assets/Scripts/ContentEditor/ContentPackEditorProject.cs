@@ -328,12 +328,39 @@ public sealed class ContentPackEditorProject : IDisposable
                 SetFactionColor(field, value);
             else
                 field.SetValue(value);
+            RemoveInapplicableTraitModifierScope(field, value);
             if (field.Document.IsModManifest)
                 Mod = ModManifest.ReadModDefinition();
             LinkRulesOverride(field.Document);
             if (field.Container?.AncestorsAndSelf(nameof(WindowBackgroundArtwork)).Any() == true)
                 RefreshDefinition();
         }
+    }
+
+    /// <summary>
+    /// Removes a travel-only scope when a modifier is changed to another officer stat.
+    /// </summary>
+    /// <param name="field">The edited modifier field.</param>
+    /// <param name="value">The committed serialized value.</param>
+    private static void RemoveInapplicableTraitModifierScope(
+        ContentPackEditorField field,
+        string value
+    )
+    {
+        if (
+            field.Record.Kind != "Trait"
+            || field.XmlElement.Name.LocalName != "Modifier"
+            || field.MemberName != nameof(OfficerTraitModifier.Stat)
+            || value == nameof(OfficerTraitStat.PersonnelTravelTime)
+        )
+            return;
+
+        XAttribute scope = field.XmlElement.Attribute(nameof(OfficerTraitModifier.Scope));
+        if (scope == null)
+            return;
+
+        scope.Remove();
+        field.Record.Catalog.Commit();
     }
 
     /// <summary>

@@ -3619,6 +3619,37 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
+        public void Render_NonTravelTraitModifier_HidesTravelScope()
+        {
+            SelectRecord(CreateTraitWithTwoModifiers());
+
+            ContentEditorFieldView[] fields =
+                view.GetComponentsInChildren<ContentEditorFieldView>();
+
+            Assert.IsFalse(fields.Any(field => field.Field.MemberName == "Scope"));
+        }
+
+        [Test]
+        public void Render_NonTravelTraitModifierWithGroupScope_ShowsScopeForCorrection()
+        {
+            ContentPackEditorRecord trait = CreateTraitWithTwoModifiers();
+            trait
+                .Element.Element("Modifiers")
+                .Elements("Modifier")
+                .First()
+                .SetAttributeValue("Scope", "Group");
+
+            SelectRecord(trait);
+
+            Assert.AreEqual(
+                "Group",
+                view.GetComponentsInChildren<ContentEditorFieldView>()
+                    .Single(field => field.Field.MemberName == "Scope")
+                    .Field.Value
+            );
+        }
+
+        [Test]
         public void Render_DeprecatedTravelFields_ShowsModifierWithoutChangingTheDocument()
         {
             ContentPackEditorRecord trait = project
@@ -3644,12 +3675,23 @@ namespace Rebellion.Tests.ContentEditor.UI
             ContentEditorFieldView[] fields =
                 view.GetComponentsInChildren<ContentEditorFieldView>();
             Assert.AreEqual(
-                "TravelTime",
+                "PersonnelTravelTime",
                 fields.Single(field => field.Field.MemberName == "Stat").Field.Value
             );
             Assert.AreEqual(
                 "-50",
                 fields.Single(field => field.Field.MemberName == "Percent").Field.Value
+            );
+            ContentEditorFieldView scope = fields.Single(field =>
+                field.Field.MemberName == "Scope"
+            );
+            Assert.AreEqual("Group", scope.Field.Value);
+            CollectionAssert.AreEqual(
+                new[] { "This officer", "Officer group" },
+                scope
+                    .GetComponentInChildren<TMP_Dropdown>()
+                    .options.Select(option => option.text)
+                    .ToArray()
             );
             Assert.AreEqual(before, trait.Catalog.Document.Text);
         }

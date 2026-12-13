@@ -216,11 +216,20 @@ public sealed class ContentPackEditorRecord
         if (ownerType == null)
             return fields;
         if (ownerType == typeof(OfficerTraitModifier))
-            foreach (string member in new[] { "Stat", "Amount", "Percent" })
+            foreach (string member in new[] { "Stat", "Amount", "Percent", "Scope" })
             {
                 fields.RemoveAll(field => field.XmlElement == owner && field.MemberName == member);
                 XAttribute attribute =
-                    owner.Attribute(member) ?? new(member, member == "Stat" ? "None" : "0");
+                    owner.Attribute(member)
+                    ?? new(
+                        member,
+                        member switch
+                        {
+                            "Stat" => "None",
+                            "Scope" => "Self",
+                            _ => "0",
+                        }
+                    );
                 fields.Add(
                     new ContentPackEditorField(
                         this,
@@ -233,7 +242,12 @@ public sealed class ContentPackEditorRecord
                                 owner.Add(attribute);
                         },
                         parentOverride: owner,
-                        valueTypeOverride: member == "Stat" ? typeof(OfficerTraitStat) : typeof(int)
+                        valueTypeOverride: member switch
+                        {
+                            "Stat" => typeof(OfficerTraitStat),
+                            "Scope" => typeof(OfficerTraitModifierScope),
+                            _ => typeof(int),
+                        }
                     )
                 );
             }

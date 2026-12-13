@@ -760,7 +760,12 @@ namespace Rebellion.Tests.Gameplay
                 ID = "travel",
                 Modifiers = new()
                 {
-                    new() { Stat = OfficerTraitStat.TravelTime, Percent = -50 },
+                    new()
+                    {
+                        Stat = OfficerTraitStat.PersonnelTravelTime,
+                        Percent = -50,
+                        Scope = OfficerTraitModifierScope.Group,
+                    },
                 },
             };
             smuggler.Traits.Add(trait.ID);
@@ -831,7 +836,12 @@ namespace Rebellion.Tests.Gameplay
                 ID = "travel",
                 Modifiers = new()
                 {
-                    new() { Stat = OfficerTraitStat.TravelTime, Percent = -50 },
+                    new()
+                    {
+                        Stat = OfficerTraitStat.PersonnelTravelTime,
+                        Percent = -50,
+                        Scope = OfficerTraitModifierScope.Group,
+                    },
                 },
             };
             smuggler.Traits.Add(trait.ID);

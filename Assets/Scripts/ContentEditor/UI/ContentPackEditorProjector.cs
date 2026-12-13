@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Rebellion.Game.Units;
 
 /// <summary>
 /// Projects authored records into form choices and workspace navigation targets.
@@ -109,6 +110,17 @@ internal static class ContentPackEditorProjector
                         _ => ContentPackEditorField.FormatName(choice),
                     }
             );
+        if (
+            referenceLabels == null
+            && field.Record.Kind == "Trait"
+            && field.XmlElement.Name.LocalName == "Modifier"
+            && field.MemberName == "Scope"
+        )
+            referenceLabels = new Dictionary<string, string>
+            {
+                [nameof(OfficerTraitModifierScope.Self)] = "This officer",
+                [nameof(OfficerTraitModifierScope.Group)] = "Officer group",
+            };
         return new ContentPackEditorFieldRenderData(
             field,
             referenceLabels,

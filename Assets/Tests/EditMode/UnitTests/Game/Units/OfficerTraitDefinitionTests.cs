@@ -87,9 +87,10 @@ namespace Rebellion.Tests.Game.Units
 
             Assert.AreEqual(2, trait.Modifiers.Count);
             OfficerTraitModifier travel = trait.Modifiers.Single(modifier =>
-                modifier.Stat == OfficerTraitStat.TravelTime
+                modifier.Stat == OfficerTraitStat.PersonnelTravelTime
             );
             Assert.AreEqual(-50, travel.Percent);
+            Assert.AreEqual(OfficerTraitModifierScope.Group, travel.Scope);
         }
 
         [Test]
@@ -108,8 +109,9 @@ namespace Rebellion.Tests.Game.Units
             StringAssert.DoesNotContain("SharesPersonnelTravelTimeModifier", xml);
             StringAssert.DoesNotContain("AppliesToCompanions", xml);
             OfficerTraitModifier travel = restored.Modifiers.Single();
-            Assert.AreEqual(OfficerTraitStat.TravelTime, travel.Stat);
+            Assert.AreEqual(OfficerTraitStat.PersonnelTravelTime, travel.Stat);
             Assert.AreEqual(-50, travel.Percent);
+            Assert.AreEqual(OfficerTraitModifierScope.Group, travel.Scope);
         }
 
         [Test]
@@ -122,9 +124,10 @@ namespace Rebellion.Tests.Game.Units
                 {
                     new()
                     {
-                        Stat = OfficerTraitStat.TravelTime,
+                        Stat = OfficerTraitStat.PersonnelTravelTime,
                         Amount = -3,
                         Percent = 25,
+                        Scope = OfficerTraitModifierScope.Group,
                     },
                 },
             };
@@ -137,6 +140,7 @@ namespace Rebellion.Tests.Game.Units
             OfficerTraitModifier travel = restored.Modifiers.Single();
             Assert.AreEqual(-3, travel.Amount);
             Assert.AreEqual(25, travel.Percent);
+            Assert.AreEqual(OfficerTraitModifierScope.Group, travel.Scope);
         }
 
         [Test]

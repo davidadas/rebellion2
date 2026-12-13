@@ -13,6 +13,7 @@ namespace Rebellion.Game.Units
         private List<OfficerTraitModifier> _modifiers = new();
         private OfficerTraitModifier _legacyLeadershipModifier;
         private OfficerTraitModifier _legacyTravelModifier;
+        private bool _legacySharesPersonnelTravelTimeModifier;
 
         [PersistableAttribute]
         public string ID { get; set; }
@@ -74,8 +75,11 @@ namespace Rebellion.Game.Units
                     _modifiers.Remove(_legacyTravelModifier);
                 _legacyTravelModifier = new OfficerTraitModifier
                 {
-                    Stat = OfficerTraitStat.TravelTime,
+                    Stat = OfficerTraitStat.PersonnelTravelTime,
                     Percent = checked(value - 100),
+                    Scope = _legacySharesPersonnelTravelTimeModifier
+                        ? OfficerTraitModifierScope.Group
+                        : OfficerTraitModifierScope.Self,
                 };
                 _modifiers.Add(_legacyTravelModifier);
             }
@@ -89,7 +93,20 @@ namespace Rebellion.Game.Units
             "RCS1213",
             Justification = "Read by the XML serializer for deprecated trait definitions."
         )]
-        private bool LegacySharesPersonnelTravelTimeModifier { get; set; }
+        private bool LegacySharesPersonnelTravelTimeModifier
+        {
+            get => _legacySharesPersonnelTravelTimeModifier;
+            set
+            {
+                _legacySharesPersonnelTravelTimeModifier = value;
+                if (_legacyTravelModifier != null)
+                {
+                    _legacyTravelModifier.Scope = value
+                        ? OfficerTraitModifierScope.Group
+                        : OfficerTraitModifierScope.Self;
+                }
+            }
+        }
     }
 
     /// <summary>
@@ -105,7 +122,16 @@ namespace Rebellion.Game.Units
         ShipResearch,
         TroopResearch,
         FacilityResearch,
-        TravelTime,
+        PersonnelTravelTime,
+    }
+
+    /// <summary>
+    /// Identifies who receives an officer trait modifier.
+    /// </summary>
+    public enum OfficerTraitModifierScope
+    {
+        Self,
+        Group,
     }
 
     /// <summary>
@@ -122,6 +148,9 @@ namespace Rebellion.Game.Units
 
         [PersistableAttribute]
         public int? Percent { get; set; }
+
+        [PersistableAttribute]
+        public OfficerTraitModifierScope Scope { get; set; }
     }
 
     /// <summary>

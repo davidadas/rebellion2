@@ -769,7 +769,7 @@ namespace Rebellion.Tests.Game.Units
                     ID = "travel",
                     Modifiers = new()
                     {
-                        new() { Stat = OfficerTraitStat.TravelTime, Percent = -50 },
+                        new() { Stat = OfficerTraitStat.PersonnelTravelTime, Percent = -50 },
                     },
                 },
                 "travel"
@@ -798,7 +798,7 @@ namespace Rebellion.Tests.Game.Units
                     {
                         new()
                         {
-                            Stat = OfficerTraitStat.TravelTime,
+                            Stat = OfficerTraitStat.PersonnelTravelTime,
                             Percent = percent,
                             Amount = amount,
                         },
@@ -821,11 +821,11 @@ namespace Rebellion.Tests.Game.Units
                     {
                         new()
                         {
-                            Stat = OfficerTraitStat.TravelTime,
+                            Stat = OfficerTraitStat.PersonnelTravelTime,
                             Percent = -25,
                             Amount = -2,
                         },
-                        new() { Stat = OfficerTraitStat.TravelTime, Percent = -25 },
+                        new() { Stat = OfficerTraitStat.PersonnelTravelTime, Percent = -25 },
                     },
                 },
                 "travel"

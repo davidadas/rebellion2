@@ -516,6 +516,9 @@ public sealed class GameDataCatalog
                     modifier == null
                     || modifier.Stat == OfficerTraitStat.None
                     || !Enum.IsDefined(typeof(OfficerTraitStat), modifier.Stat)
+                    || !Enum.IsDefined(typeof(OfficerTraitModifierScope), modifier.Scope)
+                    || modifier.Stat != OfficerTraitStat.PersonnelTravelTime
+                        && modifier.Scope != OfficerTraitModifierScope.Self
                     || (!modifier.Amount.HasValue && !modifier.Percent.HasValue)
                 )
                     throw new InvalidDataException(

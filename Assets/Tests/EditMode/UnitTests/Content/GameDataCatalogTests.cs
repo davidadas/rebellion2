@@ -427,6 +427,72 @@ namespace Rebellion.Tests.Content
         }
 
         [Test]
+        public void ValidateOfficerTraits_NonTravelGroupScope_ThrowsInvalidDataException()
+        {
+            OfficerTraitDefinition trait = new()
+            {
+                ID = "invalid",
+                Modifiers = new()
+                {
+                    new()
+                    {
+                        Stat = OfficerTraitStat.Combat,
+                        Amount = 10,
+                        Scope = OfficerTraitModifierScope.Group,
+                    },
+                },
+            };
+
+            Assert.Throws<InvalidDataException>(() =>
+                GameDataCatalog.ValidateOfficerTraits(new[] { trait }, new Officer[0])
+            );
+        }
+
+        [Test]
+        public void ValidateOfficerTraits_InvalidScope_ThrowsInvalidDataException()
+        {
+            OfficerTraitDefinition trait = new()
+            {
+                ID = "invalid",
+                Modifiers = new()
+                {
+                    new()
+                    {
+                        Stat = OfficerTraitStat.PersonnelTravelTime,
+                        Amount = -1,
+                        Scope = (OfficerTraitModifierScope)999,
+                    },
+                },
+            };
+
+            Assert.Throws<InvalidDataException>(() =>
+                GameDataCatalog.ValidateOfficerTraits(new[] { trait }, new Officer[0])
+            );
+        }
+
+        [Test]
+        public void ValidateOfficerTraits_GroupTravelScope_AcceptsModifier()
+        {
+            OfficerTraitDefinition trait = new()
+            {
+                ID = "travel",
+                Modifiers = new()
+                {
+                    new()
+                    {
+                        Stat = OfficerTraitStat.PersonnelTravelTime,
+                        Percent = -50,
+                        Scope = OfficerTraitModifierScope.Group,
+                    },
+                },
+            };
+
+            Assert.DoesNotThrow(() =>
+                GameDataCatalog.ValidateOfficerTraits(new[] { trait }, new Officer[0])
+            );
+        }
+
+        [Test]
         public void ValidateOfficerTraits_SignedModifiers_AcceptsDecreases()
         {
             OfficerTraitDefinition trait = new()

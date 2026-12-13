@@ -353,11 +353,14 @@ internal static class ContentPackEditorFieldMetadata
         if (field.Record.Kind == "Trait" && field.XmlElement.Name.LocalName == "Modifier")
         {
             bool travel =
-                (string)field.XmlElement.Attribute("Stat") == nameof(OfficerTraitStat.TravelTime);
+                (string)field.XmlElement.Attribute("Stat")
+                == nameof(OfficerTraitStat.PersonnelTravelTime);
             return field.MemberName switch
             {
                 "Stat" =>
                     "The officer skill or journey duration adjusted while the trait is active.",
+                "Scope" =>
+                    "Whether the modifier affects only this officer or an officer-only travel group.",
                 "Amount" => travel
                     ? "Ticks added to the journey after its percentage adjustment. Use a negative value for faster travel."
                     : "Points added to the skill after its percentage adjustment. Use a negative value to reduce it.",
@@ -488,6 +491,9 @@ internal static class ContentPackEditorFieldMetadata
             "Percent"
                 when field.Record.Kind == "Trait"
                     && field.XmlElement.Name.LocalName == "Modifier" => "Change (%)",
+            "Scope"
+                when field.Record.Kind == "Trait"
+                    && field.XmlElement.Name.LocalName == "Modifier" => "Applies to",
             "NamePoolID" => "Pool ID",
             "FallbackNamePoolID" => "Fallback pool",
             "Names" when field.XmlElement.Parent?.Name.LocalName == "NamePool" => "Ship names",

@@ -2,7 +2,7 @@
 <OfficerTraits>
   <Trait ID="smuggler">
     <Modifiers>
-      <Modifier Stat="TravelTime" Percent="-50" />
+      <Modifier Stat="PersonnelTravelTime" Percent="-50" Scope="Group" />
     </Modifiers>
   </Trait>
   <Trait ID="leadership-bonus">

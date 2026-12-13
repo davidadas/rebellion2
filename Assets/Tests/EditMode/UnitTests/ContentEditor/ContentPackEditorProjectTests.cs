@@ -65,6 +65,36 @@ namespace Rebellion.Tests.ContentEditor
             Assert.IsNull(modifier.Attribute(selected));
         }
 
+        [Test]
+        public void SetField_TravelModifierChangedToSkill_RemovesGroupScopeAndSupportsUndo()
+        {
+            WriteFixtureFile(
+                "Data/units.xml",
+                "<OfficerTraits><Trait ID=\"test\"><Modifiers>"
+                    + "<Modifier Stat=\"PersonnelTravelTime\" Percent=\"-50\" Scope=\"Group\"/>"
+                    + "</Modifiers></Trait></OfficerTraits>"
+            );
+            using ContentPackEditorProject project = CreateWorkingProject();
+            ContentPackEditorRecord trait = project
+                .GetCatalogs()
+                .Single(catalog => catalog.CanAddTrait)
+                .Records.Single();
+            XElement modifier = trait.Element.Element("Modifiers").Element("Modifier");
+            ContentPackEditorField stat = trait
+                .GetFields(modifier)
+                .Single(field => field.MemberName == "Stat");
+
+            project.SetField(stat, "Combat");
+
+            Assert.AreEqual("Combat", (string)modifier.Attribute("Stat"));
+            Assert.IsNull(modifier.Attribute("Scope"));
+            Assert.IsTrue(project.Undo());
+            trait = project.GetCatalogs().Single(catalog => catalog.CanAddTrait).Records.Single();
+            modifier = trait.Element.Element("Modifiers").Element("Modifier");
+            Assert.AreEqual("PersonnelTravelTime", (string)modifier.Attribute("Stat"));
+            Assert.AreEqual("Group", (string)modifier.Attribute("Scope"));
+        }
+
         [TestCase("10", "25", 2)]
         [TestCase("0", "25", 1)]
         [TestCase("10", "0", 1)]

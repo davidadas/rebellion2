@@ -277,7 +277,7 @@ namespace Rebellion.Tests.Gameplay
                 {
                     new()
                     {
-                        Stat = OfficerTraitStat.TravelTime,
+                        Stat = OfficerTraitStat.PersonnelTravelTime,
                         Amount = amount,
                         Percent = percent,
                     },
@@ -313,7 +313,12 @@ namespace Rebellion.Tests.Gameplay
                 ID = "percent",
                 Modifiers = new()
                 {
-                    new() { Stat = OfficerTraitStat.TravelTime, Percent = -50 },
+                    new()
+                    {
+                        Stat = OfficerTraitStat.PersonnelTravelTime,
+                        Percent = -50,
+                        Scope = OfficerTraitModifierScope.Group,
+                    },
                 },
             };
             OfficerTraitDefinition flat = new()
@@ -321,7 +326,12 @@ namespace Rebellion.Tests.Gameplay
                 ID = "flat",
                 Modifiers = new()
                 {
-                    new() { Stat = OfficerTraitStat.TravelTime, Amount = -15 },
+                    new()
+                    {
+                        Stat = OfficerTraitStat.PersonnelTravelTime,
+                        Amount = -15,
+                        Scope = OfficerTraitModifierScope.Group,
+                    },
                 },
             };
             first.Traits.Add(percent.ID);
@@ -350,7 +360,12 @@ namespace Rebellion.Tests.Gameplay
                 ID = "slow",
                 Modifiers = new()
                 {
-                    new() { Stat = OfficerTraitStat.TravelTime, Percent = 25 },
+                    new()
+                    {
+                        Stat = OfficerTraitStat.PersonnelTravelTime,
+                        Percent = 25,
+                        Scope = OfficerTraitModifierScope.Group,
+                    },
                 },
             };
             first.Traits.Add(trait.ID);
@@ -360,6 +375,37 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.AreEqual(
                 125,
+                MovementQueries.GetPersonnelGroupTravelTime(
+                    new IMovable[] { first, new Officer() },
+                    100
+                )
+            );
+        }
+
+        [Test]
+        public void GetPersonnelGroupTravelTime_SelfModifier_DoesNotApplyToCompanions()
+        {
+            Officer first = new();
+            OfficerTraitDefinition trait = new()
+            {
+                ID = "fast",
+                Modifiers = new()
+                {
+                    new()
+                    {
+                        Stat = OfficerTraitStat.PersonnelTravelTime,
+                        Percent = -50,
+                        Scope = OfficerTraitModifierScope.Self,
+                    },
+                },
+            };
+            first.Traits.Add(trait.ID);
+            first.BindTraitDefinitions(
+                new Dictionary<string, OfficerTraitDefinition> { [trait.ID] = trait }
+            );
+
+            Assert.AreEqual(
+                100,
                 MovementQueries.GetPersonnelGroupTravelTime(
                     new IMovable[] { first, new Officer() },
                     100
@@ -1340,7 +1386,12 @@ namespace Rebellion.Tests.Gameplay
                 ID = "travel",
                 Modifiers = new()
                 {
-                    new() { Stat = OfficerTraitStat.TravelTime, Percent = -50 },
+                    new()
+                    {
+                        Stat = OfficerTraitStat.PersonnelTravelTime,
+                        Percent = -50,
+                        Scope = OfficerTraitModifierScope.Group,
+                    },
                 },
             };
             officer.Traits.Add(definition.ID);

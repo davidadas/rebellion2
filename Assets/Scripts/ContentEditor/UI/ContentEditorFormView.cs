@@ -6518,10 +6518,20 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             return y + PlaceLabel("No modifiers.", labelIndex++, x + 4, y, innerWidth - 8, false);
 
         const int removeWidth = 36;
-        float valueWidth = Mathf.Min(144, (innerWidth - removeWidth) * 0.25f);
-        float typeWidth = Mathf.Min(152, (innerWidth - removeWidth) * 0.25f);
-        float statWidth = innerWidth - valueWidth - typeWidth - removeWidth;
-        float typeLeft = x + statWidth;
+        float availableWidth = innerWidth - removeWidth;
+        bool hasScopeColumn = collection.Entries.Any(modifier =>
+            (string)modifier.Attribute(nameof(OfficerTraitModifier.Stat))
+                == nameof(OfficerTraitStat.PersonnelTravelTime)
+            || (string)modifier.Attribute(nameof(OfficerTraitModifier.Scope))
+                is string authoredScope
+                && authoredScope != nameof(OfficerTraitModifierScope.Self)
+        );
+        float valueWidth = Mathf.Min(132, availableWidth * 0.2f);
+        float typeWidth = Mathf.Min(144, availableWidth * 0.22f);
+        float scopeWidth = hasScopeColumn ? Mathf.Min(136, availableWidth * 0.2f) : 0;
+        float statWidth = availableWidth - valueWidth - typeWidth - scopeWidth;
+        float scopeLeft = x + statWidth;
+        float typeLeft = scopeLeft + scopeWidth;
         float valueLeft = typeLeft + typeWidth;
         int headerHeight = PlaceLabel(
             "Stat",
@@ -6532,6 +6542,19 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             false,
             "The officer skill or journey duration changed by this modifier."
         );
+        if (hasScopeColumn)
+            headerHeight = Mathf.Max(
+                headerHeight,
+                PlaceLabel(
+                    "Applies to",
+                    labelIndex++,
+                    scopeLeft + 4,
+                    y,
+                    scopeWidth - 8,
+                    false,
+                    "Travel modifiers can affect only this officer or an officer-only travel group."
+                )
+            );
         headerHeight = Mathf.Max(
             headerHeight,
             PlaceLabel(
@@ -6562,6 +6585,14 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             XElement modifier = collection.Entries[index];
             IReadOnlyList<ContentPackEditorField> fields = selectedRecord.GetFields(modifier);
             bool percentage = modifier.Attribute("Percent") != null;
+            bool travel =
+                (string)modifier.Attribute(nameof(OfficerTraitModifier.Stat))
+                == nameof(OfficerTraitStat.PersonnelTravelTime);
+            bool showScope =
+                travel
+                || (string)modifier.Attribute(nameof(OfficerTraitModifier.Scope))
+                    is string authoredScope
+                    && authoredScope != nameof(OfficerTraitModifierScope.Self);
             int rowHeight = PlaceField(
                 fields.Single(field => field.MemberName == "Stat"),
                 fieldIndex++,
@@ -6572,6 +6603,22 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 44,
                 compact: true
             );
+            if (showScope)
+            {
+                rowHeight = Mathf.Max(
+                    rowHeight,
+                    PlaceField(
+                        fields.Single(field => field.MemberName == "Scope"),
+                        fieldIndex++,
+                        scopeLeft,
+                        y,
+                        scopeWidth,
+                        0,
+                        44,
+                        compact: true
+                    )
+                );
+            }
             while (traitModifierTypes.Count <= index)
                 traitModifierTypes.Add(
                     Instantiate(generationTask, fieldScroll.ScrollArea.ContentRoot)

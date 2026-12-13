@@ -369,7 +369,8 @@ The mod manager retains intact replaced or removed releases for exact-version lo
 
 `OfficerTraitsPath` in `pack.xml` selects the trait definitions. Assign them to an officer using
 `Traits` containing `TraitID` entries. A trait can adjust any of `Diplomacy`, `Espionage`, `Combat`,
-`Leadership`, `ShipResearch`, `TroopResearch`, `FacilityResearch`, and `TravelTime`:
+`Leadership`, `ShipResearch`, `TroopResearch`, `FacilityResearch`, and
+`PersonnelTravelTime`:
 
 ```xml
 <OfficerTraits>
@@ -379,7 +380,7 @@ The mod manager retains intact replaced or removed releases for exact-version lo
       <Modifier Stat="Diplomacy" Amount="-10"/>
       <Modifier Stat="Leadership" Percent="25"/>
       <Modifier Stat="Espionage" Percent="-20"/>
-      <Modifier Stat="TravelTime" Percent="-50"/>
+      <Modifier Stat="PersonnelTravelTime" Percent="-50" Scope="Group"/>
     </Modifiers>
   </Trait>
 </OfficerTraits>
@@ -401,16 +402,17 @@ The deprecated `LeadershipBonusPercent` element remains readable and converts in
 `<Modifier Stat="Leadership" Percent="..."/>`. Serialization writes only the modifier form.
 Trait IDs and event-owned grants retain their existing save format.
 
-For `TravelTime`, `Amount` changes the journey by ticks and `Percent` changes its duration by a
-percentage. For example, `Percent="-50"` halves the journey; `Amount="-2"` then removes two more
-ticks. Percentage changes across an officer's active traits combine before rounding the duration
-down and applying flat tick changes. Existing minimum travel times still apply.
+For `PersonnelTravelTime`, `Amount` changes the journey by ticks and `Percent` changes its duration
+by a percentage. For example, `Percent="-50"` halves the journey; `Amount="-2"` then removes two
+more ticks. Percentage changes across an officer's active traits combine before rounding the
+duration down and applying flat tick changes. Existing minimum travel times still apply.
 
-Travel modifiers automatically apply to accompanying officers. The group uses the fastest
-result supplied by an officer in that group for the particular journey; mixed groups containing
-other unit types receive no personnel travel modifiers.
+`Scope="Self"` affects only the officer who has the trait. `Scope="Group"` also lets that modifier
+affect an officer-only travel group. The group uses the fastest group-scoped result supplied by an
+officer in the group; mixed groups containing other unit types receive no personnel travel
+modifiers. `Self` is the default when `Scope` is omitted.
 
 The deprecated `PersonnelTravelTimePercent` element remains readable. A travel percentage of
-50 converts to `Stat="TravelTime" Percent="-50"`. The deprecated
-`SharesPersonnelTravelTimeModifier` element is accepted and ignored. Serialization writes only
-the modifier form.
+50 converts to `Stat="PersonnelTravelTime" Percent="-50"`. The deprecated
+`SharesPersonnelTravelTimeModifier` element selects `Group` when true and `Self` when false.
+Serialization writes only the modifier form.

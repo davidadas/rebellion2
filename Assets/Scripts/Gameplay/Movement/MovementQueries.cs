@@ -2109,7 +2109,7 @@ namespace Rebellion.Gameplay
             {
                 if (unit is not Officer officer)
                     return baseTicks;
-                if (officer.TryGetPersonnelTravelTime(baseTicks, out int travelTicks))
+                if (officer.TryGetSharedPersonnelTravelTime(baseTicks, out int travelTicks))
                     sharedTicks = sharedTicks.HasValue
                         ? Math.Min(sharedTicks.Value, travelTicks)
                         : travelTicks;
