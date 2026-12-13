@@ -83,6 +83,82 @@ namespace Rebellion.Tests.Content
             + "<MaintenanceCapacityPercent>150</MaintenanceCapacityPercent>"
             + "</GameModifier></Value></Entry></DifficultyModifiers></GameConfig>";
 
+        [TestCase("ALLIANCE", true)]
+        [TestCase("DEFAULT", false)]
+        public void ResolveThemePaths_DeprecatedNeutralReference_UsesItOnlyAsFallback(
+            string registeredFaction,
+            bool usesLegacyTheme
+        )
+        {
+            ContentPackDefinition definition =
+                ContentDefinitionSerializer.DeserializeText<ContentPackDefinition>(
+                    "<ContentPack><ThemePaths><Path>Data/current.xml</Path></ThemePaths>"
+                        + "<NeutralThemePath>Data/legacy.xml</NeutralThemePath></ContentPack>"
+                );
+            string registeredTheme =
+                "<FactionThemes><FactionTheme>"
+                + $"<FactionInstanceID>{registeredFaction}</FactionInstanceID>"
+                + "</FactionTheme></FactionThemes>";
+
+            Assert.That(
+                ContentPackLoader.ResolveThemePaths(
+                    definition,
+                    Array.Empty<ContentFactionDefinition>(),
+                    _ => registeredTheme
+                ),
+                Is.EqualTo(
+                    usesLegacyTheme
+                        ? new[] { "Data/current.xml", "Data/legacy.xml" }
+                        : new[] { "Data/current.xml" }
+                )
+            );
+        }
+
+        [TestCase(false, false)]
+        [TestCase(false, true)]
+        [TestCase(true, false)]
+        [TestCase(true, true)]
+        public void ResolveThemePaths_RoundTrippedMixedThemeReferences_PreservesPrecedence(
+            bool usePackageManifest,
+            bool hasExplicitNeutral
+        )
+        {
+            ContentPackDefinition definition =
+                ContentDefinitionSerializer.DeserializeText<ContentPackDefinition>(
+                    "<ContentPack><ThemePaths><Path>Data/current.xml</Path></ThemePaths>"
+                        + "<NeutralThemePath>Data/legacy.xml</NeutralThemePath></ContentPack>"
+                );
+            string manifest = Path.Combine(Path.GetTempPath(), $"theme-{Guid.NewGuid():N}.xml");
+            try
+            {
+                ContentDefinitionSerializer.Serialize(manifest, definition, usePackageManifest);
+                ContentPackDefinition reloaded =
+                    ContentDefinitionSerializer.Deserialize<ContentPackDefinition>(manifest);
+
+                string factionId = hasExplicitNeutral ? "DEFAULT" : "ALLIANCE";
+                string theme =
+                    "<FactionThemes><FactionTheme>"
+                    + $"<FactionInstanceID>{factionId}</FactionInstanceID>"
+                    + "</FactionTheme></FactionThemes>";
+                Assert.That(
+                    ContentPackLoader.ResolveThemePaths(
+                        reloaded,
+                        Array.Empty<ContentFactionDefinition>(),
+                        _ => theme
+                    ),
+                    Is.EqualTo(
+                        hasExplicitNeutral
+                            ? new[] { "Data/current.xml" }
+                            : new[] { "Data/current.xml", "Data/legacy.xml" }
+                    )
+                );
+            }
+            finally
+            {
+                File.Delete(manifest);
+            }
+        }
+
         [Test]
         [Category("RequiresMedia")]
         public void OpenActive_TacticalAssetAddresses_ResolveEveryDeclaredResource()
