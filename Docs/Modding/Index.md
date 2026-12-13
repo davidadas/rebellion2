@@ -356,3 +356,53 @@ when the active installation has a different version. For exported derived packs
 inherited releases available there or installed. Older derived packs without these version
 declarations continue to resolve their parents by ID.
 The mod manager retains intact replaced or removed releases for exact-version loading.
+
+## Officer trait modifiers
+
+`OfficerTraitsPath` in `pack.xml` selects the trait definitions. Assign them to an officer using
+`Traits` containing `TraitID` entries. A trait can adjust any of `Diplomacy`, `Espionage`, `Combat`,
+`Leadership`, `ShipResearch`, `TroopResearch`, `FacilityResearch`, and `TravelTime`:
+
+```xml
+<OfficerTraits>
+  <Trait ID="veteran">
+    <Modifiers>
+      <Modifier Stat="Combat" Amount="10"/>
+      <Modifier Stat="Diplomacy" Amount="-10"/>
+      <Modifier Stat="Leadership" Percent="25"/>
+      <Modifier Stat="Espionage" Percent="-20"/>
+      <Modifier Stat="TravelTime" Percent="-50"/>
+    </Modifiers>
+  </Trait>
+</OfficerTraits>
+```
+
+For skills, `Amount` adds or subtracts points; `Percent` adds or subtracts a percentage of the stored rating.
+Choose Flat or Percentage for each modifier row. Flat writes `Amount`; Percentage writes `Percent`.
+To apply both, add two rows for the same stat. Across active traits,
+percentages are added together and applied to the stored rating before flat amounts are added.
+For example, a stored rating of 80 with one `Amount="10"` row and another `Percent="25"` row becomes 110. Fractional
+points are truncated toward zero after combining percentages. Force bonuses also use the stored
+rating, and combat injuries are subtracted after the bonuses. Stored ratings are never changed
+by traits. The same trait applies once even when granted by several events.
+
+Older modifier entries containing both attributes remain readable. The editor separates them
+into independent rows without changing their combined effect or marking the document edited.
+
+The deprecated `LeadershipBonusPercent` element remains readable and converts into
+`<Modifier Stat="Leadership" Percent="..."/>`. Serialization writes only the modifier form.
+Trait IDs and event-owned grants retain their existing save format.
+
+For `TravelTime`, `Amount` changes the journey by ticks and `Percent` changes its duration by a
+percentage. For example, `Percent="-50"` halves the journey; `Amount="-2"` then removes two more
+ticks. Percentage changes across an officer's active traits combine before rounding the duration
+down and applying flat tick changes. Existing minimum travel times still apply.
+
+Travel modifiers automatically apply to accompanying officers. The group uses the fastest
+result supplied by an officer in that group for the particular journey; mixed groups containing
+other unit types receive no personnel travel modifiers.
+
+The deprecated `PersonnelTravelTimePercent` element remains readable. A travel percentage of
+50 converts to `Stat="TravelTime" Percent="-50"`. The deprecated
+`SharesPersonnelTravelTimeModifier` element is accepted and ignored. Serialization writes only
+the modifier form.

@@ -596,9 +596,14 @@ namespace Rebellion.Tests.ContentEditor.Integration
         }
 
         [Test]
-        public void ConfirmModRemoval_InstalledContent_ShowsBoldSavesNote()
+        public void ShowPackageAction_PackageRemoval_ShowsBoldSavesNote()
         {
-            view.ConfirmModRemoval("Delete this copy?", "Delete", () => { });
+            view.ShowPackageAction(
+                "Delete this copy?",
+                "Delete",
+                () => { },
+                "Saves will not be deleted."
+            );
 
             TMP_Text note = view.GetComponentInChildren<ActionDialogView>()
                 .GetComponentsInChildren<TMP_Text>()
@@ -2525,8 +2530,13 @@ namespace Rebellion.Tests.ContentEditor.Integration
                 .Single(catalog => catalog.CanAddTrait);
             Assert.AreEqual(count + 1, traits.Records.Count);
             Assert.AreEqual(
-                "100",
-                traits.Records.Last().GetField("PersonnelTravelTimePercent").Value
+                "Leadership",
+                traits
+                    .Records.Last()
+                    .Element.Element("Modifiers")
+                    .Element("Modifier")
+                    .Attribute("Stat")
+                    ?.Value
             );
             Assert.IsTrue(project.Undo());
             Assert.AreEqual(

@@ -745,44 +745,31 @@ namespace Rebellion.Game.Units
         }
 
         /// <summary>
-        /// Returns the travel-time percentage supplied by this officer's active traits.
+        /// Applies active travel-time modifiers to an unmodified journey duration.
         /// </summary>
-        /// <returns>One hundred for normal travel, or the strongest active reduction.</returns>
-        public int GetPersonnelTravelTimePercent()
+        /// <param name="baseTicks">The journey duration before trait adjustments.</param>
+        /// <returns>The duration after percentage and flat adjustments.</returns>
+        public int GetPersonnelTravelTime(int baseTicks)
         {
-            return GetPersonnelTravelTimePercent(sharedOnly: false);
+            TryGetTraitAdjustment(OfficerTraitStat.TravelTime, baseTicks, out int adjustment);
+            return checked(baseTicks + adjustment);
         }
 
         /// <summary>
-        /// Returns the travel-time percentage supplied to an accompanying officer group.
+        /// Evaluates the active travel-time modifiers supplied by this officer.
         /// </summary>
-        /// <returns>One hundred for normal travel, or the strongest shared reduction.</returns>
-        internal int GetSharedPersonnelTravelTimePercent()
+        /// <param name="baseTicks">The journey duration before trait adjustments.</param>
+        /// <param name="travelTicks">The adjusted duration, or the base duration when none apply.</param>
+        /// <returns>Whether the officer supplies any travel modifier.</returns>
+        internal bool TryGetPersonnelTravelTime(int baseTicks, out int travelTicks)
         {
-            return GetPersonnelTravelTimePercent(sharedOnly: true);
-        }
-
-        /// <summary>
-        /// Returns the strongest active personnel travel modifier matching the requested scope.
-        /// </summary>
-        /// <param name="sharedOnly">Whether to consider only modifiers authored to affect a group.</param>
-        /// <returns>One hundred for normal travel, or the strongest matching reduction.</returns>
-        private int GetPersonnelTravelTimePercent(bool sharedOnly)
-        {
-            int travelTimePercent = _ratingPercentScale;
-            foreach (OfficerTraitDefinition definition in _traitDefinitions.Values)
-            {
-                if (
-                    HasActiveTrait(definition.ID)
-                    && (!sharedOnly || definition.SharesPersonnelTravelTimeModifier)
-                )
-                    travelTimePercent = Math.Min(
-                        travelTimePercent,
-                        definition.PersonnelTravelTimePercent
-                    );
-            }
-
-            return travelTimePercent;
+            bool applies = TryGetTraitAdjustment(
+                OfficerTraitStat.TravelTime,
+                baseTicks,
+                out int adjustment
+            );
+            travelTicks = checked(baseTicks + adjustment);
+            return applies;
         }
 
         /// <summary>
@@ -836,28 +823,75 @@ namespace Rebellion.Game.Units
         /// <returns>The rating value after officer-specific modifiers.</returns>
         public int GetEffectiveRating(SkillRating rating)
         {
+            int baseRating = GetBaseRating(rating);
+            int bonus = GetTraitRatingBonus(rating, baseRating);
             switch (rating)
             {
                 case SkillRating.Diplomacy:
                 case SkillRating.Espionage:
                 case SkillRating.Combat:
-                    return CalculateForceRating(rating);
+                    return CalculateForceRating(rating, bonus);
             }
-            int officerRating = GetBaseRating(rating);
+            return checked(baseRating + bonus);
+        }
 
-            if (rating == SkillRating.Leadership)
+        /// <summary>
+        /// Combines active trait adjustments using the stored rating as the percentage basis.
+        /// </summary>
+        /// <param name="rating">The rating to adjust.</param>
+        /// <param name="baseRating">The stored rating before temporary effects.</param>
+        /// <returns>The combined point and percentage adjustment.</returns>
+        private int GetTraitRatingBonus(SkillRating rating, int baseRating)
+        {
+            OfficerTraitStat stat = rating switch
             {
-                int bonusPercent = 0;
-                foreach (OfficerTraitDefinition definition in _traitDefinitions.Values)
+                SkillRating.Diplomacy => OfficerTraitStat.Diplomacy,
+                SkillRating.Espionage => OfficerTraitStat.Espionage,
+                SkillRating.Combat => OfficerTraitStat.Combat,
+                SkillRating.Leadership => OfficerTraitStat.Leadership,
+                SkillRating.ShipResearch => OfficerTraitStat.ShipResearch,
+                SkillRating.TroopResearch => OfficerTraitStat.TroopResearch,
+                SkillRating.FacilityResearch => OfficerTraitStat.FacilityResearch,
+                _ => OfficerTraitStat.None,
+            };
+            TryGetTraitAdjustment(stat, baseRating, out int adjustment);
+            return adjustment;
+        }
+
+        /// <summary>
+        /// Combines matching active modifiers using the unmodified value as the percentage basis.
+        /// </summary>
+        /// <param name="stat">The value to adjust.</param>
+        /// <param name="baseValue">The value before trait adjustments.</param>
+        /// <param name="adjustment">The combined percentage and flat adjustment.</param>
+        /// <returns>Whether any matching active modifier applies.</returns>
+        private bool TryGetTraitAdjustment(OfficerTraitStat stat, int baseValue, out int adjustment)
+        {
+            int amount = 0;
+            int percent = 0;
+            bool applies = false;
+            foreach (OfficerTraitDefinition definition in _traitDefinitions.Values)
+            {
+                if (!HasActiveTrait(definition.ID))
+                    continue;
+                foreach (OfficerTraitModifier modifier in definition.Modifiers)
                 {
-                    if (HasActiveTrait(definition.ID))
-                        bonusPercent = checked(bonusPercent + definition.LeadershipBonusPercent);
+                    if (modifier.Stat != stat)
+                        continue;
+                    applies = true;
+                    amount = checked(amount + (modifier.Amount ?? 0));
+                    percent = checked(percent + (modifier.Percent ?? 0));
                 }
-                officerRating = checked(
-                    officerRating + IntegerMath.ScaleByPercent(officerRating, bonusPercent)
-                );
             }
-            return officerRating;
+            adjustment =
+                stat == OfficerTraitStat.TravelTime
+                    ? checked(
+                        IntegerMath.ScaleByPercent(baseValue, checked(100 + percent))
+                        + amount
+                        - baseValue
+                    )
+                    : checked(amount + IntegerMath.ScaleByPercent(baseValue, percent));
+            return applies;
         }
 
         /// <summary>
@@ -930,6 +964,16 @@ namespace Rebellion.Game.Units
         public int GetBaseRating(ResearchDiscipline discipline)
         {
             return GetBaseRating(GetRatingForResearchDiscipline(discipline));
+        }
+
+        /// <summary>
+        /// Returns the research rating after applying active trait modifiers.
+        /// </summary>
+        /// <param name="discipline">The research discipline to query.</param>
+        /// <returns>The officer's effective research rating for that discipline.</returns>
+        public int GetEffectiveRating(ResearchDiscipline discipline)
+        {
+            return GetEffectiveRating(GetRatingForResearchDiscipline(discipline));
         }
 
         /// <summary>
@@ -1148,10 +1192,11 @@ namespace Rebellion.Game.Units
         /// Calculates the current signed rating after Force and injury modifiers.
         /// </summary>
         /// <param name="rating">The diplomacy, espionage, or combat rating to calculate.</param>
-        /// <returns>The signed sixteen-bit Force-adjusted rating.</returns>
-        private int CalculateForceRating(SkillRating rating)
+        /// <param name="traitBonus">The trait adjustment calculated from the stored rating.</param>
+        /// <returns>The signed sixteen-bit rating after Force, traits, and injury.</returns>
+        private int CalculateForceRating(SkillRating rating, int traitBonus)
         {
-            int enhanced = ApplyForceRatingBonus(GetBaseRating(rating));
+            int enhanced = checked(ApplyForceRatingBonus(GetBaseRating(rating)) + traitBonus);
             if (rating == SkillRating.Combat)
                 enhanced = Math.Max(0, enhanced - InjuryPoints);
             return unchecked((short)enhanced);

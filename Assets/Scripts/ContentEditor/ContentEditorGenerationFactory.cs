@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Xml.Linq;
 using Rebellion.Game;
+using Rebellion.Game.Units;
 using Rebellion.Util.Serialization;
 
 /// <summary>
@@ -19,6 +20,11 @@ internal static class ContentEditorGenerationFactory
     {
         object value = type.Name switch
         {
+            nameof(OfficerTraitModifier) => new OfficerTraitModifier
+            {
+                Stat = OfficerTraitStat.Leadership,
+                Amount = 0,
+            },
             nameof(StartingOfficerRule) => new StartingOfficerRule
             {
                 OfficerInstanceID = string.Empty,

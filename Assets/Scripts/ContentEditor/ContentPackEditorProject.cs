@@ -867,6 +867,41 @@ public sealed class ContentPackEditorProject : IDisposable
     }
 
     /// <summary>
+    /// Changes one trait modifier between flat and percentage adjustments while retaining its value.
+    /// </summary>
+    /// <param name="record">The trait being edited.</param>
+    /// <param name="modifier">The attached modifier entry.</param>
+    /// <param name="percentage">Whether the entry should apply a percentage.</param>
+    internal void SetTraitModifierType(
+        ContentPackEditorRecord record,
+        XElement modifier,
+        bool percentage
+    )
+    {
+        RequireOwnedRecord(record);
+        if (
+            record.Kind != "Trait"
+            || modifier == null
+            || modifier.Name != "Modifier"
+            || modifier.Parent != record.Element.Element("Modifiers")
+        )
+            throw new ArgumentException("Choose a current trait modifier.", nameof(modifier));
+        string member = percentage ? "Percent" : "Amount";
+        string previous = percentage ? "Amount" : "Percent";
+        if (modifier.Attribute(member) != null && modifier.Attribute(previous) == null)
+            return;
+        string value =
+            (string)modifier.Attribute(previous) ?? (string)modifier.Attribute(member) ?? "0";
+        using (BeginEdit("Change modifier type"))
+        {
+            modifier.Attribute(previous)?.Remove();
+            modifier.SetAttributeValue(member, value);
+            record.Catalog.Commit();
+            LinkRulesOverride(record.Catalog.Document);
+        }
+    }
+
+    /// <summary>
     /// Adds a blank setup entry as one reversible authoring operation.
     /// </summary>
     /// <param name="collection">The destination collection.</param>

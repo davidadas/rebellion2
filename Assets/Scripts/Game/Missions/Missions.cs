@@ -2483,7 +2483,8 @@ namespace Rebellion.Game.Missions
                 actingParticipants == null
                 || actingParticipants.Count == 0
                 || actingParticipants.Any(participant =>
-                    participant is not Officer officer || officer.GetBaseRating(discipline) <= 0
+                    participant is not Officer officer
+                    || officer.GetEffectiveRating(discipline) <= 0
                 )
             )
                 return null;
@@ -2593,7 +2594,7 @@ namespace Rebellion.Game.Missions
                 participants ?? Enumerable.Empty<IMissionParticipant>()
             )
                 .OfType<Officer>()
-                .Select(officer => officer.GetBaseRating(Discipline) * rewardProbability);
+                .Select(officer => officer.GetEffectiveRating(Discipline) * rewardProbability);
             return CombineSuccessProbabilities(probabilities);
         }
 
@@ -2694,7 +2695,7 @@ namespace Rebellion.Game.Missions
         /// <returns>True if the participant succeeded this attempt.</returns>
         private bool RollSuccess(Officer officer, IRandomNumberProvider provider)
         {
-            int chance = officer.GetBaseRating(Discipline);
+            int chance = officer.GetEffectiveRating(Discipline);
             return provider.NextDouble() * 100 < chance;
         }
 

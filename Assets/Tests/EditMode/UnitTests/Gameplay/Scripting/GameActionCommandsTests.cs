@@ -1373,7 +1373,10 @@ namespace Rebellion.Tests.Gameplay.Scripting
             OfficerTraitDefinition trait = new OfficerTraitDefinition
             {
                 ID = "leadership",
-                LeadershipBonusPercent = 50,
+                Modifiers = new()
+                {
+                    new() { Stat = OfficerTraitStat.Leadership, Percent = 50 },
+                },
             };
             officer.BindTraitDefinitions(
                 new Dictionary<string, OfficerTraitDefinition> { [trait.ID] = trait }

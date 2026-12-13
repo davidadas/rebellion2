@@ -373,6 +373,7 @@ public sealed class ContentPackEditorField
                 )
                     throw new ArgumentException("ID already in use.", nameof(value));
             }
+            AttachOptionalMember();
             attribute.Value = value;
             record.Catalog.Commit();
             return;

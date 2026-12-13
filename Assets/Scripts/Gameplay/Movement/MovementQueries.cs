@@ -209,7 +209,6 @@ namespace Rebellion.Gameplay
                 liveUnits.Add(liveUnit);
             }
 
-            int personnelTravelTimePercent = GetPersonnelGroupTravelTimePercent(liveUnits);
             int maxTransitTicks = 0;
             foreach (IMovable liveUnit in liveUnits)
             {
@@ -233,12 +232,7 @@ namespace Rebellion.Gameplay
                     IsManufacturingDestinationChange(liveUnit)
                     || ReferenceEquals(destinationPlanet, origin)
                         ? 0
-                        : CalculateTransitTicks(
-                            liveUnit,
-                            origin,
-                            destinationPlanet,
-                            personnelTravelTimePercent
-                        );
+                        : CalculateTransitTicks(liveUnit, origin, destinationPlanet, liveUnits);
                 maxTransitTicks = Math.Max(maxTransitTicks, unitTransitTicks);
             }
 
@@ -1806,7 +1800,7 @@ namespace Rebellion.Gameplay
                 origin.GetPosition(),
                 destination,
                 IsSameSector(origin, destination),
-                GetPersonnelTravelTimePercent(unit)
+                null
             );
         }
 
@@ -1816,13 +1810,13 @@ namespace Rebellion.Gameplay
         /// <param name="unit">The moving unit.</param>
         /// <param name="origin">The origin planet.</param>
         /// <param name="destination">The destination planet.</param>
-        /// <param name="personnelTravelTimePercent">The group's personnel travel-time percentage.</param>
+        /// <param name="personnelGroup">The movement group, or null for an individual order.</param>
         /// <returns>The movement duration in ticks.</returns>
         internal int CalculateTransitTicks(
             IMovable unit,
             Planet origin,
             Planet destination,
-            int personnelTravelTimePercent
+            IReadOnlyList<IMovable> personnelGroup
         )
         {
             return CalculateTransitTicks(
@@ -1830,7 +1824,7 @@ namespace Rebellion.Gameplay
                 origin.GetPosition(),
                 destination,
                 IsSameSector(origin, destination),
-                personnelTravelTimePercent
+                personnelGroup
             );
         }
 
@@ -1854,7 +1848,7 @@ namespace Rebellion.Gameplay
                 originPos,
                 destination,
                 IsSameSector(origin, destination),
-                GetPersonnelTravelTimePercent(unit)
+                null
             );
         }
 
@@ -1865,14 +1859,14 @@ namespace Rebellion.Gameplay
         /// <param name="originPos">The current movement origin position.</param>
         /// <param name="origin">The origin planet used for local movement rules.</param>
         /// <param name="destination">The destination planet.</param>
-        /// <param name="personnelTravelTimePercent">The group's personnel travel-time percentage.</param>
+        /// <param name="personnelGroup">The movement group, or null for an individual order.</param>
         /// <returns>The movement duration in ticks.</returns>
         internal int CalculateTransitTicks(
             IMovable unit,
             Point originPos,
             Planet origin,
             Planet destination,
-            int personnelTravelTimePercent
+            IReadOnlyList<IMovable> personnelGroup
         )
         {
             return CalculateTransitTicks(
@@ -1880,7 +1874,7 @@ namespace Rebellion.Gameplay
                 originPos,
                 destination,
                 IsSameSector(origin, destination),
-                personnelTravelTimePercent
+                personnelGroup
             );
         }
 
@@ -1899,13 +1893,7 @@ namespace Rebellion.Gameplay
             bool sameSector
         )
         {
-            return CalculateTransitTicks(
-                unit,
-                originPos,
-                destination,
-                sameSector,
-                GetPersonnelTravelTimePercent(unit)
-            );
+            return CalculateTransitTicks(unit, originPos, destination, sameSector, null);
         }
 
         /// <summary>
@@ -1924,7 +1912,6 @@ namespace Rebellion.Gameplay
             if (units == null || units.Count == 0)
                 return 0;
 
-            int personnelTravelTimePercent = GetPersonnelGroupTravelTimePercent(units);
             int groupTransitTicks = 0;
             foreach (IMovable unit in units)
             {
@@ -1942,13 +1929,7 @@ namespace Rebellion.Gameplay
                 int onwardTicks =
                     endpoint == destination.GetPosition()
                         ? 0
-                        : CalculateTransitTicks(
-                            unit,
-                            endpoint,
-                            legDestination,
-                            destination,
-                            personnelTravelTimePercent
-                        );
+                        : CalculateTransitTicks(unit, endpoint, legDestination, destination, units);
                 int transitTicks =
                     Math.Max(0, movement.TransitTicks - movement.TicksElapsed) + onwardTicks;
                 groupTransitTicks = Math.Max(groupTransitTicks, transitTicks);
@@ -1983,14 +1964,14 @@ namespace Rebellion.Gameplay
         /// <param name="originPos">The current movement origin position.</param>
         /// <param name="destination">The destination planet.</param>
         /// <param name="sameSector">Whether the movement remains within one planet sector.</param>
-        /// <param name="personnelTravelTimePercent">The group's personnel travel-time percentage.</param>
+        /// <param name="personnelGroup">The movement group, or null for an individual order.</param>
         /// <returns>The movement duration in ticks.</returns>
         private int CalculateTransitTicks(
             IMovable unit,
             Point originPos,
             Planet destination,
             bool sameSector,
-            int personnelTravelTimePercent
+            IReadOnlyList<IMovable> personnelGroup
         )
         {
             int distance = (int)destination.GetRawDistanceTo(originPos);
@@ -2007,8 +1988,11 @@ namespace Rebellion.Gameplay
                 (int)(distance / distanceDivisor),
                 slowestHyperdriveRating
             );
-            if (unit is Officer)
-                baseTicks = IntegerMath.ScaleByPercent(baseTicks, personnelTravelTimePercent);
+            if (unit is Officer officer)
+                baseTicks =
+                    personnelGroup == null
+                        ? officer.GetPersonnelTravelTime(baseTicks)
+                        : GetPersonnelGroupTravelTime(personnelGroup, baseTicks);
             if (distance > 0)
                 baseTicks = Math.Max(baseTicks, 1);
 
@@ -2020,39 +2004,34 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Returns the personnel travel modifier for one standalone movement calculation.
-        /// </summary>
-        /// <param name="unit">The unit being evaluated.</param>
-        /// <returns>The applicable travel-time percentage.</returns>
-        private static int GetPersonnelTravelTimePercent(IMovable unit) =>
-            unit is Officer officer ? officer.GetPersonnelTravelTimePercent() : 100;
-
-        /// <summary>
-        /// Returns the shared personnel travel modifier for one movement group.
+        /// Applies the fastest shared travel adjustment to an officer-only movement group.
         /// </summary>
         /// <param name="units">The complete group receiving one movement order.</param>
-        /// <returns>The applicable travel-time percentage.</returns>
-        internal static int GetPersonnelGroupTravelTimePercent(IReadOnlyList<IMovable> units)
+        /// <param name="baseTicks">The journey duration before trait adjustments.</param>
+        /// <returns>The adjusted duration, or the unmodified duration for a mixed group.</returns>
+        internal static int GetPersonnelGroupTravelTime(
+            IReadOnlyList<IMovable> units,
+            int baseTicks
+        )
         {
             if (units == null || units.Count == 0)
-                return 100;
-
+                return baseTicks;
             if (units.Count == 1)
-                return GetPersonnelTravelTimePercent(units[0]);
+                return units[0] is Officer officer
+                    ? officer.GetPersonnelTravelTime(baseTicks)
+                    : baseTicks;
 
-            int travelTimePercent = 100;
+            int? sharedTicks = null;
             foreach (IMovable unit in units)
             {
                 if (unit is not Officer officer)
-                    return 100;
-
-                travelTimePercent = Math.Min(
-                    travelTimePercent,
-                    officer.GetSharedPersonnelTravelTimePercent()
-                );
+                    return baseTicks;
+                if (officer.TryGetPersonnelTravelTime(baseTicks, out int travelTicks))
+                    sharedTicks = sharedTicks.HasValue
+                        ? Math.Min(sharedTicks.Value, travelTicks)
+                        : travelTicks;
             }
-
-            return travelTimePercent;
+            return sharedTicks ?? baseTicks;
         }
 
         /// <summary>

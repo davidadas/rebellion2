@@ -121,6 +121,28 @@ public sealed class ContentPackEditorRecord
                 : ContentPackEditorFieldSchema.GetValueType(Element, owner);
         if (ownerType == null)
             return fields;
+        if (ownerType == typeof(OfficerTraitModifier))
+            foreach (string member in new[] { "Stat", "Amount", "Percent" })
+            {
+                fields.RemoveAll(field => field.XmlElement == owner && field.MemberName == member);
+                XAttribute attribute =
+                    owner.Attribute(member) ?? new(member, member == "Stat" ? "None" : "0");
+                fields.Add(
+                    new ContentPackEditorField(
+                        this,
+                        owner,
+                        ContentPackEditorField.FormatName(member),
+                        attribute: attribute,
+                        attach: () =>
+                        {
+                            if (attribute.Parent == null)
+                                owner.Add(attribute);
+                        },
+                        parentOverride: owner,
+                        valueTypeOverride: member == "Stat" ? typeof(OfficerTraitStat) : typeof(int)
+                    )
+                );
+            }
         string[] optional = owner.Name.LocalName switch
         {
             "StartingOfficerRule" => new[]
@@ -278,15 +300,12 @@ public sealed class ContentPackEditorRecord
             type = Nullable.GetUnderlyingType(type) ?? type;
             if (!optional && TypeHelper.IsScalar(type) && type != typeof(string))
                 element.Value =
-                    Kind == "Trait" && memberName == "PersonnelTravelTimePercent"
-                        ? new OfficerTraitDefinition().PersonnelTravelTimePercent.ToString(
+                    type == typeof(bool)
+                        ? "false"
+                        : Convert.ToString(
+                            Activator.CreateInstance(type),
                             CultureInfo.InvariantCulture
-                        )
-                    : type == typeof(bool) ? "false"
-                    : Convert.ToString(
-                        Activator.CreateInstance(type),
-                        CultureInfo.InvariantCulture
-                    );
+                        );
         }
         return new ContentPackEditorField(
             this,

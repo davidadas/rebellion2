@@ -7,6 +7,8 @@ using System.Xml.Linq;
 using Rebellion.Game;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Messages;
+using Rebellion.Game.Units;
+using Rebellion.Util.Serialization;
 
 /// <summary>
 /// Presents the records in one authored catalog without discarding unedited XML.
@@ -55,12 +57,126 @@ public sealed class ContentPackEditorCatalog
         xml = XDocument.Parse(document.LastValidText);
         if (xml.Root.Name == nameof(FactionThemes))
             FactionThemes.RemoveRetiredSettings(xml.Root);
+        if (xml.Root.Name.LocalName == "OfficerTraits")
+        {
+            ReadTraitModifiers();
+            SplitTraitModifierValues();
+        }
         xml.Changed += (_, _) => Revision++;
         recordName = GetRecordName(xml.Root.Name.LocalName);
         Name = GetName(xml.Root.Name.LocalName);
         string[] parts = document.Address.Split('/');
         Faction = parts.Length > 3 && parts[1] == "Factions" ? parts[2] : "Shared";
         RefreshRecords();
+    }
+
+    /// <summary>
+    /// Presents deprecated trait fields as modifiers while leaving the document unchanged until an edit.
+    /// </summary>
+    private void ReadTraitModifiers()
+    {
+        foreach (XElement trait in xml.Root.Elements("Trait"))
+        {
+            XElement[] legacy = trait
+                .Elements()
+                .Where(element =>
+                    element.Name.LocalName
+                        is "LeadershipBonusPercent"
+                            or "PersonnelTravelTimePercent"
+                            or "SharesPersonnelTravelTimeModifier"
+                )
+                .ToArray();
+            if (
+                legacy.Length == 0
+                || legacy.Any(element =>
+                    element.HasElements
+                    || (
+                        element.Name.LocalName == "SharesPersonnelTravelTimeModifier"
+                            ? !bool.TryParse(element.Value, out _)
+                            : !int.TryParse(
+                                element.Value,
+                                NumberStyles.Integer,
+                                CultureInfo.InvariantCulture,
+                                out int value
+                            )
+                                || element.Name.LocalName == "PersonnelTravelTimePercent"
+                                    && value < int.MinValue + 100
+                    )
+                )
+            )
+                continue;
+            XElement input = new(
+                "Trait",
+                new XAttribute("ID", (string)trait.Attribute("ID") ?? string.Empty),
+                legacy.Select(element => new XElement(element))
+            );
+            GameSerializer serializer = new(typeof(OfficerTraitDefinition));
+            using StringReader reader = new(input.ToString());
+            OfficerTraitDefinition definition = (OfficerTraitDefinition)
+                serializer.Deserialize(reader);
+            using StringWriter writer = new(CultureInfo.InvariantCulture);
+            serializer.Serialize(writer, definition);
+            XElement converted = XElement.Parse(writer.ToString()).Element("Modifiers");
+            if (converted?.HasElements == true)
+            {
+                XElement modifiers = trait.Element("Modifiers");
+                if (modifiers == null)
+                {
+                    modifiers = new XElement("Modifiers");
+                    trait.Add(modifiers);
+                }
+                modifiers.Add(converted.Elements());
+            }
+            foreach (XElement element in legacy)
+                element.Remove();
+        }
+    }
+
+    /// <summary>
+    /// Presents combined adjustments as independent rows without changing the stored document until an edit.
+    /// </summary>
+    private void SplitTraitModifierValues()
+    {
+        foreach (
+            XElement modifier in xml
+                .Root.Elements("Trait")
+                .Elements("Modifiers")
+                .Elements("Modifier")
+                .ToArray()
+        )
+        {
+            XAttribute amount = modifier.Attribute("Amount");
+            XAttribute percent = modifier.Attribute("Percent");
+            if (amount == null || percent == null)
+                continue;
+            if (
+                int.TryParse(
+                    percent.Value,
+                    NumberStyles.Integer,
+                    CultureInfo.InvariantCulture,
+                    out int percentage
+                )
+                && percentage == 0
+            )
+                percent.Remove();
+            else if (
+                int.TryParse(
+                    amount.Value,
+                    NumberStyles.Integer,
+                    CultureInfo.InvariantCulture,
+                    out int points
+                )
+                && points == 0
+            )
+                amount.Remove();
+            else
+            {
+                XElement percentageModifier = new(modifier);
+                percentageModifier.Attribute("Amount").Remove();
+                percent.Remove();
+                modifier.AddAfterSelf(percentageModifier);
+            }
+        }
     }
 
     /// <summary>
@@ -295,9 +411,10 @@ public sealed class ContentPackEditorCatalog
                     new HashSet<string>(reservedIDs, StringComparer.Ordinal)
                 )
             ),
-            new XElement("PersonnelTravelTimePercent", 100),
-            new XElement("SharesPersonnelTravelTimeModifier", false),
-            new XElement("LeadershipBonusPercent", 0)
+            new XElement(
+                "Modifiers",
+                ContentEditorGenerationFactory.Create(typeof(OfficerTraitModifier))
+            )
         );
         xml.Root.Add(trait);
         Commit();

@@ -295,9 +295,18 @@ internal static class StrategyUnitCardStatsOverlayBuilder
             new[] { 18, 20, 22 },
             new[]
             {
-                SolidBar(ScaleRounded(officer.ShipResearch, 10), Blue),
-                SolidBar(ScaleRounded(officer.TroopResearch, 10), Orange),
-                SolidBar(ScaleRounded(officer.FacilityResearch, 10), ResearchYellow),
+                SolidBar(
+                    ScaleRounded(officer.GetEffectiveRating(SkillRating.ShipResearch), 10),
+                    Blue
+                ),
+                SolidBar(
+                    ScaleRounded(officer.GetEffectiveRating(SkillRating.TroopResearch), 10),
+                    Orange
+                ),
+                SolidBar(
+                    ScaleRounded(officer.GetEffectiveRating(SkillRating.FacilityResearch), 10),
+                    ResearchYellow
+                ),
             }
         );
 

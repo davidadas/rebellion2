@@ -254,8 +254,10 @@ namespace Rebellion.Tests.Gameplay
             OfficerTraitDefinition trait = new OfficerTraitDefinition
             {
                 ID = "smuggler",
-                PersonnelTravelTimePercent = 50,
-                SharesPersonnelTravelTimeModifier = true,
+                Modifiers = new()
+                {
+                    new() { Stat = OfficerTraitStat.TravelTime, Percent = -50 },
+                },
             };
             scene.officer.Traits.Add(trait.ID);
             scene.officer.BindTraitDefinitions(
@@ -1692,8 +1694,10 @@ namespace Rebellion.Tests.Gameplay
             OfficerTraitDefinition trait = new OfficerTraitDefinition
             {
                 ID = "travel",
-                PersonnelTravelTimePercent = 50,
-                SharesPersonnelTravelTimeModifier = true,
+                Modifiers = new()
+                {
+                    new() { Stat = OfficerTraitStat.TravelTime, Percent = -50 },
+                },
             };
             officer.Traits.Add(trait.ID);
             officer.BindTraitDefinitions(
@@ -2244,8 +2248,10 @@ namespace Rebellion.Tests.Gameplay
             OfficerTraitDefinition trait = new OfficerTraitDefinition
             {
                 ID = "shared-travel",
-                PersonnelTravelTimePercent = 50,
-                SharesPersonnelTravelTimeModifier = true,
+                Modifiers = new()
+                {
+                    new() { Stat = OfficerTraitStat.TravelTime, Percent = -50 },
+                },
             };
             officer.Traits.Add(trait.ID);
             officer.BindTraitDefinitions(

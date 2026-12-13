@@ -566,8 +566,10 @@ namespace Rebellion.Tests.Gameplay
                         ["travel"] = new OfficerTraitDefinition
                         {
                             ID = "travel",
-                            PersonnelTravelTimePercent = 50,
-                            SharesPersonnelTravelTimeModifier = true,
+                            Modifiers = new()
+                            {
+                                new() { Stat = OfficerTraitStat.TravelTime, Percent = -50 },
+                            },
                         },
                     }
                 );
@@ -595,7 +597,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void AbortMission_TravelTraitWithoutSharingSetting_KeepsCommonReturnDuration()
+        public void AbortMission_DeprecatedTravelTrait_KeepsCommonReturnDuration()
         {
             var (game, context, officer, decoy, movement, missions) = BuildTravelMissionScene();
             context.MissionTypeID = EspionageMission.MissionTypeID;
@@ -605,7 +607,6 @@ namespace Rebellion.Tests.Gameplay
             OfficerTraitDefinition trait = SerializationHelper.Deserialize<OfficerTraitDefinition>(
                 "<Trait ID=\"travel\"><PersonnelTravelTimePercent>50</PersonnelTravelTimePercent></Trait>"
             );
-            Assert.IsFalse(trait.SharesPersonnelTravelTimeModifier);
             decoy.Traits.Add(trait.ID);
             decoy.BindTraitDefinitions(
                 new Dictionary<string, OfficerTraitDefinition> { [trait.ID] = trait }
@@ -617,7 +618,7 @@ namespace Rebellion.Tests.Gameplay
             for (int tick = 0; tick < outboundTicks; tick++)
                 processor.ProcessTick(game);
             int expectedTicks = new MovementQueries(game).CalculateTransitTicks(
-                officer,
+                decoy,
                 (Planet)context.Location,
                 home
             );
@@ -661,8 +662,10 @@ namespace Rebellion.Tests.Gameplay
                         new OfficerTraitDefinition
                         {
                             ID = "travel",
-                            PersonnelTravelTimePercent = 50,
-                            SharesPersonnelTravelTimeModifier = true,
+                            Modifiers = new()
+                            {
+                                new() { Stat = OfficerTraitStat.TravelTime, Percent = -50 },
+                            },
                         },
                     }
                 )
@@ -6198,8 +6201,10 @@ namespace Rebellion.Tests.Gameplay
             OfficerTraitDefinition trait = new OfficerTraitDefinition
             {
                 ID = "travel",
-                PersonnelTravelTimePercent = 50,
-                SharesPersonnelTravelTimeModifier = true,
+                Modifiers = new()
+                {
+                    new() { Stat = OfficerTraitStat.TravelTime, Percent = -50 },
+                },
             };
             officer.Traits.Add(trait.ID);
             officer.BindTraitDefinitions(

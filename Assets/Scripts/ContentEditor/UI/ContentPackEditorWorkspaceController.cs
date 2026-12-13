@@ -50,6 +50,7 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
         view.SectionInheritanceResetRequested += ResetSectionInheritance;
         view.CollectionAddRequested += AddCollectionEntry;
         view.CollectionRemoveRequested += RemoveCollectionEntry;
+        view.TraitModifierTypeRequested += SetTraitModifierType;
         view.CollectionQuantitiesSubmitted += ApplyCollectionQuantities;
         view.MapEditStarted += session.BeginMapEdit;
         view.MapMoved += MoveRecord;
@@ -227,6 +228,22 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
     private void AddCollectionEntry(ContentPackEditorCollection collection)
     {
         Project.AddCollectionEntry(collection);
+        view.RefreshInspector();
+    }
+
+    /// <summary>
+    /// Changes a trait modifier's operation through project history and refreshes its value control.
+    /// </summary>
+    /// <param name="record">The owning trait.</param>
+    /// <param name="modifier">The selected modifier row.</param>
+    /// <param name="percentage">Whether the row applies a percentage.</param>
+    private void SetTraitModifierType(
+        ContentPackEditorRecord record,
+        XElement modifier,
+        bool percentage
+    )
+    {
+        Project.SetTraitModifierType(record, modifier, percentage);
         view.RefreshInspector();
     }
 
@@ -586,6 +603,7 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
         view.SectionInheritanceResetRequested -= ResetSectionInheritance;
         view.CollectionAddRequested -= AddCollectionEntry;
         view.CollectionRemoveRequested -= RemoveCollectionEntry;
+        view.TraitModifierTypeRequested -= SetTraitModifierType;
         view.CollectionQuantitiesSubmitted -= ApplyCollectionQuantities;
         view.MapEditStarted -= session.BeginMapEdit;
         view.MapMoved -= MoveRecord;

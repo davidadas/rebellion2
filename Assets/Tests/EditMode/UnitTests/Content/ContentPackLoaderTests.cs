@@ -127,8 +127,15 @@ namespace Rebellion.Tests.Content
                 officer.InstanceID == "HAN_SOLO"
             );
 
-            Assert.AreEqual(50, smuggler.PersonnelTravelTimePercent);
-            Assert.AreEqual(50, leadershipBonus.LeadershipBonusPercent);
+            Assert.AreEqual(
+                -50,
+                smuggler
+                    .Modifiers.Single(modifier => modifier.Stat == OfficerTraitStat.TravelTime)
+                    .Percent
+            );
+            OfficerTraitModifier modifier = leadershipBonus.Modifiers.Single();
+            Assert.AreEqual(OfficerTraitStat.Leadership, modifier.Stat);
+            Assert.AreEqual(50, modifier.Percent);
             CollectionAssert.Contains(han.Traits, smuggler.ID);
         }
 

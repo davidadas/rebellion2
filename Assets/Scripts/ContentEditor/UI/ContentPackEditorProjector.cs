@@ -73,6 +73,23 @@ internal static class ContentPackEditorProjector
                 roles[role] = ContentPackEditorField.FormatName(role);
             referenceLabels = roles;
         }
+        if (
+            referenceLabels == null
+            && field.Record.Kind == "Trait"
+            && field.XmlElement.Name.LocalName == "Modifier"
+            && field.MemberName == "Stat"
+        )
+            referenceLabels = field.Choices.ToDictionary(
+                choice => choice,
+                choice =>
+                    choice switch
+                    {
+                        "ShipResearch" => "Ship research success",
+                        "FacilityResearch" => "Facility research success",
+                        "TroopResearch" => "Troop research success",
+                        _ => ContentPackEditorField.FormatName(choice),
+                    }
+            );
         return new ContentPackEditorFieldRenderData(
             field,
             referenceLabels,
