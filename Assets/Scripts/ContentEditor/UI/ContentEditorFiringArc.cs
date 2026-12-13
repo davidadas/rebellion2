@@ -171,6 +171,11 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
             optionsLabel.text = showOptions ? "Hide angles" : "Show angles";
     }
 
+    /// <summary>
+    /// Fits the angle inputs and commands to the inspector width.
+    /// </summary>
+    /// <param name="availableWidth">The width available inside the inspector.</param>
+    /// <returns>The height occupied by the firing arc editor.</returns>
     internal int Layout(float availableWidth)
     {
         const int gap = 8;
@@ -317,6 +322,10 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
         RequestNavigation(() => SelectRegion(index));
     }
 
+    /// <summary>
+    /// Resolves pending angles through the inspector navigation flow.
+    /// </summary>
+    /// <param name="change">The action to run when the draft is accepted or discarded.</param>
     private void RequestNavigation(Action change)
     {
         if (NavigationRequested != null)

@@ -2910,6 +2910,9 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         SectionRequested?.Invoke(name);
     }
 
+    /// <summary>
+    /// Opens the ship's Model tab from the tab or the component preview.
+    /// </summary>
     private void ShowModelSection() => ShowSection(ContentEditorContentSections.ModelSection);
 
     /// <summary>

@@ -111,6 +111,12 @@ internal static class ContentEditorUnitFactory
         return installed;
     }
 
+    /// <summary>
+    /// Creates the next bank with an ID scoped to the owning mod.
+    /// </summary>
+    /// <param name="banks">The banks already installed on the mount.</param>
+    /// <param name="modID">The mod ID when editing a mod.</param>
+    /// <returns>The bank element using its collection's XML item name.</returns>
     internal static XElement CreateWeaponBank(ContentPackEditorCollection banks, string modID)
     {
         HashSet<string> used = banks
@@ -119,6 +125,11 @@ internal static class ContentEditorUnitFactory
         return Serialize(banks.ItemName, CreateWeaponBank(ReserveID(used, modID, "bank")));
     }
 
+    /// <summary>
+    /// Creates a basic laser bank ready to edit.
+    /// </summary>
+    /// <param name="id">The bank ID within the mount.</param>
+    /// <returns>The initial bank settings.</returns>
     private static WeaponBank CreateWeaponBank(string id) =>
         new()
         {
@@ -245,6 +256,13 @@ internal static class ContentEditorUnitFactory
         return newParts.Count > 0;
     }
 
+    /// <summary>
+    /// Allocates and reserves a free ID for an installed part.
+    /// </summary>
+    /// <param name="used">IDs already reserved in the containing collection.</param>
+    /// <param name="modID">The mod ID when editing a mod.</param>
+    /// <param name="kind">The prefix for the part being added.</param>
+    /// <returns>The reserved ID.</returns>
     private static string ReserveID(HashSet<string> used, string modID, string kind = "component")
     {
         string prefix = modID == null ? kind : $"{modID}-{kind}";

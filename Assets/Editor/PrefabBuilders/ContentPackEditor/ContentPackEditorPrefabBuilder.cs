@@ -1212,6 +1212,8 @@ public static class ContentPackEditorPrefabBuilder
     /// <summary>
     /// Builds the searchable message list and its inspector preview.
     /// </summary>
+    /// <param name="fields">The inspector's scrolling form.</param>
+    /// <param name="form">The form that binds the message browser.</param>
     private static void BuildMessageBrowser(ScrollAreaLayout fields, ContentEditorFormView form)
     {
         RectTransform browser = Layer("MessageBrowser", fields.transform);

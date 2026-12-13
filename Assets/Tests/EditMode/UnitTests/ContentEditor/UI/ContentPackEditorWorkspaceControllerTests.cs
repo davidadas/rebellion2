@@ -147,6 +147,9 @@ namespace Rebellion.Tests.ContentEditor.UI
             }
         }
 
+        /// <summary>
+        /// Opens the Components tab for the selected ship.
+        /// </summary>
         private void OpenComponents() =>
             view.GetComponentsInChildren<Button>()
                 .Single(button => button.name == "ComponentsTab")
@@ -155,7 +158,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         [TestCase("CapitalShip", null)]
         [TestCase("Starfighter", null)]
         [TestCase("CapitalShip", "12a8f0")]
-        public void WeaponBanks_OptionalDeliveryAndColorAreEditableWithoutAuthoringDefaults(
+        public void WeaponBanks_OptionalProjectileSettings_AllowEditingWithoutWritingDefaults(
             string kind,
             string existingColor
         )
@@ -229,7 +232,10 @@ namespace Rebellion.Tests.ContentEditor.UI
 
         [TestCase("CapitalShip", true)]
         [TestCase("Starfighter", false)]
-        public void WeaponBanks_AddEditAndRemoveTheSelectedBank(string kind, bool startsWithBank)
+        public void WeaponBanks_MultipleBanks_ApplyEditsToTheSelectedBank(
+            string kind,
+            bool startsWithBank
+        )
         {
             ContentPackEditorRecord ship = project
                 .GetCatalogs()
@@ -304,7 +310,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         [TestCase("CapitalShip", 1)]
         [TestCase("Starfighter", 0)]
         [TestCase("Starfighter", 1)]
-        public void ShipTabs_UseConsistentArtworkModelAndComponentOrder(string kind, int mode)
+        public void ShipTabs_ArtworkModelAndComponents_UseConsistentOrder(string kind, int mode)
         {
             ContentPackEditorRecord ship = project
                 .GetCatalogs()
@@ -348,7 +354,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
-        public void Components_FilterAndSettingsScrollInsideAlignedPanels()
+        public void Components_DockedLayout_ScrollsWithinAlignedPanels()
         {
             ContentPackEditorRecord ship = project
                 .GetCatalogs()

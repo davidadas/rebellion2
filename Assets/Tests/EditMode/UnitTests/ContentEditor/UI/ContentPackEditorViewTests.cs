@@ -536,7 +536,7 @@ namespace Rebellion.Tests.ContentEditor.UI
 
         [TestCase(false)]
         [TestCase(true)]
-        public void ArcEdits_KeepRejectedAnglesUntilDiscard(bool fromModel)
+        public void ArcEdits_RejectedAngle_WaitsForDiscard(bool fromModel)
         {
             ContentPackEditorRecord ship = FindTestShip();
             XElement mount = ship.GetShipHardpoints().First();
@@ -598,7 +598,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
-        public void EditRangeFromModel_KeepsRejectedRangeUntilDiscard()
+        public void EditRangeFromModel_RejectedRange_WaitsForDiscard()
         {
             ContentPackEditorRecord ship = FindTestShip();
             ContentEditorFormView form = OpenHardpoints(ship);

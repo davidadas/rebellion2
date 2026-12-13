@@ -134,6 +134,11 @@ internal static class ContentEditorContentSections
                 _ => null,
             };
 
+    /// <summary>
+    /// Identifies ship artwork fields handled by the model viewer's picker.
+    /// </summary>
+    /// <param name="field">The ship field being displayed.</param>
+    /// <returns>Whether the viewer provides its own picker for the field.</returns>
     internal static bool UsesShipModelPicker(ContentPackEditorField field) =>
         ContentPackEditorFieldMetadata.IsShipModelPath(field)
         || field.Record.Kind == nameof(Starfighter)
@@ -166,6 +171,8 @@ internal static class ContentEditorContentSections
     /// <summary>
     /// Pairs the editor's installed parts with the same data the game loads.
     /// </summary>
+    /// <param name="ship">The ship record being edited.</param>
+    /// <returns>The installed parts and the data read from their XML.</returns>
     internal static (XElement Element, ShipComponent Component)[] ReadShipComponents(
         ContentPackEditorRecord ship
     )
@@ -239,6 +246,10 @@ internal static class ContentEditorContentSections
     /// <summary>
     /// Exposes the editable statistics of the selected component.
     /// </summary>
+    /// <param name="ship">The ship record being edited.</param>
+    /// <param name="part">The selected part's XML.</param>
+    /// <param name="data">The component data read from that XML.</param>
+    /// <returns>The fields shown in the component inspector.</returns>
     internal static IEnumerable<ContentPackEditorField> ShipComponentFields(
         ContentPackEditorRecord ship,
         XElement part,
@@ -284,6 +295,16 @@ internal static class ContentEditorContentSections
         ) => ShipComponentField(ship, part, member, type, fallback, label);
     }
 
+    /// <summary>
+    /// Binds an installed part's setting and creates missing XML when edited.
+    /// </summary>
+    /// <param name="ship">The record containing the part.</param>
+    /// <param name="component">The installed part's XML.</param>
+    /// <param name="member">The serialized member name.</param>
+    /// <param name="type">The declared value type.</param>
+    /// <param name="defaultValue">The displayed value when the member is absent.</param>
+    /// <param name="caption">The optional field label.</param>
+    /// <returns>The editable field.</returns>
     internal static ContentPackEditorField ShipComponentField(
         ContentPackEditorRecord ship,
         XElement component,
@@ -615,6 +636,12 @@ internal static class ContentEditorContentSections
         }
     }
 
+    /// <summary>
+    /// Finds the authored positioning and aiming settings for the mount.
+    /// </summary>
+    /// <param name="ship">The record containing the hardpoint.</param>
+    /// <param name="mount">The hardpoint being edited.</param>
+    /// <returns>The pivot, aiming, and muzzle fields.</returns>
     internal static IEnumerable<ContentPackEditorField> TurretFields(
         ContentPackEditorRecord ship,
         XElement mount

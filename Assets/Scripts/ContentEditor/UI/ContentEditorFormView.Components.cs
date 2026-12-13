@@ -79,6 +79,9 @@ public sealed partial class ContentEditorFormView
             componentViewToRestore ?? modelPreview?.CurrentView
         );
 
+    /// <summary>
+    /// Binds the component list, filter, and editing commands.
+    /// </summary>
     private void BindComponentsWorkspace()
     {
         componentList = new SelectableListView<ContentEditorComponentRowView, string>(
@@ -103,6 +106,9 @@ public sealed partial class ContentEditorFormView
         }
     }
 
+    /// <summary>
+    /// Hides the component controls when leaving the Components tab.
+    /// </summary>
     private void HideComponentsWorkspace()
     {
         componentListScroll.gameObject.SetActive(false);
@@ -115,12 +121,20 @@ public sealed partial class ContentEditorFormView
         HideComponentPanels();
     }
 
+    /// <summary>
+    /// Hides the hardpoint panel switches for selections without weapon settings.
+    /// </summary>
     private void HideComponentPanels()
     {
         foreach (Button button in componentPanelButtons)
             button.gameObject.SetActive(false);
     }
 
+    /// <summary>
+    /// Switches the hardpoint inspector after resolving pending edits.
+    /// </summary>
+    /// <param name="panel">The panel to display.</param>
+    /// <param name="next">The optional viewport action to run after switching.</param>
     private void OpenComponentPanel(ComponentPanel panel, Action next = null)
     {
         XElement component = selectedComponent;
@@ -145,9 +159,15 @@ public sealed partial class ContentEditorFormView
         });
     }
 
+    /// <summary>
+    /// Opens the bank settings and switches between ship and range views.
+    /// </summary>
     private void ToggleComponentRangeView() =>
         OpenComponentPanel(ComponentPanel.Banks, modelPreview.ToggleRangeView);
 
+    /// <summary>
+    /// Opens or closes direct arc editing in the preview.
+    /// </summary>
     private void ToggleComponentArcEditing()
     {
         if (modelPreview.DrawingArc)
@@ -156,6 +176,9 @@ public sealed partial class ContentEditorFormView
             OpenComponentPanel(ComponentPanel.Arcs, modelPreview.ToggleArcDrawing);
     }
 
+    /// <summary>
+    /// Starts or cancels placement of the selected component on the hull.
+    /// </summary>
     private void ToggleComponentHullPlacement()
     {
         if (modelPreview.CancelHullPlacement())
@@ -182,15 +205,26 @@ public sealed partial class ContentEditorFormView
         }
     }
 
+    /// <summary>
+    /// Opens the add menu beside the component list.
+    /// </summary>
     private void RequestAddShipComponent() =>
         AddShipComponentMenuRequested?.Invoke(addShipComponentButton);
 
+    /// <summary>
+    /// Selects an installed part from the filtered list.
+    /// </summary>
+    /// <param name="index">The index of the visible row.</param>
     private void SelectComponentRow(int index)
     {
         if ((uint)index < (uint)listedComponents.Length)
             SelectComponent(listedComponents[index]);
     }
 
+    /// <summary>
+    /// Applies the component filter after resolving pending edits.
+    /// </summary>
+    /// <param name="index">The selected filter option.</param>
     private void ChangeComponentFilter(int index)
     {
         componentFilterDropdown.SetValueWithoutNotify((int)componentFilter);
@@ -206,10 +240,19 @@ public sealed partial class ContentEditorFormView
         });
     }
 
+    /// <summary>
+    /// Checks whether an installed part belongs in the current list.
+    /// </summary>
+    /// <param name="component">The installed part's XML.</param>
+    /// <returns>Whether the active filter includes the part.</returns>
     private bool MatchesComponentFilter(XElement component) =>
         componentFilter == ComponentFilter.All
         || (component.Name == nameof(Hardpoint)) == (componentFilter == ComponentFilter.Weapons);
 
+    /// <summary>
+    /// Switches the inspector to an installed part after resolving pending edits.
+    /// </summary>
+    /// <param name="component">The requested component.</param>
     private void SelectComponent(XElement component)
     {
         ContentPackEditorRecord ship = selectedRecord;
@@ -225,6 +268,10 @@ public sealed partial class ContentEditorFormView
         });
     }
 
+    /// <summary>
+    /// Updates the selected part, bank, and list filter together.
+    /// </summary>
+    /// <param name="component">The new selection, or null to clear it.</param>
     private void SelectShipComponent(XElement component)
     {
         if (selectedComponent != component)
@@ -237,6 +284,9 @@ public sealed partial class ContentEditorFormView
         selectedComponent = component;
     }
 
+    /// <summary>
+    /// Refreshes the inspector and reveals the top of the selected part's settings.
+    /// </summary>
     private void RefreshSelectedComponent()
     {
         Refresh();
@@ -247,6 +297,9 @@ public sealed partial class ContentEditorFormView
             fieldScroll.ScrollArea.AlignContentTop(0);
     }
 
+    /// <summary>
+    /// Requests removal and selects a remaining part after confirmation.
+    /// </summary>
     private void RemoveSelectedShipComponent()
     {
         ContentPackEditorRecord ship = selectedRecord;
@@ -276,6 +329,11 @@ public sealed partial class ContentEditorFormView
         });
     }
 
+    /// <summary>
+    /// Adds an unplaced part or lets the user choose its position on the hull.
+    /// </summary>
+    /// <param name="ship">The ship being edited.</param>
+    /// <param name="kind">The component type chosen in the add menu.</param>
     internal void BeginAddShipComponent(ContentPackEditorRecord ship, string kind)
     {
         if (ship != selectedRecord || section != ContentEditorContentSections.ComponentsSection)
@@ -565,6 +623,14 @@ public sealed partial class ContentEditorFormView
         fieldScroll.SetContentHeight(top, resetScroll && !reflowingFields);
     }
 
+    /// <summary>
+    /// Places the shared color picker for the bank's projectile.
+    /// </summary>
+    /// <param name="field">The projectile color field.</param>
+    /// <param name="x">The left edge of the picker.</param>
+    /// <param name="y">The top of the picker.</param>
+    /// <param name="width">The available width.</param>
+    /// <returns>The height used by the picker and its bottom margin.</returns>
     private int PlaceProjectileColor(ContentPackEditorField field, float x, float y, float width)
     {
         ContentEditorColorPickerView picker = GetColorPicker(0);
@@ -580,6 +646,16 @@ public sealed partial class ContentEditorFormView
         return picker.SetLayout(bounds.x, bounds.y, bounds.width) + 8;
     }
 
+    /// <summary>
+    /// Binds the bank selector and collection commands for a hardpoint.
+    /// </summary>
+    /// <param name="ship">The record containing the mount.</param>
+    /// <param name="mount">The hardpoint being edited.</param>
+    /// <param name="banks">The banks in their authored order.</param>
+    /// <param name="y">The top of the control.</param>
+    /// <param name="left">The left edge of the control.</param>
+    /// <param name="width">The available width.</param>
+    /// <returns>The position below the bank selector.</returns>
     private int RenderWeaponBankPicker(
         ContentPackEditorRecord ship,
         XElement mount,
@@ -645,6 +721,18 @@ public sealed partial class ContentEditorFormView
         return y + Mathf.CeilToInt(((RectTransform)picker.transform).rect.height) + 12;
     }
 
+    /// <summary>
+    /// Lays out the installed-parts list and its filter and add controls.
+    /// </summary>
+    /// <param name="top">The top of the list card.</param>
+    /// <param name="width">The available width.</param>
+    /// <param name="labels">The names in filtered list order.</param>
+    /// <param name="selected">The selected row index, or minus one.</param>
+    /// <param name="listHeight">The height of the list viewport.</param>
+    /// <param name="fixedLeft">The inset for a list pinned beside the viewer, or zero.</param>
+    /// <param name="cardIndex">The next reusable card slot.</param>
+    /// <param name="labelIndex">The next reusable heading slot.</param>
+    /// <returns>The position below the list card.</returns>
     private int RenderInstalledComponents(
         int top,
         float width,
@@ -741,6 +829,20 @@ public sealed partial class ContentEditorFormView
         return bottom;
     }
 
+    /// <summary>
+    /// Lays out the settings for the selected part in its current panel.
+    /// </summary>
+    /// <param name="ship">The record containing the part.</param>
+    /// <param name="part">The part's editable XML.</param>
+    /// <param name="component">The part data read from that XML.</param>
+    /// <param name="label">The displayed name of the part.</param>
+    /// <param name="top">The top of the settings.</param>
+    /// <param name="width">The available width.</param>
+    /// <param name="framedSettings">Whether a fixed card already frames the settings viewport.</param>
+    /// <param name="cardIndex">The next reusable card slot.</param>
+    /// <param name="fieldIndex">The next reusable field slot.</param>
+    /// <param name="labelIndex">The next reusable heading slot.</param>
+    /// <returns>The position below the settings.</returns>
     private int RenderComponentSettings(
         ContentPackEditorRecord ship,
         XElement part,
@@ -982,6 +1084,11 @@ public sealed partial class ContentEditorFormView
         }
     }
 
+    /// <summary>
+    /// Adds ordinals to repeated names in their display order.
+    /// </summary>
+    /// <param name="names">The names before disambiguation.</param>
+    /// <returns>The resulting captions in the same order.</returns>
     private static string[] NumberDuplicateLabels(IEnumerable<string> names)
     {
         string[] labels = names.ToArray();
@@ -999,6 +1106,11 @@ public sealed partial class ContentEditorFormView
         return labels;
     }
 
+    /// <summary>
+    /// Uses the first bank's weapon type when naming a hardpoint in the list.
+    /// </summary>
+    /// <param name="component">The installed part being listed.</param>
+    /// <returns>The component's display name.</returns>
     private static string DescribeComponent(ShipComponent component) =>
         ContentPackEditorField.FormatName(
             component is Hardpoint mount

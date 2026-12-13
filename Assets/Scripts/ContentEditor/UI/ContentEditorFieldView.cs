@@ -482,6 +482,11 @@ public sealed class ContentEditorFieldView : MonoBehaviour
         return height;
     }
 
+    /// <summary>
+    /// Fits the model import control and filename in the mount inspector.
+    /// </summary>
+    /// <param name="bounds">The available field rectangle.</param>
+    /// <returns>The height including any validation message.</returns>
     private int SetComponentModelLayout(Rect bounds)
     {
         int width = Mathf.FloorToInt(bounds.width);

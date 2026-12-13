@@ -79,6 +79,7 @@ public sealed class ContentPackEditorRecord
     /// <summary>
     /// Lists the installed hardpoints and systems in their respective authored orders.
     /// </summary>
+    /// <returns>The installed parts as editable XML elements.</returns>
     internal IEnumerable<XElement> GetShipComponents() =>
         GetShipHardpoints()
             .Concat(

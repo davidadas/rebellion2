@@ -1905,6 +1905,16 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         fieldScroll.SetContentHeight(bottom, resetScroll);
     }
 
+    /// <summary>
+    /// Lays out the hull dimensions and movement collision fields on the Model tab.
+    /// </summary>
+    /// <param name="fields">The editable hull geometry fields.</param>
+    /// <param name="y">The top of the geometry controls.</param>
+    /// <param name="left">The left edge of the controls.</param>
+    /// <param name="width">The available width.</param>
+    /// <param name="fieldIndex">The next reusable field slot.</param>
+    /// <param name="labelIndex">The next reusable heading slot.</param>
+    /// <returns>The position below the geometry controls.</returns>
     private int RenderHullGeometry(
         IEnumerable<ContentPackEditorField> fields,
         int y,

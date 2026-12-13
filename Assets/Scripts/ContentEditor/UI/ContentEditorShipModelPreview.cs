@@ -777,6 +777,12 @@ public sealed class ContentEditorShipModelPreview
             markers.gameObject.SetActive(false);
     }
 
+    /// <summary>
+    /// Enumerates the addressable nodes in a model hierarchy.
+    /// </summary>
+    /// <param name="root">The current node in the hierarchy.</param>
+    /// <param name="path">Its path relative to the model root.</param>
+    /// <returns>Paths for the addressable descendants.</returns>
     private static IEnumerable<string> GetModelNodePaths(Transform root, string path)
     {
         foreach (Transform child in root)
@@ -790,17 +796,31 @@ public sealed class ContentEditorShipModelPreview
         }
     }
 
+    /// <summary>
+    /// Resolves a model attachment point in authored ship coordinates.
+    /// </summary>
+    /// <param name="path">The node path relative to the model root.</param>
+    /// <returns>The point on the ship, or null when the node is unavailable.</returns>
     internal ShipPosition? GetModelNodePosition(string path)
     {
         Transform node = ContentModelInstance.FindNode(instance?.ModelRoot, path);
         return node == null ? null : FromPreviewWorld(node.position);
     }
 
+    /// <summary>
+    /// Resolves the position used by the component marker, model, and arc preview.
+    /// </summary>
+    /// <param name="index">The index of the installed component.</param>
+    /// <returns>The dragged, authored, or attached position when available.</returns>
     private ShipPosition? ComponentPosition(int index) =>
         index == draggedHardpoint
             ? draggedPosition
             : components[index].Position ?? GetModelNodePosition(components[index].ModelNodePath);
 
+    /// <summary>
+    /// Loads component previews when the requested assets change.
+    /// </summary>
+    /// <param name="reportError">The action that reports a model load failure.</param>
     private void ShowComponentModels(Action<string> reportError)
     {
         if (modelMount == null || cache == null)
@@ -821,6 +841,14 @@ public sealed class ContentEditorShipModelPreview
             _ = LoadComponentModelAsync(index, address, pendingComponentModels.Token, reportError);
     }
 
+    /// <summary>
+    /// Instantiates one component preview and registers its resources for cleanup.
+    /// </summary>
+    /// <param name="index">The index of the installed component.</param>
+    /// <param name="address">The component's GLB address.</param>
+    /// <param name="cancellation">The token for the current preview request.</param>
+    /// <param name="reportError">The action that reports a model load failure.</param>
+    /// <returns>The asynchronous preview load.</returns>
     private async Task LoadComponentModelAsync(
         int index,
         string address,
@@ -858,6 +886,11 @@ public sealed class ContentEditorShipModelPreview
         }
     }
 
+    /// <summary>
+    /// Positions a component preview at its authored point and attachment orientation.
+    /// </summary>
+    /// <param name="index">The index of the installed component.</param>
+    /// <param name="mount">The transform holding the component model.</param>
     private void UpdateComponentModelPose(int index, Transform mount)
     {
         ShipPosition? position = ComponentPosition(index);
@@ -878,6 +911,9 @@ public sealed class ContentEditorShipModelPreview
         mount.gameObject.SetActive(true);
     }
 
+    /// <summary>
+    /// Cancels pending component loads and releases the preview instances.
+    /// </summary>
     private void ClearComponentModels()
     {
         pendingComponentModels?.Cancel();

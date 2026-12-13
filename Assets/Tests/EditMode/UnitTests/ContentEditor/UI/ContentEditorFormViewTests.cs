@@ -3480,6 +3480,10 @@ namespace Rebellion.Tests.ContentEditor.UI
                     .onClick.Invoke();
         }
 
+        /// <summary>
+        /// Clicks a panel switch in the component inspector.
+        /// </summary>
+        /// <param name="name">The panel button's object name.</param>
         private void OpenComponentPanel(string name) =>
             view.GetComponentsInChildren<Button>()
                 .Single(button => button.name == name)

@@ -147,6 +147,11 @@ internal static class ContentEditorInspectorLayout
         return fields;
     }
 
+    /// <summary>
+    /// Finds the fields displayed beside the ship model picker.
+    /// </summary>
+    /// <param name="ship">The ship record being edited.</param>
+    /// <returns>The model and geometry settings for the Model tab.</returns>
     internal static IEnumerable<ContentPackEditorField> GetShipModelSettings(
         ContentPackEditorRecord ship
     ) =>
