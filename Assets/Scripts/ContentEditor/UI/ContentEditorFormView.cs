@@ -316,6 +316,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     public event Action<ContentPackEditorField, string, Vector2Int?> PreviewRequested;
     public event Action<ContentPackEditorField> AssetEditRequested;
     public event Action<string> SectionRequested;
+    internal event Action<Action> NavigationRequested;
     public event Action<
         IReadOnlyList<ContentEditorArtworkPlacementChange>
     > ArtworkPlacementSubmitted;
@@ -353,9 +354,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         foreach (ContentEditorColorPickerView picker in colorPickers)
             if (picker.HasDraft)
                 picker.RevertDraft();
-        // A rejected field can defer an otherwise valid arc edit.
-        if (firingArcEditor?.HasDraft == true && !firingArcEditor.Commit())
-            firingArcEditor.RevertDraft();
+        firingArcEditor?.DiscardRejectedDraft();
     }
 
     /// <summary>
@@ -427,6 +426,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             fitCombatMapButton.onClick.AddListener(modelPreview.ToggleRangeView);
             drawArcButton.onClick.AddListener(modelPreview.ToggleArcDrawing);
             firingArcEditor.LayoutChanged += RefreshFiringArcLayout;
+            firingArcEditor.NavigationRequested += RequestNavigation;
             changeModelButton.onClick.AddListener(ImportCurrentModel);
         }
         fieldScroll.WidthChanged += HandleWidthChanged;
@@ -488,6 +488,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             fitCombatMapButton.onClick.RemoveListener(modelPreview.ToggleRangeView);
             drawArcButton.onClick.RemoveListener(modelPreview.ToggleArcDrawing);
             firingArcEditor.LayoutChanged -= RefreshFiringArcLayout;
+            firingArcEditor.NavigationRequested -= RequestNavigation;
             changeModelButton.onClick.RemoveListener(ImportCurrentModel);
         }
         fieldScroll.WidthChanged -= HandleWidthChanged;
@@ -599,6 +600,18 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// </summary>
     /// <returns>True when every pending field edit has been accepted.</returns>
     public bool Commit() => CommitFieldDrafts() && firingArcEditor?.Commit() != false;
+
+    /// <summary>
+    /// Resolves the current draft before changing which entry the form edits.
+    /// </summary>
+    /// <param name="select">Applies the requested selection.</param>
+    private void RequestNavigation(Action select)
+    {
+        if (NavigationRequested != null)
+            NavigationRequested(select);
+        else if (Commit())
+            select();
+    }
 
     /// <summary>
     /// Commits regular fields before accepting an edit to the selected firing arc.

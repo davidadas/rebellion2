@@ -299,6 +299,28 @@ namespace Rebellion.Tests.ContentEditor.EventScript
             Assert.That(Tab("Advanced").transform.Find("Selection").gameObject.activeSelf, Is.True);
         }
 
+        [Test]
+        public void ApplyEvent_FirstLineSchemaError_FocusesLineOne()
+        {
+            OpenEvent();
+            SelectTab("Advanced");
+            XElement source = XElement.Parse(XmlInput.text);
+            source.SetAttributeValue("UnexpectedAttribute", "value");
+            XmlInput.text = source.ToString();
+
+            Click("ApplyXml");
+
+            Assert.That(XmlInput.stringPosition, Is.InRange(1, XmlInput.text.IndexOf('\n') - 1));
+            Assert.That(
+                view.GetComponentsInChildren<TMP_Text>()
+                    .Single(label =>
+                        label.name == "Text" && label.transform.parent.name == "Notification"
+                    )
+                    .text,
+                Does.StartWith("Line 1:")
+            );
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void DiscardEvent_AfterFailedApply_ClearsOnlyTheDraftError(bool replaceNotice)

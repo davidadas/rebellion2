@@ -2602,7 +2602,11 @@ public sealed class ContentPackEditorController : MonoBehaviour
     {
         await RunOperationAsync(async cancellationToken =>
         {
-            if (project == null || !view.CheckEventConnections() || !view.CommitFields())
+            if (
+                project == null
+                || !view.CheckEventConnections()
+                || !view.CommitFields("Fix the highlighted fields before validating.")
+            )
                 return;
             IReadOnlyList<ContentEditorValidationIssue> fieldErrors =
                 ContentEditorPackValidator.GetFieldErrors(project);

@@ -5,6 +5,7 @@ using System.Xml;
 using System.Xml.Linq;
 using System.Xml.Schema;
 using Rebellion.Game;
+using Rebellion.Game.GameEvents;
 using Rebellion.Game.Messages;
 using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
@@ -425,7 +426,9 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         TextHistory()?.CanUndo == true || xml.HasDraft || form.RejectedField != null;
     public bool CanRedoText => RedoHistory()?.CanRedo == true;
     private string XmlDiscardMessage =>
-        selectedRecord?.Kind == "GameEvent" ? "Discard event changes?" : "Discard XML changes?";
+        selectedRecord?.Kind == nameof(GameEvent)
+            ? "Discard event changes?"
+            : "Discard XML changes?";
     private static string ShortcutModifier =>
         Application.platform is RuntimePlatform.OSXPlayer or RuntimePlatform.OSXEditor
             ? "Cmd"
@@ -686,6 +689,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         form.PreviewRequested += PreviewMedia;
         form.AssetEditRequested += OpenAssetEditor;
         form.SectionRequested += ShowSection;
+        form.NavigationRequested += RequestInspectorNavigation;
         form.InterfaceRequested += OpenInterfaceWorkspace;
         form.ValidationFailed += ReportFieldError;
         expandAllButton.onClick.AddListener(() => SetTreeExpansion(true));
@@ -787,6 +791,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             form.PreviewRequested -= PreviewMedia;
             form.AssetEditRequested -= OpenAssetEditor;
             form.SectionRequested -= ShowSection;
+            form.NavigationRequested -= RequestInspectorNavigation;
             form.InterfaceRequested -= OpenInterfaceWorkspace;
             form.ValidationFailed -= ReportFieldError;
             workbenchLayout.Changed -= HandleWorkbenchChanged;
@@ -832,7 +837,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         if (!fieldLayoutDirty || selectedRecord == null)
             return;
         fieldLayoutDirty = false;
-        if (selectedRecord.Kind == "GameEvent" || section == "Advanced")
+        if (selectedRecord.Kind == nameof(GameEvent) || section == "Advanced")
             return;
         RenderFields(false);
     }
@@ -1151,8 +1156,9 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <summary>
     /// Commits pending edits and rejects operations while an invalid draft remains.
     /// </summary>
+    /// <param name="formError">Feedback to show when invalid form input blocks the operation.</param>
     /// <returns>True when the current form contains no rejected drafts.</returns>
-    public bool CommitFields()
+    public bool CommitFields(string formError = null)
     {
         eventEditor?.CommitFocused();
         if (selectedRecord != null && xml.HasDraft)
@@ -1160,7 +1166,11 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             if (!ApplyXml())
                 return false;
         }
-        return form.Commit();
+        if (form.Commit())
+            return true;
+        if (formError != null)
+            RenderStatus(formError, true);
+        return false;
     }
 
     /// <summary>
@@ -1179,7 +1189,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         if (project == null || eventEditor == null)
             return null;
         ContentPackEditorRecord record =
-            selectedRecord?.Kind == "GameEvent"
+            selectedRecord?.Kind == nameof(GameEvent)
             && eventEditor.HasUnconnectedCards(project, selectedRecord)
                 ? selectedRecord
                 : null;
@@ -1230,7 +1240,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <param name="record">The event with an unconnected card.</param>
     internal void ShowUnconnectedEvent(ContentPackEditorRecord record)
     {
-        if (selectedRecord?.Key != record.Key || eventEditor?.isActiveAndEnabled != true)
+        if (!IsShowingEvent(record.Key))
         {
             if (!TryLeaveInspector(() => ShowUnconnectedEvent(record)))
                 return;
@@ -1242,6 +1252,16 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         ShowSection("General");
         eventEditor?.RevealUnconnectedCard();
     }
+
+    /// <summary>
+    /// Checks whether an event correction can be shown within the current draft.
+    /// </summary>
+    /// <param name="recordKey">The event to reveal.</param>
+    /// <returns>Whether that event is already open in the inspector.</returns>
+    private bool IsShowingEvent(string recordKey) =>
+        recordKey != null
+        && selectedRecord?.Key == recordKey
+        && eventEditor?.isActiveAndEnabled == true;
 
     /// <summary>
     /// Enables or disables authoring input while keeping operation status visible.
@@ -1397,6 +1417,14 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                 BeginPackageRecovery(() => ValidationIssueRequested?.Invoke(issue));
                 return;
             }
+            if (!keepOpen && !IsShowingEvent(issue.EventRecordKey))
+                RequestInspectorNavigation(ShowIssue);
+            else
+                ShowIssue();
+        }
+
+        void ShowIssue()
+        {
             if (!keepOpen)
                 HideNotice();
             ValidationIssueRequested?.Invoke(issue);
@@ -2807,7 +2835,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         navigation.Reveal(record, page?.Key);
         bool isMap = record?.Catalog.IsMap == true;
         bool advanced = record != null && section == "Advanced";
-        if (advanced && record.Kind != "GameEvent")
+        if (advanced && record.Kind != nameof(GameEvent))
             xml.Show();
         else
             xml.Hide();
@@ -2825,7 +2853,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             return;
         }
         RefreshProjectState();
-        if (record.Kind == "GameEvent")
+        if (record.Kind == nameof(GameEvent))
         {
             ShowEventConfiguration();
             RenderRecords();
@@ -2857,7 +2885,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <param name="name">The inspector section.</param>
     private void ShowSection(string name)
     {
-        if (selectedRecord?.Kind == "GameEvent")
+        if (selectedRecord?.Kind == nameof(GameEvent))
         {
             if (
                 section != name
@@ -2896,7 +2924,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         workbenchLayout.SetReadableHardpointScale(IsEditingHardpoints);
         RenderTabSelection();
         bool advanced = section == "Advanced";
-        if (selectedRecord?.Kind == "GameEvent")
+        if (selectedRecord?.Kind == nameof(GameEvent))
         {
             eventEditor?.ShowSection(advanced, inspectorTop);
             return;
@@ -3077,7 +3105,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     {
         if (selectedRecord == null)
             return;
-        if (selectedRecord.Kind == "GameEvent")
+        if (selectedRecord.Kind == nameof(GameEvent))
         {
             foreach (Transform tab in tabRoot)
                 tab.gameObject.SetActive(
@@ -3345,7 +3373,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <param name="rebind">Whether to replace field bindings instead of preserving drafts.</param>
     private void RenderFields(bool rebind = true)
     {
-        if (selectedRecord?.Kind == "GameEvent")
+        if (selectedRecord?.Kind == nameof(GameEvent))
             return;
         if (selectedPage != null)
             selectedPage = navigation.Find(selectedPage.Key) ?? selectedPage;
@@ -3467,9 +3495,9 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <param name="exception">The error raised when applying the draft.</param>
     private void ShowXmlDraftError(Exception exception)
     {
-        // The serializer wraps schema failures and adds a line for the GameEvents root.
+        // SetEventXml validates the draft after one wrapper line for the GameEvents root.
         XmlSchemaException schema =
-            selectedRecord.Kind == "GameEvent"
+            selectedRecord.Kind == nameof(GameEvent)
                 ? exception.InnerException as XmlSchemaException ?? exception as XmlSchemaException
                 : null;
         XmlException syntax = exception as XmlException;
@@ -3515,6 +3543,16 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     }
 
     /// <summary>
+    /// Runs a navigation request once pending input has been committed or discarded.
+    /// </summary>
+    /// <param name="next">The accepted navigation action.</param>
+    private void RequestInspectorNavigation(Action next)
+    {
+        if (TryLeaveInspector(next))
+            next();
+    }
+
+    /// <summary>
     /// Resolves local input before replacing the current inspector.
     /// </summary>
     /// <param name="next">The navigation to resume after an explicit discard.</param>
@@ -3533,8 +3571,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         {
             if (!form.isActiveAndEnabled)
                 return true;
-            form.Commit();
-            if (!form.HasPendingEdits)
+            if (form.Commit() || !form.HasPendingEdits)
                 return true;
             message = "Discard the field edits that couldn't be applied?";
             discard = form.DiscardPendingEdits;
@@ -3559,7 +3596,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// </summary>
     internal void DiscardPendingEventDraft()
     {
-        if (selectedRecord?.Kind == "GameEvent" && xml.HasDraft)
+        if (selectedRecord?.Kind == nameof(GameEvent) && xml.HasDraft)
             xml.DiscardChanges();
     }
 
@@ -4509,7 +4546,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         RenderProject(project, assets);
         if (isAuthoredDocument)
             ShowValidationDocument(record.Catalog, null);
-        else if (selectedRecord.Kind != "GameEvent")
+        else if (selectedRecord.Kind != nameof(GameEvent))
         {
             ShowSection("Advanced");
             if (missionXml != null)
@@ -4631,7 +4668,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                 record = entity;
         }
         SelectRecord(record, page);
-        if (record.Kind == "GameEvent")
+        if (record.Kind == nameof(GameEvent))
             return;
         string targetSection = FieldSection(field, page, record);
         ShowSection(targetSection);
@@ -4889,7 +4926,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                     row.Node.Record?.Element == field.Record.Element
                     || row.Node.RelatedRecords.Any(record => record.Element == field.Record.Element)
                     || sharedMessageImage
-                        && row.Node.Record?.Kind is nameof(MessageDefinition) or "GameEvent"
+                        && row.Node.Record?.Kind is nameof(MessageDefinition) or nameof(GameEvent)
                 )
                 && !ContentEditorInterfaceThumbnails.Supports(row.Node)
             )
