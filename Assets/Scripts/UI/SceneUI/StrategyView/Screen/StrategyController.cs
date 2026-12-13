@@ -829,7 +829,7 @@ public sealed class StrategyController
             windowPlacementController.GetBattleAlertWindowPosition,
             CloseWindow,
             MarkDirty,
-            CanTakeTacticalCommand,
+            GetTacticalCommandAvailability,
             BeginTacticalCombatAsync
         );
         confirmDialogWindowController = new ConfirmDialogWindowController(
@@ -4230,10 +4230,10 @@ public sealed class StrategyController
     }
 
     /// <summary>
-    /// Checks whether the player opted in and the pending battle supports manual command.
+    /// Determines the Take Command button state from the pending battle and its artwork.
     /// </summary>
-    /// <returns>Whether the current participant can request manual combat.</returns>
-    private bool CanTakeTacticalCommand()
+    /// <returns>Whether the button accepts input, or null when it is hidden.</returns>
+    private bool? GetTacticalCommandAvailability()
     {
         if (
             !IsGameplayOptionEnabled(UserGameplayOption.EnableTacticalCombat)
@@ -4243,14 +4243,14 @@ public sealed class StrategyController
                     || tacticalCoordinator.ActiveTacticalCombatDriver?.CompletionReady == false
                 )
         )
-            return false;
+            return null;
 
         SpaceCombatCommands commands = session.GetService<SpaceCombatCommands>();
         if (!commands.TryGetPendingTacticalRoster(out var roster))
         {
             tacticalArtworkRoster = null;
             tacticalArtworkCheck = null;
-            return false;
+            return null;
         }
 
         if (
@@ -4309,7 +4309,7 @@ public sealed class StrategyController
 
         SpaceCombatCommands commands = session.GetService<SpaceCombatCommands>();
         TacticalCombatSession battle = commands.ActiveTacticalCombat;
-        if (battle?.WasRestored != true && !CanTakeTacticalCommand())
+        if (battle?.WasRestored != true && GetTacticalCommandAvailability() != true)
             return;
 
         tacticalCombatStarting = true;

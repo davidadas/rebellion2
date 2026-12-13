@@ -378,22 +378,34 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
 
         [TestCase(true)]
         [TestCase(false)]
-        public void TakeCommandButton_DeploymentAvailability_PreservesTacticalAdmission(
-            bool available
+        [TestCase(null)]
+        public void RenderWindow_TacticalCommandAvailability_RendersAndGatesTakeCommand(
+            bool? availability
         )
         {
             BattleAlertWindowView requested = null;
             _pipeline.ResultsResolved -= _controller.PresentResolvedResults;
-            _controller = CreateController(available, view => requested = view);
+            _controller = CreateController(availability, view => requested = view);
             _controller.Initialize(_actions);
             _pipeline.ResultsResolved += _controller.PresentResolvedResults;
             BattleAlertWindowView view = OpenWindow(out UIWindow window);
             _controller.RenderWindow(view, window);
 
             Button takeCommand = FindButton(view, "TakeCommandButtonImage");
-            Assert.AreEqual(available, takeCommand.gameObject.activeSelf);
+            Assert.AreEqual(availability.HasValue, takeCommand.gameObject.activeInHierarchy);
+            Assert.AreEqual(availability == true, takeCommand.IsInteractable());
+            WindowButtonImageTheme artwork = _uiContext
+                .GetPlayerFactionTheme()
+                .StrategyWindows.BattleAlert.TakeCommandButton;
+            Texture expectedTexture = availability switch
+            {
+                true => _uiContext.GetTexture(artwork.UpImagePath),
+                false => _uiContext.GetTexture(artwork.DisabledImagePath),
+                null => null,
+            };
+            Assert.AreSame(expectedTexture, takeCommand.GetComponent<RawImage>().texture);
             takeCommand.onClick.Invoke();
-            Assert.AreSame(available ? view : null, requested);
+            Assert.AreSame(availability == true ? view : null, requested);
             Assert.IsFalse(_controller.HasCombatResult(view));
 
             Button autoResolve = FindButton(view, "AutoResolveButtonImage");
@@ -953,11 +965,11 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
         /// <summary>
         /// Creates controller.
         /// </summary>
-        /// <param name="canTakeCommand">Whether tactical deployment is available.</param>
+        /// <param name="takeCommandAvailability">Whether Take Command accepts input, or null when hidden.</param>
         /// <param name="takeCommand">Receives an admitted tactical request.</param>
         /// <returns>The created controller.</returns>
         private BattleAlertWindowController CreateController(
-            bool canTakeCommand = false,
+            bool? takeCommandAvailability = null,
             Action<BattleAlertWindowView> takeCommand = null
         )
         {
@@ -983,7 +995,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
                 () => new Vector2Int(141, 73),
                 window => _windowManager.DestroyWindow(window),
                 () => _dirtyCount++,
-                () => canTakeCommand,
+                () => takeCommandAvailability,
                 takeCommand
             );
         }
