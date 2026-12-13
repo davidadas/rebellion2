@@ -1830,12 +1830,6 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                 AddRecord(node.CreationCatalog, node.CreationFactionInstanceID);
             return;
         }
-        if (node.Record == null && node.Catalog == null)
-        {
-            navigation.Toggle(node);
-            RenderRecords(revealSelection: false);
-            return;
-        }
         if (node.Record != null)
         {
             SelectRecord(node.Record, node, prepare: ToggleBranch);
@@ -1850,11 +1844,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             RenderRecords(revealSelection: false);
         }
 
-        void ToggleBranch()
-        {
-            if (node.Children.Count > 0)
-                navigation.Toggle(node);
-        }
+        void ToggleBranch() => navigation.Toggle(node);
     }
 
     /// <summary>

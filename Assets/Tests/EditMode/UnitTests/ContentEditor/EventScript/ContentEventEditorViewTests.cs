@@ -321,6 +321,17 @@ namespace Rebellion.Tests.ContentEditor.EventScript
             );
         }
 
+        [Test]
+        public void RevealValidationField_MalformedSource_FallsBackToXml()
+        {
+            OpenEvent();
+            TMP_InputField source = view.GetComponentsInChildren<TMP_InputField>(true)
+                .Single(input => input.name == "AdvancedXml");
+            source.SetTextWithoutNotify("<GameEvent>");
+
+            Assert.That(Editor.RevealValidationField(1, 2, "Edit this field."), Is.Null);
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void DiscardEvent_AfterFailedApply_ClearsOnlyTheDraftError(bool replaceNotice)

@@ -452,6 +452,9 @@ namespace Rebellion.Tests.ContentEditor.UI
             top.text = "50";
             top.onEndEdit.Invoke(top.text);
 
+            Assert.That(view.CommitFields(), Is.False);
+            Assert.That(bottom.text, Is.EqualTo("30"));
+            Assert.That(top.text, Is.EqualTo("50"));
             SelectRecord(FirstOfficer());
             ClickNavigationDecision("Discard");
 
@@ -580,6 +583,25 @@ namespace Rebellion.Tests.ContentEditor.UI
                     .Any(input => input.name == "AdvancedXml"),
                 Is.True
             );
+        }
+
+        [Test]
+        public void ExpandCatalogGroup_PendingXml_KeepsTheCurrentInspector()
+        {
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            view.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "Tab3")
+                .onClick.Invoke();
+            TMP_InputField source = view.GetComponentsInChildren<TMP_InputField>()
+                .Single(input => input.name == "AdvancedXml");
+            source.text = "<Officer>";
+
+            SelectPage(navigation.Find("units/Capital ships"));
+
+            Assert.That(view.GetComponentInChildren<ActionDialogView>(), Is.Null);
+            Assert.That(source.gameObject.activeInHierarchy, Is.True);
+            Assert.That(source.text, Is.EqualTo("<Officer>"));
         }
 
         /// <summary>

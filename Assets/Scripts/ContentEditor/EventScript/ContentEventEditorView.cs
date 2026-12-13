@@ -347,7 +347,15 @@ public sealed partial class ContentEventEditorView : UIBehaviour
             return null;
 
         // Read positions from the rejected text. Canvas edits can move elements between lines.
-        XElement source = XElement.Parse(xml.Text, LoadOptions.SetLineInfo);
+        XElement source;
+        try
+        {
+            source = XElement.Parse(xml.Text, LoadOptions.SetLineInfo);
+        }
+        catch (XmlException)
+        {
+            return null;
+        }
         if (!XNode.DeepEquals(source, draft.Event))
             return null;
         foreach (
