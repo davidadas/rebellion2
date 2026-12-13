@@ -40,6 +40,7 @@ public sealed class SelectionDialogView : MonoBehaviour, ICancelable
     private KeyValuePair<string, string>[] options = Array.Empty<KeyValuePair<string, string>>();
     private ItemSelection selection;
     private Action<IReadOnlyDictionary<string, int>> accepted;
+    private HashSet<string> unavailable;
     private bool quantities;
     private bool bound;
     private (
@@ -113,13 +114,17 @@ public sealed class SelectionDialogView : MonoBehaviour, ICancelable
     /// <param name="confirmed">The callback receiving an accepted draft.</param>
     /// <param name="quantityLabel">The quantity column title, or null for a set selection.</param>
     /// <param name="compact">Whether to fit the initial number of options.</param>
+    /// <param name="unavailable">Option keys that can be read but cannot be selected.</param>
+    /// <param name="actionLabel">The action performed by applying the draft.</param>
     public void Show(
         string title,
         IReadOnlyDictionary<string, string> choices,
         IReadOnlyDictionary<string, int> current,
         Action<IReadOnlyDictionary<string, int>> confirmed,
         string quantityLabel = null,
-        bool compact = false
+        bool compact = false,
+        IEnumerable<string> unavailable = null,
+        string actionLabel = "Apply"
     )
     {
         Bind();
@@ -127,6 +132,8 @@ public sealed class SelectionDialogView : MonoBehaviour, ICancelable
         error.text = string.Empty;
         selection = new ItemSelection(current);
         accepted = confirmed;
+        this.unavailable = unavailable?.ToHashSet(StringComparer.Ordinal);
+        apply.GetComponentInChildren<TMP_Text>(true).text = actionLabel;
         quantities = quantityLabel != null;
         quantityHeading.text = quantityLabel ?? string.Empty;
         options = choices
@@ -181,6 +188,7 @@ public sealed class SelectionDialogView : MonoBehaviour, ICancelable
     public void Hide()
     {
         accepted = null;
+        unavailable = null;
         selection = null;
         gameObject.SetActive(false);
     }
@@ -249,7 +257,8 @@ public sealed class SelectionDialogView : MonoBehaviour, ICancelable
                 option.Key,
                 option.Value,
                 selection.Counts.TryGetValue(option.Key, out int amount) ? amount : 0,
-                quantities
+                quantities,
+                unavailable?.Contains(option.Key) != true
             );
             index++;
         }

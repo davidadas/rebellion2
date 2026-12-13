@@ -83,7 +83,8 @@ public sealed class ContentPackEditorController : MonoBehaviour
                 view.SetWorkspaceNavigation(page);
                 modManager.Show(page == ContentEditorPage.Library, refresh: false);
             },
-            CloseProject
+            CloseProject,
+            showCleanup: view.ShowModCleanup
         );
         view.ModManagerRequested += ShowModManager;
         modManager.OperationChanged += view.RenderPackageOperation;

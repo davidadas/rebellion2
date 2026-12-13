@@ -20,6 +20,9 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
     private Button refreshButton;
 
     [SerializeField]
+    private Button cleanupButton;
+
+    [SerializeField]
     private Button importButton;
 
     [SerializeField]
@@ -194,6 +197,7 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
     internal event Action<string> QuickInstallRequested;
     internal event Action ActivateRequested;
     internal event Action UninstallRequested;
+    internal event Action CleanupRequested;
     internal event Action ListingRequested;
     internal event Action FolderRequested;
     internal event Action<string> SearchChanged;
@@ -239,6 +243,7 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
             || installButton == null
             || activateButton == null
             || uninstallButton == null
+            || cleanupButton == null
             || listingButton == null
             || folderButton == null
             || search == null
@@ -286,6 +291,7 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
         activePack.onValueChanged.AddListener(SelectActivePack);
         loadOrderButton.onClick.AddListener(RequestLoadOrder);
         refreshButton.onClick.AddListener(Refresh);
+        cleanupButton.onClick.AddListener(Cleanup);
         importButton.onClick.AddListener(Import);
         closeButton.onClick.AddListener(Close);
         detailCloseButton.onClick.AddListener(DismissDetails);
@@ -512,6 +518,7 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
         if (installed)
             filterPanel.SetActive(false);
         importButton.gameObject.SetActive(!browseLocked);
+        cleanupButton.gameObject.SetActive(installed && !browseLocked);
         LayoutResults(items.Count, resetScroll);
         if (installed && !browseLocked && !detailOverlay.activeSelf)
         {
@@ -1003,6 +1010,7 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
             Button button in new[]
             {
                 refreshButton,
+                cleanupButton,
                 importButton,
                 installButton,
                 activateButton,
@@ -1025,6 +1033,7 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
         loadOrderButton.interactable = activePack.interactable;
         closeButton.gameObject.SetActive(browseLocked);
         importButton.gameObject.SetActive(!browseLocked);
+        cleanupButton.gameObject.SetActive(library && !browseLocked);
         refreshButton.GetComponentInChildren<TMP_Text>(true).text =
             value && !browseLocked ? "Refreshing…" : "Refresh";
         detailCloseButton.GetComponentInChildren<TMP_Text>(true).text = browseLocked
@@ -1319,6 +1328,7 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
             activePack.onValueChanged.RemoveListener(SelectActivePack);
             loadOrderButton.onClick.RemoveListener(RequestLoadOrder);
             refreshButton.onClick.RemoveListener(Refresh);
+            cleanupButton.onClick.RemoveListener(Cleanup);
             importButton.onClick.RemoveListener(Import);
             closeButton.onClick.RemoveListener(Close);
             detailCloseButton.onClick.RemoveListener(DismissDetails);
@@ -1346,6 +1356,25 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
     /// Requests a fresh catalog.
     /// </summary>
     private void Refresh() => RefreshRequested?.Invoke();
+
+    /// <summary>
+    /// Opens a review of removable library storage.
+    /// </summary>
+    private void Cleanup() => CleanupRequested?.Invoke();
+
+    /// <summary>
+    /// Formats storage size for a mod or a cleanup total.
+    /// </summary>
+    /// <param name="bytes">The number of file bytes.</param>
+    /// <returns>The size in a readable unit.</returns>
+    internal static string FormatStorageSize(long bytes) =>
+        bytes switch
+        {
+            < 1024 => bytes + " B",
+            < 1024 * 1024 => (bytes / 1024d).ToString("0.#") + " KB",
+            < 1024 * 1024 * 1024 => (bytes / 1048576d).ToString("0.#") + " MB",
+            _ => (bytes / 1073741824d).ToString("0.##") + " GB",
+        };
 
     /// <summary>
     /// Requests local archive import.

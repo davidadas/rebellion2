@@ -59,13 +59,21 @@ public sealed class SelectionOptionView : MonoBehaviour
     /// <param name="caption">The readable option name.</param>
     /// <param name="amount">Its existing quantity.</param>
     /// <param name="showQuantity">Whether this selection supports quantities.</param>
-    public void Render(string id, string caption, int amount, bool showQuantity)
+    /// <param name="interactable">Whether this option can be selected.</param>
+    public void Render(
+        string id,
+        string caption,
+        int amount,
+        bool showQuantity,
+        bool interactable = true
+    )
     {
         Bind();
         key = id;
         count = amount;
         checkbox.GetComponentInChildren<TMP_Text>(true).text = caption;
         checkbox.SetIsCheckedWithoutNotify(amount > 0);
+        checkbox.SetInteractable(interactable);
         quantity.gameObject.SetActive(showQuantity);
         quantity.SetTextWithoutNotify(amount.ToString(CultureInfo.InvariantCulture));
         error.text = string.Empty;

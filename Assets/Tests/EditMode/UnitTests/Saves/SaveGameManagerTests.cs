@@ -323,6 +323,29 @@ namespace Rebellion.Tests.Managers
         }
 
         [Test]
+        public void ReadAllSaveMetadata_QuicksaveHasModVersions_ReturnsItsContentRequirements()
+        {
+            var game = new GameRoot
+            {
+                Summary = new GameSummary
+                {
+                    PackID = "example-pack",
+                    PackVersion = "1.0.0",
+                    ModIDs = new[] { "example-mod" },
+                    ModVersions = new[] { "2.0.0" },
+                },
+            };
+            _saveGameManager.SaveGameData(game, SaveGameManager.QuickSaveFileName);
+
+            SaveGameEntry entry = _saveGameManager.ReadAllSaveMetadata(default).Single();
+
+            Assert.That(entry.FileName, Is.EqualTo(SaveGameManager.QuickSaveFileName));
+            Assert.That(entry.Metadata.PackVersion, Is.EqualTo("1.0.0"));
+            Assert.That(entry.Metadata.ModIDs, Is.EqualTo(new[] { "example-mod" }));
+            Assert.That(entry.Metadata.ModVersions, Is.EqualTo(new[] { "2.0.0" }));
+        }
+
+        [Test]
         public void SaveGameData_SavingListenerMutatesGame_SerializesUpdatedState()
         {
             GameRoot game = new GameRoot { Summary = new GameSummary(), Galaxy = new GalaxyMap() };

@@ -2360,6 +2360,42 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         confirmation.Show(message, label, action, noteText: note, plainText: true);
 
     /// <summary>
+    /// Presents managed storage and its retention reasons using the shared selection dialog.
+    /// </summary>
+    /// <param name="items">The releases and downloads found by the installer.</param>
+    /// <param name="review">The action that checks the proposed removal.</param>
+    internal void ShowModCleanup(
+        IReadOnlyList<ModCleanupItem> items,
+        Action<IReadOnlyCollection<string>> review
+    )
+    {
+        selectionDialog.Show(
+            "Clean up mod storage",
+            items.ToDictionary(
+                item => item.Key,
+                item =>
+                    item.Name
+                    + "  ("
+                    + ContentEditorModManagerView.FormatStorageSize(item.Bytes)
+                    + ")"
+                    + (
+                        item.RetentionReason == null ? string.Empty : "  —  " + item.RetentionReason
+                    ),
+                StringComparer.Ordinal
+            ),
+            new Dictionary<string, int>(),
+            selected =>
+            {
+                if (selected.Count == 0)
+                    throw new ArgumentException("Select files to remove.");
+                review(selected.Keys.ToArray());
+            },
+            unavailable: items.Where(item => item.RetentionReason != null).Select(item => item.Key),
+            actionLabel: "Review"
+        );
+    }
+
+    /// <summary>
     /// Presents the package failure and any available correction.
     /// </summary>
     /// <param name="message">The failure explanation.</param>

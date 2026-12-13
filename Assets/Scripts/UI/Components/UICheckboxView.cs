@@ -79,6 +79,12 @@ public sealed class UICheckboxView : MonoBehaviour, ISelectHandler
     }
 
     /// <summary>
+    /// Enables or disables changes to the checkbox.
+    /// </summary>
+    /// <param name="interactable">Whether the user can toggle the checkbox.</param>
+    public void SetInteractable(bool interactable) => toggle.interactable = interactable;
+
+    /// <summary>
     /// Applies theme-owned checkbox artwork while retaining authored preview fallbacks.
     /// </summary>
     /// <param name="frameTexture">The checkbox frame texture, or null to retain the authored fallback.</param>

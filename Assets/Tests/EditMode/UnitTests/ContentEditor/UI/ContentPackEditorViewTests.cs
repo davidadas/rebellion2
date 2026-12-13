@@ -21,6 +21,35 @@ namespace Rebellion.Tests.ContentEditor.UI
     public sealed class ContentPackEditorViewTests : ContentEditorViewTestBase
     {
         [Test]
+        public void ShowModCleanup_SavedReleaseAndDownload_DisablesTheSavedRelease()
+        {
+            view.ShowModCleanup(
+                new[]
+                {
+                    new ModCleanupItem("release", "Example 1.0.0", 2048, "Used by save Campaign."),
+                    new ModCleanupItem("download", "Cached download", 1024),
+                },
+                _ => Assert.Fail("Showing the review must not apply a selection.")
+            );
+            SelectionDialogView dialog = view.GetComponentInChildren<SelectionDialogView>();
+            Toggle[] rows = dialog
+                .GetComponentsInChildren<SelectionOptionView>()
+                .Select(row => row.GetComponentInChildren<Toggle>())
+                .ToArray();
+            Toggle retained = rows.Single(row => !row.interactable);
+            StringAssert.Contains(
+                "Used by save Campaign.",
+                retained.GetComponentInChildren<TMP_Text>().text
+            );
+            Toggle download = rows.Single(row => row.interactable);
+            StringAssert.Contains(
+                "Cached download",
+                download.GetComponentInChildren<TMP_Text>().text
+            );
+            StringAssert.Contains("1 KB", download.GetComponentInChildren<TMP_Text>().text);
+        }
+
+        [Test]
         public void RenderProject_ProjectContainsEvents_SelectsFirstOfficer()
         {
             var catalogs = project.GetCatalogs();

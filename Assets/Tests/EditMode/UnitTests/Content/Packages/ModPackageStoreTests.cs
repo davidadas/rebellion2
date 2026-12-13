@@ -1541,6 +1541,170 @@ namespace Rebellion.Tests.Content.Packages
         }
 
         [Test]
+        public async Task CleanUp_ObsoleteDependentAndDependencySelected_RemovesBothAndKeepsNewReleasesAsync()
+        {
+            WritePackCopy("Default", "Default", "1.0.0");
+            var (oldDependency, oldParent) = await InstallDependencyPairAsync();
+            var dependency = await ImportAsync("Dependency", "2.0.0");
+            var parent = await ImportAsync("Parent", "2.0.0");
+            parent.Latest.dependencies = new[] { dependency.full_name + "-2.0.0" };
+            await InstallAsync(parent, dependency);
+            string dependencyKey = "installed/" + oldDependency.full_name + "-1.0.0";
+            string parentKey = "installed/" + oldParent.full_name + "-1.0.0";
+            string dependencyPath = PayloadPath("Dependency");
+            string parentPath = PayloadPath("Parent");
+            var uses = Array.Empty<ContentVersionUse>();
+            var protectedIDs = Array.Empty<string>();
+
+            Assert.Throws<ModPackageStore.DependencyConflict>(() =>
+                store.ReviewCleanup(
+                    new[] { dependencyKey },
+                    uses,
+                    protectedIDs,
+                    CancellationToken.None
+                )
+            );
+            ModCleanupPlan plan = store.ReviewCleanup(
+                new[] { dependencyKey, parentKey },
+                uses,
+                protectedIDs,
+                CancellationToken.None
+            );
+            long removed = store.CleanUp(plan, uses, protectedIDs, CancellationToken.None);
+
+            Assert.That(removed, Is.GreaterThan(0));
+            Assert.That(
+                store.GetInstalled().Select(package => package.Version),
+                Is.All.EqualTo("2.0.0")
+            );
+            Assert.IsFalse(File.Exists(parentPath));
+            Assert.IsFalse(File.Exists(dependencyPath));
+            Assert.IsTrue(File.Exists(PayloadPath("Parent", "2.0.0")));
+            Assert.IsTrue(File.Exists(PayloadPath("Dependency", "2.0.0")));
+            Assert.That(
+                Directory
+                    .GetFiles(
+                        Path.Combine(
+                            ContentInstallationRegistry.GetStateRoot(contentRoot),
+                            "archives"
+                        ),
+                        "*.zip"
+                    )
+                    .Length,
+                Is.EqualTo(2)
+            );
+        }
+
+        [Test]
+        public async Task CleanUp_SaveAddedAfterReview_LeavesReleaseAndDownloadInPlaceAsync()
+        {
+            WritePackCopy("Default", "Default", "1.0.0");
+            var listing = await ImportAsync("Example");
+            var uses = Array.Empty<ContentVersionUse>();
+            var protectedIDs = Array.Empty<string>();
+            ModCleanupPlan plan = store.ReviewCleanup(
+                new[] { "installed/" + listing.full_name + "-1.0.0" },
+                uses,
+                protectedIDs,
+                CancellationToken.None
+            );
+            var save = new[]
+            {
+                new ContentVersionUse("Example", "1.0.0", true, "Used by save Quicksave."),
+            };
+
+            var exception = Assert.Throws<ArgumentException>(() =>
+                store.CleanUp(plan, save, protectedIDs, CancellationToken.None)
+            );
+
+            StringAssert.Contains("Used by save Quicksave", exception.Message);
+            Assert.IsTrue(File.Exists(PayloadPath("Example")));
+            Assert.That(store.GetInstalled().Single().Version, Is.EqualTo("1.0.0"));
+            Assert.That(
+                Directory
+                    .GetFiles(
+                        Path.Combine(
+                            ContentInstallationRegistry.GetStateRoot(contentRoot),
+                            "archives"
+                        ),
+                        "*.zip"
+                    )
+                    .Length,
+                Is.EqualTo(1)
+            );
+        }
+
+        [Test]
+        public async Task ReviewCleanup_LocallyEditedRelease_ProtectsItsFilesAsync()
+        {
+            WritePackCopy("Default", "Default", "1.0.0");
+            var listing = await ImportAsync("Example");
+            File.WriteAllText(PayloadPath("Example"), "Player changes");
+
+            var exception = Assert.Throws<ArgumentException>(() =>
+                store.ReviewCleanup(
+                    new[] { "installed/" + listing.full_name + "-1.0.0" },
+                    Array.Empty<ContentVersionUse>(),
+                    Array.Empty<string>(),
+                    CancellationToken.None
+                )
+            );
+
+            StringAssert.Contains("local changes", exception.Message);
+            Assert.That(File.ReadAllText(PayloadPath("Example")), Is.EqualTo("Player changes"));
+        }
+
+        [Test]
+        public async Task GetCleanupItems_RetainedReleaseRequiredBySave_ExplainsWhyItIsKeptAsync()
+        {
+            WritePackCopy("Default", "Default", "1.0.0");
+            await ImportAsync("Example");
+            store.Uninstall(store.GetInstalled().Single(), Array.Empty<string>());
+            var uses = new[]
+            {
+                new ContentVersionUse("Example", "1.0.0", true, "Used by save Campaign."),
+            };
+
+            ModCleanupItem retained = store
+                .GetCleanupItems(uses, Array.Empty<string>(), CancellationToken.None)
+                .Single(item => item.Key.StartsWith("retained/", StringComparison.Ordinal));
+
+            Assert.That(retained.RetentionReason, Is.EqualTo("Used by save Campaign."));
+            Assert.That(retained.Bytes, Is.GreaterThan(0));
+        }
+
+        [Test]
+        public async Task CleanUp_RetainedReleaseAndInstalledReleaseSelected_RemovesBothAsync()
+        {
+            WritePackCopy("Default", "Default", "1.0.0");
+            await ImportAsync("Example");
+            store.Uninstall(store.GetInstalled().Single(), Array.Empty<string>());
+            var latest = await ImportAsync("Example", "2.0.0");
+            var uses = Array.Empty<ContentVersionUse>();
+            var protectedIDs = Array.Empty<string>();
+            string retainedKey = store
+                .GetCleanupItems(uses, protectedIDs, CancellationToken.None)
+                .Single(item => item.Key.StartsWith("retained/", StringComparison.Ordinal))
+                .Key;
+            string payload = PayloadPath("Example", "2.0.0");
+            var plan = store.ReviewCleanup(
+                new[] { retainedKey, "installed/" + latest.full_name + "-2.0.0" },
+                uses,
+                protectedIDs,
+                CancellationToken.None
+            );
+
+            store.CleanUp(plan, uses, protectedIDs, CancellationToken.None);
+
+            Assert.That(store.GetInstalled(), Is.Empty);
+            Assert.That(
+                ContentInstallationRegistry.GetRetainedReleaseFolders(contentRoot),
+                Is.Empty
+            );
+            Assert.IsFalse(File.Exists(payload));
+        }
+
+        [Test]
         public async Task InstallLocalAsync_DeclaredExtractionSizeTooLarge_RejectsBeforeInstallingFilesAsync()
         {
             string archivePath = CreateArchive("Oversized");

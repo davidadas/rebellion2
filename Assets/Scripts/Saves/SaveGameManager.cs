@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Xml;
 using Rebellion.Game;
@@ -78,6 +79,13 @@ public class SaveGameManager
     /// </summary>
     private SaveGameManager()
         : this(Path.Combine(UserDataPaths.Root, "saves"), Environment.GetCommandLineArgs()) { }
+
+    /// <summary>
+    /// Opens the game profile's save directory for a companion application.
+    /// </summary>
+    /// <returns>The save manager bound to the game's profile.</returns>
+    public static SaveGameManager ForGameProfile() =>
+        new(Path.Combine(UserDataPaths.GameRoot, "saves"), Environment.GetCommandLineArgs());
 
     /// <summary>
     /// Creates the application's save owner using its process-level directory selection.
@@ -284,6 +292,32 @@ public class SaveGameManager
         return SerialFileOperations.Run(
             GetSaveDirectoryPath(),
             () => GetSavedGamesCore(multiplayerIsHost)
+        );
+    }
+
+    /// <summary>
+    /// Reads save headers for every local save, including quicksaves and multiplayer copies.
+    /// </summary>
+    /// <param name="cancellationToken">The requested cancellation while reading headers.</param>
+    /// <returns>The save metadata without loading campaign state.</returns>
+    public IReadOnlyList<SaveGameEntry> ReadAllSaveMetadata(CancellationToken cancellationToken)
+    {
+        string directory = GetSaveDirectoryPath();
+        return SerialFileOperations.Run(
+            directory,
+            () =>
+            {
+                var entries = new List<SaveGameEntry>();
+                if (!Directory.Exists(directory))
+                    return entries;
+                foreach (string path in Directory.EnumerateFiles(directory, "*.sav"))
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    string fileName = Path.GetFileNameWithoutExtension(path);
+                    entries.Add(new SaveGameEntry(fileName, GetSaveMetadataCore(fileName)));
+                }
+                return entries;
+            }
         );
     }
 

@@ -2450,6 +2450,7 @@ public static class ContentPackEditorPrefabBuilder
         Assign(view, "pageTitle", title);
         RectTransform actions = ActionRow(rect, 32, 48);
         ActionButton(view, actions, "refreshButton", "Refresh", 0, 0, 128, true);
+        ActionButton(view, actions, "cleanupButton", "Clean up", 0, 0, 136, true);
 
         ActionButton(view, actions, "importButton", "Install from file…", 0, 0, 208);
         Button cancel = ActionButton(

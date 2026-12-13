@@ -8,6 +8,7 @@
         "Rebellion.Content",
         "Rebellion.Generation",
         "Rebellion.Sessions",
+        "Rebellion.Saves",
         "Rebellion.Gameplay",
         "Unity.TextMeshPro",
         "UnityEngine.UI",

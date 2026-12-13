@@ -852,6 +852,437 @@ public sealed class ModPackageStore
     }
 
     /// <summary>
+    /// Lists managed releases and redundant downloads with their size and any known reason to keep them.
+    /// </summary>
+    /// <param name="uses">Content requirements from current selections and saves.</param>
+    /// <param name="protectedIDs">Content in use by the editor.</param>
+    /// <param name="cancellationToken">The requested cancellation of inspection.</param>
+    /// <returns>The storage items available for review.</returns>
+    public IReadOnlyList<ModCleanupItem> GetCleanupItems(
+        IReadOnlyList<ContentVersionUse> uses,
+        IReadOnlyCollection<string> protectedIDs,
+        CancellationToken cancellationToken
+    )
+    {
+        using FileStream lease = AcquireLease();
+        return ReadCleanupTargets(ReadRegistry(), uses, protectedIDs, cancellationToken)
+            .Select(target => target.Item)
+            .ToArray();
+    }
+
+    /// <summary>
+    /// Verifies a proposed batch against the releases that would remain installed or available to saves.
+    /// </summary>
+    /// <param name="keys">The storage items chosen for removal.</param>
+    /// <param name="uses">Content requirements from current selections and saves.</param>
+    /// <param name="protectedIDs">Content in use by the editor.</param>
+    /// <param name="cancellationToken">The requested cancellation of inspection.</param>
+    /// <returns>The verified removal preview and total reclaimable bytes.</returns>
+    public ModCleanupPlan ReviewCleanup(
+        IReadOnlyCollection<string> keys,
+        IReadOnlyList<ContentVersionUse> uses,
+        IReadOnlyCollection<string> protectedIDs,
+        CancellationToken cancellationToken
+    )
+    {
+        using FileStream lease = AcquireLease();
+        return PrepareCleanup(ReadRegistry(), keys, uses, protectedIDs, cancellationToken).Plan;
+    }
+
+    /// <summary>
+    /// Permanently removes the reviewed managed files after rechecking ownership and requirements.
+    /// </summary>
+    /// <param name="reviewed">The removal plan approved by the player.</param>
+    /// <param name="uses">The latest requirements from selections and saves.</param>
+    /// <param name="protectedIDs">Content in use by the editor.</param>
+    /// <param name="cancellationToken">The requested cancellation before removal begins.</param>
+    /// <returns>The file bytes removed.</returns>
+    public long CleanUp(
+        ModCleanupPlan reviewed,
+        IReadOnlyList<ContentVersionUse> uses,
+        IReadOnlyCollection<string> protectedIDs,
+        CancellationToken cancellationToken
+    )
+    {
+        using FileStream lease = AcquireLease();
+        ContentInstallationRegistry registry = ReadRegistry();
+        if (registry.Revision != reviewed.Revision)
+            throw new InvalidOperationException("The library changed. Review cleanup again.");
+        var prepared = PrepareCleanup(
+            registry,
+            reviewed.Items.Select(item => item.Key).ToArray(),
+            uses,
+            protectedIDs,
+            cancellationToken
+        );
+        if (
+            prepared.Plan.Bytes != reviewed.Bytes
+            || !prepared
+                .Plan.Items.Select(item => (item.Key, item.Bytes))
+                .SequenceEqual(reviewed.Items.Select(item => (item.Key, item.Bytes)))
+        )
+            throw new InvalidOperationException("The files changed. Review cleanup again.");
+        cancellationToken.ThrowIfCancellationRequested();
+        if (prepared.Remaining.Length != registry.Packages.Length || prepared.Retained.Length > 0)
+        {
+            string transaction = CreateTransaction();
+            try
+            {
+                registry.Packages = prepared.Remaining;
+                PublishFolders(
+                    registry,
+                    prepared.Folders.Select(folder => (folder, (string)null)),
+                    transaction,
+                    false,
+                    null,
+                    prepared.Retained.Select(Path.GetFileName)
+                );
+            }
+            finally
+            {
+                CleanTransaction(transaction);
+            }
+        }
+        foreach (string archive in prepared.Downloads)
+        {
+            EnsureNoLinks(archive);
+            File.Delete(archive);
+        }
+        return prepared.Plan.Bytes;
+    }
+
+    /// <summary>
+    /// Builds the selected removal against surviving receipts and native manifests.
+    /// </summary>
+    /// <param name="registry">The current managed ownership records.</param>
+    /// <param name="keys">The selected storage items.</param>
+    /// <param name="uses">Content requirements from current selections and saves.</param>
+    /// <param name="protectedIDs">Content in use by the editor.</param>
+    /// <param name="cancellationToken">The requested cancellation of inspection.</param>
+    /// <returns>The reviewed storage and the exact owned paths affected by removal.</returns>
+    private (
+        ModCleanupPlan Plan,
+        InstalledModPackage[] Remaining,
+        string[] Folders,
+        string[] Retained,
+        string[] Downloads
+    ) PrepareCleanup(
+        ContentInstallationRegistry registry,
+        IReadOnlyCollection<string> keys,
+        IReadOnlyList<ContentVersionUse> uses,
+        IReadOnlyCollection<string> protectedIDs,
+        CancellationToken cancellationToken
+    )
+    {
+        var selectedKeys = keys.ToHashSet(StringComparer.Ordinal);
+        CleanupTarget[] targets = ReadCleanupTargets(
+                registry,
+                uses,
+                protectedIDs,
+                cancellationToken
+            )
+            .Where(target => selectedKeys.Contains(target.Item.Key))
+            .OrderBy(target => target.Item.Key, StringComparer.Ordinal)
+            .ToArray();
+        if (targets.Length == 0 || targets.Length != selectedKeys.Count)
+            throw new ArgumentException("The selected files changed. Review cleanup again.");
+        foreach (CleanupTarget target in targets)
+        {
+            if (target.Item.RetentionReason != null)
+                throw new ArgumentException(target.Item.RetentionReason);
+            if (
+                target.Package != null
+                && InspectInstallation(target.Package, cancellationToken)
+                    != InstallationState.Intact
+            )
+                throw new ArgumentException(
+                    target.Item.Name + " has missing files or local changes and was kept."
+                );
+        }
+
+        CleanupTarget[] releases = targets.Where(target => target.Download == null).ToArray();
+        var removedPackages = releases
+            .Where(target => target.Package != null)
+            .Select(target => target.Package.ReleaseID)
+            .ToHashSet(StringComparer.Ordinal);
+        var removedRetained = releases
+            .Where(target => target.Retained != null)
+            .Select(target => target.Retained)
+            .ToHashSet(StringComparer.Ordinal);
+        InstalledModPackage[] remaining = registry
+            .Packages.Where(package => !removedPackages.Contains(package.ReleaseID))
+            .ToArray();
+        if (releases.Length > 0)
+            VerifyCleanupDependencies(removedPackages, removedRetained, releases);
+
+        var survivingFolders = remaining
+            .SelectMany(package => package.Content)
+            .Select(content => content.Folder)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        string[] folders = releases
+            .Where(target => target.Package != null)
+            .SelectMany(target => target.Package.Content)
+            .Select(content => content.Folder)
+            .Where(folder => !survivingFolders.Contains(folder))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        string[] downloads = targets
+            .Select(target =>
+                target.Download
+                ?? (
+                    target.Package == null
+                        ? null
+                        : ArchivePath(target.Package.PackageID, target.Package.Version)
+                )
+            )
+            .Where(path => path != null && File.Exists(path))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        long bytes =
+            folders.Sum(folder => DirectoryBytes(ResolveFolder(folder)))
+            + removedRetained.Sum(DirectoryBytes)
+            + downloads.Sum(FileBytes);
+        return (
+            new ModCleanupPlan(
+                targets.Select(target => target.Item).ToArray(),
+                bytes,
+                registry.Revision
+            ),
+            remaining,
+            folders,
+            removedRetained.ToArray(),
+            downloads
+        );
+    }
+
+    /// <summary>
+    /// Reuses the existing native dependency checks after excluding the complete proposed batch.
+    /// </summary>
+    /// <param name="removedPackages">The exact managed releases selected together.</param>
+    /// <param name="removedRetained">The archived native release directories selected together.</param>
+    /// <param name="releases">The selected release targets.</param>
+    private void VerifyCleanupDependencies(
+        HashSet<string> removedPackages,
+        HashSet<string> removedRetained,
+        IReadOnlyList<CleanupTarget> releases
+    )
+    {
+        InstalledModPackage[] remaining = GetInstalled()
+            .Where(package => !removedPackages.Contains(package.ReleaseID))
+            .ToArray();
+        foreach (
+            InstalledModPackage package in releases
+                .Select(target => target.Package)
+                .OfType<InstalledModPackage>()
+        )
+            EnsureNoPackageDependents(package, remaining);
+
+        var roots = remaining
+            .SelectMany(package => package.Content)
+            .Where(content => HasDefinition(ResolveFolder(content.Folder)))
+            .Select(content => (Content: content, Root: ResolveFolder(content.Folder)))
+            .Concat(
+                ReadPackCopies()
+                    .Select(pack => (Content: pack, Root: Path.Combine(_packsRoot, pack.Folder)))
+            )
+            .Concat(
+                ContentInstallationRegistry
+                    .GetRetainedReleaseFolders(_contentRoot)
+                    .Concat(ContentFileResolver.GetArchivedPackageFolders(_contentRoot))
+                    .Where(root => !removedRetained.Contains(root) && HasDefinition(root))
+                    .Select(root => (Content: ReadContent(root), Root: root))
+            )
+            .Distinct()
+            .ToArray();
+        InstalledModContent[] nativeContent = roots.Select(item => item.Content).ToArray();
+        ContentPackDefinition[] packs = roots
+            .Where(item => item.Content.IsPack)
+            .Select(item =>
+                ContentDefinitionSerializer.Deserialize<ContentPackDefinition>(
+                    ContentPackageManifest.Find(item.Root, ContentPackageType.GamePack)
+                )
+            )
+            .ToArray();
+        foreach (ContentPackDefinition pack in packs)
+            if (
+                !string.IsNullOrEmpty(pack.BasePackID)
+                && ContentPackLoader.GetInheritedPacks(_contentRoot, pack) == null
+            )
+                pack.InheritedPacks = ContentPackLoader
+                    .ResolvePackDependencies(_contentRoot, pack.ID, pack.Version, null, null, null)
+                    .ToList();
+        ContentModDefinition[] mods = roots
+            .Where(item => !item.Content.IsPack)
+            .Select(item => ReadModForRemoval(item.Root))
+            .OfType<ContentModDefinition>()
+            .ToArray();
+        foreach (CleanupTarget target in releases)
+        {
+            foreach (InstalledModContent content in target.Content)
+            {
+                EnsureNoPackDependents(content, nativeContent, packs);
+                if (
+                    !content.IsPack
+                    && ReadModForRemoval(target.Retained ?? ResolveFolder(content.Folder))
+                        is { } mod
+                )
+                    EnsureNoModDependents(mod, mods);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Reads the store's exact release folders and downloads with known installed copies.
+    /// </summary>
+    /// <param name="registry">The managed ownership records.</param>
+    /// <param name="uses">Content requirements from current selections and saves.</param>
+    /// <param name="protectedIDs">Content in use by the editor.</param>
+    /// <param name="cancellationToken">The requested cancellation of inspection.</param>
+    /// <returns>The current storage inventory.</returns>
+    private IEnumerable<CleanupTarget> ReadCleanupTargets(
+        ContentInstallationRegistry registry,
+        IReadOnlyList<ContentVersionUse> uses,
+        IReadOnlyCollection<string> protectedIDs,
+        CancellationToken cancellationToken
+    )
+    {
+        string defaultPackID = ContentPackLoader.GetDefaultPackID(_contentRoot);
+        string archivesRoot = Path.Combine(_stateRoot, "archives");
+        EnsureNoLinks(archivesRoot);
+        var managedDownloads = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (InstalledModPackage package in registry.Packages)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            string name = package.Name + " " + package.Version;
+            string archive = ArchivePath(package.PackageID, package.Version);
+            managedDownloads.Add(archive);
+            long downloadBytes = FileBytes(archive);
+            long bytes = package.Content.Sum(content =>
+                DirectoryBytes(ResolveFolder(content.Folder))
+            );
+            string reason = package
+                .Content.Select(content =>
+                    CleanupRetentionReason(content, uses, protectedIDs, defaultPackID)
+                )
+                .FirstOrDefault(value => value != null);
+            yield return new CleanupTarget
+            {
+                Item = new ModCleanupItem(
+                    "installed/" + package.ReleaseID,
+                    name,
+                    bytes + downloadBytes,
+                    reason
+                ),
+                Package = package,
+                Content = package.Content,
+            };
+            if (downloadBytes > 0)
+                yield return new CleanupTarget
+                {
+                    Item = new ModCleanupItem(
+                        "download/" + package.ReleaseID,
+                        name + " (download)",
+                        downloadBytes
+                    ),
+                    Package = package,
+                    Download = archive,
+                };
+        }
+        if (Directory.Exists(archivesRoot))
+        {
+            var files = Directory
+                .EnumerateFiles(archivesRoot, "*.zip")
+                .Where(path => !managedDownloads.Contains(path))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (files.Count > 0)
+                foreach (ThunderstorePackage package in Catalog.Read())
+                foreach (ThunderstorePackageVersion release in package.versions)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    string archive = ArchivePath(package.full_name, release.version_number);
+                    if (!files.Remove(archive))
+                        continue;
+                    yield return new CleanupTarget
+                    {
+                        Item = new ModCleanupItem(
+                            "download/" + package.full_name + "-" + release.version_number,
+                            package.name + " " + release.version_number + " (download)",
+                            FileBytes(archive)
+                        ),
+                        Download = archive,
+                    };
+                }
+        }
+        EnsureNoLinks(Path.Combine(_stateRoot, "retained"));
+        foreach (string root in ContentInstallationRegistry.GetRetainedReleaseFolders(_contentRoot))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            EnsureNoLinks(root);
+            if (!Regex.IsMatch(Path.GetFileName(root), "^[A-F0-9]{64}$") || !HasDefinition(root))
+                continue;
+            InstalledModContent content = ReadContent(root);
+            if (Path.GetFileName(root) != ReleaseKey(content))
+                continue;
+            yield return new CleanupTarget
+            {
+                Item = new ModCleanupItem(
+                    "retained/" + Path.GetFileName(root),
+                    content.DisplayName + " " + content.Version + " (retained)",
+                    DirectoryBytes(root),
+                    CleanupRetentionReason(content, uses, protectedIDs, defaultPackID)
+                ),
+                Retained = root,
+                Content = new[] { content },
+            };
+        }
+    }
+
+    /// <summary>
+    /// Explains why a native release must remain available.
+    /// </summary>
+    /// <param name="content">The installed or retained native release.</param>
+    /// <param name="uses">Content requirements from current selections and saves.</param>
+    /// <param name="protectedIDs">Content in use by the editor.</param>
+    /// <param name="defaultPackID">The bundled campaign identity from the catalog.</param>
+    /// <returns>The first applicable reason to retain the release, or null.</returns>
+    private static string CleanupRetentionReason(
+        InstalledModContent content,
+        IReadOnlyList<ContentVersionUse> uses,
+        IReadOnlyCollection<string> protectedIDs,
+        string defaultPackID
+    )
+    {
+        if (content.IsPack && content.ID == defaultPackID)
+            return "Required by the game.";
+        if (protectedIDs?.Contains(content.ID) == true)
+            return "In use by the open project.";
+        return uses.FirstOrDefault(use =>
+            use.IsPack == content.IsPack
+            && use.ID == content.ID
+            && (string.IsNullOrEmpty(use.Version) || use.Version == content.Version)
+        )?.Reason;
+    }
+
+    /// <summary>
+    /// Counts the ordinary bytes beneath a managed directory.
+    /// </summary>
+    /// <param name="folder">The resolved managed directory.</param>
+    /// <returns>The combined length of its files.</returns>
+    private static long DirectoryBytes(string folder) =>
+        Directory.Exists(folder) ? EnumerateFiles(folder).Sum(FileBytes) : 0;
+
+    /// <summary>
+    /// Counts a file without following links.
+    /// </summary>
+    /// <param name="path">The resolved managed file.</param>
+    /// <returns>The length of the file, or zero if it is missing.</returns>
+    private static long FileBytes(string path)
+    {
+        EnsureNoLinks(path);
+        return File.Exists(path) ? new FileInfo(path).Length : 0;
+    }
+
+    /// <summary>
     /// Finds exact dependency releases and rejects cycles before staging files.
     /// </summary>
     /// <param name="package">The requested package.</param>
@@ -1698,15 +2129,24 @@ public sealed class ModPackageStore
     /// <param name="transaction">The transaction's owned staging directory.</param>
     /// <param name="retainPrevious">Whether removed content must remain available for manual recovery.</param>
     /// <param name="retainedReleases">Verified native releases needed for exact-version restoration.</param>
+    /// <param name="removedRetainedFolders">Exact retained folder names selected for permanent removal.</param>
     private void PublishFolders(
         ContentInstallationRegistry replacement,
         IEnumerable<(string Folder, string Source)> folders,
         string transaction,
         bool retainPrevious,
-        IReadOnlyDictionary<string, InstalledModContent> retainedReleases
+        IReadOnlyDictionary<string, InstalledModContent> retainedReleases,
+        IEnumerable<string> removedRetainedFolders = null
     )
     {
-        var changes = folders.ToArray();
+        var changes = folders
+            .Select(folder => (folder.Folder, folder.Source, IsRetained: false))
+            .Concat(
+                (removedRetainedFolders ?? Enumerable.Empty<string>()).Select(folder =>
+                    (Folder: folder, Source: (string)null, IsRetained: true)
+                )
+            )
+            .ToArray();
         Directory.CreateDirectory(_modsRoot);
         Directory.CreateDirectory(Path.Combine(transaction, "previous"));
         // A repair needs a distinct commit identity even when package metadata is unchanged.
@@ -1721,12 +2161,15 @@ public sealed class ModPackageStore
             Changes = changes
                 .Select(change =>
                 {
-                    string destination = ResolveFolder(change.Folder);
+                    string destination = ResolvePublicationFolder(change.Folder, change.IsRetained);
                     EnsureNoLinks(destination);
                     return new FolderChange
                     {
                         Folder = change.Folder,
-                        Backup = HashText(change.Folder),
+                        Backup = HashText(
+                            change.IsRetained ? "retained/" + change.Folder : change.Folder
+                        ),
+                        IsRetained = change.IsRetained,
                         HadPrevious = Directory.Exists(destination),
                         RetainedRelease =
                             retainedReleases != null
@@ -1748,7 +2191,10 @@ public sealed class ModPackageStore
         {
             for (int i = 0; i < changes.Length; i++)
             {
-                string destination = ResolveFolder(changes[i].Folder);
+                string destination = ResolvePublicationFolder(
+                    changes[i].Folder,
+                    changes[i].IsRetained
+                );
                 if (journal.Changes[i].HadPrevious)
                     Directory.Move(
                         destination,
@@ -1806,7 +2252,7 @@ public sealed class ModPackageStore
                     throw new InvalidDataException(
                         "An interrupted installation contains an invalid recovery path."
                     );
-                string destination = ResolveFolder(change.Folder);
+                string destination = ResolvePublicationFolder(change.Folder, change.IsRetained);
                 string backup = Path.Combine(transaction, "previous", change.Backup);
                 EnsureNoLinks(destination);
                 EnsureNoLinks(backup);
@@ -2044,6 +2490,23 @@ public sealed class ModPackageStore
     }
 
     /// <summary>
+    /// Resolves an owned publication folder in the installed or retained storage root.
+    /// </summary>
+    /// <param name="folder">The direct child folder in the recorded publication.</param>
+    /// <param name="isRetained">Whether the folder is a retained native release.</param>
+    /// <returns>The absolute managed folder.</returns>
+    private string ResolvePublicationFolder(string folder, bool isRetained)
+    {
+        if (!isRetained)
+            return ResolveFolder(folder);
+        if (!Regex.IsMatch(folder ?? string.Empty, "^[A-F0-9]{64}$"))
+            throw new InvalidDataException("A retained release has an invalid folder name.");
+        string root = Path.Combine(_stateRoot, "retained");
+        EnsureNoLinks(root);
+        return Path.Combine(root, folder);
+    }
+
+    /// <summary>
     /// Reads copies installed directly under the content pack root.
     /// </summary>
     /// <returns>The native definitions with their current folder names.</returns>
@@ -2085,24 +2548,7 @@ public sealed class ModPackageStore
         IReadOnlyCollection<string> protectedIDs
     )
     {
-        string reference = current.ReleaseID;
-        InstalledModPackage dependent = installed.FirstOrDefault(item =>
-            item.ReleaseID != current.ReleaseID && item.Dependencies.Contains(reference)
-        );
-        if (dependent != null)
-            throw new DependencyConflict(
-                dependent.PackageID,
-                dependent.Name,
-                dependent.Name
-                    + " requires "
-                    + current.Name
-                    + " "
-                    + current.Version
-                    + ". Update or uninstall "
-                    + dependent.Name
-                    + " first.",
-                dependent.Version
-            );
+        EnsureNoPackageDependents(current, installed);
         var otherContent = installed
             .Where(item => item.ReleaseID != current.ReleaseID)
             .SelectMany(item => item.Content)
@@ -2125,15 +2571,53 @@ public sealed class ModPackageStore
     }
 
     /// <summary>
+    /// Checks whether another installed package requires the selected distribution release.
+    /// </summary>
+    /// <param name="current">The release being removed.</param>
+    /// <param name="installed">The packages that can still require the release.</param>
+    private static void EnsureNoPackageDependents(
+        InstalledModPackage current,
+        IEnumerable<InstalledModPackage> installed
+    )
+    {
+        string reference = current.ReleaseID;
+        InstalledModPackage dependent = installed.FirstOrDefault(item =>
+            item.ReleaseID != current.ReleaseID && item.Dependencies.Contains(reference)
+        );
+        if (dependent != null)
+            throw new DependencyConflict(
+                dependent.PackageID,
+                dependent.Name,
+                dependent.Name
+                    + " requires "
+                    + current.Name
+                    + " "
+                    + current.Version
+                    + ". Update or uninstall "
+                    + dependent.Name
+                    + " first.",
+                dependent.Version
+            );
+    }
+
+    /// <summary>
     /// Reads the live manifest for an installed add-on, since a receipt can predate rule edits.
     /// </summary>
     /// <param name="folder">The installed add-on's folder name.</param>
     /// <returns>The manifest, or null if the installation does not have a valid manifest.</returns>
-    private ContentModDefinition ReadInstalledMod(string folder)
+    private ContentModDefinition ReadInstalledMod(string folder) =>
+        ReadModForRemoval(ResolveFolder(folder));
+
+    /// <summary>
+    /// Reads dependency declarations from an installed or retained native mod.
+    /// </summary>
+    /// <param name="root">The resolved native mod folder.</param>
+    /// <returns>The readable mod definition, when present.</returns>
+    private static ContentModDefinition ReadModForRemoval(string root)
     {
         try
         {
-            return ContentFileResolver.ReadValidatedMod(ResolveFolder(folder));
+            return ContentFileResolver.ReadValidatedMod(root);
         }
         catch (Exception exception)
             when (ContentFileResolver.IsInvalidModDefinitionException(exception))
@@ -2184,17 +2668,17 @@ public sealed class ModPackageStore
     /// </summary>
     /// <param name="content">The existing content that would be removed.</param>
     /// <param name="installed">The other content currently installed.</param>
+    /// <param name="definitions">The candidate pack definitions, including retained releases when supplied.</param>
     private void EnsureNoPackDependents(
         InstalledModContent content,
-        IEnumerable<InstalledModContent> installed
+        IEnumerable<InstalledModContent> installed,
+        IReadOnlyList<ContentPackDefinition> definitions = null
     )
     {
         if (!content.IsPack)
             return;
         InstalledModContent[] candidates = installed.ToArray();
-        IReadOnlyList<ContentPackDefinition> definitions = ContentPackLoader.DiscoverPackReleases(
-            _contentRoot
-        );
+        definitions ??= ContentPackLoader.DiscoverPackReleases(_contentRoot);
         foreach (InstalledModContent dependent in candidates)
         {
             string requiredVersion =
@@ -2515,7 +2999,20 @@ public sealed class ModPackageStore
         public string Folder;
         public string Backup;
         public bool HadPrevious;
+        public bool IsRetained;
         public string RetainedRelease;
+    }
+
+    /// <summary>
+    /// Connects an inventory item to storage owned by the installer.
+    /// </summary>
+    private sealed class CleanupTarget
+    {
+        public ModCleanupItem Item;
+        public InstalledModPackage Package;
+        public string Retained;
+        public string Download;
+        public InstalledModContent[] Content;
     }
 
     /// <summary>

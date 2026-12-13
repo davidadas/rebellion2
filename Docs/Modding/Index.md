@@ -168,6 +168,10 @@ Updates install required dependencies while keeping older versions and your curr
 Select a release to activate or uninstall it. Missing content can be installed, found in the
 catalog, or imported from a ZIP.
 
+Use **Clean up** in the editor's **Library** to reclaim space from old releases and cached
+downloads. Select the files, review the estimated space, and confirm permanent deletion.
+Cleanup keeps versions required by local saves, selected setups, and other installed content.
+
 ### 4. Enable the mod
 
 Launch Rebellion 2 and open **Options > Mods**. A compatible definition appears by its

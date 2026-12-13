@@ -17,6 +17,10 @@ internal sealed class ContentEditorModManagerController : IDisposable
     private readonly string contentRoot;
     private readonly Func<string[]> protectedIDs;
     private readonly Action<string, string, Action, string> confirm;
+    private readonly Action<
+        IReadOnlyList<ModCleanupItem>,
+        Action<IReadOnlyCollection<string>>
+    > showCleanup;
     private readonly Action contentChanged;
     private readonly Action<ContentEditorPage> navigate;
     private readonly Func<string> selectArchive;
@@ -90,6 +94,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
     /// <param name="navigate">Opens the shared library or browser for a corrective action.</param>
     /// <param name="releaseProject">Closes the project through its unsaved-change guard before retrying.</param>
     /// <param name="selectArchive">Selects a local archive through the platform file dialog.</param>
+    /// <param name="showCleanup">Shows storage choices in the host's selection dialog.</param>
     internal ContentEditorModManagerController(
         ContentEditorModManagerView view,
         string contentRoot,
@@ -100,13 +105,16 @@ internal sealed class ContentEditorModManagerController : IDisposable
         Action<string, string, Action, Action, string> recoveryDialog = null,
         Action<ContentEditorPage> navigate = null,
         Action<Action> releaseProject = null,
-        Func<string> selectArchive = null
+        Func<string> selectArchive = null,
+        Action<IReadOnlyList<ModCleanupItem>, Action<IReadOnlyCollection<string>>> showCleanup =
+            null
     )
     {
         this.view = view;
         this.contentRoot = contentRoot;
         this.protectedIDs = protectedIDs;
         this.confirm = confirm;
+        this.showCleanup = showCleanup;
         this.contentChanged = contentChanged;
         Action<string, string, Action, Action, string> showRecovery =
             recoveryDialog
@@ -146,6 +154,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
         view.QuickInstallRequested += InstallLatest;
         view.ActivateRequested += Activate;
         view.UninstallRequested += Uninstall;
+        view.CleanupRequested += ShowCleanup;
         view.ListingRequested += OpenListing;
         view.FolderRequested += OpenFolder;
         view.SearchChanged += Search;
@@ -1265,6 +1274,188 @@ internal sealed class ContentEditorModManagerController : IDisposable
     }
 
     /// <summary>
+    /// Opens a read-only review of managed releases and cached downloads.
+    /// </summary>
+    private void ShowCleanup()
+    {
+        if (!installedTab || showCleanup == null)
+            return;
+        IReadOnlyList<ModCleanupItem> items = null;
+        recovery.Run(
+            async token =>
+            {
+                items = await CheckCleanupAsync(
+                    (uses, protectedContent, cancellation) =>
+                        store.GetCleanupItems(uses, protectedContent, cancellation),
+                    token
+                );
+            },
+            changesFiles: false,
+            succeeded: () =>
+            {
+                if (items.Count == 0)
+                    view.SetStatus("No managed mod storage to clean up.");
+                else
+                    showCleanup(items, ReviewCleanup);
+            },
+            retry: ShowCleanup
+        );
+    }
+
+    /// <summary>
+    /// Verifies the proposed batch and asks the player to confirm permanent removal.
+    /// </summary>
+    /// <param name="keys">The exact releases and downloads selected by the player.</param>
+    private void ReviewCleanup(IReadOnlyCollection<string> keys)
+    {
+        ModCleanupPlan review = null;
+        recovery.Run(
+            async token =>
+            {
+                review = await CheckCleanupAsync(
+                    (uses, protectedContent, cancellation) =>
+                        store.ReviewCleanup(keys, uses, protectedContent, cancellation),
+                    token
+                );
+            },
+            changesFiles: false,
+            succeeded: () =>
+                confirm(
+                    "Permanently delete the selected files? This will free "
+                        + ContentEditorModManagerView.FormatStorageSize(review.Bytes)
+                        + ".",
+                    "Delete files",
+                    () => RemoveReviewedStorage(review),
+                    "Close the game before deleting mod files."
+                ),
+            retry: ShowCleanup
+        );
+    }
+
+    /// <summary>
+    /// Rechecks the approved storage and refreshes the library after deleting it.
+    /// </summary>
+    /// <param name="review">The removal confirmed by the player.</param>
+    private void RemoveReviewedStorage(ModCleanupPlan review)
+    {
+        long bytes = 0;
+        recovery.Run(
+            async token =>
+            {
+                bytes = await CheckCleanupAsync(
+                    (uses, protectedContent, cancellation) =>
+                        store.CleanUp(review, uses, protectedContent, cancellation),
+                    token
+                );
+            },
+            succeeded: () =>
+            {
+                contentChanged();
+                view.SetStatus(
+                    "Freed " + ContentEditorModManagerView.FormatStorageSize(bytes) + "."
+                );
+            },
+            retry: ShowCleanup
+        );
+    }
+
+    /// <summary>
+    /// Runs a storage operation against freshly read content selections and save requirements.
+    /// </summary>
+    /// <typeparam name="T">The result of the requested storage operation.</typeparam>
+    /// <param name="check">The store operation receiving the protected content.</param>
+    /// <param name="cancellationToken">The requested cancellation of the operation.</param>
+    /// <returns>The result after inspecting the game profile on a worker.</returns>
+    private Task<T> CheckCleanupAsync<T>(
+        Func<
+            IReadOnlyList<ContentVersionUse>,
+            IReadOnlyCollection<string>,
+            CancellationToken,
+            T
+        > check,
+        CancellationToken cancellationToken
+    )
+    {
+        var saves = SaveGameManager.ForGameProfile();
+        UserContentSettings preferences = UserSettingsManager.ReadContentSelection();
+        string[] protectedContent = protectedIDs();
+        string activePack = GetActivePack(preferences);
+        string activeVersion =
+            ContentEditorModCatalog
+                .SelectPackRelease(packs, activePack, preferences.GetPackVersion(activePack))
+                ?.Version
+            ?? preferences.GetPackVersion(activePack);
+        IReadOnlyList<ContentModDefinition> legacySelection =
+            !preferences.HasModLoadOrderPreferences && !string.IsNullOrEmpty(activePack)
+                ? UserSettingsManager.ReadModLoadOrder(contentRoot, activePack, activeVersion)
+                : Array.Empty<ContentModDefinition>();
+        return Task.Run(
+            () =>
+            {
+                var uses = new List<ContentVersionUse>
+                {
+                    new(activePack, activeVersion, true, "Selected for new games."),
+                };
+                foreach (ContentPackVersionPreference pack in preferences.PackVersions)
+                    uses.Add(
+                        new ContentVersionUse(
+                            pack.PackID,
+                            pack.PackVersion,
+                            true,
+                            "Selected for new games."
+                        )
+                    );
+                foreach (ContentModOrderPreference order in preferences.ModLoadOrders)
+                    if (order?.ModIDs != null)
+                        for (int i = 0; i < order.ModIDs.Length; i++)
+                            uses.Add(
+                                new ContentVersionUse(
+                                    order.ModIDs[i],
+                                    order.ModVersions?.ElementAtOrDefault(i),
+                                    false,
+                                    "Selected for new games."
+                                )
+                            );
+                foreach (ContentModDefinition mod in legacySelection)
+                    uses.Add(
+                        new ContentVersionUse(mod.ID, mod.Version, false, "Selected for new games.")
+                    );
+                foreach (SaveGameEntry entry in saves.ReadAllSaveMetadata(cancellationToken))
+                {
+                    string reason =
+                        "Used by save "
+                        + (
+                            string.IsNullOrWhiteSpace(entry.Metadata.SaveDisplayName)
+                                ? entry.FileName
+                                : entry.Metadata.SaveDisplayName
+                        )
+                        + ".";
+                    uses.Add(
+                        new ContentVersionUse(
+                            entry.Metadata.PackID,
+                            entry.Metadata.PackVersion,
+                            true,
+                            reason
+                        )
+                    );
+                    string[] ids = entry.Metadata.ModIDs ?? Array.Empty<string>();
+                    for (int i = 0; i < ids.Length; i++)
+                        uses.Add(
+                            new ContentVersionUse(
+                                ids[i],
+                                entry.Metadata.ModVersions?.ElementAtOrDefault(i),
+                                false,
+                                reason
+                            )
+                        );
+                }
+                return check(uses, protectedContent, cancellationToken);
+            },
+            cancellationToken
+        );
+    }
+
+    /// <summary>
     /// Confirms removing the captured release, including when retrying a failed removal.
     /// </summary>
     /// <param name="current">The exact release selected for removal.</param>
@@ -1485,6 +1676,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
         view.QuickInstallRequested -= InstallLatest;
         view.ActivateRequested -= Activate;
         view.UninstallRequested -= Uninstall;
+        view.CleanupRequested -= ShowCleanup;
         view.ListingRequested -= OpenListing;
         view.FolderRequested -= OpenFolder;
         view.SearchChanged -= Search;
