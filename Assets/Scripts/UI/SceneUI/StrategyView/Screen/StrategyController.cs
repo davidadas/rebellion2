@@ -829,7 +829,7 @@ public sealed class StrategyController
             windowPlacementController.GetBattleAlertWindowPosition,
             CloseWindow,
             MarkDirty,
-            CanTakeTacticalCommand,
+            GetTacticalCommandAvailability,
             BeginTacticalCombatAsync
         );
         confirmDialogWindowController = new ConfirmDialogWindowController(
@@ -4230,10 +4230,10 @@ public sealed class StrategyController
     }
 
     /// <summary>
-    /// Checks whether the player opted in and the pending battle supports manual command.
+    /// Determines the Take Command button state from the pending battle and its artwork.
     /// </summary>
-    /// <returns>Whether the current participant can request manual combat.</returns>
-    private bool CanTakeTacticalCommand()
+    /// <returns>Whether the button accepts input, or null when it is hidden.</returns>
+    private bool? GetTacticalCommandAvailability()
     {
         if (
             !IsGameplayOptionEnabled(UserGameplayOption.EnableTacticalCombat)
@@ -4243,14 +4243,14 @@ public sealed class StrategyController
                     || tacticalCoordinator.ActiveTacticalCombatDriver?.CompletionReady == false
                 )
         )
-            return false;
+            return null;
 
         SpaceCombatCommands commands = session.GetService<SpaceCombatCommands>();
         if (!commands.TryGetPendingTacticalRoster(out var roster))
         {
             tacticalArtworkRoster = null;
             tacticalArtworkCheck = null;
-            return false;
+            return null;
         }
 
         if (
@@ -4263,6 +4263,9 @@ public sealed class StrategyController
             tacticalArtworkCheck = CheckTacticalArtworkAsync(roster);
         }
 
+        if (!tacticalArtworkCheck.IsCompleted)
+            return null;
+
         return tacticalArtworkCheck.IsCompletedSuccessfully && tacticalArtworkCheck.Result;
     }
 
@@ -4270,7 +4273,7 @@ public sealed class StrategyController
     /// Checks the encounter's artwork before making manual control available.
     /// </summary>
     /// <param name="roster">The participants that will enter the battle.</param>
-    /// <returns>Whether the tactical view can draw all of the participants.</returns>
+    /// <returns>Whether all participants have drawable artwork. A failed check disables Take Command.</returns>
     private async Task<bool> CheckTacticalArtworkAsync(TacticalCombatFactory.EncounterRoster roster)
     {
         CancellationToken cancellation = presentationCancellationToken;
@@ -4285,6 +4288,11 @@ public sealed class StrategyController
         }
         catch (OperationCanceledException)
         {
+            return false;
+        }
+        catch (Exception exception)
+        {
+            Debug.LogException(exception);
             return false;
         }
         finally
@@ -4309,7 +4317,7 @@ public sealed class StrategyController
 
         SpaceCombatCommands commands = session.GetService<SpaceCombatCommands>();
         TacticalCombatSession battle = commands.ActiveTacticalCombat;
-        if (battle?.WasRestored != true && !CanTakeTacticalCommand())
+        if (battle?.WasRestored != true && GetTacticalCommandAvailability() != true)
             return;
 
         tacticalCombatStarting = true;

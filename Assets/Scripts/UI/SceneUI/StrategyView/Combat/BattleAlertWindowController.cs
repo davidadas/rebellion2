@@ -54,7 +54,7 @@ public sealed class BattleAlertWindowController
     private readonly Func<UIContext> getUIContext;
     private readonly Func<Vector2Int> getWindowPosition;
     private readonly Action markDirty;
-    private readonly Func<bool> canTakeCommand;
+    private readonly Func<bool?> getTakeCommandAvailability;
     private readonly Action<BattleAlertWindowView> takeCommand;
     private readonly Action<string> playSfx;
     private readonly Action<string> playTrack;
@@ -83,7 +83,7 @@ public sealed class BattleAlertWindowController
     /// <param name="getWindowPosition">Returns the authored battle-alert placement.</param>
     /// <param name="closeWindow">Closes a registered strategy window.</param>
     /// <param name="markDirty">Invalidates strategy presentation after window changes.</param>
-    /// <param name="canTakeCommand">Checks whether tactical deployment is available.</param>
+    /// <param name="getTakeCommandAvailability">Gets whether Take Command accepts input, or null when hidden.</param>
     /// <param name="takeCommand">Opens the interactive encounter.</param>
     internal BattleAlertWindowController(
         Func<bool> hasPendingCombat,
@@ -100,7 +100,7 @@ public sealed class BattleAlertWindowController
         Func<Vector2Int> getWindowPosition,
         Action<UIWindow> closeWindow,
         Action markDirty,
-        Func<bool> canTakeCommand = null,
+        Func<bool?> getTakeCommandAvailability = null,
         Action<BattleAlertWindowView> takeCommand = null
     )
     {
@@ -124,7 +124,7 @@ public sealed class BattleAlertWindowController
             getWindowPosition ?? throw new ArgumentNullException(nameof(getWindowPosition));
         this.closeWindow = closeWindow ?? throw new ArgumentNullException(nameof(closeWindow));
         this.markDirty = markDirty ?? throw new ArgumentNullException(nameof(markDirty));
-        this.canTakeCommand = canTakeCommand ?? (() => false);
+        this.getTakeCommandAvailability = getTakeCommandAvailability ?? (() => null);
         this.takeCommand = takeCommand;
     }
 
@@ -438,7 +438,7 @@ public sealed class BattleAlertWindowController
             y,
             getUIContext(),
             pendingPlanet,
-            pending != null && session.Result == null && canTakeCommand()
+            pending != null && session.Result == null ? getTakeCommandAvailability() : null
         );
     }
 
@@ -461,7 +461,7 @@ public sealed class BattleAlertWindowController
             switch (choice)
             {
                 case BattleAlertChoice.TakeCommand:
-                    if (canTakeCommand())
+                    if (getTakeCommandAvailability() == true)
                         takeCommand?.Invoke(view);
                     break;
                 case BattleAlertChoice.Retreat:
