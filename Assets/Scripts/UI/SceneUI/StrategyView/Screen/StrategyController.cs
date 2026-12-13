@@ -4263,6 +4263,9 @@ public sealed class StrategyController
             tacticalArtworkCheck = CheckTacticalArtworkAsync(roster);
         }
 
+        if (!tacticalArtworkCheck.IsCompleted)
+            return null;
+
         return tacticalArtworkCheck.IsCompletedSuccessfully && tacticalArtworkCheck.Result;
     }
 
@@ -4270,7 +4273,7 @@ public sealed class StrategyController
     /// Checks the encounter's artwork before making manual control available.
     /// </summary>
     /// <param name="roster">The participants that will enter the battle.</param>
-    /// <returns>Whether the tactical view can draw all of the participants.</returns>
+    /// <returns>Whether all participants have drawable artwork. A failed check disables Take Command.</returns>
     private async Task<bool> CheckTacticalArtworkAsync(TacticalCombatFactory.EncounterRoster roster)
     {
         CancellationToken cancellation = presentationCancellationToken;
@@ -4285,6 +4288,11 @@ public sealed class StrategyController
         }
         catch (OperationCanceledException)
         {
+            return false;
+        }
+        catch (Exception exception)
+        {
+            Debug.LogException(exception);
             return false;
         }
         finally
