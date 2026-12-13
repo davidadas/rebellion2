@@ -11,13 +11,20 @@ using UnityEngine.UI;
 public sealed partial class ContentEditorFormView
 {
     private const int _componentRowHeight = 36;
-    private const int _componentToolbarHeight = 40;
+    private const int _componentToolbarHeight = 42;
 
     private enum ComponentFilter
     {
         All,
         Weapons,
         Systems,
+    }
+
+    private enum ComponentPanel
+    {
+        Banks,
+        Arcs,
+        Mount,
     }
 
     [SerializeField]
@@ -30,6 +37,9 @@ public sealed partial class ContentEditorFormView
     private ScrollAreaLayout componentListScroll;
 
     [SerializeField]
+    private ContentEditorCardView componentSettingsFrame;
+
+    [SerializeField]
     private ContentEditorComponentRowView componentRowTemplate;
 
     [SerializeField]
@@ -39,11 +49,18 @@ public sealed partial class ContentEditorFormView
     private Button removeShipComponentButton;
 
     [SerializeField]
+    private Button placeShipComponentButton;
+
+    [SerializeField]
     private TMP_Dropdown componentFilterDropdown;
+
+    [SerializeField]
+    private Button[] componentPanelButtons;
 
     private SelectableListView<ContentEditorComponentRowView, string> componentList;
     private XElement[] listedComponents = Array.Empty<XElement>();
     private ComponentFilter componentFilter;
+    private ComponentPanel componentPanel;
     private XElement selectedComponent;
     private int selectedWeaponBank;
     private XElement firingArcMount;
@@ -78,6 +95,12 @@ public sealed partial class ContentEditorFormView
         componentFilterDropdown.onValueChanged.AddListener(ChangeComponentFilter);
         addShipComponentButton.onClick.AddListener(RequestAddShipComponent);
         removeShipComponentButton.onClick.AddListener(RemoveSelectedShipComponent);
+        placeShipComponentButton.onClick.AddListener(ToggleComponentHullPlacement);
+        for (int index = 0; index < componentPanelButtons.Length; index++)
+        {
+            var panel = (ComponentPanel)index;
+            componentPanelButtons[index].onClick.AddListener(() => OpenComponentPanel(panel));
+        }
     }
 
     private void HideComponentsWorkspace()
@@ -87,6 +110,76 @@ public sealed partial class ContentEditorFormView
         componentFilterDropdown.gameObject.SetActive(false);
         addShipComponentButton.gameObject.SetActive(false);
         removeShipComponentButton.gameObject.SetActive(false);
+        placeShipComponentButton.gameObject.SetActive(false);
+        componentSettingsFrame.gameObject.SetActive(false);
+        HideComponentPanels();
+    }
+
+    private void HideComponentPanels()
+    {
+        foreach (Button button in componentPanelButtons)
+            button.gameObject.SetActive(false);
+    }
+
+    private void OpenComponentPanel(ComponentPanel panel, Action next = null)
+    {
+        XElement component = selectedComponent;
+        RequestNavigation(() =>
+        {
+            if (
+                section != ContentEditorContentSections.ComponentsSection
+                || component == null
+                || component != selectedComponent
+            )
+                return;
+            if (componentPanel != panel)
+            {
+                modelPreview.CancelArcDrawing();
+                modelPreview.CancelHullPlacement();
+                if (panel != ComponentPanel.Banks && modelPreview.RangeViewSelected)
+                    modelPreview.ToggleRangeView();
+                componentPanel = panel;
+                RefreshSelectedComponent();
+            }
+            next?.Invoke();
+        });
+    }
+
+    private void ToggleComponentRangeView() =>
+        OpenComponentPanel(ComponentPanel.Banks, modelPreview.ToggleRangeView);
+
+    private void ToggleComponentArcEditing()
+    {
+        if (modelPreview.DrawingArc)
+            modelPreview.ToggleArcDrawing();
+        else
+            OpenComponentPanel(ComponentPanel.Arcs, modelPreview.ToggleArcDrawing);
+    }
+
+    private void ToggleComponentHullPlacement()
+    {
+        if (modelPreview.CancelHullPlacement())
+            return;
+
+        if (selectedComponent?.Name == nameof(Hardpoint))
+            OpenComponentPanel(ComponentPanel.Mount, BeginHullPlacement);
+        else
+            RequestNavigation(BeginHullPlacement);
+
+        void BeginHullPlacement()
+        {
+            if (!modelPreview.BeginHullPlacement())
+                return;
+            ScrollAreaView scroll = fieldScroll.ScrollArea;
+            if (modelCard.transform.parent == scroll.ContentRoot)
+            {
+                RectInt bounds = UILayout.GetSourceRect(modelCard.RectTransform);
+                scroll.RevealContentRect(
+                    bounds.yMin,
+                    Mathf.Min(bounds.height, scroll.ViewportHeight)
+                );
+            }
+        }
     }
 
     private void RequestAddShipComponent() =>
@@ -194,6 +287,8 @@ public sealed partial class ContentEditorFormView
             if (ship != selectedRecord || section != ContentEditorContentSections.ComponentsSection)
                 return;
             SelectShipComponent(ShipComponentAddRequested?.Invoke(ship, kind, position, facing));
+            if (selectedComponent?.Name == nameof(Hardpoint))
+                componentPanel = ComponentPanel.Banks;
             RefreshSelectedComponent();
             PresentationChanged?.Invoke();
         }
@@ -214,20 +309,23 @@ public sealed partial class ContentEditorFormView
         int width = Mathf.RoundToInt(pane.rect.width * zoom);
         int height = Mathf.RoundToInt(pane.rect.height * zoom);
         const int gap = 12;
-        const int inspectorPixels = 316;
+        const int inspectorPixels = 352;
         const int previewPixels = 320;
-        int minimumInspector = Mathf.Max(340, Mathf.CeilToInt(inspectorPixels / displayScale));
+        float zoomOut = Mathf.Max(0f, 1f - zoom);
+        int minimumInspector = Mathf.Max(
+            Mathf.RoundToInt(416 - 96 * zoomOut),
+            Mathf.CeilToInt(inspectorPixels / displayScale)
+        );
         bool beside =
             Mathf.Min(height, pane.rect.height) >= 320
             && width * displayScale >= inspectorPixels + previewPixels + gap * displayScale;
         int reservedWidth = beside
             ? Mathf.Clamp(
-                Mathf.RoundToInt(width * 0.28f),
+                Mathf.RoundToInt(width * 0.36f),
                 minimumInspector,
-                Mathf.Max(410, minimumInspector)
+                Mathf.Max(520, minimumInspector)
             ) + gap
             : 24;
-        float zoomOut = Mathf.Max(0f, 1f - zoom);
         int viewerWidth = Mathf.RoundToInt((width - reservedWidth) * (1f - 0.42f * zoomOut) / zoom);
         int viewerHeight = Mathf.RoundToInt(
             (beside ? height : CompactShipViewerHeight(width, height))
@@ -295,7 +393,8 @@ public sealed partial class ContentEditorFormView
             GetShipModelField(),
             modelBounds,
             editingComponents: true,
-            weaponSelected: selectedMount != null
+            hardpointSelected: selectedMount != null,
+            showWeaponRange: banks.Count > 0
         );
         string battlefieldBackground = ContentEditorPresentation
             .GetNeutralThemeRecord(catalogs)
@@ -313,18 +412,22 @@ public sealed partial class ContentEditorFormView
             visibleParts.Select(part => DescribeComponent(part.Component))
         );
         int selectedRow = Array.IndexOf(listedComponents, selectedComponent);
-        int listHeight = Math.Clamp(visibleParts.Length, 1, 4) * _componentRowHeight;
+        Rect pane = ((RectTransform)fieldScroll.transform).rect;
+        int paneHeight = Mathf.FloorToInt(pane.height);
+        int maxRows = Mathf.Clamp((paneHeight - 460) / _componentRowHeight, 2, 5);
+        int listHeight = Math.Clamp(visibleParts.Length, 1, maxRows) * _componentRowHeight;
         int installedHeight =
             6 + 2 * ContentEditorCardView.ContentInset + _componentToolbarHeight + listHeight + 18;
-        bool pinPartsList =
-            settingsInset.x > 0
-            && ((RectTransform)fieldScroll.transform).rect.height >= installedHeight + 240;
-        if (pinPartsList)
-            settingsInset.y = installedHeight;
-        else if (settingsInset.y > 0)
-            settingsInset.y = viewerBottom + 4;
-        fieldScroll.SetViewportInset(settingsInset);
-        float width = fieldScroll.ScrollArea.ViewportWidth;
+        bool pinPartsList = settingsInset.x > 0 && paneHeight >= installedHeight + 240;
+        if (!pinPartsList)
+        {
+            if (settingsInset.y > 0)
+                settingsInset.y = viewerBottom + 4;
+            fieldScroll.SetViewportInset(settingsInset);
+        }
+        float width = pinPartsList
+            ? pane.width - settingsInset.x
+            : fieldScroll.ScrollArea.ViewportWidth;
 
         int cardIndex = 0;
         int fieldIndex = 0;
@@ -341,45 +444,68 @@ public sealed partial class ContentEditorFormView
             ref labelIndex
         );
 
+        bool framedSettings = pinPartsList && component != null;
+        if (framedSettings)
+        {
+            const int inset = ContentEditorCardView.ContentInset;
+            const int bottomMargin = 6;
+            componentSettingsFrame.Begin(
+                settingsInset.x + _inspectorCardLeft,
+                top,
+                width - _inspectorCardLeft * 2
+            );
+            componentSettingsFrame.Complete(paneHeight - top - bottomMargin);
+            fieldScroll.SetViewportInset(
+                new Vector2(settingsInset.x + inset, top + inset),
+                new Vector2(_inspectorCardLeft + inset, bottomMargin + inset)
+            );
+        }
+        else
+        {
+            componentSettingsFrame.gameObject.SetActive(false);
+            if (pinPartsList)
+                fieldScroll.SetViewportInset(new Vector2(settingsInset.x, top));
+        }
+        if (pinPartsList)
+            top = 0;
+        width = fieldScroll.ScrollArea.ViewportWidth;
+
         XElement partElement = selectedComponent;
         XElement arcMount = selectedMount == null ? null : partElement;
+        placeShipComponentButton.gameObject.SetActive(
+            partElement != null
+                && (selectedMount == null || componentPanel == ComponentPanel.Mount)
+                && modelPreview.Texture != null
+        );
+        firingArcPanel.gameObject.SetActive(
+            arcMount != null && componentPanel == ComponentPanel.Arcs
+        );
         if (firingArcMount != arcMount)
             modelPreview.PreviewWeaponRange(null);
         modelPreview.ShowComponents(
             installed,
             selection,
             index => SelectComponent(parts[index].Element),
-            (index, position) =>
+            (index, position, onHull) =>
                 RequestNavigation(() =>
                 {
                     if (record == selectedRecord)
                     {
                         SelectShipComponent(parts[index].Element);
-                        ShipComponentMoved?.Invoke(record, selectedComponent, position, null);
+                        ShipComponentMoved?.Invoke(
+                            record,
+                            selectedComponent,
+                            position,
+                            onHull ? "" : null
+                        );
                     }
                 }),
             selectedWeaponBank,
             ReportValidationError
         );
 
-        if (partElement != null)
-            top = RenderComponentSettings(
-                record,
-                partElement,
-                component,
-                labels[selectedRow],
-                top,
-                width,
-                ref cardIndex,
-                ref fieldIndex,
-                ref labelIndex
-            );
-
-        if (arcMount != null && banks.Any(bank => bank.WeaponType != HardpointWeaponType.None))
+        if (arcMount != null)
         {
-            int arcTop = BeginInspectorCard(ref cardIndex, "FiringArcsCard", top, width);
-            GetInspectorContentBounds(width, out float arcLeft, out float arcWidth);
-            firingArcPanel.gameObject.SetActive(true);
             firingArcEditor.Bind(
                 selectedMount,
                 firingArcMount != arcMount,
@@ -397,45 +523,56 @@ public sealed partial class ContentEditorFormView
                 },
                 modelPreview.ShowFiringArcs
             );
-            int arcHeight = firingArcEditor.Height;
-            SetFormRect(firingArcPanel, arcLeft, arcTop, arcWidth, arcHeight);
-            top = CompleteInspectorCard(top, arcTop + arcHeight);
         }
         else
             modelPreview.ShowFiringArcs(Array.Empty<FiringArcSector>(), -1);
         firingArcMount = arcMount;
         UpdateComponentPlacementAction();
 
-        if (selectedMount != null && banks.Count > 0)
-        {
-            int y = BeginInspectorCard(ref cardIndex, "WeaponBankSettingsCard", top, width);
-            GetInspectorContentBounds(width, out float left, out float contentWidth);
-            y += PlaceLabel("Bank settings", labelIndex++, left, y, contentWidth, true);
-            y = Mathf.CeilToInt(
-                PlaceInspectorRows(
-                    ContentEditorContentSections.WeaponBankFields(
-                        record,
-                        partElement,
-                        selectedMount,
-                        selectedWeaponBank
-                    ),
-                    left,
-                    y,
-                    contentWidth,
-                    ref fieldIndex,
-                    ref labelIndex,
-                    labelWidth: 136,
-                    sectionDepth: 2
-                )
+        if (
+            (componentPanel != ComponentPanel.Banks || banks.Count == 0)
+            && colorPickers.Count > 0
+            && colorPickers[0].Field?.IsProjectileColor == true
+        )
+            colorPickers[0].Clear();
+        if (selectedMount == null)
+            HideComponentPanels();
+        if (partElement != null)
+            top = RenderComponentSettings(
+                record,
+                partElement,
+                component,
+                labels[selectedRow],
+                top,
+                width,
+                framedSettings,
+                ref cardIndex,
+                ref fieldIndex,
+                ref labelIndex
             );
-            top = CompleteInspectorCard(top, y);
-        }
         foreach (ContentEditorFieldView field in fieldViews.Skip(fieldIndex))
             field.Clear();
+        foreach (ContentEditorCardView card in inspectorCards.Skip(cardIndex))
+            card.gameObject.SetActive(false);
         fieldScroll.SetContentHeight(top, resetScroll && !reflowingFields);
     }
 
-    private void RenderWeaponBankPicker(
+    private int PlaceProjectileColor(ContentPackEditorField field, float x, float y, float width)
+    {
+        ContentEditorColorPickerView picker = GetColorPicker(0);
+        Rect bounds = PrepareFormRect((RectTransform)picker.transform, x, y, width, 1);
+        picker.Render(
+            field,
+            default,
+            default,
+            default,
+            (submittedField, color) => SubmitField(submittedField, new[] { color }),
+            HandleFieldChanged
+        );
+        return picker.SetLayout(bounds.x, bounds.y, bounds.width) + 8;
+    }
+
+    private int RenderWeaponBankPicker(
         ContentPackEditorRecord ship,
         XElement mount,
         IReadOnlyList<WeaponBank> banks,
@@ -457,7 +594,8 @@ public sealed partial class ContentEditorFormView
             left: left,
             compact: true,
             emptyCaption: "No weapon banks",
-            removeCaption: "Remove bank"
+            removeCaption: "Remove bank",
+            helpText: "A bank is one firing setup on this mount, with its own weapon type, range, and projectile."
         );
         picker.Selected += index =>
         {
@@ -496,6 +634,7 @@ public sealed partial class ContentEditorFormView
                         selectedWeaponBank
                     );
             });
+        return y + Mathf.CeilToInt(((RectTransform)picker.transform).rect.height) + 12;
     }
 
     private int RenderInstalledComponents(
@@ -517,25 +656,29 @@ public sealed partial class ContentEditorFormView
             fixedLeft > 0 ? fieldScroll.transform : null
         );
         GetInspectorContentBounds(width, out float left, out float contentWidth);
-        float addWidth = Mathf.Min(152, contentWidth * 0.54f);
+        float addWidth =
+            Mathf.Ceil(
+                addShipComponentButton.GetComponentInChildren<TMP_Text>(true).GetPreferredValues().x
+            ) + 38;
+        bool stack = contentWidth - addWidth - 8 < 104;
         SetFormRect(
             (RectTransform)componentFilterDropdown.transform,
             left,
             y,
-            contentWidth - addWidth - 8,
-            32
+            stack ? contentWidth : contentWidth - addWidth - 8,
+            34
         );
         componentFilterDropdown.gameObject.SetActive(true);
         componentFilterDropdown.SetValueWithoutNotify((int)componentFilter);
         SetFormRect(
             (RectTransform)addShipComponentButton.transform,
-            left + contentWidth - addWidth,
-            y,
-            addWidth,
-            32
+            stack ? left : left + contentWidth - addWidth,
+            stack ? y + _componentToolbarHeight : y,
+            stack ? contentWidth : addWidth,
+            34
         );
         addShipComponentButton.gameObject.SetActive(true);
-        y += _componentToolbarHeight;
+        y += _componentToolbarHeight * (stack ? 2 : 1);
         if (labels.Length == 0)
         {
             componentList.Hide();
@@ -587,7 +730,7 @@ public sealed partial class ContentEditorFormView
             rect.width,
             rect.height
         );
-        return 6;
+        return bottom;
     }
 
     private int RenderComponentSettings(
@@ -597,35 +740,96 @@ public sealed partial class ContentEditorFormView
         string label,
         int top,
         float width,
+        bool framedSettings,
         ref int cardIndex,
         ref int fieldIndex,
         ref int labelIndex
     )
     {
-        int y = BeginInspectorCard(ref cardIndex, "SelectedComponentCard", top, width);
+        int y = framedSettings
+            ? top
+            : BeginInspectorCard(ref cardIndex, "SelectedComponentCard", top, width);
         GetInspectorContentBounds(width, out float left, out float contentWidth);
-        const int removeWidth = 76;
-        PlaceLabel(label, labelIndex++, left, y, contentWidth - removeWidth - 8, true);
+        const int gap = 8;
+        int removeWidth =
+            Mathf.CeilToInt(
+                removeShipComponentButton
+                    .GetComponentInChildren<TMP_Text>(true)
+                    .GetPreferredValues()
+                    .x
+            ) + 24;
+        bool inlineRemove = contentWidth >= removeWidth + 150 + gap;
+        int headingHeight = PlaceLabel(
+            label,
+            labelIndex++,
+            left,
+            y,
+            inlineRemove ? contentWidth - removeWidth - gap : contentWidth,
+            true
+        );
         SetFormRect(
             (RectTransform)removeShipComponentButton.transform,
-            left + contentWidth - removeWidth,
-            y,
+            inlineRemove ? left + contentWidth - removeWidth : left,
+            inlineRemove ? y : y + headingHeight,
             removeWidth,
-            32
+            34
         );
         removeShipComponentButton.gameObject.SetActive(true);
-        y += 40;
+        y += (inlineRemove ? Mathf.Max(34, headingHeight) : headingHeight + 34) + gap;
         if (component is Hardpoint hardpoint)
         {
-            RenderWeaponBankPicker(
-                ship,
-                part,
-                hardpoint.Banks is { } banks ? banks : Array.Empty<WeaponBank>(),
-                y,
-                left,
-                contentWidth
-            );
-            y += 84;
+            float buttonWidth =
+                (contentWidth - gap * (componentPanelButtons.Length - 1))
+                / componentPanelButtons.Length;
+            for (int index = 0; index < componentPanelButtons.Length; index++)
+            {
+                Button button = componentPanelButtons[index];
+                SetFormRect(
+                    (RectTransform)button.transform,
+                    left + index * (buttonWidth + gap),
+                    y,
+                    buttonWidth,
+                    34
+                );
+                ContentEditorArtworkWorkspace.SetSelected(button, (int)componentPanel == index);
+                button.gameObject.SetActive(true);
+            }
+            y += 46;
+            if (componentPanel == ComponentPanel.Banks)
+            {
+                y = RenderWeaponBankPicker(
+                    ship,
+                    part,
+                    hardpoint.Banks is { } banks ? banks : Array.Empty<WeaponBank>(),
+                    y,
+                    left,
+                    contentWidth
+                );
+                y = Mathf.CeilToInt(
+                    PlaceInspectorRows(
+                        ContentEditorContentSections.WeaponBankFields(
+                            ship,
+                            part,
+                            hardpoint,
+                            selectedWeaponBank
+                        ),
+                        left,
+                        y,
+                        contentWidth,
+                        ref fieldIndex,
+                        ref labelIndex,
+                        labelWidth: 144,
+                        sectionDepth: 2
+                    )
+                );
+                return FinishSettings(y);
+            }
+            if (componentPanel == ComponentPanel.Arcs)
+            {
+                int arcHeight = firingArcEditor.Layout(contentWidth);
+                SetFormRect(firingArcPanel, left, y, contentWidth, arcHeight);
+                return FinishSettings(y + arcHeight);
+            }
         }
 
         string attached = component.ModelNodePath ?? "";
@@ -640,7 +844,8 @@ public sealed partial class ContentEditorFormView
             nodes.Select(GetAttachmentLabel).ToArray(),
             selected,
             left: left,
-            compact: true
+            compact: true,
+            helpText: "Choose a named point in the ship model, or use Place on hull to set the position visually."
         );
         attachment.name = "ComponentAttachment";
         attachment.Selected += index =>
@@ -660,7 +865,20 @@ public sealed partial class ContentEditorFormView
                         ShipComponentMoved?.Invoke(ship, part, point, node);
                 });
         };
-        y += 44;
+        y += Mathf.CeilToInt(((RectTransform)attachment.transform).rect.height) + 8;
+        if (placeShipComponentButton.gameObject.activeSelf)
+        {
+            TMP_Text caption = placeShipComponentButton.GetComponentInChildren<TMP_Text>();
+            int buttonWidth = Mathf.CeilToInt(caption.GetPreferredValues("Place on hull").x) + 24;
+            SetFormRect(
+                (RectTransform)placeShipComponentButton.transform,
+                left,
+                y,
+                buttonWidth,
+                34
+            );
+            y += 42;
+        }
 
         ContentPackEditorField modelField = ContentEditorContentSections.ShipComponentField(
             ship,
@@ -708,7 +926,7 @@ public sealed partial class ContentEditorFormView
                 nameof(Hardpoint.FacingDegrees),
                 typeof(float),
                 "0",
-                "Facing (degrees)"
+                "Facing (°)"
             );
             bottom += PlaceField(
                 facing,
@@ -733,7 +951,10 @@ public sealed partial class ContentEditorFormView
                 )
             );
         }
-        return CompleteInspectorCard(top, bottom);
+        return FinishSettings(bottom);
+
+        int FinishSettings(int contentBottom) =>
+            framedSettings ? contentBottom : CompleteInspectorCard(top, contentBottom);
 
         string GetAttachmentLabel(string node)
         {
@@ -742,7 +963,7 @@ public sealed partial class ContentEditorFormView
             if (node == ".")
                 return "Model root";
             string name = node[(node.LastIndexOf('/') + 1)..];
-            if (modelPreview.Texture != null && !modelNodes.Contains(node))
+            if (modelPreview.Texture != null && modelPreview.GetModelNodePosition(node) == null)
                 return "Missing: " + name;
             return
                 modelNodes.Count(path =>

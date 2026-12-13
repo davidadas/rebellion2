@@ -842,20 +842,20 @@ public sealed class ContentPackEditorProject : IDisposable
             return GetFactionMissionOptions();
         if (field.IsIdentity)
             return null;
-        if (field.Record.Kind == nameof(CapitalShip) && field.Group == "Hardpoints")
-        {
-            if (field.MemberName == nameof(ProjectileData.DeliveryMode))
-                return field
-                    .Choices.Prepend(string.Empty)
-                    .ToDictionary(
-                        name => name,
-                        name =>
-                            name.Length == 0
-                                ? "Automatic"
-                                : ContentPackEditorField.FormatName(name),
-                        StringComparer.Ordinal
-                    );
-        }
+        if (
+            field.MemberName == nameof(ProjectileData.DeliveryMode)
+            && field.ContainerType == typeof(ProjectileData)
+        )
+            return field
+                .Choices.Prepend(string.Empty)
+                .ToDictionary(
+                    name => name,
+                    name =>
+                        name.Length == 0
+                            ? "Automatic (projectile)"
+                            : ContentPackEditorField.FormatName(name),
+                    StringComparer.Ordinal
+                );
         if (field.MemberName == "GalaxySize" && field.Record.Kind == "GameGenerationConfig")
             return Enum.GetValues(typeof(GameSize))
                 .Cast<GameSize>()

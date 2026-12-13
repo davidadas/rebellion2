@@ -94,7 +94,7 @@ public sealed class ContentEditorShipModelPreview
     private Vector3 dragOffset;
     private ShipPosition draggedPosition;
     private Action<int> selectHardpoint;
-    private Action<int, ShipPosition> moveHardpoint;
+    private Action<int, ShipPosition, bool> moveHardpoint;
     private Action<ShipPosition> placeNewHardpoint;
     private MeshFilter[] hullMeshes = Array.Empty<MeshFilter>();
     private MeshCollider[] hullColliders;
@@ -657,6 +657,7 @@ public sealed class ContentEditorShipModelPreview
             modelNodePaths = GetModelNodePaths(loaded.ModelRoot, "")
                 .Distinct(StringComparer.Ordinal)
                 .OrderBy(path => path, StringComparer.Ordinal)
+                .Prepend(".")
                 .ToArray();
             hullMeshes = loaded
                 .ModelRoot.GetComponentsInChildren<MeshFilter>()
@@ -694,13 +695,13 @@ public sealed class ContentEditorShipModelPreview
     /// <param name="installed">The components available for preview.</param>
     /// <param name="selected">The active selection index, or minus one.</param>
     /// <param name="select">The action that selects a component.</param>
-    /// <param name="move">The action that commits a component move.</param>
+    /// <param name="move">Applies a position and indicates whether it was placed on the hull.</param>
     /// <param name="bankIndex">The weapon bank whose range is displayed.</param>
     internal void ShowComponents(
         IReadOnlyList<ShipComponent> installed,
         int selected,
         Action<int> select,
-        Action<int, ShipPosition> move,
+        Action<int, ShipPosition, bool> move,
         int bankIndex = 0,
         Action<string> reportError = null
     )
@@ -888,15 +889,6 @@ public sealed class ContentEditorShipModelPreview
         }
         componentModels.Clear();
         componentAssets = Array.Empty<(int, string)>();
-    }
-
-    /// <summary>
-    /// Enables hull placement at the model's close-up scale.
-    /// </summary>
-    internal void ToggleHullPlacement()
-    {
-        if (!CancelHullPlacement())
-            BeginHullPlacement();
     }
 
     /// <summary>
@@ -1136,7 +1128,7 @@ public sealed class ContentEditorShipModelPreview
             int index = draggedHardpoint;
             draggedHardpoint = -1;
             if (draggedPosition != ComponentPosition(index).GetValueOrDefault())
-                moveHardpoint?.Invoke(index, draggedPosition);
+                moveHardpoint?.Invoke(index, draggedPosition, false);
             else
                 selectHardpoint?.Invoke(index);
             UpdateMarkers();
@@ -1155,7 +1147,7 @@ public sealed class ContentEditorShipModelPreview
             if (add != null)
                 add(position);
             else
-                moveHardpoint?.Invoke(index, position);
+                moveHardpoint?.Invoke(index, position, true);
         }
     }
 

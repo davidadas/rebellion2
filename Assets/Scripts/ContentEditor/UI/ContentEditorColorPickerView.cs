@@ -4,7 +4,7 @@ using UnityEngine;
 using UnityEngine.UI;
 
 /// <summary>
-/// Edits one faction color through a live sample, hexadecimal input, and color wheel.
+/// Edits one authored color through a live sample, hexadecimal input, and color wheel.
 /// </summary>
 public sealed class ContentEditorColorPickerView : MonoBehaviour
 {
@@ -13,6 +13,9 @@ public sealed class ContentEditorColorPickerView : MonoBehaviour
 
     [SerializeField]
     private TextMeshProUGUI description;
+
+    [SerializeField]
+    private HelpTooltipView help;
 
     [SerializeField]
     private RawImage sample;
@@ -57,7 +60,8 @@ public sealed class ContentEditorColorPickerView : MonoBehaviour
         isActiveAndEnabled && field != null && !linked && hexInput.text != acceptedHex;
 
     private bool RetainsOpacity =>
-        this.field.IsFactionColor
+        this.field.IsProjectileColor
+        || this.field.IsFactionColor
         || this.field.Container?.Name == nameof(FactionTheme.GalacticInformationDisplay)
             && this.field.MemberName == nameof(GalacticInformationDisplayTheme.BackgroundColorHex);
 
@@ -103,6 +107,7 @@ public sealed class ContentEditorColorPickerView : MonoBehaviour
         BindControls();
         title.text = field.Caption;
         description.text = field.HelpText;
+        help.Configure(description.text, hexInput, title.font);
         RenderLink();
         RenderAcceptedValue();
         if (draft != null && !linked)
@@ -126,16 +131,23 @@ public sealed class ContentEditorColorPickerView : MonoBehaviour
         const int inset = 16;
         const int gap = 16;
         const int linkWidth = 180;
+        bool compact = field.IsProjectileColor;
         int cardWidth = Mathf.RoundToInt(width);
         int innerWidth = Mathf.Max(1, cardWidth - 2 * inset);
         bool linkBesideTitle = LinkField != null && innerWidth >= 400;
         int titleWidth = linkBesideTitle ? innerWidth - linkWidth - gap : innerWidth;
+        bool showHelp = compact && !string.IsNullOrWhiteSpace(description.text);
+        if (showHelp)
+            titleWidth -= Mathf.CeilToInt(((RectTransform)help.transform).rect.width) + 4;
         int titleHeight = Mathf.Max(
             26,
             Mathf.CeilToInt(title.GetPreferredValues(titleWidth, float.PositiveInfinity).y)
         );
         int top = 10;
         UILayout.SetSourceRect(title.rectTransform, inset, top, titleWidth, titleHeight);
+        help.gameObject.SetActive(showHelp);
+        if (showHelp)
+            help.PositionBeside(title, inset, top);
         if (LinkField != null)
             UILayout.SetSourceRect(
                 (RectTransform)primaryColorLink.transform,
@@ -148,7 +160,7 @@ public sealed class ContentEditorColorPickerView : MonoBehaviour
         if (LinkField != null && !linkBesideTitle)
             top += 30;
 
-        description.gameObject.SetActive(!string.IsNullOrWhiteSpace(description.text));
+        description.gameObject.SetActive(!compact && !string.IsNullOrWhiteSpace(description.text));
         if (description.gameObject.activeSelf)
         {
             int height = Mathf.Max(
@@ -162,18 +174,26 @@ public sealed class ContentEditorColorPickerView : MonoBehaviour
         }
         top += 6;
 
-        int tile = Mathf.Clamp((innerWidth - gap) / 2, 1, 112);
-        int fieldsLeft = inset + 2 * tile + 2 * gap;
-        bool fieldsBesideWheel = cardWidth - inset - fieldsLeft >= 184;
+        int tile = Mathf.Clamp((innerWidth - gap) / 2, 1, compact ? 96 : 112);
+        int tilesWidth = compact ? tile : 2 * tile + gap;
+        int fieldsLeft = inset + tilesWidth + gap;
+        bool fieldsBesideWheel = cardWidth - inset - fieldsLeft >= (compact ? 150 : 184);
         int fieldsTop = fieldsBesideWheel ? top : top + tile + gap;
         if (!fieldsBesideWheel)
             fieldsLeft = inset;
         int fieldsWidth = Mathf.Max(1, cardWidth - inset - fieldsLeft);
-        int tilesLeft = fieldsBesideWheel ? inset : (cardWidth - 2 * tile - gap) / 2;
-        UILayout.SetSourceRect((RectTransform)sample.transform.parent, tilesLeft, top, tile, tile);
+        int tilesLeft = fieldsBesideWheel ? inset : (cardWidth - tilesWidth) / 2;
+        int swatchWidth = compact ? 34 : tile;
+        UILayout.SetSourceRect(
+            (RectTransform)sample.transform.parent,
+            compact ? fieldsLeft + fieldsWidth - swatchWidth : tilesLeft,
+            compact ? fieldsTop : top,
+            swatchWidth,
+            swatchWidth
+        );
         UILayout.SetSourceRect(
             (RectTransform)colorWheel.transform,
-            tilesLeft + tile + gap,
+            compact ? tilesLeft : tilesLeft + tile + gap,
             top,
             tile,
             tile
@@ -182,7 +202,7 @@ public sealed class ContentEditorColorPickerView : MonoBehaviour
             (RectTransform)hexInput.transform,
             fieldsLeft,
             fieldsTop,
-            fieldsWidth,
+            compact ? Mathf.Max(1, fieldsWidth - swatchWidth - 8) : fieldsWidth,
             34
         );
         UILayout.SetSourceRect(
@@ -229,6 +249,7 @@ public sealed class ContentEditorColorPickerView : MonoBehaviour
         if (
             title == null
             || description == null
+            || help == null
             || sample == null
             || hexInput == null
             || colorWheel == null
@@ -281,7 +302,10 @@ public sealed class ContentEditorColorPickerView : MonoBehaviour
                 : string.Empty;
             hexInput.SetTextWithoutNotify(acceptedHex);
             if (hexInput.placeholder is TMP_Text placeholder)
-                placeholder.text = color.HasValue ? "Hex color" : "Artwork colors";
+                placeholder.text =
+                    color.HasValue ? "Hex color"
+                    : field.IsProjectileColor ? "Automatic"
+                    : "Artwork colors";
             ApplyPreview(color);
             if (invalid)
                 error.text = "Invalid hex color.";
@@ -439,7 +463,11 @@ public sealed class ContentEditorColorPickerView : MonoBehaviour
             normalized = FormatColor(color);
         else
         {
-            ShowError("Enter a hexadecimal color such as FF0000.");
+            ShowError(
+                field.IsProjectileColor
+                    ? "Enter a color such as #FF0000."
+                    : "Enter a hexadecimal color such as FF0000."
+            );
             return false;
         }
 
@@ -494,7 +522,7 @@ public sealed class ContentEditorColorPickerView : MonoBehaviour
     /// Shows a validation error while leaving the draft available for correction.
     /// </summary>
     /// <param name="message">The validation failure.</param>
-    private void ShowError(string message) => error.text = message;
+    internal void ShowError(string message) => error.text = message;
 
     /// <summary>
     /// Parses serialized hexadecimal colors with the same rules as the theme.
@@ -502,9 +530,14 @@ public sealed class ContentEditorColorPickerView : MonoBehaviour
     /// <param name="value">The authored color text.</param>
     /// <param name="color">The parsed color.</param>
     /// <returns>True when the value is a supported color.</returns>
-    private static bool TryParseColor(string value, out Color color)
+    private bool TryParseColor(string value, out Color color)
     {
         string normalized = value?.Trim() ?? string.Empty;
+        if (
+            field?.IsProjectileColor == true
+            && ColorUtility.TryParseHtmlString(normalized, out color)
+        )
+            return true;
         if (!normalized.StartsWith("#", StringComparison.Ordinal))
             normalized = "#" + normalized;
         return ColorUtility.TryParseHtmlString(normalized, out color);
@@ -515,8 +548,12 @@ public sealed class ContentEditorColorPickerView : MonoBehaviour
     /// </summary>
     /// <param name="color">The color being displayed or saved.</param>
     /// <returns>The hexadecimal value.</returns>
-    private string FormatColor(Color color) =>
-        RetainsOpacity && ((Color32)color).a < byte.MaxValue
-            ? ColorUtility.ToHtmlStringRGBA(color)
-            : ColorUtility.ToHtmlStringRGB(color);
+    private string FormatColor(Color color)
+    {
+        string hex =
+            RetainsOpacity && ((Color32)color).a < byte.MaxValue
+                ? ColorUtility.ToHtmlStringRGBA(color)
+                : ColorUtility.ToHtmlStringRGB(color);
+        return field.IsProjectileColor ? "#" + hex : hex;
+    }
 }

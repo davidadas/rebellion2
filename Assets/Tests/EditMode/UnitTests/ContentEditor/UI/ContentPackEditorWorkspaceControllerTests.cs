@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using System.Xml.Linq;
 using NUnit.Framework;
 using TMPro;
+using UnityEditor;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.TestTools;
@@ -145,6 +146,63 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .Single(button => button.name == "ComponentsTab")
                 .onClick.Invoke();
 
+        [TestCase("CapitalShip")]
+        [TestCase("Starfighter")]
+        public void WeaponBanks_OptionalDeliveryAndColorAreEditableWithoutAuthoringDefaults(
+            string kind
+        )
+        {
+            ContentPackEditorRecord ship = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .First(record => record.Kind == kind && record.GetShipHardpoints().Any());
+            XElement bank = ship.GetShipHardpoints()
+                .First()
+                .Element("Banks")
+                ?.Elements("Bank")
+                .FirstOrDefault();
+            if (bank == null)
+            {
+                bank = XElement.Parse(
+                    "<Bank BankID='test'><WeaponType>LaserCannon</WeaponType><Projectile><Damage>2</Damage></Projectile></Bank>"
+                );
+                ship.GetShipHardpoints().First().SetElementValue("Banks", null);
+                ship.GetShipHardpoints().First().Add(new XElement("Banks", bank));
+            }
+            bank.Element("Projectile")?.Elements("DeliveryMode").Remove();
+            bank.Element("Projectile")?.Elements("ColorHex").Remove();
+            SelectRecord(ship);
+            OpenComponents();
+
+            var delivery = view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Single(control => control.Field.MemberName == "DeliveryMode");
+            var options = delivery.GetComponentInChildren<TMP_Dropdown>();
+            Assert.That(options.options[options.value].text, Is.EqualTo("Automatic (projectile)"));
+            Assert.IsNotNull(delivery.GetComponentInChildren<HelpTooltipView>());
+            Assert.IsNull(bank.Element("Projectile")?.Element("DeliveryMode"));
+            options.value = options.options.FindIndex(choice => choice.text == "Hitscan");
+            Assert.That(
+                (string)bank.Element("Projectile").Element("DeliveryMode"),
+                Is.EqualTo("Hitscan")
+            );
+            options.value = 0;
+            Assert.IsNull(bank.Element("Projectile").Element("DeliveryMode"));
+
+            var picker = view.GetComponentInChildren<ContentEditorColorPickerView>();
+            Assert.IsNotNull(picker.GetComponentInChildren<ContentEditorColorWheel>());
+            Assert.IsNull(bank.Element("Projectile").Element("ColorHex"));
+            var hex = picker.GetComponentInChildren<TMP_InputField>();
+            Assert.That(hex.text, Is.Empty);
+            hex.text = "12a8f0";
+            Assert.IsTrue(picker.Commit());
+            string authored = (string)bank.Element("Projectile").Element("ColorHex");
+            Assert.That(authored, Is.EqualTo("#12A8F0"));
+            Assert.IsTrue(ColorUtility.TryParseHtmlString(authored, out _));
+            hex.text = string.Empty;
+            Assert.IsTrue(picker.Commit());
+            Assert.IsNull(bank.Element("Projectile").Element("ColorHex"));
+        }
+
         [TestCase("CapitalShip", true)]
         [TestCase("Starfighter", false)]
         public void WeaponBanks_AddEditAndRemoveTheSelectedBank(string kind, bool startsWithBank)
@@ -266,16 +324,23 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
-        public void Components_FilterFindsSystemsAndKeepsTheListBesideScrollingSettings()
+        public void Components_FilterAndSettingsScrollInsideAlignedPanels()
         {
             ContentPackEditorRecord ship = project
                 .GetCatalogs()
                 .SelectMany(catalog => catalog.Records)
                 .First(record => record.Kind == "CapitalShip" && record.GetShipHardpoints().Any());
             XElement firstMount = new(ship.GetShipHardpoints().First());
-            XElement secondMount = new(firstMount);
-            secondMount.SetAttributeValue("ComponentID", "second-mount");
-            ship.ShipHardpoints.ReplaceNodes(firstMount, secondMount);
+            ship.ShipHardpoints.ReplaceNodes(
+                Enumerable
+                    .Range(1, 8)
+                    .Select(index =>
+                    {
+                        var mount = new XElement(firstMount);
+                        mount.SetAttributeValue("ComponentID", $"mount-{index}");
+                        return mount;
+                    })
+            );
             SelectRecord(ship);
             OpenComponents();
             Canvas.ForceUpdateCanvases();
@@ -304,6 +369,25 @@ namespace Rebellion.Tests.ContentEditor.UI
             );
             fields.ScrollArea.AlignContentTop(240);
             Assert.That(fields.ScrollArea.ContentRoot.anchoredPosition.y, Is.Positive);
+            var settings = form.GetComponentsInChildren<ContentEditorCardView>()
+                .Single(candidate => candidate.name == "ComponentSettingsFrame");
+            RectTransform listBar = (RectTransform)
+                card.GetComponentInChildren<Scrollbar>().transform;
+            RectTransform settingsBar = (RectTransform)
+                form.GetComponentsInChildren<Scrollbar>()
+                    .Single(bar => bar.transform.parent == fields.transform)
+                    .transform;
+            Assert.That(settingsBar.position.x, Is.EqualTo(listBar.position.x).Within(1));
+            Assert.That(settingsBar.rect.width, Is.EqualTo(listBar.rect.width));
+            var corners = new Vector3[4];
+            settings.RectTransform.GetWorldCorners(corners);
+            var track = new Vector3[4];
+            settingsBar.GetWorldCorners(track);
+            Assert.That(track[0].x, Is.GreaterThan(corners[0].x));
+            Assert.That(track[0].y, Is.GreaterThan(corners[0].y));
+            Assert.That(track[2].x, Is.LessThan(corners[2].x));
+            Assert.That(track[2].y, Is.LessThan(corners[2].y));
+
             ContentEditorComponentRowView row =
                 card.GetComponentsInChildren<ContentEditorComponentRowView>()
                     .Single(candidate => candidate.Index == 1);
@@ -315,13 +399,82 @@ namespace Rebellion.Tests.ContentEditor.UI
                     button = PointerEventData.InputButton.Left,
                 }
             );
-            var settings = form.GetComponentsInChildren<ContentEditorCardView>()
-                .Single(candidate => candidate.name == "SelectedComponentCard");
             Assert.That(
-                settings.GetComponentsInChildren<TMP_Text>().Select(text => text.text),
+                fields
+                    .ScrollArea.ContentRoot.GetComponentsInChildren<TMP_Text>()
+                    .Select(text => text.text),
                 Has.Member(label)
             );
             Assert.That(fields.ScrollArea.ContentRoot.anchoredPosition.y, Is.EqualTo(0).Within(1));
+        }
+
+        [UnityTest]
+        public IEnumerator Components_UnplacedPartCanAttachAfterAddingAShipModel()
+        {
+            ContentPackEditorRecord ship = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .First(record => record.Kind == "CapitalShip");
+            ship.Element.Elements("Model").Remove();
+            ship.Element.Elements("Components").Remove();
+            SelectRecord(ship);
+            OpenComponents();
+            ButtonNamed("AddShipComponent").onClick.Invoke();
+            view.GetComponentsInChildren<ContextMenuCommandView>()
+                .Single(command =>
+                    command.GetComponentInChildren<TMP_Text>().text == "Shield generator"
+                )
+                .OnPointerClick(
+                    new PointerEventData(EventSystem.current)
+                    {
+                        button = PointerEventData.InputButton.Left,
+                    }
+                );
+            XElement generator = ship.GetShipComponents().Single();
+            Assert.IsNull(generator.Element("ModelNodePath"));
+            Assert.IsNull(generator.Element("Position"));
+
+            var preview = view.GetComponentInChildren<ContentEditorShipModelPreview>(true);
+            using (var serialized = new SerializedObject(preview))
+            {
+                SerializedProperty reference = serialized.FindProperty("camera");
+                var original = (Camera)reference.objectReferenceValue;
+                reference.objectReferenceValue = UnityEngine.Object.Instantiate(
+                    original,
+                    view.transform
+                );
+                serialized.ApplyModifiedPropertiesWithoutUndo();
+            }
+            ButtonNamed("ModelTab").onClick.Invoke();
+            string modelPath = TestContent
+                .Pack.GameData.CapitalShips.Single(unit => unit.TypeID == "CSAL009")
+                .Model.ModelPath;
+            project.SetField(ship.GetShipModelPath(), modelPath);
+            OpenComponents();
+            float deadline = Time.realtimeSinceStartup + 8;
+            while (
+                preview.Texture == null
+                && !preview.LoadFailed
+                && Time.realtimeSinceStartup < deadline
+            )
+                yield return null;
+            Assert.That(preview.Texture, Is.Not.Null);
+
+            TMP_Dropdown picker = view.GetComponentsInChildren<CollectionEditorView>()
+                .Single(control => control.name == "ComponentAttachment")
+                .GetComponentInChildren<TMP_Dropdown>();
+            Assert.That(picker.options[picker.value].text, Is.EqualTo("Unplaced"));
+            int root = picker.options.FindIndex(option => option.text == "Model root");
+            Assert.That(root, Is.GreaterThanOrEqualTo(0));
+            picker.value = root;
+            Assert.That((string)generator.Element("ModelNodePath"), Is.EqualTo("."));
+            Assert.That(generator.Element("Position"), Is.Not.Null);
+
+            ButtonNamed("PlaceShipComponent").onClick.Invoke();
+            Assert.That(preview.PlacingOnHull, Is.True);
+
+            Button ButtonNamed(string name) =>
+                view.GetComponentsInChildren<Button>().Single(button => button.name == name);
         }
 
         [Test]

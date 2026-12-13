@@ -423,14 +423,6 @@ internal static class ContentEditorContentSections
         Add(
             projectile,
             typeof(ProjectileData),
-            nameof(ProjectileData.ColorHex),
-            projectileSection,
-            "",
-            "Color"
-        );
-        Add(
-            projectile,
-            typeof(ProjectileData),
             nameof(ProjectileData.Length),
             projectileSection,
             "0"
@@ -441,6 +433,14 @@ internal static class ContentEditorContentSections
             nameof(ProjectileData.Width),
             projectileSection,
             "0"
+        );
+        Add(
+            projectile,
+            typeof(ProjectileData),
+            nameof(ProjectileData.ColorHex),
+            projectileSection,
+            "",
+            "Color"
         );
         AddImpact(
             "Shield impact",

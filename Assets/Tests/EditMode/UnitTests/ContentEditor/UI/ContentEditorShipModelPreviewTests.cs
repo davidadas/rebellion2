@@ -773,6 +773,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 }
                 ShipPosition position = new(0.25f, 0.3f, 0f);
                 var changes = new System.Collections.Generic.List<ShipPosition>();
+                var placedOnHull = new List<bool>();
                 preview.ShowComponents(
                     new[]
                     {
@@ -784,7 +785,11 @@ namespace Rebellion.Tests.ContentEditor.UI
                     },
                     0,
                     _ => Assert.Fail("Expected a drag"),
-                    (_, moved) => changes.Add(moved)
+                    (_, moved, onHull) =>
+                    {
+                        changes.Add(moved);
+                        placedOnHull.Add(onHull);
+                    }
                 );
                 Vector3 start = camera.WorldToViewportPoint(ToWorld(position));
                 var pointer = new PointerEventData(null)
@@ -863,6 +868,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 preview.OnPointerDown(pointer);
                 preview.OnPointerUp(pointer);
                 Assert.AreEqual(2, changes.Count);
+                Assert.That(placedOnHull, Is.EqualTo(new[] { false, true }));
                 Vector3 placed = ToWorld(changes[1]);
                 Assert.That(Vector3.Distance(placed, hull), Is.LessThan(0.0001f));
                 Assert.IsFalse(preview.PlacingOnHull);

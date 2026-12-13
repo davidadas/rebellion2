@@ -345,32 +345,19 @@ namespace Rebellion.Tests.ContentEditor.UI
             );
         }
 
-        [TestCase(false)]
-        [TestCase(true)]
-        public void LeaveInspector_PendingArcDraft_DiscardsOnlyRejectedInput(bool rejectedRange)
+        [Test]
+        public void LeaveInspector_PendingArcDraft_DiscardsRejectedAngle()
         {
             ContentPackEditorRecord ship = project
                 .GetCatalogs()
                 .First(catalog => catalog.Name == "Capital ships")
                 .Records.First(record => record.ID == "CSAL001");
-            SelectRecord(ship);
-            view.GetComponentsInChildren<Button>(true)
-                .Single(button => button.name == "ComponentsTab")
-                .onClick.Invoke();
-            var arc = view.GetComponentInChildren<ContentEditorFiringArc>();
-            UIComponentTestHelper.InvokeLifecycle(arc, "Awake");
-            arc.GetComponentsInChildren<Button>()
-                .Single(button => button.name == "FiringArcOptions")
-                .onClick.Invoke();
+            OpenHardpoints(ship);
+            ContentEditorFiringArc arc = OpenArcDetails();
             TMP_InputField angle = arc.GetComponentsInChildren<TMP_InputField>()
                 .Single(input => input.transform.parent.name == "Top");
             string original = ship.Element.ToString();
-            if (rejectedRange)
-                view.GetComponentsInChildren<ContentEditorFieldView>()
-                    .Single(field => field.Field?.MemberName == "Range")
-                    .GetComponentInChildren<TMP_InputField>()
-                    .SetTextWithoutNotify("bad range");
-            string draft = rejectedRange ? "42.5" : "-";
+            const string draft = "-";
             angle.text = draft;
             angle.onEndEdit.Invoke(angle.text);
             ContentPackEditorRecord officer = project
@@ -382,16 +369,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(angle.text, Is.EqualTo(draft));
             ClickNavigationDecision("Discard");
 
-            if (rejectedRange)
-            {
-                var accepted = ContentEditorContentSections.ReadShipHardpoints(ship).First();
-                Assert.That(
-                    accepted.Component.FiringArcs[0].MaxElevationDegrees,
-                    Is.EqualTo(42.5f)
-                );
-            }
-            else
-                Assert.That(ship.Element.ToString(), Is.EqualTo(original));
+            Assert.That(ship.Element.ToString(), Is.EqualTo(original));
             Assert.That(
                 view.GetComponentsInChildren<TMP_Text>()
                     .Single(label => label.name == "RecordName")
@@ -425,7 +403,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
-        public void LeaveInspector_RejectedRange_AppliesBothElevationLimitsOnDiscard()
+        public void SwitchHardpointPanel_RejectedRange_CanDiscardBeforeEditingArcs()
         {
             ContentPackEditorRecord ship = FindTestShip();
             XElement mount = ship.GetShipHardpoints().First();
@@ -443,20 +421,20 @@ namespace Rebellion.Tests.ContentEditor.UI
                 }
             );
             OpenHardpoints(ship);
-            ContentEditorFiringArc arc = OpenArcDetails();
             HardpointRangeInput().SetTextWithoutNotify("-");
+            view.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "ArcPanel")
+                .onClick.Invoke();
+            Assert.That(view.GetComponentInChildren<ContentEditorFiringArc>(), Is.Null);
+            Assert.That(HardpointRangeInput().text, Is.EqualTo("-"));
+            ClickNavigationDecision("Discard");
+            ContentEditorFiringArc arc = OpenArcDetails();
             TMP_InputField bottom = AngleInput(arc, "Bottom");
             TMP_InputField top = AngleInput(arc, "Top");
-            bottom.text = "30";
-            bottom.onEndEdit.Invoke(bottom.text);
-            top.text = "50";
-            top.onEndEdit.Invoke(top.text);
-
-            Assert.That(view.CommitFields(), Is.False);
-            Assert.That(bottom.text, Is.EqualTo("30"));
-            Assert.That(top.text, Is.EqualTo("50"));
+            bottom.SetTextWithoutNotify("30");
+            top.SetTextWithoutNotify("50");
             SelectRecord(FirstOfficer());
-            ClickNavigationDecision("Discard");
+            Assert.That(view.GetComponentInChildren<ActionDialogView>(), Is.Null);
 
             FiringArcSector accepted = ContentEditorContentSections
                 .ReadShipHardpoints(ship)
@@ -651,10 +629,18 @@ namespace Rebellion.Tests.ContentEditor.UI
         private ContentEditorFiringArc OpenArcDetails()
         {
             var arc = view.GetComponentInChildren<ContentEditorFiringArc>();
+            if (arc == null)
+            {
+                view.GetComponentsInChildren<Button>()
+                    .Single(button => button.name == "ArcPanel")
+                    .onClick.Invoke();
+                arc = view.GetComponentInChildren<ContentEditorFiringArc>();
+            }
             UIComponentTestHelper.InvokeLifecycle(arc, "Awake");
-            arc.GetComponentsInChildren<Button>()
-                .Single(button => button.name == "FiringArcOptions")
-                .onClick.Invoke();
+            if (!arc.GetComponentsInChildren<TMP_InputField>().Any())
+                arc.GetComponentsInChildren<Button>()
+                    .Single(button => button.name == "FiringArcOptions")
+                    .onClick.Invoke();
             return arc;
         }
 

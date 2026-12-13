@@ -72,6 +72,10 @@ namespace Rebellion.Tests.ContentEditor.UI
                 view.GetComponentsInChildren<ContentEditorComponentRowView>()
                     .Single(row => row.Index == 1)
                     .OnPointerDown(pointer);
+                view.GetComponentsInChildren<Button>()
+                    .Single(button => button.name == "MountPanel")
+                    .onClick.Invoke();
+                yield return null;
 
                 TMP_Dropdown attachment = view.GetComponentsInChildren<CollectionEditorView>()
                     .Single(control => control.name == "ComponentAttachment")

@@ -486,7 +486,27 @@ public sealed class ContentEditorFieldView : MonoBehaviour
     {
         int width = Mathf.FloorToInt(bounds.width);
         bool assigned = !string.IsNullOrWhiteSpace(field.Value);
-        int height = assigned ? 64 : 42;
+        TMP_Text buttonLabel = importButton.GetComponentInChildren<TMP_Text>();
+        buttonLabel.text = assigned ? "Change model..." : "Choose GLB...";
+        int buttonWidth = Mathf.CeilToInt(buttonLabel.GetPreferredValues().x) + 24;
+        bool hasHelp = !string.IsNullOrWhiteSpace(field.HelpText);
+        int helpWidth = hasHelp
+            ? Mathf.RoundToInt(((RectTransform)help.transform).rect.width) + 4
+            : 0;
+        bool stacked = label.GetPreferredValues().x + helpWidth + buttonWidth + 18 > width;
+        int captionWidth = Mathf.Max(
+            1,
+            (stacked ? width - 8 : width - buttonWidth - 14) - helpWidth
+        );
+        int captionHeight = Mathf.Max(
+            28,
+            Mathf.CeilToInt(
+                label.GetPreferredValues(label.text, captionWidth, float.PositiveInfinity).y
+            )
+        );
+        int buttonTop = stacked ? captionHeight + 4 : 4;
+        int mediaTop = buttonTop + 38;
+        int height = assigned ? mediaTop + 26 : buttonTop + 38;
         int feedbackHeight = HasError
             ? Mathf.CeilToInt(
                 error
@@ -499,26 +519,31 @@ public sealed class ContentEditorFieldView : MonoBehaviour
             ) + 8
             : 0;
         PlaceMediaActions(bounds, height + feedbackHeight, showChoice: false);
-        int button = Mathf.Min(114, Mathf.FloorToInt(width * 0.48f));
         label.gameObject.SetActive(true);
-        label.textWrappingMode = TextWrappingModes.NoWrap;
-        label.overflowMode = TextOverflowModes.Ellipsis;
-        UILayout.SetSourceRect(label.rectTransform, 4, 4, Mathf.Max(1, width - button - 12), 32);
+        label.textWrappingMode = TextWrappingModes.Normal;
+        label.overflowMode = TextOverflowModes.Overflow;
+        UILayout.SetSourceRect(label.rectTransform, 4, 4, captionWidth, captionHeight);
+        help.gameObject.SetActive(hasHelp);
+        if (hasHelp)
+            help.PositionBeside(label, 4, 4);
         importButton.gameObject.SetActive(true);
-        importButton.GetComponentInChildren<TMP_Text>().text = assigned
-            ? "Change model..."
-            : "Choose GLB...";
         UILayout.SetSourceRect(
             (RectTransform)importButton.transform,
-            width - button - 4,
-            4,
-            button,
+            stacked ? 4 : width - buttonWidth - 4,
+            buttonTop,
+            Mathf.Min(buttonWidth, width - 8),
             32
         );
         previewButton.gameObject.SetActive(false);
         selectedMedia.gameObject.SetActive(assigned);
         if (assigned)
-            UILayout.SetSourceRect(selectedMedia.rectTransform, 4, 38, Mathf.Max(1, width - 8), 22);
+            UILayout.SetSourceRect(
+                selectedMedia.rectTransform,
+                4,
+                mediaTop,
+                Mathf.Max(1, width - 8),
+                22
+            );
         if (HasError)
         {
             error.gameObject.SetActive(true);

@@ -194,6 +194,7 @@ namespace Rebellion.Tests.ContentEditor.UI
 
             SelectRecord(ship);
             RenderSection(ContentEditorContentSections.ComponentsSection);
+            OpenComponentPanel("MountPanel");
             ContentPackEditorField[] mountFields =
                 view.GetComponentsInChildren<ContentEditorFieldView>()
                     .Select(control => control.Field)
@@ -204,12 +205,29 @@ namespace Rebellion.Tests.ContentEditor.UI
             );
             Assert.That(mountFields.Select(field => field.MemberName), Does.Contain("Muzzles"));
             Assert.That(
-                mountFields.Any(field =>
+                mountFields
+                    .Where(field => string.IsNullOrWhiteSpace(field.HelpText))
+                    .Select(field => field.Caption),
+                Is.Empty
+            );
+            OpenComponentPanel("BankPanel");
+            ContentPackEditorField[] bankFields =
+                view.GetComponentsInChildren<ContentEditorFieldView>()
+                    .Select(control => control.Field)
+                    .ToArray();
+            Assert.That(
+                bankFields
+                    .Where(field => string.IsNullOrWhiteSpace(field.HelpText))
+                    .Select(field => field.Caption),
+                Is.Empty
+            );
+            Assert.That(
+                bankFields.Any(field =>
                     field.XmlElement.Ancestors("DamageMultiplierByTarget").Any()
                 ),
                 Is.True
             );
-            ContentPackEditorField multiplier = mountFields.Single(field =>
+            ContentPackEditorField multiplier = bankFields.Single(field =>
                 field.XmlElement.Ancestors("DamageMultiplierByTarget").Any()
             );
             Assert.That(
@@ -253,7 +271,11 @@ namespace Rebellion.Tests.ContentEditor.UI
                 );
                 Assert.That(
                     controls.Select(field => field.MemberName),
-                    Is.SupersetOf(new[] { "Length", "Width", "ColorHex" })
+                    Is.SupersetOf(new[] { "Length", "Width" })
+                );
+                Assert.That(
+                    view.GetComponentInChildren<ContentEditorColorPickerView>().Field.MemberName,
+                    Is.EqualTo("ColorHex")
                 );
                 Assert.That(
                     controls.Any(field => field.MemberName == "ShotsPerVolley"),
@@ -3044,6 +3066,9 @@ namespace Rebellion.Tests.ContentEditor.UI
                 "90",
                 fields.Single(field => field.Field.MemberName == "FacingDegrees").Field.Value
             );
+            Assert.That(fields.Select(field => field.Field.MemberName), Does.Not.Contain("Range"));
+            OpenComponentPanel("BankPanel");
+            fields = view.GetComponentsInChildren<ContentEditorFieldView>();
             Assert.AreEqual(
                 "27",
                 fields.Single(field => field.Field.MemberName == "Range").Field.Value
@@ -3253,6 +3278,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             Canvas.ForceUpdateCanvases();
 
             Assert.That(model.rect.width * model.rect.height, Is.LessThan(wideArea));
+            OpenComponentPanel("ArcPanel");
             var arcEditor = view.GetComponentsInChildren<ContentEditorFiringArc>().Single();
             Assert.IsEmpty(arcEditor.GetComponentsInChildren<TMP_InputField>());
             Assert.That(
@@ -3265,9 +3291,15 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .Single(button => button.name == "FiringArcOptions")
                 .onClick.Invoke();
             Assert.That(arcEditor.GetComponentsInChildren<TMP_InputField>(), Has.Length.EqualTo(4));
+            OpenComponentPanel("MountPanel");
             Assert.That(
                 view.GetComponentsInChildren<CollectionEditorView>(),
-                Has.Length.EqualTo(2)
+                Has.Length.EqualTo(1)
+            );
+            OpenComponentPanel("BankPanel");
+            Assert.That(
+                view.GetComponentsInChildren<CollectionEditorView>(),
+                Has.Length.EqualTo(1)
             );
         }
 
@@ -3361,6 +3393,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 project.SetHardpointFiringArc(record, selected, coverage);
                 view.Refresh();
             };
+            OpenComponentPanel("ArcPanel");
             var editor = view.GetComponentsInChildren<ContentEditorFiringArc>().Single();
             UIComponentTestHelper.InvokeLifecycle(editor, "Awake");
 
@@ -3393,7 +3426,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
-        public void Commit_HardpointAngleDraft_StaysEditableAfterARejectedArcAddition()
+        public void Commit_HardpointAngleDraft_OpensAfterTheRangeDraftIsAccepted()
         {
             ContentPackEditorRecord ship = project
                 .GetCatalogs()
@@ -3408,26 +3441,28 @@ namespace Rebellion.Tests.ContentEditor.UI
                 project.SetHardpointFiringArc(record, selected, coverage);
                 view.Refresh();
             };
-            var editor = view.GetComponentsInChildren<ContentEditorFiringArc>().Single();
-            UIComponentTestHelper.InvokeLifecycle(editor, "Awake");
-            Click("FiringArcOptions");
-
             TMP_InputField range = view.GetComponentsInChildren<ContentEditorFieldView>()
                 .Single(field => field.Field.MemberName == "Range")
                 .GetComponentInChildren<TMP_InputField>();
             string validRange = range.text;
             range.SetTextWithoutNotify("bad range");
-            Click("AddFireArc");
-            Click("AddBlockedArc");
+            OpenComponentPanel("ArcPanel");
             Assert.IsNull(mount.Element("FiringArcs"));
+            Assert.IsNull(view.GetComponentInChildren<ContentEditorFiringArc>());
 
             range.SetTextWithoutNotify(validRange);
+            OpenComponentPanel("ArcPanel");
+            var editor = view.GetComponentsInChildren<ContentEditorFiringArc>().Single();
+            UIComponentTestHelper.InvokeLifecycle(editor, "Awake");
             Click("AddFireArc");
             Assert.That(mount.Element("FiringArcs").Elements("Arc").Count(), Is.EqualTo(2));
+            Click("FiringArcOptions");
             TMP_InputField top = editor
                 .GetComponentsInChildren<TMP_InputField>()
                 .Single(input => input.transform.parent.name == "Top");
             top.SetTextWithoutNotify("42.5");
+            view.Refresh(rebind: false);
+            Assert.That(top.text, Is.EqualTo("42.5"));
             Assert.IsTrue(view.Commit());
             Hardpoint saved = ContentEditorContentSections
                 .ReadShipHardpoints(ship)
@@ -3440,6 +3475,127 @@ namespace Rebellion.Tests.ContentEditor.UI
                     .GetComponentsInChildren<Button>()
                     .Single(button => button.name == name)
                     .onClick.Invoke();
+        }
+
+        private void OpenComponentPanel(string name) =>
+            view.GetComponentsInChildren<Button>()
+                .Single(button => button.name == name)
+                .onClick.Invoke();
+
+        [TestCase(1440, 900)]
+        [TestCase(940, 710)]
+        [TestCase(640, 650)]
+        public void Render_ShipComponentPanels_GiveCommandsRoomAtEachWidth(int width, int height)
+        {
+            ((RectTransform)view.transform).sizeDelta = new Vector2(width, height);
+            ContentPackEditorRecord ship = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .First(record => record.Kind == "CapitalShip" && record.GetShipHardpoints().Any());
+            XElement mount = ship.GetShipHardpoints().First();
+            project.SetHardpointFiringArc(
+                ship,
+                mount,
+                new[]
+                {
+                    new FiringArcSector
+                    {
+                        StartDegrees = 240,
+                        SweepDegrees = 95,
+                        MinElevationDegrees = -22,
+                        MaxElevationDegrees = 31,
+                    },
+                    new FiringArcSector
+                    {
+                        Mode = FiringArcMode.Blocked,
+                        StartDegrees = 250,
+                        SweepDegrees = 14,
+                    },
+                }
+            );
+            SelectRecord(ship);
+            RenderSection(ContentEditorContentSections.ComponentsSection);
+            Canvas.ForceUpdateCanvases();
+            CollectionEditorView bankPicker = view.GetComponentsInChildren<CollectionEditorView>()
+                .Single();
+            RectInt heading = UILayout.GetSourceRect(
+                bankPicker
+                    .GetComponentsInChildren<TMP_Text>()
+                    .Single(label => label.name == "Heading")
+                    .rectTransform
+            );
+            RectInt dropdown = UILayout.GetSourceRect(
+                (RectTransform)bankPicker.GetComponentInChildren<TMP_Dropdown>().transform
+            );
+            Assert.That(heading.yMax, Is.LessThan(dropdown.yMin));
+            Assert.IsNotNull(bankPicker.GetComponentInChildren<HelpTooltipView>());
+            var color = view.GetComponentInChildren<ContentEditorColorPickerView>();
+            Assert.IsNotNull(color.GetComponentInChildren<HelpTooltipView>());
+            RectInt wheel = UILayout.GetSourceRect(
+                (RectTransform)color.GetComponentInChildren<ContentEditorColorWheel>().transform
+            );
+            RectInt hex = UILayout.GetSourceRect(
+                (RectTransform)color.GetComponentInChildren<TMP_InputField>().transform
+            );
+            Assert.IsFalse(wheel.Overlaps(hex));
+            CheckButtonText(
+                "BankPanel",
+                "ArcPanel",
+                "MountPanel",
+                "RemoveShipComponent",
+                "AddShipComponent",
+                "Add",
+                "Delete"
+            );
+
+            OpenComponentPanel("ArcPanel");
+            var arc = view.GetComponentInChildren<ContentEditorFiringArc>();
+            UIComponentTestHelper.InvokeLifecycle(arc, "Awake");
+            CheckButtonText(
+                "FiringArcOptions",
+                "AddFireArc",
+                "AddBlockedArc",
+                "RemoveFiringArc",
+                "ResetFiringArc",
+                "FullElevation"
+            );
+            arc.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "FiringArcOptions")
+                .onClick.Invoke();
+            Assert.That(arc.GetComponentsInChildren<TMP_InputField>(), Has.Length.EqualTo(4));
+            Assert.That(arc.GetComponentsInChildren<HelpTooltipView>(), Has.Length.EqualTo(5));
+            CheckButtonText(
+                "FiringArcOptions",
+                "AddFireArc",
+                "AddBlockedArc",
+                "RemoveFiringArc",
+                "ResetFiringArc",
+                "FullElevation"
+            );
+
+            OpenComponentPanel("MountPanel");
+            Assert.That(
+                view.GetComponentsInChildren<CollectionEditorView>().Single().name,
+                Is.EqualTo("ComponentAttachment")
+            );
+            CheckButtonText("RemoveShipComponent", "AddShipComponent");
+
+            void CheckButtonText(params string[] names)
+            {
+                Canvas.ForceUpdateCanvases();
+                foreach (string name in names)
+                {
+                    Button button = view.GetComponentsInChildren<Button>()
+                        .Single(control => control.name == name);
+                    TMP_Text caption = button.GetComponentInChildren<TMP_Text>();
+                    caption.ForceMeshUpdate();
+                    Assert.That(
+                        caption.GetPreferredValues().x,
+                        Is.LessThanOrEqualTo(caption.rectTransform.rect.width + 1),
+                        $"{width} × {height}: {caption.text}"
+                    );
+                }
+            }
         }
 
         [Test]
