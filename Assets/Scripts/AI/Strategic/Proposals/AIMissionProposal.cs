@@ -5,7 +5,6 @@ using Rebellion.Game.Galaxy;
 using Rebellion.Game.Missions;
 using Rebellion.Game.Research;
 using Rebellion.Game.Units;
-using Rebellion.Gameplay;
 using Rebellion.SceneGraph;
 
 namespace Rebellion.AI.Proposals
@@ -373,7 +372,6 @@ namespace Rebellion.AI.Proposals
                 return 0;
 
             string departureId = departure?.InstanceID;
-            int percent = MovementQueries.GetPersonnelGroupTravelTimePercent(participants);
             int returning = 0;
             foreach (IMovable participant in participants)
             {
@@ -385,7 +383,7 @@ namespace Rebellion.AI.Proposals
                             participant,
                             TargetPlanet,
                             destination,
-                            percent
+                            participants
                         )
                     );
             }

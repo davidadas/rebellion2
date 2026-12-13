@@ -742,11 +742,9 @@ namespace Rebellion.Tests.Gameplay
             );
         }
 
-        [TestCase(true, false)]
-        [TestCase(false, false)]
-        [TestCase(true, true)]
+        [TestCase(false)]
+        [TestCase(true)]
         public void TransferPlanet_TravellingOfficers_PreservesSharedTravelOnlyForTheirParty(
-            bool sharesTravel,
             bool separateOrders
         )
         {
@@ -760,8 +758,15 @@ namespace Rebellion.Tests.Gameplay
             OfficerTraitDefinition trait = new OfficerTraitDefinition
             {
                 ID = "travel",
-                PersonnelTravelTimePercent = 50,
-                SharesPersonnelTravelTimeModifier = sharesTravel,
+                Modifiers = new()
+                {
+                    new()
+                    {
+                        Stat = OfficerTraitStat.PersonnelTravelTime,
+                        Percent = -50,
+                        Scope = OfficerTraitModifierScope.Group,
+                    },
+                },
             };
             smuggler.Traits.Add(trait.ID);
             smuggler.BindTraitDefinitions(
@@ -798,12 +803,9 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.AreSame(_empirePlanet, smuggler.GetParent());
             Assert.AreSame(_empirePlanet, companion.GetParent());
+            Assert.AreEqual(reducedTicks, smuggler.Movement.TransitTicks);
             Assert.AreEqual(
-                sharesTravel || separateOrders ? reducedTicks : normalTicks,
-                smuggler.Movement.TransitTicks
-            );
-            Assert.AreEqual(
-                sharesTravel && !separateOrders ? reducedTicks : normalTicks,
+                !separateOrders ? reducedTicks : normalTicks,
                 companion.Movement.TransitTicks
             );
             Assert.AreEqual(
@@ -832,8 +834,15 @@ namespace Rebellion.Tests.Gameplay
             OfficerTraitDefinition trait = new OfficerTraitDefinition
             {
                 ID = "travel",
-                PersonnelTravelTimePercent = 50,
-                SharesPersonnelTravelTimeModifier = true,
+                Modifiers = new()
+                {
+                    new()
+                    {
+                        Stat = OfficerTraitStat.PersonnelTravelTime,
+                        Percent = -50,
+                        Scope = OfficerTraitModifierScope.Group,
+                    },
+                },
             };
             smuggler.Traits.Add(trait.ID);
             smuggler.BindTraitDefinitions(

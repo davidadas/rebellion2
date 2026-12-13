@@ -328,12 +328,39 @@ public sealed class ContentPackEditorProject : IDisposable
                 SetFactionColor(field, value);
             else
                 field.SetValue(value);
+            RemoveInapplicableTraitModifierScope(field, value);
             if (field.Document.IsModManifest)
                 Mod = ModManifest.ReadModDefinition();
             LinkRulesOverride(field.Document);
             if (field.Container?.AncestorsAndSelf(nameof(WindowBackgroundArtwork)).Any() == true)
                 RefreshDefinition();
         }
+    }
+
+    /// <summary>
+    /// Removes a travel-only scope when a modifier is changed to another officer stat.
+    /// </summary>
+    /// <param name="field">The edited modifier field.</param>
+    /// <param name="value">The committed serialized value.</param>
+    private static void RemoveInapplicableTraitModifierScope(
+        ContentPackEditorField field,
+        string value
+    )
+    {
+        if (
+            field.Record.Kind != "Trait"
+            || field.XmlElement.Name.LocalName != "Modifier"
+            || field.MemberName != nameof(OfficerTraitModifier.Stat)
+            || value == nameof(OfficerTraitStat.PersonnelTravelTime)
+        )
+            return;
+
+        XAttribute scope = field.XmlElement.Attribute(nameof(OfficerTraitModifier.Scope));
+        if (scope == null)
+            return;
+
+        scope.Remove();
+        field.Record.Catalog.Commit();
     }
 
     /// <summary>
@@ -958,6 +985,41 @@ public sealed class ContentPackEditorProject : IDisposable
         if (owner != record.Element && !owner.Ancestors().Contains(record.Element))
             throw new ArgumentException("Choose a current setup entry.", nameof(owner));
         return new ContentPackEditorCollection(record, owner, path);
+    }
+
+    /// <summary>
+    /// Changes one trait modifier between flat and percentage adjustments while retaining its value.
+    /// </summary>
+    /// <param name="record">The trait being edited.</param>
+    /// <param name="modifier">The attached modifier entry.</param>
+    /// <param name="percentage">Whether the entry should apply a percentage.</param>
+    internal void SetTraitModifierType(
+        ContentPackEditorRecord record,
+        XElement modifier,
+        bool percentage
+    )
+    {
+        RequireOwnedRecord(record);
+        if (
+            record.Kind != "Trait"
+            || modifier == null
+            || modifier.Name != "Modifier"
+            || modifier.Parent != record.Element.Element("Modifiers")
+        )
+            throw new ArgumentException("Choose a current trait modifier.", nameof(modifier));
+        string member = percentage ? "Percent" : "Amount";
+        string previous = percentage ? "Amount" : "Percent";
+        if (modifier.Attribute(member) != null && modifier.Attribute(previous) == null)
+            return;
+        string value =
+            (string)modifier.Attribute(previous) ?? (string)modifier.Attribute(member) ?? "0";
+        using (BeginEdit("Change modifier type"))
+        {
+            modifier.Attribute(previous)?.Remove();
+            modifier.SetAttributeValue(member, value);
+            record.Catalog.Commit();
+            LinkRulesOverride(record.Catalog.Document);
+        }
     }
 
     /// <summary>

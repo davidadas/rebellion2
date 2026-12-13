@@ -572,7 +572,14 @@ namespace Rebellion.Tests.Game.Units
         public void GetEffectiveRating_LeadershipTrait_AppliesConfiguredBonus()
         {
             Officer officer = CreateOfficerWithTrait(
-                new OfficerTraitDefinition { ID = "leadership", LeadershipBonusPercent = 50 },
+                new OfficerTraitDefinition
+                {
+                    ID = "leadership",
+                    Modifiers = new()
+                    {
+                        new() { Stat = OfficerTraitStat.Leadership, Percent = 50 },
+                    },
+                },
                 "leadership"
             );
             officer.SetBaseRating(SkillRating.Leadership, 41);
@@ -580,11 +587,148 @@ namespace Rebellion.Tests.Game.Units
             Assert.AreEqual(61, officer.GetEffectiveRating(SkillRating.Leadership));
         }
 
+        [TestCase(SkillRating.Diplomacy, OfficerTraitStat.Diplomacy)]
+        [TestCase(SkillRating.Espionage, OfficerTraitStat.Espionage)]
+        [TestCase(SkillRating.Combat, OfficerTraitStat.Combat)]
+        [TestCase(SkillRating.Leadership, OfficerTraitStat.Leadership)]
+        [TestCase(SkillRating.ShipResearch, OfficerTraitStat.ShipResearch)]
+        [TestCase(SkillRating.TroopResearch, OfficerTraitStat.TroopResearch)]
+        [TestCase(SkillRating.FacilityResearch, OfficerTraitStat.FacilityResearch)]
+        public void GetEffectiveRating_SignedModifiers_AdjustsEveryRatingWithoutChangingBase(
+            SkillRating rating,
+            OfficerTraitStat stat
+        )
+        {
+            Officer officer = CreateOfficerWithTrait(
+                new OfficerTraitDefinition
+                {
+                    ID = "veteran",
+                    Modifiers = new()
+                    {
+                        new()
+                        {
+                            Stat = stat,
+                            Amount = 10,
+                            Percent = 25,
+                        },
+                        new()
+                        {
+                            Stat = stat,
+                            Amount = -5,
+                            Percent = -10,
+                        },
+                    },
+                },
+                "veteran"
+            );
+            officer.SetBaseRating(rating, 80);
+
+            Assert.AreEqual(97, officer.GetEffectiveRating(rating));
+            Assert.AreEqual(80, officer.GetBaseRating(rating));
+        }
+
+        [Test]
+        public void GetEffectiveRating_MultipleTraits_AppliesPercentagesBeforeFlatAdjustments()
+        {
+            Officer officer = new();
+            officer.SetBaseRating(SkillRating.Leadership, 43);
+            officer.BindTraitDefinitions(
+                new Dictionary<string, OfficerTraitDefinition>
+                {
+                    ["first"] = new()
+                    {
+                        ID = "first",
+                        Modifiers = new()
+                        {
+                            new()
+                            {
+                                Stat = OfficerTraitStat.Leadership,
+                                Amount = 10,
+                                Percent = 25,
+                            },
+                        },
+                    },
+                    ["second"] = new()
+                    {
+                        ID = "second",
+                        Modifiers = new()
+                        {
+                            new() { Stat = OfficerTraitStat.Leadership, Percent = 25 },
+                        },
+                    },
+                }
+            );
+            officer.GrantTrait("first", "event");
+            officer.GrantTrait("second", "event");
+
+            Assert.AreEqual(74, officer.GetEffectiveRating(SkillRating.Leadership));
+        }
+
+        [Test]
+        public void GetEffectiveRating_CombatTraitsWithForceAndInjury_AppliesEachEffectOnce()
+        {
+            Officer officer = CreateOfficerWithTrait(
+                new OfficerTraitDefinition
+                {
+                    ID = "combat",
+                    Modifiers = new()
+                    {
+                        new()
+                        {
+                            Stat = OfficerTraitStat.Combat,
+                            Amount = 10,
+                            Percent = 50,
+                        },
+                    },
+                },
+                "combat"
+            );
+            officer.SetBaseRating(SkillRating.Combat, 40);
+            officer.ForceValue = 50;
+            officer.InjuryPoints = 15;
+
+            Assert.AreEqual(75, officer.GetEffectiveRating(SkillRating.Combat));
+        }
+
+        [Test]
+        public void RevokeTrait_FinalGrant_RestoresBaseRating()
+        {
+            Officer officer = CreateOfficerWithTrait(
+                new OfficerTraitDefinition
+                {
+                    ID = "research",
+                    Modifiers = new()
+                    {
+                        new()
+                        {
+                            Stat = OfficerTraitStat.ShipResearch,
+                            Amount = 10,
+                            Percent = 50,
+                        },
+                    },
+                }
+            );
+            officer.SetBaseRating(SkillRating.ShipResearch, 40);
+            officer.GrantTrait("research", "event");
+            Assert.AreEqual(70, officer.GetEffectiveRating(SkillRating.ShipResearch));
+
+            officer.RevokeTrait("research", "event");
+
+            Assert.AreEqual(40, officer.GetEffectiveRating(SkillRating.ShipResearch));
+        }
+
         [Test]
         public void GrantTrait_MultipleSources_DoesNotStackSameTrait()
         {
             Officer officer = CreateOfficerWithTrait(
-                new OfficerTraitDefinition { ID = "leadership", LeadershipBonusPercent = 50 }
+                new OfficerTraitDefinition
+                {
+                    ID = "leadership",
+                    Modifiers = new()
+                    {
+                        new() { Stat = OfficerTraitStat.Leadership, Percent = 50 },
+                    },
+                }
             );
             officer.SetBaseRating(SkillRating.Leadership, 40);
 
@@ -598,7 +742,14 @@ namespace Rebellion.Tests.Game.Units
         public void RevokeTrait_RemainingSource_PreservesTraitEffect()
         {
             Officer officer = CreateOfficerWithTrait(
-                new OfficerTraitDefinition { ID = "leadership", LeadershipBonusPercent = 50 }
+                new OfficerTraitDefinition
+                {
+                    ID = "leadership",
+                    Modifiers = new()
+                    {
+                        new() { Stat = OfficerTraitStat.Leadership, Percent = 50 },
+                    },
+                }
             );
             officer.SetBaseRating(SkillRating.Leadership, 40);
             officer.GrantTrait("leadership", "first-event");
@@ -610,14 +761,77 @@ namespace Rebellion.Tests.Game.Units
         }
 
         [Test]
-        public void GetPersonnelTravelTimePercent_TravelTrait_ReturnsConfiguredPercentage()
+        public void GetPersonnelTravelTime_TravelTrait_AdjustsDuration()
         {
             Officer officer = CreateOfficerWithTrait(
-                new OfficerTraitDefinition { ID = "travel", PersonnelTravelTimePercent = 50 },
+                new OfficerTraitDefinition
+                {
+                    ID = "travel",
+                    Modifiers = new()
+                    {
+                        new() { Stat = OfficerTraitStat.PersonnelTravelTime, Percent = -50 },
+                    },
+                },
                 "travel"
             );
 
-            Assert.AreEqual(50, officer.GetPersonnelTravelTimePercent());
+            Assert.AreEqual(50, officer.GetPersonnelTravelTime(100));
+        }
+
+        [TestCase(101, -50, 0, 50)]
+        [TestCase(80, -25, -5, 55)]
+        [TestCase(80, 25, 5, 105)]
+        [TestCase(80, 0, -5, 75)]
+        [TestCase(80, 0, 5, 85)]
+        public void GetPersonnelTravelTime_SignedAdjustments_AppliesPercentageBeforeTicks(
+            int baseTicks,
+            int percent,
+            int amount,
+            int expectedTicks
+        )
+        {
+            Officer officer = CreateOfficerWithTrait(
+                new OfficerTraitDefinition
+                {
+                    ID = "travel",
+                    Modifiers = new()
+                    {
+                        new()
+                        {
+                            Stat = OfficerTraitStat.PersonnelTravelTime,
+                            Percent = percent,
+                            Amount = amount,
+                        },
+                    },
+                },
+                "travel"
+            );
+
+            Assert.AreEqual(expectedTicks, officer.GetPersonnelTravelTime(baseTicks));
+        }
+
+        [Test]
+        public void GetPersonnelTravelTime_MultipleModifiers_CombinesPercentagesBeforeRounding()
+        {
+            Officer officer = CreateOfficerWithTrait(
+                new OfficerTraitDefinition
+                {
+                    ID = "travel",
+                    Modifiers = new()
+                    {
+                        new()
+                        {
+                            Stat = OfficerTraitStat.PersonnelTravelTime,
+                            Percent = -25,
+                            Amount = -2,
+                        },
+                        new() { Stat = OfficerTraitStat.PersonnelTravelTime, Percent = -25 },
+                    },
+                },
+                "travel"
+            );
+
+            Assert.AreEqual(48, officer.GetPersonnelTravelTime(101));
         }
 
         [Test]

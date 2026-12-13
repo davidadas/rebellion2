@@ -490,13 +490,22 @@ internal sealed class StrategyStatusInfoBuilder
         );
         info.Rows.Add(new StrategyStatusRow("Research Capabilities:", " "));
         info.Rows.Add(
-            new StrategyStatusRow("Ship Design:", officer.ShipResearch > 0 ? "Yes" : "No")
+            new StrategyStatusRow(
+                "Ship Design:",
+                officer.GetEffectiveRating(SkillRating.ShipResearch) > 0 ? "Yes" : "No"
+            )
         );
         info.Rows.Add(
-            new StrategyStatusRow("Troop Training:", officer.TroopResearch > 0 ? "Yes" : "No")
+            new StrategyStatusRow(
+                "Troop Training:",
+                officer.GetEffectiveRating(SkillRating.TroopResearch) > 0 ? "Yes" : "No"
+            )
         );
         info.Rows.Add(
-            new StrategyStatusRow("Facility Design:", officer.FacilityResearch > 0 ? "Yes" : "No")
+            new StrategyStatusRow(
+                "Facility Design:",
+                officer.GetEffectiveRating(SkillRating.FacilityResearch) > 0 ? "Yes" : "No"
+            )
         );
         info.Rows.Add(new StrategyStatusRow("Possible Ranks:", " "));
         info.Rows.Add(

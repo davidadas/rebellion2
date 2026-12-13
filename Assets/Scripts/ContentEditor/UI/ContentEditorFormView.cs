@@ -247,6 +247,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     )> interfaceArtworkThumbnails = new();
     private Button screenPlaybackButton;
     private bool strategyPreviewPlaying;
+    private readonly List<TMP_Dropdown> traitModifierTypes = new();
     private readonly List<CollectionEditorView> setupCollections = new();
     private readonly List<Button> setupUnitButtons = new();
     private readonly List<Button> artworkActionButtons = new();
@@ -263,6 +264,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     public event Action<ContentPackEditorCollection> UnitSelectionRequested;
     public event Action<ContentPackEditorCollection, XElement> CollectionAddRequested;
     public event Action<ContentPackEditorCollection, int> CollectionRemoveRequested;
+    internal event Action<ContentPackEditorRecord, XElement, bool> TraitModifierTypeRequested;
     internal event Func<
         ContentPackEditorRecord,
         float,
@@ -328,6 +330,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         || interfaceElementSelector.IsExpanded
         || interfaceWindowSelector.IsExpanded
         || interfaceStateSelector.IsExpanded
+        || traitModifierTypes.Any(type => type.gameObject.activeSelf && type.IsExpanded)
         || setupCollections.Any(view => view.gameObject.activeSelf && view.HasOpenChoice)
         || collectionDropdown.IsExpanded
         || shipDesignDropdown.IsExpanded
@@ -1423,6 +1426,11 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         if (selectedRecord.Kind == "GameGenerationConfig")
         {
             RenderGenerationSettings();
+            return;
+        }
+        if (selectedRecord.Kind == "Trait")
+        {
+            RenderTraitSettings();
             return;
         }
         if (selectedPage?.MissionID != null && section == "General")
@@ -6461,6 +6469,254 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     }
 
     /// <summary>
+    /// Groups trait identity and all modifiers using the standard inspector panels.
+    /// </summary>
+    private void RenderTraitSettings()
+    {
+        previewPane.SetActive(false);
+        float width = fieldScroll.ScrollArea.ViewportWidth;
+        int y = 0,
+            fieldIndex = 0,
+            labelIndex = 0;
+        IReadOnlyList<ContentPackEditorField> fields = selectedRecord.GetFields(
+            selectedRecord.Element
+        );
+        y = PlaceInspectorFields(
+            fields.Where(field => field.MemberName == "ID"),
+            width,
+            y,
+            ref fieldIndex,
+            ref labelIndex
+        );
+        int modifiersTop = y;
+        y += _inspectorPadding;
+        y = PlaceTraitModifiers(width, y, ref fieldIndex, ref labelIndex);
+        y += _inspectorPadding;
+        PlaceInspectorPanel(modifiersTop, width, y - modifiersTop);
+        for (int index = fieldIndex; index < fieldViews.Count; index++)
+            fieldViews[index].Clear();
+        fieldScroll.SetContentHeight(y, !reflowingFields);
+    }
+
+    /// <summary>
+    /// Shows every trait modifier in editable rows with the shared field and removal controls.
+    /// </summary>
+    /// <param name="width">The available inspector width.</param>
+    /// <param name="top">The first position within the modifiers panel.</param>
+    /// <param name="fieldIndex">The next reusable field.</param>
+    /// <param name="labelIndex">The next reusable label.</param>
+    /// <returns>The first position below the modifier list.</returns>
+    private int PlaceTraitModifiers(float width, int top, ref int fieldIndex, ref int labelIndex)
+    {
+        ContentPackEditorCollection collection = project.GetCollection(
+            selectedRecord,
+            selectedRecord.Element,
+            "Modifiers"
+        );
+        float x = _inspectorPadding;
+        float innerWidth = Mathf.Min(800, width - _inspectorPadding * 2);
+        const int addWidth = 156;
+        int y = top;
+        int headingHeight = PlaceLabel(
+            "Modifiers",
+            labelIndex++,
+            x + 4,
+            y,
+            innerWidth - addWidth - 12,
+            true
+        );
+        if (setupUnitButtons.Count == 0)
+            setupUnitButtons.Add(
+                Instantiate(setupUnitsTemplate, fieldScroll.ScrollArea.ContentRoot)
+            );
+        Button add = setupUnitButtons[0];
+        add.GetComponentInChildren<TMP_Text>().text = "Add modifier";
+        UILayout.SetSourceRect(
+            (RectTransform)add.transform,
+            Mathf.RoundToInt(x + 20 + groupLabels[labelIndex - 1].preferredWidth),
+            y,
+            addWidth,
+            32
+        );
+        add.onClick.AddListener(() =>
+        {
+            if (Commit())
+                CollectionAddRequested?.Invoke(collection, null);
+        });
+        add.gameObject.SetActive(true);
+        y += Mathf.Max(headingHeight, 32) + 12;
+        if (collection.Entries.Count == 0)
+            return y + PlaceLabel("No modifiers.", labelIndex++, x + 4, y, innerWidth - 8, false);
+
+        const int removeWidth = 36;
+        float availableWidth = innerWidth - removeWidth;
+        bool hasScopeColumn = collection.Entries.Any(modifier =>
+            (string)modifier.Attribute(nameof(OfficerTraitModifier.Stat))
+                == nameof(OfficerTraitStat.PersonnelTravelTime)
+            || (string)modifier.Attribute(nameof(OfficerTraitModifier.Scope))
+                is string authoredScope
+                && authoredScope != nameof(OfficerTraitModifierScope.Self)
+        );
+        float valueWidth = Mathf.Min(132, availableWidth * 0.2f);
+        float typeWidth = Mathf.Min(144, availableWidth * 0.22f);
+        float scopeWidth = hasScopeColumn ? Mathf.Min(136, availableWidth * 0.2f) : 0;
+        float statWidth = availableWidth - valueWidth - typeWidth - scopeWidth;
+        float scopeLeft = x + statWidth;
+        float typeLeft = scopeLeft + scopeWidth;
+        float valueLeft = typeLeft + typeWidth;
+        int headerHeight = PlaceLabel(
+            "Stat",
+            labelIndex++,
+            x + 4,
+            y,
+            statWidth - 8,
+            false,
+            "The officer skill or journey duration changed by this modifier."
+        );
+        if (hasScopeColumn)
+            headerHeight = Mathf.Max(
+                headerHeight,
+                PlaceLabel(
+                    "Applies to",
+                    labelIndex++,
+                    scopeLeft + 4,
+                    y,
+                    scopeWidth - 8,
+                    false,
+                    "Travel modifiers can affect only this officer or an officer-only travel group."
+                )
+            );
+        headerHeight = Mathf.Max(
+            headerHeight,
+            PlaceLabel(
+                "Change type",
+                labelIndex++,
+                typeLeft + 4,
+                y,
+                typeWidth - 8,
+                false,
+                "Flat changes add points to skills or ticks to travel. Percentage changes scale the base value."
+            )
+        );
+        headerHeight = Mathf.Max(
+            headerHeight,
+            PlaceLabel(
+                "Value",
+                labelIndex++,
+                valueLeft + 4,
+                y,
+                valueWidth - 8,
+                false,
+                "Use a positive value to increase or a negative value to decrease."
+            )
+        );
+        y += headerHeight + 4;
+        for (int index = 0; index < collection.Entries.Count; index++)
+        {
+            XElement modifier = collection.Entries[index];
+            IReadOnlyList<ContentPackEditorField> fields = selectedRecord.GetFields(modifier);
+            bool percentage = modifier.Attribute("Percent") != null;
+            bool travel =
+                (string)modifier.Attribute(nameof(OfficerTraitModifier.Stat))
+                == nameof(OfficerTraitStat.PersonnelTravelTime);
+            bool showScope =
+                travel
+                || (string)modifier.Attribute(nameof(OfficerTraitModifier.Scope))
+                    is string authoredScope
+                    && authoredScope != nameof(OfficerTraitModifierScope.Self);
+            int rowHeight = PlaceField(
+                fields.Single(field => field.MemberName == "Stat"),
+                fieldIndex++,
+                x,
+                y,
+                statWidth,
+                0,
+                44,
+                compact: true
+            );
+            if (showScope)
+            {
+                rowHeight = Mathf.Max(
+                    rowHeight,
+                    PlaceField(
+                        fields.Single(field => field.MemberName == "Scope"),
+                        fieldIndex++,
+                        scopeLeft,
+                        y,
+                        scopeWidth,
+                        0,
+                        44,
+                        compact: true
+                    )
+                );
+            }
+            while (traitModifierTypes.Count <= index)
+                traitModifierTypes.Add(
+                    Instantiate(generationTask, fieldScroll.ScrollArea.ContentRoot)
+                );
+            TMP_Dropdown type = traitModifierTypes[index];
+            type.name = "ModifierType";
+            type.onValueChanged.RemoveAllListeners();
+            type.ClearOptions();
+            type.AddOptions(new List<string> { "Flat", "Percentage" });
+            type.SetValueWithoutNotify(percentage ? 1 : 0);
+            UILayout.SetSourceRect(
+                (RectTransform)type.transform,
+                Mathf.RoundToInt(typeLeft + 4),
+                y + 4,
+                Mathf.RoundToInt(typeWidth - 8),
+                32
+            );
+            type.onValueChanged.AddListener(value =>
+            {
+                if (Commit())
+                    TraitModifierTypeRequested?.Invoke(selectedRecord, modifier, value == 1);
+                else
+                    type.SetValueWithoutNotify(percentage ? 1 : 0);
+            });
+            type.gameObject.SetActive(true);
+            rowHeight = Mathf.Max(
+                rowHeight,
+                PlaceField(
+                    fields.Single(field => field.MemberName == (percentage ? "Percent" : "Amount")),
+                    fieldIndex++,
+                    valueLeft,
+                    y,
+                    valueWidth,
+                    0,
+                    44,
+                    compact: true
+                )
+            );
+            while (removeRowButtons.Count <= index)
+                removeRowButtons.Add(
+                    Instantiate(removeRowTemplate, fieldScroll.ScrollArea.ContentRoot)
+                );
+            Button remove = removeRowButtons[index];
+            remove
+                .GetComponent<HelpTooltipView>()
+                .Configure("Remove this modifier. Undo restores it.");
+            remove.onClick.RemoveAllListeners();
+            int entryIndex = index;
+            remove.onClick.AddListener(() =>
+            {
+                if (Commit())
+                    CollectionRemoveRequested?.Invoke(collection, entryIndex);
+            });
+            UILayout.SetSourceRect(
+                (RectTransform)remove.transform,
+                Mathf.RoundToInt(x + innerWidth - removeWidth),
+                y + 4,
+                removeWidth,
+                32
+            );
+            remove.gameObject.SetActive(true);
+            y += rowHeight;
+        }
+        return y;
+    }
+
+    /// <summary>
     /// Presents one generation task using the shared compact configuration rows.
     /// </summary>
     private void RenderGenerationSettings()
@@ -6816,6 +7072,11 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             artworkCutsButton.onClick.RemoveAllListeners();
             artworkCutsButton.gameObject.SetActive(false);
         }
+        foreach (TMP_Dropdown type in traitModifierTypes)
+        {
+            type.onValueChanged.RemoveAllListeners();
+            type.gameObject.SetActive(false);
+        }
         foreach (var view in setupCollections)
             view.Clear();
         foreach (var button in setupUnitButtons)
@@ -7053,6 +7314,9 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                         Instantiate(removeRowTemplate, fieldScroll.ScrollArea.ContentRoot)
                     );
                 Button remove = removeRowButtons[rowIndex];
+                remove
+                    .GetComponent<HelpTooltipView>()
+                    .Configure("Remove this threshold from every column. Undo restores the row.");
                 remove.gameObject.SetActive(true);
                 remove.onClick.RemoveAllListeners();
                 int removedScore = score;
@@ -7247,7 +7511,9 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                     innerWidth,
                     ref fieldIndex,
                     ref labelIndex,
-                    identity ? 136 : 200
+                    identity && selectedRecord.Kind == "Trait" ? 40
+                        : identity ? 136
+                        : 200
                 );
 
             float contentBottom = Mathf.Max(fieldsBottom, contentTop + artworkHeight);
@@ -7691,12 +7957,12 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     private static bool IsBoundTo(ContentEditorFieldView view, ContentPackEditorField field) =>
         view.gameObject.activeSelf
         && view.Field != null
+        && view.Field.MemberName == field.MemberName
         && (
             view.Field.XmlElement == field.XmlElement
-                && view.Field.XmlAttributeName == field.XmlAttributeName
             || view.Field.Record.Element == field.Record.Element
+                && view.Field.Container == field.Container
                 && view.Field.Name == field.Name
-                && view.Field.MemberName == field.MemberName
         )
         && view.Field.XmlAttributeName == field.XmlAttributeName;
 

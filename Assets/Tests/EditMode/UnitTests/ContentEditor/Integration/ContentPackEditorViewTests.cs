@@ -2981,8 +2981,13 @@ namespace Rebellion.Tests.ContentEditor.Integration
                 .Single(catalog => catalog.CanAddTrait);
             Assert.AreEqual(count + 1, traits.Records.Count);
             Assert.AreEqual(
-                "100",
-                traits.Records.Last().GetField("PersonnelTravelTimePercent").Value
+                "Leadership",
+                traits
+                    .Records.Last()
+                    .Element.Element("Modifiers")
+                    .Element("Modifier")
+                    .Attribute("Stat")
+                    ?.Value
             );
             Assert.IsTrue(project.Undo());
             Assert.AreEqual(

@@ -79,6 +79,14 @@ internal static class ContentEditorInspectorLayout
                     is nameof(Building.ProductionType)
                         or nameof(Building.WeaponStrength)
             );
+        if (record.Kind == "Trait")
+        {
+            fields.RemoveAll(field =>
+                field.MemberName == nameof(OfficerTraitModifier.Scope)
+                && (string)field.XmlElement.Attribute(nameof(OfficerTraitModifier.Stat))
+                    != nameof(OfficerTraitStat.PersonnelTravelTime)
+            );
+        }
         foreach (string member in ContentEditorUnitArtworkLayout.GetMembers(record.Kind))
             if (!fields.Any(field => field.MemberName == member))
                 fields.Add(record.GetField(member));
@@ -136,17 +144,6 @@ internal static class ContentEditorInspectorLayout
                 if (!fields.Any(field => field.Group == member))
                     fields.Add(record.GetField(member));
         }
-        if (record.Kind == "Trait")
-            foreach (
-                string member in new[]
-                {
-                    "LeadershipBonusPercent",
-                    "PersonnelTravelTimePercent",
-                    "SharesPersonnelTravelTimeModifier",
-                }
-            )
-                if (!fields.Any(field => field.MemberName == member))
-                    fields.Add(record.GetField(member));
         return fields;
     }
 

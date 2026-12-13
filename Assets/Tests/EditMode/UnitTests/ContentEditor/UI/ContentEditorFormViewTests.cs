@@ -66,6 +66,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             view.FieldValidationRequested += project.ValidateField;
             view.ClearFieldsRequested += project.ClearFields;
             view.AudioClipRemovalRequested += project.RemoveAudioClip;
+            view.TraitModifierTypeRequested += SetTraitModifierType;
             Canvas.ForceUpdateCanvases();
         }
 
@@ -3395,89 +3396,340 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
-        public void Render_AttachingOptionalTraitMember_KeepsOtherDraftsBoundToTheirOwnFields()
+        public void Render_NewTrait_ShowsFirstModifier()
         {
-            ContentPackEditorRecord trait = project
-                .GetCatalogs()
-                .SelectMany(catalog => catalog.Records)
-                .First(record => record.Kind == "Trait");
-            XDocument document = XDocument.Parse(trait.Catalog.Document.Text);
-            XElement element = document.Descendants("Trait").First();
-            foreach (
-                string member in new[]
-                {
-                    "LeadershipBonusPercent",
-                    "PersonnelTravelTimePercent",
-                    "SharesPersonnelTravelTimeModifier",
-                }
-            )
-                element.Element(member)?.Remove();
-            project.SetDocumentText(trait.Catalog.Document, document.ToString());
-            RenderForm();
-            trait = project
-                .GetCatalogs()
-                .SelectMany(catalog => catalog.Records)
-                .First(record => record.Kind == "Trait");
-            SelectRecord(trait);
-            ContentEditorFieldView leadership =
-                view.GetComponentsInChildren<ContentEditorFieldView>()
-                    .Single(field => field.Field.MemberName == "LeadershipBonusPercent");
-            TMP_InputField draft = leadership.GetComponentInChildren<TMP_InputField>();
-            draft.text = "invalid";
-            draft.onEndEdit.Invoke(draft.text);
-            ContentEditorFieldView sharing = view.GetComponentsInChildren<ContentEditorFieldView>()
-                .Single(field => field.Field.MemberName == "SharesPersonnelTravelTimeModifier");
-            UIComponentTestHelper.InvokeLifecycle(
-                sharing.GetComponentInChildren<UICheckboxView>(),
-                "Awake"
+            ContentPackEditorRecord trait = project.AddTrait(
+                project.GetCatalogs().Single(catalog => catalog.CanAddTrait)
             );
-            sharing.GetComponentInChildren<Toggle>().isOn = true;
-            Assert.AreEqual(
-                "true",
-                trait.Element.Element("SharesPersonnelTravelTimeModifier")?.Value
-            );
-            view.GetComponentInChildren<ContentEditorFormView>()
-                .Render(project, assets, trait, null, "General", false);
 
-            Assert.AreEqual("invalid", draft.text);
-            Assert.IsTrue(leadership.HasError);
-            foreach (
-                ContentEditorFieldView field in view.GetComponentsInChildren<ContentEditorFieldView>()
-            )
-                Assert.AreEqual(
-                    field.Field.Name.Replace(" / ", " ").Replace(" ", string.Empty) + "Field",
-                    field.name
-                );
+            SelectRecord(trait);
+
+            ContentEditorFieldView[] fields =
+                view.GetComponentsInChildren<ContentEditorFieldView>();
+            Assert.AreEqual(
+                "Leadership",
+                fields.Single(field => field.Field.MemberName == "Stat").Field.Value
+            );
+            Assert.AreEqual(
+                "0",
+                fields.Single(field => field.Field.MemberName == "Amount").Field.Value
+            );
+            Assert.IsFalse(fields.Any(field => field.Field.MemberName == "Percent"));
+            Assert.AreEqual(
+                0,
+                view.GetComponentsInChildren<TMP_Dropdown>()
+                    .Single(dropdown => dropdown.name == "ModifierType")
+                    .value
+            );
         }
 
         [Test]
-        public void Render_TraitWithOmittedModifiers_ShowsNeutralDefaultsWithoutAuthoringThem()
+        public void Render_TraitModifier_ShowsStatAndSignedAdjustmentsWithoutAuthoringDefaults()
         {
             ContentPackEditorRecord trait = project
                 .GetCatalogs()
                 .SelectMany(catalog => catalog.Records)
                 .First(record => record.Kind == "Trait");
-            XDocument document = XDocument.Parse(trait.Catalog.Document.Text);
-            XElement element = document.Descendants("Trait").First();
-            element.Element("PersonnelTravelTimePercent")?.Remove();
-            project.SetDocumentText(trait.Catalog.Document, document.ToString());
-            RenderForm();
+            project.SetXml(
+                ContentEditorXmlScope.Create(trait, null).Single(),
+                "<Trait ID=\""
+                    + trait.ID
+                    + "\"><Modifiers><Modifier Stat=\"Combat\" Percent=\"-25\"/></Modifiers></Trait>"
+            );
             trait = project
                 .GetCatalogs()
                 .SelectMany(catalog => catalog.Records)
+                .Single(record => record.Kind == "Trait" && record.ID == trait.ID);
+
+            SelectRecord(trait);
+
+            ContentEditorFieldView[] controls =
+                view.GetComponentsInChildren<ContentEditorFieldView>();
+            ContentEditorFieldView stat = controls.Single(control =>
+                control.Field.MemberName == "Stat"
+            );
+            Assert.IsNotNull(stat.GetComponentInChildren<TMP_Dropdown>());
+            Assert.AreEqual(
+                "-25",
+                controls.Single(control => control.Field.MemberName == "Percent").Field.Value
+            );
+            Assert.IsFalse(controls.Any(control => control.Field.MemberName == "Amount"));
+            Assert.AreEqual(
+                1,
+                view.GetComponentsInChildren<TMP_Dropdown>()
+                    .Single(dropdown => dropdown.name == "ModifierType")
+                    .value
+            );
+            Assert.IsNull(
+                trait.Element.Element("Modifiers").Element("Modifier").Attribute("Amount")
+            );
+            Assert.IsTrue(
+                view.GetComponentsInChildren<TMP_Text>().Any(text => text.text == "Add modifier")
+            );
+        }
+
+        [TestCase("0")]
+        [TestCase("-10")]
+        public void Render_TraitModifierType_PreservesValueAndSupportsUndo(string value)
+        {
+            ContentPackEditorRecord trait = project.AddTrait(
+                project.GetCatalogs().Single(catalog => catalog.CanAddTrait)
+            );
+            SelectRecord(trait);
+            TMP_InputField input = view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Single(field => field.Field.MemberName == "Amount")
+                .GetComponentInChildren<TMP_InputField>();
+            input.text = value;
+            input.onEndEdit.Invoke(value);
+            TMP_Dropdown type = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(dropdown => dropdown.name == "ModifierType");
+
+            type.value = 1;
+
+            ContentEditorFieldView changed = view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Single(field => field.Field.MemberName == "Percent");
+            Assert.AreEqual(value, changed.Field.Value);
+            Assert.IsFalse(
+                view.GetComponentsInChildren<ContentEditorFieldView>()
+                    .Any(field => field.Field.MemberName == "Amount")
+            );
+            Assert.IsNull(
+                trait.Element.Element("Modifiers").Element("Modifier").Attribute("Amount")
+            );
+            Assert.IsTrue(project.Undo());
+            RenderForm();
+            Assert.AreEqual(
+                value,
+                view.GetComponentsInChildren<ContentEditorFieldView>()
+                    .Single(field => field.Field.MemberName == "Amount")
+                    .Field.Value
+            );
+        }
+
+        [Test]
+        public void Render_TraitModifierType_InvalidDraftPreventsSwitching()
+        {
+            ContentPackEditorRecord trait = project.AddTrait(
+                project.GetCatalogs().Single(catalog => catalog.CanAddTrait)
+            );
+            SelectRecord(trait);
+            ContentEditorFieldView field = view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Single(control => control.Field.MemberName == "Amount");
+            TMP_InputField input = field.GetComponentInChildren<TMP_InputField>();
+            input.text = "invalid";
+            input.onEndEdit.Invoke(input.text);
+            TMP_Dropdown type = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(dropdown => dropdown.name == "ModifierType");
+
+            type.value = 1;
+
+            Assert.AreEqual(0, type.value);
+            Assert.AreEqual("invalid", input.text);
+            Assert.IsTrue(field.HasError);
+            Assert.IsNull(
+                trait.Element.Element("Modifiers").Element("Modifier").Attribute("Percent")
+            );
+        }
+
+        [Test]
+        public void Render_TraitModifiers_ShowsEveryEntry()
+        {
+            ContentPackEditorRecord trait = CreateTraitWithTwoModifiers();
+
+            SelectRecord(trait);
+
+            ContentEditorFieldView[] fields =
+                view.GetComponentsInChildren<ContentEditorFieldView>();
+            CollectionAssert.AreEqual(
+                new[] { "Combat", "Diplomacy" },
+                fields
+                    .Where(field => field.Field.MemberName == "Stat")
+                    .Select(field => field.Field.Value)
+            );
+            Assert.AreEqual(2, fields.Count(field => field.Field.MemberName == "Amount"));
+            Assert.AreEqual(0, fields.Count(field => field.Field.MemberName == "Percent"));
+        }
+
+        [TestCase(0)]
+        [TestCase(1)]
+        public void Render_TraitModifiers_EditingRowChangesOnlyThatEntry(int index)
+        {
+            ContentPackEditorRecord trait = CreateTraitWithTwoModifiers();
+            SelectRecord(trait);
+            ContentEditorFieldView amount = view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Where(field => field.Field.MemberName == "Amount")
+                .ElementAt(index);
+            TMP_InputField input = amount.GetComponentInChildren<TMP_InputField>();
+
+            input.text = "17";
+            input.onEndEdit.Invoke(input.text);
+
+            XElement[] entries = trait.Element.Element("Modifiers").Elements().ToArray();
+            Assert.AreEqual("17", (string)entries[index].Attribute("Amount"));
+            Assert.AreEqual(
+                index == 0 ? "-5" : "10",
+                (string)entries[1 - index].Attribute("Amount")
+            );
+        }
+
+        [Test]
+        public void Render_TraitModifierDraft_ResizePreservesEachRow()
+        {
+            SelectRecord(CreateTraitWithTwoModifiers());
+            ContentEditorFieldView[] amounts =
+                view.GetComponentsInChildren<ContentEditorFieldView>()
+                    .Where(field => field.Field.MemberName == "Amount")
+                    .ToArray();
+            TMP_InputField input = amounts[1].GetComponentInChildren<TMP_InputField>();
+            input.text = "invalid";
+            input.onEndEdit.Invoke(input.text);
+            ((RectTransform)view.transform).sizeDelta = new Vector2(650, 900);
+            Canvas.ForceUpdateCanvases();
+
+            view.Render(project, assets, selectedRecord, null, "General", false);
+
+            Assert.AreEqual("invalid", input.text);
+            Assert.IsTrue(amounts[1].HasError);
+            Assert.AreEqual("10", amounts[0].GetComponentInChildren<TMP_InputField>().text);
+        }
+
+        [Test]
+        public void Render_TraitWithoutModifiers_DoesNotAuthorAnEmptyCollection()
+        {
+            ContentPackEditorRecord trait = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
                 .First(record => record.Kind == "Trait");
+            string id = trait.ID;
+            project.SetXml(
+                ContentEditorXmlScope.Create(trait, null).Single(),
+                "<Trait ID=\"" + id + "\"/>"
+            );
+            trait = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .Single(record => record.Kind == "Trait" && record.ID == id);
             string before = trait.Catalog.Document.Text;
 
             SelectRecord(trait);
 
-            Assert.AreEqual(
-                "100",
+            Assert.IsFalse(
                 view.GetComponentsInChildren<ContentEditorFieldView>()
-                    .Single(control => control.Field.MemberName == "PersonnelTravelTimePercent")
-                    .Field.Value
+                    .Any(control => control.Field.MemberName == "Stat")
             );
             Assert.AreEqual(before, trait.Catalog.Document.Text);
-            Assert.IsNull(trait.Element.Element("PersonnelTravelTimePercent"));
+            Assert.IsNull(trait.Element.Element("Modifiers"));
+        }
+
+        [Test]
+        public void Render_NonTravelTraitModifier_HidesTravelScope()
+        {
+            SelectRecord(CreateTraitWithTwoModifiers());
+
+            ContentEditorFieldView[] fields =
+                view.GetComponentsInChildren<ContentEditorFieldView>();
+
+            Assert.IsFalse(fields.Any(field => field.Field.MemberName == "Scope"));
+        }
+
+        [Test]
+        public void Render_NonTravelTraitModifierWithGroupScope_ShowsScopeForCorrection()
+        {
+            ContentPackEditorRecord trait = CreateTraitWithTwoModifiers();
+            trait
+                .Element.Element("Modifiers")
+                .Elements("Modifier")
+                .First()
+                .SetAttributeValue("Scope", "Group");
+
+            SelectRecord(trait);
+
+            Assert.AreEqual(
+                "Group",
+                view.GetComponentsInChildren<ContentEditorFieldView>()
+                    .Single(field => field.Field.MemberName == "Scope")
+                    .Field.Value
+            );
+        }
+
+        [Test]
+        public void Render_DeprecatedTravelFields_ShowsModifierWithoutChangingTheDocument()
+        {
+            ContentPackEditorRecord trait = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .First(record => record.Kind == "Trait");
+            string id = trait.ID;
+            project.SetXml(
+                ContentEditorXmlScope.Create(trait, null).Single(),
+                "<Trait ID=\""
+                    + id
+                    + "\"><PersonnelTravelTimePercent>50</PersonnelTravelTimePercent>"
+                    + "<SharesPersonnelTravelTimeModifier>true</SharesPersonnelTravelTimeModifier></Trait>"
+            );
+            trait = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .Single(record => record.Kind == "Trait" && record.ID == id);
+            string before = trait.Catalog.Document.Text;
+
+            SelectRecord(trait);
+
+            ContentEditorFieldView[] fields =
+                view.GetComponentsInChildren<ContentEditorFieldView>();
+            Assert.AreEqual(
+                "PersonnelTravelTime",
+                fields.Single(field => field.Field.MemberName == "Stat").Field.Value
+            );
+            Assert.AreEqual(
+                "-50",
+                fields.Single(field => field.Field.MemberName == "Percent").Field.Value
+            );
+            ContentEditorFieldView scope = fields.Single(field =>
+                field.Field.MemberName == "Scope"
+            );
+            Assert.AreEqual("Group", scope.Field.Value);
+            CollectionAssert.AreEqual(
+                new[] { "This officer", "Officer group" },
+                scope
+                    .GetComponentInChildren<TMP_Dropdown>()
+                    .options.Select(option => option.text)
+                    .ToArray()
+            );
+            Assert.AreEqual(before, trait.Catalog.Document.Text);
+        }
+
+        [Test]
+        public void Render_InvalidDeprecatedTravelValue_RetainsTheDocumentForCorrection()
+        {
+            ContentPackEditorRecord trait = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .First(record => record.Kind == "Trait");
+            string id = trait.ID;
+            XDocument document = XDocument.Parse(trait.Catalog.Document.Text);
+            document
+                .Root.Elements("Trait")
+                .Single(element => (string)element.Attribute("ID") == id)
+                .ReplaceWith(
+                    new XElement(
+                        "Trait",
+                        new XAttribute("ID", id),
+                        new XElement("PersonnelTravelTimePercent", "invalid")
+                    )
+                );
+            project.SetDocumentText(trait.Catalog.Document, document.ToString());
+            trait = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .Single(record => record.Kind == "Trait" && record.ID == id);
+
+            SelectRecord(trait);
+
+            StringAssert.Contains(
+                "<PersonnelTravelTimePercent>invalid</PersonnelTravelTimePercent>",
+                trait.Catalog.Document.Text
+            );
         }
 
         [Test]
@@ -10904,6 +11156,48 @@ namespace Rebellion.Tests.ContentEditor.UI
         {
             section = value;
             RenderForm();
+        }
+
+        /// <summary>
+        /// Applies a modifier operation change through the same project boundary as the workspace.
+        /// </summary>
+        /// <param name="record">The owning trait.</param>
+        /// <param name="modifier">The selected row.</param>
+        /// <param name="percentage">Whether to apply a percentage.</param>
+        private void SetTraitModifierType(
+            ContentPackEditorRecord record,
+            XElement modifier,
+            bool percentage
+        )
+        {
+            project.SetTraitModifierType(record, modifier, percentage);
+            view.Refresh();
+        }
+
+        /// <summary>
+        /// Creates two distinct modifier rows for authoring and draft-retention checks.
+        /// </summary>
+        /// <returns>The updated trait record.</returns>
+        private ContentPackEditorRecord CreateTraitWithTwoModifiers()
+        {
+            ContentPackEditorRecord trait = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .First(record => record.Kind == "Trait");
+            string id = trait.ID;
+            project.SetXml(
+                ContentEditorXmlScope.Create(trait, null).Single(),
+                "<Trait ID=\""
+                    + id
+                    + "\"><Modifiers>"
+                    + "<Modifier Stat=\"Combat\" Amount=\"10\"/>"
+                    + "<Modifier Stat=\"Diplomacy\" Amount=\"-5\"/>"
+                    + "</Modifiers></Trait>"
+            );
+            return project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .Single(record => record.Kind == "Trait" && record.ID == id);
         }
 
         /// <summary>

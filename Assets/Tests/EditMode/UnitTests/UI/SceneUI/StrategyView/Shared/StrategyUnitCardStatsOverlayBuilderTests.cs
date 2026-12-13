@@ -60,7 +60,10 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Shared
             OfficerTraitDefinition trait = new OfficerTraitDefinition
             {
                 ID = "leadership",
-                LeadershipBonusPercent = 50,
+                Modifiers = new()
+                {
+                    new() { Stat = OfficerTraitStat.Leadership, Percent = 50 },
+                },
             };
             officer.Traits.Add(trait.ID);
             officer.BindTraitDefinitions(

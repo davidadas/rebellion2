@@ -1576,9 +1576,6 @@ namespace Rebellion.Gameplay
             Planet scriptedDeparture = null
         )
         {
-            int personnelTravelTimePercent = MovementQueries.GetPersonnelGroupTravelTimePercent(
-                units
-            );
             int groupTransitTicks = 0;
             for (int index = 0; index < units.Count; index++)
             {
@@ -1610,7 +1607,7 @@ namespace Rebellion.Gameplay
                         originPosition,
                         originPlanet,
                         destinationPlanet,
-                        personnelTravelTimePercent
+                        units
                     )
                 );
             }

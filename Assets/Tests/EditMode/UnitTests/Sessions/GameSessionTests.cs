@@ -1787,7 +1787,10 @@ namespace Rebellion.Tests.Gameplay
             OfficerTraitDefinition trait = new OfficerTraitDefinition
             {
                 ID = "leadership",
-                LeadershipBonusPercent = 50,
+                Modifiers = new()
+                {
+                    new() { Stat = OfficerTraitStat.Leadership, Percent = 50 },
+                },
             };
             Officer officer = EntityFactory.CreateOfficer("unrecruited", _faction.InstanceID);
             officer.SetBaseRating(SkillRating.Leadership, 40);
@@ -2030,12 +2033,18 @@ namespace Rebellion.Tests.Gameplay
                         new OfficerTraitDefinition
                         {
                             ID = authoredTraitID,
-                            LeadershipBonusPercent = 50,
+                            Modifiers = new()
+                            {
+                                new() { Stat = OfficerTraitStat.Leadership, Percent = 50 },
+                            },
                         },
                         new OfficerTraitDefinition
                         {
                             ID = grantedTraitID,
-                            LeadershipBonusPercent = 25,
+                            Modifiers = new()
+                            {
+                                new() { Stat = OfficerTraitStat.Leadership, Percent = 25 },
+                            },
                         },
                     }
                 );

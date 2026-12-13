@@ -272,6 +272,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
 
     internal event Action<ContentPackEditorCollection, XElement> CollectionAddRequested;
     internal event Action<ContentPackEditorCollection, int> CollectionRemoveRequested;
+    internal event Action<ContentPackEditorRecord, XElement, bool> TraitModifierTypeRequested;
     internal event Func<
         ContentPackEditorRecord,
         float,
@@ -678,6 +679,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         form.HardpointMoved += SubmitHardpointMove;
         form.HardpointArcSubmitted += SubmitHardpointArc;
         form.CollectionRemoveRequested += ConfirmCollectionRemove;
+        form.TraitModifierTypeRequested += ForwardTraitModifierType;
         form.FieldValidationRequested += ValidateField;
         form.ImportRequested += ImportMedia;
         form.MediaReplacementRequested += RequestMediaReplacement;
@@ -780,6 +782,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             form.HardpointMoved -= SubmitHardpointMove;
             form.HardpointArcSubmitted -= SubmitHardpointArc;
             form.CollectionRemoveRequested -= ConfirmCollectionRemove;
+            form.TraitModifierTypeRequested -= ForwardTraitModifierType;
             form.FieldValidationRequested -= ValidateField;
             form.ImportRequested -= ImportMedia;
             form.MediaReplacementRequested -= RequestMediaReplacement;
@@ -4843,16 +4846,30 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     ) => HardpointArcSubmitted?.Invoke(record, mount, coverage);
 
     /// <summary>
-    /// Confirms removal of exactly one selected setup entry.
+    /// Forwards a modifier operation change to the project mutation owner.
+    /// </summary>
+    /// <param name="record">The owning trait.</param>
+    /// <param name="modifier">The selected modifier row.</param>
+    /// <param name="percentage">Whether to apply a percentage instead of a flat amount.</param>
+    private void ForwardTraitModifierType(
+        ContentPackEditorRecord record,
+        XElement modifier,
+        bool percentage
+    ) => TraitModifierTypeRequested?.Invoke(record, modifier, percentage);
+
+    /// <summary>
+    /// Confirms removal of exactly one entry using its collection purpose.
     /// </summary>
     /// <param name="collection">The owning collection.</param>
     /// <param name="index">The selected entry.</param>
     private void ConfirmCollectionRemove(ContentPackEditorCollection collection, int index) =>
         confirmation.Show(
-            collection.ItemType == typeof(Hardpoint)
-                ? "Delete this hardpoint?"
+            collection.Name == "Modifiers" ? "Delete this modifier?"
+                : collection.ItemType == typeof(Hardpoint) ? "Delete this hardpoint?"
                 : "Delete this starting setup entry?",
-            collection.ItemType == typeof(Hardpoint) ? "Delete hardpoint" : "Delete entry",
+            collection.Name == "Modifiers" ? "Delete modifier"
+                : collection.ItemType == typeof(Hardpoint) ? "Delete hardpoint"
+                : "Delete entry",
             () => CollectionRemoveRequested?.Invoke(collection, index)
         );
 
