@@ -118,6 +118,11 @@ namespace Rebellion.Gameplay
                 game,
                 deliveries
             );
+            AddStrandedStarfighterLossMessages(
+                batch.OfType<StrandedStarfighterLostResult>(),
+                game,
+                deliveries
+            );
             AddSmugglingMessages(batch.OfType<SmugglingChangedResult>(), deliveries);
             AddMissionMessages(
                 missionResults,
@@ -3162,6 +3167,46 @@ namespace Rebellion.Gameplay
                 );
                 SetDeploymentLocation(message, destination, destination);
                 AddDelivery(deliveries, faction, message);
+            }
+        }
+
+        /// <summary>
+        /// Reports squadrons lost during save restoration to their owning faction.
+        /// </summary>
+        /// <param name="results">The stranded squadrons that could not be recovered.</param>
+        /// <param name="game">The restored game used to resolve each recipient.</param>
+        /// <param name="deliveries">The delivery list to append messages to.</param>
+        private void AddStrandedStarfighterLossMessages(
+            IEnumerable<StrandedStarfighterLostResult> results,
+            GameRoot game,
+            ICollection<MessageDelivery> deliveries
+        )
+        {
+            foreach (
+                var losses in results.GroupBy(result =>
+                    (result.Fighter.OwnerInstanceID, result.Planet)
+                )
+            )
+            {
+                Planet planet = losses.Key.Planet;
+                string squadrons = string.Join(
+                    "\n",
+                    losses.Select(result => result.Fighter.GetDisplayName())
+                );
+                var message = new StatusMessage(
+                    MessageType.Fleet,
+                    "Stranded squadrons lost",
+                    $"The following squadrons were lost at {planet.GetDisplayName()} when this save was loaded. They had no reachable recovery destination.\n\n{squadrons}"
+                )
+                {
+                    EventLocationInstanceID = planet.InstanceID,
+                    NavigationTargetInstanceID = planet.InstanceID,
+                };
+                AddDelivery(
+                    deliveries,
+                    game.GetFactionByOwnerInstanceID(losses.Key.OwnerInstanceID),
+                    new MessageDelivery { Message = message }
+                );
             }
         }
 

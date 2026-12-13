@@ -2682,6 +2682,7 @@ namespace Rebellion.Gameplay
                         .DirectOrbitalStarfighters.Where(fighter =>
                             fighter.IsEnabled
                             && SpaceCombatQueries.IsActiveStarfighter(fighter)
+                            && !string.IsNullOrEmpty(fighter.OwnerInstanceID)
                             && !planet.CanAcceptChild(fighter)
                         )
                         .Select(fighter => (planet, fighter))
@@ -2714,14 +2715,7 @@ namespace Rebellion.Gameplay
                     continue;
 
                 _game.DeleteNode(fighter);
-                results.Add(
-                    new GameObjectDestroyedResult
-                    {
-                        DestroyedObject = fighter,
-                        Context = planet,
-                        Tick = _game.CurrentTick,
-                    }
-                );
+                results.Add(new StrandedStarfighterLostResult(fighter, planet, _game.CurrentTick));
             }
             return results;
         }

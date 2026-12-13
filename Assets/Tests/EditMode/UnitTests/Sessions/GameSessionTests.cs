@@ -80,31 +80,14 @@ namespace Rebellion.Tests.Gameplay
         [TestCase(0)]
         public void ReplaceGame_SavedFighterAtHostilePlanet_ResolvesItsStationing(int hyperdrive)
         {
-            Faction enemy = new() { InstanceID = "enemy" };
-            _game.GetFactions().Add(enemy);
-            Planet enemyPlanet = CreatePlanet("enemy-planet", _faction.InstanceID, 10);
-            _game.AttachNode(enemyPlanet, _planet.GetParent());
-            Starfighter fighter = new()
-            {
-                InstanceID = "displaced-squadron",
-                OwnerInstanceID = _faction.InstanceID,
-                ManufacturingStatus = ManufacturingStatus.Complete,
-                MaxSquadronSize = 3,
-                CurrentSquadronSize = 3,
-                Hyperdrive = hyperdrive,
-            };
-            _game.AttachNode(fighter, enemyPlanet);
-            _game.ChangeOwnership(enemyPlanet, enemy.InstanceID);
-            MultiplayerSnapshot snapshot = MultiplayerSnapshotCodec.Capture(_game);
-            GameRoot restored = MultiplayerSnapshotCodec.Restore(snapshot.Payload, snapshot.Hash);
+            (GameRoot restored, string planetId, string fighterId) =
+                CreateSavedGameWithDisplacedFighter(hyperdrive);
 
             _session.ReplaceGame(restored);
 
-            Planet restoredHost = restored.GetSceneNodeByInstanceID<Planet>(enemyPlanet.InstanceID);
+            Planet restoredHost = restored.GetSceneNodeByInstanceID<Planet>(planetId);
             Assert.IsEmpty(restoredHost.GetAllStarfighters());
-            Starfighter repaired = restored.GetSceneNodeByInstanceID<Starfighter>(
-                fighter.InstanceID
-            );
+            Starfighter repaired = restored.GetSceneNodeByInstanceID<Starfighter>(fighterId);
             if (hyperdrive > 0)
             {
                 Assert.AreEqual(_planet.InstanceID, repaired.GetParentOfType<Planet>().InstanceID);
@@ -114,6 +97,37 @@ namespace Rebellion.Tests.Gameplay
             {
                 Assert.IsNull(repaired);
             }
+        }
+
+        [Test]
+        public void ReplaceGame_UnrecoverableSavedFighter_DeliversLossReportToOwner()
+        {
+            (GameRoot restored, string planetId, _) = CreateSavedGameWithDisplacedFighter(
+                hyperdrive: 0
+            );
+
+            _session.ReplaceGame(restored);
+
+            Faction restoredOwner = restored.GetFactionByOwnerInstanceID(_faction.InstanceID);
+            Message report = restoredOwner.Messages[MessageType.Fleet].Single();
+            Assert.AreEqual("Stranded squadrons lost", report.Title);
+            StringAssert.Contains("Displaced Squadron", report.Body);
+            Assert.AreEqual(planetId, report.NavigationTargetInstanceID);
+            Assert.IsEmpty(
+                restored.GetFactionByOwnerInstanceID("enemy").Messages[MessageType.Fleet]
+            );
+        }
+
+        [Test]
+        public void ReplaceGame_SavedFighterWithoutOwner_PreservesSquadron()
+        {
+            (GameRoot restored, string planetId, string fighterId) =
+                CreateSavedGameWithDisplacedFighter(hyperdrive: 0, ownerless: true);
+
+            _session.ReplaceGame(restored);
+
+            Starfighter fighter = restored.GetSceneNodeByInstanceID<Starfighter>(fighterId);
+            Assert.AreEqual(planetId, fighter.GetParentOfType<Planet>().InstanceID);
         }
 
         [Test]
@@ -4239,11 +4253,50 @@ namespace Rebellion.Tests.Gameplay
         }
 
         /// <summary>
-        /// Creates planet.
+        /// Restores a saved campaign with a squadron stationed at an enemy planet.
         /// </summary>
-        /// <param name="instanceId">The instance id.</param>
-        /// <param name="ownerId">The owner id.</param>
-        /// <param name="positionX">The position x.</param>
+        /// <param name="hyperdrive">The squadron's hyperdrive rating.</param>
+        /// <param name="ownerless">Whether to clear the squadron's faction before saving.</param>
+        /// <returns>The restored game and the identifiers of the squadron and its planet.</returns>
+        private (
+            GameRoot Game,
+            string PlanetId,
+            string FighterId
+        ) CreateSavedGameWithDisplacedFighter(int hyperdrive, bool ownerless = false)
+        {
+            Faction enemy = new() { InstanceID = "enemy" };
+            _game.GetFactions().Add(enemy);
+            Planet enemyPlanet = CreatePlanet("enemy-planet", _faction.InstanceID, 10);
+            _game.AttachNode(enemyPlanet, _planet.GetParent());
+            Starfighter fighter = new()
+            {
+                InstanceID = "displaced-squadron",
+                DisplayName = "Displaced Squadron",
+                OwnerInstanceID = _faction.InstanceID,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+                MaxSquadronSize = 3,
+                CurrentSquadronSize = 3,
+                Hyperdrive = hyperdrive,
+            };
+            _game.AttachNode(fighter, enemyPlanet);
+            _game.ChangeOwnership(enemyPlanet, enemy.InstanceID);
+            if (ownerless)
+                _game.ChangeOwnership(fighter, null);
+
+            MultiplayerSnapshot snapshot = MultiplayerSnapshotCodec.Capture(_game);
+            return (
+                MultiplayerSnapshotCodec.Restore(snapshot.Payload, snapshot.Hash),
+                enemyPlanet.InstanceID,
+                fighter.InstanceID
+            );
+        }
+
+        /// <summary>
+        /// Creates a colonized planet for a session test.
+        /// </summary>
+        /// <param name="instanceId">The planet identifier.</param>
+        /// <param name="ownerId">The owning faction's identifier.</param>
+        /// <param name="positionX">The planet's horizontal coordinate.</param>
         /// <returns>The created planet.</returns>
         private static Planet CreatePlanet(string instanceId, string ownerId, int positionX)
         {
