@@ -78,6 +78,39 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Bookmarks
             Assert.IsTrue(_view.gameObject.activeSelf);
         }
 
+        [TestCase(1, 70, 23)]
+        [TestCase(11, 316, 22)]
+        public void Render_FractionalRowSpacing_AlignsContentAndClickAreaToTheSelectedRow(
+            int row,
+            int top,
+            int height
+        )
+        {
+            StrategyBookmarkLayout layout = CreateLayout();
+            layout.StartX = 20;
+            layout.StartY = 45.9f;
+            layout.Width = 55;
+            layout.ListHeight = 294;
+            layout.ItemHeight = 22.15f;
+            layout.ItemSpacing = 2.4f;
+
+            _view.Render(row, new BookmarkRenderData(true, "Test", _texture), layout);
+
+            Assert.AreEqual(new RectInt(20, top, 55, height), GetSourceRect(_view.transform));
+            Assert.AreEqual(
+                new RectInt(0, 0, 55, height),
+                GetSourceRect(_view.transform.Find("HitAreaImage"))
+            );
+            Assert.AreEqual(
+                new RectInt(0, 7, 16, 8),
+                GetSourceRect(_view.transform.Find("IconImage"))
+            );
+            Assert.AreEqual(
+                new RectInt(22, 0, 33, height),
+                GetSourceRect(_view.transform.Find("LabelTextField"))
+            );
+        }
+
         [Test]
         public void Render_PositionedArtwork_CentersVisibleRegionInIconSlot()
         {
@@ -119,12 +152,13 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Bookmarks
 
             int iconWidth = UILayout.GetTextureSourceWidth(_texture);
             int iconHeight = UILayout.GetTextureSourceHeight(_texture);
+            int slotHeight = GetSourceRect(_view.transform).height;
             Assert.AreEqual(
-                new RectInt(0, (layout.ItemHeight - iconHeight) / 2, iconWidth, iconHeight),
+                new RectInt(0, (slotHeight - iconHeight) / 2, iconWidth, iconHeight),
                 GetSourceRect(GetField<RawImage>(_view, "iconImage").transform)
             );
             Assert.AreEqual(
-                new RectInt(iconWidth, 0, 50, layout.ItemHeight),
+                new RectInt(iconWidth, 0, 50, slotHeight),
                 GetSourceRect(GetField<TextMeshProUGUI>(_view, "labelTextField").transform)
             );
         }

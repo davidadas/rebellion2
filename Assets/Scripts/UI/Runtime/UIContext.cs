@@ -95,6 +95,15 @@ public sealed class UIContext
     }
 
     /// <summary>
+    /// Resolves optional faction artwork without throwing for an unidentified faction.
+    /// </summary>
+    /// <param name="factionInstanceId">The faction identifier, or null for Neutral.</param>
+    /// <param name="theme">The theme bound to the identifier.</param>
+    /// <returns>Whether the theme is available.</returns>
+    internal bool TryGetTheme(string factionInstanceId, out FactionTheme theme) =>
+        themeLibrary.TryGetTheme(factionInstanceId, out theme);
+
+    /// <summary>
     /// Gets the current player faction's presentation theme.
     /// </summary>
     /// <returns>The current player faction theme.</returns>

@@ -282,6 +282,7 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
     /// </summary>
     private void Awake()
     {
+        RemoveObsoleteGameplayRows();
         VerifyReferences();
         EnsureChoiceFields();
         CaptureTabSourceRects();
@@ -1178,6 +1179,27 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
     private void HandleConfirmDeclined()
     {
         ConfirmDeclined?.Invoke();
+    }
+
+    /// <summary>
+    /// Hides rows for settings that have been removed since the prefab was generated.
+    /// </summary>
+    private void RemoveObsoleteGameplayRows()
+    {
+        List<OptionsToggleRowView> retainedRows = new(_gameplayRows.Length);
+        foreach (OptionsToggleRowView row in _gameplayRows)
+        {
+            if (row != null && !Enum.IsDefined(typeof(UserGameplayOption), row.OptionIndex))
+            {
+                row.gameObject.SetActive(false);
+                continue;
+            }
+
+            retainedRows.Add(row);
+        }
+
+        if (retainedRows.Count != _gameplayRows.Length)
+            _gameplayRows = retainedRows.ToArray();
     }
 
     /// <summary>
