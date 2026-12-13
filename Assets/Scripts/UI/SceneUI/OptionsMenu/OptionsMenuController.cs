@@ -425,31 +425,9 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         else
             Array.Copy(ids, to, ids, to + 1, from - to);
         ids[to] = moved;
-        _pendingModOrder = MergeModPriority(ids, preferredOrder);
+        _pendingModOrder = ContentModLoadOrder.MergePriority(ids, preferredOrder);
         RefreshSelectedModResolver();
         MarkDirty();
-    }
-
-    /// <summary>
-    /// Preserves the positions of unavailable mods while recording the installed mods' priority.
-    /// </summary>
-    /// <param name="orderedIDs">The installed mods in priority order.</param>
-    /// <param name="previousOrder">The previous priority, including unavailable mods.</param>
-    /// <returns>The updated mod priority.</returns>
-    private static string[] MergeModPriority(
-        string[] orderedIDs,
-        IReadOnlyList<string> previousOrder
-    )
-    {
-        var availableIDs = orderedIDs.ToHashSet(StringComparer.Ordinal);
-        List<string> pending = new();
-        int next = 0;
-        foreach (
-            string id in (previousOrder ?? Array.Empty<string>()).Distinct(StringComparer.Ordinal)
-        )
-            pending.Add(availableIDs.Contains(id) ? orderedIDs[next++] : id);
-        pending.AddRange(orderedIDs.Skip(next));
-        return pending.ToArray();
     }
 
     /// <summary>

@@ -73,6 +73,28 @@ public static class ContentModLoadOrder
             .ToArray();
 
     /// <summary>
+    /// Updates the priority of a reordered subset while preserving the slots of the other mods.
+    /// </summary>
+    /// <param name="orderedIDs">The mod IDs in the new order.</param>
+    /// <param name="previousOrder">The full priority before the reorder.</param>
+    /// <returns>The priority containing the reordered subset and the other mods.</returns>
+    internal static string[] MergePriority(
+        IReadOnlyList<string> orderedIDs,
+        IReadOnlyList<string> previousOrder
+    )
+    {
+        var reordered = orderedIDs.ToHashSet(StringComparer.Ordinal);
+        var priority = new List<string>();
+        int next = 0;
+        foreach (
+            string id in (previousOrder ?? Array.Empty<string>()).Distinct(StringComparer.Ordinal)
+        )
+            priority.Add(reordered.Contains(id) ? orderedIDs[next++] : id);
+        priority.AddRange(orderedIDs.Skip(next));
+        return priority.ToArray();
+    }
+
+    /// <summary>
     /// Resolves dependencies and ordering within one requested content selection.
     /// </summary>
     /// <param name="enabled">The requested mod definitions.</param>
