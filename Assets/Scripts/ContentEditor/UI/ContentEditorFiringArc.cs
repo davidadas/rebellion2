@@ -444,6 +444,7 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
     /// Refreshes the selected region in the form and preview.
     /// </summary>
     /// <param name="regions">The mount's authored firing regions.</param>
+    /// <param name="preserveDraft">Whether to keep the current angle field text.</param>
     private void Show(IReadOnlyList<FiringArcSector> regions, bool preserveDraft = false)
     {
         FiringArcSector arc = regions[selected];
