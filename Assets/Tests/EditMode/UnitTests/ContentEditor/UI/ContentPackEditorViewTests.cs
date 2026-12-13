@@ -1650,6 +1650,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .SelectMany(catalog => catalog.Records)
                 .First(record => record.Kind == kind);
             unit.ShipHardpoints?.Remove();
+            unit.Element.Element("Model")?.Remove();
             SelectRecord(unit);
             Button tab = view.GetComponentsInChildren<Button>(true)
                 .Single(button => button.name == "HardpointsTab");
@@ -1657,12 +1658,16 @@ namespace Rebellion.Tests.ContentEditor.UI
             if (visible)
             {
                 tab.onClick.Invoke();
-                Assert.IsTrue(
-                    view.GetComponentsInChildren<Button>()
-                        .Any(button =>
-                            button.GetComponentInChildren<TMP_Text>()?.text == "Add hardpoint"
-                        )
-                );
+                CollectionEditorView mounts = view.GetComponentsInChildren<CollectionEditorView>()
+                    .Single();
+                TMP_Dropdown picker = mounts.GetComponentInChildren<TMP_Dropdown>();
+                Assert.That(picker.interactable, Is.False);
+                mounts
+                    .GetComponentsInChildren<Button>()
+                    .Single(button => button.name == "Add")
+                    .onClick.Invoke();
+                Assert.That(picker.options, Has.Count.EqualTo(1));
+                Assert.That(picker.interactable, Is.True);
             }
         }
 

@@ -88,7 +88,7 @@ public sealed class CollectionEditorView : MonoBehaviour
                 : names.ToList()
         );
         SetSelectionWithoutNotify(selected);
-        entries.interactable = names.Count > (compact ? 1 : 0);
+        entries.interactable = names.Count > 0;
         remove.interactable = names.Count > 0;
         int width = Mathf.RoundToInt(((RectTransform)transform).rect.width);
         int labelWidth = compact ? Mathf.Min(106, Mathf.RoundToInt(width * 0.34f)) : width - 8;
