@@ -112,16 +112,8 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Bookmarks
                     InstanceID = "opposing-fleet",
                     OwnerInstanceID = _opposingFactionId,
                 },
-                new DiplomacyMission
-                {
-                    InstanceID = "player-mission",
-                    OwnerInstanceID = _playerFactionId,
-                },
-                new DiplomacyMission
-                {
-                    InstanceID = "opposing-mission",
-                    OwnerInstanceID = _opposingFactionId,
-                },
+                CreateAssignedMission(_playerFactionId),
+                CreateAssignedMission(_opposingFactionId),
             };
             foreach (ISceneNode child in children)
             {
@@ -155,15 +147,20 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Bookmarks
             Assert.AreEqual(_uiContext.GetTextureContentBounds(marker), bookmark.IconContentBounds);
         }
 
-        [TestCase(PlanetIcon.Facility)]
-        [TestCase(PlanetIcon.Defense)]
-        [TestCase(PlanetIcon.Fleet)]
-        public void BuildRenderData_EmptyPlanetWindow_UsesThePlanetOwnersMarker(PlanetIcon icon)
+        [TestCase(PlanetIcon.Facility, _opposingFactionId)]
+        [TestCase(PlanetIcon.Facility, null)]
+        [TestCase(PlanetIcon.Defense, _opposingFactionId)]
+        [TestCase(PlanetIcon.Defense, null)]
+        [TestCase(PlanetIcon.Fleet, _opposingFactionId)]
+        public void BuildRenderData_EmptyPlanetWindow_UsesThePlanetOwnersMarker(
+            PlanetIcon icon,
+            string ownerId
+        )
         {
             GalaxyMapPlanet planet = CreatePlanet("planet-1", "Balmorra");
-            planet.Planet.OwnerInstanceID = _opposingFactionId;
+            planet.Planet.OwnerInstanceID = ownerId;
             PlanetOverlayIcons icons = _uiContext
-                .GetTheme(_opposingFactionId)
+                .GetTheme(ownerId)
                 .PlanetOverlayTheme.PlanetOverlayIcons;
             string path = icon switch
             {
@@ -179,6 +176,70 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Bookmarks
                 _uiContext.GetSmoothTexture(path),
                 _controller.BuildRenderData()[0].IconTexture
             );
+        }
+
+        [Test]
+        public void BuildRenderData_MixedMissionsOnOpposingPlanet_UsesOpposingArtwork()
+        {
+            GalaxyMapPlanet planet = CreatePlanet("planet-1", "Balmorra");
+            planet.Planet.OwnerInstanceID = _opposingFactionId;
+            planet.Planet.AddTestChild(CreateAssignedMission(_playerFactionId));
+            planet.Planet.AddTestChild(CreateAssignedMission(_opposingFactionId));
+            string path = _uiContext
+                .GetTheme(_opposingFactionId)
+                .PlanetOverlayTheme.PlanetOverlayIcons.Missions.NormalImagePath;
+            _controller.TryAdd(PlanetIcon.Mission, 10, 20, planet);
+
+            Assert.AreSame(
+                _uiContext.GetSmoothTexture(path),
+                _controller.BuildRenderData()[0].IconTexture
+            );
+        }
+
+        [Test]
+        public void BuildRenderData_UnassignedDecoy_UsesNeutralMissionArtwork()
+        {
+            GalaxyMapPlanet planet = CreatePlanet("planet-1", "Balmorra");
+            planet.Planet.OwnerInstanceID = _opposingFactionId;
+            DiplomacyMission mission = new()
+            {
+                InstanceID = "mission",
+                OwnerInstanceID = _opposingFactionId,
+            };
+            Officer decoy = new() { InstanceID = "decoy", OwnerInstanceID = _opposingFactionId };
+            decoy.SetParent(planet.Planet);
+            planet.Planet.AddTestChild(decoy);
+            mission.AddDecoyParticipant(decoy);
+            planet.Planet.AddTestChild(mission);
+            string path = _uiContext.GetTheme(null).StrategyBookmarkIcons.MissionImagePath;
+            _controller.TryAdd(PlanetIcon.Mission, 10, 20, planet);
+
+            Assert.AreSame(
+                _uiContext.GetSmoothTexture(path),
+                _controller.BuildRenderData()[0].IconTexture
+            );
+        }
+
+        [TestCase(PlanetIcon.Facility)]
+        [TestCase(PlanetIcon.Defense)]
+        [TestCase(PlanetIcon.Fleet)]
+        public void BuildRenderData_UnknownFaction_KeepsTheBookmarkUsable(PlanetIcon icon)
+        {
+            const string unknownFactionId = "missing-faction";
+            GalaxyMapPlanet planet = CreatePlanet("planet-1", "Balmorra");
+            planet.Planet.OwnerInstanceID = unknownFactionId;
+            if (icon == PlanetIcon.Fleet)
+            {
+                planet.Planet.OwnerInstanceID = _playerFactionId;
+                planet.Planet.AddTestChild(new GameFleet(unknownFactionId, "Fleet"));
+            }
+            _controller.TryAdd(icon, 10, 20, planet);
+
+            BookmarkRenderData bookmark = _controller.BuildRenderData()[0];
+
+            Assert.IsTrue(bookmark.Active);
+            Assert.AreEqual("Balmorra", bookmark.Label);
+            Assert.IsNull(bookmark.IconTexture);
         }
 
         [Test]
@@ -370,6 +431,28 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Bookmarks
         {
             Planet planet = new Planet { InstanceID = instanceId, DisplayName = displayName };
             return new GalaxyMapPlanet(null, planet, string.Empty);
+        }
+
+        /// <summary>
+        /// Creates a diplomacy mission with an officer assigned to it.
+        /// </summary>
+        /// <param name="factionId">The officer and mission faction.</param>
+        /// <returns>The populated mission.</returns>
+        private static DiplomacyMission CreateAssignedMission(string factionId)
+        {
+            DiplomacyMission mission = new()
+            {
+                InstanceID = factionId + "-mission",
+                OwnerInstanceID = factionId,
+            };
+            Officer officer = new()
+            {
+                InstanceID = factionId + "-officer",
+                OwnerInstanceID = factionId,
+            };
+            officer.SetParent(mission);
+            mission.AddChild(officer);
+            return mission;
         }
     }
 }

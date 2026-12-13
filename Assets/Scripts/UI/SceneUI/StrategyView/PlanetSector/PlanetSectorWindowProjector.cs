@@ -246,8 +246,8 @@ internal sealed class PlanetSectorWindowProjector
         string headquartersFactionId = ResolveHeadquartersFactionId(uiContext, planet);
         bool unexplored = planet?.IsUnexploredView == true;
         bool showPlanetDetails = !unexplored && planet?.IsDestroyed != true;
-        string fleetFactionId = GetOverlayFactionID(planet, PlanetIcon.Fleet);
-        string missionFactionId = GetOverlayFactionID(planet, PlanetIcon.Mission);
+        string fleetFactionId = GetOverlayFactionID(planet, PlanetIcon.Fleet, playerFactionId);
+        string missionFactionId = GetOverlayFactionID(planet, PlanetIcon.Mission, playerFactionId);
         if (
             planet?.IsDestroyed != true
             && string.IsNullOrEmpty(missionFactionId)
@@ -394,17 +394,27 @@ internal sealed class PlanetSectorWindowProjector
     /// <param name="icon">The represented overlay icon.</param>
     /// <param name="pressed">Whether to resolve the pressed image.</param>
     /// <returns>The resolved image, or null.</returns>
-    internal static Texture2D GetOverlayTexture(
+    private static Texture2D GetOverlayTexture(
         UIContext uiContext,
         string factionId,
         PlanetIcon icon,
         bool pressed
-    )
+    ) =>
+        uiContext.GetSmoothTexture(
+            GetOverlayImagePath(uiContext.GetTheme(factionId), icon, pressed)
+        );
+
+    /// <summary>
+    /// Gets the configured planet marker image for an overlay category.
+    /// </summary>
+    /// <param name="theme">The faction whose marker artwork is requested.</param>
+    /// <param name="icon">The represented overlay icon.</param>
+    /// <param name="pressed">Whether to resolve the pressed image.</param>
+    /// <returns>The image address, when configured.</returns>
+    internal static string GetOverlayImagePath(FactionTheme theme, PlanetIcon icon, bool pressed)
     {
-        PlanetOverlayIcons icons = uiContext
-            .GetTheme(factionId)
-            ?.PlanetOverlayTheme?.PlanetOverlayIcons;
-        OverlayIconTheme theme = icon switch
+        PlanetOverlayIcons icons = theme?.PlanetOverlayTheme?.PlanetOverlayIcons;
+        OverlayIconTheme overlay = icon switch
         {
             PlanetIcon.Facility => icons?.Buildings,
             PlanetIcon.Defense => icons?.Defenses,
@@ -412,7 +422,7 @@ internal sealed class PlanetSectorWindowProjector
             PlanetIcon.Mission => icons?.Missions,
             _ => null,
         };
-        return uiContext.GetSmoothTexture(pressed ? theme?.HoverImagePath : theme?.NormalImagePath);
+        return pressed ? overlay?.HoverImagePath : overlay?.NormalImagePath;
     }
 
     /// <summary>
@@ -646,15 +656,16 @@ internal sealed class PlanetSectorWindowProjector
     }
 
     /// <summary>
-    /// Gets the distinct factions with missions at one planet.
+    /// Gets the distinct factions with active, assigned personnel in the visible missions.
     /// </summary>
     /// <param name="planet">The represented planet.</param>
-    /// <returns>The present mission-owner identifiers.</returns>
-    private static List<string> GetMissionOwnerFactionIDs(Planet planet)
+    /// <returns>The faction identifiers of the represented personnel.</returns>
+    private static List<string> GetMissionParticipantFactionIDs(Planet planet)
     {
         return planet
                 ?.GetChildren<Mission>()
-                ?.Select(mission => mission.OwnerInstanceID)
+                ?.SelectMany(mission => mission.GetChildren<IMissionParticipant>())
+                .Select(participant => participant.OwnerInstanceID)
                 .Where(factionId => !string.IsNullOrEmpty(factionId))
                 .Distinct(StringComparer.Ordinal)
                 .ToList()
@@ -662,42 +673,46 @@ internal sealed class PlanetSectorWindowProjector
     }
 
     /// <summary>
-    /// Resolves the faction represented by a fleet or mission marker.
+    /// Resolves a fleet marker in favor of the viewer and a mission marker in favor of opposing personnel.
     /// </summary>
     /// <param name="planet">The represented planet.</param>
     /// <param name="icon">The fleet or mission category.</param>
+    /// <param name="playerFactionId">The viewing faction's identifier.</param>
     /// <returns>The marker's faction, or null when the category has no faction present.</returns>
-    internal static string GetOverlayFactionID(Planet planet, PlanetIcon icon)
+    internal static string GetOverlayFactionID(
+        Planet planet,
+        PlanetIcon icon,
+        string playerFactionId
+    )
     {
-        string ownerFactionId = planet?.IsDestroyed == true ? null : planet?.OwnerInstanceID;
         IReadOnlyList<string> factions = icon switch
         {
             PlanetIcon.Fleet => GetFleetOwnerFactionIDs(planet),
-            PlanetIcon.Mission => GetMissionOwnerFactionIDs(planet),
+            PlanetIcon.Mission => GetMissionParticipantFactionIDs(planet),
             _ => null,
         };
-        return SelectPresentFactionID(factions, ownerFactionId);
-    }
-
-    /// <summary>
-    /// Selects the faction whose overlay represents a mixed-presence icon.
-    /// </summary>
-    /// <param name="presentFactionIds">The factions present at the planet.</param>
-    /// <param name="ownerFactionId">The planet owner faction identifier.</param>
-    /// <returns>The faction whose overlay should be shown, or null.</returns>
-    private static string SelectPresentFactionID(
-        IReadOnlyList<string> presentFactionIds,
-        string ownerFactionId
-    )
-    {
-        if (presentFactionIds == null || presentFactionIds.Count == 0)
+        if (factions == null)
             return null;
-        if (presentFactionIds.Count == 1)
-            return presentFactionIds[0];
 
-        return presentFactionIds.FirstOrDefault(factionId =>
-                !string.Equals(factionId, ownerFactionId, StringComparison.Ordinal)
-            ) ?? presentFactionIds[0];
+        string ownerFactionId = planet?.IsDestroyed == true ? null : planet?.OwnerInstanceID;
+        string playerPresent = null;
+        string otherPresent = null;
+        foreach (string factionId in factions)
+        {
+            if (string.Equals(factionId, playerFactionId, StringComparison.Ordinal))
+            {
+                if (icon == PlanetIcon.Fleet)
+                    return factionId;
+                playerPresent = factionId;
+            }
+            else if (
+                otherPresent == null
+                || string.Equals(otherPresent, ownerFactionId, StringComparison.Ordinal)
+            )
+                otherPresent = factionId;
+        }
+
+        return otherPresent ?? playerPresent;
     }
 
     /// <summary>

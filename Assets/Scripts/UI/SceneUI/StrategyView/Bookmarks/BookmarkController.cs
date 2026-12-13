@@ -234,6 +234,7 @@ public sealed class BookmarkController
             return default;
 
         PlanetIcon icon = bookmark.Icon;
+        string playerFactionId = uiContext.GetPlayerFactionInstanceID();
         return icon switch
         {
             PlanetIcon.Facility or PlanetIcon.Defense => GetBookmarkFactionArtwork(
@@ -241,12 +242,12 @@ public sealed class BookmarkController
                 icon
             ),
             PlanetIcon.Fleet => GetBookmarkFactionArtwork(
-                PlanetSectorWindowProjector.GetOverlayFactionID(planet, icon)
+                PlanetSectorWindowProjector.GetOverlayFactionID(planet, icon, playerFactionId)
                     ?? planet.OwnerInstanceID,
                 icon
             ),
             PlanetIcon.Mission => GetBookmarkFactionArtwork(
-                PlanetSectorWindowProjector.GetOverlayFactionID(planet, icon),
+                PlanetSectorWindowProjector.GetOverlayFactionID(planet, icon, playerFactionId),
                 icon
             ),
             _ => default,
@@ -258,25 +259,22 @@ public sealed class BookmarkController
     /// </summary>
     /// <param name="factionId">The faction presentation identifier.</param>
     /// <param name="icon">The feature category.</param>
-    /// <returns>The icon and its optional visible-pixel crop.</returns>
+    /// <returns>The icon and its optional visible-pixel crop, or an empty result when the theme is missing.</returns>
     private (Texture2D Texture, RectInt Crop) GetBookmarkFactionArtwork(
         string factionId,
         PlanetIcon icon
     )
     {
-        Texture2D marker = PlanetSectorWindowProjector.GetOverlayTexture(
-            uiContext,
-            factionId,
-            icon,
-            pressed: false
+        if (!uiContext.TryGetTheme(factionId, out FactionTheme theme))
+            return default;
+
+        Texture2D marker = uiContext.GetSmoothTexture(
+            PlanetSectorWindowProjector.GetOverlayImagePath(theme, icon, pressed: false)
         );
         if (marker != null)
             return (marker, uiContext.GetTextureContentBounds(marker));
 
-        string path = GetBookmarkImagePath(
-            uiContext.GetTheme(factionId)?.StrategyBookmarkIcons,
-            icon
-        );
+        string path = GetBookmarkImagePath(theme.StrategyBookmarkIcons, icon);
         Texture2D fallback = string.IsNullOrEmpty(factionId)
             ? uiContext.GetSmoothTexture(path)
             : uiContext.GetTexture(path);
