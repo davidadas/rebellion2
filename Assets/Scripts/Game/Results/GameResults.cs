@@ -613,6 +613,28 @@ namespace Rebellion.Game.Results
     }
 
     /// <summary>
+    /// A saved squadron was lost during load because it had no eligible recovery destination.
+    /// </summary>
+    internal sealed class StrandedStarfighterLostResult : GameObjectDestroyedResult
+    {
+        internal Starfighter Fighter => (Starfighter)DestroyedObject;
+        internal Planet Planet => (Planet)Context;
+
+        /// <summary>
+        /// Records the squadron and the hostile planet it was stationed at.
+        /// </summary>
+        /// <param name="fighter">The stranded squadron.</param>
+        /// <param name="planet">The planet the squadron could not leave.</param>
+        /// <param name="tick">The tick at which the save was restored.</param>
+        internal StrandedStarfighterLostResult(Starfighter fighter, Planet planet, int tick)
+        {
+            DestroyedObject = fighter;
+            Context = planet;
+            Tick = tick;
+        }
+    }
+
+    /// <summary>
     /// A game object was intentionally scrapped.
     /// </summary>
     public class GameObjectScrappedResult : GameResult

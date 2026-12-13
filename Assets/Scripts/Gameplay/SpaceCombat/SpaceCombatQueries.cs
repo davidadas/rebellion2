@@ -282,15 +282,23 @@ namespace Rebellion.Gameplay
         /// <param name="eligibleUnits">
         /// The units that completed tactical withdrawal, or null to consider every participant.
         /// </param>
+        /// <param name="participatingFighters">The captured combat squadrons when their campaign hosts no longer describe the roster.</param>
         /// <returns>The reserved withdrawal plan.</returns>
         internal SpaceCombatWithdrawalPlan GetWithdrawalPlan(
             IReadOnlyList<Fleet> fleets,
             Planet planet,
             string ownerInstanceId,
-            ISet<ISceneNode> eligibleUnits = null
+            ISet<ISceneNode> eligibleUnits = null,
+            IReadOnlyList<Starfighter> participatingFighters = null
         )
         {
-            return _withdrawalPlanner.CreatePlan(fleets, planet, ownerInstanceId, eligibleUnits);
+            return _withdrawalPlanner.CreatePlan(
+                fleets,
+                planet,
+                ownerInstanceId,
+                eligibleUnits,
+                participatingFighters
+            );
         }
 
         /// <summary>
@@ -401,8 +409,12 @@ namespace Rebellion.Gameplay
         /// Returns whether both recorded sides retain active space forces at the encounter planet.
         /// </summary>
         /// <param name="decision">The encounter to evaluate.</param>
+        /// <param name="airborneFighters">The squadrons carried forward from an interactive battle.</param>
         /// <returns>True when hostile active forces still contest the planet.</returns>
-        internal bool AreForcesContestingPlanet(SpaceCombatDecision decision)
+        internal bool AreForcesContestingPlanet(
+            SpaceCombatDecision decision,
+            ISet<Starfighter> airborneFighters = null
+        )
         {
             Planet planet = ResolveCombatPlanet(decision);
             if (planet == null)
@@ -412,8 +424,18 @@ namespace Rebellion.Gameplay
             List<Fleet> defenderFleets = GetFleets(decision.DefenderFleetInstanceIDs);
 
             return decision.AttackerOwnerInstanceID != decision.DefenderOwnerInstanceID
-                && HasActiveSpaceUnits(attackerFleets, planet, decision.AttackerOwnerInstanceID)
-                && HasActiveSpaceUnits(defenderFleets, planet, decision.DefenderOwnerInstanceID);
+                && (
+                    HasActiveSpaceUnits(attackerFleets, planet, decision.AttackerOwnerInstanceID)
+                    || airborneFighters?.Any(fighter =>
+                        fighter.OwnerInstanceID == decision.AttackerOwnerInstanceID
+                    ) == true
+                )
+                && (
+                    HasActiveSpaceUnits(defenderFleets, planet, decision.DefenderOwnerInstanceID)
+                    || airborneFighters?.Any(fighter =>
+                        fighter.OwnerInstanceID == decision.DefenderOwnerInstanceID
+                    ) == true
+                );
         }
 
         /// <summary>

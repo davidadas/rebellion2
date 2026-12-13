@@ -1379,6 +1379,7 @@ namespace Rebellion.Gameplay
         /// <param name="preferFriendlyPlanets">
         /// Whether local carriers take precedence, followed by friendly planets and then remote carriers.
         /// </param>
+        /// <param name="receivingContainers">The registered destinations already collected for this operation, when available.</param>
         /// <returns>The valid relocation destinations, ordered by preference and proximity.</returns>
         internal IReadOnlyList<ContainerNode> FindSafeRelocationDestinations(
             IMovable unit,
@@ -1386,7 +1387,8 @@ namespace Rebellion.Gameplay
             bool forceInterplanetaryTravel = false,
             bool allowOriginPlanet = false,
             bool leaveOriginPlanet = false,
-            bool preferFriendlyPlanets = false
+            bool preferFriendlyPlanets = false,
+            IEnumerable<ContainerNode> receivingContainers = null
         )
         {
             if (unit == null)
@@ -1405,12 +1407,12 @@ namespace Rebellion.Gameplay
                 || unit.GetTransitMovement() != null
                 || CanTravelBetweenPlanets(unit);
 
-            IEnumerable<ContainerNode> destinations = _game
+            receivingContainers ??= _game
                 .GetSceneNodesByType<Planet>()
                 .Cast<ContainerNode>()
                 .Concat(_game.GetSceneNodesByType<CapitalShip>());
 
-            return destinations
+            return receivingContainers
                 .Where(destination =>
                     !leaveOriginPlanet || RequireDestinationPlanet(destination) != originPlanet
                 )

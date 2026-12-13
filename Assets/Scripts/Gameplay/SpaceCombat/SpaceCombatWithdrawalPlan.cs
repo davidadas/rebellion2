@@ -149,17 +149,19 @@ namespace Rebellion.Gameplay
         /// The units that completed tactical withdrawal, or null when every active participant is
         /// eligible to attempt withdrawal.
         /// </param>
+        /// <param name="participatingFighters">The captured combat squadrons when their campaign hosts no longer describe the roster.</param>
         /// <returns>The reserved withdrawal plan.</returns>
         internal SpaceCombatWithdrawalPlan CreatePlan(
             IReadOnlyList<Fleet> fleets,
             Planet planet,
             string ownerInstanceId,
-            ISet<ISceneNode> eligibleUnits = null
+            ISet<ISceneNode> eligibleUnits = null,
+            IReadOnlyList<Starfighter> participatingFighters = null
         )
         {
             SpaceCombatWithdrawalPlan plan = new SpaceCombatWithdrawalPlan();
             List<CapitalShip> participatingShips = GetParticipatingShips(fleets);
-            List<Starfighter> participatingFighters = GetParticipatingFighters(
+            participatingFighters ??= GetParticipatingFighters(
                 participatingShips,
                 planet,
                 ownerInstanceId
