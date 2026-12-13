@@ -22,6 +22,9 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
     private RectTransform details;
 
     [SerializeField]
+    private RectTransform arcActions;
+
+    [SerializeField]
     private TMP_Text summary;
 
     [SerializeField]
@@ -63,7 +66,9 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
     private bool submitting;
     private bool showingDraftError;
     private int SummaryTop => arcs.Count > 1 ? 70 : 33;
-    internal int Height => SummaryTop + (showOptions ? 140 : 24);
+    private int ActionsTop => SummaryTop + 26;
+    private int AnglesTop => ActionsTop + 40;
+    internal int Height => AnglesTop + (showOptions ? 54 : 0);
     internal event Action LayoutChanged;
     internal event Action<Action> NavigationRequested;
     internal bool HasDraft
@@ -164,14 +169,15 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
     /// </summary>
     private void FitOptions()
     {
-        if (summary == null || details == null)
+        if (summary == null || details == null || arcActions == null)
             return;
         Place(summary.rectTransform, SummaryTop, 22);
         if (fullElevation != null)
             Place((RectTransform)fullElevation.transform, SummaryTop - 2, 27);
-        Place(details, SummaryTop + 26, 110);
+        Place(arcActions, ActionsTop, 32);
+        Place(details, AnglesTop, 54);
         details.gameObject.SetActive(showOptions);
-        optionsLabel.text = showOptions ? "Hide details" : "Details";
+        optionsLabel.text = showOptions ? "Hide angles" : "Angles";
 
         static void Place(RectTransform element, int top, int height)
         {

@@ -66,6 +66,13 @@ public sealed class ContentEditorShipModelPreview
     private ContentModelInstance instance;
     private GameObject modelMount;
     private RenderTexture texture;
+    private readonly Dictionary<
+        int,
+        (Transform Mount, ContentModelInstance Model)
+    > componentModels = new();
+    private (int Index, string Address)[] componentAssets = Array.Empty<(int, string)>();
+    private CancellationTokenSource pendingComponentModels;
+    private IReadOnlyList<string> modelNodePaths = Array.Empty<string>();
 
     private float? appliedModelScale;
     private ContentEditorHardpointMarkers markers;
@@ -95,6 +102,7 @@ public sealed class ContentEditorShipModelPreview
 
     internal Texture Texture => texture;
     internal string SpriteAddress { get; private set; }
+    internal IReadOnlyList<string> ModelNodePaths => modelNodePaths;
     private bool HasPreviewHull => modelMount != null && hullMeshes.Length > 0;
     internal bool CanPlaceOnHull =>
         HasPreviewHull && (selectedHardpoint >= 0 || PlacingNewHardpoint);
@@ -558,6 +566,7 @@ public sealed class ContentEditorShipModelPreview
         ReleaseTexture(camera, ref texture);
         instance?.Dispose();
         instance = null;
+        modelNodePaths = Array.Empty<string>();
         DestroyMount(modelMount);
         modelMount = null;
         foreach (Material material in previewMaterials.Values)
@@ -645,6 +654,10 @@ public sealed class ContentEditorShipModelPreview
             GetComponent<RawImage>().raycastTarget = true;
             instance = loaded;
             modelMount = mount;
+            modelNodePaths = GetModelNodePaths(loaded.ModelRoot, "")
+                .Distinct(StringComparer.Ordinal)
+                .OrderBy(path => path, StringComparer.Ordinal)
+                .ToArray();
             hullMeshes = loaded
                 .ModelRoot.GetComponentsInChildren<MeshFilter>()
                 .Where(filter =>
@@ -688,7 +701,8 @@ public sealed class ContentEditorShipModelPreview
         int selected,
         Action<int> select,
         Action<int, ShipPosition> move,
-        int bankIndex = 0
+        int bankIndex = 0,
+        Action<string> reportError = null
     )
     {
         if (
@@ -700,6 +714,7 @@ public sealed class ContentEditorShipModelPreview
                     components,
                     (next, previous) =>
                         next.Position == previous.Position
+                        && next.ModelNodePath == previous.ModelNodePath
                         && (next as Hardpoint)?.FacingDegrees
                             == (previous as Hardpoint)?.FacingDegrees
                 )
@@ -718,6 +733,9 @@ public sealed class ContentEditorShipModelPreview
         selectedWeaponBank = bankIndex;
         selectHardpoint = select;
         moveHardpoint = move;
+        if (framingCombatMap && SelectedMount == null)
+            RestoreShipView();
+        ShowComponentModels(reportError);
         UpdateMarkers();
     }
 
@@ -726,6 +744,7 @@ public sealed class ContentEditorShipModelPreview
     /// </summary>
     internal void ClearHardpoints()
     {
+        ClearComponentModels();
         ViewState? previous = viewBeforeDrawing;
         viewBeforeDrawing = null;
         arcDrawing = null;
@@ -754,6 +773,121 @@ public sealed class ContentEditorShipModelPreview
             rangeReadout.gameObject.SetActive(false);
         if (markers != null)
             markers.gameObject.SetActive(false);
+    }
+
+    private static IEnumerable<string> GetModelNodePaths(Transform root, string path)
+    {
+        foreach (Transform child in root)
+        {
+            if (string.IsNullOrWhiteSpace(child.name) || child.name.Contains('/'))
+                continue;
+            string childPath = path.Length == 0 ? child.name : $"{path}/{child.name}";
+            yield return childPath;
+            foreach (string descendant in GetModelNodePaths(child, childPath))
+                yield return descendant;
+        }
+    }
+
+    internal ShipPosition? GetModelNodePosition(string path)
+    {
+        Transform node = ContentModelInstance.FindNode(instance?.ModelRoot, path);
+        return node == null ? null : FromPreviewWorld(node.position);
+    }
+
+    private ShipPosition? ComponentPosition(int index) =>
+        index == draggedHardpoint
+            ? draggedPosition
+            : components[index].Position ?? GetModelNodePosition(components[index].ModelNodePath);
+
+    private void ShowComponentModels(Action<string> reportError)
+    {
+        if (modelMount == null || cache == null)
+            return;
+        var requested = components
+            .Select((component, index) => (Index: index, Address: component.ModelPath))
+            .Where(entry => !string.IsNullOrWhiteSpace(entry.Address))
+            .ToArray();
+        if (componentAssets.SequenceEqual(requested))
+            return;
+
+        ClearComponentModels();
+        componentAssets = requested;
+        if (requested.Length == 0)
+            return;
+        pendingComponentModels = new CancellationTokenSource();
+        foreach (var (index, address) in requested)
+            _ = LoadComponentModelAsync(index, address, pendingComponentModels.Token, reportError);
+    }
+
+    private async Task LoadComponentModelAsync(
+        int index,
+        string address,
+        CancellationToken cancellation,
+        Action<string> reportError
+    )
+    {
+        ContentModelInstance loaded = null;
+        GameObject mount = new("Component model");
+        mount.transform.SetParent(modelMount.transform, false);
+        try
+        {
+            loaded = await cache.InstantiateAsync(address, mount.transform, cancellation);
+            cancellation.ThrowIfCancellationRequested();
+            foreach (Transform node in loaded.ModelRoot.GetComponentsInChildren<Transform>(true))
+                node.gameObject.layer = camera.gameObject.layer;
+            foreach (Renderer renderer in loaded.ModelRoot.GetComponentsInChildren<Renderer>(true))
+                UsePreviewMaterials(renderer);
+            UpdateComponentModelPose(index, mount.transform);
+            componentModels.Add(index, (mount.transform, loaded));
+            loaded = null;
+            mount = null;
+        }
+        catch (Exception exception)
+        {
+            if (!cancellation.IsCancellationRequested)
+                reportError?.Invoke(
+                    $"Could not preview component model '{address}'. {exception.Message}"
+                );
+        }
+        finally
+        {
+            loaded?.Dispose();
+            DestroyMount(mount);
+        }
+    }
+
+    private void UpdateComponentModelPose(int index, Transform mount)
+    {
+        ShipPosition? position = ComponentPosition(index);
+        if (position is not { } point)
+        {
+            mount.gameObject.SetActive(false);
+            return;
+        }
+        Transform node = ContentModelInstance.FindNode(
+            instance.ModelRoot,
+            components[index].ModelNodePath
+        );
+        mount.SetPositionAndRotation(
+            GetComponentWorldPosition(point),
+            node == null ? modelMount.transform.rotation : node.rotation
+        );
+        mount.localScale = Vector3.one * (appliedModelScale ?? 1f);
+        mount.gameObject.SetActive(true);
+    }
+
+    private void ClearComponentModels()
+    {
+        pendingComponentModels?.Cancel();
+        pendingComponentModels?.Dispose();
+        pendingComponentModels = null;
+        foreach (var (mount, model) in componentModels.Values)
+        {
+            model.Dispose();
+            DestroyMount(mount.gameObject);
+        }
+        componentModels.Clear();
+        componentAssets = Array.Empty<(int, string)>();
     }
 
     /// <summary>
@@ -936,7 +1070,10 @@ public sealed class ContentEditorShipModelPreview
         if (draggedHardpoint < 0)
             return;
         dragPointer = eventData.pointerId;
-        draggedPosition = components[draggedHardpoint].Position.GetValueOrDefault();
+        draggedPosition = (
+            components[draggedHardpoint].Position
+            ?? GetModelNodePosition(components[draggedHardpoint].ModelNodePath)
+        ).GetValueOrDefault();
         dragOffset = Project(draggedPosition) - new Vector3(cursor.x, cursor.y, 0f);
         UpdateMarkers();
     }
@@ -998,7 +1135,7 @@ public sealed class ContentEditorShipModelPreview
         {
             int index = draggedHardpoint;
             draggedHardpoint = -1;
-            if (draggedPosition != components[index].Position.GetValueOrDefault())
+            if (draggedPosition != ComponentPosition(index).GetValueOrDefault())
                 moveHardpoint?.Invoke(index, draggedPosition);
             else
                 selectHardpoint?.Invoke(index);
@@ -1136,12 +1273,12 @@ public sealed class ContentEditorShipModelPreview
         Vector3[] points = new Vector3[components.Count];
         for (int index = 0; index < points.Length; index++)
         {
-            ShipPosition? position = components[index].Position;
-            if (index == draggedHardpoint)
-                position = draggedPosition;
+            ShipPosition? position = ComponentPosition(index);
             if (position is { } point)
                 points[index] = Project(point);
         }
+        foreach (var component in componentModels)
+            UpdateComponentModelPose(component.Key, component.Value.Mount);
         ArcVolume[] volumes = Array.Empty<ArcVolume>();
         Vector3[] handles = Array.Empty<Vector3>();
         Vector3? handleOrigin = null;

@@ -95,7 +95,7 @@ internal static class ContentEditorContentSections
     internal const string ConfirmationWindowPageKey = "interfaces/confirmation-window";
     internal const string CutscenesSection = "Cutscenes";
     internal const string ModelSection = "Model";
-    internal const string HardpointsSection = "Hardpoints";
+    internal const string ComponentsSection = "Components";
 
     private static readonly string[] _factionCutsceneMembers =
     {
@@ -118,44 +118,112 @@ internal static class ContentEditorContentSections
             : _factionCutsceneMembers.Select(theme.GetField);
 
     /// <summary>
-    /// Classifies a ship's model picker fields and its other combat model settings.
+    /// Routes ship components and model settings to their owning tabs.
     /// </summary>
     /// <param name="field">The authoring field.</param>
-    /// <returns>The inspector tab for a ship model field, or null for other fields.</returns>
-    internal static string GetShipModelSection(ContentPackEditorField field)
+    /// <returns>The inspector tab, or null for fields that use the standard layout.</returns>
+    internal static string GetShipSection(ContentPackEditorField field) =>
+        field.Record.Kind is not (nameof(CapitalShip) or nameof(Starfighter))
+            ? null
+            : field.Group switch
+            {
+                ComponentsSection => ComponentsSection,
+                nameof(CapitalShip.Model)
+                or nameof(CapitalShip.Bounds)
+                or nameof(CapitalShip.MovementCollision) => ModelSection,
+                _ => null,
+            };
+
+    internal static bool UsesShipModelPicker(ContentPackEditorField field) =>
+        ContentPackEditorFieldMetadata.IsShipModelPath(field)
+        || field.Record.Kind == nameof(Starfighter)
+            && field.ContainerType == typeof(ShipModel)
+            && ShipModelArtwork.SpriteDetailNames.Contains(field.MemberName);
+
+    /// <summary>
+    /// Finds the installed component that owns a form field.
+    /// </summary>
+    /// <param name="field">The authoring field.</param>
+    /// <returns>The owning component, or null for hull and other fields.</returns>
+    internal static XElement GetShipComponent(ContentPackEditorField field)
     {
         if (
             field.Record.Kind is not (nameof(CapitalShip) or nameof(Starfighter))
-            || field.Group != nameof(CapitalShip.Model)
+            || field.Record.ShipComponents is not { } parts
         )
             return null;
 
-        bool hasDedicatedPicker =
-            ContentPackEditorFieldMetadata.IsShipModelPath(field)
-            || field.Record.Kind == nameof(Starfighter)
-                && field.ContainerType == typeof(ShipModel)
-                && ShipModelArtwork.SpriteDetailNames.Contains(field.MemberName);
-        return hasDedicatedPicker ? ModelSection : "General";
+        XElement layout = field.Record.ShipHardpoints;
+        XElement element = field.XmlElement;
+        return (element.Parent == null ? field.Container ?? element : element)
+            .AncestorsAndSelf()
+            .FirstOrDefault(node =>
+                node.Parent == parts && node != layout
+                || layout != null && node.Parent == layout && node.Name == nameof(Hardpoint)
+            );
     }
 
-    /// <summary>
-    /// Finds the capital-ship mount that owns a form field.
-    /// </summary>
-    /// <param name="field">The authoring field.</param>
-    /// <returns>The owning hardpoint, or null for other fields.</returns>
-    internal static XElement GetHardpoint(ContentPackEditorField field)
-    {
-        if (
-            field.Record.Kind != nameof(CapitalShip)
-            || field.Record.ShipHardpoints is not { } layout
-        )
-            return null;
+    internal static XElement GetHardpoint(ContentPackEditorField field) =>
+        GetShipComponent(field) is { } component && component.Name == nameof(Hardpoint)
+            ? component
+            : null;
 
-        return field
-            .XmlElement.AncestorsAndSelf()
-            .FirstOrDefault(element =>
-                element.Name == nameof(Hardpoint) && element.Parent == layout
-            );
+    /// <summary>
+    /// Pairs the editor's installed parts with the same data the game loads.
+    /// </summary>
+    internal static (XElement Element, ShipComponent Component)[] ReadShipComponents(
+        ContentPackEditorRecord ship
+    )
+    {
+        return ship.GetShipComponents().Select(ReadComponent).ToArray();
+
+        (XElement, ShipComponent) ReadComponent(XElement element)
+        {
+            Type type = ContentPackEditorFieldSchema.GetValueType(ship.Element, element);
+            GameSerializer serializer = new(type);
+            try
+            {
+                using XmlReader reader = element.CreateReader();
+                return (element, (ShipComponent)serializer.Deserialize(reader));
+            }
+            catch (Exception exception)
+                when (exception is FormatException or OverflowException or ArgumentException)
+            {
+                // Only the preview uses defaults for invalid values. The form still binds the authored XML.
+                XElement preview = new(element);
+                var elements = element
+                    .DescendantsAndSelf()
+                    .Zip(preview.DescendantsAndSelf(), (source, copy) => (source, copy))
+                    .ToArray();
+                foreach (var (source, copy) in elements)
+                {
+                    if (!source.HasElements && InvalidValue(source.Value, source))
+                        copy.Remove();
+                    else
+                        foreach (XAttribute attribute in source.Attributes())
+                            if (InvalidValue(attribute.Value, source, attribute))
+                                copy.Attribute(attribute.Name)?.Remove();
+                }
+                using XmlReader reader = preview.CreateReader();
+                return (element, (ShipComponent)serializer.Deserialize(reader));
+            }
+        }
+
+        bool InvalidValue(string value, XElement source, XAttribute attribute = null)
+        {
+            try
+            {
+                ContentPackEditorFieldSchema.ValidateScalar(
+                    value,
+                    ContentPackEditorFieldSchema.GetValueType(ship.Element, source, attribute)
+                );
+                return false;
+            }
+            catch (ArgumentException)
+            {
+                return true;
+            }
+        }
     }
 
     /// <summary>
@@ -167,36 +235,108 @@ internal static class ContentEditorContentSections
         ContentPackEditorRecord ship
     )
     {
-        if (ship.ShipHardpoints == null)
-            return Array.Empty<(XElement, Hardpoint)>();
-
-        using XmlReader reader = ship.Element.CreateReader();
-        var model = (CapitalShip)new GameSerializer(typeof(CapitalShip)).Deserialize(reader);
-        return ship.GetShipHardpoints()
-            .Zip(model.GetHardpoints(), (node, mount) => (node, mount))
+        return ReadShipComponents(ship)
+            .Where(entry => entry.Component is Hardpoint)
+            .Select(entry => (entry.Element, (Hardpoint)entry.Component))
             .ToArray();
     }
 
     /// <summary>
-    /// Shows the selected mount's active settings and writes optional fields only when edited.
+    /// Exposes the editable statistics of the selected component.
+    /// </summary>
+    internal static IEnumerable<ContentPackEditorField> ShipComponentFields(
+        ContentPackEditorRecord ship,
+        XElement part,
+        ShipComponent data
+    )
+    {
+        switch (data)
+        {
+            case ShieldGenerator:
+                yield return Field(nameof(ShieldGenerator.Capacity), typeof(int), "0");
+                yield return Field(
+                    nameof(ShieldGenerator.RechargeRate),
+                    typeof(int),
+                    "0",
+                    "Recharge rate"
+                );
+                break;
+            case Hyperdrive:
+                yield return Field(nameof(Hyperdrive.Rating), typeof(int), "0");
+                break;
+            case StarfighterBay:
+                yield return Field(nameof(StarfighterBay.Capacity), typeof(int), "0");
+                yield return Field(
+                    nameof(StarfighterBay.LaunchDelaySeconds),
+                    typeof(double?),
+                    "",
+                    "Launch delay (s)"
+                );
+                break;
+            case TractorBeam:
+                yield return Field(nameof(TractorBeam.Power), typeof(int), "0");
+                yield return Field(nameof(TractorBeam.Range), typeof(int), "0");
+                break;
+        }
+        yield return Field(nameof(ShipComponent.Health), typeof(double), "100", "Health");
+        yield return Field(nameof(ShipComponent.Targetable), typeof(bool), "false", "Targetable");
+
+        ContentPackEditorField Field(
+            string member,
+            Type type,
+            string fallback,
+            string label = null
+        ) => ShipComponentField(ship, part, member, type, fallback, label);
+    }
+
+    internal static ContentPackEditorField ShipComponentField(
+        ContentPackEditorRecord ship,
+        XElement component,
+        string member,
+        Type type,
+        string defaultValue = "",
+        string caption = null
+    )
+    {
+        XElement value = component.Element(member) ?? new XElement(member, defaultValue);
+        return new ContentPackEditorField(
+            ship,
+            value,
+            member,
+            attach: () =>
+            {
+                if (value.Parent == null)
+                    component.Add(value);
+            },
+            valueTypeOverride: type,
+            groupOverride: ComponentsSection,
+            caption: caption ?? ContentPackEditorField.FormatName(member),
+            detach: defaultValue.Length == 0 ? () => value.Remove() : null,
+            parentOverride: component
+        );
+    }
+
+    /// <summary>
+    /// Shows the selected bank's active settings and writes optional fields only when edited.
     /// </summary>
     /// <param name="record">The record being edited.</param>
     /// <param name="mount">The hardpoint being edited.</param>
     /// <param name="data">The current mount settings resolved from XML.</param>
     /// <param name="bankIndex">The selected bank in authored order.</param>
-    /// <returns>The editable settings for the selected hardpoint.</returns>
-    internal static IReadOnlyList<ContentPackEditorField> HardpointFields(
+    /// <returns>The editable settings for the selected bank.</returns>
+    internal static IReadOnlyList<ContentPackEditorField> WeaponBankFields(
         ContentPackEditorRecord record,
         XElement mount,
         Hardpoint data,
         int bankIndex = 0
     )
     {
-        XElement banks =
-            mount.Element(nameof(Hardpoint.Banks)) ?? new XElement(nameof(Hardpoint.Banks));
-        XElement bank =
-            banks.Elements("Bank").ElementAtOrDefault(bankIndex)
-            ?? new XElement("Bank", new XAttribute(nameof(WeaponBank.BankID), "main"));
+        XElement bank = mount
+            .Element(nameof(Hardpoint.Banks))
+            ?.Elements("Bank")
+            .ElementAtOrDefault(bankIndex);
+        if (bank == null)
+            return Array.Empty<ContentPackEditorField>();
         XElement projectile =
             bank.Element(nameof(WeaponBank.Projectile))
             ?? new XElement(nameof(WeaponBank.Projectile));
@@ -204,17 +344,9 @@ internal static class ContentEditorContentSections
             bank.Element(nameof(WeaponBank.RandomCooldownSeconds))
             ?? new XElement(nameof(WeaponBank.RandomCooldownSeconds));
         var fields = new List<ContentPackEditorField>();
-        string[] weaponSection = { HardpointsSection, nameof(Hardpoint) };
+        string[] weaponSection = { ComponentsSection, "Bank settings" };
         string[] timingSection = weaponSection.Append("Firing").ToArray();
 
-        Add(
-            mount,
-            typeof(Hardpoint),
-            nameof(Hardpoint.FacingDegrees),
-            weaponSection,
-            "0",
-            "Facing (degrees)"
-        );
         Add(
             bank,
             typeof(WeaponBank),
@@ -250,12 +382,11 @@ internal static class ContentEditorContentSections
             "",
             "Max cooldown (s)"
         );
-        if (
+        bool hasCooldown =
             data.Banks?.ElementAtOrDefault(bankIndex)?.RandomCooldownSeconds
             is { Min: not null }
-                or { Max: not null }
-        )
-        {
+                or { Max: not null };
+        if (hasCooldown || bank.Element(nameof(WeaponBank.FireIntervalSeconds)) != null)
             Add(
                 bank,
                 typeof(WeaponBank),
@@ -264,8 +395,8 @@ internal static class ContentEditorContentSections
                 "0",
                 "Time between shots (s)"
             );
+        if (hasCooldown || bank.Element(nameof(WeaponBank.Accuracy)) != null)
             Add(bank, typeof(WeaponBank), nameof(WeaponBank.Accuracy), timingSection, "");
-        }
         string[] projectileSection = weaponSection.Append("Projectile").ToArray();
         Add(
             projectile,
@@ -323,19 +454,8 @@ internal static class ContentEditorContentSections
         );
         fields.AddRange(
             record
-                .GetFields(mount)
-                .Where(ContentEditorInspectorLayout.IsUsedHardpointField)
-                .Where(field =>
-                    !field
-                        .XmlElement.AncestorsAndSelf()
-                        .Any(node =>
-                            node.Name == "Bank" && node != bank
-                            || node.Parent == mount
-                                && node.Name.LocalName
-                                    is nameof(Hardpoint.Position)
-                                        or nameof(Hardpoint.FiringArcs)
-                        )
-                )
+                .GetFields(bank, weaponSection)
+                .Where(ContentEditorInspectorLayout.IsUsedWeaponBankField)
                 .Where(field =>
                     !fields.Any(displayed =>
                         displayed.XmlElement == field.XmlElement
@@ -439,11 +559,6 @@ internal static class ContentEditorContentSections
                     attribute: attribute,
                     attach: () =>
                     {
-                        if (owner != mount)
-                        {
-                            Attach(mount, banks);
-                            Attach(banks, bank);
-                        }
                         if (owner == projectile || owner == cooldown)
                             Attach(bank, owner);
                         if (type == typeof(CombatEffect))
@@ -466,7 +581,7 @@ internal static class ContentEditorContentSections
                     },
                     valueTypeOverride: valueType,
                     itemNameOverride: valueType == typeof(List<string>) ? "Path" : null,
-                    groupOverride: HardpointsSection,
+                    groupOverride: ComponentsSection,
                     caption: caption ?? ContentPackEditorField.FormatName(member),
                     sectionPath: section,
                     detach: defaultValue.Length == 0 ? RemoveOptionalMember : null,
@@ -504,6 +619,22 @@ internal static class ContentEditorContentSections
                 owner.Add(member);
         }
     }
+
+    internal static IEnumerable<ContentPackEditorField> TurretFields(
+        ContentPackEditorRecord ship,
+        XElement mount
+    ) =>
+        ship.GetFields(mount)
+            .Where(field =>
+                field
+                    .XmlElement.AncestorsAndSelf()
+                    .FirstOrDefault(node => node.Parent == mount)
+                    ?.Name.LocalName
+                    is nameof(Hardpoint.YawPivot)
+                        or nameof(Hardpoint.PitchPivot)
+                        or nameof(Hardpoint.Targeting)
+                        or nameof(Hardpoint.Muzzles)
+            );
 
     /// <summary>
     /// Separates faction authoring tasks while retaining their existing XML documents.

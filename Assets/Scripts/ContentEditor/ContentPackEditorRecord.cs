@@ -55,7 +55,8 @@ public sealed class ContentPackEditorRecord
             .Select(element => new ContentPackEditorRecord(Catalog, element))
             .ToArray();
 
-    internal XElement ShipHardpoints => Element.Element("Components")?.Element("Hardpoints");
+    internal XElement ShipComponents => Element.Element("Components");
+    internal XElement ShipHardpoints => ShipComponents?.Element("Hardpoints");
 
     /// <summary>
     /// Wraps an existing record in its owning working catalog.
@@ -74,6 +75,22 @@ public sealed class ContentPackEditorRecord
     /// <returns>The ship's hardpoints in authored order.</returns>
     internal IEnumerable<XElement> GetShipHardpoints() =>
         ShipHardpoints?.Elements(nameof(Hardpoint)) ?? Enumerable.Empty<XElement>();
+
+    /// <summary>
+    /// Lists the installed hardpoints and systems in their respective authored orders.
+    /// </summary>
+    internal IEnumerable<XElement> GetShipComponents() =>
+        GetShipHardpoints()
+            .Concat(
+                ShipComponents
+                    ?.Elements()
+                    .Where(part =>
+                        typeof(ShipComponent).IsAssignableFrom(
+                            ContentPackEditorFieldSchema.GetValueType(Element, part)
+                        )
+                    )
+                    ?? Enumerable.Empty<XElement>()
+            );
 
     /// <summary>
     /// Gets the ship's GLB address and creates its XML parent when edited.
@@ -199,16 +216,26 @@ public sealed class ContentPackEditorRecord
     /// Projects a nested object's authored and optional fields without attaching absent members.
     /// </summary>
     /// <param name="owner">The attached object within this record.</param>
+    /// <param name="sections">Optional section headings for fields displayed inside this object.</param>
     /// <returns>The typed fields in their declared member order.</returns>
-    internal IReadOnlyList<ContentPackEditorField> GetFields(XElement owner)
+    internal IReadOnlyList<ContentPackEditorField> GetFields(
+        XElement owner,
+        IReadOnlyList<string> sections = null
+    )
     {
         if (owner == null)
             throw new ArgumentNullException(nameof(owner));
         if (owner != Element && !owner.Ancestors().Contains(Element))
             throw new ArgumentException("Choose an object in this record.", nameof(owner));
-        var fields = GetFields()
-            .Where(field => field.XmlElement.AncestorsAndSelf().Contains(owner))
-            .ToList();
+        var fields =
+            sections == null
+                ? GetFields()
+                    .Where(field => field.XmlElement.AncestorsAndSelf().Contains(owner))
+                    .ToList()
+                : owner
+                    .Elements()
+                    .SelectMany(element => CreateFields(element, string.Empty, sections))
+                    .ToList();
         Type ownerType =
             owner == Element
                 ? ContentPackEditorFieldSchema.GetRecordType(owner)

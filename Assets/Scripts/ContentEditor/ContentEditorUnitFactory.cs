@@ -15,20 +15,22 @@ internal static class ContentEditorUnitFactory
     private const string _components = "Components";
     private const string _hardpoints = "Hardpoints";
 
-    private static readonly string[] _capitalShipEquipment =
+    private static readonly string[] _capitalShipComponents =
     {
         nameof(Hardpoint),
         nameof(ShieldGenerator),
+        nameof(SublightEngine),
         nameof(Hyperdrive),
         nameof(StarfighterBay),
         nameof(TractorBeam),
         nameof(GravityWellGenerator),
     };
 
-    private static readonly string[] _starfighterEquipment =
+    private static readonly string[] _starfighterComponents =
     {
         nameof(Hardpoint),
         nameof(ShieldGenerator),
+        nameof(SublightEngine),
         nameof(Hyperdrive),
     };
 
@@ -36,35 +38,49 @@ internal static class ContentEditorUnitFactory
     /// Lists the components the inspector can add and edit for the selected unit.
     /// </summary>
     /// <param name="kind">The serialized unit type.</param>
-    /// <returns>The available equipment types.</returns>
-    internal static IReadOnlyList<string> GetShipEquipmentTypes(string kind) =>
+    /// <returns>The available component types.</returns>
+    internal static IReadOnlyList<string> GetShipComponentTypes(string kind) =>
         kind switch
         {
-            nameof(CapitalShip) => _capitalShipEquipment,
-            nameof(Starfighter) => _starfighterEquipment,
+            nameof(CapitalShip) => _capitalShipComponents,
+            nameof(Starfighter) => _starfighterComponents,
             _ => Array.Empty<string>(),
         };
 
     /// <summary>
-    /// Installs one explicitly requested component in a staged ship definition.
+    /// Installs one component and assigns a mod-scoped ID when it needs one.
     /// </summary>
-    /// <param name="ship">The staged ship definition.</param>
+    /// <param name="ship">The ship definition.</param>
     /// <param name="kind">The component to add.</param>
-    internal static void AddShipEquipment(XElement ship, string kind)
+    /// <param name="modID">The mod that owns the new component.</param>
+    /// <param name="position">The placement in ship coordinates, when available.</param>
+    /// <param name="facing">The initial bearing for a hardpoint.</param>
+    /// <returns>The installed component element.</returns>
+    internal static XElement AddShipComponent(
+        XElement ship,
+        string kind,
+        string modID,
+        System.Numerics.Vector3? position,
+        float facing
+    )
     {
-        if (!GetShipEquipmentTypes(ship.Name.LocalName).Contains(kind))
-            throw new ArgumentException("Choose equipment supported by this ship.", nameof(kind));
+        if (!GetShipComponentTypes(ship.Name.LocalName).Contains(kind))
+            throw new ArgumentException("Choose a component supported by this ship.", nameof(kind));
 
-        ShipComponent equipment = kind switch
+        XElement components = ship.Element(_components) ?? new XElement(_components);
+        XElement container =
+            kind == nameof(Hardpoint)
+                ? components.Element(_hardpoints) ?? new XElement(_hardpoints)
+                : components;
+        ShipComponent component = kind switch
         {
             nameof(Hardpoint) => new Hardpoint
             {
-                Banks = new List<WeaponBank>
-                {
-                    new() { BankID = "bank-1", WeaponType = HardpointWeaponType.LaserCannon },
-                },
+                FacingDegrees = facing,
+                Banks = new() { CreateWeaponBank("main") },
             },
             nameof(ShieldGenerator) => new ShieldGenerator { Capacity = 0, RechargeRate = 0 },
+            nameof(SublightEngine) => new SublightEngine(),
             nameof(Hyperdrive) => new Hyperdrive(),
             nameof(StarfighterBay) => new StarfighterBay(),
             nameof(TractorBeam) => new TractorBeam(),
@@ -72,18 +88,45 @@ internal static class ContentEditorUnitFactory
             _ => throw new ArgumentException("Choose a ship component.", nameof(kind)),
         };
 
-        XElement components = ship.Element(_components);
-        if (components == null)
-            ship.Add(components = new XElement(_components));
-        XElement container = components;
-        if (equipment is Hardpoint)
+        component.Position = position;
+        if (
+            ShipComponent.RequiresComponentID(component.GetType())
+            || container.Element(kind) != null
+        )
         {
-            container = components.Element(_hardpoints);
-            if (container == null)
-                components.Add(container = new XElement(_hardpoints));
+            HashSet<string> used = components
+                .Descendants()
+                .Attributes(nameof(ShipComponent.ComponentID))
+                .Select(attribute => attribute.Value)
+                .ToHashSet(StringComparer.Ordinal);
+            string prefix = component is Hardpoint ? "hardpoint" : "component";
+            component.ComponentID = ReserveID(used, modID, prefix);
         }
-        container.Add(Serialize(kind, equipment));
+        XElement installed = Serialize(kind, component);
+        if (components.Parent == null)
+            ship.Add(components);
+        if (container.Parent == null)
+            components.Add(container);
+        container.Add(installed);
+        return installed;
     }
+
+    internal static XElement CreateWeaponBank(ContentPackEditorCollection banks, string modID)
+    {
+        HashSet<string> used = banks
+            .Entries.Select(bank => (string)bank.Attribute(nameof(WeaponBank.BankID)))
+            .ToHashSet(StringComparer.Ordinal);
+        return Serialize(banks.ItemName, CreateWeaponBank(ReserveID(used, modID, "bank")));
+    }
+
+    private static WeaponBank CreateWeaponBank(string id) =>
+        new()
+        {
+            BankID = id,
+            WeaponType = HardpointWeaponType.LaserCannon,
+            Range = 1,
+            Projectile = new ProjectileData { Damage = 1 },
+        };
 
     /// <summary>
     /// Identifies the unit definitions supported by the authoring forms.
@@ -197,16 +240,19 @@ internal static class ContentEditorUnitFactory
         HashSet<string> used = new(identified.Keys, StringComparer.Ordinal);
         if (reservedIDs != null)
             used.UnionWith(reservedIDs);
-        string prefix = modID == null ? "component" : modID + "-component";
-        int suffix = 1;
         foreach (XElement part in newParts)
-        {
-            string id;
-            do id = FormattableString.Invariant($"{prefix}-{suffix++}");
-            while (!used.Add(id));
-            part.SetAttributeValue(nameof(ShipComponent.ComponentID), id);
-        }
+            part.SetAttributeValue(nameof(ShipComponent.ComponentID), ReserveID(used, modID));
         return newParts.Count > 0;
+    }
+
+    private static string ReserveID(HashSet<string> used, string modID, string kind = "component")
+    {
+        string prefix = modID == null ? kind : $"{modID}-{kind}";
+        int suffix = 1;
+        string id;
+        do id = FormattableString.Invariant($"{prefix}-{suffix++}");
+        while (!used.Add(id));
+        return id;
     }
 
     /// <summary>
@@ -421,36 +467,4 @@ internal static class ContentEditorUnitFactory
         ).Serialize(writer, value);
         return XElement.Parse(writer.ToString());
     }
-
-    /// <summary>
-    /// Creates an editable weapon mount with one active bank.
-    /// </summary>
-    /// <param name="componentID">The new ship-local component identity.</param>
-    /// <param name="facing">The mount's ship-relative bearing in degrees.</param>
-    /// <param name="position">The mount's position in authored ship coordinates.</param>
-    /// <returns>The serialized hardpoint with its initial laser bank.</returns>
-    internal static XElement CreateHardpoint(
-        string componentID,
-        float facing,
-        System.Numerics.Vector3? position = null
-    ) =>
-        Serialize(
-            nameof(Hardpoint),
-            new Hardpoint
-            {
-                ComponentID = componentID,
-                Position = position ?? System.Numerics.Vector3.Zero,
-                FacingDegrees = facing,
-                Banks = new()
-                {
-                    new WeaponBank
-                    {
-                        BankID = "main",
-                        WeaponType = HardpointWeaponType.LaserCannon,
-                        Range = 1,
-                        Projectile = new ProjectileData { Damage = 1 },
-                    },
-                },
-            }
-        );
 }

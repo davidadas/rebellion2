@@ -47,7 +47,13 @@ namespace Rebellion.Tests.ContentEditor
                     + "</Components></CapitalShip></CapitalShips>"
             );
 
-            var fields = ContentEditorInspectorLayout.GetFields(catalog.Records.Single());
+            ContentPackEditorRecord ship = catalog.Records.Single();
+            var part = ContentEditorContentSections.ReadShipComponents(ship).Single();
+            var fields = ContentEditorContentSections.ShipComponentFields(
+                ship,
+                part.Element,
+                part.Component
+            );
             Assert.AreEqual("1", fields.Single(field => field.MemberName == "Power").Value);
             Assert.AreEqual("20", fields.Single(field => field.MemberName == "Range").Value);
         }

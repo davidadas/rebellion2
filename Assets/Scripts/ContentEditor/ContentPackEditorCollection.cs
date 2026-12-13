@@ -14,6 +14,7 @@ public sealed class ContentPackEditorCollection
     internal XElement Element { get; }
     internal XElement Owner { get; }
     internal Type ItemType { get; }
+    internal string ItemName { get; }
     public string Name => Element.Name.LocalName;
     public string Key { get; }
     internal IReadOnlyList<XElement> Entries => Element.Elements().ToArray();
@@ -39,8 +40,10 @@ public sealed class ContentPackEditorCollection
                 : ContentPackEditorFieldSchema.GetValueType(record.Element, owner);
         XElement firstMissing = null;
         XElement attachTo = null;
+        string itemName = null;
         foreach (string member in path)
         {
+            itemName = SerializationMetadata.GetCollectionItemName(type, member);
             type =
                 SerializationMetadata.GetElementType(type, member)
                 ?? throw new ArgumentException("Unknown collection path.", nameof(path));
@@ -62,6 +65,7 @@ public sealed class ContentPackEditorCollection
         ItemType =
             ContentPackEditorFieldSchema.GetItemType(type)
             ?? throw new ArgumentException("Choose a collection.", nameof(path));
+        ItemName = itemName ?? SerializationMetadata.GetElementName(ItemType);
         if (TypeHelper.IsScalar(ItemType))
             throw new ArgumentException("Choose an object collection.", nameof(path));
         attach = () =>

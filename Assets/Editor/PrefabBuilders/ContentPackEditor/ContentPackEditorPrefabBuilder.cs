@@ -384,7 +384,7 @@ public static class ContentPackEditorPrefabBuilder
             "Missions",
             "Cutscenes",
             ContentEditorContentSections.ModelSection,
-            ContentEditorContentSections.HardpointsSection,
+            ContentEditorContentSections.ComponentsSection,
         };
         Button[] tabButtons = new Button[sections.Length];
         for (int i = 0; i < sections.Length; i++)
@@ -424,8 +424,8 @@ public static class ContentPackEditorPrefabBuilder
         tabButtons[13].name = "ModelTab";
         Assign(view, "modelTab", tabButtons[13]);
         tabButtons[13].gameObject.SetActive(false);
-        tabButtons[14].name = "HardpointsTab";
-        Assign(view, "hardpointsTab", tabButtons[14]);
+        tabButtons[14].name = "ComponentsTab";
+        Assign(view, "componentsTab", tabButtons[14]);
         tabButtons[14].gameObject.SetActive(false);
         Button[] generationTabs = ContentPackEditorView
             .GenerationSections.Select(
@@ -457,6 +457,7 @@ public static class ContentPackEditorPrefabBuilder
         Assign(form, "previewImage", image);
         BuildModelWorkspace(form, fields.ScrollArea.ContentRoot, root.transform);
         BuildFiringArcWorkspace(form, fields.ScrollArea.ContentRoot);
+        BuildComponentsWorkspace(form, fields.ScrollArea.ContentRoot);
         Stretch((RectTransform)fields.transform, 0, 136, 0, 0);
         preview.SetParent(fields.ScrollArea.ContentRoot, false);
         Rect(preview, 0, 0, 280, 160);
@@ -928,7 +929,7 @@ public static class ContentPackEditorPrefabBuilder
         Assign(form, "fitCombatMapButton", fitMap);
         Assign(form, "fitCombatMapLabel", fitMap.GetComponentInChildren<TMP_Text>());
 
-        Button draw = Button("DrawArc", card.transform, "Draw arc");
+        Button draw = Button("DrawArc", card.transform, "Edit arc");
         Assign(form, "drawArcButton", draw);
         Assign(form, "drawArcLabel", draw.GetComponentInChildren<TMP_Text>());
         panel.gameObject.SetActive(false);
@@ -947,13 +948,13 @@ public static class ContentPackEditorPrefabBuilder
         heading.fontStyle = FontStyles.Bold;
         Row(heading.rectTransform, 0, 28, right: 180);
 
-        Button options = PlainButton("FiringArcOptions", panel, "Details");
+        Button options = PlainButton("FiringArcOptions", panel, "Angles");
         RectTransform optionsRect = (RectTransform)options.transform;
         optionsRect.anchorMin = optionsRect.anchorMax = optionsRect.pivot = Vector2.one;
         optionsRect.anchoredPosition = Vector2.zero;
         optionsRect.sizeDelta = new Vector2(92, 28);
 
-        Button reset = PlainButton("ResetFiringArc", panel, "Reset arc");
+        Button reset = PlainButton("ResetFiringArc", panel, "Reset");
         RectTransform resetRect = (RectTransform)reset.transform;
         resetRect.anchorMin = resetRect.anchorMax = resetRect.pivot = Vector2.one;
         resetRect.anchoredPosition = new Vector2(-100, 0);
@@ -975,7 +976,7 @@ public static class ContentPackEditorPrefabBuilder
         fullRect.sizeDelta = new Vector2(120, 27);
 
         RectTransform details = Layer("FiringArcOptionsContent", panel);
-        Row(details, 59, 110);
+        Row(details, 99, 54);
         RectTransform angles = Layer("FiringArcAngles", details);
         Row(angles, 0, 54);
         AddAngle("bearing", "Aim offset", 0);
@@ -983,7 +984,7 @@ public static class ContentPackEditorPrefabBuilder
         AddAngle("bottom", "Bottom", 2);
         AddAngle("top", "Top", 3);
 
-        RectTransform actions = ActionRow(details, 62, 32);
+        RectTransform actions = ActionRow(panel, 59, 32);
         HorizontalLayoutGroup layout = actions.GetComponent<HorizontalLayoutGroup>();
         layout.spacing = 8;
         layout.childControlWidth = layout.childForceExpandWidth = true;
@@ -992,9 +993,10 @@ public static class ContentPackEditorPrefabBuilder
         Assign(editor, "options", options);
         Assign(editor, "optionsLabel", options.GetComponentInChildren<TMP_Text>());
         Assign(editor, "details", details);
+        Assign(editor, "arcActions", actions);
         Assign(editor, "summary", summary);
         Assign(editor, "region", region);
-        Assign(editor, "addFire", Button("AddFireArc", actions, "Add fire"));
+        Assign(editor, "addFire", Button("AddFireArc", actions, "Add arc"));
         Assign(editor, "addBlock", Button("AddBlockedArc", actions, "Add block"));
         Assign(editor, "remove", Button("RemoveFiringArc", actions, "Remove"));
         Assign(editor, "reset", reset);
@@ -1146,10 +1148,49 @@ public static class ContentPackEditorPrefabBuilder
     }
 
     /// <summary>
-    /// Authors the starting-message browser using shared search, scrolling, and selectable rows.
+    /// Builds the equipment list and its actions alongside the ship preview.
     /// </summary>
-    /// <param name="fields">The inspector's scroll layout.</param>
-    /// <param name="form">The owner of message selection and editing.</param>
+    /// <param name="form">The owner of the selected ship.</param>
+    /// <param name="parent">The inspector's content root.</param>
+    private static void BuildComponentsWorkspace(ContentEditorFormView form, Transform parent)
+    {
+        ScrollAreaLayout list = Scroll("InstalledComponents", parent, scrollbarWidth: 12);
+        RectTransform root = Layer("ComponentRowTemplate", list.ScrollArea.ContentRoot);
+        Rect(root, 0, 0, 248, 34);
+        RawImage hitArea = root.gameObject.AddComponent<RawImage>();
+        BindColor(hitArea, ContentEditorColorRole.Input);
+        TextMeshProUGUI caption = Label("PartName", root, "", 14);
+        Stretch(caption.rectTransform, 10, 0, 10, 0);
+        caption.alignment = TextAlignmentOptions.MidlineLeft;
+        caption.textWrappingMode = TextWrappingModes.NoWrap;
+        caption.overflowMode = TextOverflowModes.Ellipsis;
+        caption.raycastTarget = false;
+        ContentEditorComponentRowView row =
+            root.gameObject.AddComponent<ContentEditorComponentRowView>();
+        Assign(row, "hitArea", hitArea);
+        Assign(row, "caption", caption);
+        root.gameObject.SetActive(false);
+        list.gameObject.SetActive(false);
+
+        Button add = Button("AddShipComponent", parent, "Add component");
+        AddDropdownArrow(add.transform);
+        RectTransform addLabel = add.GetComponentInChildren<TMP_Text>().rectTransform;
+        addLabel.offsetMax = new Vector2(-23, addLabel.offsetMax.y);
+        add.gameObject.SetActive(false);
+        Button remove = PlainButton("RemoveShipComponent", parent, "Remove");
+        remove.gameObject.SetActive(false);
+        TMP_Dropdown filter = Dropdown("ComponentFilter", parent);
+        filter.gameObject.SetActive(false);
+        Assign(form, "componentListScroll", list);
+        Assign(form, "componentRowTemplate", row);
+        Assign(form, "addShipComponentButton", add);
+        Assign(form, "removeShipComponentButton", remove);
+        Assign(form, "componentFilterDropdown", filter);
+    }
+
+    /// <summary>
+    /// Builds the searchable message list and its inspector preview.
+    /// </summary>
     private static void BuildMessageBrowser(ScrollAreaLayout fields, ContentEditorFormView form)
     {
         RectTransform browser = Layer("MessageBrowser", fields.transform);

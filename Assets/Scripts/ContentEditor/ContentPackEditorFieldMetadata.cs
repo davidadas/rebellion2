@@ -701,6 +701,13 @@ internal static class ContentPackEditorFieldMetadata
     internal static ContentPackEditorMediaType GetMediaType(ContentPackEditorField field)
     {
         if (
+            field.MemberName
+            is nameof(ShipComponent.ModelNodePath)
+                or nameof(ShipComponent.DestroyedModelNodePath)
+                or nameof(ShipComponent.ExplosionOriginNodePath)
+        )
+            return ContentPackEditorMediaType.None;
+        if (
             IsShipModelPath(field)
             || field.ContainerType == typeof(CombatEffect)
                 && field.MemberName == nameof(CombatEffect.ModelPath)
@@ -822,6 +829,14 @@ internal static class ContentPackEditorFieldMetadata
             if (owner == typeof(StarfighterBay))
                 return "Capacity";
             if (owner == typeof(WeaponBank) || owner == typeof(ProjectileData))
+                return "Weapons";
+            if (
+                member
+                is nameof(CapitalShip.DetectionRating)
+                    or nameof(CapitalShip.SectorSuppression)
+            )
+                return "Combat";
+            if (member == nameof(CapitalShip.CanDestroyPlanets))
                 return "Weapons";
         }
         if (field.Record.Kind == "Faction")

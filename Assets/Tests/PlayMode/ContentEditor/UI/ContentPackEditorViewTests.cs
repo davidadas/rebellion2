@@ -19,7 +19,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         private const string _officerFinder = "Finder window (officers)";
 
         [UnityTest]
-        public IEnumerator Hardpoints_PointerControlsRemainUsableAcrossFrames()
+        public IEnumerator Components_PointerControlsRemainUsableAcrossFrames()
         {
             ContentPackEditorCatalog roster = project
                 .GetCatalogs()
@@ -44,36 +44,60 @@ namespace Rebellion.Tests.ContentEditor.UI
                     .Records.First()
             );
             view.GetComponentsInChildren<Button>()
-                .Single(button => button.name == "HardpointsTab")
+                .Single(button => button.name == "ComponentsTab")
                 .onClick.Invoke();
             yield return null;
 
             GameObject testEvents =
                 EventSystem.current == null
-                    ? new GameObject("Hardpoint events", typeof(EventSystem))
+                    ? new GameObject("Component events", typeof(EventSystem))
                     : null;
             try
             {
-                CollectionEditorView mounts = view.GetComponentsInChildren<CollectionEditorView>()
-                    .Single();
-                TMP_Dropdown picker = mounts.GetComponentInChildren<TMP_Dropdown>();
+                TMP_Dropdown filter = view.GetComponentsInChildren<TMP_Dropdown>()
+                    .Single(dropdown => dropdown.name == "ComponentFilter");
                 PointerEventData pointer = new(EventSystem.current)
                 {
                     button = PointerEventData.InputButton.Left,
                 };
-                picker.OnPointerClick(pointer);
-                Assert.IsTrue(picker.IsExpanded);
+                filter.OnPointerClick(pointer);
+                Assert.IsTrue(filter.IsExpanded);
                 yield return null;
-                Assert.IsTrue(picker.IsExpanded, "The open picker must survive an idle frame.");
+                Assert.IsTrue(
+                    filter.IsExpanded,
+                    "The component filter must survive an idle frame."
+                );
+                filter.Hide();
+                filter.value = 1;
+                view.GetComponentsInChildren<ContentEditorComponentRowView>()
+                    .Single(row => row.Index == 1)
+                    .OnPointerDown(pointer);
 
-                picker.value = 1;
-                Button add = mounts
-                    .GetComponentsInChildren<Button>()
-                    .Single(button => button.name == "Add");
+                TMP_Dropdown attachment = view.GetComponentsInChildren<CollectionEditorView>()
+                    .Single(control => control.name == "ComponentAttachment")
+                    .GetComponentInChildren<TMP_Dropdown>();
+                Assert.That(attachment.options, Has.Count.EqualTo(1));
+                attachment.OnPointerClick(pointer);
+                Assert.IsTrue(attachment.IsExpanded);
+                yield return null;
+                Assert.IsTrue(
+                    attachment.IsExpanded,
+                    "The attachment picker must survive an idle frame."
+                );
+                attachment.Hide();
+
+                Button add = view.GetComponentsInChildren<Button>()
+                    .Single(button => button.name == "AddShipComponent");
                 add.OnPointerDown(pointer);
                 yield return null;
                 add.OnPointerUp(pointer);
                 add.OnPointerClick(pointer);
+                yield return null;
+                view.GetComponentsInChildren<ContextMenuCommandView>()
+                    .Single(command =>
+                        command.GetComponentInChildren<TMP_Text>().text == "Hardpoint"
+                    )
+                    .OnPointerClick(pointer);
                 XElement[] hardpoints = XElement
                     .Parse(roster.Document.Text)
                     .Elements("CapitalShip")
@@ -82,6 +106,27 @@ namespace Rebellion.Tests.ContentEditor.UI
                     .ToArray();
                 Assert.That(hardpoints, Has.Length.EqualTo(3));
                 Assert.That((float)hardpoints.Last().Element("FacingDegrees"), Is.EqualTo(270f));
+
+                Button addBank = view.GetComponentsInChildren<Button>()
+                    .Single(button =>
+                        button.GetComponentInChildren<TMP_Text>()?.text == "Add bank"
+                    );
+                addBank.OnPointerDown(pointer);
+                yield return null;
+                addBank.OnPointerUp(pointer);
+                addBank.OnPointerClick(pointer);
+                Assert.That(
+                    XElement
+                        .Parse(roster.Document.Text)
+                        .Elements("CapitalShip")
+                        .First()
+                        .Descendants("Hardpoint")
+                        .Last()
+                        .Element("Banks")
+                        .Elements("Bank")
+                        .Count(),
+                    Is.EqualTo(2)
+                );
             }
             finally
             {

@@ -67,12 +67,16 @@ public sealed class CollectionEditorView : MonoBehaviour
     /// <param name="selected">The selected entry index.</param>
     /// <param name="addCaption">The creation action, or null for a selection-only control.</param>
     /// <param name="compact">Whether to use the compact arrangement.</param>
+    /// <param name="emptyCaption">The text displayed when the collection has no entries.</param>
+    /// <param name="removeCaption">The optional label for the removal action.</param>
     public void Render(
         string title,
         IReadOnlyList<string> names,
         int selected,
         string addCaption,
-        bool compact = false
+        bool compact = false,
+        string emptyCaption = "No entries",
+        string removeCaption = null
     )
     {
         Bind();
@@ -80,13 +84,10 @@ public sealed class CollectionEditorView : MonoBehaviour
         add.gameObject.SetActive(addCaption != null);
         remove.gameObject.SetActive(addCaption != null);
         add.GetComponentInChildren<TMP_Text>(true).text = addCaption ?? string.Empty;
-        remove.GetComponentInChildren<TMP_Text>(true).text = compact ? "Remove" : "Delete entry";
+        remove.GetComponentInChildren<TMP_Text>(true).text =
+            removeCaption ?? (compact ? "Remove" : "Delete entry");
         entries.ClearOptions();
-        entries.AddOptions(
-            names.Count == 0
-                ? new List<string> { compact ? "No hardpoints" : "No entries" }
-                : names.ToList()
-        );
+        entries.AddOptions(names.Count == 0 ? new List<string> { emptyCaption } : names.ToList());
         SetSelectionWithoutNotify(selected);
         entries.interactable = names.Count > 0;
         remove.interactable = names.Count > 0;

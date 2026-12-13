@@ -355,7 +355,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .Records.First(record => record.ID == "CSAL001");
             SelectRecord(ship);
             view.GetComponentsInChildren<Button>(true)
-                .Single(button => button.name == "HardpointsTab")
+                .Single(button => button.name == "ComponentsTab")
                 .onClick.Invoke();
             var arc = view.GetComponentInChildren<ContentEditorFiringArc>();
             UIComponentTestHelper.InvokeLifecycle(arc, "Awake");
@@ -467,25 +467,34 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
-        public void SelectHardpoint_RejectedDraft_KeepsPickerAlignedUntilDiscard()
+        public void SelectComponent_RejectedDraft_KeepsSelectionUntilDiscard()
         {
             ContentPackEditorRecord ship = FindTestShip();
-            project.AddHardpoint(ship, 90, null);
+            ship.ShipHardpoints.Elements().Skip(1).Remove();
+            int index = ship.GetShipHardpoints().Count();
+            project.AddShipComponent(ship, nameof(Hardpoint), facing: 90);
             ContentEditorFormView form = OpenHardpoints(ship);
             TMP_InputField range = HardpointRangeInput();
             range.SetTextWithoutNotify("-");
-            TMP_Dropdown picker = HardpointPicker(form, "Hardpoint");
-
-            picker.value = 1;
-            Assert.That(picker.value, Is.Zero);
+            SelectPart();
+            Assert.That(form.ComponentSelection.Index, Is.Zero);
             ClickNavigationDecision("Keep editing");
-            Assert.That(form.HardpointSelection.Index, Is.Zero);
+            Assert.That(form.ComponentSelection.Index, Is.Zero);
             Assert.That(range.text, Is.EqualTo("-"));
 
-            picker.value = 1;
+            SelectPart();
             ClickNavigationDecision("Discard");
-            Assert.That(HardpointPicker(form, "Hardpoint").value, Is.EqualTo(1));
-            Assert.That(form.HardpointSelection.Index, Is.EqualTo(1));
+            Assert.That(form.ComponentSelection.Index, Is.EqualTo(index));
+
+            void SelectPart() =>
+                form.GetComponentsInChildren<ContentEditorComponentRowView>()
+                    .Single(row => row.Index == index)
+                    .OnPointerDown(
+                        new PointerEventData(EventSystem.current)
+                        {
+                            button = PointerEventData.InputButton.Left,
+                        }
+                    );
         }
 
         [Test]
@@ -505,7 +514,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             ClickNavigationDecision("Discard");
 
             Assert.That(HardpointPicker(form, "Weapon bank").value, Is.EqualTo(1));
-            Assert.That(form.HardpointSelection.BankIndex, Is.EqualTo(1));
+            Assert.That(form.ComponentSelection.BankIndex, Is.EqualTo(1));
         }
 
         [Test]
@@ -630,7 +639,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         {
             SelectRecord(ship);
             view.GetComponentsInChildren<Button>(true)
-                .Single(button => button.name == "HardpointsTab")
+                .Single(button => button.name == "ComponentsTab")
                 .onClick.Invoke();
             return view.GetComponentInChildren<ContentEditorFormView>();
         }
@@ -930,7 +939,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             workspace.RenderProject(project, assets);
             Assert.That(VisibleRange(), Is.EqualTo("41.75"));
             Assert.That(
-                view.GetComponentsInChildren<Button>()
+                view.GetComponentsInChildren<Button>(true)
                     .Single(button => button.name == "FitCombatMap")
                     .transform.parent.name,
                 Is.EqualTo("ModelActions")
@@ -949,29 +958,47 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .GetCatalogs()
                 .First(catalog => catalog.Name == "Capital ships")
                 .Records.First();
-            ship.ShipHardpoints.ReplaceWith(
-                new XElement(
-                    "Hardpoints",
-                    ContentEditorUnitFactory.CreateHardpoint("bow", 0),
-                    ContentEditorUnitFactory.CreateHardpoint("port", 270)
-                )
+            ship.ShipHardpoints.Remove();
+            XElement bow = ContentEditorUnitFactory.AddShipComponent(
+                ship.Element,
+                nameof(Hardpoint),
+                null,
+                null,
+                0
             );
+            bow.SetAttributeValue("ComponentID", "bow");
+            XElement port = ContentEditorUnitFactory.AddShipComponent(
+                ship.Element,
+                nameof(Hardpoint),
+                null,
+                null,
+                270
+            );
+            port.SetAttributeValue("ComponentID", "port");
             ship.Element.Element("Model")?.Remove();
             SelectRecord(ship);
             view.GetComponentsInChildren<Button>(true)
-                .Single(button => button.name == "HardpointsTab")
+                .Single(button => button.name == "ComponentsTab")
                 .onClick.Invoke();
             Assert.IsFalse(project.IsDirty);
 
-            CollectionEditorView[] controls = view.GetComponentInChildren<ContentEditorFormView>()
-                .GetComponentsInChildren<CollectionEditorView>();
-            CollectionEditorView mounts = controls[0];
-            TMP_Dropdown picker = mounts.GetComponentInChildren<TMP_Dropdown>();
-            picker.value = 1;
-            mounts
-                .GetComponentsInChildren<Button>()
-                .Single(button => button.GetComponentInChildren<TMP_Text>().text == "Add hardpoint")
+            var click = new PointerEventData(EventSystem.current)
+            {
+                button = PointerEventData.InputButton.Left,
+            };
+            view.GetComponentsInChildren<ContentEditorComponentRowView>()
+                .Single(row => row.Index == 1)
+                .OnPointerDown(click);
+            view.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "AddShipComponent")
                 .onClick.Invoke();
+            view.GetComponentsInChildren<ContextMenuCommandView>()
+                .Single(command =>
+                    command
+                        .GetComponentsInChildren<TMP_Text>()
+                        .Any(label => label.text == "Hardpoint")
+                )
+                .OnPointerClick(click);
             XElement added = ship.GetShipHardpoints().Last();
             Assert.AreEqual("hardpoint-1", (string)added.Attribute("ComponentID"));
             Assert.AreEqual(270, (int)added.Element("FacingDegrees"));
@@ -981,9 +1008,8 @@ namespace Rebellion.Tests.ContentEditor.UI
                 (string)added.Element("Banks").Element("Bank").Attribute("BankID")
             );
 
-            mounts
-                .GetComponentsInChildren<Button>()
-                .Single(button => button.name == "Delete")
+            view.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "RemoveShipComponent")
                 .onClick.Invoke();
             Assert.That(ship.GetShipHardpoints().Count(), Is.EqualTo(2));
             Assert.IsTrue(project.Undo());
@@ -1582,7 +1608,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
-        public void DiscardCurrentProject_MissingBasePack_RebindsTheHardpointsTab()
+        public void DiscardCurrentProject_MissingBasePack_RebindsTheComponentsTab()
         {
             project = ContentEditorTestData.CreateProject(Path.Combine(folder, "missing-base"));
             Directory.CreateDirectory(Path.Combine(project.ContentRootPath, "Packs"));
@@ -1620,14 +1646,12 @@ namespace Rebellion.Tests.ContentEditor.UI
                         method.CreateDelegate(typeof(Action<Action, bool>), controller);
                 Assert.Throws<ContentPackNotFoundException>(() => discard(() => { }, false));
                 view.GetComponentsInChildren<Button>()
-                    .Single(button => button.name == "HardpointsTab")
+                    .Single(button => button.name == "ComponentsTab")
                     .onClick.Invoke();
 
                 Assert.IsTrue(
                     view.GetComponentsInChildren<Button>()
-                        .Any(button =>
-                            button.GetComponentInChildren<TMP_Text>()?.text == "Add hardpoint"
-                        )
+                        .Any(button => button.name == "AddShipComponent")
                 );
             }
             finally
@@ -1638,37 +1662,50 @@ namespace Rebellion.Tests.ContentEditor.UI
             }
         }
 
-        [TestCase("CapitalShip", true)]
-        [TestCase("Starfighter", false)]
-        public void Render_EmptyHardpoints_ShowsMountEditorForCapitalShips(
-            string kind,
-            bool visible
-        )
+        [TestCase("CapitalShip")]
+        [TestCase("Starfighter")]
+        public void Render_NoComponents_ShowsTheAddActionForBothShipTypes(string kind)
         {
             ContentPackEditorRecord unit = project
                 .GetCatalogs()
                 .SelectMany(catalog => catalog.Records)
                 .First(record => record.Kind == kind);
-            unit.ShipHardpoints?.Remove();
+            unit.ShipComponents?.Remove();
             unit.Element.Element("Model")?.Remove();
             SelectRecord(unit);
             Button tab = view.GetComponentsInChildren<Button>(true)
-                .Single(button => button.name == "HardpointsTab");
-            Assert.AreEqual(visible, tab.gameObject.activeInHierarchy);
-            if (visible)
-            {
-                tab.onClick.Invoke();
-                CollectionEditorView mounts = view.GetComponentsInChildren<CollectionEditorView>()
-                    .Single();
-                TMP_Dropdown picker = mounts.GetComponentInChildren<TMP_Dropdown>();
-                Assert.That(picker.interactable, Is.False);
-                mounts
-                    .GetComponentsInChildren<Button>()
-                    .Single(button => button.name == "Add")
-                    .onClick.Invoke();
-                Assert.That(picker.options, Has.Count.EqualTo(1));
-                Assert.That(picker.interactable, Is.True);
-            }
+                .Single(button => button.name == "ComponentsTab");
+            Assert.IsTrue(tab.gameObject.activeInHierarchy);
+            tab.onClick.Invoke();
+            Assert.That(view.GetComponentsInChildren<ContentEditorComponentRowView>(), Is.Empty);
+            view.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "AddShipComponent")
+                .onClick.Invoke();
+            view.GetComponentsInChildren<ContextMenuCommandView>()
+                .Single(command => command.GetComponentInChildren<TMP_Text>().text == "Hardpoint")
+                .OnPointerClick(
+                    new PointerEventData(EventSystem.current)
+                    {
+                        button = PointerEventData.InputButton.Left,
+                    }
+                );
+            Assert.That(
+                view.GetComponentsInChildren<ContentEditorComponentRowView>(),
+                Has.Length.EqualTo(1)
+            );
+            Assert.That(
+                view.GetComponentInChildren<ContentEditorFormView>().ComponentSelection.Index,
+                Is.Zero
+            );
+            view.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "ChangeModel")
+                .onClick.Invoke();
+            Assert.IsTrue(
+                view.GetComponentsInChildren<Button>()
+                    .Single(button => button.name == "ModelTab")
+                    .transform.Find("Selection")
+                    .gameObject.activeSelf
+            );
         }
 
         [Test]
