@@ -293,17 +293,16 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
     /// </summary>
     /// <param name="exception">The failure whose details are also written to the application log.</param>
     /// <param name="label">The corrective action's visible label.</param>
-    /// <param name="correction">The repair, navigation, or retry action, or null to open diagnostics.</param>
+    /// <param name="correction">The repair, navigation, or retry action, when available.</param>
     /// <param name="note">Additional context that helps the user choose the correction.</param>
     internal void ShowError(
         Exception exception,
-        string label = "Open log",
+        string label = null,
         Action correction = null,
         string note = null
     )
     {
         GameLogger.Warning(exception.ToString());
-        correction ??= view.RequestDiagnostics;
         view.ShowFailure(exception.Message, label, correction, note);
     }
 
@@ -652,9 +651,11 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
             else
                 ShowError(
                     failure,
-                    retry == null ? "Open log" : "Retry operation",
+                    retry == null ? null : "Retry operation",
                     retry,
-                    "Review the installed library before retrying if the operation had already finished."
+                    retry == null
+                        ? null
+                        : "Review the installed library before retrying if the operation had already finished."
                 );
         }
     }

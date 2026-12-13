@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using Rebellion.Game.GameEvents;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -27,6 +28,7 @@ public sealed class ContentEditorRecordRowView : SelectableListRowView
     [SerializeField]
     private RawImage thumbnail;
     private Action<ContentEditorTreeNode> expandRequested;
+    private OverflowTextTooltipTrigger overflowTooltip;
     private ContentAssets thumbnailAssets;
     private string thumbnailAddress;
     private bool smoothThumbnail;
@@ -58,6 +60,7 @@ public sealed class ContentEditorRecordRowView : SelectableListRowView
             || thumbnail == null
         )
             throw new MissingReferenceException(name + " has incomplete content-row references.");
+        overflowTooltip = GetComponent<OverflowTextTooltipTrigger>();
         disclosureButton.onClick.AddListener(() => expandRequested?.Invoke(Node));
         bound = true;
     }
@@ -99,6 +102,8 @@ public sealed class ContentEditorRecordRowView : SelectableListRowView
         Node = node;
         expandRequested = onExpand;
         caption.text = node.Caption;
+        if (overflowTooltip != null)
+            overflowTooltip.enabled = node.Record?.Kind != nameof(GameEvent);
         caption
             .GetComponent<ContentEditorColorBinding>()
             .SetRole(

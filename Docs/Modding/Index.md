@@ -18,6 +18,10 @@ When the editor reopens a project at launch, it selects the first officer if one
 The editor starts in **Full mode**, showing every category and tab. Choose **Simplified mode**
 above the sidebar search for the core faction, galaxy, and unit tools. Your choice is remembered.
 
+Valid field edits are applied to the open project. If leaving an inspector would lose pending
+input, choose **Discard** to continue or **Keep editing** to return to it. **Save** writes the
+project to disk.
+
 ### 1. Find the Mods directory
 
 Run Rebellion 2 once so the installer or launcher can finish creating the game directories. Open

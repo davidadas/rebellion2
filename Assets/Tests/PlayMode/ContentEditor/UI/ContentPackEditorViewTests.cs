@@ -90,7 +90,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [UnityTest]
-        public IEnumerator RenderProject_EventMessage_ShowsTheBackgroundInItsRow()
+        public IEnumerator RenderProject_EventRow_ShowsItsThumbnailAndSkipsTheOverflowTooltip()
         {
             ContentPackEditorCatalog events = project
                 .GetCatalogs()
@@ -122,6 +122,10 @@ namespace Rebellion.Tests.ContentEditor.UI
 
             Assert.That(expected, Is.Not.Null);
             Assert.That(GetThumbnail(id), Is.SameAs(expected));
+            ContentEditorRecordRowView row =
+                view.GetComponentsInChildren<ContentEditorRecordRowView>()
+                    .Single(item => item.Node?.Caption == id);
+            Assert.That(row.GetComponent<OverflowTextTooltipTrigger>().enabled, Is.False);
         }
 
         [UnityTest]

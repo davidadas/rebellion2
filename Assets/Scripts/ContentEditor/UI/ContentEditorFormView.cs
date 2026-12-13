@@ -316,6 +316,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     public event Action<ContentPackEditorField, string, Vector2Int?> PreviewRequested;
     public event Action<ContentPackEditorField> AssetEditRequested;
     public event Action<string> SectionRequested;
+    internal event Action<Action> NavigationRequested;
     public event Action<
         IReadOnlyList<ContentEditorArtworkPlacementChange>
     > ArtworkPlacementSubmitted;
@@ -337,6 +338,24 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         fieldViews.FirstOrDefault(view =>
             view.gameObject.activeInHierarchy && view.HasRejectedDraft
         );
+    internal bool HasPendingEdits =>
+        RejectedField != null
+        || colorPickers.Any(picker => picker.HasDraft)
+        || firingArcEditor?.HasDraft == true;
+
+    /// <summary>
+    /// Restores the accepted values for the local inputs that still have edits.
+    /// </summary>
+    internal void DiscardPendingEdits()
+    {
+        foreach (ContentEditorFieldView row in fieldViews.ToArray())
+            if (row.isActiveAndEnabled && row.HasRejectedDraft)
+                row.RevertDraft();
+        foreach (ContentEditorColorPickerView picker in colorPickers)
+            if (picker.HasDraft)
+                picker.RevertDraft();
+        firingArcEditor?.DiscardRejectedDraft();
+    }
 
     /// <summary>
     /// Connects the authored form controls before displaying any fields.
@@ -407,6 +426,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             fitCombatMapButton.onClick.AddListener(modelPreview.ToggleRangeView);
             drawArcButton.onClick.AddListener(modelPreview.ToggleArcDrawing);
             firingArcEditor.LayoutChanged += RefreshFiringArcLayout;
+            firingArcEditor.NavigationRequested += RequestNavigation;
             changeModelButton.onClick.AddListener(ImportCurrentModel);
         }
         fieldScroll.WidthChanged += HandleWidthChanged;
@@ -468,6 +488,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             fitCombatMapButton.onClick.RemoveListener(modelPreview.ToggleRangeView);
             drawArcButton.onClick.RemoveListener(modelPreview.ToggleArcDrawing);
             firingArcEditor.LayoutChanged -= RefreshFiringArcLayout;
+            firingArcEditor.NavigationRequested -= RequestNavigation;
             changeModelButton.onClick.RemoveListener(ImportCurrentModel);
         }
         fieldScroll.WidthChanged -= HandleWidthChanged;
@@ -510,7 +531,6 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 .onValueChanged.RemoveListener(SetIllustrationBackgroundVisible);
         foreach (ContentEditorFieldView field in fieldViews)
         {
-            field.ValidationFailed -= ReportValidationError;
             field.Submitted -= SubmitField;
             field.ValidationRequested -= ValidateField;
             field.SelectionRequested -= RequestSelection;
@@ -579,7 +599,19 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// Commits visible drafts and reports whether the form can be left safely.
     /// </summary>
     /// <returns>True when every pending field edit has been accepted.</returns>
-    public bool Commit() => firingArcEditor?.Commit() != false && CommitFieldDrafts();
+    public bool Commit() => CommitFieldDrafts() && firingArcEditor?.Commit() != false;
+
+    /// <summary>
+    /// Resolves the current draft before changing which entry the form edits.
+    /// </summary>
+    /// <param name="select">Applies the requested selection.</param>
+    private void RequestNavigation(Action select)
+    {
+        if (NavigationRequested != null)
+            NavigationRequested(select);
+        else if (Commit())
+            select();
+    }
 
     /// <summary>
     /// Commits regular fields before accepting an edit to the selected firing arc.
@@ -4504,8 +4536,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                     theme.GetPrimaryColor()
                 ),
                 (submittedField, value) => SubmitField(submittedField, new[] { value }),
-                HandleFieldChanged,
-                ReportValidationError
+                HandleFieldChanged
             );
             rowHeight = Mathf.Max(
                 rowHeight,
@@ -7601,7 +7632,6 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 fieldTemplate,
                 fieldScroll.ScrollArea.ContentRoot
             );
-            created.ValidationFailed += ReportValidationError;
             created.Submitted += SubmitField;
             created.TextDraftChanged += PreviewFieldDraft;
             created.ValidationRequested += ValidateField;

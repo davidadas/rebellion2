@@ -56,8 +56,6 @@ public sealed class ContentEditorPackDialogView : MonoBehaviour, ICancelable
     [SerializeField]
     private ActionNoticeView errorNotice;
 
-    internal event Action DiagnosticsRequested;
-
     [SerializeField]
     private Button dialogConfirmButton;
 
@@ -205,15 +203,11 @@ public sealed class ContentEditorPackDialogView : MonoBehaviour, ICancelable
     /// Displays an application error without discarding the entered creation values.
     /// </summary>
     /// <param name="message">The validation or file-operation failure.</param>
-    /// <param name="correction">The specific correction, or null to open diagnostics.</param>
+    /// <param name="correction">The action that corrects this error, when available.</param>
     /// <param name="actionLabel">The accessible correction label.</param>
-    public void ShowError(string message, Action correction = null, string actionLabel = "Open log")
+    public void ShowError(string message, Action correction = null, string actionLabel = null)
     {
-        errorNotice.Show(
-            message,
-            actionLabel,
-            correction ?? (() => DiagnosticsRequested?.Invoke())
-        );
+        errorNotice.Show(message, actionLabel, correction);
         LayoutContent();
     }
 

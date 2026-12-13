@@ -329,10 +329,7 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
     private void ShowValidationIssue(ContentEditorValidationIssue issue)
     {
         if (issue.DocumentAddress == null)
-        {
-            view.RequestDiagnostics();
             return;
-        }
         ContentPackEditorCatalog catalog = Project
             ?.GetCatalogs()
             .FirstOrDefault(item => item.Document.Address == issue.DocumentAddress);

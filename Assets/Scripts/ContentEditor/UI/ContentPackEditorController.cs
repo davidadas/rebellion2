@@ -86,7 +86,6 @@ public sealed class ContentPackEditorController : MonoBehaviour
             CloseProject
         );
         view.ModManagerRequested += ShowModManager;
-        view.DiagnosticsRequested += OpenDiagnostics;
         modManager.OperationChanged += view.RenderPackageOperation;
         view.CancelPackageOperationRequested += modManager.Cancel;
         view.PublishingRequested += ShowPublishing;
@@ -297,7 +296,6 @@ public sealed class ContentPackEditorController : MonoBehaviour
             view.ExportRequested -= ExportPack;
             view.ConvertToModRequested -= ConfirmConvertPack;
             view.ModManagerRequested -= ShowModManager;
-            view.DiagnosticsRequested -= OpenDiagnostics;
             modManager.OperationChanged -= view.RenderPackageOperation;
             view.CancelPackageOperationRequested -= modManager.Cancel;
             view.PublishingRequested -= ShowPublishing;
@@ -2604,10 +2602,12 @@ public sealed class ContentPackEditorController : MonoBehaviour
     {
         await RunOperationAsync(async cancellationToken =>
         {
-            if (project == null || !view.CheckEventConnections())
+            if (
+                project == null
+                || !view.CheckEventConnections()
+                || !view.CommitFields("Fix the highlighted fields before validating.")
+            )
                 return;
-            if (!view.CommitFields())
-                throw new ArgumentException("Fix the highlighted fields before validating.");
             IReadOnlyList<ContentEditorValidationIssue> fieldErrors =
                 ContentEditorPackValidator.GetFieldErrors(project);
             if (fieldErrors.Count > 0)
@@ -2722,28 +2722,6 @@ public sealed class ContentPackEditorController : MonoBehaviour
     {
         view.SetWorkspaceNavigation(page);
         modManager.Show(page == ContentEditorPage.Library);
-    }
-
-    /// <summary>
-    /// Opens the active application log, or its user-data folder when file logging is unavailable.
-    /// </summary>
-    private void OpenDiagnostics()
-    {
-        try
-        {
-            string path = Application.consoleLogPath;
-            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
-                path = UserDataPaths.Root;
-            Application.OpenURL(new Uri(Path.GetFullPath(path)).AbsoluteUri);
-        }
-        catch (Exception exception)
-        {
-            GUIUtility.systemCopyBuffer = exception.ToString();
-            view.RenderStatus(
-                "The log could not be opened. The error details were copied to the clipboard.",
-                false
-            );
-        }
     }
 
     /// <summary>

@@ -335,6 +335,89 @@ public sealed partial class ContentEventEditorView : UIBehaviour
     }
 
     /// <summary>
+    /// Opens the inspector field at a rejected attribute's source position.
+    /// </summary>
+    /// <param name="line">The one-based line in the event XML.</param>
+    /// <param name="position">The one-based column on that line.</param>
+    /// <param name="message">The schema validation error.</param>
+    /// <returns>The field error to display, or null when the position needs the XML editor.</returns>
+    internal string RevealValidationField(int line, int position, string message)
+    {
+        if (showingSource || draft == null || line <= 0)
+            return null;
+
+        // Read positions from the rejected text. Canvas edits can move elements between lines.
+        XElement source;
+        try
+        {
+            source = XElement.Parse(xml.Text, LoadOptions.SetLineInfo);
+        }
+        catch (XmlException)
+        {
+            return null;
+        }
+        if (!XNode.DeepEquals(source, draft.Event))
+            return null;
+        foreach (
+            var (element, owner) in source
+                .DescendantsAndSelf()
+                .Zip(draft.Event.DescendantsAndSelf(), (element, owner) => (element, owner))
+        )
+        {
+            XAttribute attribute = element.Attributes().FirstOrDefault(AtError);
+            bool missing = attribute == null;
+            if (missing && !AtError(element))
+                continue;
+
+            EventScriptField field = draft
+                .ScalarFields(owner)
+                .FirstOrDefault(candidate =>
+                    candidate.IsAttribute
+                    && (
+                        missing
+                            ? candidate.IsRequired && owner.Attribute(candidate.Name) == null
+                            : candidate.Name == attribute.Name
+                    )
+                );
+            if (field == null)
+                return null;
+
+            canvas.CancelConnection();
+            if (owner == draft.Event)
+                Inspect(null);
+            else if (owner.Parent == draft.Event.Element("Schedule"))
+                RevealBlock(draft.Event);
+            else
+            {
+                RevealBlock(owner, bringIntoView: false);
+                canvas.Reveal(CanvasSelection(owner));
+            }
+
+            ScrollAreaView scroll = inspectorScroll.ScrollArea;
+            ContentEventFieldRow row = scroll
+                .ContentRoot.GetComponentsInChildren<ContentEventFieldRow>()
+                .FirstOrDefault(item =>
+                    item.Owner == owner && item.name == "EventField-" + field.Name
+                );
+            if (row == null)
+                return null;
+            Bounds bounds = RectTransformUtility.CalculateRelativeRectTransformBounds(
+                scroll.ContentRoot,
+                row.transform
+            );
+            scroll.RevealContentRect(scroll.ContentRoot.rect.yMax - bounds.max.y, bounds.size.y);
+            row.Focus();
+            return missing
+                ? $"Enter a value for {EventScriptNaming.Field(owner.Name.LocalName, field.Name)} under “{EventScriptNaming.Block(owner.Name.LocalName)}”."
+                : message;
+        }
+        return null;
+
+        bool AtError(IXmlLineInfo location) =>
+            location.LineNumber == line && location.LinePosition == position;
+    }
+
+    /// <summary>
     /// Connects the workspace commands, draft, and palette before they are used.
     /// </summary>
     private void Wire()
@@ -2032,6 +2115,7 @@ public sealed partial class ContentEventEditorView : UIBehaviour
                 content ?? inspectorScroll.ScrollArea.ContentRoot
             );
             row.name = "EventField-" + field.Name;
+            row.Owner = node;
             row.gameObject.SetActive(true);
             row.Bind(
                 EventScriptNaming.Field(owner, field.Name),

@@ -64,7 +64,6 @@ public sealed class ContentEditorFieldView : MonoBehaviour
     private bool canRevertError;
     private bool hasRejectedDraft;
 
-    public event Action<string> ValidationFailed;
     public event Action<ContentPackEditorField, IReadOnlyList<string>> Submitted;
     public event Action<ContentPackEditorField> ValidationRequested;
     public event Action<ContentPackEditorField> SelectionRequested;
@@ -1305,16 +1304,13 @@ public sealed class ContentEditorFieldView : MonoBehaviour
     }
 
     /// <summary>
-    /// Presents a concise field error and forwards the complete notice to the workspace.
+    /// Presents the error beside the field and offers to restore its accepted value.
     /// </summary>
     /// <param name="exception">The rejected edit or accepted-value failure.</param>
     /// <param name="rejectedDraft">Whether an uncommitted text draft caused the failure.</param>
     private void ShowError(ArgumentException exception, bool rejectedDraft)
     {
-        string message = exception.Message.Split('\n')[0];
-        if (error.text != message)
-            ValidationFailed?.Invoke(field.Name + ": " + message);
-        error.text = message;
+        error.text = exception.Message.Split('\n')[0];
         canRevertError = rejectedDraft;
         hasRejectedDraft = rejectedDraft;
         revertButton.gameObject.SetActive(rejectedDraft);

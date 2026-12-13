@@ -68,7 +68,7 @@ namespace Rebellion.Tests.UI.Components
         public void Show_ErrorContainsMarkup_DisplaysLiteralText()
         {
             const string text = "<size=0>Unavailable pack</size>";
-            notice.Show(text, "Open log", () => { });
+            notice.Show(text, "Retry operation", () => { });
             TMP_Text label = notice.GetComponent<TMP_Text>();
             Assert.That(label.richText, Is.False);
             Assert.That(label.text, Is.EqualTo(text));

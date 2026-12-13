@@ -5,6 +5,7 @@ using System.Xml;
 using System.Xml.Linq;
 using System.Xml.Schema;
 using Rebellion.Game;
+using Rebellion.Game.GameEvents;
 using Rebellion.Game.Messages;
 using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
@@ -321,6 +322,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     private Button menuAnchor;
     private TextInputHistory textRedoTarget;
     private Action noticeLinkAction;
+    private bool noticeIsXmlDraftError;
     private bool navigatingValidationIssue;
     private GameSize previewSize = GameSize.Large;
     private GameDifficulty previewDifficulty = GameDifficulty.Medium;
@@ -408,7 +410,6 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     > SelectionRequested;
     internal event Action<string> SectionRequested;
     internal event Action<ContentEditorValidationIssue> ValidationIssueRequested;
-    internal event Action DiagnosticsRequested;
 
     public ContentEditorColorMode ColorMode => appearance.Mode;
     public bool IsPreviewAudioPlaying => previewAudio && previewAudio.isPlaying;
@@ -424,6 +425,10 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     public bool CanUndoText =>
         TextHistory()?.CanUndo == true || xml.HasDraft || form.RejectedField != null;
     public bool CanRedoText => RedoHistory()?.CanRedo == true;
+    private string XmlDiscardMessage =>
+        selectedRecord?.Kind == nameof(GameEvent)
+            ? "Discard event changes?"
+            : "Discard XML changes?";
     private static string ShortcutModifier =>
         Application.platform is RuntimePlatform.OSXPlayer or RuntimePlatform.OSXEditor
             ? "Cmd"
@@ -684,6 +689,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         form.PreviewRequested += PreviewMedia;
         form.AssetEditRequested += OpenAssetEditor;
         form.SectionRequested += ShowSection;
+        form.NavigationRequested += RequestInspectorNavigation;
         form.InterfaceRequested += OpenInterfaceWorkspace;
         form.ValidationFailed += ReportFieldError;
         expandAllButton.onClick.AddListener(() => SetTreeExpansion(true));
@@ -691,6 +697,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         xml.ApplyRequested += ApplyXmlDraft;
         xml.DiscardRequested += RequestDiscardXml;
         xml.ScopeRequested += RequestXmlScope;
+        xml.DraftChanged += DismissXmlDraftError;
         duplicateButton.onClick.AddListener(DuplicateRecord);
         resetSectionButton.onClick.AddListener(RequestSectionReset);
         addUnitButton.onClick.AddListener(AddUnit);
@@ -699,10 +706,6 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         packDialog.BrowseRequested += ForwardBrowseRequest;
         dismissNoticeButton.onClick.AddListener(HideNotice);
         noticeLinkButton.onClick.AddListener(RequestValidationIssue);
-        modManager.DiagnosticsRequested += RequestDiagnostics;
-        publishing.DiagnosticsRequested += RequestDiagnostics;
-        connection.DiagnosticsRequested += RequestDiagnostics;
-        packDialog.DiagnosticsRequested += RequestDiagnostics;
         modManager.FailureRequested += ShowPackageFailure;
         noticeLinkButton.gameObject.SetActive(false);
         validationToggleButton.onClick.AddListener(ToggleValidationIssues);
@@ -757,6 +760,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             xml.ApplyRequested -= ApplyXmlDraft;
             xml.DiscardRequested -= RequestDiscardXml;
             xml.ScopeRequested -= RequestXmlScope;
+            xml.DraftChanged -= DismissXmlDraftError;
             form.LayoutChanged -= HandleFieldAreaResize;
             form.AddMessageRequested -= ShowAddMessageMenu;
             form.AddShipEquipmentRequested -= ShowAddShipEquipmentMenu;
@@ -787,6 +791,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             form.PreviewRequested -= PreviewMedia;
             form.AssetEditRequested -= OpenAssetEditor;
             form.SectionRequested -= ShowSection;
+            form.NavigationRequested -= RequestInspectorNavigation;
             form.InterfaceRequested -= OpenInterfaceWorkspace;
             form.ValidationFailed -= ReportFieldError;
             workbenchLayout.Changed -= HandleWorkbenchChanged;
@@ -810,10 +815,6 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             resetSectionButton.onClick.RemoveListener(RequestSectionReset);
             dismissNoticeButton.onClick.RemoveListener(HideNotice);
             noticeLinkButton.onClick.RemoveListener(RequestValidationIssue);
-            modManager.DiagnosticsRequested -= RequestDiagnostics;
-            publishing.DiagnosticsRequested -= RequestDiagnostics;
-            connection.DiagnosticsRequested -= RequestDiagnostics;
-            packDialog.DiagnosticsRequested -= RequestDiagnostics;
             modManager.FailureRequested -= ShowPackageFailure;
             validationToggleButton.onClick.RemoveListener(ToggleValidationIssues);
         }
@@ -836,7 +837,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         if (!fieldLayoutDirty || selectedRecord == null)
             return;
         fieldLayoutDirty = false;
-        if (selectedRecord.Kind == "GameEvent" || section == "Advanced")
+        if (selectedRecord.Kind == nameof(GameEvent) || section == "Advanced")
             return;
         RenderFields(false);
     }
@@ -1155,8 +1156,9 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <summary>
     /// Commits pending edits and rejects operations while an invalid draft remains.
     /// </summary>
+    /// <param name="formError">Feedback to show when invalid form input blocks the operation.</param>
     /// <returns>True when the current form contains no rejected drafts.</returns>
-    public bool CommitFields()
+    public bool CommitFields(string formError = null)
     {
         eventEditor?.CommitFocused();
         if (selectedRecord != null && xml.HasDraft)
@@ -1164,7 +1166,11 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             if (!ApplyXml())
                 return false;
         }
-        return form.Commit();
+        if (form.Commit())
+            return true;
+        if (formError != null)
+            RenderStatus(formError, true);
+        return false;
     }
 
     /// <summary>
@@ -1183,7 +1189,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         if (project == null || eventEditor == null)
             return null;
         ContentPackEditorRecord record =
-            selectedRecord?.Kind == "GameEvent"
+            selectedRecord?.Kind == nameof(GameEvent)
             && eventEditor.HasUnconnectedCards(project, selectedRecord)
                 ? selectedRecord
                 : null;
@@ -1234,9 +1240,9 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <param name="record">The event with an unconnected card.</param>
     internal void ShowUnconnectedEvent(ContentPackEditorRecord record)
     {
-        if (selectedRecord?.Key != record.Key || eventEditor?.isActiveAndEnabled != true)
+        if (!IsShowingEvent(record.Key))
         {
-            if (!ResolveXmlDraft(() => ShowUnconnectedEvent(record)) || !CommitFields())
+            if (!TryLeaveInspector(() => ShowUnconnectedEvent(record)))
                 return;
             searchInput.SetTextWithoutNotify(string.Empty);
             SelectRecord(record, navigation.FindDocumentPage(record));
@@ -1246,6 +1252,16 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         ShowSection("General");
         eventEditor?.RevealUnconnectedCard();
     }
+
+    /// <summary>
+    /// Checks whether an event correction can be shown within the current draft.
+    /// </summary>
+    /// <param name="recordKey">The event to reveal.</param>
+    /// <returns>Whether that event is already open in the inspector.</returns>
+    private bool IsShowingEvent(string recordKey) =>
+        recordKey != null
+        && selectedRecord?.Key == recordKey
+        && eventEditor?.isActiveAndEnabled == true;
 
     /// <summary>
     /// Enables or disables authoring input while keeping operation status visible.
@@ -1263,16 +1279,23 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <param name="message">The operation result.</param>
     /// <param name="isError">Whether the operation failed.</param>
     public void RenderStatus(string message, bool isError) =>
-        RenderStatus(message, isError, null, "Open log");
+        RenderStatus(message, isError, null, null);
 
     /// <summary>
     /// Presents a targeted correction in whichever workflow currently owns the status.
     /// </summary>
     /// <param name="message">The operation result.</param>
     /// <param name="isError">Whether the operation failed.</param>
-    /// <param name="correction">The correction, or null to open diagnostic details.</param>
-    /// <param name="actionLabel">The accessible correction label.</param>
-    internal void RenderStatus(string message, bool isError, Action correction, string actionLabel)
+    /// <param name="correction">The action that corrects this error, when available.</param>
+    /// <param name="actionLabel">The accessible correction label, or null to hide the link.</param>
+    /// <param name="xmlDraftError">Whether the notice belongs to the current XML draft.</param>
+    internal void RenderStatus(
+        string message,
+        bool isError,
+        Action correction,
+        string actionLabel,
+        bool xmlDraftError = false
+    )
     {
         if (connection.IsOpen)
         {
@@ -1290,6 +1313,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             packDialog.ShowError(message, correction, actionLabel);
             return;
         }
+        noticeIsXmlDraftError = xmlDraftError;
         noticeText.richText = false;
         noticeText.overflowMode = TextOverflowModes.Truncate;
         noticeText.text = message;
@@ -1306,9 +1330,9 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             .GetComponent<ContentEditorColorBinding>()
             .SetRole(isError ? ContentEditorColorRole.Error : ContentEditorColorRole.Success);
         notice.SetActive(true);
-        if (isError)
+        if (isError && correction != null)
         {
-            noticeLinkAction = correction ?? RequestDiagnostics;
+            noticeLinkAction = correction;
             noticeLinkButton.GetComponent<HelpTooltipView>()?.Configure(actionLabel);
             noticeLinkButton.gameObject.SetActive(true);
         }
@@ -1318,11 +1342,6 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// Revalidates the current project after a previously reported target has changed.
     /// </summary>
     internal void RequestPackValidation() => ValidateRequested?.Invoke();
-
-    /// <summary>
-    /// Requests the host's diagnostic log without discarding the current project.
-    /// </summary>
-    internal void RequestDiagnostics() => DiagnosticsRequested?.Invoke();
 
     /// <summary>
     /// Requests an explicit check or setup of the shared Thunderstore connection.
@@ -1375,37 +1394,41 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         bool keepOpen = false
     )
     {
+        bool inDialog = packDialog.IsOpen || publishing.IsOpen || connection.IsOpen;
+        string label =
+            issue.DocumentAddress == null ? null
+            : issue.EventRecordKey != null ? "Show the unconnected block."
+            : issue.Field != null ? "Go to the field that needs attention."
+            : issue.Section == null ? "Open the authored XML."
+            : "Open starting setup.";
         RenderStatus(
             projectSaved ? $"Project saved.\n{issue.Message}" : issue.Message,
             true,
-            issue.DocumentAddress == null
-                ? RequestDiagnostics
-                : () => BeginPackageRecovery(() => ValidationIssueRequested?.Invoke(issue)),
-            issue.DocumentAddress == null ? "Open log" : "Go to the setting"
+            label == null ? null : OpenIssue,
+            label,
+            xmlDraftError: issue.EventRecordKey != null
+                && issue.EventRecordKey == selectedRecord?.Key
         );
-        if (packDialog.IsOpen || publishing.IsOpen || connection.IsOpen)
-            return;
-        noticeLinkAction = () =>
+
+        void OpenIssue()
         {
-            if (issue.DocumentAddress == null)
+            if (inDialog)
             {
-                RequestDiagnostics();
+                BeginPackageRecovery(() => ValidationIssueRequested?.Invoke(issue));
                 return;
             }
+            if (!keepOpen && !IsShowingEvent(issue.EventRecordKey))
+                RequestInspectorNavigation(ShowIssue);
+            else
+                ShowIssue();
+        }
+
+        void ShowIssue()
+        {
             if (!keepOpen)
                 HideNotice();
             ValidationIssueRequested?.Invoke(issue);
-        };
-        noticeLinkButton
-            .GetComponent<HelpTooltipView>()
-            ?.Configure(
-                issue.DocumentAddress == null ? "Open the log for details about this error."
-                : issue.EventRecordKey != null ? "Show the unconnected block."
-                : issue.Field != null ? "Go to the field that needs attention."
-                : issue.Section == null ? "Open the authored XML."
-                : "Open starting setup."
-            );
-        noticeLinkButton.gameObject.SetActive(true);
+        }
     }
 
     /// <summary>
@@ -1418,8 +1441,18 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// </summary>
     private void HideNotice()
     {
+        noticeIsXmlDraftError = false;
         HideValidationIssues();
         notice.SetActive(false);
+    }
+
+    /// <summary>
+    /// Clears validation for a draft once the rejected input is changed or discarded.
+    /// </summary>
+    private void DismissXmlDraftError()
+    {
+        if (noticeIsXmlDraftError)
+            HideNotice();
     }
 
     /// <summary>
@@ -1797,31 +1830,21 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                 AddRecord(node.CreationCatalog, node.CreationFactionInstanceID);
             return;
         }
-        if (node.Record == null && node.Catalog == null)
-        {
-            navigation.Toggle(node);
-            RenderRecords(revealSelection: false);
-            return;
-        }
-        if (!ResolveXmlDraft(() => SelectNode(node)))
-            return;
-        if (!CommitFields())
-            return;
-        if (node.Children.Count > 0)
-            navigation.Toggle(node);
         if (node.Record != null)
         {
-            SelectRecord(node.Record, node);
+            SelectRecord(node.Record, node, prepare: ToggleBranch);
         }
         else if (node.Catalog?.IsMap == true)
         {
-            mapSector = null;
-            SelectRecord(node.Catalog.DocumentRecord, node);
+            SelectRecord(node.Catalog.DocumentRecord, node, prepare: ToggleBranch);
         }
         else
         {
+            ToggleBranch();
             RenderRecords(revealSelection: false);
         }
+
+        void ToggleBranch() => navigation.Toggle(node);
     }
 
     /// <summary>
@@ -1832,19 +1855,23 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     private void OpenInterfaceWorkspace(string pageKey, string themeKey)
     {
         ContentEditorTreeNode page = navigation.Find(pageKey);
-        if (page == null || !CommitFields())
+        if (page?.Record == null)
             return;
-        form.SetInterfaceScope(
-            themeKey,
-            selectFactionArtwork: selectedPage?.Key.StartsWith(
-                "factions/",
-                StringComparison.Ordinal
-            ) == true
-                && page.InterfaceCategory == ContentEditorContentSections.PlanetSectorCategory
+        SelectRecord(
+            page.Record,
+            page,
+            tab: page.Key.StartsWith("factions/", StringComparison.Ordinal) ? "Colors" : null,
+            prepare: () =>
+                form.SetInterfaceScope(
+                    themeKey,
+                    selectFactionArtwork: selectedPage?.Key.StartsWith(
+                        "factions/",
+                        StringComparison.Ordinal
+                    ) == true
+                        && page.InterfaceCategory
+                            == ContentEditorContentSections.PlanetSectorCategory
+                )
         );
-        SelectNode(page);
-        if (page.Key.StartsWith("factions/", StringComparison.Ordinal))
-            ShowSection("Colors");
     }
 
     /// <summary>
@@ -1908,11 +1935,18 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                             .GetAvailableMissionPresentations()
                             .Any(scope => scope.Theme == theme)
                     );
-        if (page == null || !ResolveXmlDraft(OpenFactionMissions) || !CommitFields())
+        if (page == null)
             return;
-        searchInput.SetTextWithoutNotify(string.Empty);
-        form.SetMissionScope(page, theme.Key);
-        SelectRecord(page.Record, page, tab: "General");
+        SelectRecord(
+            page.Record,
+            page,
+            tab: "General",
+            prepare: () =>
+            {
+                searchInput.SetTextWithoutNotify(string.Empty);
+                form.SetMissionScope(page, theme.Key);
+            }
+        );
     }
 
     /// <summary>
@@ -2109,11 +2143,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     {
         bool advanced = option == 1;
         editingMode.SetValueWithoutNotify(advancedEditing ? 1 : 0);
-        if (
-            advancedEditing == advanced
-            || !ResolveXmlDraft(() => RequestEditingMode(option))
-            || !CommitFields()
-        )
+        if (advancedEditing == advanced || !TryLeaveInspector(() => RequestEditingMode(option)))
             return;
 
         SetEditingMode(advanced);
@@ -2330,7 +2360,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         confirmation.Show(message, label, action, noteText: note, plainText: true);
 
     /// <summary>
-    /// Presents a correction and keeps diagnostics available when the failure needs further investigation.
+    /// Presents the package failure and any available correction.
     /// </summary>
     /// <param name="message">The failure explanation.</param>
     /// <param name="label">The corrective action's visible label.</param>
@@ -2343,9 +2373,9 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             message,
             label,
             action,
-            label == "Open log" ? null : "Open log",
-            label == "Open log" ? null : RequestDiagnostics,
+            cancelText: action == null ? "Close" : "Cancel",
             noteText: note,
+            focusCancel: action == null,
             plainText: true
         );
     }
@@ -2440,16 +2470,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         }
         string count = $"{issues.Count} validation errors.";
         RenderStatus(projectSaved ? "Project saved with " + count : count, true);
-        validationList.Show(
-            issues,
-            issue =>
-            {
-                if (issue.DocumentAddress == null)
-                    RequestDiagnostics();
-                else
-                    ValidationIssueRequested?.Invoke(issue);
-            }
-        );
+        validationList.Show(issues, issue => ValidationIssueRequested?.Invoke(issue));
         validationToggleButton.gameObject.SetActive(true);
         SetValidationIssuesExpanded(true);
     }
@@ -2727,10 +2748,12 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <param name="record">The selected record.</param>
     /// <param name="page">The optional logical inspector page.</param>
     /// <param name="tab">The requested tab, or null to use the ordinary selection rules.</param>
+    /// <param name="prepare">Updates navigation state once the current input is resolved.</param>
     private void SelectRecord(
         ContentPackEditorRecord record,
         ContentEditorTreeNode page = null,
-        string tab = null
+        string tab = null,
+        Action prepare = null
     )
     {
         ContentPackEditorRecord sector = record?.Kind switch
@@ -2739,7 +2762,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             "Planet" => ContentPackEditorProjector.GetParentSector(record),
             _ => null,
         };
-        ShowRecord(record, page, sector, tab);
+        ShowRecord(record, page, sector, tab, prepare);
     }
 
     /// <summary>
@@ -2749,19 +2772,20 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <param name="page">The optional logical inspector page.</param>
     /// <param name="sector">The sector to open, or null to retain the galaxy overview.</param>
     /// <param name="tab">The requested tab, or null to use the ordinary selection rules.</param>
+    /// <param name="prepare">Updates navigation state once the current input is resolved.</param>
     private void ShowRecord(
         ContentPackEditorRecord record,
         ContentEditorTreeNode page,
         ContentPackEditorRecord sector,
-        string tab = null
+        string tab = null,
+        Action prepare = null
     )
     {
+        if (!TryLeaveInspector(() => ShowRecord(record, page, sector, tab, prepare)))
+            return;
         FinishMapEdit();
-        if (!ResolveXmlDraft(() => ShowRecord(record, page, sector, tab)))
-            return;
         StopAudioPreview();
-        if (!CommitFields())
-            return;
+        prepare?.Invoke();
         page ??= navigation.FindDocumentPage(record);
         if (
             !advancedEditing
@@ -2801,7 +2825,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         navigation.Reveal(record, page?.Key);
         bool isMap = record?.Catalog.IsMap == true;
         bool advanced = record != null && section == "Advanced";
-        if (advanced && record.Kind != "GameEvent")
+        if (advanced && record.Kind != nameof(GameEvent))
             xml.Show();
         else
             xml.Hide();
@@ -2819,7 +2843,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             return;
         }
         RefreshProjectState();
-        if (record.Kind == "GameEvent")
+        if (record.Kind == nameof(GameEvent))
         {
             ShowEventConfiguration();
             RenderRecords();
@@ -2851,7 +2875,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <param name="name">The inspector section.</param>
     private void ShowSection(string name)
     {
-        if (selectedRecord?.Kind == "GameEvent")
+        if (selectedRecord?.Kind == nameof(GameEvent))
         {
             if (
                 section != name
@@ -2868,9 +2892,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             OpenArtworkSection();
             return;
         }
-        if (!ResolveXmlDraft(() => ShowSection(name)))
-            return;
-        if (!CommitFields())
+        if (section == name || !TryLeaveInspector(() => ShowSection(name)))
             return;
         if (!advancedEditing && !IsNormalSection(name))
         {
@@ -2892,7 +2914,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         workbenchLayout.SetReadableHardpointScale(IsEditingHardpoints);
         RenderTabSelection();
         bool advanced = section == "Advanced";
-        if (selectedRecord?.Kind == "GameEvent")
+        if (selectedRecord?.Kind == nameof(GameEvent))
         {
             eventEditor?.ShowSection(advanced, inspectorTop);
             return;
@@ -3073,7 +3095,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     {
         if (selectedRecord == null)
             return;
-        if (selectedRecord.Kind == "GameEvent")
+        if (selectedRecord.Kind == nameof(GameEvent))
         {
             foreach (Transform tab in tabRoot)
                 tab.gameObject.SetActive(
@@ -3341,7 +3363,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <param name="rebind">Whether to replace field bindings instead of preserving drafts.</param>
     private void RenderFields(bool rebind = true)
     {
-        if (selectedRecord?.Kind == "GameEvent")
+        if (selectedRecord?.Kind == nameof(GameEvent))
             return;
         if (selectedPage != null)
             selectedPage = navigation.Find(selectedPage.Key) ?? selectedPage;
@@ -3452,38 +3474,109 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         }
         catch (Exception exception)
         {
-            int line =
-                exception is XmlException xml ? xml.LineNumber
-                : exception is XmlSchemaException schema ? schema.LineNumber
-                : 0;
-            if (selectedRecord.Kind == "GameEvent" && exception is XmlSchemaException && line > 1)
-                line--;
-            RenderStatus(
-                (line > 0 ? "Line " + line + ": " : string.Empty) + exception.Message,
-                true
-            );
+            ShowXmlDraftError(exception);
             return false;
         }
     }
 
     /// <summary>
-    /// Offers to discard an unapplied XML draft before changing its editing context.
+    /// Points to a rejected draft's field or source position when validation supplied one.
+    /// </summary>
+    /// <param name="exception">The error raised when applying the draft.</param>
+    private void ShowXmlDraftError(Exception exception)
+    {
+        // SetEventXml validates the draft after one wrapper line for the GameEvents root.
+        XmlSchemaException schema =
+            selectedRecord.Kind == nameof(GameEvent)
+                ? exception.InnerException as XmlSchemaException ?? exception as XmlSchemaException
+                : null;
+        XmlException syntax = exception as XmlException;
+        int line = schema != null ? schema.LineNumber - 1 : syntax?.LineNumber ?? 0;
+        int position = schema?.LinePosition ?? syntax?.LinePosition ?? 0;
+        string message = exception.Message;
+        if (
+            schema != null
+            && eventEditor?.RevealValidationField(line, position, message) is { } fieldMessage
+        )
+        {
+            RenderStatus(fieldMessage, true, null, null, xmlDraftError: true);
+            return;
+        }
+
+        if (line > 0)
+            message = $"Line {line}: {message}";
+        if (section == "Advanced" || line <= 0)
+        {
+            RenderStatus(message, true, null, null, xmlDraftError: true);
+            if (line > 0)
+                xml.FocusLocation(line, position);
+            return;
+        }
+
+        ContentEditorXmlScope scope = xml.Scope;
+        string draftText = xml.Text;
+        RenderStatus(
+            message,
+            true,
+            OpenSource,
+            "Go to the XML for this error.",
+            xmlDraftError: true
+        );
+
+        void OpenSource()
+        {
+            if (xml.Scope != scope || xml.Text != draftText)
+                return;
+            ShowSection("Advanced");
+            xml.FocusLocation(line, position);
+        }
+    }
+
+    /// <summary>
+    /// Runs a navigation request once pending input has been committed or discarded.
+    /// </summary>
+    /// <param name="next">The accepted navigation action.</param>
+    private void RequestInspectorNavigation(Action next)
+    {
+        if (TryLeaveInspector(next))
+            next();
+    }
+
+    /// <summary>
+    /// Resolves local input before replacing the current inspector.
     /// </summary>
     /// <param name="next">The navigation to resume after an explicit discard.</param>
     /// <returns>Whether navigation can proceed immediately.</returns>
-    private bool ResolveXmlDraft(Action next)
+    private bool TryLeaveInspector(Action next)
     {
         eventEditor?.CommitFocused();
-        if (!xml.HasDraft)
-            return true;
+        string message;
+        Action discard;
+        if (xml.HasDraft)
+        {
+            message = XmlDiscardMessage;
+            discard = xml.DiscardChanges;
+        }
+        else
+        {
+            if (!form.isActiveAndEnabled)
+                return true;
+            if (form.Commit() || !form.HasPendingEdits)
+                return true;
+            message = "Discard the field edits that couldn't be applied?";
+            discard = form.DiscardPendingEdits;
+        }
+
         confirmation.Show(
-            selectedRecord?.Kind == "GameEvent" ? "Discard event changes?" : "Discard XML changes?",
+            message,
             "Discard",
             () =>
             {
-                xml.DiscardChanges();
+                discard();
                 next();
-            }
+            },
+            cancelText: "Keep editing",
+            focusCancel: true
         );
         return false;
     }
@@ -3493,7 +3586,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// </summary>
     internal void DiscardPendingEventDraft()
     {
-        if (selectedRecord?.Kind == "GameEvent" && xml.HasDraft)
+        if (selectedRecord?.Kind == nameof(GameEvent) && xml.HasDraft)
             xml.DiscardChanges();
     }
 
@@ -3505,7 +3598,12 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <summary>
     /// Requests explicit confirmation before resetting an XML draft.
     /// </summary>
-    private void RequestDiscardXml() => ResolveXmlDraft(() => { });
+    private void RequestDiscardXml()
+    {
+        eventEditor?.CommitFocused();
+        if (xml.HasDraft)
+            confirmation.Show(XmlDiscardMessage, "Discard", xml.DiscardChanges, focusCancel: true);
+    }
 
     /// <summary>
     /// Switches XML blocks only after their current draft has been handled.
@@ -3513,7 +3611,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <param name="index">The proposed block index.</param>
     private void RequestXmlScope(int index)
     {
-        if (ResolveXmlDraft(() => xml.SelectScope(index)))
+        if (index != xml.ScopeIndex && TryLeaveInspector(() => RequestXmlScope(index)))
             xml.SelectScope(index);
     }
 
@@ -3951,7 +4049,11 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// </summary>
     private void DuplicateRecord()
     {
-        if (duplicateButton.interactable && selectedRecord != null && CommitFields())
+        if (
+            duplicateButton.interactable
+            && selectedRecord != null
+            && TryLeaveInspector(DuplicateRecord)
+        )
             DuplicateRequested?.Invoke(selectedRecord);
     }
 
@@ -3960,9 +4062,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// </summary>
     private void AddUnit()
     {
-        if (!ResolveXmlDraft(AddUnit))
-            return;
-        if (project == null || !CommitFields())
+        if (project == null)
             return;
         ContentPackEditorRecord targetSector =
             selectedRecord?.Catalog.IsMap == true ? mapSector : null;
@@ -3990,7 +4090,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <param name="factionInstanceID">The optional faction selected by the sidebar action.</param>
     private void AddRecord(ContentPackEditorCatalog catalog, string factionInstanceID = null)
     {
-        if (!ResolveXmlDraft(() => AddRecord(catalog, factionInstanceID)) || !CommitFields())
+        if (!TryLeaveInspector(() => AddRecord(catalog, factionInstanceID)))
             return;
         if (catalog.CanAddUnit)
             AddUnit(catalog, factionInstanceID);
@@ -4020,7 +4120,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// </summary>
     private void AddFaction()
     {
-        if (ResolveXmlDraft(AddFaction) && CommitFields())
+        if (TryLeaveInspector(AddFaction))
             AddFactionRequested?.Invoke();
     }
 
@@ -4137,7 +4237,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <param name="type">The selected message category.</param>
     private void AddFactionMessage(MessageType type)
     {
-        if (!CommitFields())
+        if (!TryLeaveInspector(() => AddFactionMessage(type)))
             return;
         ContentPackEditorRecord faction = selectedPage.RelatedRecords.First(record =>
             record.Kind == "Faction" && record.Element.Element("InstanceID") != null
@@ -4151,7 +4251,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <param name="catalog">The destination galaxy catalog.</param>
     private void AddSector(ContentPackEditorCatalog catalog)
     {
-        if (ResolveXmlDraft(() => AddSector(catalog)) && CommitFields())
+        if (TryLeaveInspector(() => AddSector(catalog)))
             AddSectorRequested?.Invoke(catalog, map.GetGalaxyPlacementPosition());
     }
 
@@ -4161,7 +4261,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <param name="sector">The destination sector.</param>
     private void AddPlanet(ContentPackEditorRecord sector)
     {
-        if (!ResolveXmlDraft(() => AddPlanet(sector)) || !CommitFields())
+        if (!TryLeaveInspector(() => AddPlanet(sector)))
             return;
         Vector2Int offset = map.GetPlacementOffset();
         AddPlanetRequested?.Invoke(
@@ -4177,7 +4277,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <param name="factionInstanceID">The optional recruiting or manufacturing faction.</param>
     private void AddUnit(ContentPackEditorCatalog catalog, string factionInstanceID = null)
     {
-        if (CommitFields())
+        if (TryLeaveInspector(() => AddUnit(catalog, factionInstanceID)))
             AddUnitRequested?.Invoke(catalog, factionInstanceID);
     }
 
@@ -4249,7 +4349,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     private void ArrangeMap()
     {
         FinishMapEdit();
-        if (!ResolveXmlDraft(ArrangeMap) || !CommitFields())
+        if (!TryLeaveInspector(ArrangeMap))
             return;
         RenderMap();
         MapLayoutRequested?.Invoke(map.CreateLayout());
@@ -4436,7 +4536,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         RenderProject(project, assets);
         if (isAuthoredDocument)
             ShowValidationDocument(record.Catalog, null);
-        else if (selectedRecord.Kind != "GameEvent")
+        else if (selectedRecord.Kind != nameof(GameEvent))
         {
             ShowSection("Advanced");
             if (missionXml != null)
@@ -4460,7 +4560,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <param name="tab">The setup tab, or null to open the source file.</param>
     internal void ShowValidationDocument(ContentPackEditorCatalog catalog, string tab)
     {
-        if (!ResolveXmlDraft(() => ShowValidationDocument(catalog, tab)) || !CommitFields())
+        if (!TryLeaveInspector(() => ShowValidationDocument(catalog, tab)))
             return;
         searchInput.SetTextWithoutNotify(string.Empty);
         ContentPackEditorRecord record = catalog.DocumentRecord;
@@ -4504,7 +4604,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <param name="validationError">The current-value failure to display beside the field.</param>
     internal void ShowField(ContentPackEditorField field, string validationError)
     {
-        if (!ResolveXmlDraft(() => ShowField(field, validationError)) || !CommitFields())
+        if (!TryLeaveInspector(() => ShowField(field, validationError)))
             return;
         bool wasNavigatingValidationIssue = navigatingValidationIssue;
         navigatingValidationIssue = true;
@@ -4558,7 +4658,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                 record = entity;
         }
         SelectRecord(record, page);
-        if (record.Kind == "GameEvent")
+        if (record.Kind == nameof(GameEvent))
             return;
         string targetSection = FieldSection(field, page, record);
         ShowSection(targetSection);
@@ -4816,7 +4916,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                     row.Node.Record?.Element == field.Record.Element
                     || row.Node.RelatedRecords.Any(record => record.Element == field.Record.Element)
                     || sharedMessageImage
-                        && row.Node.Record?.Kind is nameof(MessageDefinition) or "GameEvent"
+                        && row.Node.Record?.Kind is nameof(MessageDefinition) or nameof(GameEvent)
                 )
                 && !ContentEditorInterfaceThumbnails.Supports(row.Node)
             )
