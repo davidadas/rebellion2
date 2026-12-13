@@ -14,6 +14,7 @@ using TMPro;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.Rendering;
 using UnityEngine.TestTools;
 using UnityEngine.UI;
 
@@ -3115,6 +3116,8 @@ namespace Rebellion.Tests.ContentEditor.UI
                 (Camera)cameraField.objectReferenceValue,
                 rig.transform
             );
+            if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
+                camera.gameObject.SetActive(false);
             cameraField.objectReferenceValue = camera;
             serializedPreview.ApplyModifiedPropertiesWithoutUndo();
 
