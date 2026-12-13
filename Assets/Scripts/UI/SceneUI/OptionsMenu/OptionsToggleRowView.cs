@@ -153,8 +153,6 @@ public sealed class OptionsToggleRowView : MonoBehaviour, IContentInitializable
     /// <param name="color">The display color of the icon.</param>
     internal void ShowDetails(string details, Color color)
     {
-        if (_detailsIcon == null)
-            return;
         _detailsIcon
             .GetComponent<HelpTooltipView>()
             .Configure(details, captionFont: _labelTextField.font);
@@ -182,6 +180,21 @@ public sealed class OptionsToggleRowView : MonoBehaviour, IContentInitializable
             throw new MissingReferenceException("LabelTextField is missing.");
         if (_stateTextField == null)
             throw new MissingReferenceException("StateTextField is missing.");
+    }
+
+    /// <summary>
+    /// Checks the inline help required by the Mods row template.
+    /// </summary>
+    internal void VerifyDetailsIcon()
+    {
+        if (
+            _detailsIcon == null
+            || _detailsIcon.sprite == null
+            || !_detailsIcon.TryGetComponent<HelpTooltipView>(out _)
+        )
+            throw new MissingReferenceException(
+                "The mod details icon needs artwork and a tooltip."
+            );
     }
 
     /// <summary>

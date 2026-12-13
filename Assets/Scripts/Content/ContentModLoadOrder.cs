@@ -58,11 +58,11 @@ public static class ContentModLoadOrder
     }
 
     /// <summary>
-    /// Orders compatible installed mods by their declared rules, including disabled choices.
+    /// Orders reorderable installed mods by their declared rules, including disabled choices.
     /// </summary>
     /// <param name="mods">The compatible installed definitions.</param>
     /// <param name="preferredOrder">The staged or saved priority.</param>
-    /// <returns>The compatible choices in priority order, with unresolved cycles last in each group.</returns>
+    /// <returns>The compatible choices whose priority can be resolved.</returns>
     internal static IReadOnlyList<ContentModDefinition> OrderAvailable(
         IReadOnlyList<ContentModDefinition> mods,
         IReadOnlyList<string> preferredOrder
@@ -192,23 +192,23 @@ public static class ContentModLoadOrder
             ordered = ApplyPreference(candidates, predecessors, incoming);
         }
 
+        if (issues == null)
+            return ordered;
+
         for (int index = 0; index < candidates.Length; index++)
         {
             if (incoming[index] == 0)
                 continue;
             ContentModDefinition mod = candidates[index];
-            if (issues == null)
-                ordered.Add(mod);
-            else
-                issues.Add(
-                    new ContentModIssue(
-                        mod.ID,
-                        mod.DisplayName,
-                        DescribeCycle(index, candidates, predecessors, incoming)
-                            + " is a load-order cycle. Disable a mod in the cycle or correct its ordering rules.",
-                        blocksSelection: true
-                    )
-                );
+            issues.Add(
+                new ContentModIssue(
+                    mod.ID,
+                    mod.DisplayName,
+                    DescribeCycle(index, candidates, predecessors, incoming)
+                        + " is a load-order cycle. Disable a mod in the cycle or correct its ordering rules.",
+                    blocksSelection: true
+                )
+            );
         }
         return ordered;
     }

@@ -274,10 +274,14 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
                 ? _bootstrap.ContentRecoveryMessage
                 : null;
         string statusMessage = recoveryMessage ?? _statusMessage;
+        OptionsModRow[] mods = BuildModRows().ToArray();
         if (
             _activeTab == OptionsMenuTab.Mods
             && string.IsNullOrEmpty(statusMessage)
-            && IsContentSelectionDirty()
+            && (
+                IsContentSelectionDirty()
+                || mods.Any(mod => !mod.HasError && mod.Enabled != mod.Loaded)
+            )
         )
             statusMessage = "Pending Apply";
         _view.Render(
@@ -302,7 +306,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
                 _settingsSession.GetUserInterfaceStates(),
                 _settingsSession.UserInterface.IdleBarLocation,
                 _settingsSession.Gameplay.GameLaunchSpeed,
-                BuildModRows().ToArray(),
+                mods,
                 GetSelectedPack()?.DisplayName ?? _bootstrap.GetContentPack().Definition.ID,
                 _showModsTab,
                 _settingsSession.GetGraphicsValues(),
@@ -466,7 +470,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
     /// Resolves the displayed priority using the same ordering rules for every compatible mod.
     /// </summary>
     /// <param name="preferredOrder">The staged or saved priority.</param>
-    /// <returns>The compatible mod choices in display order.</returns>
+    /// <returns>The compatible mod choices that can be ordered.</returns>
     private IReadOnlyList<ContentModDefinition> GetModPriority(
         IReadOnlyList<string> preferredOrder
     ) =>
@@ -738,10 +742,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
             && _bootstrap.ReloadContent(
                 selectedPack.ID,
                 _selectedDisabledModIDs.ToArray(),
-                MergeModPriority(
-                    _orderedModChoices.Select(mod => mod.ID).ToArray(),
-                    GetPendingModOrder(selectedPack.ID)
-                ),
+                GetPendingModOrder(selectedPack.ID),
                 selectedPack.Definition?.Version
             )
         )

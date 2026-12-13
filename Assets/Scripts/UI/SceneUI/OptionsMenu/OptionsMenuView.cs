@@ -511,15 +511,8 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
         if (layoutChanged && _backToGameButton.transform.parent is RectTransform navigationRoot)
             LayoutRebuilder.ForceRebuildLayoutImmediate(navigationRoot);
 
-        string status = data.StatusMessage;
-        if (
-            data.ActiveTab == OptionsMenuTab.Mods
-            && string.IsNullOrEmpty(status)
-            && data.Mods.Any(mod => !mod.HasError && mod.Enabled != mod.Loaded)
-        )
-            status = "Pending Apply";
-        bool hasStatus = _settingsActions.activeSelf && !string.IsNullOrEmpty(status);
-        _settingsStatusTextField.text = status;
+        bool hasStatus = _settingsActions.activeSelf && !string.IsNullOrEmpty(data.StatusMessage);
+        _settingsStatusTextField.text = data.StatusMessage;
         _settingsStatusTextField.color = data.StatusIsError ? _errorColor : _accentColor;
         _settingsStatusTextField.gameObject.SetActive(hasStatus);
     }
@@ -1248,6 +1241,11 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
             || _modRowTemplate == null
         )
             throw new MissingReferenceException($"{name} is missing Mods controls.");
+        OptionsToggleRowView modToggleTemplate =
+            _modRowTemplate.Trailing.GetComponentInChildren<OptionsToggleRowView>(true);
+        if (modToggleTemplate == null)
+            throw new MissingReferenceException($"{name} is missing its mod toggle.");
+        modToggleTemplate.VerifyDetailsIcon();
         if (
             _autosaveIntervalInputField == null
             || _autosaveIntervalBadgeImage == null

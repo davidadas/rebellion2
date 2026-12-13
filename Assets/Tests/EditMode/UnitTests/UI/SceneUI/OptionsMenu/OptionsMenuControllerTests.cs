@@ -743,6 +743,19 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
             );
         }
 
+        [Test]
+        public void RenderWindows_EnabledModIsNotLoaded_ShowsPendingApply()
+        {
+            PrepareReleaseMembership(true, additionalRelease: false);
+
+            OptionsMenuView view = OpenAndRender(OptionsMenuTab.Mods);
+
+            Assert.That(
+                GetField<TextMeshProUGUI>(view, "_settingsStatusTextField").text,
+                Is.EqualTo("Pending Apply")
+            );
+        }
+
         [TestCase(true)]
         [TestCase(false)]
         public void HandleContentPackStep_PendingModToggle_RequiresExplicitDiscard(bool discard)

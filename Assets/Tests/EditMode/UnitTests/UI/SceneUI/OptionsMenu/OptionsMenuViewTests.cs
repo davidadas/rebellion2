@@ -1023,6 +1023,7 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
             _view.Render(
                 CreateRenderDataForTab(
                     OptionsMenuTab.Mods,
+                    statusMessage: "Pending Apply",
                     mods: new[]
                     {
                         new OptionsModRow("loaded", "1.0.0", "Already applied", loadOrder: 1),
