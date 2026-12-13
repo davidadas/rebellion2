@@ -85,123 +85,99 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Bookmarks
 
         [TestCase(PlanetIcon.Facility)]
         [TestCase(PlanetIcon.Defense)]
-        public void BuildRenderData_EmptyFacilityOrDefenseWindow_UsesPlanetOwnerArtwork(
+        [TestCase(PlanetIcon.Fleet)]
+        [TestCase(PlanetIcon.Mission)]
+        public void BuildRenderData_VisiblePlanetMarker_UsesTheSameArtworkWithAContentCrop(
             PlanetIcon icon
         )
         {
+            GalaxyMapPlanet mapPlanet = CreatePlanet("planet-1", "Balmorra");
+            Planet planet = mapPlanet.Planet;
+            planet.OwnerInstanceID = _playerFactionId;
+            planet.IsColonized = true;
+            planet.EnergyCapacity = 10;
+            ISceneNode[] children =
+            {
+                new Building
+                {
+                    InstanceID = "mine",
+                    OwnerInstanceID = _playerFactionId,
+                    BuildingType = BuildingType.Mine,
+                    ManufacturingStatus = ManufacturingStatus.Complete,
+                },
+                new Officer { InstanceID = "officer", OwnerInstanceID = _playerFactionId },
+                new GameFleet { InstanceID = "player-fleet", OwnerInstanceID = _playerFactionId },
+                new GameFleet
+                {
+                    InstanceID = "opposing-fleet",
+                    OwnerInstanceID = _opposingFactionId,
+                },
+                new DiplomacyMission
+                {
+                    InstanceID = "player-mission",
+                    OwnerInstanceID = _playerFactionId,
+                },
+                new DiplomacyMission
+                {
+                    InstanceID = "opposing-mission",
+                    OwnerInstanceID = _opposingFactionId,
+                },
+            };
+            foreach (ISceneNode child in children)
+            {
+                child.SetParent(planet);
+                planet.AddChild(child);
+            }
+
+            GalaxyMapSector sector = new GalaxyMapSector(
+                new Rebellion.Game.Galaxy.PlanetSector { InstanceID = "sector" },
+                new[] { mapPlanet }
+            );
+            PlanetSectorPlanetRenderData planetData = new PlanetSectorWindowProjector(() =>
+                _uiContext
+            )
+                .CreateRenderData(sector, null, PlanetIcon.None, null, PlanetIcon.None)
+                .Planets.Single();
+            Texture2D marker = icon switch
+            {
+                PlanetIcon.Facility => planetData.FacilityTexture,
+                PlanetIcon.Defense => planetData.DefenseTexture,
+                PlanetIcon.Fleet => planetData.FleetTexture,
+                PlanetIcon.Mission => planetData.MissionTexture,
+                _ => throw new ArgumentOutOfRangeException(nameof(icon)),
+            };
+
+            Assert.IsTrue(_controller.TryAdd(icon, 10, 20, mapPlanet));
+            BookmarkRenderData bookmark = _controller.BuildRenderData()[0];
+
+            Assert.IsNotNull(marker);
+            Assert.AreSame(marker, bookmark.IconTexture);
+            Assert.AreEqual(_uiContext.GetTextureContentBounds(marker), bookmark.IconContentBounds);
+        }
+
+        [TestCase(PlanetIcon.Facility)]
+        [TestCase(PlanetIcon.Defense)]
+        [TestCase(PlanetIcon.Fleet)]
+        public void BuildRenderData_EmptyPlanetWindow_UsesThePlanetOwnersMarker(PlanetIcon icon)
+        {
             GalaxyMapPlanet planet = CreatePlanet("planet-1", "Balmorra");
             planet.Planet.OwnerInstanceID = _opposingFactionId;
-            StrategyBookmarkIcons icons = _uiContext
+            PlanetOverlayIcons icons = _uiContext
                 .GetTheme(_opposingFactionId)
-                .StrategyBookmarkIcons;
-            string path =
-                icon == PlanetIcon.Facility ? icons.FacilityImagePath : icons.DefenseImagePath;
+                .PlanetOverlayTheme.PlanetOverlayIcons;
+            string path = icon switch
+            {
+                PlanetIcon.Facility => icons.Buildings.NormalImagePath,
+                PlanetIcon.Defense => icons.Defenses.NormalImagePath,
+                PlanetIcon.Fleet => icons.Fleets.NormalImagePath,
+                _ => throw new ArgumentOutOfRangeException(nameof(icon)),
+            };
 
             _controller.TryAdd(icon, 10, 20, planet);
 
-            AssertFirstBookmarkTexture(_uiContext.GetTexture(path));
-        }
-
-        [Test]
-        public void BuildRenderData_SavedFleetBookmarkWithoutFleets_UsesPlanetOwnerArtwork()
-        {
-            GalaxyMapPlanet planet = CreatePlanet("planet-1", "Balmorra");
-            planet.Planet.OwnerInstanceID = _opposingFactionId;
-            _controller.ResetSession(
-                new List<BookmarkedItem>
-                {
-                    new BookmarkedItem
-                    {
-                        SlotIndex = 0,
-                        TargetInstanceID = planet.Planet.InstanceID,
-                        ItemTypeID = nameof(PlanetIcon.Fleet),
-                    },
-                }
-            );
-
-            _controller.ReconcilePlanets(new[] { new GalaxyMapSector(null, new[] { planet }) });
-
-            AssertFirstBookmarkTexture(
-                _uiContext.GetTexture(
-                    _uiContext.GetTheme(_opposingFactionId).StrategyBookmarkIcons.FleetImagePath
-                )
-            );
-        }
-
-        [TestCase(true, _playerFactionId)]
-        [TestCase(false, _opposingFactionId)]
-        public void BuildRenderData_PresentFleets_PrefersPlayerFleetThenOpposingFleet(
-            bool playerFleetActive,
-            string expectedFactionId
-        )
-        {
-            GalaxyMapPlanet planet = CreatePlanet("planet-1", "Balmorra");
-            planet.Planet.OwnerInstanceID = _playerFactionId;
-            AddFleet(planet.Planet, _opposingFactionId);
-            AddFleet(planet.Planet, _playerFactionId).IsEnabled = playerFleetActive;
-
-            _controller.TryAdd(PlanetIcon.Fleet, 10, 20, planet);
-
-            AssertFirstBookmarkTexture(
-                _uiContext.GetTexture(
-                    _uiContext.GetTheme(expectedFactionId).StrategyBookmarkIcons.FleetImagePath
-                )
-            );
-        }
-
-        [TestCase(true, _opposingFactionId)]
-        [TestCase(false, _playerFactionId)]
-        public void BuildRenderData_AssignedMissionParticipants_PrefersOpposingThenPlayerArtwork(
-            bool includeOpposingMission,
-            string expectedFactionId
-        )
-        {
-            GalaxyMapPlanet planet = CreatePlanet("planet-1", "Balmorra");
-            planet.Planet.OwnerInstanceID = _opposingFactionId;
-            Mission playerMission = AddMission(planet.Planet, _playerFactionId);
-            Officer participant = new Officer { OwnerInstanceID = _playerFactionId };
-            participant.SetParent(playerMission);
-            playerMission.AddChild(participant);
-            if (includeOpposingMission)
-            {
-                Mission opposingMission = AddMission(planet.Planet, _opposingFactionId);
-                Officer decoy = new Officer { OwnerInstanceID = _opposingFactionId };
-                decoy.SetParent(opposingMission);
-                opposingMission.AddDecoyParticipant(decoy);
-            }
-
-            _controller.TryAdd(PlanetIcon.Mission, 10, 20, planet);
-
-            AssertFirstBookmarkTexture(
-                _uiContext.GetTexture(
-                    _uiContext.GetTheme(expectedFactionId).StrategyBookmarkIcons.MissionImagePath
-                )
-            );
-        }
-
-        [TestCase(false)]
-        [TestCase(true)]
-        public void BuildRenderData_MissionWithoutActiveAssignments_UsesNeutralArtwork(
-            bool participantAssigned
-        )
-        {
-            GalaxyMapPlanet planet = CreatePlanet("planet-1", "Balmorra");
-            planet.Planet.OwnerInstanceID = _opposingFactionId;
-            Mission mission = AddMission(planet.Planet, _opposingFactionId);
-            Officer participant = new Officer
-            {
-                OwnerInstanceID = _opposingFactionId,
-                IsEnabled = !participantAssigned,
-            };
-            participant.SetParent(participantAssigned ? mission : (ISceneNode)planet.Planet);
-            mission.AddChild(participant);
-
-            _controller.TryAdd(PlanetIcon.Mission, 10, 20, planet);
-
-            AssertFirstBookmarkTexture(
-                _uiContext.GetSmoothTexture(
-                    _uiContext.GetTheme(null).StrategyBookmarkIcons.MissionImagePath
-                )
+            Assert.AreSame(
+                _uiContext.GetSmoothTexture(path),
+                _controller.BuildRenderData()[0].IconTexture
             );
         }
 
@@ -382,52 +358,6 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Bookmarks
             Assert.IsTrue(_controller.TryTake(1, out BookmarkEntry bookmark));
             Assert.AreEqual(45, bookmark.X);
             Assert.AreEqual(55, bookmark.Y);
-        }
-
-        /// <summary>
-        /// Adds a fleet owned by the given faction to the test planet.
-        /// </summary>
-        /// <param name="planet">The planet hosting the fleet.</param>
-        /// <param name="factionId">The fleet owner.</param>
-        /// <returns>The added fleet.</returns>
-        private static GameFleet AddFleet(Planet planet, string factionId)
-        {
-            GameFleet fleet = new GameFleet
-            {
-                InstanceID = $"fleet-{factionId}",
-                OwnerInstanceID = factionId,
-            };
-            fleet.SetParent(planet);
-            planet.AddChild(fleet);
-            return fleet;
-        }
-
-        /// <summary>
-        /// Adds an empty mission for the given faction at the test planet.
-        /// </summary>
-        /// <param name="planet">The mission planet.</param>
-        /// <param name="factionId">The mission owner.</param>
-        /// <returns>The added mission.</returns>
-        private static Mission AddMission(Planet planet, string factionId)
-        {
-            Mission mission = new DiplomacyMission
-            {
-                InstanceID = $"mission-{factionId}",
-                OwnerInstanceID = factionId,
-            };
-            mission.SetParent(planet);
-            planet.AddChild(mission);
-            return mission;
-        }
-
-        /// <summary>
-        /// Checks the rendered artwork of the first bookmark slot.
-        /// </summary>
-        /// <param name="expected">The expected artwork texture.</param>
-        private void AssertFirstBookmarkTexture(Texture2D expected)
-        {
-            Assert.That(expected, Is.Not.Null);
-            Assert.That(_controller.BuildRenderData()[0].IconTexture, Is.SameAs(expected));
         }
 
         /// <summary>

@@ -2,9 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Rebellion.Game.Galaxy;
-using Rebellion.Game.Missions;
 using Rebellion.Game.UIState;
-using Rebellion.Game.Units;
 using UnityEngine;
 
 /// <summary>
@@ -75,23 +73,22 @@ public sealed class BookmarkController
     }
 
     /// <summary>
-    /// Requests every small bookmark icon that can appear as bookmark ownership changes.
+    /// Requests the planet marker artwork and fallback icons used by bookmarks.
     /// </summary>
     internal void RequestIconTextures()
     {
-        List<FactionTheme> themes = uiContext.GetAllThemes();
-        foreach (FactionTheme theme in themes)
+        foreach (
+            string factionId in uiContext
+                .GetAllThemes()
+                .Select(theme => theme.FactionInstanceID)
+                .Append(null)
+        )
         {
-            StrategyBookmarkIcons icons = theme?.StrategyBookmarkIcons;
-            uiContext.GetTexture(icons?.FacilityImagePath);
-            uiContext.GetTexture(icons?.DefenseImagePath);
-            uiContext.GetTexture(icons?.FleetImagePath);
-            uiContext.GetTexture(icons?.MissionImagePath);
+            GetBookmarkFactionArtwork(factionId, PlanetIcon.Facility);
+            GetBookmarkFactionArtwork(factionId, PlanetIcon.Defense);
+            GetBookmarkFactionArtwork(factionId, PlanetIcon.Fleet);
+            GetBookmarkFactionArtwork(factionId, PlanetIcon.Mission);
         }
-        GetBookmarkFactionArtwork(null, PlanetIcon.Facility);
-        GetBookmarkFactionArtwork(null, PlanetIcon.Defense);
-        GetBookmarkFactionArtwork(null, PlanetIcon.Fleet);
-        GetBookmarkFactionArtwork(null, PlanetIcon.Mission);
     }
 
     /// <summary>
@@ -229,7 +226,7 @@ public sealed class BookmarkController
     /// Resolves one bookmark's feature icon from current domain state and faction theme.
     /// </summary>
     /// <param name="bookmark">The bookmark to project.</param>
-    /// <returns>The resolved artwork, or an empty result when there is no supported bookmark target.</returns>
+    /// <returns>The resolved artwork, or an empty result for an unresolved or unsupported target.</returns>
     private (Texture2D Texture, RectInt Crop) GetBookmarkArtwork(BookmarkEntry bookmark)
     {
         Planet planet = bookmark?.Planet?.Planet;
@@ -243,45 +240,21 @@ public sealed class BookmarkController
                 planet.OwnerInstanceID,
                 icon
             ),
-            PlanetIcon.Fleet => GetBookmarkFleetArtwork(planet),
-            PlanetIcon.Mission => GetBookmarkMissionArtwork(planet),
+            PlanetIcon.Fleet => GetBookmarkFactionArtwork(
+                PlanetSectorWindowProjector.GetOverlayFactionID(planet, icon)
+                    ?? planet.OwnerInstanceID,
+                icon
+            ),
+            PlanetIcon.Mission => GetBookmarkFactionArtwork(
+                PlanetSectorWindowProjector.GetOverlayFactionID(planet, icon),
+                icon
+            ),
             _ => default,
         };
     }
 
     /// <summary>
-    /// Uses the player's fleet artwork first, then another fleet owner's, then the planet owner's.
-    /// </summary>
-    /// <param name="planet">The bookmarked planet.</param>
-    /// <returns>The resolved fleet bookmark artwork.</returns>
-    private (Texture2D Texture, RectInt Crop) GetBookmarkFleetArtwork(Planet planet)
-    {
-        (string player, string other) = GetPresentFactionIDs(
-            planet.GetChildren<Fleet>().Select(fleet => fleet.OwnerInstanceID),
-            planet.OwnerInstanceID
-        );
-        return GetBookmarkFactionArtwork(
-            player ?? other ?? planet.OwnerInstanceID,
-            PlanetIcon.Fleet
-        );
-    }
-
-    /// <summary>
-    /// Uses opposing mission participants first, then the player's, then neutral artwork.
-    /// </summary>
-    /// <param name="planet">The bookmarked planet.</param>
-    /// <returns>The resolved mission bookmark artwork.</returns>
-    private (Texture2D Texture, RectInt Crop) GetBookmarkMissionArtwork(Planet planet)
-    {
-        (string player, string other) = GetPresentFactionIDs(
-            GetMissionParticipantFactionIDs(planet),
-            planet.OwnerInstanceID
-        );
-        return GetBookmarkFactionArtwork(other ?? player, PlanetIcon.Mission);
-    }
-
-    /// <summary>
-    /// Resolves one themed icon and frames any positioned Neutral planet artwork reused by it.
+    /// Frames the planet marker in the bookmark slot or loads its themed fallback icon.
     /// </summary>
     /// <param name="factionId">The faction presentation identifier.</param>
     /// <param name="icon">The feature category.</param>
@@ -291,24 +264,23 @@ public sealed class BookmarkController
         PlanetIcon icon
     )
     {
-        FactionTheme theme = uiContext.GetTheme(factionId);
-        string path = GetBookmarkImagePath(theme?.StrategyBookmarkIcons, icon);
-        if (!string.IsNullOrEmpty(factionId))
-            return (uiContext.GetTexture(path), default);
+        Texture2D marker = PlanetSectorWindowProjector.GetOverlayTexture(
+            uiContext,
+            factionId,
+            icon,
+            pressed: false
+        );
+        if (marker != null)
+            return (marker, uiContext.GetTextureContentBounds(marker));
 
-        Texture2D texture = uiContext.GetSmoothTexture(path);
-        PlanetOverlayIcons overlays = theme?.PlanetOverlayTheme?.PlanetOverlayIcons;
-        string overlayPath = icon switch
-        {
-            PlanetIcon.Facility => overlays?.Buildings?.NormalImagePath,
-            PlanetIcon.Defense => overlays?.Defenses?.NormalImagePath,
-            _ => null,
-        };
-        RectInt crop =
-            texture != null && path == overlayPath
-                ? uiContext.GetTextureContentBounds(texture)
-                : default;
-        return (texture, crop);
+        string path = GetBookmarkImagePath(
+            uiContext.GetTheme(factionId)?.StrategyBookmarkIcons,
+            icon
+        );
+        Texture2D fallback = string.IsNullOrEmpty(factionId)
+            ? uiContext.GetSmoothTexture(path)
+            : uiContext.GetTexture(path);
+        return (fallback, default);
     }
 
     /// <summary>
@@ -327,54 +299,5 @@ public sealed class BookmarkController
             PlanetIcon.Mission => icons?.MissionImagePath,
             _ => null,
         };
-    }
-
-    /// <summary>
-    /// Enumerates faction identifiers for active participants assigned to missions at the planet.
-    /// </summary>
-    /// <param name="planet">The planet to inspect.</param>
-    /// <returns>The faction identifiers of assigned primary and decoy participants.</returns>
-    private static IEnumerable<string> GetMissionParticipantFactionIDs(Planet planet)
-    {
-        foreach (Mission mission in planet.GetChildren<Mission>())
-        {
-            foreach (
-                IMissionParticipant participant in mission
-                    .GetMainParticipants(includeDisabled: true)
-                    .Concat(mission.GetDecoyParticipants(includeDisabled: true))
-            )
-            {
-                if (participant.ParentInstanceID == mission.InstanceID && participant.IsActive())
-                    yield return participant.OwnerInstanceID;
-            }
-        }
-    }
-
-    /// <summary>
-    /// Finds the player faction and a representative of the other factions present.
-    /// </summary>
-    /// <param name="presentFactionIds">The faction identifiers currently present.</param>
-    /// <param name="ownerFactionId">The planet owner, given lower priority among other factions.</param>
-    /// <returns>The player and other faction identifiers, each null when absent.</returns>
-    private (string Player, string Other) GetPresentFactionIDs(
-        IEnumerable<string> presentFactionIds,
-        string ownerFactionId
-    )
-    {
-        string playerFactionId = uiContext.GetPlayerFactionInstanceID();
-        string player = null;
-        string other = null;
-        foreach (string factionId in presentFactionIds)
-        {
-            if (string.IsNullOrEmpty(factionId))
-                continue;
-
-            if (factionId == playerFactionId)
-                player = factionId;
-            else if (other == null || other == ownerFactionId)
-                other = factionId;
-        }
-
-        return (player, other);
     }
 }

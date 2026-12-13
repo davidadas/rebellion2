@@ -246,14 +246,8 @@ internal sealed class PlanetSectorWindowProjector
         string headquartersFactionId = ResolveHeadquartersFactionId(uiContext, planet);
         bool unexplored = planet?.IsUnexploredView == true;
         bool showPlanetDetails = !unexplored && planet?.IsDestroyed != true;
-        string fleetFactionId = SelectPresentFactionID(
-            GetFleetOwnerFactionIDs(planet),
-            ownerFactionId
-        );
-        string missionFactionId = SelectPresentFactionID(
-            GetMissionOwnerFactionIDs(planet),
-            ownerFactionId
-        );
+        string fleetFactionId = GetOverlayFactionID(planet, PlanetIcon.Fleet);
+        string missionFactionId = GetOverlayFactionID(planet, PlanetIcon.Mission);
         if (
             planet?.IsDestroyed != true
             && string.IsNullOrEmpty(missionFactionId)
@@ -400,7 +394,7 @@ internal sealed class PlanetSectorWindowProjector
     /// <param name="icon">The represented overlay icon.</param>
     /// <param name="pressed">Whether to resolve the pressed image.</param>
     /// <returns>The resolved image, or null.</returns>
-    private static Texture2D GetOverlayTexture(
+    internal static Texture2D GetOverlayTexture(
         UIContext uiContext,
         string factionId,
         PlanetIcon icon,
@@ -665,6 +659,24 @@ internal sealed class PlanetSectorWindowProjector
                 .Distinct(StringComparer.Ordinal)
                 .ToList()
             ?? new List<string>();
+    }
+
+    /// <summary>
+    /// Resolves the faction represented by a fleet or mission marker.
+    /// </summary>
+    /// <param name="planet">The represented planet.</param>
+    /// <param name="icon">The fleet or mission category.</param>
+    /// <returns>The marker's faction, or null when the category has no faction present.</returns>
+    internal static string GetOverlayFactionID(Planet planet, PlanetIcon icon)
+    {
+        string ownerFactionId = planet?.IsDestroyed == true ? null : planet?.OwnerInstanceID;
+        IReadOnlyList<string> factions = icon switch
+        {
+            PlanetIcon.Fleet => GetFleetOwnerFactionIDs(planet),
+            PlanetIcon.Mission => GetMissionOwnerFactionIDs(planet),
+            _ => null,
+        };
+        return SelectPresentFactionID(factions, ownerFactionId);
     }
 
     /// <summary>

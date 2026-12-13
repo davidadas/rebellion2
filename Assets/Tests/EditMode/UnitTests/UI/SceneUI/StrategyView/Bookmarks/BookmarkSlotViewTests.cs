@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using NUnit.Framework;
 using TMPro;
@@ -76,6 +77,52 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Bookmarks
             Assert.AreEqual(TextWrappingModes.NoWrap, label.textWrappingMode);
             Assert.AreEqual(TextOverflowModes.Truncate, label.overflowMode);
             Assert.IsTrue(_view.gameObject.activeSelf);
+        }
+
+        [Test]
+        public void Render_ExplicitSlotBounds_AlignsContentAndClickAreaToTheSelectedRow()
+        {
+            StrategyBookmarkLayout layout = CreateLayout();
+            layout.SlotBounds = new List<SourceRectLayout>
+            {
+                new SourceRectLayout
+                {
+                    X = 20,
+                    Y = 46,
+                    Width = 55,
+                    Height = 22,
+                },
+                new SourceRectLayout
+                {
+                    X = 20,
+                    Y = 70,
+                    Width = 55,
+                    Height = 23,
+                },
+                new SourceRectLayout
+                {
+                    X = 20,
+                    Y = 95,
+                    Width = 55,
+                    Height = 22,
+                },
+            };
+
+            _view.Render(2, new BookmarkRenderData(true, "Test", _texture), layout);
+
+            Assert.AreEqual(new RectInt(20, 95, 55, 22), GetSourceRect(_view.transform));
+            Assert.AreEqual(
+                new RectInt(0, 0, 55, 22),
+                GetSourceRect(_view.transform.Find("HitAreaImage"))
+            );
+            Assert.AreEqual(
+                new RectInt(0, 7, 16, 8),
+                GetSourceRect(_view.transform.Find("IconImage"))
+            );
+            Assert.AreEqual(
+                new RectInt(22, 0, 33, 22),
+                GetSourceRect(_view.transform.Find("LabelTextField"))
+            );
         }
 
         [Test]

@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using Rebellion.Util.Serialization;
+using UnityEngine;
 
 /// <summary>
 /// Defines source-resolution placements for strategy windows.
@@ -66,12 +68,36 @@ public class StrategyBookmarkLayout
     public int LabelWidth { get; set; }
 
     /// <summary>
-    /// Derives the authored bookmark capacity from the list and item heights.
+    /// Gets or sets the optional source rectangles in bookmark slot order.
     /// </summary>
-    /// <returns>The non-negative number of bookmark rows that fit in the list.</returns>
+    public List<SourceRectLayout> SlotBounds { get; set; }
+
+    /// <summary>
+    /// Gets the number of authored bookmark slots.
+    /// </summary>
+    /// <returns>The rectangle count or the number of uniform rows that fit in the list.</returns>
     public int GetSlotCount()
     {
+        if (SlotBounds is { Count: > 0 } slots)
+            return slots.Count;
+
         return ItemHeight > 0 ? Math.Max(0, ListHeight / ItemHeight) : 0;
+    }
+
+    /// <summary>
+    /// Resolves a bookmark slot's explicit or uniform source rectangle.
+    /// </summary>
+    /// <param name="index">The zero-based bookmark slot index.</param>
+    /// <returns>The rectangle used to lay out and activate the bookmark.</returns>
+    public RectInt GetSlotBounds(int index)
+    {
+        if (SlotBounds is { Count: > 0 } slots)
+        {
+            SourceRectLayout bounds = slots[index];
+            return new RectInt(bounds.X, bounds.Y, bounds.Width, bounds.Height);
+        }
+
+        return new RectInt(StartX, StartY + index * ItemHeight, Width, ItemHeight);
     }
 }
 
