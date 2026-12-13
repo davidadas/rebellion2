@@ -101,6 +101,7 @@ namespace Rebellion.Gameplay
         /// <param name="attackerHasInitiative">Whether the attacker performs the first side update.</param>
         /// <param name="attackerUsesRetreatThreshold">Whether relative combat strength can trigger the attacker's retreat.</param>
         /// <param name="defenderUsesRetreatThreshold">Whether relative combat strength can trigger the defender's retreat.</param>
+        /// <param name="airborneFighters">Squadrons already in flight when automatic combat begins.</param>
         /// <returns>The resolved tactical state for both forces.</returns>
         public SpaceCombatResult Resolve(
             IReadOnlyList<CapitalShip> attackerShips,
@@ -114,7 +115,8 @@ namespace Rebellion.Gameplay
             IReadOnlyCollection<CapitalShip> shieldedPlanetDestroyers = null,
             bool attackerHasInitiative = false,
             bool attackerUsesRetreatThreshold = true,
-            bool defenderUsesRetreatThreshold = true
+            bool defenderUsesRetreatThreshold = true,
+            ISet<Starfighter> airborneFighters = null
         )
         {
             CombatForce attacker = new CombatForce(
@@ -137,8 +139,8 @@ namespace Rebellion.Gameplay
                 _random,
                 defenderUsesRetreatThreshold
             );
-            attacker.InitializeGroups(_starfighterTypes, attackerHasInitiative);
-            defender.InitializeGroups(_starfighterTypes, !attackerHasInitiative);
+            attacker.InitializeGroups(_starfighterTypes, attackerHasInitiative, airborneFighters);
+            defender.InitializeGroups(_starfighterTypes, !attackerHasInitiative, airborneFighters);
             CombatForce first = attackerHasInitiative ? attacker : defender;
             CombatForce second = attackerHasInitiative ? defender : attacker;
             bool hasPlanetDestroyers =
@@ -1080,9 +1082,11 @@ namespace Rebellion.Gameplay
             /// </summary>
             /// <param name="starfighterTypes">The available fighter designs and their formation metadata.</param>
             /// <param name="hasInitiative">Whether this side performs the first update.</param>
+            /// <param name="airborneFighters">Squadrons already in flight when automatic combat begins.</param>
             internal void InitializeGroups(
                 IReadOnlyList<Starfighter> starfighterTypes,
-                bool hasInitiative
+                bool hasInitiative,
+                ISet<Starfighter> airborneFighters
             )
             {
                 HasInitiative = hasInitiative;
@@ -1100,7 +1104,10 @@ namespace Rebellion.Gameplay
                     )
                     {
                         fighter.OriginalCarrier = carrier;
-                        if (!fighter.CanWithdrawIndependently)
+                        if (
+                            !fighter.CanWithdrawIndependently
+                            && airborneFighters?.Contains(fighter.Fighter) != true
+                        )
                         {
                             fighter.DockedCarrier = carrier;
                             carrier.DockedFighters.Add(fighter);
