@@ -6454,7 +6454,6 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             fields.Where(field => field.MemberName == "ID"),
             width,
             y,
-            Vector2.zero,
             ref fieldIndex,
             ref labelIndex
         );
@@ -6511,7 +6510,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         add.onClick.AddListener(() =>
         {
             if (Commit())
-                CollectionAddRequested?.Invoke(collection);
+                CollectionAddRequested?.Invoke(collection, null);
         });
         add.gameObject.SetActive(true);
         y += Mathf.Max(headingHeight, 32) + 12;
