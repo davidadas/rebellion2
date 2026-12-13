@@ -1,5 +1,3 @@
-using System;
-using System.Collections.Generic;
 using Rebellion.Util.Serialization;
 using UnityEngine;
 
@@ -45,13 +43,18 @@ public class StrategyBookmarkLayout
 {
     public int StartX { get; set; }
 
-    public int StartY { get; set; }
+    public float StartY { get; set; }
 
     public int Width { get; set; }
 
     public int ListHeight { get; set; }
 
-    public int ItemHeight { get; set; }
+    public float ItemHeight { get; set; }
+
+    /// <summary>
+    /// Gets or sets the vertical gap between bookmark rows in source pixels.
+    /// </summary>
+    public float ItemSpacing { get; set; }
 
     public int IconOffsetX { get; set; }
 
@@ -67,37 +70,31 @@ public class StrategyBookmarkLayout
 
     public int LabelWidth { get; set; }
 
-    /// <summary>
-    /// Gets or sets the optional source rectangles in bookmark slot order.
-    /// </summary>
-    public List<SourceRectLayout> SlotBounds { get; set; }
+    private float ItemPitch => ItemHeight + ItemSpacing;
 
     /// <summary>
-    /// Gets the number of authored bookmark slots.
+    /// Gets the number of full bookmark rows that fit in the list.
     /// </summary>
-    /// <returns>The rectangle count or the number of uniform rows that fit in the list.</returns>
+    /// <returns>The non-negative number of bookmark slots.</returns>
     public int GetSlotCount()
     {
-        if (SlotBounds is { Count: > 0 } slots)
-            return slots.Count;
+        if (ItemHeight <= 0f || ItemPitch <= 0f)
+            return 0;
 
-        return ItemHeight > 0 ? Math.Max(0, ListHeight / ItemHeight) : 0;
+        return Mathf.Max(0, Mathf.FloorToInt((ListHeight + ItemSpacing) / ItemPitch));
     }
 
     /// <summary>
-    /// Resolves a bookmark slot's explicit or uniform source rectangle.
+    /// Rounds each edge of a bookmark row to a source pixel.
     /// </summary>
     /// <param name="index">The zero-based bookmark slot index.</param>
     /// <returns>The rectangle used to lay out and activate the bookmark.</returns>
     public RectInt GetSlotBounds(int index)
     {
-        if (SlotBounds is { Count: > 0 } slots)
-        {
-            SourceRectLayout bounds = slots[index];
-            return new RectInt(bounds.X, bounds.Y, bounds.Width, bounds.Height);
-        }
-
-        return new RectInt(StartX, StartY + index * ItemHeight, Width, ItemHeight);
+        float top = StartY + index * ItemPitch;
+        int y = Mathf.RoundToInt(top);
+        int bottom = Mathf.RoundToInt(top + ItemHeight);
+        return new RectInt(StartX, y, Width, bottom - y);
     }
 }
 

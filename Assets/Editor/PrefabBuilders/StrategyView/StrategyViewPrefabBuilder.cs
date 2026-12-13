@@ -555,12 +555,13 @@ public static class StrategyViewPrefabBuilder
         );
         slot.transform.SetParent(parent, false);
         BookmarkSlotView view = EnableRuntimeComponent(slot.GetComponent<BookmarkSlotView>());
+        RectInt bounds = layout.GetSlotBounds(0);
         SetSourceRect(
             slot.GetComponent<RectTransform>(),
-            layout.StartX,
-            layout.StartY,
-            layout.Width,
-            layout.ItemHeight
+            bounds.x,
+            bounds.y,
+            bounds.width,
+            bounds.height
         );
 
         RawImage hitArea = CreatePanelImage(
@@ -568,7 +569,7 @@ public static class StrategyViewPrefabBuilder
             slot.transform,
             new Color(1f, 1f, 1f, 0f)
         );
-        SetSourceRect(hitArea.rectTransform, 0, 0, layout.Width, layout.ItemHeight);
+        SetSourceRect(hitArea.rectTransform, 0, 0, bounds.width, bounds.height);
         RawImage icon = CreateRawImage(
             "IconImage",
             slot.transform,
@@ -579,7 +580,7 @@ public static class StrategyViewPrefabBuilder
         SetSourceRect(
             icon.rectTransform,
             layout.IconOffsetX,
-            Mathf.Max(0, (layout.ItemHeight - layout.IconHeight) / 2),
+            Mathf.Max(0, (bounds.height - layout.IconHeight) / 2),
             layout.IconWidth,
             layout.IconHeight
         );
@@ -592,8 +593,8 @@ public static class StrategyViewPrefabBuilder
             label.rectTransform,
             layout.LabelOffsetX,
             0,
-            Mathf.Min(layout.LabelWidth, layout.Width - layout.LabelOffsetX),
-            layout.ItemHeight
+            Mathf.Min(layout.LabelWidth, bounds.width - layout.LabelOffsetX),
+            bounds.height
         );
 
         AssignReference(view, "hitAreaImage", hitArea);
