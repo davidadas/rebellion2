@@ -56,10 +56,11 @@ public sealed class ScrollAreaLayout : MonoBehaviour
             new Vector2(scrollbarWidth, Mathf.Max(24, viewportSize.y))
         );
         scrollArea.SetContentHeight(contentHeight, scrollStep, false);
-        bool widthChanged = !Mathf.Approximately(lastWidth, rect.width - viewportInset.x);
-        bool heightChanged = !Mathf.Approximately(lastHeight, viewportSize.y);
-        lastWidth = rect.width - viewportInset.x;
-        lastHeight = viewportSize.y;
+        // The caller lays out inset changes immediately. Only pane resizing requests a reflow.
+        bool widthChanged = !Mathf.Approximately(lastWidth, rect.width);
+        bool heightChanged = !Mathf.Approximately(lastHeight, rect.height);
+        lastWidth = rect.width;
+        lastHeight = rect.height;
         if (widthChanged)
             WidthChanged?.Invoke();
         if (heightChanged)

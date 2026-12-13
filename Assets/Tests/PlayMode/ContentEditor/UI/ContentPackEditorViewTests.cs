@@ -19,6 +19,78 @@ namespace Rebellion.Tests.ContentEditor.UI
         private const string _officerFinder = "Finder window (officers)";
 
         [UnityTest]
+        public IEnumerator Hardpoints_PointerControlsRemainUsableAcrossFrames()
+        {
+            ContentPackEditorCatalog roster = project
+                .GetCatalogs()
+                .First(catalog => catalog.Name == "Capital ships");
+            XDocument document = XDocument.Parse(roster.Document.Text);
+            XElement ship = document.Root.Elements("CapitalShip").First();
+            ship.Element("Components")
+                .Element("Hardpoints")
+                .ReplaceWith(
+                    XElement.Parse(
+                        "<Hardpoints><Hardpoint ComponentID='bow'/><Hardpoint ComponentID='port'>"
+                            + "<FacingDegrees>270</FacingDegrees></Hardpoint></Hardpoints>"
+                    )
+                );
+            ship.Element("Model")?.Remove();
+            project.SetDocumentText(roster.Document, document.ToString());
+            workspace.RenderProject(project, assets);
+            SelectRecord(
+                project
+                    .GetCatalogs()
+                    .First(catalog => catalog.Document == roster.Document)
+                    .Records.First()
+            );
+            view.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "HardpointsTab")
+                .onClick.Invoke();
+            yield return null;
+
+            GameObject testEvents =
+                EventSystem.current == null
+                    ? new GameObject("Hardpoint events", typeof(EventSystem))
+                    : null;
+            try
+            {
+                CollectionEditorView mounts = view.GetComponentsInChildren<CollectionEditorView>()
+                    .Single();
+                TMP_Dropdown picker = mounts.GetComponentInChildren<TMP_Dropdown>();
+                PointerEventData pointer = new(EventSystem.current)
+                {
+                    button = PointerEventData.InputButton.Left,
+                };
+                picker.OnPointerClick(pointer);
+                Assert.IsTrue(picker.IsExpanded);
+                yield return null;
+                Assert.IsTrue(picker.IsExpanded, "The open picker must survive an idle frame.");
+
+                picker.value = 1;
+                Button add = mounts
+                    .GetComponentsInChildren<Button>()
+                    .Single(button => button.name == "Add");
+                add.OnPointerDown(pointer);
+                yield return null;
+                add.OnPointerUp(pointer);
+                add.OnPointerClick(pointer);
+                XElement[] hardpoints = XElement
+                    .Parse(roster.Document.Text)
+                    .Elements("CapitalShip")
+                    .First()
+                    .Descendants("Hardpoint")
+                    .ToArray();
+                Assert.That(hardpoints, Has.Length.EqualTo(3));
+                Assert.That((float)hardpoints.Last().Element("FacingDegrees"), Is.EqualTo(270f));
+            }
+            finally
+            {
+                if (testEvents != null)
+                    Object.Destroy(testEvents);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator RenderProject_VisibleInterfacePage_ShowsARenderedThumbnail()
         {
             RequireGraphics();
