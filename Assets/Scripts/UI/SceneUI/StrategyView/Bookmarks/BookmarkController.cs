@@ -229,22 +229,20 @@ public sealed class BookmarkController
     /// Resolves one bookmark's feature icon from current domain state and faction theme.
     /// </summary>
     /// <param name="bookmark">The bookmark to project.</param>
-    /// <returns>The resolved artwork, or an empty result when the feature is absent.</returns>
+    /// <returns>The resolved artwork, or an empty result when there is no supported bookmark target.</returns>
     private (Texture2D Texture, RectInt Crop) GetBookmarkArtwork(BookmarkEntry bookmark)
     {
-        if (bookmark?.Planet == null)
+        Planet planet = bookmark?.Planet?.Planet;
+        if (planet == null)
             return default;
 
         PlanetIcon icon = bookmark.Icon;
-        Planet planet = bookmark.Planet.Planet;
         return icon switch
         {
-            PlanetIcon.Facility => HasFacilities(planet)
-                ? GetBookmarkFactionArtwork(planet?.OwnerInstanceID, icon)
-                : default,
-            PlanetIcon.Defense => HasDefenses(planet)
-                ? GetBookmarkFactionArtwork(planet?.OwnerInstanceID, icon)
-                : default,
+            PlanetIcon.Facility or PlanetIcon.Defense => GetBookmarkFactionArtwork(
+                planet.OwnerInstanceID,
+                icon
+            ),
             PlanetIcon.Fleet => GetBookmarkFleetArtwork(planet),
             PlanetIcon.Mission => GetBookmarkMissionArtwork(planet),
             _ => default,
@@ -252,29 +250,34 @@ public sealed class BookmarkController
     }
 
     /// <summary>
-    /// Resolves a fleet bookmark icon from the factions currently present at the planet.
+    /// Uses the player's fleet artwork first, then another fleet owner's, then the planet owner's.
     /// </summary>
     /// <param name="planet">The bookmarked planet.</param>
     /// <returns>The resolved fleet bookmark artwork.</returns>
     private (Texture2D Texture, RectInt Crop) GetBookmarkFleetArtwork(Planet planet)
     {
+        (string player, string other) = GetPresentFactionIDs(
+            planet.GetChildren<Fleet>().Select(fleet => fleet.OwnerInstanceID),
+            planet.OwnerInstanceID
+        );
         return GetBookmarkFactionArtwork(
-            SelectPresentFactionID(GetFleetOwnerFactionIDs(planet), planet?.OwnerInstanceID),
+            player ?? other ?? planet.OwnerInstanceID,
             PlanetIcon.Fleet
         );
     }
 
     /// <summary>
-    /// Resolves a mission bookmark icon from the factions currently active at the planet.
+    /// Uses opposing mission participants first, then the player's, then neutral artwork.
     /// </summary>
     /// <param name="planet">The bookmarked planet.</param>
     /// <returns>The resolved mission bookmark artwork.</returns>
     private (Texture2D Texture, RectInt Crop) GetBookmarkMissionArtwork(Planet planet)
     {
-        return GetBookmarkFactionArtwork(
-            SelectPresentFactionID(GetMissionOwnerFactionIDs(planet), planet?.OwnerInstanceID),
-            PlanetIcon.Mission
+        (string player, string other) = GetPresentFactionIDs(
+            GetMissionParticipantFactionIDs(planet),
+            planet.OwnerInstanceID
         );
+        return GetBookmarkFactionArtwork(other ?? player, PlanetIcon.Mission);
     }
 
     /// <summary>
@@ -327,94 +330,51 @@ public sealed class BookmarkController
     }
 
     /// <summary>
-    /// Reports whether one planet currently contains a bookmarkable production facility.
+    /// Enumerates faction identifiers for active participants assigned to missions at the planet.
     /// </summary>
     /// <param name="planet">The planet to inspect.</param>
-    /// <returns>True when at least one supported facility exists.</returns>
-    private static bool HasFacilities(Planet planet)
+    /// <returns>The faction identifiers of assigned primary and decoy participants.</returns>
+    private static IEnumerable<string> GetMissionParticipantFactionIDs(Planet planet)
     {
-        return planet
-                ?.GetChildren<Building>()
-                ?.Any(building =>
-                    building.GetBuildingType()
-                        is BuildingType.Mine
-                            or BuildingType.Refinery
-                            or BuildingType.Shipyard
-                            or BuildingType.TrainingFacility
-                            or BuildingType.ConstructionFacility
-                ) == true;
+        foreach (Mission mission in planet.GetChildren<Mission>())
+        {
+            foreach (
+                IMissionParticipant participant in mission
+                    .GetMainParticipants(includeDisabled: true)
+                    .Concat(mission.GetDecoyParticipants(includeDisabled: true))
+            )
+            {
+                if (participant.ParentInstanceID == mission.InstanceID && participant.IsActive())
+                    yield return participant.OwnerInstanceID;
+            }
+        }
     }
 
     /// <summary>
-    /// Reports whether one planet currently contains a bookmarkable defensive unit.
-    /// </summary>
-    /// <param name="planet">The planet to inspect.</param>
-    /// <returns>True when at least one supported defense exists.</returns>
-    private static bool HasDefenses(Planet planet)
-    {
-        return planet != null
-            && (
-                planet
-                    .GetChildren<Building>()
-                    .Count(building =>
-                        building.GetBuildingType() is BuildingType.Defense or BuildingType.Weapon
-                    ) > 0
-                || planet.GetChildren<Regiment>().Count > 0
-                || planet.GetChildren<Starfighter>().Count > 0
-            );
-    }
-
-    /// <summary>
-    /// Gets the distinct fleet-owner faction identifiers currently present at one planet.
-    /// </summary>
-    /// <param name="planet">The planet to inspect.</param>
-    /// <returns>The faction identifiers in domain order.</returns>
-    private static List<string> GetFleetOwnerFactionIDs(Planet planet)
-    {
-        return planet
-                ?.GetChildren<Fleet>()
-                ?.Select(fleet => fleet.OwnerInstanceID)
-                .Where(factionId => !string.IsNullOrEmpty(factionId))
-                .Distinct(StringComparer.Ordinal)
-                .ToList()
-            ?? new List<string>();
-    }
-
-    /// <summary>
-    /// Gets the distinct mission-owner faction identifiers currently present at one planet.
-    /// </summary>
-    /// <param name="planet">The planet to inspect.</param>
-    /// <returns>The faction identifiers in domain order.</returns>
-    private static List<string> GetMissionOwnerFactionIDs(Planet planet)
-    {
-        return planet
-                ?.GetChildren<Mission>()
-                ?.Select(mission => mission.OwnerInstanceID)
-                .Where(factionId => !string.IsNullOrEmpty(factionId))
-                .Distinct(StringComparer.Ordinal)
-                .ToList()
-            ?? new List<string>();
-    }
-
-    /// <summary>
-    /// Selects the represented faction when one or both factions are present.
+    /// Finds the player faction and a representative of the other factions present.
     /// </summary>
     /// <param name="presentFactionIds">The faction identifiers currently present.</param>
-    /// <param name="ownerFactionId">The planet owner faction identifier.</param>
-    /// <returns>The faction identifier whose bookmark art should be shown.</returns>
-    private static string SelectPresentFactionID(
-        IReadOnlyList<string> presentFactionIds,
+    /// <param name="ownerFactionId">The planet owner, given lower priority among other factions.</param>
+    /// <returns>The player and other faction identifiers, each null when absent.</returns>
+    private (string Player, string Other) GetPresentFactionIDs(
+        IEnumerable<string> presentFactionIds,
         string ownerFactionId
     )
     {
-        if (presentFactionIds == null || presentFactionIds.Count == 0)
-            return null;
+        string playerFactionId = uiContext.GetPlayerFactionInstanceID();
+        string player = null;
+        string other = null;
+        foreach (string factionId in presentFactionIds)
+        {
+            if (string.IsNullOrEmpty(factionId))
+                continue;
 
-        if (presentFactionIds.Count == 1)
-            return presentFactionIds[0];
+            if (factionId == playerFactionId)
+                player = factionId;
+            else if (other == null || other == ownerFactionId)
+                other = factionId;
+        }
 
-        return presentFactionIds.FirstOrDefault(factionId =>
-                !string.Equals(factionId, ownerFactionId, StringComparison.Ordinal)
-            ) ?? presentFactionIds[0];
+        return (player, other);
     }
 }
