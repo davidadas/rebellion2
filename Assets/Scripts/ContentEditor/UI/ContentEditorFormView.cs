@@ -271,7 +271,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         float,
         XElement
     > ShipComponentAddRequested;
-    internal event Action<ContentPackEditorRecord, XElement> ShipComponentRemoveRequested;
+    internal event Action<ContentPackEditorRecord, XElement, Action> ShipComponentRemoveRequested;
     internal event Action<
         ContentPackEditorRecord,
         XElement,
@@ -1236,7 +1236,13 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         ContentEditorFieldView field = fieldViews.FirstOrDefault(view =>
             view.isActiveAndEnabled && view.Field?.MemberName == nameof(WeaponBank.Range)
         );
-        field?.EditFromPreview(range.ToString("R", CultureInfo.InvariantCulture), complete);
+        if (field == null)
+            return;
+        string text = range.ToString("R", CultureInfo.InvariantCulture);
+        if (!field.HasRejectedDraft)
+            field.EditFromPreview(text, complete);
+        else if (complete)
+            RequestNavigation(() => field.EditFromPreview(text, complete: true));
     }
 
     /// <summary>
@@ -2901,6 +2907,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// <param name="name">The stable panel name.</param>
     /// <param name="start">The card's form-space top position.</param>
     /// <param name="width">The available form width.</param>
+    /// <param name="fixedParent">The parent for a card that stays outside the form's scroll area.</param>
     /// <returns>The first content position inside the card.</returns>
     private int BeginInspectorCard(
         ref int panelIndex,

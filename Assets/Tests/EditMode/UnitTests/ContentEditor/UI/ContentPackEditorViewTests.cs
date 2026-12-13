@@ -534,6 +534,96 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(top.text, Is.EqualTo("10"));
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ArcEdits_KeepRejectedAnglesUntilDiscard(bool fromModel)
+        {
+            ContentPackEditorRecord ship = FindTestShip();
+            XElement mount = ship.GetShipHardpoints().First();
+            project.SetHardpointFiringArc(
+                ship,
+                mount,
+                new[]
+                {
+                    new FiringArcSector { SweepDegrees = 60, MaxElevationDegrees = 10 },
+                }
+            );
+            OpenHardpoints(ship);
+            ContentEditorFiringArc arc = OpenArcDetails();
+            TMP_InputField top = AngleInput(arc, "Top");
+            const string rejected = "-";
+            top.SetTextWithoutNotify(rejected);
+            top.onEndEdit.Invoke(top.text);
+            string original = mount.ToString();
+            var drawnArc = new FiringArcSector { SweepDegrees = 100, MaxElevationDegrees = 20 };
+
+            view.GetComponentInChildren<ContentEditorFormView>().Refresh(rebind: false);
+            Assert.That(
+                arc.GetComponentsInChildren<TMP_Text>()
+                    .Single(label => label.name == "FiringArcSummary")
+                    .text,
+                Is.EqualTo("Enter a number for each angle.")
+            );
+            if (fromModel)
+            {
+                arc.EditFromModel(drawnArc, complete: false);
+                Assert.That(top.text, Is.EqualTo(rejected));
+                arc.EditFromModel(null, complete: false);
+                Assert.That(top.text, Is.EqualTo(rejected));
+            }
+            EditArc();
+            Assert.That(mount.ToString(), Is.EqualTo(original));
+            ClickNavigationDecision("Keep editing");
+            Assert.That(top.text, Is.EqualTo(rejected));
+
+            EditArc();
+            ClickNavigationDecision("Discard");
+            var saved = ContentEditorContentSections
+                .ReadShipHardpoints(ship)
+                .First()
+                .Component.FiringArcs;
+            Assert.That(saved, Has.Count.EqualTo(fromModel ? 1 : 2));
+            Assert.That(saved[0].SweepDegrees, Is.EqualTo(fromModel ? 100 : 60));
+            Assert.That(saved[0].MaxElevationDegrees, Is.EqualTo(fromModel ? 20 : 10));
+
+            void EditArc()
+            {
+                if (fromModel)
+                    arc.EditFromModel(drawnArc, complete: true);
+                else
+                    arc.GetComponentsInChildren<Button>()
+                        .Single(button => button.name == "AddFireArc")
+                        .onClick.Invoke();
+            }
+        }
+
+        [Test]
+        public void EditRangeFromModel_KeepsRejectedRangeUntilDiscard()
+        {
+            ContentPackEditorRecord ship = FindTestShip();
+            ContentEditorFormView form = OpenHardpoints(ship);
+            TMP_InputField range = HardpointRangeInput();
+            range.SetTextWithoutNotify("-");
+            range.onEndEdit.Invoke(range.text);
+            string original = ship.Element.ToString();
+            MethodInfo edit = typeof(ContentEditorFormView).GetMethod(
+                "EditRangeFromModel",
+                BindingFlags.Instance | BindingFlags.NonPublic
+            );
+
+            edit.Invoke(form, new object[] { 100d, false });
+            Assert.That(range.text, Is.EqualTo("-"));
+            edit.Invoke(form, new object[] { 100d, true });
+            Assert.That(ship.Element.ToString(), Is.EqualTo(original));
+            ClickNavigationDecision("Discard");
+
+            Assert.That(range.text, Is.EqualTo("100"));
+            Assert.That(
+                ContentEditorContentSections.ReadShipHardpoints(ship)[0].Component.Banks[0].Range,
+                Is.EqualTo(100d)
+            );
+        }
+
         [Test]
         public void OpenValidationLink_KeepEditing_PreservesTheCorrection()
         {
@@ -910,7 +1000,8 @@ namespace Rebellion.Tests.ContentEditor.UI
             ContentPackEditorField aftRange = ship.GetFields()
                 .Last(field =>
                     field.MemberName == "Range"
-                    && ContentEditorContentSections.GetHardpoint(field) != null
+                    && ContentEditorContentSections.GetShipComponent(field)?.Name
+                        == nameof(Hardpoint)
                 );
             string original = aftRange.Value;
             view.ShowField(aftRange, null);
@@ -975,9 +1066,13 @@ namespace Rebellion.Tests.ContentEditor.UI
             view.GetComponentsInChildren<ContentEditorComponentRowView>()
                 .Single(row => row.Index == 1)
                 .OnPointerDown(click);
-            view.GetComponentsInChildren<Button>()
-                .Single(button => button.name == "AddShipComponent")
-                .onClick.Invoke();
+            TMP_InputField range = HardpointRangeInput();
+            range.SetTextWithoutNotify("-");
+            AddComponent();
+            ClickNavigationDecision("Keep editing");
+            Assert.AreEqual("-", range.text);
+            AddComponent();
+            ClickNavigationDecision("Discard");
             view.GetComponentsInChildren<ContextMenuCommandView>()
                 .Single(command =>
                     command
@@ -997,6 +1092,8 @@ namespace Rebellion.Tests.ContentEditor.UI
             view.GetComponentsInChildren<Button>()
                 .Single(button => button.name == "RemoveShipComponent")
                 .onClick.Invoke();
+            Assert.That(ship.GetShipHardpoints().Count(), Is.EqualTo(3));
+            ClickNavigationDecision("Remove component");
             Assert.That(ship.GetShipHardpoints().Count(), Is.EqualTo(2));
             Assert.IsTrue(project.Undo());
             ContentPackEditorRecord restored = project
@@ -1007,6 +1104,11 @@ namespace Rebellion.Tests.ContentEditor.UI
                 "hardpoint-1",
                 (string)restored.GetShipHardpoints().Last().Attribute("ComponentID")
             );
+
+            void AddComponent() =>
+                view.GetComponentsInChildren<Button>()
+                    .Single(button => button.name == "AddShipComponent")
+                    .onClick.Invoke();
         }
 
         [Test]

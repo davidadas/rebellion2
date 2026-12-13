@@ -27,7 +27,7 @@ internal static class ContentPackEditorFieldMetadata
         [(typeof(ShipComponent), nameof(ShipComponent.Targetable))] =
             "Reserved for attacks that can target individual parts.",
         [(typeof(ShipComponent), nameof(ShipComponent.ModelPath))] =
-            "An optional GLB for this part. The ship's hull model is set on the Model tab.",
+            "An optional GLB to preview on this part. Combat currently uses nodes in the ship's hull model.",
         [(typeof(ShieldGenerator), nameof(ShieldGenerator.Capacity))] =
             "The shield strength this generator adds to the ship.",
         [(typeof(ShieldGenerator), nameof(ShieldGenerator.RechargeRate))] =

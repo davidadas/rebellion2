@@ -3042,7 +3042,10 @@ namespace Rebellion.Tests.ContentEditor.UI
             SelectRecord(ship);
             Assert.IsFalse(
                 view.GetComponentsInChildren<ContentEditorFieldView>()
-                    .Any(field => ContentEditorContentSections.GetHardpoint(field.Field) != null)
+                    .Any(field =>
+                        ContentEditorContentSections.GetShipComponent(field.Field)?.Name
+                        == nameof(Hardpoint)
+                    )
             );
 
             RenderSection(ContentEditorContentSections.ComponentsSection);
@@ -3529,6 +3532,30 @@ namespace Rebellion.Tests.ContentEditor.UI
             );
             Assert.That(heading.yMax, Is.LessThan(dropdown.yMin));
             Assert.IsNotNull(bankPicker.GetComponentInChildren<HelpTooltipView>());
+            var soundRows = view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Where(row =>
+                    row.Field.MemberName
+                        is nameof(WeaponBank.FiringSoundPaths)
+                            or nameof(ProjectileData.ShieldImpactSoundPaths)
+                            or nameof(ProjectileData.HullImpactSoundPaths)
+                )
+                .ToArray();
+            Assert.That(soundRows, Has.Length.EqualTo(3));
+            foreach (ContentEditorFieldView row in soundRows)
+            {
+                RectInt controls = UILayout.GetSourceRect((RectTransform)row.transform);
+                TMP_Text caption = row
+                    .transform.parent.GetComponentsInChildren<TMP_Text>()
+                    .Single(label =>
+                        label.transform.parent == row.transform.parent
+                        && label.text == row.Field.Caption
+                        && UILayout.GetSourceRect(label.rectTransform).yMax == controls.yMin
+                    );
+                Assert.IsNotNull(
+                    caption.GetComponentInChildren<HelpTooltipView>(),
+                    row.Field.MemberName
+                );
+            }
             var color = view.GetComponentInChildren<ContentEditorColorPickerView>();
             Assert.IsNotNull(color.GetComponentInChildren<HelpTooltipView>());
             RectInt wheel = UILayout.GetSourceRect(

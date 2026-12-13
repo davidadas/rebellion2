@@ -163,11 +163,6 @@ internal static class ContentEditorContentSections
             );
     }
 
-    internal static XElement GetHardpoint(ContentPackEditorField field) =>
-        GetShipComponent(field) is { } component && component.Name == nameof(Hardpoint)
-            ? component
-            : null;
-
     /// <summary>
     /// Pairs the editor's installed parts with the same data the game loads.
     /// </summary>

@@ -677,7 +677,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         form.UnitSelectionRequested += ShowUnitSelection;
         form.CollectionAddRequested += ForwardCollectionAdd;
         form.ShipComponentAddRequested += ForwardShipComponentAdd;
-        form.ShipComponentRemoveRequested += ForwardShipComponentRemove;
+        form.ShipComponentRemoveRequested += ConfirmShipComponentRemoval;
         form.ShipComponentMoved += ForwardShipComponentMove;
         form.HardpointArcSubmitted += SubmitHardpointArc;
         form.CollectionRemoveRequested += ConfirmCollectionRemove;
@@ -781,7 +781,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             form.UnitSelectionRequested -= ShowUnitSelection;
             form.CollectionAddRequested -= ForwardCollectionAdd;
             form.ShipComponentAddRequested -= ForwardShipComponentAdd;
-            form.ShipComponentRemoveRequested -= ForwardShipComponentRemove;
+            form.ShipComponentRemoveRequested -= ConfirmShipComponentRemoval;
             form.ShipComponentMoved -= ForwardShipComponentMove;
             form.HardpointArcSubmitted -= SubmitHardpointArc;
             form.CollectionRemoveRequested -= ConfirmCollectionRemove;
@@ -4164,7 +4164,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <param name="anchor">The Components tab's add button.</param>
     private void ShowAddShipComponentMenu(Button anchor)
     {
-        if (!CommitFields())
+        if (!TryLeaveInspector(() => ShowAddShipComponentMenu(anchor)))
             return;
         ContentPackEditorRecord ship = selectedRecord;
         ShowMenu(
@@ -4770,12 +4770,27 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     ) => ShipComponentAddRequested?.Invoke(record, kind, position, facing);
 
     /// <summary>
-    /// Requests removal of the selected mount.
+    /// Confirms removal of the selected component before changing the document.
     /// </summary>
     /// <param name="record">The ship being edited.</param>
-    /// <param name="mount">The mount to remove.</param>
-    private void ForwardShipComponentRemove(ContentPackEditorRecord record, XElement mount) =>
-        ShipComponentRemoveRequested?.Invoke(record, mount);
+    /// <param name="component">The component to remove.</param>
+    /// <param name="removed">Refreshes the selection after the document changes.</param>
+    private void ConfirmShipComponentRemoval(
+        ContentPackEditorRecord record,
+        XElement component,
+        Action removed
+    ) =>
+        confirmation.Show(
+            "Remove this component?",
+            "Remove component",
+            () =>
+            {
+                if (record != selectedRecord || !record.GetShipComponents().Contains(component))
+                    return;
+                ShipComponentRemoveRequested?.Invoke(record, component);
+                removed();
+            }
+        );
 
     /// <summary>
     /// Forwards the selected component's placement to the workspace.

@@ -697,6 +697,7 @@ public sealed class ContentEditorShipModelPreview
     /// <param name="select">The action that selects a component.</param>
     /// <param name="move">Applies a position and indicates whether it was placed on the hull.</param>
     /// <param name="bankIndex">The weapon bank whose range is displayed.</param>
+    /// <param name="reportError">Reports a component model that could not be previewed.</param>
     internal void ShowComponents(
         IReadOnlyList<ShipComponent> installed,
         int selected,
@@ -1286,7 +1287,7 @@ public sealed class ContentEditorShipModelPreview
             firingArcPlot.Show(mount.FacingDegrees, shownArcs, selectedArc);
         else if (!PlacingOnHull && mount != null && SelectedArc is { } arc)
         {
-            (Vector3 muzzle, float guideRadius) = GetAngularFrame(mount);
+            (Vector3 muzzle, float guideRadius) = GetAngularFrame();
             Vector3 origin = framingCombatMap ? modelMount.transform.position : muzzle;
             float radius = framingCombatMap ? SelectedWeaponRange : guideRadius;
             if (radius > 0)
@@ -1403,11 +1404,12 @@ public sealed class ContentEditorShipModelPreview
     /// <summary>
     /// Anchors close-up aiming controls to the authored muzzle, keeping their endpoints in view.
     /// </summary>
-    /// <param name="mount">The selected mount.</param>
     /// <returns>The aiming origin and the length of its guides.</returns>
-    private (Vector3 Origin, float Distance) GetAngularFrame(Hardpoint mount)
+    private (Vector3 Origin, float Distance) GetAngularFrame()
     {
-        Vector3 muzzle = MuzzlePosition(mount);
+        Vector3 muzzle = GetComponentWorldPosition(
+            ComponentPosition(selectedHardpoint).GetValueOrDefault()
+        );
         Vector3 point = camera.WorldToViewportPoint(muzzle);
         float margin =
             2
@@ -1418,18 +1420,6 @@ public sealed class ContentEditorShipModelPreview
             );
         return (muzzle, Mathf.Clamp(margin * 0.86f, 0, modelRadius));
     }
-
-    /// <summary>
-    /// Gets the selected mount's preview position, including its current drag.
-    /// </summary>
-    /// <param name="mount">The hardpoint being edited.</param>
-    /// <returns>The world-space origin of the firing overlay.</returns>
-    private Vector3 MuzzlePosition(Hardpoint mount) =>
-        GetComponentWorldPosition(
-            draggedHardpoint == selectedHardpoint
-                ? draggedPosition
-                : mount.Position.GetValueOrDefault()
-        );
 
     /// <summary>
     /// Projects the outer surface and limits of each angular volume through the ship camera.
@@ -1738,7 +1728,7 @@ public sealed class ContentEditorShipModelPreview
         )
             return false;
 
-        (Vector3 origin, float radius) = GetAngularFrame(mount);
+        (Vector3 origin, float radius) = GetAngularFrame();
         Rect bounds = GetArcBounds(mount, arc);
         Vector2 angles = GripAngles(handle, bounds);
         Vector3 direction = modelMount.transform.TransformDirection(

@@ -258,13 +258,21 @@ public sealed partial class ContentEditorFormView
             if (ship != selectedRecord || component != selectedComponent)
                 return;
             int previousIndex = Array.IndexOf(listedComponents, component);
-            ShipComponentRemoveRequested?.Invoke(ship, component);
-            XElement[] remaining = ship.GetShipComponents().Where(MatchesComponentFilter).ToArray();
-            SelectShipComponent(
-                remaining.ElementAtOrDefault(Math.Min(previousIndex, remaining.Length - 1))
+            ShipComponentRemoveRequested?.Invoke(
+                ship,
+                component,
+                () =>
+                {
+                    XElement[] remaining = ship.GetShipComponents()
+                        .Where(MatchesComponentFilter)
+                        .ToArray();
+                    SelectShipComponent(
+                        remaining.ElementAtOrDefault(Math.Min(previousIndex, remaining.Length - 1))
+                    );
+                    RefreshSelectedComponent();
+                    PresentationChanged?.Invoke();
+                }
             );
-            RefreshSelectedComponent();
-            PresentationChanged?.Invoke();
         });
     }
 

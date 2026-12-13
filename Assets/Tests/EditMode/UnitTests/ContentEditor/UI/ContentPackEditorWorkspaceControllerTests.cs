@@ -109,6 +109,12 @@ namespace Rebellion.Tests.ContentEditor.UI
             view.GetComponentsInChildren<Button>()
                 .Single(button => button.name == "RemoveShipComponent")
                 .onClick.Invoke();
+            view.GetComponentInChildren<ActionDialogView>()
+                .GetComponentsInChildren<Button>()
+                .Single(button =>
+                    button.GetComponentInChildren<TMP_Text>().text == "Remove component"
+                )
+                .onClick.Invoke();
             Assert.That(
                 Ships()
                     .Single(ship => ship.ID == shipID)
@@ -146,10 +152,12 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .Single(button => button.name == "ComponentsTab")
                 .onClick.Invoke();
 
-        [TestCase("CapitalShip")]
-        [TestCase("Starfighter")]
+        [TestCase("CapitalShip", null)]
+        [TestCase("Starfighter", null)]
+        [TestCase("CapitalShip", "12a8f0")]
         public void WeaponBanks_OptionalDeliveryAndColorAreEditableWithoutAuthoringDefaults(
-            string kind
+            string kind,
+            string existingColor
         )
         {
             ContentPackEditorRecord ship = project
@@ -171,6 +179,12 @@ namespace Rebellion.Tests.ContentEditor.UI
             }
             bank.Element("Projectile")?.Elements("DeliveryMode").Remove();
             bank.Element("Projectile")?.Elements("ColorHex").Remove();
+            if (existingColor != null)
+            {
+                if (bank.Element("Projectile") == null)
+                    bank.Add(new XElement("Projectile"));
+                bank.Element("Projectile").Add(new XElement("ColorHex", existingColor));
+            }
             SelectRecord(ship);
             OpenComponents();
 
@@ -190,10 +204,20 @@ namespace Rebellion.Tests.ContentEditor.UI
 
             var picker = view.GetComponentInChildren<ContentEditorColorPickerView>();
             Assert.IsNotNull(picker.GetComponentInChildren<ContentEditorColorWheel>());
-            Assert.IsNull(bank.Element("Projectile").Element("ColorHex"));
             var hex = picker.GetComponentInChildren<TMP_InputField>();
-            Assert.That(hex.text, Is.Empty);
-            hex.text = "12a8f0";
+            Assert.That(hex.text, Is.EqualTo(existingColor ?? string.Empty));
+            Assert.IsFalse(
+                picker
+                    .GetComponentsInChildren<RawImage>()
+                    .Single(image => image.name == "Sample")
+                    .enabled
+            );
+            Assert.IsTrue(picker.Commit());
+            Assert.That(
+                (string)bank.Element("Projectile")?.Element("ColorHex"),
+                Is.EqualTo(existingColor)
+            );
+            hex.text = existingColor == null ? "12a8f0" : "#12A8F0";
             Assert.IsTrue(picker.Commit());
             string authored = (string)bank.Element("Projectile").Element("ColorHex");
             Assert.That(authored, Is.EqualTo("#12A8F0"));

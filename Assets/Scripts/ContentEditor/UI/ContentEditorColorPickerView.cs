@@ -282,7 +282,9 @@ public sealed class ContentEditorColorPickerView : MonoBehaviour
         try
         {
             string authored = field.Value?.Trim() ?? string.Empty;
-            bool parsed = TryParseColor(authored, out Color configured);
+            bool parsed = field.IsProjectileColor
+                ? ColorUtility.TryParseHtmlString(field.Value, out Color configured)
+                : TryParseColor(authored, out configured);
             bool invalid = !linked && authored.Length > 0 && !parsed;
             Color? color =
                 linked ? primaryColor
@@ -455,6 +457,11 @@ public sealed class ContentEditorColorPickerView : MonoBehaviour
     {
         if (field == null || rendering || linked)
             return true;
+        if (field.IsProjectileColor && value == acceptedHex)
+        {
+            RenderAcceptedValue();
+            return true;
+        }
 
         string normalized;
         if (string.IsNullOrWhiteSpace(value))
@@ -525,7 +532,7 @@ public sealed class ContentEditorColorPickerView : MonoBehaviour
     internal void ShowError(string message) => error.text = message;
 
     /// <summary>
-    /// Parses serialized hexadecimal colors with the same rules as the theme.
+    /// Reads color input before normalizing it for storage.
     /// </summary>
     /// <param name="value">The authored color text.</param>
     /// <param name="color">The parsed color.</param>

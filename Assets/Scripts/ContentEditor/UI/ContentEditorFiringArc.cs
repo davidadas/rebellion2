@@ -83,7 +83,7 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
     /// </summary>
     private void Awake()
     {
-        options?.onClick.AddListener(ToggleOptions);
+        options?.onClick.AddListener(() => RequestNavigation(ToggleOptions));
         region?.onValueChanged.AddListener(RequestRegion);
         foreach (TMP_InputField input in AngleInputs())
         {
@@ -92,11 +92,11 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
             input.onValueChanged.AddListener(_ => PreviewAngles());
             input.onEndEdit.AddListener(_ => Commit());
         }
-        addFire?.onClick.AddListener(() => AddArc(FiringArcMode.Fire));
-        addBlock?.onClick.AddListener(() => AddArc(FiringArcMode.Blocked));
-        remove?.onClick.AddListener(RemoveSelected);
-        reset?.onClick.AddListener(RestoreOriginal);
-        fullElevation?.onClick.AddListener(SetFullElevation);
+        addFire?.onClick.AddListener(() => RequestNavigation(() => AddArc(FiringArcMode.Fire)));
+        addBlock?.onClick.AddListener(() => RequestNavigation(() => AddArc(FiringArcMode.Blocked)));
+        remove?.onClick.AddListener(() => RequestNavigation(RemoveSelected));
+        reset?.onClick.AddListener(() => RequestNavigation(RestoreOriginal));
+        fullElevation?.onClick.AddListener(() => RequestNavigation(SetFullElevation));
     }
 
     /// <summary>
@@ -155,8 +155,6 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
     /// </summary>
     private void ToggleOptions()
     {
-        if (!Commit())
-            return;
         showOptions = !showOptions;
         UpdateAngleControls();
         LayoutChanged?.Invoke();
@@ -279,20 +277,22 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
     {
         if (arcs.Count == 0 || submitting)
             return;
-        if (coverage == null)
+        if (complete || coverage == null)
         {
-            Show(arcs);
-            return;
+            if (HasDraft)
+                PreviewAngles();
+            else
+                Show(arcs);
         }
-
-        List<FiringArcSector> edited = ReplaceSelected(coverage);
-        if (complete)
+        if (coverage != null)
         {
-            Show(arcs);
-            SubmitCoverage(edited, selected);
+            if (complete)
+                RequestNavigation(() => SubmitCoverage(ReplaceSelected(coverage), selected));
+            else if (!HasDraft)
+                Show(ReplaceSelected(coverage), preserveDraft: true);
+            else
+                preview?.Invoke(ReplaceSelected(coverage), selected);
         }
-        else
-            Show(edited);
     }
 
     /// <summary>
@@ -314,10 +314,15 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
     private void RequestRegion(int index)
     {
         region.SetValueWithoutNotify(selected);
+        RequestNavigation(() => SelectRegion(index));
+    }
+
+    private void RequestNavigation(Action change)
+    {
         if (NavigationRequested != null)
-            NavigationRequested(() => SelectRegion(index));
+            NavigationRequested(change);
         else if (Commit())
-            SelectRegion(index);
+            change();
     }
 
     /// <summary>
@@ -568,14 +573,16 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
     private void SetFullElevation()
     {
         FiringArcSector arc = arcs[selected];
-        EditFromModel(
-            new FiringArcSector
-            {
-                StartDegrees = arc.StartDegrees,
-                SweepDegrees = arc.SweepDegrees,
-                Mode = arc.Mode,
-            },
-            complete: true
+        SubmitCoverage(
+            ReplaceSelected(
+                new FiringArcSector
+                {
+                    StartDegrees = arc.StartDegrees,
+                    SweepDegrees = arc.SweepDegrees,
+                    Mode = arc.Mode,
+                }
+            ),
+            selected
         );
     }
 
@@ -586,15 +593,17 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
     /// <param name="preserveDraft">Whether to keep the current angle field text.</param>
     private void Show(IReadOnlyList<FiringArcSector> regions, bool preserveDraft = false)
     {
-        showingDraftError = false;
         FiringArcSector arc = regions[selected];
         if (!preserveDraft)
+        {
+            showingDraftError = false;
             foreach (TMP_InputField input in AngleInputs())
                 input?.SetTextWithoutNotify(FormatAngle(GetAngle(arc, input)));
+        }
         bool unlimited = arc.MinElevationDegrees == -90f && arc.MaxElevationDegrees == 90f;
         if (fullElevation != null)
             fullElevation.interactable = !unlimited && ReferenceEquals(arcs, regions);
-        if (summary != null)
+        if (summary != null && !showingDraftError)
         {
             string label = arc.Mode switch
             {

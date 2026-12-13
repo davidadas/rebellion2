@@ -975,12 +975,8 @@ public sealed class ContentEditorFieldView : MonoBehaviour
             bool isChecklist =
                 !isPicker && field.IsList && (choiceValues.Count > 0 || referenceLabels != null);
             bool booleanValue = false;
-            bool hardpointChoice =
-                isChoice
-                && field.Record.Kind == "CapitalShip"
-                && ContentEditorContentSections.GetHardpoint(field) != null;
             bool showBoolean =
-                !hardpointChoice && field.IsBoolean && bool.TryParse(field.Value, out booleanValue);
+                !isChoice && field.IsBoolean && bool.TryParse(field.Value, out booleanValue);
             bool emptyReference = referenceLabels != null && choiceValues.Count == 0;
             choiceDropdown.gameObject.SetActive(
                 isChoice || field.IsMediaDirectory || emptyReference
