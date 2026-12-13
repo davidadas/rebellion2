@@ -58,6 +58,43 @@ public static class ContentModLoadOrder
     }
 
     /// <summary>
+    /// Orders reorderable installed mods by their declared rules, including disabled choices.
+    /// </summary>
+    /// <param name="mods">The compatible installed definitions.</param>
+    /// <param name="preferredOrder">The staged or saved priority.</param>
+    /// <returns>The compatible choices whose priority can be resolved.</returns>
+    internal static IReadOnlyList<ContentModDefinition> OrderAvailable(
+        IReadOnlyList<ContentModDefinition> mods,
+        IReadOnlyList<string> preferredOrder
+    ) =>
+        mods.GroupBy(mod => mod.ClientOnly)
+            .OrderBy(group => group.Key)
+            .SelectMany(group => OrderByRules(group.ToArray(), preferredOrder, issues: null))
+            .ToArray();
+
+    /// <summary>
+    /// Updates the priority of a reordered subset while preserving the slots of the other mods.
+    /// </summary>
+    /// <param name="orderedIDs">The mod IDs in the new order.</param>
+    /// <param name="previousOrder">The full priority before the reorder.</param>
+    /// <returns>The priority containing the reordered subset and the other mods.</returns>
+    internal static string[] MergePriority(
+        IReadOnlyList<string> orderedIDs,
+        IReadOnlyList<string> previousOrder
+    )
+    {
+        var reordered = orderedIDs.ToHashSet(StringComparer.Ordinal);
+        var priority = new List<string>();
+        int next = 0;
+        foreach (
+            string id in (previousOrder ?? Array.Empty<string>()).Distinct(StringComparer.Ordinal)
+        )
+            priority.Add(reordered.Contains(id) ? orderedIDs[next++] : id);
+        priority.AddRange(orderedIDs.Skip(next));
+        return priority.ToArray();
+    }
+
+    /// <summary>
     /// Resolves dependencies and ordering within one requested content selection.
     /// </summary>
     /// <param name="enabled">The requested mod definitions.</param>
@@ -97,9 +134,30 @@ public static class ContentModLoadOrder
         }
         RemoveMissingRequirements(selected, issues, externalRequirements);
 
+        return OrderByRules(
+            enabled.Where(mod => selected.ContainsKey(mod.ID)).ToArray(),
+            preferredOrder,
+            issues
+        );
+    }
+
+    /// <summary>
+    /// Resolves priority within one group using author-defined ordering constraints.
+    /// </summary>
+    /// <param name="mods">The installed choices or the verified active set.</param>
+    /// <param name="preferredOrder">The staged or saved priority.</param>
+    /// <param name="issues">Receives cycle errors when resolving active mods.</param>
+    /// <returns>The ordered definitions.</returns>
+    private static IReadOnlyList<ContentModDefinition> OrderByRules(
+        ContentModDefinition[] mods,
+        IReadOnlyList<string> preferredOrder,
+        ICollection<ContentModIssue> issues
+    )
+    {
+        var selected = mods.ToDictionary(mod => mod.ID, StringComparer.Ordinal);
         ContentModDefinition[] candidates =
             preferredOrder == null
-                ? enabled.Where(mod => selected.ContainsKey(mod.ID)).ToArray()
+                ? mods
                 : preferredOrder
                     .Concat(selected.Keys.OrderBy(id => id, StringComparer.Ordinal))
                     .Distinct(StringComparer.Ordinal)
@@ -150,31 +208,37 @@ public static class ContentModLoadOrder
                 if (--incoming[follower] == 0)
                     ready.Add(follower);
         }
-        for (int index = 0; index < candidates.Length; index++)
-            if (incoming[index] > 0)
-            {
-                ContentModDefinition mod = candidates[index];
-                issues.Add(
-                    new ContentModIssue(
-                        mod.ID,
-                        mod.DisplayName,
-                        DescribeCycle(index, candidates, predecessors, incoming)
-                            + " is a load-order cycle. Disable a mod in the cycle or correct its ordering rules.",
-                        blocksSelection: true
-                    )
-                );
-            }
-        if (preferredOrder == null)
+        if (preferredOrder != null)
+        {
+            PreserveAppliedNeighbors(candidates, followers, predecessors, incoming, preferredOrder);
+            ordered = ApplyPreference(candidates, predecessors, incoming);
+        }
+
+        if (issues == null)
             return ordered;
 
-        PreserveAppliedNeighbors(candidates, followers, predecessors, incoming, preferredOrder);
-        return ApplyPreference(candidates, predecessors, incoming);
+        for (int index = 0; index < candidates.Length; index++)
+        {
+            if (incoming[index] == 0)
+                continue;
+            ContentModDefinition mod = candidates[index];
+            issues.Add(
+                new ContentModIssue(
+                    mod.ID,
+                    mod.DisplayName,
+                    DescribeCycle(index, candidates, predecessors, incoming)
+                        + " is a load-order cycle. Disable a mod in the cycle or correct its ordering rules.",
+                    blocksSelection: true
+                )
+            );
+        }
+        return ordered;
     }
 
     /// <summary>
     /// Checks the author rules for every mod crossed by a proposed move.
     /// </summary>
-    /// <param name="mods">The current active mods in resolved order.</param>
+    /// <param name="mods">The current mods in resolved order.</param>
     /// <param name="from">The current zero-based position.</param>
     /// <param name="to">The proposed zero-based position after moving the mod.</param>
     /// <returns>The first crossed rule that blocks the move, or an empty string.</returns>
@@ -199,7 +263,7 @@ public static class ContentModLoadOrder
     }
 
     /// <summary>
-    /// Explains the direct author rule preventing two adjacent active mods from swapping.
+    /// Explains the direct author rule preventing two mods from swapping.
     /// </summary>
     /// <param name="earlier">The first mod in the resolved order.</param>
     /// <param name="later">The next mod in the resolved order.</param>

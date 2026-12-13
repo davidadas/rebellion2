@@ -47,6 +47,8 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
     private bool _persistencePending;
     private int _selectedPackIndex = -1;
     private ContentFileResolver _selectedModResolver;
+    private IReadOnlyList<ContentModDefinition> _orderedModChoices =
+        Array.Empty<ContentModDefinition>();
     private string[] _pendingModOrder;
     private IReadOnlyDictionary<string, IReadOnlyList<string>> _selectedModOverrides;
     private string _selectedPackError = string.Empty;
@@ -271,6 +273,17 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
             _activeTab == OptionsMenuTab.Mods && string.IsNullOrEmpty(_statusMessage)
                 ? _bootstrap.ContentRecoveryMessage
                 : null;
+        string statusMessage = recoveryMessage ?? _statusMessage;
+        OptionsModRow[] mods = BuildModRows().ToArray();
+        if (
+            _activeTab == OptionsMenuTab.Mods
+            && string.IsNullOrEmpty(statusMessage)
+            && (
+                IsContentSelectionDirty()
+                || mods.Any(mod => !mod.HasError && mod.Enabled != mod.Loaded)
+            )
+        )
+            statusMessage = "Pending Apply";
         _view.Render(
             new OptionsMenuRenderData(
                 _window.X,
@@ -293,12 +306,12 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
                 _settingsSession.GetUserInterfaceStates(),
                 _settingsSession.UserInterface.IdleBarLocation,
                 _settingsSession.Gameplay.GameLaunchSpeed,
-                BuildModRows().ToArray(),
+                mods,
                 GetSelectedPack()?.DisplayName ?? _bootstrap.GetContentPack().Definition.ID,
                 _showModsTab,
                 _settingsSession.GetGraphicsValues(),
                 _settingsSession.Analytics.IsEnabled,
-                recoveryMessage ?? _statusMessage,
+                statusMessage,
                 _statusIsError || recoveryMessage != null,
                 canLoad: _allowSaveLoad,
                 inputSettings: _settingsSession.Input,
@@ -328,8 +341,8 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
             && activePack.Definition.Version == GetSelectedPack()?.Definition?.Version
                 ? activePack.FileResolver.Mods.Select(mod => (mod.ID, mod.Version)).ToHashSet()
                 : new HashSet<(string, string)>();
-        var selectedOrder = resolver
-            .Mods.Select((mod, index) => (mod.ID, Index: index + 1))
+        var selectedOrder = _orderedModChoices
+            .Select((mod, index) => (mod.ID, Index: index + 1))
             .ToDictionary(entry => entry.ID, entry => entry.Index, StringComparer.Ordinal);
         var issues = resolver.ModIssues.ToLookup(issue => issue.ID, StringComparer.Ordinal);
         var overrides = _selectedModOverrides ??= resolver.DescribeModOverrides();
@@ -382,24 +395,24 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
     }
 
     /// <summary>
-    /// Moves an active mod while retaining unresolved members of the pending selection.
+    /// Moves a compatible mod while retaining the priority of unresolved entries.
     /// </summary>
     /// <param name="modID">The selected stable mod ID.</param>
     /// <param name="destination">The requested one-based load position after the move.</param>
     private void HandleModMove(string modID, int destination)
     {
-        IReadOnlyList<ContentModDefinition> mods = _selectedModResolver?.Mods;
         InstalledContentPack pack = GetSelectedPack();
-        if (mods == null || pack == null)
+        if (pack == null)
             return;
 
-        string[] ids = mods.Select(mod => mod.ID).ToArray();
+        IReadOnlyList<string> preferredOrder = GetPendingModOrder(pack.ID);
+        string[] ids = _orderedModChoices.Select(mod => mod.ID).ToArray();
         int from = Array.IndexOf(ids, modID);
         int to = destination - 1;
         if (from < 0 || to < 0 || to >= ids.Length || from == to)
             return;
 
-        string restriction = ContentModLoadOrder.GetMoveRestriction(mods, from, to);
+        string restriction = ContentModLoadOrder.GetMoveRestriction(_orderedModChoices, from, to);
         if (restriction.Length != 0)
         {
             SetStatus(restriction, true);
@@ -412,13 +425,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         else
             Array.Copy(ids, to, ids, to + 1, from - to);
         ids[to] = moved;
-        var activeIDs = ids.ToHashSet(StringComparer.Ordinal);
-        List<string> pending = new();
-        int next = 0;
-        foreach (string id in GetPendingModOrder(pack.ID) ?? Array.Empty<string>())
-            pending.Add(activeIDs.Contains(id) ? ids[next++] : id);
-        pending.AddRange(ids.Skip(next));
-        _pendingModOrder = pending.ToArray();
+        _pendingModOrder = ContentModLoadOrder.MergePriority(ids, preferredOrder);
         RefreshSelectedModResolver();
         MarkDirty();
     }
@@ -431,17 +438,24 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
     /// <returns>The blocking rule, or an empty string for a permitted move.</returns>
     private string GetModMoveRestriction(int origin, int destination)
     {
-        IReadOnlyList<ContentModDefinition> mods = _selectedModResolver?.Mods;
-        if (
-            mods == null
-            || origin <= 0
-            || origin > mods.Count
-            || destination <= 0
-            || destination > mods.Count
-        )
+        IReadOnlyList<ContentModDefinition> mods = _orderedModChoices;
+        if (origin <= 0 || origin > mods.Count || destination <= 0 || destination > mods.Count)
             return string.Empty;
         return ContentModLoadOrder.GetMoveRestriction(mods, origin - 1, destination - 1);
     }
+
+    /// <summary>
+    /// Resolves the displayed priority using the same ordering rules for every compatible mod.
+    /// </summary>
+    /// <param name="preferredOrder">The staged or saved priority.</param>
+    /// <returns>The compatible mod choices that can be ordered.</returns>
+    private IReadOnlyList<ContentModDefinition> GetModPriority(
+        IReadOnlyList<string> preferredOrder
+    ) =>
+        ContentModLoadOrder.OrderAvailable(
+            _selectedModResolver?.AvailableMods ?? Array.Empty<ContentModDefinition>(),
+            preferredOrder
+        );
 
     /// <summary>
     /// Gets the order to use when previewing or applying a selected pack.
@@ -453,7 +467,10 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         return _pendingModOrder
             ?? _bootstrap
                 .GetUserSettingsManager()
-                .Settings.Content.GetModLoadOrder(packID, GetSelectedPack()?.Definition?.Version);
+                .Settings.Content.GetPreferredModOrder(
+                    packID,
+                    GetSelectedPack()?.Definition?.Version
+                );
     }
 
     /// <summary>
@@ -550,6 +567,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
     {
         ContentPack contentPack = _bootstrap.GetContentPack();
         _selectedModOverrides = null;
+        _orderedModChoices = Array.Empty<ContentModDefinition>();
         if (!_showModsTab)
         {
             _selectedPackError = string.Empty;
@@ -563,23 +581,22 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         if (selectedPack == null || !string.IsNullOrWhiteSpace(_selectedPackError))
             return;
 
+        UserContentSettings content = _bootstrap.GetUserSettingsManager().Settings.Content;
+        string version = selectedPack.Definition?.Version;
+        IReadOnlyList<string> preferredOrder = GetPendingModOrder(selectedPack.ID);
         ContentPackLoader.TryDiscoverModResolver(
             contentPack.ContentRootPath,
             selectedPack.ID,
             _selectedDisabledModIDs,
             out _selectedModResolver,
             out _selectedPackError,
-            GetPendingModOrder(selectedPack.ID),
-            selectedPack.Definition?.Version,
-            _bootstrap
-                .GetUserSettingsManager()
-                .Settings.Content.GetModVersions(
-                    selectedPack.ID,
-                    selectedPack.Definition?.Version,
-                    GetPendingModOrder(selectedPack.ID)
-                ),
-            reportMissingMods: true
+            preferredOrder,
+            version,
+            content.GetModVersions(selectedPack.ID, version, preferredOrder),
+            reportedMissingModIDs: content.GetModLoadOrder(selectedPack.ID, version)
+                ?? Array.Empty<string>()
         );
+        _orderedModChoices = GetModPriority(preferredOrder);
     }
 
     /// <summary>
@@ -662,11 +679,20 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
     /// </summary>
     /// <param name="content">The applied preferences.</param>
     /// <returns>True when the staged mod IDs differ from the applied order.</returns>
-    private bool IsModOrderDirty(UserContentSettings content) =>
-        _pendingModOrder?.SequenceEqual(
-            content.GetModLoadOrder(GetSelectedPack()?.ID, GetSelectedPack()?.Definition?.Version)
-                ?? Array.Empty<string>()
-        ) == false;
+    private bool IsModOrderDirty(UserContentSettings content)
+    {
+        if (_pendingModOrder == null)
+            return false;
+
+        InstalledContentPack pack = GetSelectedPack();
+        IReadOnlyList<string> savedOrder = content.GetPreferredModOrder(
+            pack?.ID,
+            pack?.Definition?.Version
+        );
+        return !_orderedModChoices
+            .Select(mod => mod.ID)
+            .SequenceEqual(GetModPriority(savedOrder).Select(mod => mod.ID));
+    }
 
     /// <summary>
     /// Reloads the pending content selection through the persistent loading presentation.
@@ -725,7 +751,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         if (_view.TryCancelLegalDocuments())
             return true;
 
-        if (_view.TryCancelModOrdering())
+        if (_view.TryCancelModDrag())
             return true;
 
         if (_bindingSession.ListeningRow >= 0)

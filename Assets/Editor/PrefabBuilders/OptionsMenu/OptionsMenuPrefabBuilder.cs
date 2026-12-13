@@ -304,16 +304,38 @@ public static class OptionsMenuPrefabBuilder
         rowOutline.effectColor = new Color(textDim.r, textDim.g, textDim.b, 0.32f);
         rowOutline.effectDistance = new Vector2(0.75f, -0.75f);
         rowOutline.useGraphicAlpha = false;
-        rowTemplate.Place(1, 0, viewportWidth - 2, OptionsMenuView.ModEnableWidth);
-        CreateOptionsToggleRow(
+        rowTemplate.Place(
+            1,
+            0,
+            viewportWidth - 2,
+            OptionsMenuView.ModEnableWidth + OptionsMenuView.ModInfoWidth
+        );
+        OptionsToggleRowView toggle = CreateOptionsToggleRow(
             rowTemplate.Trailing,
             "ModEnable",
             0,
             string.Empty,
-            0,
+            OptionsMenuView.ModInfoWidth,
             0,
             rowTemplate.Title
         );
+        const int infoSize = 16;
+        Image detailsIcon = CreateChildLayer("ModDetailsIcon", rowTemplate.Trailing)
+            .gameObject.AddComponent<Image>();
+        detailsIcon.sprite =
+            AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Art/ContentEditor/Information.png")
+            ?? throw new FileNotFoundException("The information icon is missing.");
+        detailsIcon.preserveAspect = true;
+        SetSourceRect(
+            detailsIcon.rectTransform,
+            (OptionsMenuView.ModInfoWidth - infoSize) / 2,
+            (SortableRowView.RowHeight - infoSize) / 2,
+            infoSize,
+            infoSize
+        );
+        detailsIcon.gameObject.AddComponent<HelpTooltipView>();
+        detailsIcon.gameObject.SetActive(false);
+        AssignReference(toggle, "_detailsIcon", detailsIcon);
         rowTemplate.gameObject.SetActive(false);
 
         AssignReference(view, "_modsStatusTextField", status);

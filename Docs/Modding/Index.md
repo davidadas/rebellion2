@@ -176,20 +176,17 @@ Launch Rebellion 2 and open **Options > Mods**. A compatible definition appears 
 ![The Mods options page showing Mod Example enabled.](Images/mods-menu.png)
 
 Use the switch to enable or disable the mod, then select **Apply**. The game reloads the selected
-content and returns to the main menu without closing. If the mod does not appear, confirm that
-the manifest is directly inside the mod folder and that its `BasePackID` and `BasePackVersion` match the
-active game pack. Invalid definitions are skipped without preventing other mods from loading; the
-game log identifies the invalid file and reason.
+content and returns to the main menu. If the mod is missing from the list, confirm that the manifest
+is directly inside the mod folder and that its `BasePackID` and `BasePackVersion` match the active
+game pack.
 
-New compatible mods appear checked in the proposed selection. The game uses the last applied
-selection until you select **Apply**. Dependency and ordering rules determine where new mods fit.
+Drag a compatible mod card or its left grip to change its priority, even while the mod is off.
+Dependency and ordering rules limit where each card can go. **Pending Apply** appears at the bottom
+of the window while changes are staged. **Apply** validates the selected content before saving the
+selection and priority.
 
-Drag a mod card or its left grip to change its position. Click the grip or press Enter on it
-to open **Move earlier** and **Move later**. **Apply** checks the combined rules and campaign
-startup before saving the selection. The Mods page
-shows blocked mods and which mod wins when two mods replace the same file or write the same
-setting. The mod that loads later wins. Files fall back to the selected pack and then shared
-application content.
+Hover over a mod's information icon to see errors or file and setting conflicts. The mod that loads
+later wins a conflict. Files fall back to the selected pack and then shared application content.
 
 Each mod project needs its own ID. If multiple active folders declare the same ID, the Mods page
 lists the folders and blocks the copies from loading for new games. A save can still load a unique

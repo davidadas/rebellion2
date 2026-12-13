@@ -559,6 +559,138 @@ namespace Rebellion.Tests.Managers
             );
         }
 
+        [Test]
+        public void UpdateModLoadOrder_ReorderingEnabledMods_KeepsDisabledModsInTheirSlots()
+        {
+            WithInstalledSelection(
+                (path, pack) =>
+                {
+                    string packID = pack.Definition.ID;
+                    string version = pack.Definition.Version;
+                    WriteSelectionMod(pack, "first", "first", "1.0.0");
+                    WriteSelectionMod(pack, "second", "second", "2.0.0");
+                    WriteSelectionMod(pack, "disabled", "disabled", "1.0.0");
+                    var selection = new UserContentSettings();
+                    selection.SetModLoadOrder(
+                        packID,
+                        new[] { "first", "second" },
+                        new[] { "1.0.0", "2.0.0" },
+                        version,
+                        new[] { "first", "disabled", "second" }
+                    );
+                    File.WriteAllText(
+                        path,
+                        JsonUtility.ToJson(new UserSettingsModel { Content = selection })
+                    );
+                    var original = UserSettingsManager.ReadModLoadOrder(
+                        pack.ContentRootPath,
+                        packID,
+                        version
+                    );
+
+                    UserSettingsManager.UpdateModLoadOrder(
+                        pack.ContentRootPath,
+                        packID,
+                        version,
+                        original,
+                        new[] { "second", "first" }
+                    );
+
+                    Assert.That(
+                        UserSettingsManager
+                            .ReadContentSelection()
+                            .GetPreferredModOrder(packID, version),
+                        Is.EqualTo(new[] { "second", "disabled", "first" })
+                    );
+                }
+            );
+        }
+
+        [Test]
+        public void UpdateContentSelection_EnablingAModAtASavedPosition_LoadsTheRequestedReleaseInThatPosition()
+        {
+            WithInstalledSelection(
+                (path, pack) =>
+                {
+                    string packID = pack.Definition.ID;
+                    string version = pack.Definition.Version;
+                    var first = WriteSelectionMod(pack, "older-first", "first", "1.0.0");
+                    WriteSelectionMod(pack, "newer-first", "first", "2.0.0");
+                    WriteSelectionMod(pack, "second", "second", "3.0.0");
+                    var selection = new UserContentSettings();
+                    selection.SetModLoadOrder(
+                        packID,
+                        new[] { "second" },
+                        new[] { "3.0.0" },
+                        version,
+                        new[] { "first", "second" }
+                    );
+                    File.WriteAllText(
+                        path,
+                        JsonUtility.ToJson(new UserSettingsModel { Content = selection })
+                    );
+
+                    UserSettingsManager.UpdateContentSelection(
+                        pack.ContentRootPath,
+                        null,
+                        null,
+                        new[] { first },
+                        true
+                    );
+
+                    var active = UserSettingsManager.ReadModLoadOrder(
+                        pack.ContentRootPath,
+                        packID,
+                        version
+                    );
+                    Assert.That(
+                        active.Select(mod => (mod.ID, mod.Version)),
+                        Is.EqualTo(new[] { ("first", "1.0.0"), ("second", "3.0.0") })
+                    );
+                }
+            );
+        }
+
+        [Test]
+        public void UpdateContentSelection_DisablingFromAnAppliedOrder_RetainsTheModsPriority()
+        {
+            WithInstalledSelection(
+                (path, pack) =>
+                {
+                    string packID = pack.Definition.ID;
+                    string version = pack.Definition.Version;
+                    var first = WriteSelectionMod(pack, "first", "first", "1.0.0");
+                    WriteSelectionMod(pack, "second", "second", "1.0.0");
+                    var selection = new UserContentSettings();
+                    selection.SetModLoadOrder(
+                        packID,
+                        new[] { "first", "second" },
+                        new[] { "1.0.0", "1.0.0" },
+                        version
+                    );
+                    File.WriteAllText(
+                        path,
+                        JsonUtility.ToJson(new UserSettingsModel { Content = selection })
+                    );
+
+                    UserSettingsManager.UpdateContentSelection(
+                        pack.ContentRootPath,
+                        null,
+                        null,
+                        new[] { first },
+                        false
+                    );
+
+                    Assert.That(
+                        UserSettingsManager
+                            .ReadContentSelection()
+                            .GetPreferredModOrder(packID, version),
+                        Is.EqualTo(new[] { "first", "second" })
+                    );
+                }
+            );
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void PreserveContentSelection_LegacySettings_MigratesInactivePacksToo(bool update)
