@@ -732,11 +732,22 @@ namespace Rebellion.Gameplay
             Planet planet = result.Planet;
             var airborneByOwner = airborne
                 .Where(fighter =>
-                    fighter.GetParent() != null
-                    && SpaceCombatQueries.IsActiveStarfighter(fighter)
-                    && attackerPlan?.FighterRecoveryAssignments.ContainsKey(fighter) != true
-                    && defenderPlan?.FighterRecoveryAssignments.ContainsKey(fighter) != true
-                )
+                {
+                    if (
+                        !SpaceCombatQueries.IsActiveStarfighter(fighter)
+                        || attackerPlan?.FighterRecoveryAssignments.ContainsKey(fighter) == true
+                        || defenderPlan?.FighterRecoveryAssignments.ContainsKey(fighter) == true
+                    )
+                        return false;
+
+                    if (fighter.GetParent() != null)
+                        return true;
+
+                    GameLogger.Warning(
+                        $"Airborne squadron '{fighter.InstanceID}' has no host for combat recovery."
+                    );
+                    return false;
+                })
                 .ToLookup(fighter => fighter.OwnerInstanceID);
             if (airborneByOwner.Count == 0)
                 return;
@@ -1443,8 +1454,8 @@ namespace Rebellion.Gameplay
         /// <param name="decision">The combat decision identifying both sides.</param>
         /// <param name="attackerFleets">Attacking fleets.</param>
         /// <param name="defenderFleets">Defending fleets.</param>
-        /// <returns>The applied combat result, or null when the encounter is no longer valid.</returns>
         /// <param name="airborne">Squadrons continuing an interactive battle.</param>
+        /// <returns>The applied combat result, or null when the encounter is no longer valid.</returns>
         private SpaceCombatResult ResolveCombat(
             SpaceCombatDecision decision,
             IReadOnlyList<Fleet> attackerFleets,

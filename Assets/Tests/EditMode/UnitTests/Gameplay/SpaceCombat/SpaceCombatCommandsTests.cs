@@ -5201,6 +5201,7 @@ namespace Rebellion.Tests.Gameplay
         [TestCase(false, false)]
         [TestCase(true, false)]
         [TestCase(false, true)]
+        [TestCase(true, true)]
         public void CompleteTacticalCombat_ImmediateResultWithAirborneFighter_RecoversToFriendlyCarrier(
             bool destroyOpponentBeforeSwitch,
             bool destroyLaunchCarrierBeforeSwitch
