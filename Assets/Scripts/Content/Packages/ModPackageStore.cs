@@ -1081,6 +1081,15 @@ public sealed class ModPackageStore
                     );
                 remaining -= entry.Length;
             }
+            StringComparison pathComparison =
+                Path.DirectorySeparatorChar == '\\'
+                    ? StringComparison.OrdinalIgnoreCase
+                    : StringComparison.Ordinal;
+            var compactFolders = GetCompactArchiveFolders(
+                archive,
+                pathComparison,
+                cancellationToken
+            );
             long extractedBytes = 0;
             byte[] buffer = new byte[81920];
             foreach (ZipArchiveEntry entry in archive.Entries)
@@ -1098,7 +1107,17 @@ public sealed class ModPackageStore
                     || ((entry.ExternalAttributes >> 16) & 0xF000) == 0xA000
                 )
                     throw new InvalidDataException("The archive contains an unsafe path: " + name);
-                string target = Path.GetFullPath(Path.Combine(extracted, name));
+                string relative = name;
+                if (compactFolders.Count > 0)
+                {
+                    int wrapperEnd = GetArchiveWrapperEnd(name, pathComparison);
+                    if (
+                        wrapperEnd >= 0
+                        && compactFolders.TryGetValue(name[..wrapperEnd], out string folder)
+                    )
+                        relative = folder + name[wrapperEnd..];
+                }
+                string target = Path.GetFullPath(Path.Combine(extracted, relative));
                 if (
                     !target.StartsWith(
                         extracted + Path.DirectorySeparatorChar,
@@ -1173,6 +1192,69 @@ public sealed class ModPackageStore
                     throw new InvalidDataException("An archive entry is incomplete: " + name);
             }
         }
+    }
+
+    /// <summary>
+    /// Finds native content wrappers that can be shortened before files are written to staging.
+    /// </summary>
+    /// <param name="archive">The package archive.</param>
+    /// <param name="comparison">The extraction filesystem's name comparison.</param>
+    /// <param name="cancellationToken">Cancels the archive scan.</param>
+    /// <returns>Replacement paths for long wrapper directories that are discarded on install.</returns>
+    private static Dictionary<string, string> GetCompactArchiveFolders(
+        ZipArchive archive,
+        StringComparison comparison,
+        CancellationToken cancellationToken
+    )
+    {
+        StringComparer comparer = StringComparer.FromComparison(comparison);
+        var compact = new Dictionary<string, string>(comparer);
+        var occupied = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (ZipArchiveEntry entry in archive.Entries)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            string name = entry.FullName.Replace('\\', '/');
+            int wrapperEnd = GetArchiveWrapperEnd(name, comparison);
+            if (wrapperEnd >= 0)
+                occupied.Add(name[..wrapperEnd]);
+
+            int separator = name.LastIndexOf('/');
+            if (!ContentPackageManifest.IsManifestFileName(name.AsSpan(separator + 1), comparison))
+                continue;
+            if (separator < 0)
+            {
+                compact.Clear();
+                return compact;
+            }
+            if (separator != wrapperEnd)
+                continue;
+
+            string wrapper = name[..wrapperEnd];
+            int start = wrapper.LastIndexOf('/') + 1;
+            if (wrapper.Length - start > _managedFolderHashLength)
+                compact[wrapper] = wrapper[..start] + HashText(wrapper)[.._managedFolderHashLength];
+        }
+        foreach (string folder in compact.Values)
+            if (!occupied.Add(folder))
+                throw new InvalidDataException("The archive contains overlapping content folders.");
+        return compact;
+    }
+
+    /// <summary>
+    /// Finds the separator after a potential native package wrapper.
+    /// </summary>
+    /// <param name="entry">The ZIP entry with forward-slash separators.</param>
+    /// <param name="comparison">The extraction filesystem's name comparison.</param>
+    /// <returns>The separator index, or minus one if there is no wrapper path.</returns>
+    private static int GetArchiveWrapperEnd(string entry, StringComparison comparison)
+    {
+        const string mods = "Mods/";
+        const string packs = "Content/Packs/";
+        int start =
+            entry.StartsWith(mods, comparison) ? mods.Length
+            : entry.StartsWith(packs, comparison) ? packs.Length
+            : 0;
+        return entry.IndexOf('/', start);
     }
 
     /// <summary>

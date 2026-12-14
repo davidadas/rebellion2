@@ -126,6 +126,46 @@ namespace Rebellion.Tests.Content.Packages
             Assert.That(installed.Content.Single().Folder, Has.Length.EqualTo(24));
         }
 
+        [TestCase("")]
+        [TestCase("Mods/")]
+        [TestCase("Content/Packs/")]
+        public async Task InstallLocalAsync_LongArchiveWrapper_PreservesPayloadPathsAsync(
+            string container
+        )
+        {
+            const string artwork = "Factions/Alliance/Missions/Abduction/encyclopedia.png";
+            string wrapper = container + new string('a', 160) + "/";
+            string archive = Path.Combine(folder, "long-wrapper.zip");
+            using (var zip = ZipFile.Open(archive, ZipArchiveMode.Create))
+            {
+                zip.CreateEntry(wrapper);
+                using (
+                    var definition = new StreamWriter(zip.CreateEntry(wrapper + "pack.xml").Open())
+                )
+                    definition.Write(
+                        "<ContentPack><ID>Wrapped</ID><DisplayName>Wrapped</DisplayName><Version>1.0.0</Version></ContentPack>"
+                    );
+                using var image = new StreamWriter(zip.CreateEntry(wrapper + artwork).Open());
+                image.Write("Fixture artwork");
+            }
+
+            InstalledModPackage package = await store.InstallLocalAsync(
+                archive,
+                Array.Empty<string>(),
+                null,
+                CancellationToken.None
+            );
+
+            string installed = Path.Combine(
+                ContentFileResolver.ResolveModsRootPath(contentRoot),
+                package.Content.Single().Folder
+            );
+            Assert.That(
+                File.ReadAllText(Path.Combine(installed, artwork)),
+                Is.EqualTo("Fixture artwork")
+            );
+        }
+
         [TestCase(false, "1.0.0")]
         [TestCase(true, "1.0.0")]
         [TestCase(true, "2.0.0")]
