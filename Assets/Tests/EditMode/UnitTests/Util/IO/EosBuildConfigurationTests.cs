@@ -71,6 +71,50 @@ namespace Rebellion.Tests.Util.IO
         }
 
         [Test]
+        public void Validate_PreProductionSandboxId_DoesNotThrow()
+        {
+            WriteConfiguration(
+                _directory,
+                EosBuildConfiguration.ProductFileName,
+                _validProductConfiguration
+            );
+            WriteConfiguration(
+                _directory,
+                _windowsFileName,
+                _validPlatformConfiguration.Replace(
+                    "22222222-2222-2222-2222-222222222222",
+                    "p-123456789012345678901234567890"
+                )
+            );
+
+            Assert.DoesNotThrow(() => EosBuildConfiguration.Validate(_directory, _windowsFileName));
+        }
+
+        [Test]
+        public void Validate_NearMissPreProductionSandboxId_ReportsIncompleteDeployment()
+        {
+            WriteConfiguration(
+                _directory,
+                EosBuildConfiguration.ProductFileName,
+                _validProductConfiguration
+            );
+            WriteConfiguration(
+                _directory,
+                _windowsFileName,
+                _validPlatformConfiguration.Replace(
+                    "22222222-2222-2222-2222-222222222222",
+                    "p-12345678901234567890123456789"
+                )
+            );
+
+            InvalidDataException exception = Assert.Throws<InvalidDataException>(() =>
+                EosBuildConfiguration.Validate(_directory, _windowsFileName)
+            );
+
+            StringAssert.Contains("complete deployment", exception.Message);
+        }
+
+        [Test]
         public void Validate_MissingProductConfiguration_ThrowsWithMissingFileName()
         {
             WriteConfiguration(_directory, _windowsFileName, _validPlatformConfiguration);

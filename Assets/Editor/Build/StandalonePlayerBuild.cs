@@ -230,7 +230,7 @@ public static class StandalonePlayerBuild
         outputPath = NormalizeOutputPath(target, outputPath);
         ContentPackEditorBuild.PrepareGameBuild(target, outputPath);
         UIBuilderMenu.BuildRuntimeUI();
-        return BuildGeneratedPlayer(
+        string builtPlayerPath = BuildGeneratedPlayer(
             target,
             outputPath,
             enableDiagnostics,
@@ -243,6 +243,8 @@ public static class StandalonePlayerBuild
                 )
                 .ToArray()
         );
+        Rebellion.Util.IO.EosBuildConfiguration.ValidateBuiltPlayer(target, builtPlayerPath);
+        return builtPlayerPath;
     }
 
     /// <summary>
@@ -270,8 +272,6 @@ public static class StandalonePlayerBuild
         string missingScene = scenes.FirstOrDefault(path => !File.Exists(path));
         if (missingScene != null)
             throw new FileNotFoundException("Generated player scene not found.", missingScene);
-
-        Rebellion.Util.IO.EosBuildConfiguration.ValidateSource(target);
 
         BuildPlayerOptions options = new BuildPlayerOptions
         {
@@ -339,7 +339,6 @@ public static class StandalonePlayerBuild
             }
 
             VerifyDevelopmentContentWasNotPacked(report);
-            Rebellion.Util.IO.EosBuildConfiguration.ValidateBuiltPlayer(target, outputPath);
             CopyLegalDocuments(target, outputPath);
 
             if (!File.Exists(outputPath) && !Directory.Exists(outputPath))

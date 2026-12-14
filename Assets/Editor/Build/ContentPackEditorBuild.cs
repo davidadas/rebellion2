@@ -21,6 +21,7 @@ public static class ContentPackEditorBuild
     {
         BuildTarget target = EditorUserBuildSettings.activeBuildTarget;
         string outputPath = GetRequiredArgument(_buildPlayerPathArgument);
+        Rebellion.Util.IO.EosBuildConfiguration.ValidateSource(target);
         BuildPlayer(target, outputPath, false);
     }
 
@@ -40,6 +41,7 @@ public static class ContentPackEditorBuild
         if (string.IsNullOrWhiteSpace(outputPath))
             return;
 
+        Rebellion.Util.IO.EosBuildConfiguration.ValidateSource(target);
         string builtPath = BuildPlayer(target, outputPath, false);
         StandalonePlayerBuild.LaunchPlayer(
             target,
@@ -137,7 +139,6 @@ public static class ContentPackEditorBuild
     /// <returns>The platform-correct editor artifact path.</returns>
     private static string BuildPlayer(BuildTarget target, string outputPath, bool enableDiagnostics)
     {
-        Rebellion.Util.IO.EosBuildConfiguration.ValidateSource(target);
         UIBuilderMenu.BuildRuntimeContentPackEditor();
         string originalProductName = PlayerSettings.productName;
         string originalIdentifier = PlayerSettings.GetApplicationIdentifier(
