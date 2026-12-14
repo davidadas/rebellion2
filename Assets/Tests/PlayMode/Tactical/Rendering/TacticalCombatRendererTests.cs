@@ -1344,6 +1344,54 @@ namespace Rebellion.Tests.Tactical.Rendering
         }
 
         [UnityTest]
+        public IEnumerator ShowSuperlaser_UsesTheAuthoredBillboardMuzzleAndFiringEffect()
+        {
+            TacticalCombatSession encounter = CreateEncounter(_pack.GameData);
+            CombatUnit source = encounter.BattleStation.Unit;
+            var ship = (CapitalShip)source.Unit;
+            Superlaser settings = ship.Superlaser = new Superlaser
+            {
+                BillboardPosition = new BillboardPosition { X = 0.27f, Y = 0.69f },
+                FiringEffect = new CombatEffect
+                {
+                    FramePaths = new() { ship.Model.BillboardImagePath },
+                    DurationSeconds = 1,
+                },
+                Beam = new BeamEffect { ColorHex = "#00FF00", Width = 0.025f },
+            };
+            yield return PrepareRenderer(encounter);
+            CombatUnit target = encounter.Units.First(unit =>
+                unit.Side != source.Side && !unit.IsFighter
+            );
+            view.Renderer.RenderUnits();
+            view.Renderer.ShowSuperlaser(source, target);
+            view.Renderer.AdvanceEffects(0.5f);
+
+            Transform[] objects = view.Renderer.GetComponentsInChildren<Transform>();
+            Transform billboard = objects
+                .Single(item => item.name == source.InstanceID)
+                .Find("Billboard");
+            Transform beam = objects.Single(item => item.name == "Weapon beam");
+            BillboardPosition point = settings.BillboardPosition;
+            Vector3 muzzle = billboard.TransformPoint(
+                new Vector3(point.X - 0.5f, point.Y - 0.5f, 0)
+            );
+            Assert.That(Vector3.Distance(beam.position, muzzle), Is.LessThan(0.001f));
+
+            Transform flash = objects.Single(item => item.name == "Muzzle flash");
+            Assert.That(flash.IsChildOf(beam), Is.True);
+            Assert.That(
+                flash.GetComponent<MeshRenderer>().sharedMaterial.mainTexture,
+                Is.SameAs(assets.GetTexture(ship.Model.BillboardImagePath))
+            );
+            Assert.That(beam.GetChild(0).localScale.x, Is.EqualTo(settings.Beam.Width));
+            Assert.That(
+                beam.GetChild(0).GetComponent<MeshRenderer>().sharedMaterial.color,
+                Is.EqualTo(Color.green)
+            );
+        }
+
+        [UnityTest]
         public IEnumerator Focus_StationFrame_AimsAtBattleOriginWithoutMovingItsBillboard()
         {
             TacticalCombatSession encounter = CreateEncounter(_pack.GameData);

@@ -24,7 +24,6 @@ namespace Rebellion.Tactical
             TacticalCombatImpactKind
         > WeaponSoundRequested;
         internal TacticalCombatNotifications Notifications { get; }
-        private readonly IReadOnlyList<string> _themeClipPaths;
         public Func<string, bool, ITacticalCombatNotificationPlayback> Playback { get; set; }
 
         /// <summary>
@@ -84,9 +83,6 @@ namespace Rebellion.Tactical
                 isPaused ?? (() => false),
                 Play
             );
-            _themeClipPaths = Array.AsReadOnly(
-                sounds.Concat(voices).SelectMany(cue => cue.Variants).ToArray()
-            );
         }
 
         /// <summary>
@@ -95,7 +91,7 @@ namespace Rebellion.Tactical
         /// <param name="weapons">The installed banks whose clips are needed.</param>
         /// <returns>The clip paths needed by the battle view.</returns>
         internal IEnumerable<string> GetClipPaths(IEnumerable<WeaponBank> weapons) =>
-            _themeClipPaths.Concat(
+            Notifications.ClipPaths.Concat(
                 weapons.SelectMany(weapon =>
                     (weapon.FiringSoundPaths ?? Enumerable.Empty<string>())
                         .Concat(

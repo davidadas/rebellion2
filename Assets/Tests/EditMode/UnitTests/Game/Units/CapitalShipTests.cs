@@ -45,6 +45,47 @@ namespace Rebellion.Tests.Game.Units
         }
 
         [Test]
+        public void SerializeAndCopy_Superlaser_PreservesIndependentPresentation()
+        {
+            _capitalShip.CanDestroyPlanets = true;
+            _capitalShip.Superlaser = new Superlaser
+            {
+                BillboardPosition = new BillboardPosition { X = 0.35f, Y = 0.71f },
+                Beam = new BeamEffect { ColorHex = "#00FF00", Width = 0.01f },
+                FiringSoundPaths = new() { "Pack/Audio/superlaser" },
+                FiringEffect = new CombatEffect
+                {
+                    FramePaths = new() { "Pack/Effects/flash-01", "Pack/Effects/flash-02" },
+                    OriginX = 0.5f,
+                    OriginY = 0.5f,
+                    DurationSeconds = 0.2f,
+                },
+            };
+            var copy = (CapitalShip)_capitalShip.CreateCopy();
+            XElement xml = XElement.Parse(SerializationHelper.Serialize(copy));
+            CapitalShip restored = SerializationHelper.Deserialize<CapitalShip>(xml.ToString());
+            Assert.That(restored.Superlaser.BillboardPosition.X, Is.EqualTo(0.35f));
+            Assert.That(restored.Superlaser.BillboardPosition.Y, Is.EqualTo(0.71f));
+            Assert.That(restored.Superlaser.Beam.ColorHex, Is.EqualTo("#00FF00"));
+            Assert.That(restored.Superlaser.Beam.Width, Is.EqualTo(0.01f));
+            CollectionAssert.AreEqual(
+                copy.Superlaser.FiringSoundPaths,
+                restored.Superlaser.FiringSoundPaths
+            );
+            CollectionAssert.AreEqual(
+                copy.Superlaser.FiringEffect.FramePaths,
+                restored.Superlaser.FiringEffect.FramePaths
+            );
+
+            restored.Superlaser.FiringSoundPaths.Clear();
+            copy.Superlaser.FiringEffect.FramePaths.Clear();
+            copy.Superlaser.BillboardPosition.X = 0;
+            Assert.That(_capitalShip.Superlaser.FiringSoundPaths, Has.Count.EqualTo(1));
+            Assert.That(_capitalShip.Superlaser.FiringEffect.FramePaths, Has.Count.EqualTo(2));
+            Assert.That(_capitalShip.Superlaser.BillboardPosition.X, Is.EqualTo(0.35f));
+        }
+
+        [Test]
         public void SerializeAndDeserialize_DamagedCapitalShip_PreservesDamageAndHullRepairSchedule()
         {
             _capitalShip.Hyperdrives = new[]
