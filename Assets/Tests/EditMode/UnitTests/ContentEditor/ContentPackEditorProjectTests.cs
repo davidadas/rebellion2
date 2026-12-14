@@ -374,7 +374,13 @@ namespace Rebellion.Tests.ContentEditor
                 faction.StarfightersPath = "Data/starfighters.xml"
             );
             using ContentPackEditorProject project = CreateWorkingProject();
-            project.SetField(GetStarfighterRecord(project).GetField("Role"), string.Empty);
+            ContentPackEditorRecord starfighter = GetStarfighterRecord(project);
+            XElement authored = new(starfighter.Element);
+            authored.SetElementValue("Role", string.Empty);
+            project.SetDocumentText(
+                starfighter.Catalog.Document,
+                new XElement("Starfighters", authored).ToString()
+            );
             ContentPackEditorStorage.Save(project);
             using ContentPackEditorProject reopened = ContentPackEditorStorage.OpenFolder(
                 contentRoot,

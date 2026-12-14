@@ -54,6 +54,7 @@ public sealed class ContentEditorMainMenuPreview
     private Vector2 dragOrigin;
     private Rect dragBounds;
     private Vector2Int dragOffset;
+    private Texture2D resizeCursor;
 
     /// <summary>
     /// Raised when the pointer releases a launch slot at a new position.
@@ -69,6 +70,8 @@ public sealed class ContentEditorMainMenuPreview
 
     internal IReadOnlyList<MainMenuArtwork.Control> EditableControls =>
         viewport.GetComponent<MainMenuArtwork>().Controls;
+
+    internal IReadOnlyList<RectTransform> LaunchControls => controls;
 
     /// <summary>
     /// Gets the cockpit image displaying a launch medallion.
@@ -262,13 +265,31 @@ public sealed class ContentEditorMainMenuPreview
         for (int slot = 0; slot < targets.Length; slot++)
         {
             Place(slot, ContentEditorMainMenuSettings.GetOffset(placements[slot]));
+            ContentEditorArtworkPlacement size = placements[slot].Size;
+            float? width = GetAuthoredDimension(size?.XField);
+            float? height = GetAuthoredDimension(size?.YField);
+            int controlIndex = slot - controls.Length;
+            if (controlIndex >= 0 && controlIndex < artwork.Controls.Count)
+                artwork.Controls[controlIndex].Resize(width, height);
+            else
+                UILayout.ApplySize(targets[slot], width, height);
             if (targets[slot].name is "Planet" or "Starfield")
                 continue;
             hotspots[slot] ??= CreateHotspot(targets[slot]);
-            hotspots[slot].Bind(media[slot] ?? placements[slot].XField, openField, default);
+            ContentPackEditorField field = media[slot] ?? placements[slot].XField;
+            hotspots[slot]
+                .Bind(field, field, openField, default, default, null, new[] { placements[slot] });
             hotspots[slot].GetComponent<RawImage>().raycastTarget = false;
         }
     }
+
+    /// <summary>
+    /// Reads a saved dimension while leaving absent dimensions responsive to their anchors.
+    /// </summary>
+    /// <param name="field">The optional width or height field.</param>
+    /// <returns>The authored size, or null for the prefab size.</returns>
+    private static float? GetAuthoredDimension(ContentPackEditorField field) =>
+        field?.XmlElement.Parent != null && int.TryParse(field.Value, out int size) ? size : null;
 
     /// <summary>
     /// Highlights the artwork under the preview pointer.
@@ -277,14 +298,46 @@ public sealed class ContentEditorMainMenuPreview
     public void OnPointerMove(PointerEventData eventData)
     {
         if (!ContentEditorArtworkEditTarget.IsPreviewDragging)
-            SetHoveredSlot(FindHotspot(eventData.position, eventData.enterEventCamera));
+        {
+            int slot = FindHotspot(eventData.position, eventData.enterEventCamera);
+            SetHoveredSlot(slot);
+            SetResizeCursor(
+                slot < 0
+                    ? Vector2Int.zero
+                    : hotspots[slot].GetResizeEdges(eventData.position, eventData.enterEventCamera)
+            );
+        }
     }
 
     /// <summary>
     /// Clears the highlight when the pointer leaves the preview.
     /// </summary>
     /// <param name="eventData">The pointer-exit event.</param>
-    public void OnPointerExit(PointerEventData eventData) => SetHoveredSlot(-1);
+    public void OnPointerExit(PointerEventData eventData)
+    {
+        SetHoveredSlot(-1);
+        if (draggingSlot < 0)
+            SetResizeCursor(Vector2Int.zero);
+    }
+
+    /// <summary>
+    /// Shows the arrow matching the edges being edited in the cockpit preview.
+    /// </summary>
+    /// <param name="edges">The hovered or grabbed resize edges.</param>
+    private void SetResizeCursor(Vector2Int edges)
+    {
+        if (!Application.isPlaying)
+            return;
+        Texture2D cursor = ContentEditorHandCursor.GetResizeCursor(edges);
+        if (cursor == resizeCursor)
+            return;
+        resizeCursor = cursor;
+        Cursor.SetCursor(
+            cursor,
+            cursor == null ? Vector2.zero : new Vector2(16, 16),
+            CursorMode.Auto
+        );
+    }
 
     /// <summary>
     /// Opens the exact artwork field under a double click.
@@ -313,7 +366,8 @@ public sealed class ContentEditorMainMenuPreview
     {
         if (hotspots == null)
             return -1;
-        int cockpit = -1;
+        int best = -1;
+        int depth = int.MinValue;
         for (int slot = hotspots.Length - 1; slot >= 0; slot--)
         {
             ContentEditorArtworkEditTarget hotspot = hotspots[slot];
@@ -322,6 +376,11 @@ public sealed class ContentEditorMainMenuPreview
                 || !hotspot.ContainsScreenPoint(position, camera)
             )
                 continue;
+            if (
+                hotspot.IsSelectedForPlacement
+                && hotspot.GetResizeEdges(position, camera) != Vector2Int.zero
+            )
+                return slot;
             int selectionIndex = slot - controls.Length - artwork.Controls.Count;
             if (
                 selectionIndex >= 0
@@ -333,11 +392,17 @@ public sealed class ContentEditorMainMenuPreview
                 )
             )
                 continue;
-            if (targets[slot].name != "Cockpit")
-                return slot;
-            cockpit = slot;
+            int candidateDepth =
+                targets[slot].name == "Cockpit"
+                    ? int.MinValue
+                    : hotspot.GetComponent<Graphic>().depth;
+            if (best < 0 || candidateDepth > depth)
+            {
+                best = slot;
+                depth = candidateDepth;
+            }
         }
-        return cockpit;
+        return best;
     }
 
     /// <summary>
@@ -444,9 +509,11 @@ public sealed class ContentEditorMainMenuPreview
         ContentEditorArtworkEditTarget.SetPreviewDragging(this, false);
         if (draggingSlot >= 0)
         {
+            hotspots[draggingSlot].CancelMove();
             Place(draggingSlot, dragOffset);
             draggingSlot = -1;
         }
+        SetResizeCursor(Vector2Int.zero);
         if (renderWorld != null && renderWorld.parent == null)
             renderWorld.gameObject.SetActive(false);
         base.OnDisable();
@@ -487,12 +554,18 @@ public sealed class ContentEditorMainMenuPreview
             )
         )
             return;
+        bool resizing =
+            hotspots[slot].GetResizeEdges(eventData.pressPosition, eventData.pressEventCamera)
+                != Vector2Int.zero
+            && hotspots[slot].BeginMove(eventData, targets[slot]);
         draggingSlot = slot;
         ContentEditorArtworkEditTarget.SetPreviewDragging(this, true);
         SetHoveredSlot(-1);
         ContentEditorArtworkEditTarget.Select(hotspots[slot]);
         dragOffset = ContentEditorMainMenuSettings.GetOffset(placements[slot]);
         dragBounds = GetMovementBounds(slot);
+        if (resizing)
+            SetResizeCursor(hotspots[slot].ActiveResizeEdges);
     }
 
     /// <summary>
@@ -521,7 +594,11 @@ public sealed class ContentEditorMainMenuPreview
     /// <param name="eventData">The current pointer gesture.</param>
     public void OnDrag(PointerEventData eventData)
     {
-        if (draggingSlot >= 0)
+        if (draggingSlot < 0)
+            return;
+        if (hotspots[draggingSlot].ActiveResizeEdges != Vector2Int.zero)
+            hotspots[draggingSlot].PreviewMove(GetResizeDelta(eventData));
+        else
             Place(draggingSlot, GetDraggedOffset(eventData));
     }
 
@@ -536,6 +613,15 @@ public sealed class ContentEditorMainMenuPreview
         int slot = draggingSlot;
         draggingSlot = -1;
         ContentEditorArtworkEditTarget.SetPreviewDragging(this, false);
+        SetResizeCursor(Vector2Int.zero);
+        if (hotspots[slot].ActiveResizeEdges != Vector2Int.zero)
+        {
+            IReadOnlyList<ContentEditorArtworkPlacementChange> changes = hotspots[slot]
+                .CompleteMove(GetResizeDelta(eventData));
+            if (changes.Count > 0)
+                PlacementChanged?.Invoke(changes);
+            return;
+        }
         Vector2Int offset = GetDraggedOffset(eventData);
         CommitPlacement(slot, dragOffset, offset);
     }
@@ -696,6 +782,21 @@ public sealed class ContentEditorMainMenuPreview
             Mathf.RoundToInt(Mathf.Clamp(delta.x, bounds.xMin, bounds.xMax)),
             -Mathf.RoundToInt(Mathf.Clamp(delta.y, bounds.yMin, bounds.yMax))
         );
+
+    /// <summary>
+    /// Translates the pointer displacement into source coordinates for edge resizing.
+    /// </summary>
+    /// <param name="eventData">The active drag or release event.</param>
+    /// <returns>The pointer movement in reference pixels.</returns>
+    private Vector2Int GetResizeDelta(PointerEventData eventData) =>
+        RectTransformUtility.ScreenPointToLocalPointInRectangle(
+            viewport,
+            eventData.position,
+            eventData.pressEventCamera,
+            out Vector2 point
+        )
+            ? Vector2Int.RoundToInt(new Vector2(point.x - dragOrigin.x, dragOrigin.y - point.y))
+            : Vector2Int.zero;
 
     /// <summary>
     /// Applies an authored offset to one slot relative to its generated position.

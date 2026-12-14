@@ -20,10 +20,6 @@ public sealed class MainMenuView : MonoBehaviour
     private const string _standardVictorySpriteAddress =
         "Application/MainMenu/UI/ui_mainmenu_hq_icon";
     private const string _loadAnimationRoot = "Application/MainMenu/UI/ui_mainmenu_load_";
-    private const string _creditsPressedSpriteAddress =
-        "Application/MainMenu/UI/ui_mainmenu_credits_icon_pressed";
-    private const string _multiplayerPressedSpriteAddress =
-        "Application/MainMenu/UI/ui_mainmenu_multiplayer_icon_pressed";
     private const string _multiplayerAnimationRoot =
         "Application/MainMenu/UI/ui_mainmenu_multiplayer_";
     private const float _multiplayerAnimationFrameIntervalSeconds = 0.066f;
@@ -388,13 +384,13 @@ public sealed class MainMenuView : MonoBehaviour
         SpriteState creditsSpriteState = creditsButton.spriteState;
         creditsSpriteState.pressedSprite = ContentBindings.RequireSprite(
             contentAssets,
-            _creditsPressedSpriteAddress
+            MainMenuArtwork.CreditsPressedAddress
         );
         creditsButton.spriteState = creditsSpriteState;
         SpriteState multiplayerSpriteState = multiplayerButton.spriteState;
         multiplayerSpriteState.pressedSprite = ContentBindings.RequireSprite(
             contentAssets,
-            _multiplayerPressedSpriteAddress
+            MainMenuArtwork.MultiplayerPressedAddress
         );
         multiplayerSpriteState.highlightedSprite = null;
         multiplayerSpriteState.selectedSprite = null;

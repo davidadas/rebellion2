@@ -280,7 +280,7 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
             },
             direct
                 ? "Downloading "
-                    + listing.name
+                    + listing.DisplayName
                     + " "
                     + sourceVersion
                     + ". We will verify the required content before installing. Other installed versions will be kept."
@@ -333,6 +333,50 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
                 "Review game pack and add-ons",
                 () => navigate(ContentEditorPage.Library)
             );
+        }
+    }
+
+    /// <summary>
+    /// Saves content preferences under the manager's existing operation guard.
+    /// </summary>
+    /// <param name="save">Validates and saves the requested selection.</param>
+    /// <param name="updated">Refreshes the settings shown after a successful save.</param>
+    /// <param name="retry">Repeats the same selection after a required repair.</param>
+    internal async void SaveSelection(
+        Func<CancellationToken, Task> save,
+        Action updated,
+        Action retry
+    )
+    {
+        if (IsBusy || disposed)
+            return;
+        bool saved = false;
+        Exception failure = null;
+        await operation.RunAsync(
+            async token =>
+            {
+                await save(token);
+                saved = true;
+            },
+            value => view.SetBusy(value, lockBrowsing: false, showRefresh: false),
+            exception => failure = exception,
+            () => view.SetStatus("Mod selection canceled."),
+            lifetime: lifetime.Token
+        );
+        if (disposed)
+            return;
+        if (failure != null)
+            ShowSelectionError(failure, retry);
+        else if (saved)
+        {
+            try
+            {
+                updated();
+            }
+            catch (Exception exception)
+            {
+                ShowError(exception);
+            }
         }
     }
 

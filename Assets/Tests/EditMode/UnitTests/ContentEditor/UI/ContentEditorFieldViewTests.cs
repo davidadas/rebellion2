@@ -54,7 +54,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
-        public void Render_StarfighterRole_ShowsFourRolesAndUnclassified()
+        public void Render_StarfighterRole_ShowsFourClassifications()
         {
             WriteFixtureFile(
                 "Data/starfighters.xml",
@@ -91,14 +91,14 @@ namespace Rebellion.Tests.ContentEditor.UI
             TMP_Dropdown dropdown = control.GetComponentInChildren<TMP_Dropdown>();
             Assert.IsNotNull(dropdown);
             CollectionAssert.AreEqual(
-                new[] { "Unclassified", "Interceptor", "Multirole", "Bomber", "Heavy assault" },
+                new[] { "Interceptor", "Multirole", "Bomber", "Heavy assault" },
                 dropdown.options.Select(option => option.text)
             );
             Assert.AreEqual("Bomber", dropdown.options[dropdown.value].text);
             Assert.IsEmpty(control.GetComponentsInChildren<UICheckboxView>());
             Assert.AreEqual(before, field.Document.Text);
 
-            dropdown.value = 1;
+            dropdown.value = 0;
 
             Assert.AreEqual("Interceptor", record.Element.Element("Role")?.Value);
             Assert.IsNull(record.Element.Element("Roles"));
@@ -107,7 +107,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         [TestCase(null)]
         [TestCase("")]
         [TestCase("Bomber")]
-        public void Render_ReassignedStarfighterRole_CanReturnToUnclassified(string initialRole)
+        public void Render_ReassignedStarfighterRole_RequiresAClassification(string initialRole)
         {
             WriteFixtureFile(
                 "Data/starfighters.xml",
@@ -137,6 +137,11 @@ namespace Rebellion.Tests.ContentEditor.UI
                 null
             );
             TMP_Dropdown dropdown = control.GetComponentInChildren<TMP_Dropdown>();
+            if (string.IsNullOrEmpty(initialRole))
+            {
+                Assert.That(dropdown.options[dropdown.value].text, Is.EqualTo("Choose a role"));
+                Assert.That(((MenuDropdown)dropdown).CanSelectOption(dropdown.value), Is.False);
+            }
             dropdown.value = dropdown.options.FindIndex(option => option.text == "Heavy assault");
             Assert.AreEqual("HeavyAssault", record.GetField("Role").Value);
 
@@ -146,12 +151,10 @@ namespace Rebellion.Tests.ContentEditor.UI
                 null,
                 null
             );
-            int unclassified = dropdown.options.FindIndex(option => option.text == "Unclassified");
-            Assert.GreaterOrEqual(unclassified, 0);
-            dropdown.value = unclassified;
-
-            Assert.AreEqual(string.Empty, record.GetField("Role").Value);
-            Assert.IsNull(record.Element.Element("Role"));
+            Assert.That(dropdown.options.Count, Is.EqualTo(4));
+            Assert.Throws<System.ArgumentException>(() =>
+                fighters.SetField(record.GetField("Role"), string.Empty)
+            );
             Assert.IsNull(record.Element.Element("Roles"));
             ContentPackEditorStorage.Save(fighters);
             using ContentPackEditorProject reopened = ContentPackEditorStorage.OpenFolder(
@@ -162,14 +165,14 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .GetCatalogs()
                 .Single(catalog => catalog.Name == "Starfighters")
                 .Records.Single();
-            Assert.AreEqual(string.Empty, record.GetField("Role").Value);
+            Assert.AreEqual("HeavyAssault", record.GetField("Role").Value);
             control.Render(
                 ContentPackEditorProjector.BuildField(reopened, record.GetField("Role")),
                 null,
                 null,
                 null
             );
-            Assert.AreEqual("Unclassified", dropdown.options[dropdown.value].text);
+            Assert.AreEqual("Heavy assault", dropdown.options[dropdown.value].text);
         }
 
         [Test]

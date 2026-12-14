@@ -23,6 +23,8 @@ public sealed class ThunderstorePackage
 
     public ThunderstorePackageVersion Latest => versions?.FirstOrDefault();
 
+    public string DisplayName => name?.Replace('_', ' ');
+
     /// <summary>
     /// Validates a public package path segment before accepting catalog data.
     /// </summary>

@@ -13,6 +13,24 @@ namespace Rebellion.Tests.ContentEditor
     public sealed class ContentPackEditorStorageTests : ContentPackEditorTestBase
     {
         [Test]
+        public void DeleteLocalProject_LocalWorkingCopy_DeletesOnlyItsFolder()
+        {
+            using ContentPackEditorProject project = CreateWorkingProject();
+            string folder = project.ProjectRootPath;
+            string basePack = Path.Combine(contentRoot, "Packs", "BasePack");
+            File.WriteAllText(Path.Combine(folder, "notes.txt"), "Project notes");
+
+            ContentPackEditorStorage.DeleteLocalProject(
+                contentRoot,
+                folder,
+                new ModPackageStore(contentRoot, new ThunderstoreClient())
+            );
+
+            Assert.That(Directory.Exists(folder), Is.False);
+            Assert.That(File.Exists(Path.Combine(basePack, "pack.xml")), Is.True);
+        }
+
+        [Test]
         public void Save_OneReportPicture_ReopeningInheritsUpdatedBaseTextAndNewReports()
         {
             const string baseline =

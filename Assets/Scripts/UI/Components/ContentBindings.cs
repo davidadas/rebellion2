@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
@@ -11,7 +12,12 @@ public static class ContentBindings
     /// </summary>
     /// <param name="root">The root object whose bindings are applied, including inactive children.</param>
     /// <param name="contentAssets">The active content asset source.</param>
-    public static void Apply(GameObject root, IContentAssetSource contentAssets)
+    /// <param name="factionLayers">The faction's layout overrides, when the surface is faction-specific.</param>
+    public static void Apply(
+        GameObject root,
+        IContentAssetSource contentAssets,
+        IReadOnlyList<InterfaceLayer> factionLayers = null
+    )
     {
         if (root == null)
             throw new ArgumentNullException(nameof(root));
@@ -40,6 +46,11 @@ public static class ContentBindings
             )
         )
             initializable.InitializeContent(contentAssets);
+        InterfaceLayerBinding.Apply(
+            root,
+            (contentAssets as ContentAssets)?.PackDefinition?.InterfaceLayers,
+            factionLayers
+        );
     }
 
     /// <summary>
@@ -55,7 +66,15 @@ public static class ContentBindings
         if (string.IsNullOrWhiteSpace(address))
             throw new ArgumentException("A content texture address is required.", nameof(address));
 
-        return contentAssets.GetTexture(address)
+        string overrideAddress = (
+            contentAssets as ContentAssets
+        )?.PackDefinition?.GetButtonArtworkPath(address);
+        return (
+                string.IsNullOrWhiteSpace(overrideAddress)
+                    ? null
+                    : contentAssets.GetTexture(overrideAddress)
+            )
+            ?? contentAssets.GetTexture(address)
             ?? throw new InvalidOperationException($"Content texture is missing: {address}");
     }
 

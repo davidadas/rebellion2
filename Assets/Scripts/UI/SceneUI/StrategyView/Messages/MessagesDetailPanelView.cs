@@ -140,16 +140,24 @@ public sealed class MessagesDetailPanelView : MonoBehaviour, IContentInitializab
     public IReadOnlyDictionary<string, WindowLayoutRegion> LayoutRegions =>
         new Dictionary<string, WindowLayoutRegion>
         {
-            [nameof(MessagesWindowLayout.DetailImageArea)] = new(cardTemplateRect, cardImage),
+            [nameof(MessagesWindowLayout.DetailImageArea)] = new(
+                cardTemplateRect,
+                cardImage,
+                cardImage.rectTransform
+            ),
             [nameof(MessagesWindowLayout.OverlayImageArea)] = new(
                 overlayTemplateRect,
-                overlayImage
+                overlayImage,
+                overlayImage.rectTransform
             ),
             [nameof(MessagesWindowLayout.HeaderArea)] = UILayout.GetLayoutRegion(
                 headerTextField.rectTransform,
                 transform
             ),
-            [nameof(MessagesWindowLayout.TextArea)] = new(linesScrollAreaTemplateRect),
+            [nameof(MessagesWindowLayout.TextArea)] = new(
+                linesScrollAreaTemplateRect,
+                control: (RectTransform)linesScrollArea.transform
+            ),
             [nameof(MessagesWindowLayout.IconArea)] = UILayout.GetLayoutRegion(
                 iconImage.rectTransform,
                 transform
@@ -183,7 +191,8 @@ public sealed class MessagesDetailPanelView : MonoBehaviour, IContentInitializab
                         missionChoiceTextArea.Y,
                         missionChoiceTextArea.Width,
                         missionChoiceTextArea.Height
-                    )
+                    ),
+                control: (RectTransform)linesScrollArea.transform
             ),
         };
 

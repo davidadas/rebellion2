@@ -7205,6 +7205,10 @@ public static class StrategyViewPrefabBuilder
     /// <returns>The saved prefab asset root.</returns>
     private static GameObject SaveGeneratedPrefabAsset(GameObject root, string path)
     {
+        InterfaceLayerPrefabBuilder.BindChildren(
+            root.transform,
+            Path.GetFileNameWithoutExtension(path)
+        );
         Directory.CreateDirectory(Path.GetDirectoryName(path));
         GameObject saved = PrefabUtility.SaveAsPrefabAsset(root, path, out bool success);
         if (!success || saved == null)
@@ -7946,6 +7950,10 @@ public static class StrategyViewPrefabBuilder
             .GetComponent<PlanetSectorPlanetView>();
         GameObject window = CreatePlanetSectorWindowObject("SectorPreview", template);
         window.transform.SetParent(parent, false);
+        InterfaceLayerPrefabBuilder.BindChildren(
+            window.transform,
+            Path.GetFileNameWithoutExtension(_planetSectorWindowPrefabPath)
+        );
         template.transform.SetParent(window.transform, false);
         template.gameObject.SetActive(false);
         Object.DestroyImmediate(window.GetComponent<UIWindow>());
@@ -8027,6 +8035,7 @@ public static class StrategyViewPrefabBuilder
             "StrategyWindows.Facility"
         );
         CreateArtworkWindowPreview(_constructionWindowPrefabPath, parent, null, null);
+        CreateArtworkWindowPreview(_confirmDialogWindowPrefabPath, parent, null, null);
         CreateArtworkWindowPreview(_galacticInformationDisplayPrefabPath, parent, null, null);
         CreateArtworkWindowPreview(
             _statusWindowPrefabPath,
@@ -8845,6 +8854,10 @@ public static class StrategyViewPrefabBuilder
         AssignReference(header, "openSector", buttonImages[0].GetComponent<RawImagePressVisual>());
         AssignReference(header, "minimize", buttonImages[1].GetComponent<RawImagePressVisual>());
         AssignReference(header, "close", buttonImages[2].GetComponent<RawImagePressVisual>());
+        foreach (Graphic control in new Graphic[] { title, caption }.Concat(buttonImages))
+            control
+                .gameObject.AddComponent<InterfaceLayerBinding>()
+                .Configure("PlanetWindowHeader/" + control.name);
         return (title, caption);
     }
 

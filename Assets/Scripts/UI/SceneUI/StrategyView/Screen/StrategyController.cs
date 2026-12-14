@@ -248,7 +248,12 @@ public sealed class StrategyController
 
         InitializeScreenControllers();
         IContentAssetSource contentAssets = AppBootstrap.Instance.GetContentAssets();
-        ContentBindings.Apply(transform.root.gameObject, contentAssets);
+        strategyWindowManager.FactionLayers = uiContext.GetPlayerFactionTheme()?.InterfaceLayers;
+        ContentBindings.Apply(
+            transform.root.gameObject,
+            contentAssets,
+            strategyWindowManager.FactionLayers
+        );
         strategyWindowManager.SetContentSource(contentAssets);
         initialized = true;
     }
@@ -3612,7 +3617,8 @@ public sealed class StrategyController
         galacticInformationDisplay.name = galacticInformationDisplayPrefab.name;
         ContentBindings.Apply(
             galacticInformationDisplay.gameObject,
-            _appBootstrap.GetContentAssets()
+            _appBootstrap.GetContentAssets(),
+            strategyWindowManager.FactionLayers
         );
         galacticInformationDisplayController.BindDisplayView(galacticInformationDisplay);
     }

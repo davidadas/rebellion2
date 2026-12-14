@@ -13,6 +13,8 @@ public sealed class PlanetSectorWindowView : MonoBehaviour
     [SerializeField]
     private RawImage background;
 
+    public RawImage BackgroundArtwork => background;
+
     [SerializeField]
     private RectTransform swapButton;
 
@@ -141,6 +143,7 @@ public sealed class PlanetSectorWindowView : MonoBehaviour
             authoredSwapPosition ??= swapButton.anchoredPosition;
             swapButton.anchoredPosition =
                 authoredSwapPosition.Value + GetButtonOffset(layout?.SwapButton);
+            UILayout.ApplyPointSize(swapButton, layout?.SwapButton);
             if (
                 getTexture != null
                 && swapButton.TryGetComponent(out ContentPressVisualBinding binding)
@@ -160,6 +163,7 @@ public sealed class PlanetSectorWindowView : MonoBehaviour
             authoredClosePosition ??= closeButton.anchoredPosition;
             closeButton.anchoredPosition =
                 authoredClosePosition.Value + GetButtonOffset(layout?.CloseButton);
+            UILayout.ApplyPointSize(closeButton, layout?.CloseButton);
         }
     }
 

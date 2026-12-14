@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using Rebellion.Game;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
@@ -19,10 +20,15 @@ public static class CampaignContentValidator
     /// Checks each scenario in the selected stack before the game commits it.
     /// </summary>
     /// <param name="selected">The loaded default scenario, with the candidate stack.</param>
-    internal static void ValidateCampaigns(ContentPack selected)
+    /// <param name="cancellationToken">Cancels further campaign validation.</param>
+    internal static void ValidateCampaigns(
+        ContentPack selected,
+        CancellationToken cancellationToken = default
+    )
     {
         foreach (ContentScenarioDefinition scenario in selected.Scenarios)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             ContentPack pack =
                 scenario.ID == selected.Scenario.ID
                     ? selected
@@ -33,7 +39,10 @@ public static class CampaignContentValidator
                     );
             ValidateDefinitions(pack);
             foreach (GameSummary summary in GetStartupConfigurations(pack))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
                 ValidateStartup(pack, summary);
+            }
         }
     }
 

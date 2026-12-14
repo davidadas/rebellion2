@@ -145,8 +145,10 @@ internal sealed class ContentEditorModManagerController : IDisposable
         view.InstallRequested += Install;
         view.QuickInstallRequested += InstallLatest;
         view.ActivateRequested += Activate;
+        view.CardActivationRequested += ActivateLibraryCard;
         view.UninstallRequested += Uninstall;
         view.ListingRequested += OpenListing;
+        view.CardListingRequested += OpenWebsite;
         view.FolderRequested += OpenFolder;
         view.SearchChanged += Search;
         view.SelectionChanged += Select;
@@ -333,20 +335,47 @@ internal sealed class ContentEditorModManagerController : IDisposable
         {
             UserContentSettings preferences = UserSettingsManager.ReadContentSelection();
             string active = GetActivePack(preferences);
-            preferred = installed
-                .Where(package => package.PackageID == selection)
-                .OrderByDescending(
-                    package => package.Version,
-                    ContentPackageManifest.VersionComparer
-                )
-                .FirstOrDefault(package => IsPackageEnabled(package, active, preferences))
-                ?.Version;
+            preferred = GetEnabledLibraryRelease(
+                installed.Where(package => package.PackageID == selection),
+                active,
+                preferences
+            )?.Version;
             if (preferred == null && selection == active)
                 preferred = ContentEditorModCatalog
                     .SelectPackRelease(packs, selection, preferences.GetPackVersion(active))
                     ?.Version;
         }
         versionIndex = Math.Max(0, Array.IndexOf(Releases, preferred));
+    }
+
+    /// <summary>
+    /// Selects the enabled release represented by an installed package in the Library.
+    /// </summary>
+    /// <param name="releases">The installed releases of one package.</param>
+    /// <param name="activePack">The default game pack's identity.</param>
+    /// <param name="preferences">The saved content selection.</param>
+    /// <returns>The release used by the default pack or an enabled add-on release for another pack.</returns>
+    private InstalledModPackage GetEnabledLibraryRelease(
+        IEnumerable<InstalledModPackage> releases,
+        string activePack,
+        UserContentSettings preferences
+    )
+    {
+        var ordered = releases
+            .OrderByDescending(package => package.Version, ContentPackageManifest.VersionComparer)
+            .ToArray();
+        InstalledModPackage active = ordered.FirstOrDefault(package =>
+            IsPackageEnabled(package, activePack, preferences)
+        );
+        if (
+            active != null
+            && (
+                active.Content.Any(content => content.IsPack)
+                || AreAddOnsEnabled(active, preferences)
+            )
+        )
+            return active;
+        return ordered.FirstOrDefault(package => AreAddOnsEnabled(package, preferences)) ?? active;
     }
 
     /// <summary>
@@ -416,19 +445,16 @@ internal sealed class ContentEditorModManagerController : IDisposable
             selection = entries.FirstOrDefault()?.ID;
             ResetSelectedRelease();
         }
+        var installedReleases = installed.ToLookup(
+            package => package.PackageID,
+            StringComparer.Ordinal
+        );
         entries = entries
             .Select(entry =>
             {
+                IEnumerable<InstalledModPackage> releases = installedReleases[entry.ID];
                 InstalledModPackage selected = installedTab
-                    ? installed
-                        .Where(package => package.PackageID == entry.ID)
-                        .OrderByDescending(
-                            package => package.Version,
-                            ContentPackageManifest.VersionComparer
-                        )
-                        .FirstOrDefault(package =>
-                            IsPackageEnabled(package, activePack, preferences)
-                        )
+                    ? GetEnabledLibraryRelease(releases, activePack, preferences)
                         ?? entry.Installation
                     : entry.Installation;
                 return new ContentEditorModEntry(
@@ -446,7 +472,13 @@ internal sealed class ContentEditorModManagerController : IDisposable
                             && content.ID == activePack
                             && content.Version == activeVersion
                         ) == true,
-                    entry.Installation?.Version
+                    entry.Installation?.Version,
+                    selected is { Content.Length: > 0 }
+                    && !selected.Content.Any(content => content.IsPack)
+                        ? installedTab
+                            ? AreAddOnsEnabled(selected, preferences)
+                            : releases.Any(release => AreAddOnsEnabled(release, preferences))
+                        : null
                 );
             })
             .ToArray();
@@ -565,10 +597,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
         bool pack = current?.Content.Any(content => content.IsPack) == true;
         if (current != null)
             metadata.Insert(0, pack ? "Game pack" : ContentEditorPackDialogView.ModProjectLabel);
-        bool enabled =
-            current
-                ?.Content.Where(content => !content.IsPack)
-                .All(content => IsAddOnEnabled(content, preferences)) == true;
+        bool enabled = AreAddOnsEnabled(current, preferences);
         bool selected =
             pack
             && current.Content.Any(content =>
@@ -640,7 +669,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
         if (package == null)
             return reference + " · Checking availability during installation";
         string version = reference[(package.full_name.Length + 1)..];
-        return package.name
+        return package.DisplayName
             + " "
             + version
             + (
@@ -780,7 +809,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
             retry: () => InstallRelease(listing, version, required, continued, packageReference),
             refreshAfterSuccess: () =>
                 RefreshAfterInstallation(
-                    listing.name + " " + version.version_number + " installed."
+                    listing.DisplayName + " " + version.version_number + " installed."
                 )
         );
     }
@@ -1047,14 +1076,56 @@ internal sealed class ContentEditorModManagerController : IDisposable
         }
         if (current == null)
             return;
+        SetModEnabled(current);
+    }
+
+    /// <summary>
+    /// Changes the installed mod shown on the Library card without opening its details.
+    /// </summary>
+    /// <param name="entry">The visible card and the exact release it represents.</param>
+    private void ActivateLibraryCard(ContentEditorModEntry entry)
+    {
+        if (
+            !installedTab
+            || IsBusy
+            || entry.IsModEnabled is not bool enabled
+            || !installed.Contains(entry.Installation)
+            || !string.IsNullOrEmpty(entry.CompatibilityIssue)
+        )
+            return;
+        SetModEnabled(entry.Installation, !enabled);
+    }
+
+    /// <summary>
+    /// Applies saved mod enablement and enforces the same dependency rules from both entry points.
+    /// </summary>
+    /// <param name="current">The exact installed mod release.</param>
+    /// <param name="enabled">The requested state, or null to toggle the managed release.</param>
+    private void SetModEnabled(InstalledModPackage current, bool? enabled = null)
+    {
+        if (IsBusy || disposed)
+            return;
+        Action retry = enabled.HasValue
+            ? () => SetModEnabled(current, enabled)
+            : () => ActivatePackage(current);
         try
         {
             UserContentSettings preferences = UserSettingsManager.ReadContentSelection();
-            InstalledModContent[] mods = current
-                .Content.Where(content => !content.IsPack)
-                .ToArray();
-            if (mods.Any(content => !IsAddOnEnabled(content, preferences)))
-                EnableRequiredAddOns(current);
+            bool currentlyEnabled = AreAddOnsEnabled(current, preferences);
+            if (enabled == currentlyEnabled)
+            {
+                RenderRows();
+                RenderDetails();
+                return;
+            }
+            bool shouldEnable = enabled ?? !currentlyEnabled;
+            InstalledModContent[] mods = current.Content;
+            if (shouldEnable)
+                mods = store
+                    .GetRequiredPackages(current, installed)
+                    .SelectMany(item => item.Content)
+                    .Where(content => !content.IsPack)
+                    .ToArray();
             else
             {
                 string activePack = GetActivePack(preferences);
@@ -1062,7 +1133,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
                     candidate.ReleaseID != current.ReleaseID
                     && IsPackageEnabled(candidate, activePack, preferences)
                     && store
-                        .GetRequiredPackages(candidate)
+                        .GetRequiredPackages(candidate, installed)
                         .Any(required => required.ReleaseID == current.ReleaseID)
                 );
                 if (dependent != null)
@@ -1077,15 +1148,30 @@ internal sealed class ContentEditorModManagerController : IDisposable
                     );
                     return;
                 }
-                UserSettingsManager.UpdateContentSelection(contentRoot, null, null, mods, false);
             }
-            RenderRows();
-            RenderDetails();
-            view.SetStatus("Add-on selection saved. The game will use it when content next loads.");
+            view.SetStatus("Validating mod selection…");
+            recovery.SaveSelection(
+                token =>
+                    UserSettingsManager.UpdateModSelectionAsync(
+                        contentRoot,
+                        mods,
+                        shouldEnable,
+                        token
+                    ),
+                () =>
+                {
+                    RenderRows();
+                    RenderDetails();
+                    view.SetStatus(
+                        "Add-on selection saved. The game will use it when content next loads."
+                    );
+                },
+                retry
+            );
         }
         catch (Exception exception)
         {
-            recovery.ShowSelectionError(exception, () => ActivatePackage(current));
+            recovery.ShowSelectionError(exception, retry);
         }
     }
 
@@ -1182,20 +1268,6 @@ internal sealed class ContentEditorModManagerController : IDisposable
     }
 
     /// <summary>
-    /// Enables a package's complete dependency chain in one settings update.
-    /// </summary>
-    /// <param name="package">The package whose add-ons are being enabled.</param>
-    private void EnableRequiredAddOns(InstalledModPackage package)
-    {
-        InstalledModContent[] mods = store
-            .GetRequiredPackages(package)
-            .SelectMany(item => item.Content)
-            .Where(content => !content.IsPack)
-            .ToArray();
-        UserSettingsManager.UpdateContentSelection(contentRoot, null, null, mods, true);
-    }
-
-    /// <summary>
     /// Checks whether a package supplies the selected pack or any enabled compatible add-on.
     /// </summary>
     /// <param name="package">The installed package to inspect.</param>
@@ -1219,6 +1291,19 @@ internal sealed class ContentEditorModManagerController : IDisposable
                     && IsAddOnEnabled(content, preferences)
         );
     }
+
+    /// <summary>
+    /// Checks whether all add-ons in a release are enabled for their game pack.
+    /// </summary>
+    /// <param name="package">The installed release, if any.</param>
+    /// <param name="preferences">The saved content selection.</param>
+    /// <returns>Whether the release contains only enabled add-ons.</returns>
+    private static bool AreAddOnsEnabled(
+        InstalledModPackage package,
+        UserContentSettings preferences
+    ) =>
+        package is { Content.Length: > 0 }
+        && package.Content.All(content => !content.IsPack && IsAddOnEnabled(content, preferences));
 
     /// <summary>
     /// Checks both the disabled list and the last applied membership of an add-on.
@@ -1406,9 +1491,15 @@ internal sealed class ContentEditorModManagerController : IDisposable
     /// <summary>
     /// Opens the selected package's public listing through an HTTPS-only browser link.
     /// </summary>
-    private void OpenListing()
+    private void OpenListing() =>
+        OpenWebsite(SelectedListing?.package_url ?? SelectedInstalled?.Website);
+
+    /// <summary>
+    /// Opens an HTTPS package link in the user's browser.
+    /// </summary>
+    /// <param name="url">The public package listing or project website.</param>
+    private static void OpenWebsite(string url)
     {
-        string url = SelectedListing?.package_url ?? SelectedInstalled?.Website;
         if (Uri.TryCreate(url, UriKind.Absolute, out Uri uri) && uri.Scheme == Uri.UriSchemeHttps)
             Application.OpenURL(uri.AbsoluteUri);
     }
@@ -1484,8 +1575,10 @@ internal sealed class ContentEditorModManagerController : IDisposable
         view.InstallRequested -= Install;
         view.QuickInstallRequested -= InstallLatest;
         view.ActivateRequested -= Activate;
+        view.CardActivationRequested -= ActivateLibraryCard;
         view.UninstallRequested -= Uninstall;
         view.ListingRequested -= OpenListing;
+        view.CardListingRequested -= OpenWebsite;
         view.FolderRequested -= OpenFolder;
         view.SearchChanged -= Search;
         view.SelectionChanged -= Select;

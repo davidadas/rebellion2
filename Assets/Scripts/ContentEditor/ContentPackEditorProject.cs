@@ -332,7 +332,14 @@ public sealed class ContentPackEditorProject : IDisposable
             if (field.Document.IsModManifest)
                 Mod = ModManifest.ReadModDefinition();
             LinkRulesOverride(field.Document);
-            if (field.Container?.AncestorsAndSelf(nameof(WindowBackgroundArtwork)).Any() == true)
+            if (
+                field
+                    .Container?.AncestorsAndSelf()
+                    .Any(element =>
+                        element.Name == nameof(WindowBackgroundArtwork)
+                        || element.Name == nameof(ButtonArtworkOverride)
+                    ) == true
+            )
                 RefreshDefinition();
         }
     }

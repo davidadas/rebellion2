@@ -84,6 +84,31 @@ public sealed class ContentBindingsTests
     }
 
     [Test]
+    public void RequireTexture_PackOverridesButtonArtwork_UsesReplacementWhileRetainingBuiltInTexture()
+    {
+        const string replacementAddress = "Pack/button";
+        ContentPackDefinition pack = new()
+        {
+            ButtonArtwork = new List<ButtonArtworkOverride>
+            {
+                new() { ID = _textureAddress, ImagePath = replacementAddress },
+            },
+        };
+        using ContentAssets assets = CreateContentAssets(pack);
+        Texture2D stock = assets.GetTexture(_textureAddress);
+        File.WriteAllBytes(
+            Path.Combine(assets.PackRootPath, "button.png"),
+            CreateTexture().EncodeToPNG()
+        );
+
+        Assert.That(
+            ContentBindings.RequireTexture(assets, _textureAddress),
+            Is.SameAs(assets.GetTexture(replacementAddress))
+        );
+        Assert.That(assets.GetTexture(_textureAddress), Is.SameAs(stock));
+    }
+
+    [Test]
     public void Apply_StrippedImageSprite_RestoresFromContent()
     {
         Sprite expectedSprite = CreateSprite();

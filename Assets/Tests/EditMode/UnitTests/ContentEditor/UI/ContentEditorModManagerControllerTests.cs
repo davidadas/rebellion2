@@ -742,6 +742,52 @@ namespace Rebellion.Tests.ContentEditor.UI
             );
         }
 
+        [Test]
+        public async Task Show_BrowsingInstalledMod_DisplaysSavedEnablementOnTheCardAsync()
+        {
+            string root = Path.Combine(folder, "card-enablement", "Content");
+            ContentPack pack = TestPackFixture.Install(root);
+            ModPackageStore store = new(root, new ThunderstoreClient());
+            var older = await InstallSelectionFixtureAsync(
+                store,
+                pack.Definition,
+                "1.0.0",
+                "1.0.0",
+                false
+            );
+            await InstallSelectionFixtureAsync(store, pack.Definition, "2.0.0", "2.0.0", false);
+            UserSettingsManager.UpdateContentSelection(
+                root,
+                pack.Definition.ID,
+                null,
+                older.Content,
+                true,
+                pack.Definition.Version
+            );
+            OpenSelectionLibrary(root, store);
+
+            controller.Show(false, refresh: false);
+
+            ContentEditorModCardView card = view
+                .ModManager.GetComponentsInChildren<ContentEditorModCardView>()
+                .Single(item => item.Entry.ID == older.PackageID);
+            Assert.That(
+                card.GetComponentsInChildren<TMP_Text>().Single(text => text.name == "Author").text,
+                Does.StartWith("Enabled")
+            );
+
+            UserSettingsManager.UpdateContentSelection(root, null, null, older.Content, false);
+            controller.Show(false, refresh: false);
+
+            card = view
+                .ModManager.GetComponentsInChildren<ContentEditorModCardView>()
+                .Single(item => item.Entry.ID == older.PackageID);
+            Assert.That(
+                card.GetComponentsInChildren<TMP_Text>().Single(text => text.name == "Author").text,
+                Does.StartWith("Disabled")
+            );
+        }
+
         [TestCase("1.0.0", "2.0.0")]
         [TestCase("2.0.0", "1.0.0")]
         public async Task Uninstall_UnusedModRelease_PreservesTheAppliedReleaseAsync(
@@ -1654,6 +1700,86 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [UnityTest]
+        public IEnumerator ActivateLibraryCard_Clicked_TogglesModWithoutOpeningDetails()
+        {
+            yield return PrepareLibrary();
+            var overlay = view
+                .ModManager.GetComponentsInChildren<UnityEngine.Transform>(true)
+                .Single(item => item.name == "PackageDetailsOverlay")
+                .gameObject;
+            Button activation = GetLibraryActivationButton("Parent");
+            Assert.That(activation.GetComponentInChildren<TMP_Text>().text, Is.EqualTo("Enable"));
+            var pointer = new PointerEventData(EventSystem.current)
+            {
+                button = PointerEventData.InputButton.Left,
+            };
+            Assert.That(
+                ExecuteEvents.ExecuteHierarchy(
+                    activation.gameObject,
+                    pointer,
+                    ExecuteEvents.pointerDownHandler
+                ),
+                Is.SameAs(activation.gameObject)
+            );
+
+            ExecuteEvents.Execute(
+                activation.gameObject,
+                pointer,
+                ExecuteEvents.pointerClickHandler
+            );
+
+            Assert.That(overlay.activeSelf, Is.False);
+            Assert.That(controller.IsBusy, Is.True);
+            Assert.That(activation.interactable, Is.False);
+            yield return WaitForSelection();
+            CollectionAssert.Contains(
+                UserSettingsManager.ReadContentSelection().GetModLoadOrder(_eraId),
+                "Parent"
+            );
+            activation = GetLibraryActivationButton("Parent");
+            Assert.That(activation.GetComponentInChildren<TMP_Text>().text, Is.EqualTo("Disable"));
+            Assert.That(
+                activation
+                    .GetComponentInParent<ContentEditorModCardView>()
+                    .GetComponentsInChildren<TMP_Text>()
+                    .Single(label => label.name == "Author")
+                    .text,
+                Does.Not.Contain("Enabled")
+            );
+
+            ExecuteEvents.Execute(
+                activation.gameObject,
+                pointer,
+                ExecuteEvents.pointerClickHandler
+            );
+
+            Assert.That(overlay.activeSelf, Is.False);
+            yield return WaitForSelection();
+            CollectionAssert.DoesNotContain(
+                UserSettingsManager.ReadContentSelection().GetModLoadOrder(_eraId),
+                "Parent"
+            );
+        }
+
+        [UnityTest]
+        public IEnumerator ActivateLibraryCard_EnabledDependent_BlocksDisablingItsDependency()
+        {
+            yield return PrepareLibrary();
+            GetLibraryActivationButton("Parent").onClick.Invoke();
+            yield return WaitForSelection();
+            string correction = null;
+            view.ModManager.FailureRequested += (_, label, _, _) => correction = label;
+
+            GetLibraryActivationButton("Dependency").onClick.Invoke();
+
+            Assert.That(correction, Is.EqualTo("View Parent"));
+            CollectionAssert.Contains(
+                UserSettingsManager.ReadContentSelection().GetModLoadOrder(_eraId),
+                "Dependency"
+            );
+        }
+
+        [UnityTest]
         public IEnumerator Activate_InvalidSavedSettings_OffersTheSettingsFolderWithoutChangingTheFile()
         {
             yield return PrepareLibrary();
@@ -1667,7 +1793,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 correction = action;
             };
 
-            Toggle("Parent");
+            yield return Toggle("Parent");
 
             Assert.That(File.ReadAllText(settingsPath), Is.EqualTo(invalid));
             Assert.That(actionLabel, Is.EqualTo("Open settings folder"));
@@ -1678,7 +1804,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         public IEnumerator Activate_EnablingDependent_EnablesRequiredAddOn()
         {
             yield return PrepareLibrary();
-            Toggle("Parent");
+            yield return Toggle("Parent");
 
             Assert.That(
                 UserSettingsManager.ReadContentSelection().GetModLoadOrder(_eraId),
@@ -1690,9 +1816,9 @@ namespace Rebellion.Tests.ContentEditor.UI
         public IEnumerator Activate_EnabledDependent_RejectsDisablingItsDependency()
         {
             yield return PrepareLibrary();
-            Toggle("Parent");
+            yield return Toggle("Parent");
 
-            Toggle("Dependency");
+            yield return Toggle("Dependency");
             bool corrected = false;
             view.ModManager.FailureRequested += (_, label, correction, _) =>
             {
@@ -1700,7 +1826,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 correction();
                 corrected = true;
             };
-            Toggle("Dependency");
+            yield return Toggle("Dependency");
             Assert.That(corrected, Is.True);
             Assert.That(
                 view.ModManager.GetComponentsInChildren<ContentEditorModCardView>()
@@ -1717,10 +1843,10 @@ namespace Rebellion.Tests.ContentEditor.UI
         public IEnumerator Activate_DependentDisabled_AllowsDisablingItsDependency()
         {
             yield return PrepareLibrary();
-            Toggle("Parent");
-            Toggle("Parent");
+            yield return Toggle("Parent");
+            yield return Toggle("Parent");
 
-            Toggle("Dependency");
+            yield return Toggle("Dependency");
 
             Assert.That(
                 UserSettingsManager.ReadContentSelection().GetModLoadOrder(_eraId),
@@ -2462,7 +2588,8 @@ namespace Rebellion.Tests.ContentEditor.UI
         /// Selects a package card and invokes its displayed enable or disable action.
         /// </summary>
         /// <param name="id">The installed add-on identity.</param>
-        private void Toggle(string id)
+        /// <returns>The completion of the selection change.</returns>
+        private IEnumerator Toggle(string id)
         {
             ContentEditorModCardView card = view
                 .ModManager.GetComponentsInChildren<ContentEditorModCardView>()
@@ -2480,7 +2607,34 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .Single(button => button.name == "activateButton");
             Assert.IsTrue(activate.interactable);
             activate.onClick.Invoke();
+            yield return WaitForSelection();
         }
+
+        /// <summary>
+        /// Waits until the pending library selection is applied.
+        /// </summary>
+        /// <returns>The coroutine that observes the pending selection.</returns>
+        private IEnumerator WaitForSelection()
+        {
+            Task idle = WaitForIdleAsync();
+            while (!idle.IsCompleted)
+                yield return null;
+            idle.GetAwaiter().GetResult();
+        }
+
+        /// <summary>
+        /// Finds the activation button for an installed library item.
+        /// </summary>
+        /// <param name="id">The installed add-on identity.</param>
+        /// <returns>The activation button on the matching library card.</returns>
+        private Button GetLibraryActivationButton(string id) =>
+            view
+                .ModManager.GetComponentsInChildren<ContentEditorModCardView>()
+                .Single(card =>
+                    card.Entry?.Installation?.Content.Any(content => content.ID == id) == true
+                )
+                .GetComponentsInChildren<Button>()
+                .Single(button => button.name == "ModActivation");
 
         /// <summary>
         /// Creates cached add-on releases and records their dependency through installation.

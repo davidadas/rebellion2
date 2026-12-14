@@ -38,6 +38,7 @@ public sealed class ContentEditorArtworkEditTarget
     private Vector2 hoverFrameAnchorMax = Vector2.one;
     private Vector2 hoverFrameAnchorMin = Vector2.zero;
     private RectTransform hoverFrame;
+    private RectTransform resizeGrips;
     private RectMask2D hoverClip;
     private TMP_Text placementText;
     private bool hasTextInk;
@@ -56,7 +57,11 @@ public sealed class ContentEditorArtworkEditTarget
     private bool moving;
     private Vector2 movementOrigin;
     private Vector2 sizeOrigin;
-    private RectTransform resizeHandle;
+    private Vector2Int visibleSizeOrigin;
+    private RectTransform dragTarget;
+    private Vector2Int resizeEdges;
+    private Vector2Int previewDelta;
+    private bool previewAspectLocked;
     private ContentEditorArtworkPlacement dimensions;
     private RectInt? movementBounds;
     private IReadOnlyList<ContentEditorArtworkPlacement> dragPlacements;
@@ -89,10 +94,15 @@ public sealed class ContentEditorArtworkEditTarget
 
     internal bool IsContentRegion { get; set; }
 
+    internal Vector2Int ActiveResizeEdges => moving ? resizeEdges : Vector2Int.zero;
+
     internal IReadOnlyList<ContentEditorArtworkPlacement> Placements => placements;
 
     private bool IsSelected => EventSystem.current?.currentSelectedGameObject == gameObject;
     private bool UsesAuthoredHitArea => placementText != null || interactionArea != null;
+    private static bool IsAspectModifierHeld =>
+        Application.isPlaying
+        && (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift));
 
     internal bool IsBackdrop =>
         IsGalaxyBackdrop || releasedField?.Container?.Name == nameof(WindowBackgroundArtwork);
@@ -112,7 +122,7 @@ public sealed class ContentEditorArtworkEditTarget
     }
 
     /// <summary>
-    /// Shows or hides the placement frame and its resize grip.
+    /// Shows or hides the placement outline and resize grips.
     /// </summary>
     /// <param name="visible">Whether to draw the target's guides.</param>
     internal void SetGuidesVisible(bool visible)
@@ -202,9 +212,7 @@ public sealed class ContentEditorArtworkEditTarget
         this.requiresPress = requiresPress;
         placements = placementBindings ?? Array.Empty<ContentEditorArtworkPlacement>();
         movementBounds = bounds;
-        dimensions = null;
-        if (resizeHandle != null)
-            resizeHandle.gameObject.SetActive(false);
+        dimensions = placements.Count == 1 ? placements[0].Size : null;
         placementOrigins = Array.Empty<Vector2Int>();
         moving = false;
         CalculateFrameAnchors(image, releasedContentBounds, out frameAnchorMin, out frameAnchorMax);
@@ -240,9 +248,11 @@ public sealed class ContentEditorArtworkEditTarget
     /// </summary>
     /// <param name="placement">The control's editable position.</param>
     /// <param name="onOpened">Opens the position fields when the control has no artwork fields.</param>
+    /// <param name="size">The control's editable width and height, when supported.</param>
     internal void BindControlPlacement(
         ContentEditorArtworkPlacement placement,
-        Action<ContentPackEditorField> onOpened
+        Action<ContentPackEditorField> onOpened,
+        ContentEditorArtworkPlacement size = null
     )
     {
         if (Field == null)
@@ -257,6 +267,7 @@ public sealed class ContentEditorArtworkEditTarget
             );
         else
             placements = new[] { placement };
+        dimensions = size;
         IsContentRegion = true;
     }
 
@@ -314,7 +325,7 @@ public sealed class ContentEditorArtworkEditTarget
     }
 
     /// <summary>
-    /// Outlines an editable rectangle and displays a grip for resizing it from the lower-right corner.
+    /// Enables independent edge and corner resizing of an editable rectangle.
     /// </summary>
     /// <param name="position">The fields storing the rectangle's source position.</param>
     /// <param name="size">The fields storing its width and height.</param>
@@ -340,14 +351,6 @@ public sealed class ContentEditorArtworkEditTarget
             bounds: bounds
         );
         dimensions = size;
-        if (resizeHandle == null)
-        {
-            CreateBorder("ResizeHandle", hoverFrame);
-            resizeHandle = (RectTransform)hoverFrame.Find("ResizeHandle");
-            resizeHandle.anchorMin = resizeHandle.anchorMax = resizeHandle.pivot = Vector2.right;
-            resizeHandle.sizeDelta = new Vector2(12f, 12f);
-        }
-        resizeHandle.gameObject.SetActive(true);
         SetHovered(false);
     }
 
@@ -355,23 +358,32 @@ public sealed class ContentEditorArtworkEditTarget
     /// Captures the rendered and authored origins for one click-drag placement gesture.
     /// </summary>
     /// <param name="pointer">The pointer grab, when resize is available.</param>
+    /// <param name="target">The control represented by a separate hit area, if applicable.</param>
     /// <returns>True when the image has valid movable coordinate fields.</returns>
-    internal bool BeginMove(PointerEventData pointer = null)
+    internal bool BeginMove(PointerEventData pointer = null, RectTransform target = null)
     {
         if (!CanMove)
             return false;
 
-        bool resizing =
-            dimensions != null
-            && pointer != null
-            && IsResizeHandleAt(
-                pointer.pressPosition,
-                pointer.pressEventCamera ?? pointer.enterEventCamera
-            );
-        dragPlacements = resizing ? new[] { dimensions } : placements;
+        resizeEdges =
+            pointer == null
+                ? Vector2Int.zero
+                : GetResizeEdges(
+                    pointer.pressPosition,
+                    pointer.pressEventCamera ?? pointer.enterEventCamera
+                );
+        dragPlacements =
+            resizeEdges == Vector2Int.zero ? placements : new[] { placements[0], dimensions };
+        dragTarget = target ?? (RectTransform)transform;
+        visibleSizeOrigin = Vector2Int.RoundToInt(dragTarget.rect.size);
         List<Vector2Int> origins = new(dragPlacements.Count);
         foreach (ContentEditorArtworkPlacement placement in dragPlacements)
         {
+            if (placement == dimensions)
+            {
+                origins.Add(visibleSizeOrigin);
+                continue;
+            }
             if (
                 !int.TryParse(
                     placement.XField.Value,
@@ -390,10 +402,11 @@ public sealed class ContentEditorArtworkEditTarget
             origins.Add(new Vector2Int(x, y));
         }
 
-        RectTransform rect = (RectTransform)transform;
-        movementOrigin = rect.anchoredPosition;
-        sizeOrigin = rect.sizeDelta;
+        movementOrigin = dragTarget.anchoredPosition;
+        sizeOrigin = dragTarget.sizeDelta;
         placementOrigins = origins;
+        previewDelta = Vector2Int.zero;
+        previewAspectLocked = false;
         moving = true;
         return true;
     }
@@ -402,30 +415,41 @@ public sealed class ContentEditorArtworkEditTarget
     /// Moves the rendered image by a source-space delta without committing project data.
     /// </summary>
     /// <param name="delta">The top-left source-coordinate movement from the grab point.</param>
-    internal void PreviewMove(Vector2Int delta)
+    /// <param name="preserveAspect">The gesture's resize modifier, or null to read Shift.</param>
+    /// <returns>The applied changes in position and size.</returns>
+    internal (Vector2Int Position, Vector2Int Size) PreviewMove(
+        Vector2Int delta,
+        bool? preserveAspect = null
+    )
     {
         if (!moving)
-            return;
-        delta = ConstrainAreaDrag(delta);
-        RectTransform rect = (RectTransform)transform;
-        if (dragPlacements[0] == dimensions)
-            rect.sizeDelta = sizeOrigin + (Vector2)delta;
-        else
-            rect.anchoredPosition = movementOrigin + new Vector2(delta.x, -delta.y);
+            return default;
+        previewDelta = delta;
+        previewAspectLocked =
+            resizeEdges != Vector2Int.zero && (preserveAspect ?? IsAspectModifierHeld);
+        (Vector2Int position, Vector2Int size) = GetDragDeltas(delta, previewAspectLocked);
+        Vector2Int offset = GetAnchorOffset(position, size);
+        dragTarget.anchoredPosition = movementOrigin + new Vector2(offset.x, -offset.y);
+        if (resizeEdges != Vector2Int.zero)
+            dragTarget.sizeDelta = sizeOrigin + (Vector2)size;
+        return (position, size);
     }
 
     /// <summary>
     /// Completes one preview move and returns every authored coordinate that must be committed.
     /// </summary>
     /// <param name="delta">The final top-left source-coordinate movement.</param>
+    /// <param name="preserveAspect">The gesture's resize modifier, or null to read Shift.</param>
     /// <returns>The distinct authored coordinate replacements.</returns>
-    internal IReadOnlyList<ContentEditorArtworkPlacementChange> CompleteMove(Vector2Int delta)
+    internal IReadOnlyList<ContentEditorArtworkPlacementChange> CompleteMove(
+        Vector2Int delta,
+        bool? preserveAspect = null
+    )
     {
         if (!moving)
             return Array.Empty<ContentEditorArtworkPlacementChange>();
 
-        delta = ConstrainAreaDrag(delta);
-        PreviewMove(delta);
+        (Vector2Int position, Vector2Int size) = PreviewMove(delta, preserveAspect);
         List<ContentEditorArtworkPlacementChange> changes = new(dragPlacements.Count * 2);
         if (delta != Vector2Int.zero)
         {
@@ -433,51 +457,253 @@ public sealed class ContentEditorArtworkEditTarget
             {
                 ContentEditorArtworkPlacement placement = dragPlacements[index];
                 Vector2Int origin = placementOrigins[index];
-                AddPlacementChange(changes, placement.XField, checked(origin.x + delta.x));
-                AddPlacementChange(changes, placement.YField, checked(origin.y + delta.y));
+                Vector2Int offset =
+                    placement == dimensions ? size : GetAnchorOffset(position, size);
+                if (resizeEdges == Vector2Int.zero || offset.x != 0)
+                    AddPlacementChange(changes, placement.XField, checked(origin.x + offset.x));
+                if (resizeEdges == Vector2Int.zero || offset.y != 0)
+                    AddPlacementChange(changes, placement.YField, checked(origin.y + offset.y));
             }
         }
-        moving = false;
-        placementOrigins = Array.Empty<Vector2Int>();
+        if (resizeEdges != Vector2Int.zero)
+            CancelMove();
+        else
+        {
+            moving = false;
+            placementOrigins = Array.Empty<Vector2Int>();
+        }
         return changes;
     }
+
+    /// <summary>
+    /// Converts leading-edge motion to anchored motion so the opposite edge stays fixed.
+    /// </summary>
+    /// <param name="position">The displacement of the rectangle's top-left corner.</param>
+    /// <param name="size">The change in width and height.</param>
+    /// <returns>The corresponding displacement of the control's pivot.</returns>
+    private Vector2Int GetAnchorOffset(Vector2Int position, Vector2Int size) =>
+        position
+        + Vector2Int.RoundToInt(
+            new Vector2(size.x * dragTarget.pivot.x, size.y * (1f - dragTarget.pivot.y))
+        );
 
     /// <summary>
     /// Keeps an edited rectangle within its source canvas and preserves a positive size.
     /// </summary>
     /// <param name="delta">The proposed drag from the captured origin.</param>
-    /// <returns>The drag that the editable rectangle can apply.</returns>
-    private Vector2Int ConstrainAreaDrag(Vector2Int delta)
+    /// <param name="preserveAspect">Whether both dimensions scale together.</param>
+    /// <returns>Adjustments to the source position and size.</returns>
+    private (Vector2Int Position, Vector2Int Size) GetDragDeltas(
+        Vector2Int delta,
+        bool preserveAspect
+    )
     {
         if (delta == Vector2Int.zero)
-            return delta;
-        if (movementBounds is not RectInt bounds)
-            return dragPlacements[0] == dimensions
-                ? Vector2Int.Max(Vector2Int.one, Vector2Int.RoundToInt(sizeOrigin) + delta)
-                    - Vector2Int.RoundToInt(sizeOrigin)
-                : delta;
-
+            return default;
         Vector2Int origin = Vector2Int.RoundToInt(new Vector2(movementOrigin.x, -movementOrigin.y));
-        Vector2Int size = Vector2Int.RoundToInt(sizeOrigin);
-        if (dragPlacements[0] == dimensions)
+        Vector2Int size = visibleSizeOrigin;
+        if (resizeEdges == Vector2Int.zero)
         {
-            Vector2Int maximum = Vector2Int.Max(Vector2Int.one, bounds.max - origin);
-            return Vector2Int.Max(Vector2Int.one, Vector2Int.Min(size + delta, maximum)) - size;
+            return (
+                movementBounds is RectInt bounds
+                    ? Vector2Int.Max(bounds.min, Vector2Int.Min(origin + delta, bounds.max - size))
+                        - origin
+                    : delta,
+                Vector2Int.zero
+            );
         }
-        return Vector2Int.Max(bounds.min, Vector2Int.Min(origin + delta, bounds.max - size))
-            - origin;
+        if (preserveAspect && size.x > 0 && size.y > 0)
+            return ResizeProportionally(origin, size, delta);
+        Vector2Int minimum = movementBounds?.min ?? new Vector2Int(int.MinValue, int.MinValue);
+        Vector2Int maximum = movementBounds?.max ?? new Vector2Int(int.MaxValue, int.MaxValue);
+        (int left, int width) = ResizeAxis(
+            resizeEdges.x,
+            delta.x,
+            origin.x,
+            size.x,
+            minimum.x,
+            maximum.x
+        );
+        (int top, int height) = ResizeAxis(
+            resizeEdges.y,
+            delta.y,
+            origin.y,
+            size.y,
+            minimum.y,
+            maximum.y
+        );
+        return (new Vector2Int(left, top), new Vector2Int(width, height));
     }
 
     /// <summary>
-    /// Checks whether the pointer is on the rectangle's resize grip.
+    /// Scales the rectangle from the opposite edge or corner, centering movement on an ungrabbed axis.
+    /// </summary>
+    /// <param name="anchor">The rectangle's original pivot in source coordinates.</param>
+    /// <param name="size">The dimensions at the start of the gesture.</param>
+    /// <param name="delta">The pointer movement from the start of the gesture.</param>
+    /// <returns>Adjustments to the rectangle's leading edge and size.</returns>
+    private (Vector2Int Position, Vector2Int Size) ResizeProportionally(
+        Vector2Int anchor,
+        Vector2Int size,
+        Vector2Int delta
+    )
+    {
+        Vector2 direction = new((float)resizeEdges.x * size.x, (float)resizeEdges.y * size.y);
+        float scale = 1f + Vector2.Dot(delta, direction) / direction.sqrMagnitude;
+        float minimum = 1f / Mathf.Min(size.x, size.y);
+        float maximum = float.PositiveInfinity;
+        if (movementBounds is RectInt bounds)
+        {
+            Vector2Int leading = anchor - GetAnchorOffset(Vector2Int.zero, size);
+            maximum = Mathf.Min(
+                GetScaleLimit(resizeEdges.x, leading.x, size.x, bounds.xMin, bounds.xMax),
+                GetScaleLimit(resizeEdges.y, leading.y, size.y, bounds.yMin, bounds.yMax)
+            );
+        }
+        float constrained = Mathf.Clamp(scale, minimum, Mathf.Max(minimum, maximum));
+        Vector2Int change = Vector2Int.RoundToInt((Vector2)size * constrained) - size;
+        return (
+            new Vector2Int(
+                ResizeOriginShift(resizeEdges.x, change.x),
+                ResizeOriginShift(resizeEdges.y, change.y)
+            ),
+            change
+        );
+    }
+
+    /// <summary>
+    /// Finds the maximum proportional scale before a grabbed or centered axis reaches its bounds.
+    /// </summary>
+    /// <param name="edge">The grabbed edge direction, or zero for symmetric scaling.</param>
+    /// <param name="origin">The original leading edge.</param>
+    /// <param name="length">The original size.</param>
+    /// <param name="minimum">The preview's leading boundary.</param>
+    /// <param name="maximum">The preview's trailing boundary.</param>
+    /// <returns>The largest allowed scale on this axis.</returns>
+    private static float GetScaleLimit(int edge, int origin, int length, int minimum, int maximum)
+    {
+        float before = (float)origin - minimum;
+        float after = (float)maximum - origin - length;
+        float room =
+            edge < 0 ? before
+            : edge > 0 ? after
+            : 2f * Mathf.Min(before, after);
+        return 1f + room / length;
+    }
+
+    /// <summary>
+    /// Places the resized axis against its fixed opposite edge or around its center.
+    /// </summary>
+    /// <param name="edge">The grabbed edge direction, or zero for symmetric scaling.</param>
+    /// <param name="change">The change in length in whole source pixels.</param>
+    /// <returns>The movement of the leading edge.</returns>
+    private static int ResizeOriginShift(int edge, int change) =>
+        edge < 0 ? -change
+        : edge > 0 ? 0
+        : -Mathf.RoundToInt(0.5f * change);
+
+    /// <summary>
+    /// Resizes one edge while retaining the opposite edge and a positive size.
+    /// </summary>
+    /// <param name="edge">The direction of the grabbed edge, or zero when this axis is fixed.</param>
+    /// <param name="delta">The source-pixel pointer movement on the axis.</param>
+    /// <param name="origin">The original leading edge.</param>
+    /// <param name="length">The original size.</param>
+    /// <param name="minimum">The canvas's leading edge.</param>
+    /// <param name="maximum">The canvas's trailing edge.</param>
+    /// <returns>The change to the leading edge and size.</returns>
+    private static (int Position, int Size) ResizeAxis(
+        int edge,
+        int delta,
+        int origin,
+        int length,
+        int minimum,
+        int maximum
+    )
+    {
+        if (edge == 0 || delta == 0)
+            return default;
+        if (edge < 0)
+        {
+            int adjustment = Mathf.Clamp(
+                delta,
+                (int)System.Math.Max(int.MinValue, (long)minimum - origin),
+                length - 1
+            );
+            return (adjustment, -adjustment);
+        }
+        if (edge > 0)
+            return (
+                0,
+                Mathf.Clamp(
+                    delta,
+                    1 - length,
+                    (int)System.Math.Min(int.MaxValue, (long)maximum - origin - length)
+                )
+            );
+        return default;
+    }
+
+    /// <summary>
+    /// Locates the closest resize edge in a narrow band around the selected outline.
     /// </summary>
     /// <param name="position">The screen point to check.</param>
     /// <param name="camera">The event camera for the preview.</param>
-    /// <returns>True when the pointer is over the visible grip.</returns>
-    private bool IsResizeHandleAt(Vector2 position, Camera camera) =>
-        resizeHandle
-        && resizeHandle.gameObject.activeInHierarchy
-        && RectTransformUtility.RectangleContainsScreenPoint(resizeHandle, position, camera);
+    /// <returns>Each grabbed edge as −1 or 1 in source coordinates, or zero on an untouched axis.</returns>
+    internal Vector2Int GetResizeEdges(Vector2 position, Camera camera)
+    {
+        if (
+            dimensions == null
+            || !guidesVisible
+            || !IsContentRegion && !IsSelectedForPlacement
+            || transform is not RectTransform rect
+            || !RectTransformUtility.ScreenPointToLocalPointInRectangle(
+                rect,
+                position,
+                camera,
+                out Vector2 point
+            )
+        )
+            return Vector2Int.zero;
+        Rect area = rect.rect;
+        if (area.width <= 0 || area.height <= 0)
+            return Vector2Int.zero;
+
+        const float edgePixels = 6f;
+        Vector2 screenOrigin = RectTransformUtility.WorldToScreenPoint(
+            camera,
+            rect.TransformPoint(area.min)
+        );
+        Vector2 screenRight = RectTransformUtility.WorldToScreenPoint(
+            camera,
+            rect.TransformPoint(new Vector2(area.xMax, area.yMin))
+        );
+        Vector2 screenTop = RectTransformUtility.WorldToScreenPoint(
+            camera,
+            rect.TransformPoint(new Vector2(area.xMin, area.yMax))
+        );
+        float horizontal =
+            area.width * Mathf.Min(0.25f, edgePixels / Vector2.Distance(screenOrigin, screenRight));
+        float vertical =
+            area.height * Mathf.Min(0.25f, edgePixels / Vector2.Distance(screenOrigin, screenTop));
+        float outsideX = IsSelectedForPlacement ? horizontal * 0.5f : 0f;
+        float outsideY = IsSelectedForPlacement ? vertical * 0.5f : 0f;
+        if (
+            point.x < area.xMin - outsideX
+            || point.x > area.xMax + outsideX
+            || point.y < area.yMin - outsideY
+            || point.y > area.yMax + outsideY
+        )
+            return Vector2Int.zero;
+        return new Vector2Int(
+            point.x - area.xMin <= horizontal ? -1
+                : area.xMax - point.x <= horizontal ? 1
+                : 0,
+            area.yMax - point.y <= vertical ? -1
+                : point.y - area.yMin <= vertical ? 1
+                : 0
+        );
+    }
 
     /// <summary>
     /// Restores the rendered origin when an in-progress placement gesture is interrupted.
@@ -486,10 +712,9 @@ public sealed class ContentEditorArtworkEditTarget
     {
         if (moving)
         {
-            RectTransform rect = (RectTransform)transform;
-            rect.anchoredPosition = movementOrigin;
+            dragTarget.anchoredPosition = movementOrigin;
             if (dimensions != null)
-                rect.sizeDelta = sizeOrigin;
+                dragTarget.sizeDelta = sizeOrigin;
         }
         moving = false;
         placementOrigins = Array.Empty<Vector2Int>();
@@ -637,10 +862,12 @@ public sealed class ContentEditorArtworkEditTarget
         textGeometryChanged = false;
         if (hoverTexture != null && GetComponent<Graphic>() is RawImage image)
             image.texture = hovered ? hoverTexture : releasedTexture;
+        bool hasSelection = editorSelected || (selected ?? IsSelected);
+        bool showResizeGrips = dimensions != null && hasSelection;
         bool showFrame =
             guidesVisible
-            && (hovered || editorSelected || (selected ?? IsSelected))
-            && (placementText == null || hasTextInk);
+            && (hovered || hasSelection)
+            && (placementText == null || hasTextInk || showResizeGrips);
         if (showFrame)
         {
             if (hoverClip == null)
@@ -649,11 +876,20 @@ public sealed class ContentEditorArtworkEditTarget
                 if (enclosingMasks.Count > 0)
                     hoverClip = hoverFrame.gameObject.AddComponent<RectMask2D>();
             }
+            if (showResizeGrips && resizeGrips == null)
+                resizeGrips = CreateResizeGrips(hoverFrame);
+            if (resizeGrips != null)
+                resizeGrips.gameObject.SetActive(showResizeGrips);
             ConfigureFrameGeometry(
                 hoverFrame,
                 transform,
-                Field == releasedField ? frameAnchorMin : hoverFrameAnchorMin,
-                Field == releasedField ? frameAnchorMax : hoverFrameAnchorMax
+                showResizeGrips ? Vector2.zero
+                    : Field == releasedField ? frameAnchorMin
+                    : hoverFrameAnchorMin,
+                showResizeGrips ? Vector2.one
+                    : Field == releasedField ? frameAnchorMax
+                    : hoverFrameAnchorMax,
+                showResizeGrips ? resizeGrips : null
             );
         }
         hoverFrame.gameObject.SetActive(showFrame);
@@ -694,7 +930,7 @@ public sealed class ContentEditorArtworkEditTarget
     /// </summary>
     /// <param name="position">The pointer's screen position.</param>
     /// <param name="camera">The event camera, when required by the canvas.</param>
-    /// <param name="onArtwork">Whether the point lies on the artwork or resize handle itself.</param>
+    /// <param name="onArtwork">Whether the point lies on the artwork itself.</param>
     /// <returns>True when either the artwork or its grab area contains the point.</returns>
     internal bool TryHitScreenPoint(Vector2 position, Camera camera, out bool onArtwork)
     {
@@ -718,7 +954,7 @@ public sealed class ContentEditorArtworkEditTarget
     /// <returns>True when the pointer is inside the rendered bounds.</returns>
     private bool ContainsArtworkPoint(Vector2 position, Camera camera)
     {
-        if (IsResizeHandleAt(position, camera))
+        if (GetResizeEdges(position, camera) != Vector2Int.zero)
             return true;
         if (
             placementText != null && !hasTextInk
@@ -827,6 +1063,8 @@ public sealed class ContentEditorArtworkEditTarget
     /// </summary>
     private void Update()
     {
+        if (moving && resizeEdges != Vector2Int.zero && previewAspectLocked != IsAspectModifierHeld)
+            PreviewMove(previewDelta);
         if (textGeometryChanged)
             SetHovered(hovered);
         if (hoverFrame?.gameObject.activeSelf != true)
@@ -889,13 +1127,49 @@ public sealed class ContentEditorArtworkEditTarget
     /// </summary>
     /// <param name="name">The border object name.</param>
     /// <param name="parent">The hover frame transform.</param>
-    private static void CreateBorder(string name, Transform parent)
+    /// <returns>The configured stroke or grip transform.</returns>
+    private static RectTransform CreateBorder(string name, Transform parent)
     {
         GameObject border = new(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
         border.transform.SetParent(parent, false);
         Image image = border.GetComponent<Image>();
         image.color = _accentColor;
         image.raycastTarget = false;
+        return image.rectTransform;
+    }
+
+    /// <summary>
+    /// Adds small, non-interactive grip marks at the corners and midpoint of each resize edge.
+    /// </summary>
+    /// <param name="frame">The selected outline.</param>
+    /// <returns>The overlay containing the grip marks.</returns>
+    private static RectTransform CreateResizeGrips(RectTransform frame)
+    {
+        RectTransform grips = (RectTransform)
+            new GameObject("ResizeGrips", typeof(RectTransform)).transform;
+        grips.SetParent(frame, false);
+        grips.anchorMin = Vector2.zero;
+        grips.anchorMax = Vector2.one;
+        grips.offsetMin = Vector2.zero;
+        grips.offsetMax = Vector2.zero;
+        Vector2[] anchors =
+        {
+            Vector2.zero,
+            new(0.5f, 0f),
+            Vector2.right,
+            new(0f, 0.5f),
+            new(1f, 0.5f),
+            Vector2.up,
+            new(0.5f, 1f),
+            Vector2.one,
+        };
+        foreach (Vector2 anchor in anchors)
+        {
+            RectTransform grip = CreateBorder("Grip", grips);
+            grip.anchorMin = grip.anchorMax = anchor;
+            grip.anchoredPosition = Vector2.zero;
+        }
+        return grips;
     }
 
     /// <summary>
@@ -956,11 +1230,13 @@ public sealed class ContentEditorArtworkEditTarget
     /// <param name="image">The represented image transform.</param>
     /// <param name="minimum">The visible artwork's lower-left normalized image anchor.</param>
     /// <param name="maximum">The visible artwork's upper-right normalized image anchor.</param>
+    /// <param name="grips">The visible resize marks for a selected editable rectangle, if any.</param>
     private static void ConfigureFrameGeometry(
         RectTransform frame,
         Transform image,
         Vector2 minimum,
-        Vector2 maximum
+        Vector2 maximum,
+        RectTransform grips
     )
     {
         Canvas rootCanvas = image.GetComponentInParent<Canvas>()?.rootCanvas;
@@ -970,8 +1246,8 @@ public sealed class ContentEditorArtworkEditTarget
                 : Mathf.Max(0.001f, Mathf.Abs(rootCanvas.transform.lossyScale.x));
         float imageScale = Mathf.Max(0.001f, Mathf.Abs(image.lossyScale.x));
         float inverseScale = rootScale / imageScale;
-        float padding = 3f * inverseScale;
-        float thickness = 3f * inverseScale;
+        float padding = grips == null ? 3f * inverseScale : 0f;
+        float thickness = (grips == null ? 3f : 2f) * inverseScale;
         frame.anchorMin = minimum;
         frame.anchorMax = maximum;
         frame.offsetMin = new Vector2(-padding, -padding);
@@ -981,6 +1257,9 @@ public sealed class ContentEditorArtworkEditTarget
         SetBorder(frame.Find("Right") as RectTransform, Vector2.right, false, thickness);
         SetBorder(frame.Find("Bottom") as RectTransform, Vector2.zero, true, thickness);
         SetBorder(frame.Find("Left") as RectTransform, Vector2.zero, false, thickness);
+        if (grips != null)
+            foreach (RectTransform grip in grips)
+                grip.sizeDelta = Vector2.one * (5f * inverseScale);
     }
 
     /// <summary>

@@ -292,7 +292,11 @@ public sealed class StatusWindowController
             return;
 
         StatusWindowTheme theme = uiContext.GetTheme(info.OwnerFactionId)?.StrategyWindows?.Status;
-        view.ApplyLayout(theme?.Layout);
+        view.ApplyLayout(
+            theme?.Layout,
+            theme?.InfoButton?.SourceLayout,
+            theme?.CloseButton?.SourceLayout
+        );
         view.Render(
             new StatusWindowRenderData(
                 window.X,
@@ -304,7 +308,9 @@ public sealed class StatusWindowController
                 ResolveImageTextures(uiContext, theme, info),
                 info.Label,
                 CreateRows(info.Rows)
-            )
+            ),
+            theme,
+            uiContext.GetTexture
         );
     }
 

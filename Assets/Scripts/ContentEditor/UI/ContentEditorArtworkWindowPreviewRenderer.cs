@@ -20,13 +20,15 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
     /// <param name="assets">The working pack's resolved artwork.</param>
     /// <param name="selectedField">The artwork whose control should be displayed.</param>
     /// <param name="previewPanel">The named mode when one prefab represents multiple panels.</param>
+    /// <param name="showDisabled">Whether to show the disabled state of the preview controls.</param>
     internal static void Render(
         RectTransform window,
         ContentEditorArtworkPreviewContent content,
         FactionTheme theme,
         ContentAssets assets,
         ContentPackEditorField selectedField = null,
-        string previewPanel = null
+        string previewPanel = null,
+        bool showDisabled = false
     )
     {
         if (window.TryGetComponent(out GalaxyMapView map))
@@ -38,6 +40,23 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
         if (window.TryGetComponent(out GalacticInformationDisplayView display))
         {
             RenderGalacticInformationDisplay(display, theme, assets, selectedField);
+            return;
+        }
+        if (window.TryGetComponent(out ConfirmDialogWindowView confirmation))
+        {
+            confirmation.Render(
+                new ConfirmDialogWindowRenderData(
+                    0,
+                    0,
+                    GetTexture(assets, theme.ConfirmDialogTheme?.BackgroundImagePath)
+                        ?? window.Find("BackgroundImage").GetComponent<RawImage>().texture
+                            as Texture2D,
+                    GetTexture(assets, theme.ConfirmDialogTheme?.MoveTitleImagePath)
+                        ?? window.Find("TitleImage").GetComponent<RawImage>().texture as Texture2D,
+                    new[] { "Move this unit?" }
+                ),
+                takeFocus: false
+            );
             return;
         }
 
@@ -364,7 +383,7 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
                     "6 days",
                     "8 days",
                     false,
-                    true,
+                    !showDisabled,
                     buildings
                         .Select(item => new StrategyDropdownItemRenderData(
                             item.SmallTexture,
@@ -495,7 +514,7 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
                     0,
                     activeTab,
                     false,
-                    true,
+                    !showDisabled,
                     GetTexture(assets, windowTheme?.TitleImagePath) ?? title,
                     "Diplomatic mission",
                     missionIcon,
@@ -568,7 +587,11 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
         if (window.TryGetComponent(out StatusWindowView status))
         {
             StatusWindowTheme windowTheme = theme.StrategyWindows?.Status;
-            status.ApplyLayout(windowTheme?.Layout);
+            status.ApplyLayout(
+                windowTheme?.Layout,
+                windowTheme?.InfoButton?.SourceLayout,
+                windowTheme?.CloseButton?.SourceLayout
+            );
             ContentEditorArtworkPreviewEntity ship = content.GetFirst("CapitalShip");
             status.Render(
                 new StatusWindowRenderData(
@@ -576,18 +599,21 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
                     0,
                     GetTexture(assets, windowTheme?.BackgroundImagePath),
                     true,
-                    false,
+                    showDisabled,
                     "Fleet status",
                     new[] { ship.DisplayTexture },
                     ship.Name,
                     new[]
                     {
                         new StatusWindowRowRenderData("Location", "Preview system"),
+                        new StatusWindowRowRenderData("Producer", "Preview system", true),
                         new StatusWindowRowRenderData("Capital ships", "2"),
                         new StatusWindowRowRenderData("Starfighters", "6"),
                         new StatusWindowRowRenderData("Personnel", "3"),
                     }
-                )
+                ),
+                windowTheme,
+                path => GetTexture(assets, path)
             );
             return;
         }
@@ -708,8 +734,8 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
                                 assets,
                                 windowTheme?.GetNormalIconImagePath(MessageType.Mission)
                             ),
-                            true,
-                            true,
+                            showDisabled,
+                            showDisabled,
                             previewPanel
                                 == ContentEditorArtworkWindowPreview.MissionResponsePanelName
                                 || selectedField?.XmlElement.Parent?.Name.LocalName
@@ -816,8 +842,8 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
                         entry.Name,
                         entry.EncyclopediaDescription,
                         entry.EncyclopediaTexture,
-                        true,
-                        false,
+                        showDisabled,
+                        showDisabled,
                         entry.EncyclopediaBackground
                     )
                 )
@@ -1479,7 +1505,8 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
             currentName,
             "2",
             "Destination: Preview system",
-            "2 / 3"
+            "2 / 3",
+            canOpenCurrentItem: true
         );
     }
 

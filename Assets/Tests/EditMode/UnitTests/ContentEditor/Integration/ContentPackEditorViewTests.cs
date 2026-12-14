@@ -1028,6 +1028,38 @@ namespace Rebellion.Tests.ContentEditor.Integration
         }
 
         [Test]
+        public void ConfirmDeleteProject_LocalProject_ShowsTheSharedWarningBanner()
+        {
+            view.ConfirmDeleteProject("Draft project", folder, () => { });
+
+            ActionDialogView prompt = view.GetComponentInChildren<ActionDialogView>();
+            TMP_Text heading = prompt
+                .GetComponentsInChildren<TMP_Text>()
+                .Single(text => text.text == "Delete project?");
+            Assert.That(heading.transform.parent.name, Is.EqualTo("WarningBanner"));
+        }
+
+        [TestCase("Cancel", false)]
+        [TestCase("Primary", true)]
+        public void ConfirmDeleteProject_ChoosesAnAction_DeletesOnlyAfterApproval(
+            string buttonName,
+            bool expected
+        )
+        {
+            bool deleted = false;
+            view.ConfirmDeleteProject("Draft project", folder, () => deleted = true);
+            ActionDialogView prompt = view.GetComponentInChildren<ActionDialogView>();
+            Assert.That(deleted, Is.False);
+
+            prompt
+                .GetComponentsInChildren<Button>()
+                .Single(button => button.name == buttonName)
+                .onClick.Invoke();
+
+            Assert.That(deleted, Is.EqualTo(expected));
+        }
+
+        [Test]
         public void ShowAlphaNotice_ConfirmationRequired_ConsumesEscapeAndAcknowledgesOnlyOnConfirm()
         {
             bool acknowledged = false;

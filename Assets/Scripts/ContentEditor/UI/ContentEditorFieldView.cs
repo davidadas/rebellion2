@@ -842,6 +842,7 @@ public sealed class ContentEditorFieldView : MonoBehaviour
             videoResolutions = null;
             editArtwork = null;
             ((MenuDropdown)choiceDropdown).SetOptions(new List<TMP_Dropdown.OptionData>());
+            ((MenuDropdown)choiceDropdown).CanSelectOption = null;
             previewButton.GetComponentInChildren<TextMeshProUGUI>().text =
                 field.MediaType == ContentPackEditorMediaType.Audio ? "Play/stop" : "Preview";
             string mediaName =
@@ -910,10 +911,18 @@ public sealed class ContentEditorFieldView : MonoBehaviour
             }
             if (isChoice)
             {
+                bool requiresRole = field.IsRequiredShipRole;
+                if (requiresRole)
+                    ((MenuDropdown)choiceDropdown).CanSelectOption = index =>
+                        index >= 0
+                        && index < choiceValues.Count
+                        && field.Choices.Contains(choiceValues[index]);
                 ((MenuDropdown)choiceDropdown).SetOptions(
                     choiceValues
                         .Select(choice => new TMP_Dropdown.OptionData(
-                            referenceLabels == null ? ContentPackEditorField.FormatName(choice)
+                            requiresRole && string.IsNullOrWhiteSpace(choice) ? "Choose a role"
+                                : referenceLabels == null
+                                    ? ContentPackEditorField.FormatName(choice)
                                 : referenceLabels.TryGetValue(choice, out string caption) ? caption
                                 : "Missing: " + choice,
                             value.MediaImages != null

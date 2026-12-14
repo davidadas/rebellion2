@@ -119,7 +119,8 @@ public sealed class ConfirmDialogWindowView : MonoBehaviour, IContentInitializab
     /// Applies a complete confirmation-dialog presentation snapshot.
     /// </summary>
     /// <param name="data">The dialog presentation snapshot.</param>
-    public void Render(ConfirmDialogWindowRenderData data)
+    /// <param name="takeFocus">Whether to give the confirm button keyboard focus.</param>
+    public void Render(ConfirmDialogWindowRenderData data, bool takeFocus = true)
     {
         if (data == null)
             throw new ArgumentNullException(nameof(data));
@@ -132,7 +133,8 @@ public sealed class ConfirmDialogWindowView : MonoBehaviour, IContentInitializab
         cancelButtonPressVisual.SetTextures(cancelButtonUpTexture, cancelButtonDownTexture);
         RenderLines(data.Lines);
         gameObject.SetActive(true);
-        confirmButton.Select();
+        if (takeFocus)
+            confirmButton.Select();
     }
 
     /// <summary>

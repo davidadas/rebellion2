@@ -693,6 +693,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         form.SectionRequested += ShowSection;
         form.NavigationRequested += RequestInspectorNavigation;
         form.InterfaceRequested += OpenInterfaceWorkspace;
+        form.ModRuleRequested += RequestModRule;
         form.ValidationFailed += ReportFieldError;
         expandAllButton.onClick.AddListener(() => SetTreeExpansion(true));
         collapseAllButton.onClick.AddListener(() => SetTreeExpansion(false));
@@ -795,6 +796,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             form.AssetEditRequested -= OpenAssetEditor;
             form.SectionRequested -= ShowSection;
             form.NavigationRequested -= RequestInspectorNavigation;
+            form.ModRuleRequested -= RequestModRule;
             form.InterfaceRequested -= OpenInterfaceWorkspace;
             form.ValidationFailed -= ReportFieldError;
             workbenchLayout.Changed -= HandleWorkbenchChanged;
@@ -1527,40 +1529,14 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                     () => ConvertToModRequested?.Invoke()
                 )
             );
-        if (project?.Mod != null)
-            commands.Insert(
-                4,
-                new ContentEditorMenuCommand(
-                    "Mod settings",
-                    children: new[]
-                    {
-                        new ContentEditorMenuCommand("Name and version", ShowModSettings),
-                        new ContentEditorMenuCommand(
-                            "Required mods...",
-                            () => ModRuleRequested?.Invoke(ContentEditorModRule.Requires)
-                        ),
-                        new ContentEditorMenuCommand(
-                            "Load before...",
-                            () => ModRuleRequested?.Invoke(ContentEditorModRule.LoadBefore)
-                        ),
-                        new ContentEditorMenuCommand(
-                            "Load after...",
-                            () => ModRuleRequested?.Invoke(ContentEditorModRule.LoadAfter)
-                        ),
-                    }
-                )
-            );
         ShowMenu(fileButton, commands.ToArray());
     }
 
     /// <summary>
-    /// Opens the mod's editable package details from the File menu.
+    /// Requests the package picker for one of the mod manifest's dependency rules.
     /// </summary>
-    private void ShowModSettings()
-    {
-        ContentPackEditorCatalog catalog = catalogs.Single(item => item.Document.IsModManifest);
-        SelectRecord(catalog.DocumentRecord, navigation.FindDocumentPage(catalog.DocumentRecord));
-    }
+    /// <param name="rule">The rule to edit.</param>
+    private void RequestModRule(ContentEditorModRule rule) => ModRuleRequested?.Invoke(rule);
 
     /// <summary>
     /// Opens a searchable selection for the mod's author rules.
@@ -1679,6 +1655,22 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     {
         confirmation.Show("Discard unsaved changes?", "Discard", discard);
     }
+
+    /// <summary>
+    /// Warns the author before permanently deleting a local project folder.
+    /// </summary>
+    /// <param name="projectName">The selected project's display name.</param>
+    /// <param name="folder">The local folder that will be deleted.</param>
+    /// <param name="delete">The operation to run after explicit approval.</param>
+    internal void ConfirmDeleteProject(string projectName, string folder, Action delete) =>
+        confirmation.Show(
+            $"This permanently deletes {projectName} and all files in this folder.\n\n{folder}",
+            "Delete project",
+            delete,
+            title: "Delete project?",
+            focusCancel: true,
+            plainText: true
+        );
 
     /// <summary>
     /// Shows the conflicting file and the available choices.
@@ -2474,6 +2466,39 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         string count = $"{issues.Count} validation errors.";
         RenderStatus(projectSaved ? "Project saved with " + count : count, true);
         validationList.Show(issues, issue => ValidationIssueRequested?.Invoke(issue));
+        validationToggleButton.gameObject.SetActive(true);
+        SetValidationIssuesExpanded(true);
+    }
+
+    /// <summary>
+    /// Shows non-blocking deprecated fields in the navigable validation list.
+    /// </summary>
+    /// <param name="issues">The deprecated fields found in authored XML.</param>
+    /// <param name="message">The preceding operation result to keep visible.</param>
+    /// <param name="otherWarnings">Warnings without a corresponding editable field.</param>
+    internal void RenderDeprecatedFieldWarnings(
+        IReadOnlyList<ContentEditorValidationIssue> issues,
+        string message = null,
+        IReadOnlyList<string> otherWarnings = null
+    )
+    {
+        if (issues.Count == 0)
+            return;
+        int count = issues.Count + (otherWarnings?.Count ?? 0);
+        RenderStatus(
+            (message + (count == 1 ? " 1 warning." : $" {count} warnings.")).TrimStart(),
+            false
+        );
+        var entries = otherWarnings is { Count: > 0 }
+            ? issues
+                .Concat(
+                    otherWarnings.Select(warning => new ContentEditorValidationIssue(
+                        new InvalidOperationException(warning)
+                    ))
+                )
+                .ToArray()
+            : issues;
+        validationList.Show(entries, issue => ValidationIssueRequested?.Invoke(issue));
         validationToggleButton.gameObject.SetActive(true);
         SetValidationIssuesExpanded(true);
     }
@@ -4312,7 +4337,10 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                 {
                     RenderStatus(exception.Message, true);
                 }
-            }
+            },
+            title: "Delete record?",
+            focusCancel: true,
+            plainText: true
         );
     }
 
@@ -4561,13 +4589,18 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// </summary>
     /// <param name="catalog">The current document to open.</param>
     /// <param name="tab">The setup tab, or null to open the source file.</param>
-    internal void ShowValidationDocument(ContentPackEditorCatalog catalog, string tab)
+    /// <param name="location">The precise member position in formatted authored XML, if available.</param>
+    internal void ShowValidationDocument(
+        ContentPackEditorCatalog catalog,
+        string tab,
+        (int Line, int Column)? location = null
+    )
     {
-        if (!TryLeaveInspector(() => ShowValidationDocument(catalog, tab)))
+        if (!TryLeaveInspector(() => ShowValidationDocument(catalog, tab, location)))
             return;
         searchInput.SetTextWithoutNotify(string.Empty);
         ContentPackEditorRecord record = catalog.DocumentRecord;
-        if (catalog.Document.IsModPackOverlay && tab == null && advancedEditing)
+        if (catalog.Document.IsModPackOverlay && tab == null && advancedEditing && location == null)
         {
             SelectRecord(record, navigation.FindDocumentPage(record), tab: "Advanced");
             return;
@@ -4592,6 +4625,8 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             }
         );
         xml.Show();
+        if (location is { } member)
+            xml.FocusLocation(member.Line, member.Column);
     }
 
     /// <summary>
@@ -4599,6 +4634,27 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// </summary>
     /// <param name="field">The field to focus.</param>
     internal void FocusField(ContentPackEditorField field) => form.FocusField(field);
+
+    /// <summary>
+    /// Reveals a stored rank from a validation link while keeping it off the officer form.
+    /// </summary>
+    /// <param name="field">The stored rank that caused validation to fail.</param>
+    private void ShowHiddenRankXml(ContentPackEditorField field)
+    {
+        SelectRecord(field.Record, tab: "Advanced");
+        var scope = new ContentEditorXmlScope(
+            field.Record,
+            field.Record.Element,
+            field.Record.Name
+        );
+        xml.BindScopes(new[] { scope });
+        xml.Show();
+        if (
+            XElement.Parse(scope.Text, LoadOptions.SetLineInfo).Element(field.MemberName)
+            is IXmlLineInfo location
+        )
+            xml.FocusLocation(location.LineNumber, location.LinePosition);
+    }
 
     /// <summary>
     /// Selects the page and inspector tab that present a validated field, then focuses it.
@@ -4629,6 +4685,11 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     private void NavigateToField(ContentPackEditorField field, string validationError)
     {
         searchInput.SetTextWithoutNotify(string.Empty);
+        if (field.Record.Kind == nameof(Officer) && field.MemberName == nameof(Officer.CurrentRank))
+        {
+            ShowHiddenRankXml(field);
+            return;
+        }
         navigation.Render(catalogs);
         ContentEditorTreeNode page = navigation.FindFieldPage(field);
         if (page?.Key == ContentEditorContentSections.MapMarkersPageKey)

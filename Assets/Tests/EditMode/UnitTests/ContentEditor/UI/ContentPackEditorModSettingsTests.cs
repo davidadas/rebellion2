@@ -14,6 +14,22 @@ namespace Rebellion.Tests.ContentEditor.UI
     [Category("RequiresMedia")]
     public sealed class ContentPackEditorModSettingsTests : ContentEditorViewTestBase
     {
+        [TestCase("Requires")]
+        [TestCase("LoadBefore")]
+        [TestCase("LoadAfter")]
+        public void SelectPage_ModSettings_OpensItsRulePicker(string rule)
+        {
+            SelectSettings("Mod settings");
+            ContentEditorModRule? requested = null;
+            view.ModRuleRequested += value => requested = value;
+
+            view.GetComponentsInChildren<Button>()
+                .Single(button => button.name == rule)
+                .onClick.Invoke();
+
+            Assert.That(requested?.ToString(), Is.EqualTo(rule));
+        }
+
         [Test]
         public void SelectPage_ModPackSettings_ExcludesTheBasePackIdentity()
         {

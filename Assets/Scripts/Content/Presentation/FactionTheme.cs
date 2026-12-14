@@ -14,6 +14,8 @@ using UnityEngine;
 [PersistableObject]
 public class FactionTheme
 {
+    public List<InterfaceLayer> InterfaceLayers { get; set; } = new();
+
     public string FactionInstanceID { get; set; }
 
     public SpriteSheetAnimationTheme SaveIndicatorAnimation { get; set; }

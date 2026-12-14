@@ -1468,6 +1468,51 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
+        public void RenderRows_ThumbsUpClicked_OpensListingWithoutSelectingCard()
+        {
+            const string listing = "https://thunderstore.io/c/rebellion2/p/Test/Command_Pack/";
+            ContentEditorModEntry entry = new(
+                new ThunderstorePackage
+                {
+                    name = "Command_Pack",
+                    full_name = "Test-Command_Pack",
+                    owner = "Test",
+                    package_url = listing,
+                    rating_score = 3,
+                    versions = new[]
+                    {
+                        new ThunderstorePackageVersion { version_number = "1.0.0" },
+                    },
+                },
+                null
+            );
+            view.SetWorkspaceNavigation(ContentEditorPage.Browse);
+            view.ModManager.Show();
+            view.ModManager.RenderRows(new[] { entry }, false, 1, true);
+            ContentEditorModCardView card = view
+                .ModManager.GetComponentsInChildren<ContentEditorModCardView>()
+                .Single(row => row.Entry == entry);
+            Button like = card.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "LikeOnThunderstore");
+            string url = null;
+            string selected = null;
+            view.ModManager.CardListingRequested += value => url = value;
+            view.ModManager.SelectionChanged += value => selected = value;
+
+            like.onClick.Invoke();
+
+            Assert.That(url, Is.EqualTo(listing));
+            Assert.That(selected, Is.Null);
+            Assert.That(like.GetComponentInChildren<TMP_Text>().text, Is.EqualTo("Like"));
+            Assert.That(
+                card.GetComponentsInChildren<TMP_Text>()
+                    .Single(text => text.name == "Popularity")
+                    .text,
+                Does.Contain("3 likes")
+            );
+        }
+
+        [Test]
         public void Render_ManyCategories_SelectsMultipleKeysWithoutClosingDropdown()
         {
             view.SetWorkspaceNavigation(ContentEditorPage.Browse);
@@ -2292,13 +2337,13 @@ namespace Rebellion.Tests.ContentEditor.UI
                     .GetCatalogs()
                     .First(catalog => catalog.Name == "Officers")
                     .Records.Last();
-                ContentPackEditorField rank = officer.GetField("CurrentRank");
+                ContentPackEditorField loyalty = officer.GetField("Loyalty");
                 view.RenderValidationErrors(
                     new[]
                     {
                         new ContentEditorValidationIssue(
-                            new ArgumentException("Current rank: Choose a listed value."),
-                            rank,
+                            new ArgumentException("Loyalty: Choose a listed value."),
+                            loyalty,
                             "Choose a listed value."
                         ),
                         new ContentEditorValidationIssue(
@@ -2324,7 +2369,7 @@ namespace Rebellion.Tests.ContentEditor.UI
 
                 ContentEditorFieldView field =
                     view.GetComponentsInChildren<ContentEditorFieldView>()
-                        .Single(item => item.Field?.MemberName == "CurrentRank");
+                        .Single(item => item.Field?.MemberName == "Loyalty");
                 Assert.IsTrue(list.transform.parent.gameObject.activeSelf);
                 Assert.IsTrue(list.gameObject.activeSelf);
                 Assert.AreEqual(202, ((RectTransform)list.transform.parent).rect.height);
@@ -2428,7 +2473,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .Single(input => input.name == "AdvancedXml");
             xml.text += "\n<!-- Pending edit -->";
 
-            view.ShowField(officers[1].GetField("CurrentRank"), "Choose a listed value.");
+            view.ShowField(officers[1].GetField("Loyalty"), "Enter a number.");
             ActionDialogView confirmation = view.GetComponentInChildren<ActionDialogView>();
             confirmation
                 .GetComponentsInChildren<Button>()
@@ -2441,12 +2486,13 @@ namespace Rebellion.Tests.ContentEditor.UI
                     .Single(label => label.name == "RecordName")
                     .text
             );
-            ContentEditorFieldView rank = view.GetComponentsInChildren<ContentEditorFieldView>()
-                .Single(field => field.Field?.MemberName == "CurrentRank");
-            Assert.IsTrue(rank.HasError);
+            ContentEditorFieldView loyalty = view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Single(field => field.Field?.MemberName == "Loyalty");
+            Assert.IsTrue(loyalty.HasError);
             Assert.AreEqual(
-                "Choose a listed value.",
-                rank.GetComponentsInChildren<TMP_Text>(true)
+                "Enter a number.",
+                loyalty
+                    .GetComponentsInChildren<TMP_Text>(true)
                     .Single(text => text.name == "Error")
                     .text
             );

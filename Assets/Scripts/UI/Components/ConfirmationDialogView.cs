@@ -299,6 +299,14 @@ public sealed class ConfirmationDialogView : MonoBehaviour, IContentInitializabl
         cancelButtonImage.rectTransform.anchoredPosition = confirmation
             ? GetButtonPosition(confirmationArtwork?.NoPosition, authoredNoPosition.Value)
             : authoredNoPosition.Value;
+        UILayout.ApplyPointSize(
+            confirmButtonImage.rectTransform,
+            confirmation ? confirmationArtwork?.YesPosition : null
+        );
+        UILayout.ApplyPointSize(
+            cancelButtonImage.rectTransform,
+            confirmation ? confirmationArtwork?.NoPosition : null
+        );
     }
 
     /// <summary>

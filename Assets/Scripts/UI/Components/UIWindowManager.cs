@@ -69,6 +69,8 @@ public sealed class UIWindowManager : MonoBehaviour, ICancelable
 
     public IReadOnlyList<UIWindow> Windows => windows;
 
+    internal IReadOnlyList<InterfaceLayer> FactionLayers { get; set; }
+
     public UIWindow ActiveWindow { get; private set; }
 
     /// <summary>
@@ -132,7 +134,7 @@ public sealed class UIWindowManager : MonoBehaviour, ICancelable
         view.name = GetUniqueHierarchyName(parent, hierarchyName, prefab.name, id);
         view.gameObject.SetActive(false);
         if (contentAssets != null)
-            ContentBindings.Apply(view.gameObject, contentAssets);
+            ContentBindings.Apply(view.gameObject, contentAssets, FactionLayers);
 
         UIWindow window = GetRequiredWindowShell(view);
         window.SetContent(view);

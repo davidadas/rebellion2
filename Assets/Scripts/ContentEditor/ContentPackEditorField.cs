@@ -30,6 +30,9 @@ public sealed class ContentPackEditorField
 
     public string Name { get; }
     public string Caption { get; }
+
+    internal bool IsRequiredShipRole =>
+        (record.Kind, MemberName) is ("Starfighter", "Role") or ("CapitalShip", "Roles");
     public string HelpText => ContentPackEditorFieldMetadata.GetDescription(this);
     public IReadOnlyList<string> SectionPath { get; }
     public string Value =>
@@ -131,6 +134,7 @@ public sealed class ContentPackEditorField
     /// <param name="caption">The optional label shown in the inspector.</param>
     /// <param name="attachOwner">The optional action that attaches the detached owner.</param>
     /// <param name="containerTypeOverride">The declared type of a detached optional owner.</param>
+    /// <param name="defaultValue">The effective value while the optional member is absent.</param>
     /// <returns>The existing or optional field for this member.</returns>
     internal static ContentPackEditorField CreateOptional(
         ContentPackEditorRecord record,
@@ -139,11 +143,13 @@ public sealed class ContentPackEditorField
         Type type,
         string caption = null,
         Action attachOwner = null,
-        Type containerTypeOverride = null
+        Type containerTypeOverride = null,
+        string defaultValue = null
     )
     {
         XElement element =
-            owner.Element(member) ?? new XElement(member, type == typeof(int) ? "0" : string.Empty);
+            owner.Element(member)
+            ?? new XElement(member, defaultValue ?? (type == typeof(int) ? "0" : string.Empty));
         return new ContentPackEditorField(
             record,
             element,
@@ -246,6 +252,8 @@ public sealed class ContentPackEditorField
     /// <param name="values">The proposed scalar or list values.</param>
     internal void ValidateValues(IEnumerable<string> values)
     {
+        if (IsRequiredShipRole && !values.Any(value => !string.IsNullOrWhiteSpace(value)))
+            throw new ArgumentException(IsList ? "Choose at least one role." : "Choose a role.");
         Type type = list ? ContentPackEditorFieldSchema.GetItemType(valueType) : valueType;
         foreach (string value in values)
         {
