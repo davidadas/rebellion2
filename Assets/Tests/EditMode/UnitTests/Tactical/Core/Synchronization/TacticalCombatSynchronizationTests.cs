@@ -412,7 +412,15 @@ namespace Rebellion.Tests.Tactical
             TacticalCombatSession replica = CreateReplica();
             int authoritativeShots = 0;
             int projectedShots = 0;
+            var authoritativeImpacts =
+                new List<(string, HardpointWeaponType, TacticalCombatImpactKind)>();
+            var projectedImpacts =
+                new List<(string, HardpointWeaponType, TacticalCombatImpactKind)>();
             authority.ShotFired += _ => authoritativeShots++;
+            authority.ImpactApplied += (unit, weapon, kind, _) =>
+                authoritativeImpacts.Add((unit.InstanceID, weapon, kind));
+            replica.ImpactApplied += (unit, weapon, kind, _) =>
+                projectedImpacts.Add((unit.InstanceID, weapon, kind));
             replica.ShotFired += shot =>
             {
                 projectedShots++;
@@ -431,6 +439,8 @@ namespace Rebellion.Tests.Tactical
 
             Assert.Greater(authoritativeShots, 0);
             Assert.AreEqual(authoritativeShots, projectedShots);
+            Assert.That(authoritativeImpacts, Is.Not.Empty);
+            Assert.That(projectedImpacts, Is.EqualTo(authoritativeImpacts));
             foreach (CombatUnit unit in authority.Units)
             {
                 CombatUnit projected = replica.GetUnit(unit.InstanceID);
@@ -446,6 +456,7 @@ namespace Rebellion.Tests.Tactical
             Assert.AreEqual(authoritativeShots, projectedShots);
             ApplyCapturedProjection(replica, authority.CaptureSnapshot(2));
             Assert.AreEqual(authoritativeShots, projectedShots);
+            Assert.That(projectedImpacts, Is.EqualTo(authoritativeImpacts));
         }
 
         [Test]

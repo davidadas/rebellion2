@@ -87,18 +87,20 @@ namespace Rebellion.Tests.MultiplayerIntegration
             {
                 if (
                     !int.TryParse(capitals, out options.CapitalsPerSide)
-                    || options.CapitalsPerSide is not (1 or 24)
+                    || options.CapitalsPerSide <= 0
                 )
-                    throw new ArgumentException("Select 1 or 24 authored capital ships per side.");
+                    throw new ArgumentException(
+                        "Select a positive number of capital ships per side."
+                    );
             }
             if (values.TryGetValue("-eosTacticalSquadronsPerSide", out string squadrons))
             {
                 if (
                     !int.TryParse(squadrons, out options.SquadronsPerSide)
-                    || options.SquadronsPerSide is not (2 or 8)
+                    || options.SquadronsPerSide <= 0
                 )
                     throw new ArgumentException(
-                        "Select 2 or 8 authored fighter squadrons per side."
+                        "Select a positive number of fighter squadrons per side."
                     );
             }
             if (values.TryGetValue("-eosTacticalDeadlineSeconds", out string seconds))

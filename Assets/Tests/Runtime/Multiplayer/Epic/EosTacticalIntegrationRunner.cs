@@ -4,7 +4,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Reflection;
 using System.Threading.Tasks;
 using Rebellion.Game;
 using Rebellion.Game.Combat;
@@ -95,10 +94,7 @@ namespace Rebellion.Tests.MultiplayerIntegration
                 _report.squadronsPerSide = _options.SquadronsPerSide;
                 _report.guestWithdrawalAtSystemTime = _options.GuestWithdrawalAtSystemTime;
                 _report.temporaryCachePath = Application.temporaryCachePath;
-                _report.simulationBuild = typeof(GameRoot)
-                    .Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
-                    .Single(attribute => attribute.Key == "SimulationBuild")
-                    .Value;
+                _report.simulationBuild = MultiplayerCompatibility.SimulationBuild;
                 Directory.CreateDirectory(_options.ReportDirectory);
                 SetPhase("auth-start");
                 _content = ContentPackLoader.OpenActive();
