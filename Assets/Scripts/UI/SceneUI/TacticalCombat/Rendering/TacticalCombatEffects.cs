@@ -33,10 +33,10 @@ namespace Rebellion.Tactical.Rendering
             float Delay
         )> _bursts = new();
         private readonly Stack<Beam> _available = new();
-        private IEnumerator<(double Time, string Muzzle)> _previewShots;
+        private IEnumerator<(double Time, int Index)> _previewShots;
         private (
             WeaponBank Bank,
-            Func<string, Vector3> Muzzle,
+            Func<int, Vector3> Muzzle,
             Vector3 Target,
             int Faction
         ) _previewVolley;
@@ -135,15 +135,23 @@ namespace Rebellion.Tactical.Rendering
         {
             WeaponBank weapon = shot.MountedWeapon;
             ShowProjectile(shot, weapon?.Projectile, factionIndex);
-            if (
-                !shot.IsTimedFire
-                && weapon is { VolleyShots: > 1, FireIntervalSeconds: > 0 }
-                && float.IsFinite(weapon.FireIntervalSeconds)
-            )
-                _bursts.Add(
-                    (shot, weapon, factionIndex, weapon.VolleyShots - 1, weapon.FireIntervalSeconds)
-                );
+            if (shot.IsTimedFire)
+                return;
+
+            int count = GetBatteryVolleyShotCount(weapon);
+            if (count > 1)
+                _bursts.Add((shot, weapon, factionIndex, count - 1, weapon.FireIntervalSeconds));
         }
+
+        /// <summary>
+        /// Counts the visible shots scheduled for a battery discharge.
+        /// </summary>
+        /// <param name="weapon">The optional bank supplying the burst settings.</param>
+        /// <returns>The number of shots drawn for the discharge.</returns>
+        private static int GetBatteryVolleyShotCount(WeaponBank weapon) =>
+            weapon is { FireIntervalSeconds: > 0 and < float.PositiveInfinity }
+                ? weapon.VolleyShots
+                : 1;
 
         /// <summary>
         /// Resolves a battle discharge's current muzzle before drawing it.
@@ -170,20 +178,18 @@ namespace Rebellion.Tactical.Rendering
         /// Starts a single volley from the selected bank toward a demonstration target.
         /// </summary>
         /// <param name="weapon">The selected bank.</param>
-        /// <param name="muzzles">The hardpoint's default muzzle order.</param>
-        /// <param name="resolveMuzzle">Resolves the named muzzle in the preview rig.</param>
+        /// <param name="resolveMuzzle">Resolves each shot's muzzle in the preview rig.</param>
         /// <param name="destination">The demonstration target in the same frame.</param>
         /// <param name="factionIndex">The fallback color index.</param>
         internal void ShowVolley(
             WeaponBank weapon,
-            IReadOnlyList<string> muzzles,
-            Func<string, Vector3> resolveMuzzle,
+            Func<int, Vector3> resolveMuzzle,
             Vector3 destination,
             int factionIndex
         )
         {
             _previewShots?.Dispose();
-            _previewShots = GetVolleyShots(weapon, muzzles).GetEnumerator();
+            _previewShots = GetVolleyShots(weapon).GetEnumerator();
             _previewVolley = (weapon, resolveMuzzle, destination, factionIndex);
             _previewTime = 0;
             if (!_previewShots.MoveNext())
@@ -192,30 +198,19 @@ namespace Rebellion.Tactical.Rendering
         }
 
         /// <summary>
-        /// Enumerates authored muzzle steps or cycles the mounted muzzles for each shot.
+        /// Schedules one volley using the timing for the bank's combat firing mode.
         /// </summary>
         /// <param name="bank">The bank supplying the volley.</param>
-        /// <param name="muzzles">The mount's default muzzle order.</param>
-        /// <returns>Each shot's time and muzzle node.</returns>
-        private static IEnumerable<(double Time, string Muzzle)> GetVolleyShots(
-            WeaponBank bank,
-            IReadOnlyList<string> muzzles
-        )
+        /// <returns>Each visible shot's time and index.</returns>
+        private static IEnumerable<(double Time, int Index)> GetVolleyShots(WeaponBank bank)
         {
-            double interval = Math.Max(0.001, TacticalCombatFireControl.GetFireInterval(bank));
-            if (bank.FiringSequence is { Count: > 0 } sequence)
-            {
-                for (int step = 0; step < sequence.Count; step++)
-                    if (sequence[step]?.Muzzles is { } paths)
-                        foreach (string path in paths)
-                            yield return (step * interval, path);
-                yield break;
-            }
-            for (int shot = 0; shot < bank.VolleyShots; shot++)
-                yield return (
-                    shot * interval,
-                    muzzles is { Count: > 0 } ? muzzles[shot % muzzles.Count] : null
-                );
+            bool timed = bank.UsesTimedFire;
+            int count = timed ? bank.VolleyShots : GetBatteryVolleyShotCount(bank);
+            double interval = timed
+                ? TacticalCombatFireControl.GetTimedShotIntervalMilliseconds(bank) / 1000
+                : TacticalCombatFireControl.GetFireInterval(bank);
+            for (int shot = 0; shot < count; shot++)
+                yield return (shot * interval, shot);
         }
 
         /// <summary>
@@ -231,7 +226,7 @@ namespace Rebellion.Tactical.Rendering
                 ShowProjectile(
                     bank.WeaponType,
                     (float)(bank.Projectile?.Damage ?? 0),
-                    resolveMuzzle(_previewShots.Current.Muzzle),
+                    resolveMuzzle(_previewShots.Current.Index),
                     null,
                     target,
                     bank.Projectile,

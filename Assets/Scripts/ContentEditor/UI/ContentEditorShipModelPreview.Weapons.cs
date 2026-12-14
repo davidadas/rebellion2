@@ -119,13 +119,13 @@ public sealed partial class ContentEditorShipModelPreview
             }
 
             Hardpoint mount = SelectedMount;
+            Transform[] muzzles =
+                superlaser == null && previewBillboard == null
+                    ? TacticalCombatTurret.ResolveMuzzles(mount, instance?.ModelRoot)
+                    : Array.Empty<Transform>();
             Vector3 origin =
                 superlaser == null
-                    ? GetWeaponMuzzle(
-                        mount,
-                        bank.FiringSequence?.FirstOrDefault()?.Muzzles?.FirstOrDefault()
-                            ?? mount.Muzzles?.FirstOrDefault()
-                    )
+                    ? GetWeaponMuzzle(mount, muzzles, 0)
                     : TacticalCombatEffects.GetSuperlaserMuzzle(
                         modelCenter,
                         previewBillboard != null ? previewBillboard.localScale.x : 1,
@@ -136,8 +136,7 @@ public sealed partial class ContentEditorShipModelPreview
             if (superlaser == null)
                 effects.ShowVolley(
                     bank,
-                    mount.Muzzles,
-                    muzzlePath => rig.InverseTransformPoint(GetWeaponMuzzle(mount, muzzlePath)),
+                    shot => rig.InverseTransformPoint(GetWeaponMuzzle(mount, muzzles, shot)),
                     rig.InverseTransformPoint(destination),
                     factionIndex
                 );
@@ -201,23 +200,19 @@ public sealed partial class ContentEditorShipModelPreview
     }
 
     /// <summary>
-    /// Resolves a modeled muzzle or the hardpoint's position.
+    /// Cycles the modeled muzzles and uses the hardpoint position when none are available.
     /// </summary>
     /// <param name="mount">The selected hardpoint.</param>
-    /// <param name="path">The muzzle node relative to the mounted model.</param>
+    /// <param name="muzzles">The loaded muzzle nodes in firing order.</param>
+    /// <param name="shot">The shot's index within the preview volley.</param>
     /// <returns>The emitter in world coordinates.</returns>
-    private Vector3 GetWeaponMuzzle(Hardpoint mount, string path)
+    private Vector3 GetWeaponMuzzle(Hardpoint mount, Transform[] muzzles, int shot)
     {
         if (previewBillboard != null)
             return previewBillboard.TransformPoint(new Vector3(0, 0, -0.01f));
-        Transform root = componentModels.TryGetValue(selectedHardpoint, out var component)
-            ? component.Model.ModelRoot
-            : ContentModelInstance.FindNode(instance?.ModelRoot, mount.ModelNodePath)
-                ?? instance?.ModelRoot;
-        Transform muzzle = ContentModelInstance.FindNode(root, path);
-        return muzzle != null
-            ? muzzle.position
-            : GetComponentWorldPosition(ComponentPosition(selectedHardpoint).GetValueOrDefault());
+        return muzzles.Length > 0
+            ? muzzles[shot % muzzles.Length].position
+            : GetComponentWorldPosition(mount.Position.GetValueOrDefault());
     }
 
     /// <summary>

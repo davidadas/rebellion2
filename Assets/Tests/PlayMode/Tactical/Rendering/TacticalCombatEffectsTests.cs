@@ -60,45 +60,78 @@ namespace Rebellion.Tests.Tactical.Rendering
             }
         }
 
-        [Test]
-        public void ShowVolley_AuthoredFiringSequence_FiresAllMuzzlesAtEachStep()
+        [TestCase(true, 0.25f, 4)]
+        [TestCase(false, 0.25f, 4)]
+        [TestCase(true, 0f, 4)]
+        [TestCase(false, 0f, 1)]
+        public void ShowVolley_UsesCombatShotTimingAndCyclesMuzzles(
+            bool timed,
+            float interval,
+            int shotCount
+        )
         {
             WeaponBank bank = new()
             {
-                FireIntervalSeconds = 0.2f,
+                WeaponType = HardpointWeaponType.LaserCannon,
+                FireIntervalSeconds = interval,
+                RandomCooldownSeconds = timed ? new CooldownRange { Min = 1 } : null,
                 FiringSequence = new()
                 {
                     new()
                     {
-                        Muzzles = new() { "Top", "Bottom" },
+                        Muzzles = new() { "Bottom", "Top" },
                     },
-                    new() { Muzzles = new() { "Center" } },
+                    new()
+                    {
+                        Muzzles = new() { "Bottom", "Top" },
+                    },
                 },
             };
+            Assert.That(bank.UsesTimedFire, Is.EqualTo(timed));
+            Transform top = new GameObject("Top").transform;
+            top.SetParent(_root.transform, false);
+            top.localPosition = Vector3.up;
+            Transform bottom = new GameObject("Bottom").transform;
+            bottom.SetParent(_root.transform, false);
+            bottom.localPosition = Vector3.down;
+            Hardpoint mount = new()
+            {
+                Muzzles = new() { "Top", "Missing", "Bottom" },
+            };
+            Transform[] muzzles = TacticalCombatTurret.ResolveMuzzles(mount, _root.transform);
+            Assert.That(muzzles, Is.EqualTo(new[] { top, bottom }));
+
+            List<Vector3> positions = new();
             _effects.ShowVolley(
                 bank,
-                null,
-                path =>
-                    path switch
-                    {
-                        "Top" => Vector3.up,
-                        "Bottom" => Vector3.down,
-                        _ => Vector3.zero,
-                    },
+                shot =>
+                {
+                    Vector3 position = muzzles[shot % muzzles.Length].position;
+                    positions.Add(position);
+                    return position;
+                },
                 Vector3.forward * 5,
                 0
             );
-            MeshRenderer[] first = _root.GetComponentsInChildren<MeshRenderer>();
-            Assert.That(first, Has.Length.EqualTo(2));
-            Assert.That(
-                first.Select(shot => shot.transform.position),
-                Is.EquivalentTo(new[] { Vector3.up, Vector3.down })
-            );
+            Assert.That(positions, Is.EqualTo(new[] { Vector3.up }));
+            Assert.That(_root.GetComponentsInChildren<MeshRenderer>(), Has.Length.EqualTo(1));
 
-            _effects.Advance(0.19f);
-            Assert.That(_root.GetComponentsInChildren<MeshRenderer>(), Has.Length.EqualTo(2));
-            _effects.Advance(0.02f);
-            Assert.That(_root.GetComponentsInChildren<MeshRenderer>(), Has.Length.EqualTo(3));
+            float spacing = interval > 0 ? interval : 0.001f;
+            float elapsed = 0;
+            for (int shot = 1; shot < shotCount; shot++)
+            {
+                float before = (shot - 0.25f) * spacing;
+                _effects.Advance(before - elapsed);
+                Assert.That(positions, Has.Count.EqualTo(shot));
+
+                elapsed = (shot + 0.25f) * spacing;
+                _effects.Advance(elapsed - before);
+                Assert.That(positions, Has.Count.EqualTo(shot + 1));
+                Assert.That(positions[shot], Is.EqualTo(muzzles[shot % muzzles.Length].position));
+            }
+
+            _effects.Advance(0.5f);
+            Assert.That(positions, Has.Count.EqualTo(shotCount));
         }
 
         [Test]
