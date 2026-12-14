@@ -634,15 +634,12 @@ internal sealed class ContentEditorModManagerController : IDisposable
     /// <returns>A readable package requirement and installation state.</returns>
     private string DescribeDependency(string reference)
     {
-        ThunderstorePackage package = catalog.FirstOrDefault(item =>
-            item.versions.Any(version => item.full_name + "-" + version.version_number == reference)
-        );
+        var (package, version) = ContentEditorModCatalog.FindPackageRelease(catalog, reference);
         if (package == null)
             return reference + " · Checking availability during installation";
-        string version = reference[(package.full_name.Length + 1)..];
         return package.name
             + " "
-            + version
+            + version.version_number
             + (
                 installed.Any(item => item.ReleaseID == reference)
                     ? " · Installed"

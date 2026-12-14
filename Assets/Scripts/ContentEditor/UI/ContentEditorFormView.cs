@@ -5457,55 +5457,6 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             );
 
     /// <summary>
-    /// Shows the released and pressed artwork for each distinct header button.
-    /// </summary>
-    /// <param name="controls">The controls from the authored window previews.</param>
-    /// <param name="y">The first position available for an artwork row.</param>
-    /// <param name="width">The available form width.</param>
-    /// <param name="label">The next pooled label.</param>
-    /// <returns>The position after the last artwork row.</returns>
-    private int PlaceWindowControlRows(
-        IEnumerable<RawImagePressVisual> controls,
-        int y,
-        float width,
-        ref int label
-    )
-    {
-        List<InterfaceArtworkRow> rows = new();
-        var bindings = controls
-            .Select(control => control.GetComponent<ContentPressVisualBinding>())
-            .GroupBy(binding => binding.UpAddress, StringComparer.Ordinal)
-            .Select(group => group.First());
-        foreach (ContentPressVisualBinding binding in bindings)
-        {
-            string caption = binding.name switch
-            {
-                "SwapButtonImage" => "Swap windows",
-                "CloseButtonImage" => "Close window",
-                _ => null,
-            };
-            if (caption == null)
-                continue;
-            string[] sections = { caption };
-            rows.Add(
-                new(
-                    "Normal",
-                    stockTexture: assets.GetTexture(binding.UpAddress),
-                    sections: sections
-                )
-            );
-            rows.Add(
-                new(
-                    "Pressed",
-                    stockTexture: assets.GetTexture(binding.DownAddress),
-                    sections: sections
-                )
-            );
-        }
-        return PlaceInterfaceArtworkRows(rows, y, width, ref label);
-    }
-
-    /// <summary>
     /// Renders the exact gameplay window or related window group for an artwork category.
     /// </summary>
     /// <param name="category">The selected faction-artwork category.</param>

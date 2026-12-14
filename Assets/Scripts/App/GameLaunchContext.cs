@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Rebellion.Game;
 using Rebellion.Multiplayer;
 
@@ -87,6 +88,41 @@ public static class GameLaunchContext
         PlayIntroCutscene = false;
         IsMultiplayer = true;
         LocalPlayerFactionID = configuration.LocalFactionID;
+    }
+
+    /// <summary>
+    /// Captures the content selection for opening a new game's default scenario.
+    /// </summary>
+    /// <param name="activePack">The loaded pack and its applied content layers.</param>
+    /// <param name="packID">The selected installed pack identity.</param>
+    /// <param name="preferences">The saved release and mod choices.</param>
+    /// <returns>A load operation that can run on the caller's chosen thread.</returns>
+    internal static Func<ContentPack> PrepareDefaultScenarioLoad(
+        ContentPack activePack,
+        string packID,
+        UserContentSettings preferences
+    )
+    {
+        string packVersion = preferences.GetPackVersion(packID);
+        if (
+            activePack.Definition.ID == packID
+            && (string.IsNullOrEmpty(packVersion) || activePack.Definition.Version == packVersion)
+        )
+            return () =>
+                ContentPackLoader.LoadPack(activePack.FileResolver, activePack.Definition, null);
+
+        string[] disabledModIDs = preferences.DisabledModIDs;
+        IReadOnlyList<string> modOrder = preferences.GetModLoadOrder(packID, packVersion);
+        IReadOnlyList<string> modVersions = preferences.GetModVersions(packID, packVersion);
+        return () =>
+            ContentPackLoader.OpenDefaultScenario(
+                activePack.ContentRootPath,
+                packID,
+                disabledModIDs,
+                modOrder,
+                appliedModVersions: modVersions,
+                packVersion: packVersion
+            );
     }
 
     /// <summary>

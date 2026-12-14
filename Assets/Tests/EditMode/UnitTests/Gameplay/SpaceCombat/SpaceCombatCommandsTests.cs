@@ -981,6 +981,14 @@ namespace Rebellion.Tests.Gameplay
                     : SpaceCombatResult.SideOutcome.Withdrawn,
                 combatResult.DefenderOutcome
             );
+            Assert.AreEqual(
+                attackerCanEvacuate ? fallbackPlanet.InstanceID : null,
+                combatResult.AttackerRetreatPlanetInstanceID
+            );
+            Assert.AreEqual(
+                attackerCanEvacuate ? null : fallbackPlanet.InstanceID,
+                combatResult.DefenderRetreatPlanetInstanceID
+            );
             Assert.AreSame(fallbackPlanet, retreatingFleet.GetParentOfType<Planet>());
             Assert.IsNotNull(retreatingFleet.Movement);
             Assert.AreSame(
