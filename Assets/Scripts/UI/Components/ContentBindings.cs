@@ -80,7 +80,9 @@ public static class ContentBindings
             }
             catch (ArgumentException exception)
             {
-                GameLogger.Warning($"Invalid button artwork for {address}: {exception.Message}");
+                GameLogger.Warning(
+                    $"Invalid button artwork '{overrideAddress}' for {address}: {exception.Message}"
+                );
             }
         }
         return contentAssets.GetTexture(address)

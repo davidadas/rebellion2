@@ -2,9 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
+using System.Text.RegularExpressions;
 using NUnit.Framework;
+using Rebellion.Util.Logging;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.TestTools;
 using UnityEngine.UI;
 
 public sealed class ContentBindingsTests
@@ -124,6 +127,39 @@ public sealed class ContentBindingsTests
             ContentBindings.RequireTexture(assets, _textureAddress),
             Is.SameAs(assets.GetTexture(_textureAddress))
         );
+    }
+
+    [Test]
+    public void RequireTexture_InvalidButtonOverride_LogsRejectedAddress()
+    {
+        const string invalidAddress = "/invalid.png";
+        var pack = new ContentPackDefinition
+        {
+            ButtonArtwork = new()
+            {
+                new() { ID = _textureAddress, ImagePath = invalidAddress },
+            },
+        };
+        using ContentAssets assets = CreateContentAssets(pack);
+        GameLogger.LogLevel originalLevel = GameLogger.MinimumLevel;
+        try
+        {
+            GameLogger.SetMinimumLevel(GameLogger.LogLevel.Warning);
+            LogAssert.Expect(
+                LogType.Warning,
+                new Regex(
+                    Regex.Escape(
+                        $"Invalid button artwork '{invalidAddress}' for {_textureAddress}:"
+                    )
+                )
+            );
+
+            ContentBindings.RequireTexture(assets, _textureAddress);
+        }
+        finally
+        {
+            GameLogger.SetMinimumLevel(originalLevel);
+        }
     }
 
     [Test]
