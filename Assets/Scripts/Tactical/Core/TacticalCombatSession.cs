@@ -552,11 +552,11 @@ namespace Rebellion.Tactical
             if (ImpactApplied == null && !_synchronizationAuthority)
                 return;
             int? mount = shot.FindImpactEffectMount(impact);
-            if (_synchronizationAuthority)
-                CaptureSynchronizedImpact(target, weapon, impact, shot, mount);
             WeaponBank bank =
                 shot.MountedWeapon
                 ?? (mount is int index ? shot.GetParticipatingWeapon(index) : null);
+            if (_synchronizationAuthority)
+                CaptureSynchronizedImpact(target, weapon, impact, shot, mount, bank?.BankID);
             CombatEffect effect = TacticalCombatShot.GetImpactEffect(bank, impact);
             ImpactApplied?.Invoke(target, weapon, impact, effect);
         }

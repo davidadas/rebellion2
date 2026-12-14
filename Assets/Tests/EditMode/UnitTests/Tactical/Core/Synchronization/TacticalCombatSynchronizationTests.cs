@@ -405,22 +405,37 @@ namespace Rebellion.Tests.Tactical
             Assert.AreEqual(3, replica.SystemTime);
         }
 
-        [Test]
-        public void ApplySynchronizedEvents_NaturalFire_ReplaysCapturedEffectsAndRestoresState()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ApplySynchronizedEvents_NaturalFire_ReplaysCapturedEffectsAndRestoresState(
+            bool shielded
+        )
         {
             TacticalCombatSession authority = CreateAuthority();
             TacticalCombatSession replica = CreateReplica();
+            EquipImpactEffects(authority, shielded);
+            EquipImpactEffects(replica, shielded);
             int authoritativeShots = 0;
             int projectedShots = 0;
             var authoritativeImpacts =
-                new List<(string, HardpointWeaponType, TacticalCombatImpactKind)>();
+                new List<(
+                    string UnitID,
+                    HardpointWeaponType Weapon,
+                    TacticalCombatImpactKind Kind,
+                    string EffectPath
+                )>();
             var projectedImpacts =
-                new List<(string, HardpointWeaponType, TacticalCombatImpactKind)>();
+                new List<(
+                    string UnitID,
+                    HardpointWeaponType Weapon,
+                    TacticalCombatImpactKind Kind,
+                    string EffectPath
+                )>();
             authority.ShotFired += _ => authoritativeShots++;
-            authority.ImpactApplied += (unit, weapon, kind, _) =>
-                authoritativeImpacts.Add((unit.InstanceID, weapon, kind));
-            replica.ImpactApplied += (unit, weapon, kind, _) =>
-                projectedImpacts.Add((unit.InstanceID, weapon, kind));
+            authority.ImpactApplied += (unit, weapon, kind, effect) =>
+                authoritativeImpacts.Add((unit.InstanceID, weapon, kind, effect?.ModelPath));
+            replica.ImpactApplied += (unit, weapon, kind, effect) =>
+                projectedImpacts.Add((unit.InstanceID, weapon, kind, effect?.ModelPath));
             replica.ShotFired += shot =>
             {
                 projectedShots++;
@@ -439,7 +454,17 @@ namespace Rebellion.Tests.Tactical
 
             Assert.Greater(authoritativeShots, 0);
             Assert.AreEqual(authoritativeShots, projectedShots);
-            Assert.That(authoritativeImpacts, Is.Not.Empty);
+            TacticalCombatImpactKind expectedImpact = shielded
+                ? TacticalCombatImpactKind.Shield
+                : TacticalCombatImpactKind.Hull;
+            Assert.IsTrue(
+                authoritativeImpacts.Any(impact =>
+                    impact.Kind == expectedImpact
+                    && impact.EffectPath?.Contains("/second-bank/", StringComparison.Ordinal)
+                        == true
+                ),
+                "The second bank must deliver a hit with its own authored effect."
+            );
             Assert.That(projectedImpacts, Is.EqualTo(authoritativeImpacts));
             foreach (CombatUnit unit in authority.Units)
             {
@@ -829,6 +854,38 @@ namespace Rebellion.Tests.Tactical
             Assert.AreEqual(movieID, authority.PendingSynchronizedMovieID);
             Assert.IsTrue(authority.CompleteSynchronizedMovie(movieID));
             Assert.IsFalse(authority.IsPaused);
+        }
+
+        /// <summary>
+        /// Equips each fixture mount with two distinguishable impact effects for the tested surface.
+        /// </summary>
+        /// <param name="session">The local battle fixture to configure.</param>
+        /// <param name="shielded">Whether the participants start with enough shields to absorb all hits.</param>
+        private static void EquipImpactEffects(TacticalCombatSession session, bool shielded)
+        {
+            foreach (CombatUnit unit in session.Units)
+            {
+                unit.ShieldLimit = shielded ? unit.MaximumHull : 0;
+                unit.Shields = unit.ShieldLimit;
+                foreach (Hardpoint mount in ((CapitalShip)unit.Unit).Components.Hardpoints)
+                {
+                    WeaponBank secondBank = mount.Banks.Single().CreateCopy();
+                    secondBank.BankID = "second-bank";
+                    mount.Banks.Add(secondBank);
+                    foreach (WeaponBank bank in mount.Banks)
+                    {
+                        string effectPath = $"{unit.InstanceID}/{mount.ComponentID}/{bank.BankID}";
+                        bank.Projectile.HullImpactEffect = new()
+                        {
+                            ModelPath = effectPath + "/hull.glb",
+                        };
+                        bank.Projectile.ShieldImpactEffect = new()
+                        {
+                            ModelPath = effectPath + "/shield.glb",
+                        };
+                    }
+                }
+            }
         }
 
         /// <summary>

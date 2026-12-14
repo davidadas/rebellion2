@@ -11,6 +11,9 @@ namespace Rebellion.Tests.MultiplayerIntegration
     /// </summary>
     internal sealed class EosTacticalIntegrationOptions
     {
+        private const int _maximumCapitalsPerSide = 96;
+        private const int _maximumSquadronsPerSide = 64;
+
         internal string Role;
         internal string RunID;
         internal string ReportDirectory;
@@ -87,20 +90,20 @@ namespace Rebellion.Tests.MultiplayerIntegration
             {
                 if (
                     !int.TryParse(capitals, out options.CapitalsPerSide)
-                    || options.CapitalsPerSide <= 0
+                    || options.CapitalsPerSide is < 1 or > _maximumCapitalsPerSide
                 )
                     throw new ArgumentException(
-                        "Select a positive number of capital ships per side."
+                        $"Select 1 to {_maximumCapitalsPerSide} capital ships per side."
                     );
             }
             if (values.TryGetValue("-eosTacticalSquadronsPerSide", out string squadrons))
             {
                 if (
                     !int.TryParse(squadrons, out options.SquadronsPerSide)
-                    || options.SquadronsPerSide <= 0
+                    || options.SquadronsPerSide is < 1 or > _maximumSquadronsPerSide
                 )
                     throw new ArgumentException(
-                        "Select a positive number of fighter squadrons per side."
+                        $"Select 1 to {_maximumSquadronsPerSide} fighter squadrons per side."
                     );
             }
             if (values.TryGetValue("-eosTacticalDeadlineSeconds", out string seconds))
