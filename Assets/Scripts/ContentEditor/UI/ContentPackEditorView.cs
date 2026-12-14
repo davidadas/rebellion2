@@ -665,6 +665,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         }
         form.AddMessageRequested += ShowAddMessageMenu;
         form.AddShipComponentMenuRequested += ShowAddShipComponentMenu;
+        form.WeaponPreviewSoundRequested += PlayWeaponPreviewAudio;
         form.ModelSectionRequested += ShowModelSection;
         form.MissionReportOverrideRequested += ForwardMissionReportOverride;
         form.AddNamePoolRequested += RequestNamePool;
@@ -770,6 +771,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             form.LayoutChanged -= HandleFieldAreaResize;
             form.AddMessageRequested -= ShowAddMessageMenu;
             form.AddShipComponentMenuRequested -= ShowAddShipComponentMenu;
+            form.WeaponPreviewSoundRequested -= PlayWeaponPreviewAudio;
             form.ModelSectionRequested -= ShowModelSection;
             form.MissionReportOverrideRequested -= ForwardMissionReportOverride;
             form.AddNamePoolRequested -= RequestNamePool;
@@ -3881,6 +3883,16 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     {
         previewAudio.clip = clip;
         previewAudio.Play();
+    }
+
+    /// <summary>
+    /// Replaces the current audio preview with the weapon's sound.
+    /// </summary>
+    /// <param name="clip">The weapon's loaded firing sound.</param>
+    private void PlayWeaponPreviewAudio(AudioClip clip)
+    {
+        StopAudioPreview();
+        PlayPreviewAudio(clip);
     }
 
     /// <summary>

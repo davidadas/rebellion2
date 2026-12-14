@@ -4,6 +4,7 @@ using System.Linq;
 using System.Xml.Linq;
 using NUnit.Framework;
 using TMPro;
+using UnityEditor;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.Rendering;
@@ -17,6 +18,80 @@ namespace Rebellion.Tests.ContentEditor.UI
     public sealed class ContentPackEditorViewTests : ContentEditorViewTestBase
     {
         private const string _officerFinder = "Finder window (officers)";
+
+        [UnityTest]
+        public IEnumerator Model_PreviewFiresSuperlaserFromTheAuthoredBillboardPoint()
+        {
+            RequireGraphics();
+            ContentEditorShipModelPreview shipPreview =
+                view.GetComponentInChildren<ContentEditorShipModelPreview>(true);
+            using (SerializedObject serialized = new(shipPreview))
+            {
+                SerializedProperty camera = serialized.FindProperty("camera");
+                camera.objectReferenceValue = Object.Instantiate(
+                    (Camera)camera.objectReferenceValue,
+                    view.transform,
+                    false
+                );
+                serialized.ApplyModifiedPropertiesWithoutUndo();
+            }
+            ContentPackEditorRecord station = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .First(record => record.Kind == "CapitalShip");
+            ContentPackEditorDocument roster = station.Catalog.Document;
+            XDocument document = XDocument.Parse(roster.Text);
+            XElement ship = document
+                .Root.Elements("CapitalShip")
+                .Single(record => (string)record.Element("TypeID") == station.ID);
+            ship.Element("Model")?.Remove();
+            ship.Add(
+                new XElement(
+                    "Model",
+                    new XElement(
+                        "BillboardImagePath",
+                        "Pack/Factions/Empire/Units/CapitalShips/CSEM015/tactical-billboard"
+                    )
+                )
+            );
+            ship.Element("Superlaser")?.Remove();
+            ship.Add(
+                XElement.Parse(
+                    "<Superlaser><BillboardPosition X='0.25' Y='0.75'/><Beam><ColorHex>#00FF00</ColorHex></Beam></Superlaser>"
+                )
+            );
+            project.SetDocumentText(roster, document.ToString());
+            string authored = roster.Text;
+            workspace.RenderProject(project, assets);
+            SelectRecord(
+                project
+                    .GetCatalogs()
+                    .Single(catalog => catalog.Document == roster)
+                    .Records.Single(record => record.ID == station.ID)
+            );
+            view.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "ModelTab")
+                .onClick.Invoke();
+            Button preview = view.GetComponentsInChildren<Button>(true)
+                .Single(button => button.name == "PreviewWeapon");
+            for (int frame = 0; frame < 60 && !preview.gameObject.activeInHierarchy; frame++)
+                yield return null;
+            Assert.IsTrue(preview.gameObject.activeInHierarchy && preview.interactable);
+            Assert.That(preview.GetComponentInChildren<TMP_Text>().text, Is.EqualTo("Preview"));
+            MeshRenderer billboard = view.GetComponentsInChildren<MeshRenderer>()
+                .Single(renderer => renderer.name == "Preview billboard");
+
+            preview.onClick.Invoke();
+
+            MeshRenderer beam = view.GetComponentsInChildren<MeshRenderer>()
+                .Single(renderer => renderer.name == "Beam geometry");
+            Assert.That(beam.sharedMaterial.color, Is.EqualTo(Color.green));
+            Assert.That(beam.gameObject.layer, Is.EqualTo(billboard.gameObject.layer));
+            Vector3 muzzle = billboard.transform.InverseTransformPoint(beam.transform.position);
+            Assert.That(muzzle.x, Is.EqualTo(-0.25f).Within(0.001f));
+            Assert.That(muzzle.y, Is.EqualTo(0.25f).Within(0.001f));
+            Assert.That(roster.Text, Is.EqualTo(authored));
+        }
 
         [UnityTest]
         public IEnumerator Components_PointerControlsRemainUsableAcrossFrames()

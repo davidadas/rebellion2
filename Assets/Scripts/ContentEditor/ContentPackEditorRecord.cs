@@ -168,6 +168,19 @@ public sealed class ContentPackEditorRecord
     }
 
     /// <summary>
+    /// Reads the working record's superlaser settings for playback.
+    /// </summary>
+    /// <returns>The authored settings, when present.</returns>
+    internal Superlaser ReadShipSuperlaser()
+    {
+        XElement effect = Element.Element(nameof(CapitalShip.Superlaser));
+        if (effect == null)
+            return null;
+        using var reader = effect.CreateReader();
+        return (Superlaser)new GameSerializer(typeof(Superlaser)).Deserialize(reader);
+    }
+
+    /// <summary>
     /// Projects editable members into grouped fields while retaining their XML nodes.
     /// </summary>
     /// <returns>The editable field collection.</returns>

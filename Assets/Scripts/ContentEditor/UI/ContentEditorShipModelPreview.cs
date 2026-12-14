@@ -61,6 +61,8 @@ public sealed partial class ContentEditorShipModelPreview
     private ShipModel artwork;
     private int detailLevel;
     private bool allowSprites;
+    private string billboardAddress;
+    private bool renderSprite;
     private CancellationTokenSource pending;
     private ContentModelCache cache;
     private ContentModelInstance instance;
@@ -179,6 +181,7 @@ public sealed partial class ContentEditorShipModelPreview
     {
         if (
             modelMount == null
+            || previewBillboard != null
             || eventData.button != PointerEventData.InputButton.Left
             || eventData.pointerId == cancelledPointer
         )
@@ -269,7 +272,8 @@ public sealed partial class ContentEditorShipModelPreview
     {
         framingCombatMap = view.CombatMap;
         viewAngles = view.Angles;
-        RotateModel(modelMount.transform);
+        if (previewBillboard == null)
+            RotateModel(modelMount.transform);
         SetZoom(view.Zoom);
     }
 
@@ -487,6 +491,8 @@ public sealed partial class ContentEditorShipModelPreview
     /// <param name="ready">Reflows the form when the preview is available.</param>
     /// <param name="reportError">Reports a load error while the selection is current.</param>
     /// <param name="modelScale">The authored scale of the model in the battle.</param>
+    /// <param name="billboard">The station image shown beside the superlaser preview.</param>
+    /// <param name="renderSpriteInScene">Renders fighter art into the camera for a weapon preview.</param>
     internal void Show(
         ContentAssets assets,
         ShipModel model,
@@ -494,7 +500,9 @@ public sealed partial class ContentEditorShipModelPreview
         bool useSprites,
         Action ready,
         Action<string> reportError,
-        float? modelScale = null
+        float? modelScale = null,
+        string billboard = null,
+        bool renderSpriteInScene = false
     )
     {
         bool sameFile = ReferenceEquals(source, assets) && artwork?.ModelPath == model?.ModelPath;
@@ -503,6 +511,8 @@ public sealed partial class ContentEditorShipModelPreview
             && detailLevel == level
             && allowSprites == useSprites
             && appliedModelScale == modelScale
+            && billboardAddress == billboard
+            && renderSprite == renderSpriteInScene
             && (!useSprites || SameSprites(artwork, model))
         )
             return;
@@ -523,6 +533,8 @@ public sealed partial class ContentEditorShipModelPreview
         detailLevel = level;
         allowSprites = useSprites;
         appliedModelScale = modelScale;
+        billboardAddress = billboard;
+        renderSprite = renderSpriteInScene;
         cache = retainedCache;
         if (cache == null && !string.IsNullOrWhiteSpace(model.ModelPath))
             cache = new ContentModelCache(assets);
@@ -555,11 +567,15 @@ public sealed partial class ContentEditorShipModelPreview
     /// </summary>
     internal void Clear()
     {
+        StopWeaponPreview();
+        ClearPreviewBillboard();
         pending?.Cancel();
         pending?.Dispose();
         pending = null;
         LoadFailed = false;
         SpriteAddress = null;
+        billboardAddress = null;
+        renderSprite = false;
         previewBounds = null;
         boundsDrag = null;
         ClearHardpoints();
@@ -621,6 +637,12 @@ public sealed partial class ContentEditorShipModelPreview
         {
             await Task.Yield();
             cancellation.ThrowIfCancellationRequested();
+            if (!string.IsNullOrWhiteSpace(billboardAddress))
+            {
+                ShowPreviewBillboard(billboardAddress, _mapDepth * 0.5f);
+                ready();
+                return;
+            }
             var details = await ShipModelArtwork.ResolveAsync(
                 model,
                 loading,
@@ -635,7 +657,11 @@ public sealed partial class ContentEditorShipModelPreview
                     !string.IsNullOrWhiteSpace(path)
                 );
                 if (SpriteAddress != null)
+                {
+                    if (renderSprite)
+                        ShowPreviewBillboard(SpriteAddress, 0.3f);
                     ready();
+                }
                 return;
             }
 
@@ -730,6 +756,7 @@ public sealed partial class ContentEditorShipModelPreview
                 .All(matches => matches)
         )
         {
+            StopWeaponPreview();
             CancelArcDrawing();
             draggedHardpoint = -1;
             arcDrag = null;
@@ -753,6 +780,8 @@ public sealed partial class ContentEditorShipModelPreview
     /// </summary>
     internal void ClearHardpoints()
     {
+        if (selectedHardpoint >= 0)
+            StopWeaponPreview();
         ClearComponentModels();
         ViewState? previous = viewBeforeDrawing;
         viewBeforeDrawing = null;

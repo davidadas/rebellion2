@@ -885,6 +885,7 @@ public static class ContentPackEditorPrefabBuilder
         range.gameObject.SetActive(false);
         Assign(modelPreview, "rangeReadout", range);
         Assign(modelPreview, "previewShader", LoadModelShader(_shipPreviewShaderFile));
+        Assign(modelPreview, "weaponPreviewShader", Shader.Find("Rebellion/Tactical fighter"));
         Assign(form, "modelPreview", modelPreview);
         Assign(form, "modelImage", image);
 
@@ -918,6 +919,8 @@ public static class ContentPackEditorPrefabBuilder
 
         RectTransform actions = Layer("ModelActions", card.transform);
         Assign(form, "modelActions", actions);
+        Button previewWeapon = Button("PreviewWeapon", actions, "Preview");
+        Assign(form, "previewWeaponButton", previewWeapon);
         Button resetView = Button("ResetModelView", actions, "Reset view");
         Assign(form, "resetModelViewButton", resetView);
         Assign(form, "resetModelViewLabel", resetView.GetComponentInChildren<TMP_Text>());

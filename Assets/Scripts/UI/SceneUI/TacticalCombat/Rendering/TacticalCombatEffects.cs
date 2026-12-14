@@ -15,6 +15,7 @@ namespace Rebellion.Tactical.Rendering
     internal sealed class TacticalCombatEffects : IDisposable
     {
         private readonly Transform _parent;
+        private readonly int _layer;
         private readonly Func<CombatUnit, Vector3> _getPosition;
         private readonly Func<TacticalCombatShot, Vector3> _getShotOrigin;
         private readonly Mesh[] _meshes;
@@ -32,6 +33,7 @@ namespace Rebellion.Tactical.Rendering
             float Delay
         )> _bursts = new();
         private readonly Stack<Beam> _available = new();
+        internal bool IsPlaying => _active.Count > 0 || _bursts.Count > 0;
 
         /// <summary>
         /// Creates the shared wireframe geometry and faction-colored beam materials.
@@ -46,11 +48,23 @@ namespace Rebellion.Tactical.Rendering
             Func<CombatUnit, Vector3> getPosition,
             Func<TacticalCombatShot, Vector3> getShotOrigin
         )
+            : this(parent, shader, PresentationLayers.TacticalCombat)
         {
-            _parent = parent;
             _getPosition = getPosition ?? throw new ArgumentNullException(nameof(getPosition));
             _getShotOrigin =
                 getShotOrigin ?? throw new ArgumentNullException(nameof(getShotOrigin));
+        }
+
+        /// <summary>
+        /// Prepares effects for a rendering layer with fixed preview targets.
+        /// </summary>
+        /// <param name="parent">The scene node owning the effects.</param>
+        /// <param name="shader">The combat effects shader.</param>
+        /// <param name="layer">The layer rendered by the preview camera.</param>
+        internal TacticalCombatEffects(Transform parent, Shader shader, int layer)
+        {
+            _parent = parent;
+            _layer = layer;
             _meshes = new[]
             {
                 CreateMesh(new[] { 0, 1, 2, 2, 1, 0 }),
@@ -85,7 +99,7 @@ namespace Rebellion.Tactical.Rendering
         )
         {
             _firingEffect = new TacticalCombatEffectAnimation(effect, _materials[0].shader, assets);
-            await _firingEffect.PrepareModelAsync(models, _parent, cancellationToken);
+            await _firingEffect.PrepareModelAsync(models, _parent, cancellationToken, _layer);
         }
 
         /// <summary>
@@ -108,7 +122,7 @@ namespace Rebellion.Tactical.Rendering
         }
 
         /// <summary>
-        /// Renders one projectile from its gun with authored settings and legacy effect defaults.
+        /// Resolves a battle discharge's current muzzle before drawing it.
         /// </summary>
         /// <param name="shot">The applied discharge.</param>
         /// <param name="projectile">The weapon's authored projectile settings, when available.</param>
@@ -117,23 +131,75 @@ namespace Rebellion.Tactical.Rendering
             TacticalCombatShot shot,
             ProjectileData projectile,
             int factionIndex
+        ) =>
+            ShowProjectile(
+                shot.Weapon,
+                shot.Strength,
+                _getShotOrigin(shot),
+                shot.Target,
+                default,
+                projectile,
+                factionIndex
+            );
+
+        /// <summary>
+        /// Draws the selected bank's projectile toward a fixed preview target.
+        /// </summary>
+        /// <param name="weapon">The selected bank.</param>
+        /// <param name="origin">The muzzle in the preview rig's coordinates.</param>
+        /// <param name="destination">The demonstration target in the same frame.</param>
+        /// <param name="factionIndex">The fallback color index.</param>
+        internal void ShowProjectile(
+            WeaponBank weapon,
+            Vector3 origin,
+            Vector3 destination,
+            int factionIndex
+        ) =>
+            ShowProjectile(
+                weapon.WeaponType,
+                (float)(weapon.Projectile?.Damage ?? 0),
+                origin,
+                null,
+                destination,
+                weapon.Projectile,
+                factionIndex
+            );
+
+        /// <summary>
+        /// Selects the projectile geometry and color for one discharge.
+        /// </summary>
+        /// <param name="weapon">The weapon type.</param>
+        /// <param name="strength">The shot strength used to select a geometry variant.</param>
+        /// <param name="origin">The muzzle in local rendering coordinates.</param>
+        /// <param name="target">The moving battle target, when available.</param>
+        /// <param name="destination">The fixed preview target used without a battle target.</param>
+        /// <param name="projectile">The projectile's authored appearance and timing.</param>
+        /// <param name="factionIndex">The fallback color index.</param>
+        private void ShowProjectile(
+            HardpointWeaponType weapon,
+            float strength,
+            Vector3 origin,
+            CombatUnit target,
+            Vector3 destination,
+            ProjectileData projectile,
+            int factionIndex
         )
         {
             int variant = 0;
             float length;
-            switch (shot.Weapon)
+            switch (weapon)
             {
                 case HardpointWeaponType.IonCannon:
-                    length = shot.Strength >= 32 ? 1 : 0.4f;
-                    variant = shot.Strength >= 32 ? 2 : 0;
+                    length = strength >= 32 ? 1 : 0.4f;
+                    variant = strength >= 32 ? 2 : 0;
                     break;
                 case HardpointWeaponType.MissileLauncher:
                 case HardpointWeaponType.TorpedoLauncher:
                     length = 0.2f;
-                    variant = shot.Strength >= 12.8f ? 2 : 0;
+                    variant = strength >= 12.8f ? 2 : 0;
                     break;
                 case HardpointWeaponType.Turbolaser:
-                    if (shot.Strength >= 34.666668f)
+                    if (strength >= 34.666668f)
                     {
                         length = 1;
                         variant = 2;
@@ -143,10 +209,10 @@ namespace Rebellion.Tactical.Rendering
                     break;
                 default:
                     length = 0.5f;
-                    variant = shot.Strength >= 28.8f ? 1 : 0;
+                    variant = strength >= 28.8f ? 1 : 0;
                     break;
             }
-            int color = shot.Weapon switch
+            int color = weapon switch
             {
                 HardpointWeaponType.IonCannon => 2,
                 HardpointWeaponType.TorpedoLauncher or HardpointWeaponType.MissileLauncher => 3,
@@ -156,18 +222,17 @@ namespace Rebellion.Tactical.Rendering
             bool hasWidth = projectile is { Width: > 0 and < float.PositiveInfinity };
             Beam beam = Acquire();
             beam.Configure(
-                _getShotOrigin(shot),
-                shot.Target,
+                origin,
+                target,
                 hasWidth ? _boltMesh : _meshes[variant],
                 material,
                 length,
-                shot.Weapon
-                    is HardpointWeaponType.TorpedoLauncher
-                        or HardpointWeaponType.MissileLauncher
+                weapon is HardpointWeaponType.TorpedoLauncher or HardpointWeaponType.MissileLauncher
                     ? 2
                     : 1,
                 projectile,
-                hasWidth ? projectile.Width : 1
+                hasWidth ? projectile.Width : 1,
+                destination
             );
         }
 
@@ -187,6 +252,51 @@ namespace Rebellion.Tactical.Rendering
             float travelSeconds,
             Camera camera,
             float muzzleScale
+        ) => ShowBeam(origin, target, default, appearance, travelSeconds, camera, muzzleScale);
+
+        /// <summary>
+        /// Plays a superlaser shot between two fixed preview points.
+        /// </summary>
+        /// <param name="origin">The muzzle in preview rig coordinates.</param>
+        /// <param name="destination">The demonstration target in the same frame.</param>
+        /// <param name="appearance">The beam color and width.</param>
+        /// <param name="camera">The camera facing the sprite frames.</param>
+        /// <param name="muzzleScale">The width of the art holding the muzzle.</param>
+        internal void ShowBeam(
+            Vector3 origin,
+            Vector3 destination,
+            BeamEffect appearance,
+            Camera camera,
+            float muzzleScale
+        ) =>
+            ShowBeam(
+                () => origin,
+                null,
+                destination,
+                appearance,
+                TacticalCombatSession.SuperlaserTravelSeconds,
+                camera,
+                muzzleScale
+            );
+
+        /// <summary>
+        /// Starts the beam and its accompanying muzzle animation.
+        /// </summary>
+        /// <param name="origin">Resolves the muzzle in local rendering coordinates.</param>
+        /// <param name="target">The moving battle target, when available.</param>
+        /// <param name="destination">The fixed preview target used without a battle target.</param>
+        /// <param name="appearance">The beam color and width.</param>
+        /// <param name="travelSeconds">The beam's growth time in seconds.</param>
+        /// <param name="camera">The camera facing the sprite frames.</param>
+        /// <param name="muzzleScale">The width of the art holding the muzzle.</param>
+        private void ShowBeam(
+            Func<Vector3> origin,
+            CombatUnit target,
+            Vector3 destination,
+            BeamEffect appearance,
+            float travelSeconds,
+            Camera camera,
+            float muzzleScale
         )
         {
             Beam beam = Acquire();
@@ -199,7 +309,8 @@ namespace Rebellion.Tactical.Rendering
                 travelSeconds,
                 width: appearance is { Width: > 0 and < float.PositiveInfinity }
                     ? appearance.Width
-                    : 0.01f
+                    : 0.01f,
+                destination: destination
             );
             beam.ExtendFrom(origin, _firingEffect, camera, muzzleScale);
         }
@@ -264,7 +375,8 @@ namespace Rebellion.Tactical.Rendering
         /// <returns>The newly active beam.</returns>
         private Beam Acquire()
         {
-            Beam beam = _available.Count > 0 ? _available.Pop() : new Beam(_parent, _getPosition);
+            Beam beam =
+                _available.Count > 0 ? _available.Pop() : new Beam(_parent, _getPosition, _layer);
             beam.Root.SetActive(true);
             _active.Add(beam);
             return beam;
@@ -488,29 +600,33 @@ namespace Rebellion.Tactical.Rendering
             private float _muzzleDuration;
             private Vector3 _origin;
             private CombatUnit _target;
+            private Vector3 _destination;
             private float _duration;
             private float _elapsed;
             private float _projectileSpeed;
             private bool _hitscan;
             public GameObject Root { get; }
+            private Vector3 TargetPosition =>
+                _target == null ? _destination : _getPosition(_target);
 
             /// <summary>
             /// Creates the reusable render object beneath the battle's isolated hierarchy.
             /// </summary>
             /// <param name="parent">The encounter's rendering root.</param>
             /// <param name="getPosition">Resolves a participant's live encounter-local rendering position.</param>
-            public Beam(Transform parent, Func<CombatUnit, Vector3> getPosition)
+            /// <param name="layer">The layer seen by the effect's camera.</param>
+            public Beam(Transform parent, Func<CombatUnit, Vector3> getPosition, int layer)
             {
                 _getPosition = getPosition;
                 Root = new GameObject("Weapon beam");
-                Root.layer = PresentationLayers.TacticalCombat;
+                Root.layer = layer;
                 Root.transform.SetParent(parent, false);
                 GameObject geometry = new GameObject(
                     "Beam geometry",
                     typeof(MeshFilter),
                     typeof(MeshRenderer)
                 );
-                geometry.layer = PresentationLayers.TacticalCombat;
+                geometry.layer = layer;
                 geometry.transform.SetParent(Root.transform, false);
                 _mesh = geometry.GetComponent<MeshFilter>();
                 _renderer = geometry.GetComponent<MeshRenderer>();
@@ -529,6 +645,7 @@ namespace Rebellion.Tactical.Rendering
             /// <param name="duration">The presentation lifetime in seconds.</param>
             /// <param name="projectile">The gun's authored projectile settings.</param>
             /// <param name="width">The geometry's transverse scale.</param>
+            /// <param name="destination">The rendering position for a fixed target.</param>
             public void Configure(
                 Vector3 origin,
                 CombatUnit target,
@@ -537,11 +654,13 @@ namespace Rebellion.Tactical.Rendering
                 float length,
                 float duration,
                 ProjectileData projectile = null,
-                float width = 1
+                float width = 1,
+                Vector3 destination = default
             )
             {
                 _origin = origin;
                 _target = target;
+                _destination = destination;
                 _projectileSpeed = projectile?.Speed ?? 0;
                 _hitscan = projectile?.DeliveryMode == WeaponDeliveryMode.Hitscan;
                 _duration =
@@ -557,7 +676,7 @@ namespace Rebellion.Tactical.Rendering
                 _renderer.sharedMaterial = material;
                 _renderer.enabled = true;
                 Root.transform.localPosition = origin;
-                Vector3 delta = _getPosition(target) - origin;
+                Vector3 delta = TargetPosition - origin;
                 float extent =
                     _hitscan ? delta.magnitude
                     : projectile is { Length: > 0 } ? projectile.Length
@@ -595,7 +714,7 @@ namespace Rebellion.Tactical.Rendering
                         typeof(MeshFilter),
                         typeof(MeshRenderer)
                     );
-                    _muzzle.layer = PresentationLayers.TacticalCombat;
+                    _muzzle.layer = Root.layer;
                     _muzzle.transform.SetParent(Root.transform, false);
                     _muzzle.GetComponent<MeshFilter>().sharedMesh = animation.Mesh;
                     _muzzleSprite = _muzzle.GetComponent<MeshRenderer>();
@@ -651,7 +770,7 @@ namespace Rebellion.Tactical.Rendering
                 {
                     bool visible = _elapsed <= _duration;
                     Root.transform.localPosition = _getBeamOrigin();
-                    Vector3 direction = _getPosition(_target) - Root.transform.localPosition;
+                    Vector3 direction = TargetPosition - Root.transform.localPosition;
                     if (direction.sqrMagnitude > 0)
                         Root.transform.localRotation = Quaternion.LookRotation(direction);
                     Vector3 previousScale = _mesh.transform.localScale;
@@ -664,7 +783,7 @@ namespace Rebellion.Tactical.Rendering
 
                 if (_elapsed > _duration)
                     return false;
-                Vector3 target = _getPosition(_target);
+                Vector3 target = TargetPosition;
                 if (_hitscan)
                 {
                     Vector3 delta = target - _origin;

@@ -543,7 +543,7 @@ public sealed partial class ContentEditorFormView
         placeShipComponentButton.gameObject.SetActive(
             partElement != null
                 && (selectedMount == null || componentPanel == ComponentPanel.Mount)
-                && modelPreview.Texture != null
+                && modelPreview.HasModel
         );
         firingArcPanel.gameObject.SetActive(
             arcMount != null && componentPanel == ComponentPanel.Arcs
@@ -1076,7 +1076,7 @@ public sealed partial class ContentEditorFormView
             if (node == ".")
                 return "Model root";
             string name = node[(node.LastIndexOf('/') + 1)..];
-            if (modelPreview.Texture != null && modelPreview.GetModelNodePosition(node) == null)
+            if (modelPreview.HasModel && modelPreview.GetModelNodePosition(node) == null)
                 return "Missing: " + name;
             return
                 modelNodes.Count(path =>

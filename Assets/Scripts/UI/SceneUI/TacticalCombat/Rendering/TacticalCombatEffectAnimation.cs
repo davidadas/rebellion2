@@ -41,23 +41,12 @@ namespace Rebellion.Tactical.Rendering
             if (_modelPath != null)
                 return;
 
-            float x = definition.OriginX;
-            float y = definition.OriginY;
-            float size = definition.Size;
-            Mesh = new Mesh
-            {
-                name = "Tactical effect",
-                vertices = new[]
-                {
-                    new Vector3(-x, -y, 0) * size,
-                    new Vector3(1 - x, -y, 0) * size,
-                    new Vector3(-x, 1 - y, 0) * size,
-                    new Vector3(1 - x, 1 - y, 0) * size,
-                },
-                uv = new[] { Vector2.zero, Vector2.right, Vector2.up, Vector2.one },
-                triangles = new[] { 0, 2, 1, 2, 3, 1 },
-            };
-            Mesh.RecalculateBounds();
+            Mesh = CreateSpriteQuad(
+                "Tactical effect",
+                definition.OriginX,
+                definition.OriginY,
+                definition.Size
+            );
             Frames = new Material[definition.FramePaths?.Count ?? 0];
             try
             {
@@ -79,16 +68,50 @@ namespace Rebellion.Tactical.Rendering
         }
 
         /// <summary>
+        /// Creates the quad used for ship billboards and sprite effects.
+        /// </summary>
+        /// <param name="name">The mesh name.</param>
+        /// <param name="x">The horizontal pivot from the left edge.</param>
+        /// <param name="y">The vertical pivot from the bottom edge.</param>
+        /// <param name="size">The width and height of the quad.</param>
+        /// <returns>The mesh owned by the caller.</returns>
+        internal static Mesh CreateSpriteQuad(
+            string name,
+            float x = 0.5f,
+            float y = 0.5f,
+            float size = 1
+        )
+        {
+            Mesh mesh = new Mesh
+            {
+                name = name,
+                vertices = new[]
+                {
+                    new Vector3(-x, -y, 0) * size,
+                    new Vector3(1 - x, -y, 0) * size,
+                    new Vector3(-x, 1 - y, 0) * size,
+                    new Vector3(1 - x, 1 - y, 0) * size,
+                },
+                uv = new[] { Vector2.zero, Vector2.right, Vector2.up, Vector2.one },
+                triangles = new[] { 0, 2, 1, 2, 3, 1 },
+            };
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        /// <summary>
         /// Loads one model effect into an inactive template.
         /// </summary>
         /// <param name="models">The shared model cache.</param>
         /// <param name="parent">The battle effect hierarchy.</param>
         /// <param name="cancellationToken">Cancels model preparation.</param>
+        /// <param name="layer">The layer seen by the camera displaying the effect.</param>
         /// <returns>The template preparation task.</returns>
         public async Task PrepareModelAsync(
             ContentModelCache models,
             Transform parent,
-            CancellationToken cancellationToken
+            CancellationToken cancellationToken,
+            int layer = PresentationLayers.TacticalCombat
         )
         {
             if (_modelPath == null)
@@ -104,7 +127,7 @@ namespace Rebellion.Tactical.Rendering
             );
             float longestClip = 0;
             foreach (Transform node in _template.GetComponentsInChildren<Transform>(true))
-                node.gameObject.layer = PresentationLayers.TacticalCombat;
+                node.gameObject.layer = layer;
             foreach (
                 UnityEngine.Animation player in _template.GetComponentsInChildren<UnityEngine.Animation>(
                     true

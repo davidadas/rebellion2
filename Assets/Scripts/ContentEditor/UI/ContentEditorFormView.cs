@@ -55,6 +55,9 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     private RectTransform modelActions;
 
     [SerializeField]
+    private Button previewWeaponButton;
+
+    [SerializeField]
     private Button drawArcButton;
 
     [SerializeField]
@@ -292,6 +295,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     public event Action LayoutChanged;
     public event Action<Button> AddMessageRequested;
     internal event Action<Button> AddShipComponentMenuRequested;
+    internal event Action<AudioClip> WeaponPreviewSoundRequested;
     internal event Action ModelSectionRequested;
     internal event Action<
         ContentPackEditorRecord,
@@ -431,6 +435,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             modelPreview.ArcDragged += firingArcEditor.EditFromModel;
             modelPreview.RangeEdited += EditRangeFromModel;
             resetModelViewButton.onClick.AddListener(modelPreview.ResetView);
+            previewWeaponButton.onClick.AddListener(PreviewWeapon);
             fitCombatMapButton.onClick.AddListener(ToggleComponentRangeView);
             drawArcButton.onClick.AddListener(ToggleComponentArcEditing);
             firingArcEditor.LayoutChanged += RefreshFiringArcLayout;
@@ -497,6 +502,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             modelPreview.ArcDragged -= firingArcEditor.EditFromModel;
             modelPreview.RangeEdited -= EditRangeFromModel;
             resetModelViewButton.onClick.RemoveListener(modelPreview.ResetView);
+            previewWeaponButton.onClick.RemoveListener(PreviewWeapon);
             fitCombatMapButton.onClick.RemoveListener(ToggleComponentRangeView);
             drawArcButton.onClick.RemoveListener(ToggleComponentArcEditing);
             firingArcEditor.LayoutChanged -= RefreshFiringArcLayout;
@@ -1833,7 +1839,16 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                         or nameof(ShipModel.ConstructionBillboardImagePath)
             )
             .ToArray();
-        bool showModel = billboards.Length == 0 || !string.IsNullOrWhiteSpace(model.Value);
+        bool hasSuperlaser = selectedRecord.Element.Element(nameof(CapitalShip.Superlaser)) != null;
+        string billboard = hasSuperlaser
+            ? billboards
+                .FirstOrDefault(field => field.MemberName == nameof(ShipModel.BillboardImagePath))
+                ?.Value
+            : null;
+        bool showBillboard =
+            !string.IsNullOrWhiteSpace(billboard) && string.IsNullOrWhiteSpace(model.Value);
+        bool showModel =
+            showBillboard || billboards.Length == 0 || !string.IsNullOrWhiteSpace(model.Value);
         (RectInt bounds, Vector2 inset) = MeasureShipViewer();
         bool hullBounds = selectedRecord.Kind == nameof(CapitalShip);
         bool hasSettings = settings.Length > 0 || sprites != null || hullBounds;
@@ -1857,8 +1872,15 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         int bottom = 6;
         if (showModel)
         {
-            int cardBottom = RenderModelCard(model, bounds, editingComponents: false);
-            PlaceModelDetailSelector(sprites != null && string.IsNullOrWhiteSpace(model.Value));
+            int cardBottom = RenderModelCard(
+                model,
+                bounds,
+                editingComponents: false,
+                superlaser: hasSuperlaser,
+                billboard: showBillboard ? billboard : null
+            );
+            if (!showBillboard)
+                PlaceModelDetailSelector(sprites != null && string.IsNullOrWhiteSpace(model.Value));
             if (!beside)
                 bottom = cardBottom + 8;
         }
@@ -2003,13 +2025,17 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// <param name="editingComponents">Whether placement controls are available.</param>
     /// <param name="hardpointSelected">Whether the selected component is a hardpoint.</param>
     /// <param name="showWeaponRange">Whether the hardpoint has a selected bank.</param>
+    /// <param name="superlaser">Whether the ship can preview a superlaser shot.</param>
+    /// <param name="billboard">The completed battle station image.</param>
     /// <returns>The position below the model card.</returns>
     private int RenderModelCard(
         ContentPackEditorField model,
         RectInt bounds,
         bool editingComponents,
         bool hardpointSelected = false,
-        bool showWeaponRange = false
+        bool showWeaponRange = false,
+        bool superlaser = false,
+        string billboard = null
     )
     {
         const int left = 4;
@@ -2027,6 +2053,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         ShipModel artwork = model?.Record.ReadShipModel();
         if (artwork != null)
             artwork.ModelPath = address;
+        bool fighter = model?.Record.Kind == nameof(Starfighter);
         float? modelScale =
             editingComponents || model?.Record.Kind == nameof(CapitalShip)
                 ? artwork?.Scale is float scale && float.IsFinite(scale) && scale > 0
@@ -2037,7 +2064,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             assets,
             artwork,
             editingComponents ? 0 : selectedModelDetail,
-            model?.Record.Kind == nameof(Starfighter),
+            fighter,
             () =>
             {
                 if (componentViewToRestore is { } view)
@@ -2048,7 +2075,9 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 RenderFields(false);
             },
             ShowModelPreviewError,
-            modelScale
+            modelScale,
+            billboard,
+            renderSpriteInScene: editingComponents && fighter
         );
 
         string spriteAddress = modelPreview.SpriteAddress;
@@ -2067,20 +2096,31 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         float width = Mathf.Max(2 * inset + 1, bounds.width - 2 * left);
         int previewWidth = (int)width - 2 * inset;
         bool ready = modelPreview.Texture != null;
+        bool hasModel = ready && modelPreview.HasModel;
         bool showSprite = !ready && fighterSprite != null;
         resetModelViewButton.gameObject.SetActive(ready);
-        fitCombatMapButton.gameObject.SetActive(editingComponents && showWeaponRange && ready);
-        drawArcButton.gameObject.SetActive(editingComponents && hardpointSelected && ready);
+        fitCombatMapButton.gameObject.SetActive(editingComponents && showWeaponRange && hasModel);
+        drawArcButton.gameObject.SetActive(editingComponents && hardpointSelected && hasModel);
+        previewWeaponButton.gameObject.SetActive(
+            ready
+                && (
+                    superlaser
+                    || editingComponents
+                        && showWeaponRange
+                        && componentPanel == ComponentPanel.Banks
+                )
+        );
         Button[] actions = (
             editingComponents
                 ? new[]
                 {
+                    previewWeaponButton,
                     changeModelButton,
                     resetModelViewButton,
                     fitCombatMapButton,
                     drawArcButton,
                 }
-                : new[] { resetModelViewButton, changeModelButton }
+                : new[] { previewWeaponButton, resetModelViewButton, changeModelButton }
         )
             .Where(button => button.gameObject.activeSelf)
             .ToArray();
@@ -2106,8 +2146,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             : 44;
         int cardChromeHeight = 2 * inset + headerHeight + gap + actionsHeight + helpHeight;
         int previewHeight =
-            fighterSprite != null ? 180
-            : address == null ? 108
+            showSprite ? 180
+            : address == null && !ready ? 108
             : Mathf.Max(editingComponents ? 180 : 144, bounds.height - bottom - cardChromeHeight);
         modelCard.Begin(bounds.x + left, bounds.y, width);
         modelCard.Complete(cardChromeHeight + previewHeight);
@@ -2125,6 +2165,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         );
         modelFileName.text =
             spriteAddress != null ? "Squadron sprite"
+            : billboard != null ? "Completed billboard"
             : address != null ? GetModelFileName(address)
             : "No model assigned";
         int previewTop = inset + headerHeight;
@@ -2152,7 +2193,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             : Vector2.zero;
         modelStatus.gameObject.SetActive(!modelImage.enabled);
         modelStatus.text =
-            address == null
+            address == null && billboard == null
                 ? editingComponents
                     ? "Add a 3D model in the Model tab to place components."
                     : "Import a GLB to preview this ship."
@@ -2170,7 +2211,9 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             ? editingComponents
                 ? "Add a 3D model to place components."
                 : Path.GetFileName(spriteAddress.Replace('\\', '/'))
-            : "Drag to rotate. Scroll to zoom.";
+            : hasModel
+                ? "Drag to rotate. Scroll to zoom."
+                : "Scroll to zoom.";
         modelHelp.textWrappingMode = TextWrappingModes.Normal;
         int actionsTop = previewTop + previewHeight + gap;
         int buttonTop = actionsTop + helpHeight;
@@ -2214,6 +2257,30 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     }
 
     /// <summary>
+    /// Plays the selected weapon with the current inspector values.
+    /// </summary>
+    private void PreviewWeapon()
+    {
+        if (!Commit() || selectedRecord == null)
+            return;
+        Superlaser superlaser =
+            section == ContentEditorContentSections.ModelSection
+                ? selectedRecord.ReadShipSuperlaser()
+                : null;
+        string factionPath = $"Factions/{selectedRecord.Catalog?.Faction}/";
+        int factionIndex = Array.FindIndex(
+            project?.Definition?.FactionPaths?.ToArray() ?? Array.Empty<string>(),
+            path => path.StartsWith(factionPath, StringComparison.Ordinal)
+        );
+        _ = modelPreview.PreviewWeaponAsync(
+            superlaser,
+            factionIndex,
+            clip => WeaponPreviewSoundRequested?.Invoke(clip),
+            ReportValidationError
+        );
+    }
+
+    /// <summary>
     /// Opens the ordinary media picker for the selected ship model.
     /// </summary>
     private void ImportCurrentModel()
@@ -2221,7 +2288,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         ContentPackEditorField model = GetShipModelField();
         if (section == ContentEditorContentSections.ComponentsSection)
         {
-            if (modelPreview.Texture != null)
+            if (modelPreview.HasModel)
                 ToggleComponentHullPlacement();
             else
                 ModelSectionRequested?.Invoke();
@@ -2236,10 +2303,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// </summary>
     private void UpdateComponentPlacementAction()
     {
-        if (
-            section != ContentEditorContentSections.ComponentsSection
-            || modelPreview.Texture == null
-        )
+        if (section != ContentEditorContentSections.ComponentsSection || !modelPreview.HasModel)
             return;
         changeModelButton.interactable = modelPreview.CanPlaceOnHull;
         bool hasPlacement =
