@@ -33,7 +33,31 @@ namespace Rebellion.Tactical.Rendering
             float Delay
         )> _bursts = new();
         private readonly Stack<Beam> _available = new();
-        internal bool IsPlaying => _active.Count > 0 || _bursts.Count > 0;
+        private IEnumerator<(double Time, string Muzzle)> _previewShots;
+        private (
+            WeaponBank Bank,
+            Func<string, Vector3> Muzzle,
+            Vector3 Target,
+            int Faction
+        ) _previewVolley;
+        private double _previewTime;
+        internal bool IsPlaying => _active.Count > 0 || _bursts.Count > 0 || _previewShots != null;
+
+        /// <summary>
+        /// Resolves a superlaser muzzle in the station's battle frame.
+        /// </summary>
+        /// <param name="stationCenter">The center of the station artwork.</param>
+        /// <param name="billboardWidth">The width of the station artwork in scene units.</param>
+        /// <param name="settings">The station's authored firing settings.</param>
+        /// <returns>The fixed 3D emitter position.</returns>
+        internal static Vector3 GetSuperlaserMuzzle(
+            Vector3 stationCenter,
+            float billboardWidth,
+            Superlaser settings
+        ) =>
+            settings?.MuzzleOffset is { } offset
+                ? stationCenter + new Vector3(offset.X, offset.Y, offset.Z) * billboardWidth
+                : stationCenter;
 
         /// <summary>
         /// Creates the shared wireframe geometry and faction-colored beam materials.
@@ -143,27 +167,90 @@ namespace Rebellion.Tactical.Rendering
             );
 
         /// <summary>
-        /// Draws the selected bank's projectile toward a fixed preview target.
+        /// Starts a single volley from the selected bank toward a demonstration target.
         /// </summary>
         /// <param name="weapon">The selected bank.</param>
-        /// <param name="origin">The muzzle in the preview rig's coordinates.</param>
+        /// <param name="muzzles">The hardpoint's default muzzle order.</param>
+        /// <param name="resolveMuzzle">Resolves the named muzzle in the preview rig.</param>
         /// <param name="destination">The demonstration target in the same frame.</param>
         /// <param name="factionIndex">The fallback color index.</param>
-        internal void ShowProjectile(
+        internal void ShowVolley(
             WeaponBank weapon,
-            Vector3 origin,
+            IReadOnlyList<string> muzzles,
+            Func<string, Vector3> resolveMuzzle,
             Vector3 destination,
             int factionIndex
-        ) =>
-            ShowProjectile(
-                weapon.WeaponType,
-                (float)(weapon.Projectile?.Damage ?? 0),
-                origin,
-                null,
-                destination,
-                weapon.Projectile,
-                factionIndex
-            );
+        )
+        {
+            _previewShots?.Dispose();
+            _previewShots = GetVolleyShots(weapon, muzzles).GetEnumerator();
+            _previewVolley = (weapon, resolveMuzzle, destination, factionIndex);
+            _previewTime = 0;
+            if (!_previewShots.MoveNext())
+                ClearPreviewVolley();
+            AdvancePreviewVolley(0);
+        }
+
+        /// <summary>
+        /// Enumerates authored muzzle steps or cycles the mounted muzzles for each shot.
+        /// </summary>
+        /// <param name="bank">The bank supplying the volley.</param>
+        /// <param name="muzzles">The mount's default muzzle order.</param>
+        /// <returns>Each shot's time and muzzle node.</returns>
+        private static IEnumerable<(double Time, string Muzzle)> GetVolleyShots(
+            WeaponBank bank,
+            IReadOnlyList<string> muzzles
+        )
+        {
+            double interval = Math.Max(0.001, TacticalCombatFireControl.GetFireInterval(bank));
+            if (bank.FiringSequence is { Count: > 0 } sequence)
+            {
+                for (int step = 0; step < sequence.Count; step++)
+                    if (sequence[step]?.Muzzles is { } paths)
+                        foreach (string path in paths)
+                            yield return (step * interval, path);
+                yield break;
+            }
+            for (int shot = 0; shot < bank.VolleyShots; shot++)
+                yield return (
+                    shot * interval,
+                    muzzles is { Count: > 0 } ? muzzles[shot % muzzles.Count] : null
+                );
+        }
+
+        /// <summary>
+        /// Emits each preview shot when its firing step is due.
+        /// </summary>
+        /// <param name="seconds">The unscaled frame interval.</param>
+        private void AdvancePreviewVolley(float seconds)
+        {
+            _previewTime += seconds;
+            while (_previewShots != null && _previewShots.Current.Time <= _previewTime)
+            {
+                var (bank, resolveMuzzle, target, faction) = _previewVolley;
+                ShowProjectile(
+                    bank.WeaponType,
+                    (float)(bank.Projectile?.Damage ?? 0),
+                    resolveMuzzle(_previewShots.Current.Muzzle),
+                    null,
+                    target,
+                    bank.Projectile,
+                    faction
+                );
+                if (!_previewShots.MoveNext())
+                    ClearPreviewVolley();
+            }
+        }
+
+        /// <summary>
+        /// Releases the volley schedule and its preview scene references.
+        /// </summary>
+        private void ClearPreviewVolley()
+        {
+            _previewShots?.Dispose();
+            _previewShots = null;
+            _previewVolley = default;
+        }
 
         /// <summary>
         /// Selects the projectile geometry and color for one discharge.
@@ -367,6 +454,8 @@ namespace Rebellion.Tactical.Rendering
                 else
                     _bursts[index] = burst;
             }
+            if (_previewShots != null)
+                AdvancePreviewVolley(seconds);
         }
 
         /// <summary>
@@ -582,6 +671,7 @@ namespace Rebellion.Tactical.Rendering
             foreach (Material material in _authoredMaterials.Values)
                 UnityEngine.Object.Destroy(material);
             _bursts.Clear();
+            ClearPreviewVolley();
         }
 
         /// <summary>

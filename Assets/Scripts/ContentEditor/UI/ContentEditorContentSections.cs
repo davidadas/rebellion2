@@ -129,7 +129,7 @@ internal static class ContentEditorContentSections
             ? null
             : field.Group switch
             {
-                ComponentsSection => ComponentsSection,
+                ComponentsSection or nameof(CapitalShip.Superlaser) => ComponentsSection,
                 nameof(CapitalShip.Model)
                 or nameof(CapitalShip.Bounds)
                 or nameof(CapitalShip.MovementCollision) => ModelSection,
@@ -154,18 +154,17 @@ internal static class ContentEditorContentSections
     /// <returns>The owning component, or null for hull and other fields.</returns>
     internal static XElement GetShipComponent(ContentPackEditorField field)
     {
-        if (
-            field.Record.Kind is not (nameof(CapitalShip) or nameof(Starfighter))
-            || field.Record.ShipComponents is not { } parts
-        )
+        if (field.Record.Kind is not (nameof(CapitalShip) or nameof(Starfighter)))
             return null;
 
+        XElement parts = field.Record.ShipComponents;
         XElement layout = field.Record.ShipHardpoints;
         XElement element = field.XmlElement;
         return (element.Parent == null ? field.Container ?? element : element)
             .AncestorsAndSelf()
             .FirstOrDefault(node =>
-                node.Parent == parts && node != layout
+                node == field.Record.SuperlaserSettings
+                || parts != null && node.Parent == parts && node != layout
                 || layout != null && node.Parent == layout && node.Name == nameof(Hardpoint)
             );
     }

@@ -62,6 +62,8 @@ public sealed partial class ContentEditorFormView
     private ComponentFilter componentFilter;
     private ComponentPanel componentPanel;
     private XElement selectedComponent;
+    private bool SuperlaserSelected =>
+        selectedComponent != null && selectedComponent == selectedRecord?.SuperlaserSettings;
     private int selectedWeaponBank;
     private XElement firingArcMount;
     private bool refreshShipPreview;
@@ -74,7 +76,7 @@ public sealed partial class ContentEditorFormView
     ) ComponentSelection =>
         (
             (string)selectedComponent?.Attribute(nameof(ShipComponent.ComponentID)),
-            selectedRecord?.GetShipComponents().ToList().IndexOf(selectedComponent) ?? -1,
+            selectedRecord?.GetShipInspectorParts().ToList().IndexOf(selectedComponent) ?? -1,
             selectedWeaponBank,
             componentViewToRestore ?? modelPreview?.CurrentView
         );
@@ -116,6 +118,7 @@ public sealed partial class ContentEditorFormView
         componentFilterDropdown.gameObject.SetActive(false);
         addShipComponentButton.gameObject.SetActive(false);
         removeShipComponentButton.gameObject.SetActive(false);
+        previewWeaponButton.gameObject.SetActive(false);
         placeShipComponentButton.gameObject.SetActive(false);
         componentSettingsFrame.gameObject.SetActive(false);
         HideComponentPanels();
@@ -247,7 +250,15 @@ public sealed partial class ContentEditorFormView
     /// <returns>Whether the active filter includes the part.</returns>
     private bool MatchesComponentFilter(XElement component) =>
         componentFilter == ComponentFilter.All
-        || (component.Name == nameof(Hardpoint)) == (componentFilter == ComponentFilter.Weapons);
+        || IsWeapon(component) == (componentFilter == ComponentFilter.Weapons);
+
+    /// <summary>
+    /// Identifies the weapon rows in the equipment inspector.
+    /// </summary>
+    /// <param name="component">The installed part's XML.</param>
+    /// <returns>Whether the row belongs under Weapons.</returns>
+    private static bool IsWeapon(XElement component) =>
+        component.Name.LocalName is nameof(Hardpoint) or nameof(Superlaser);
 
     /// <summary>
     /// Switches the inspector to an installed part after resolving pending edits.
@@ -275,12 +286,14 @@ public sealed partial class ContentEditorFormView
     private void SelectShipComponent(XElement component)
     {
         if (selectedComponent != component)
+        {
             selectedWeaponBank = 0;
+            modelPreview.StopWeaponPreview();
+        }
         if (component != null && !MatchesComponentFilter(component))
-            componentFilter =
-                component.Name == nameof(Hardpoint)
-                    ? ComponentFilter.Weapons
-                    : ComponentFilter.Systems;
+            componentFilter = IsWeapon(component)
+                ? ComponentFilter.Weapons
+                : ComponentFilter.Systems;
         selectedComponent = component;
     }
 
@@ -316,7 +329,7 @@ public sealed partial class ContentEditorFormView
                 component,
                 () =>
                 {
-                    XElement[] remaining = ship.GetShipComponents()
+                    XElement[] remaining = ship.GetShipInspectorParts()
                         .Where(MatchesComponentFilter)
                         .ToArray();
                     SelectShipComponent(
@@ -435,10 +448,10 @@ public sealed partial class ContentEditorFormView
     {
         ContentPackEditorRecord record = selectedRecord;
         var parts = ContentEditorContentSections.ReadShipComponents(record);
+        listedComponents = record.GetShipInspectorParts().Where(MatchesComponentFilter).ToArray();
+        if (!listedComponents.Contains(selectedComponent))
+            SelectShipComponent(listedComponents.FirstOrDefault());
         int selection = Array.FindIndex(parts, part => part.Element == selectedComponent);
-        if (selection < 0)
-            selection = Array.FindIndex(parts, part => MatchesComponentFilter(part.Element));
-        SelectShipComponent(selection < 0 ? null : parts[selection].Element);
         ShipComponent component = selection < 0 ? null : parts[selection].Component;
         Hardpoint selectedMount = component as Hardpoint;
         IReadOnlyList<WeaponBank> banks = selectedMount?.Banks is { } installedBanks
@@ -472,16 +485,19 @@ public sealed partial class ContentEditorFormView
                 ? null
                 : assets?.GetTexture(battlefieldBackground)
         );
-        var visibleParts = parts.Where(part => MatchesComponentFilter(part.Element)).ToArray();
-        listedComponents = visibleParts.Select(part => part.Element).ToArray();
+        var componentByElement = parts.ToDictionary(part => part.Element, part => part.Component);
         string[] labels = NumberDuplicateLabels(
-            visibleParts.Select(part => DescribeComponent(part.Component))
+            listedComponents.Select(part =>
+                componentByElement.TryGetValue(part, out ShipComponent item)
+                    ? DescribeComponent(item)
+                    : "Superlaser"
+            )
         );
         int selectedRow = Array.IndexOf(listedComponents, selectedComponent);
         Rect pane = ((RectTransform)fieldScroll.transform).rect;
         int paneHeight = Mathf.FloorToInt(pane.height);
         int maxRows = Mathf.Clamp((paneHeight - 460) / _componentRowHeight, 2, 5);
-        int listHeight = Math.Clamp(visibleParts.Length, 1, maxRows) * _componentRowHeight;
+        int listHeight = Math.Clamp(listedComponents.Length, 1, maxRows) * _componentRowHeight;
         int installedHeight =
             6 + 2 * ContentEditorCardView.ContentInset + _componentToolbarHeight + listHeight + 18;
         bool pinPartsList = settingsInset.x > 0 && paneHeight >= installedHeight + 240;
@@ -510,7 +526,7 @@ public sealed partial class ContentEditorFormView
             ref labelIndex
         );
 
-        bool framedSettings = pinPartsList && component != null;
+        bool framedSettings = pinPartsList && selectedComponent != null;
         if (framedSettings)
         {
             const int inset = ContentEditorCardView.ContentInset;
@@ -541,7 +557,7 @@ public sealed partial class ContentEditorFormView
         if (partElement == null || selectedMount != null && componentPanel != ComponentPanel.Mount)
             modelPreview.ShowBounds(null, component: true, apply: null);
         placeShipComponentButton.gameObject.SetActive(
-            partElement != null
+            component != null
                 && (selectedMount == null || componentPanel == ComponentPanel.Mount)
                 && modelPreview.HasModel
         );
@@ -618,6 +634,11 @@ public sealed partial class ContentEditorFormView
                 ref fieldIndex,
                 ref labelIndex
             );
+        else
+        {
+            removeShipComponentButton.gameObject.SetActive(false);
+            previewWeaponButton.gameObject.SetActive(false);
+        }
         foreach (ContentEditorFieldView field in fieldViews.Skip(fieldIndex))
             field.Clear();
         foreach (ContentEditorCardView card in inspectorCards.Skip(cardIndex))
@@ -864,30 +885,67 @@ public sealed partial class ContentEditorFormView
         GetInspectorContentBounds(width, out float left, out float contentWidth);
         const int gap = 8;
         int removeWidth =
-            Mathf.CeilToInt(
-                removeShipComponentButton
-                    .GetComponentInChildren<TMP_Text>(true)
-                    .GetPreferredValues()
-                    .x
-            ) + 24;
-        bool inlineRemove = contentWidth >= removeWidth + 150 + gap;
+            component != null
+                ? Mathf.CeilToInt(
+                    removeShipComponentButton
+                        .GetComponentInChildren<TMP_Text>(true)
+                        .GetPreferredValues()
+                        .x
+                ) + 24
+                : 0;
+        int previewWidth =
+            modelPreview.Texture != null
+            && (SuperlaserSelected || component is Hardpoint { Banks.Count: > 0 })
+                ? 92
+                : 0;
+        int actionWidth =
+            removeWidth + previewWidth + (removeWidth > 0 && previewWidth > 0 ? gap : 0);
+        bool inlineActions = contentWidth >= actionWidth + 150 + gap;
         int headingHeight = PlaceLabel(
             label,
             labelIndex++,
             left,
             y,
-            inlineRemove ? contentWidth - removeWidth - gap : contentWidth,
+            inlineActions ? contentWidth - actionWidth - gap : contentWidth,
             true
         );
-        SetFormRect(
-            (RectTransform)removeShipComponentButton.transform,
-            inlineRemove ? left + contentWidth - removeWidth : left,
-            inlineRemove ? y : y + headingHeight,
-            removeWidth,
-            34
-        );
-        removeShipComponentButton.gameObject.SetActive(true);
-        y += (inlineRemove ? Mathf.Max(34, headingHeight) : headingHeight + 34) + gap;
+        int actionTop = inlineActions ? y : y + headingHeight;
+        float actionLeft = inlineActions ? left + contentWidth - actionWidth : left;
+        previewWeaponButton.gameObject.SetActive(previewWidth > 0);
+        if (previewWidth > 0)
+            SetFormRect(
+                (RectTransform)previewWeaponButton.transform,
+                actionLeft,
+                actionTop,
+                previewWidth,
+                34
+            );
+        removeShipComponentButton.gameObject.SetActive(removeWidth > 0);
+        if (removeWidth > 0)
+            SetFormRect(
+                (RectTransform)removeShipComponentButton.transform,
+                actionLeft + actionWidth - removeWidth,
+                actionTop,
+                removeWidth,
+                34
+            );
+        y = Mathf.Max(y + headingHeight, actionTop + (actionWidth > 0 ? 34 : 0)) + gap;
+        if (SuperlaserSelected)
+        {
+            y = Mathf.CeilToInt(
+                PlaceInspectorRows(
+                    ship.GetFields(part),
+                    left,
+                    y,
+                    contentWidth,
+                    ref fieldIndex,
+                    ref labelIndex,
+                    labelWidth: 144,
+                    sectionDepth: 2
+                )
+            );
+            return FinishSettings(y);
+        }
         if (component is Hardpoint hardpoint)
         {
             float buttonWidth =
@@ -1138,7 +1196,7 @@ public sealed partial class ContentEditorFormView
     {
         if (selectedRecord == null)
             return;
-        XElement[] parts = selectedRecord.GetShipComponents().ToArray();
+        XElement[] parts = selectedRecord.GetShipInspectorParts().ToArray();
         selectedComponent =
             (
                 selection.ComponentID == null

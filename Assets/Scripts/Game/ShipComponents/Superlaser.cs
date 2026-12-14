@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Numerics;
 using Rebellion.Util.Serialization;
 
 namespace Rebellion.Game.ShipComponents
@@ -9,7 +10,10 @@ namespace Rebellion.Game.ShipComponents
     [PersistableObject]
     public sealed class Superlaser
     {
-        public BillboardPosition BillboardPosition { get; set; }
+        /// <summary>
+        /// The firing point relative to the station center, along the battle axes in billboard widths.
+        /// </summary>
+        public Vector3? MuzzleOffset { get; set; }
 
         [PersistableCollectionItem(Name = "Path")]
         public List<string> FiringSoundPaths { get; set; }
@@ -24,30 +28,11 @@ namespace Rebellion.Game.ShipComponents
         internal Superlaser CreateCopy() =>
             new()
             {
-                BillboardPosition = BillboardPosition?.CreateCopy(),
+                MuzzleOffset = MuzzleOffset,
                 FiringSoundPaths = FiringSoundPaths == null ? null : new(FiringSoundPaths),
                 FiringEffect = FiringEffect?.CreateCopy(),
                 Beam = Beam?.CreateCopy(),
             };
-    }
-
-    /// <summary>
-    /// A point on a billboard, normalized from its lower-left corner.
-    /// </summary>
-    [PersistableObject]
-    public sealed class BillboardPosition
-    {
-        [PersistableAttribute]
-        public float X { get; set; }
-
-        [PersistableAttribute]
-        public float Y { get; set; }
-
-        /// <summary>
-        /// Copies the position independently of its owner.
-        /// </summary>
-        /// <returns>The copied position.</returns>
-        internal BillboardPosition CreateCopy() => (BillboardPosition)MemberwiseClone();
     }
 
     /// <summary>

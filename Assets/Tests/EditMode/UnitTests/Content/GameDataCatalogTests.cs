@@ -12,8 +12,8 @@ namespace Rebellion.Tests.Content
     [TestFixture]
     public sealed class GameDataCatalogTests
     {
-        [TestCase("<BillboardPosition X='1.1' Y='0'/>", "BillboardPosition")]
-        [TestCase("<BillboardPosition X='NaN' Y='0.5'/>", "BillboardPosition")]
+        [TestCase("<MuzzleOffset X='NaN' Y='0' Z='0'/>", "MuzzleOffset")]
+        [TestCase("<MuzzleOffset X='0' Y='0' Z='NaN'/>", "MuzzleOffset")]
         [TestCase("<Beam><Width>-0.1</Width></Beam>", "beam width")]
         [TestCase(
             "<FiringEffect><ModelPath>Pack/flash</ModelPath><FramePaths><Path>Pack/frame</Path></FramePaths></FiringEffect>",

@@ -1839,16 +1839,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                         or nameof(ShipModel.ConstructionBillboardImagePath)
             )
             .ToArray();
-        bool hasSuperlaser = selectedRecord.Element.Element(nameof(CapitalShip.Superlaser)) != null;
-        string billboard = hasSuperlaser
-            ? billboards
-                .FirstOrDefault(field => field.MemberName == nameof(ShipModel.BillboardImagePath))
-                ?.Value
-            : null;
-        bool showBillboard =
-            !string.IsNullOrWhiteSpace(billboard) && string.IsNullOrWhiteSpace(model.Value);
-        bool showModel =
-            showBillboard || billboards.Length == 0 || !string.IsNullOrWhiteSpace(model.Value);
+        bool showModel = billboards.Length == 0 || !string.IsNullOrWhiteSpace(model.Value);
         (RectInt bounds, Vector2 inset) = MeasureShipViewer();
         bool hullBounds = selectedRecord.Kind == nameof(CapitalShip);
         bool hasSettings = settings.Length > 0 || sprites != null || hullBounds;
@@ -1872,15 +1863,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         int bottom = 6;
         if (showModel)
         {
-            int cardBottom = RenderModelCard(
-                model,
-                bounds,
-                editingComponents: false,
-                superlaser: hasSuperlaser,
-                billboard: showBillboard ? billboard : null
-            );
-            if (!showBillboard)
-                PlaceModelDetailSelector(sprites != null && string.IsNullOrWhiteSpace(model.Value));
+            int cardBottom = RenderModelCard(model, bounds, editingComponents: false);
+            PlaceModelDetailSelector(sprites != null && string.IsNullOrWhiteSpace(model.Value));
             if (!beside)
                 bottom = cardBottom + 8;
         }
@@ -2025,17 +2009,13 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// <param name="editingComponents">Whether placement controls are available.</param>
     /// <param name="hardpointSelected">Whether the selected component is a hardpoint.</param>
     /// <param name="showWeaponRange">Whether the hardpoint has a selected bank.</param>
-    /// <param name="superlaser">Whether the ship can preview a superlaser shot.</param>
-    /// <param name="billboard">The completed battle station image.</param>
     /// <returns>The position below the model card.</returns>
     private int RenderModelCard(
         ContentPackEditorField model,
         RectInt bounds,
         bool editingComponents,
         bool hardpointSelected = false,
-        bool showWeaponRange = false,
-        bool superlaser = false,
-        string billboard = null
+        bool showWeaponRange = false
     )
     {
         const int left = 4;
@@ -2051,6 +2031,10 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             ? null
             : model.GetMediaAddress(model.Value);
         ShipModel artwork = model?.Record.ReadShipModel();
+        string billboard =
+            editingComponents && (address == null || SuperlaserSelected)
+                ? artwork?.BillboardImagePath
+                : null;
         if (artwork != null)
             artwork.ModelPath = address;
         bool fighter = model?.Record.Kind == nameof(Starfighter);
@@ -2101,26 +2085,16 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         resetModelViewButton.gameObject.SetActive(ready);
         fitCombatMapButton.gameObject.SetActive(editingComponents && showWeaponRange && hasModel);
         drawArcButton.gameObject.SetActive(editingComponents && hardpointSelected && hasModel);
-        previewWeaponButton.gameObject.SetActive(
-            ready
-                && (
-                    superlaser
-                    || editingComponents
-                        && showWeaponRange
-                        && componentPanel == ComponentPanel.Banks
-                )
-        );
         Button[] actions = (
             editingComponents
                 ? new[]
                 {
-                    previewWeaponButton,
                     changeModelButton,
                     resetModelViewButton,
                     fitCombatMapButton,
                     drawArcButton,
                 }
-                : new[] { previewWeaponButton, resetModelViewButton, changeModelButton }
+                : new[] { resetModelViewButton, changeModelButton }
         )
             .Where(button => button.gameObject.activeSelf)
             .ToArray();
@@ -2263,10 +2237,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     {
         if (!Commit() || selectedRecord == null)
             return;
-        Superlaser superlaser =
-            section == ContentEditorContentSections.ModelSection
-                ? selectedRecord.ReadShipSuperlaser()
-                : null;
+        Superlaser superlaser = SuperlaserSelected ? selectedRecord.ReadShipSuperlaser() : null;
         string factionPath = $"Factions/{selectedRecord.Catalog?.Faction}/";
         int factionIndex = Array.FindIndex(
             project?.Definition?.FactionPaths?.ToArray() ?? Array.Empty<string>(),

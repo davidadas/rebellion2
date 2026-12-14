@@ -57,6 +57,7 @@ public sealed class ContentPackEditorRecord
 
     internal XElement ShipComponents => Element.Element("Components");
     internal XElement ShipHardpoints => ShipComponents?.Element("Hardpoints");
+    internal XElement SuperlaserSettings => Element.Element(nameof(CapitalShip.Superlaser));
 
     /// <summary>
     /// Wraps an existing record in its owning working catalog.
@@ -92,6 +93,15 @@ public sealed class ContentPackEditorRecord
                     )
                     ?? Enumerable.Empty<XElement>()
             );
+
+    /// <summary>
+    /// Lists the physical parts and the station's separately commanded weapon.
+    /// </summary>
+    /// <returns>The rows shown in the Components tab.</returns>
+    internal IEnumerable<XElement> GetShipInspectorParts() =>
+        SuperlaserSettings is { } weapon
+            ? GetShipComponents().Prepend(weapon)
+            : GetShipComponents();
 
     /// <summary>
     /// Gets the ship's GLB address and creates its XML parent when edited.
@@ -173,7 +183,7 @@ public sealed class ContentPackEditorRecord
     /// <returns>The authored settings, when present.</returns>
     internal Superlaser ReadShipSuperlaser()
     {
-        XElement effect = Element.Element(nameof(CapitalShip.Superlaser));
+        XElement effect = SuperlaserSettings;
         if (effect == null)
             return null;
         using var reader = effect.CreateReader();

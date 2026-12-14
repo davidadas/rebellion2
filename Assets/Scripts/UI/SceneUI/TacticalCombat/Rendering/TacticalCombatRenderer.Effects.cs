@@ -89,32 +89,19 @@ namespace Rebellion.Tactical.Rendering
                 return;
             Superlaser settings = (station.Unit as CapitalShip)?.Superlaser;
             _effects.ShowBeam(
-                () => GetBillboardPosition(visual, settings?.BillboardPosition),
+                () =>
+                    TacticalCombatEffects.GetSuperlaserMuzzle(
+                        visual.Billboard == null
+                            ? visual.StationPosition ?? ToUnity(station.Position)
+                            : _modelRoot.InverseTransformPoint(visual.Billboard.position),
+                        visual.Billboard?.localScale.x ?? 1,
+                        settings
+                    ),
                 target,
                 settings?.Beam,
                 TacticalCombatSession.SuperlaserTravelSeconds,
                 _battleCamera,
                 visual.Billboard?.localScale.x ?? 1
-            );
-        }
-
-        /// <summary>
-        /// Resolves a point on the camera-facing ship artwork into the battle rendering frame.
-        /// </summary>
-        /// <param name="visual">The presented station.</param>
-        /// <param name="point">The authored point, measured from the lower-left corner.</param>
-        /// <returns>The live muzzle in encounter-local coordinates.</returns>
-        private Vector3 GetBillboardPosition(Visual visual, BillboardPosition point)
-        {
-            if (visual.Billboard == null || point is not { X: >= 0 and <= 1, Y: >= 0 and <= 1 })
-                return visual.StationPosition ?? ToUnity(visual.Unit.Position);
-            Transform billboard = visual.Billboard;
-            Vector3 offset = Vector3.Scale(
-                billboard.lossyScale,
-                new Vector3(point.X - 0.5f, point.Y - 0.5f, 0)
-            );
-            return _modelRoot.InverseTransformPoint(
-                billboard.position + _battleCamera.transform.rotation * offset
             );
         }
     }

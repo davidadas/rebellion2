@@ -1344,14 +1344,14 @@ namespace Rebellion.Tests.Tactical.Rendering
         }
 
         [UnityTest]
-        public IEnumerator ShowSuperlaser_UsesTheAuthoredBillboardMuzzleAndFiringEffect()
+        public IEnumerator ShowSuperlaser_UsesTheAuthoredMuzzleAndFiringEffect()
         {
             TacticalCombatSession encounter = CreateEncounter(_pack.GameData);
             CombatUnit source = encounter.BattleStation.Unit;
             var ship = (CapitalShip)source.Unit;
             Superlaser settings = ship.Superlaser = new Superlaser
             {
-                BillboardPosition = new BillboardPosition { X = 0.27f, Y = 0.69f },
+                MuzzleOffset = new(0, 0.22f, -0.18f),
                 FiringEffect = new CombatEffect
                 {
                     FramePaths = new() { ship.Model.BillboardImagePath },
@@ -1372,10 +1372,12 @@ namespace Rebellion.Tests.Tactical.Rendering
                 .Single(item => item.name == source.InstanceID)
                 .Find("Billboard");
             Transform beam = objects.Single(item => item.name == "Weapon beam");
-            BillboardPosition point = settings.BillboardPosition;
-            Vector3 muzzle = billboard.TransformPoint(
-                new Vector3(point.X - 0.5f, point.Y - 0.5f, 0)
-            );
+            Vector3 muzzle =
+                billboard.position + new Vector3(0, 0.22f, -0.18f) * billboard.localScale.x;
+            Assert.That(Vector3.Distance(beam.position, muzzle), Is.LessThan(0.001f));
+            view.Renderer.Camera.transform.rotation = Quaternion.Euler(20, 45, 0);
+            view.Renderer.RenderUnits();
+            view.Renderer.AdvanceEffects(0.1f);
             Assert.That(Vector3.Distance(beam.position, muzzle), Is.LessThan(0.001f));
 
             Transform flash = objects.Single(item => item.name == "Muzzle flash");

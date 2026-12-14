@@ -50,7 +50,7 @@ namespace Rebellion.Tests.Game.Units
             _capitalShip.CanDestroyPlanets = true;
             _capitalShip.Superlaser = new Superlaser
             {
-                BillboardPosition = new BillboardPosition { X = 0.35f, Y = 0.71f },
+                MuzzleOffset = new(0, 0.22f, -0.18f),
                 Beam = new BeamEffect { ColorHex = "#00FF00", Width = 0.01f },
                 FiringSoundPaths = new() { "Pack/Audio/superlaser" },
                 FiringEffect = new CombatEffect
@@ -64,8 +64,10 @@ namespace Rebellion.Tests.Game.Units
             var copy = (CapitalShip)_capitalShip.CreateCopy();
             XElement xml = XElement.Parse(SerializationHelper.Serialize(copy));
             CapitalShip restored = SerializationHelper.Deserialize<CapitalShip>(xml.ToString());
-            Assert.That(restored.Superlaser.BillboardPosition.X, Is.EqualTo(0.35f));
-            Assert.That(restored.Superlaser.BillboardPosition.Y, Is.EqualTo(0.71f));
+            Assert.That(
+                restored.Superlaser.MuzzleOffset.Value,
+                Is.EqualTo(new System.Numerics.Vector3(0, 0.22f, -0.18f))
+            );
             Assert.That(restored.Superlaser.Beam.ColorHex, Is.EqualTo("#00FF00"));
             Assert.That(restored.Superlaser.Beam.Width, Is.EqualTo(0.01f));
             CollectionAssert.AreEqual(
@@ -79,10 +81,10 @@ namespace Rebellion.Tests.Game.Units
 
             restored.Superlaser.FiringSoundPaths.Clear();
             copy.Superlaser.FiringEffect.FramePaths.Clear();
-            copy.Superlaser.BillboardPosition.X = 0;
+            copy.Superlaser.MuzzleOffset = null;
             Assert.That(_capitalShip.Superlaser.FiringSoundPaths, Has.Count.EqualTo(1));
             Assert.That(_capitalShip.Superlaser.FiringEffect.FramePaths, Has.Count.EqualTo(2));
-            Assert.That(_capitalShip.Superlaser.BillboardPosition.X, Is.EqualTo(0.35f));
+            Assert.That(_capitalShip.Superlaser.MuzzleOffset, Is.Not.Null);
         }
 
         [Test]

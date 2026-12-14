@@ -457,7 +457,7 @@ public sealed partial class ContentEditorShipModelPreview
             float mapRadius = _mapDepth * Mathf.Sqrt(0.5f);
             fit = Mathf.Max(fit, 1.12f * Mathf.Max(mapRadius, SelectedWeaponRange) / safeAspect);
         }
-        camera.transform.position = center - Vector3.forward * (modelRadius * 3f + 1f);
+        camera.transform.position = center - camera.transform.forward * (modelRadius * 3f + 1f);
         camera.orthographicSize = Mathf.Max(0.01f, fit / zoom);
     }
 

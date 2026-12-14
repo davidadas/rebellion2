@@ -46,7 +46,10 @@ public sealed partial class ContentEditorShipModelPreview
         modelCenter = previewBillboard.position;
         modelRadius = scale * Mathf.Sqrt(0.5f);
         placementViewExtents = Vector2.one * (scale * 0.5f);
-        camera.transform.rotation = Quaternion.identity;
+        camera.transform.rotation = string.IsNullOrWhiteSpace(billboardAddress)
+            ? Quaternion.identity
+            : Quaternion.Euler(0, -45, 0);
+        previewBillboard.rotation = camera.transform.rotation;
         camera.farClipPlane = modelRadius * 5f + 2f;
         zoom = 1;
         CreateTexture();
@@ -76,7 +79,7 @@ public sealed partial class ContentEditorShipModelPreview
     }
 
     /// <summary>
-    /// Loads and plays one discharge using the working content pack's assets.
+    /// Loads and plays one weapon volley using the working content pack's assets.
     /// </summary>
     /// <param name="superlaser">The station settings, when previewing the superlaser.</param>
     /// <param name="factionIndex">The faction's default projectile color index.</param>
@@ -115,16 +118,26 @@ public sealed partial class ContentEditorShipModelPreview
                 request.Token.ThrowIfCancellationRequested();
             }
 
+            Hardpoint mount = SelectedMount;
             Vector3 origin =
                 superlaser == null
-                    ? GetWeaponMuzzle(SelectedMount)
-                    : GetSuperlaserMuzzle(superlaser);
+                    ? GetWeaponMuzzle(
+                        mount,
+                        bank.FiringSequence?.FirstOrDefault()?.Muzzles?.FirstOrDefault()
+                            ?? mount.Muzzles?.FirstOrDefault()
+                    )
+                    : TacticalCombatEffects.GetSuperlaserMuzzle(
+                        modelCenter,
+                        previewBillboard != null ? previewBillboard.localScale.x : 1,
+                        superlaser
+                    );
             Vector3 muzzle = camera.WorldToViewportPoint(origin);
             Vector3 destination = GetPreviewTarget(origin, muzzle, superlaser != null);
             if (superlaser == null)
-                effects.ShowProjectile(
+                effects.ShowVolley(
                     bank,
-                    rig.InverseTransformPoint(origin),
+                    mount.Muzzles,
+                    muzzlePath => rig.InverseTransformPoint(GetWeaponMuzzle(mount, muzzlePath)),
                     rig.InverseTransformPoint(destination),
                     factionIndex
                 );
@@ -167,7 +180,9 @@ public sealed partial class ContentEditorShipModelPreview
         Vector3 end = new(
             superlaser || muzzle.x >= 0.5f ? 0.06f : 0.94f,
             Mathf.Clamp(muzzle.y + 0.12f, 0.1f, 0.9f),
-            muzzle.z
+            superlaser && previewBillboard != null
+                ? muzzle.z - previewBillboard.localScale.x * 0.5f
+                : muzzle.z
         );
         if (!superlaser && previewBillboard == null && SelectedMount is { } mount)
         {
@@ -186,11 +201,12 @@ public sealed partial class ContentEditorShipModelPreview
     }
 
     /// <summary>
-    /// Resolves the first modeled muzzle or the hardpoint's position.
+    /// Resolves a modeled muzzle or the hardpoint's position.
     /// </summary>
     /// <param name="mount">The selected hardpoint.</param>
+    /// <param name="path">The muzzle node relative to the mounted model.</param>
     /// <returns>The emitter in world coordinates.</returns>
-    private Vector3 GetWeaponMuzzle(Hardpoint mount)
+    private Vector3 GetWeaponMuzzle(Hardpoint mount, string path)
     {
         if (previewBillboard != null)
             return previewBillboard.TransformPoint(new Vector3(0, 0, -0.01f));
@@ -198,30 +214,10 @@ public sealed partial class ContentEditorShipModelPreview
             ? component.Model.ModelRoot
             : ContentModelInstance.FindNode(instance?.ModelRoot, mount.ModelNodePath)
                 ?? instance?.ModelRoot;
-        Transform muzzle = mount
-            .Muzzles?.Select(path => ContentModelInstance.FindNode(root, path))
-            .FirstOrDefault(node => node != null);
+        Transform muzzle = ContentModelInstance.FindNode(root, path);
         return muzzle != null
             ? muzzle.position
             : GetComponentWorldPosition(ComponentPosition(selectedHardpoint).GetValueOrDefault());
-    }
-
-    /// <summary>
-    /// Projects the authored point onto the completed station image.
-    /// </summary>
-    /// <param name="superlaser">The station's authored shot settings.</param>
-    /// <returns>The emitter in world coordinates.</returns>
-    private Vector3 GetSuperlaserMuzzle(Superlaser superlaser)
-    {
-        if (previewBillboard == null)
-            return modelCenter;
-        BillboardPosition point = superlaser.BillboardPosition
-            is { X: >= 0 and <= 1, Y: >= 0 and <= 1 } authored
-            ? authored
-            : null;
-        return previewBillboard.TransformPoint(
-            new Vector3((point?.X ?? 0.5f) - 0.5f, (point?.Y ?? 0.5f) - 0.5f, -0.001f)
-        );
     }
 
     /// <summary>
@@ -244,7 +240,7 @@ public sealed partial class ContentEditorShipModelPreview
     /// <summary>
     /// Cancels effect loading and releases the displayed discharge.
     /// </summary>
-    private void StopWeaponPreview()
+    internal void StopWeaponPreview()
     {
         pendingWeaponPreview?.Cancel();
         pendingWeaponPreview = null;

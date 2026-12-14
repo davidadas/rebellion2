@@ -20,7 +20,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         private const string _officerFinder = "Finder window (officers)";
 
         [UnityTest]
-        public IEnumerator Model_PreviewFiresSuperlaserFromTheAuthoredBillboardPoint()
+        public IEnumerator Components_PreviewFiresSuperlaserFromTheAuthoredMuzzle()
         {
             RequireGraphics();
             ContentEditorShipModelPreview shipPreview =
@@ -57,7 +57,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             ship.Element("Superlaser")?.Remove();
             ship.Add(
                 XElement.Parse(
-                    "<Superlaser><BillboardPosition X='0.25' Y='0.75'/><Beam><ColorHex>#00FF00</ColorHex></Beam></Superlaser>"
+                    "<Superlaser><MuzzleOffset X='0' Y='0.22' Z='-0.18'/><Beam><ColorHex>#00FF00</ColorHex></Beam></Superlaser>"
                 )
             );
             project.SetDocumentText(roster, document.ToString());
@@ -70,13 +70,18 @@ namespace Rebellion.Tests.ContentEditor.UI
                     .Records.Single(record => record.ID == station.ID)
             );
             view.GetComponentsInChildren<Button>()
-                .Single(button => button.name == "ModelTab")
+                .Single(button => button.name == "ComponentsTab")
                 .onClick.Invoke();
             Button preview = view.GetComponentsInChildren<Button>(true)
                 .Single(button => button.name == "PreviewWeapon");
             for (int frame = 0; frame < 60 && !preview.gameObject.activeInHierarchy; frame++)
                 yield return null;
             Assert.IsTrue(preview.gameObject.activeInHierarchy && preview.interactable);
+            Assert.That(
+                view.GetComponentsInChildren<ContentEditorComponentRowView>()
+                    .Any(row => row.GetComponentInChildren<TMP_Text>().text == "Superlaser"),
+                Is.True
+            );
             Assert.That(preview.GetComponentInChildren<TMP_Text>().text, Is.EqualTo("Preview"));
             MeshRenderer billboard = view.GetComponentsInChildren<MeshRenderer>()
                 .Single(renderer => renderer.name == "Preview billboard");
@@ -87,9 +92,12 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .Single(renderer => renderer.name == "Beam geometry");
             Assert.That(beam.sharedMaterial.color, Is.EqualTo(Color.green));
             Assert.That(beam.gameObject.layer, Is.EqualTo(billboard.gameObject.layer));
-            Vector3 muzzle = billboard.transform.InverseTransformPoint(beam.transform.position);
-            Assert.That(muzzle.x, Is.EqualTo(-0.25f).Within(0.001f));
-            Assert.That(muzzle.y, Is.EqualTo(0.25f).Within(0.001f));
+            Vector3 muzzle =
+                (beam.transform.position - billboard.transform.position)
+                / billboard.transform.localScale.x;
+            Assert.That(muzzle.x, Is.Zero.Within(0.001f));
+            Assert.That(muzzle.y, Is.EqualTo(0.22f).Within(0.001f));
+            Assert.That(muzzle.z, Is.EqualTo(-0.18f).Within(0.001f));
             Assert.That(roster.Text, Is.EqualTo(authored));
         }
 

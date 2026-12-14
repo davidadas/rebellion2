@@ -919,8 +919,6 @@ public static class ContentPackEditorPrefabBuilder
 
         RectTransform actions = Layer("ModelActions", card.transform);
         Assign(form, "modelActions", actions);
-        Button previewWeapon = Button("PreviewWeapon", actions, "Preview");
-        Assign(form, "previewWeaponButton", previewWeapon);
         Button resetView = Button("ResetModelView", actions, "Reset view");
         Assign(form, "resetModelViewButton", resetView);
         Assign(form, "resetModelViewLabel", resetView.GetComponentInChildren<TMP_Text>());
@@ -1191,6 +1189,8 @@ public static class ContentPackEditorPrefabBuilder
         add.gameObject.SetActive(false);
         Button remove = PlainButton("RemoveShipComponent", parent, "Remove component");
         remove.gameObject.SetActive(false);
+        Button preview = Button("PreviewWeapon", parent, "Preview");
+        preview.gameObject.SetActive(false);
         Button place = Button("PlaceShipComponent", parent, "Place on hull");
         place.gameObject.SetActive(false);
         TMP_Dropdown filter = Dropdown("ComponentFilter", parent);
@@ -1199,6 +1199,7 @@ public static class ContentPackEditorPrefabBuilder
         Assign(form, "componentRowTemplate", row);
         Assign(form, "addShipComponentButton", add);
         Assign(form, "removeShipComponentButton", remove);
+        Assign(form, "previewWeaponButton", preview);
         Assign(form, "placeShipComponentButton", place);
         Assign(form, "componentFilterDropdown", filter);
         Button[] panels =

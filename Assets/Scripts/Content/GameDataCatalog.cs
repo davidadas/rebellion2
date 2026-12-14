@@ -149,11 +149,15 @@ public sealed class GameDataCatalog
                 ValidateSoundPaths(superlaser.FiringSoundPaths, $"{location} firing sound");
                 ValidateEffectAssets(superlaser.FiringEffect, $"{location} firing effect");
                 if (
-                    superlaser.BillboardPosition is { } point
-                    && !(point is { X: >= 0 and <= 1, Y: >= 0 and <= 1 })
+                    superlaser.MuzzleOffset is { } point
+                    && !(
+                        float.IsFinite(point.X)
+                        && float.IsFinite(point.Y)
+                        && float.IsFinite(point.Z)
+                    )
                 )
                     throw new InvalidDataException(
-                        $"{location} BillboardPosition must be between 0 and 1 on each axis."
+                        $"{location} MuzzleOffset must have finite values on all three axes."
                     );
                 if (superlaser.Beam is { } beam && (!float.IsFinite(beam.Width) || beam.Width < 0))
                     throw new InvalidDataException(

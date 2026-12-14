@@ -61,6 +61,47 @@ namespace Rebellion.Tests.Tactical.Rendering
         }
 
         [Test]
+        public void ShowVolley_AuthoredFiringSequence_FiresAllMuzzlesAtEachStep()
+        {
+            WeaponBank bank = new()
+            {
+                FireIntervalSeconds = 0.2f,
+                FiringSequence = new()
+                {
+                    new()
+                    {
+                        Muzzles = new() { "Top", "Bottom" },
+                    },
+                    new() { Muzzles = new() { "Center" } },
+                },
+            };
+            _effects.ShowVolley(
+                bank,
+                null,
+                path =>
+                    path switch
+                    {
+                        "Top" => Vector3.up,
+                        "Bottom" => Vector3.down,
+                        _ => Vector3.zero,
+                    },
+                Vector3.forward * 5,
+                0
+            );
+            MeshRenderer[] first = _root.GetComponentsInChildren<MeshRenderer>();
+            Assert.That(first, Has.Length.EqualTo(2));
+            Assert.That(
+                first.Select(shot => shot.transform.position),
+                Is.EquivalentTo(new[] { Vector3.up, Vector3.down })
+            );
+
+            _effects.Advance(0.19f);
+            Assert.That(_root.GetComponentsInChildren<MeshRenderer>(), Has.Length.EqualTo(2));
+            _effects.Advance(0.02f);
+            Assert.That(_root.GetComponentsInChildren<MeshRenderer>(), Has.Length.EqualTo(3));
+        }
+
+        [Test]
         public void Advance_Torpedo_RemainsVisibleUntilTwoSecondLifetimeExpires()
         {
             TacticalCombatShot shot = CreateShot(HardpointWeaponType.TorpedoLauncher);
