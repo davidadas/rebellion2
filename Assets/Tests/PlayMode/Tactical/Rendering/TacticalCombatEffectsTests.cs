@@ -64,7 +64,7 @@ namespace Rebellion.Tests.Tactical.Rendering
         [TestCase(false, 0.25f, 4)]
         [TestCase(true, 0f, 4)]
         [TestCase(false, 0f, 1)]
-        public void ShowVolley_UsesCombatShotTimingAndCyclesMuzzles(
+        public void ShowVolley_TimedAndBatteryBanks_MatchCombatTimingAndMuzzleOrder(
             bool timed,
             float interval,
             int shotCount
