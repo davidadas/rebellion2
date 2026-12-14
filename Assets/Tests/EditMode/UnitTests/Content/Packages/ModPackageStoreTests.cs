@@ -423,13 +423,21 @@ namespace Rebellion.Tests.Content.Packages
             InstalledModPackage oldParent = store
                 .GetInstalled()
                 .Single(package => package.Name == "Base");
+            InstalledModPackage newParent = store
+                .GetInstalled()
+                .Single(package => package.Name == "Other");
 
             store.Uninstall(oldParent, Array.Empty<string>());
 
             Assert.That(store.GetInstalled().Any(package => package.Name == "Base"), Is.False);
             Assert.That(
                 ContentPackLoader.CreatePackResolver(contentRoot, "Child").PackRootPaths.Last(),
-                Does.Contain("Other")
+                Is.EqualTo(
+                    Path.Combine(
+                        ContentFileResolver.ResolveModsRootPath(contentRoot),
+                        newParent.Content.Single().Folder
+                    )
+                )
             );
         }
 
@@ -456,11 +464,12 @@ namespace Rebellion.Tests.Content.Packages
                         if (message != "Installing prepared packages")
                             return;
                         string staged = Directory
-                            .EnumerateDirectories(
+                            .EnumerateFiles(
                                 Path.GetDirectoryName(store.Catalog.CachePath),
-                                "Child-*",
+                                "pack.xml",
                                 SearchOption.AllDirectories
                             )
+                            .Select(Path.GetDirectoryName)
                             .Single(path =>
                                 Path.GetFileName(Path.GetDirectoryName(path)) == "payload"
                             );

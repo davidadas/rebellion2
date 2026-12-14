@@ -1004,7 +1004,8 @@ public sealed class ModPackageStore
                 throw new InvalidDataException(
                     "The archive declares the same content ID more than once: " + content.ID
                 );
-            content.Folder = content.ID + "-" + ReleaseKey(content);
+            // Keep the installed path compact even when the authored ID is long.
+            content.Folder = ReleaseKey(content)[..24];
             if (root == extracted && File.Exists(manifestPath))
                 File.Delete(manifestPath);
             Directory.Move(root, Path.Combine(payload, content.Folder));
