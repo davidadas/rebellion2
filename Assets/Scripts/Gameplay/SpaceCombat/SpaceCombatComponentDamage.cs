@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Rebellion.Game.Combat;
-using Rebellion.Game.Results;
 using Rebellion.Game.ShipComponents;
 using Rebellion.Util.Random;
 
@@ -17,7 +16,7 @@ namespace Rebellion.Gameplay
         private const int _driveSystem = (int)TacticalShipSystem.Hyperdrive;
         private readonly List<ShipComponent>[] _parts = new List<ShipComponent>[_driveSystem + 1];
         private readonly int[] _levels = new int[_driveSystem];
-        private readonly ShipComponentCollection _detachedParts;
+        private readonly bool _detached;
         private Dictionary<ShipComponent, double?> _changedHealth;
 
         /// <summary>
@@ -35,11 +34,6 @@ namespace Rebellion.Gameplay
                 return false;
             }
         }
-
-        /// <summary>
-        /// Checks whether the detached encounter left any of its tracked parts damaged.
-        /// </summary>
-        internal bool HasDamage => _changedHealth is { Count: > 0 };
 
         /// <summary>
         /// The current version of the set of working weapons.
@@ -60,11 +54,7 @@ namespace Rebellion.Gameplay
         /// <param name="detached">Whether local damage must leave the campaign unit untouched.</param>
         internal SpaceCombatComponentDamage(ShipComponentCollection components, bool detached)
         {
-            if (detached)
-            {
-                components.AssignMissingComponentIDs();
-                _detachedParts = components;
-            }
+            _detached = detached;
 
             foreach (ShipComponent part in components.EnumerateComponents())
             {
@@ -99,8 +89,7 @@ namespace Rebellion.Gameplay
             List<ShipComponent> parts = _parts[index];
             if (parts == null)
             {
-                // The resolver still uses these levels for target ordering within this encounter.
-                // With no installed part, there is no component health to carry back.
+                // Use these levels for target ordering even when the ship lacks this system.
                 int levels = (int)Math.Round(Math.Min(multiplier, _maximumSystemDamageLevel));
                 _levels[index] = Math.Min(_levels[index] + levels, _maximumSystemDamageLevel);
                 return;
@@ -154,30 +143,6 @@ namespace Rebellion.Gameplay
                     ChangeHealth(part, -damagePerPart);
 
             _levels[index] = GetLevel(parts);
-        }
-
-        /// <summary>
-        /// Returns the new conditions of the parts damaged during the encounter.
-        /// </summary>
-        /// <returns>The changed component health, or null when every part retained its condition.</returns>
-        internal ComponentDamageResult[] CaptureChanges()
-        {
-            if (!HasDamage)
-                return null;
-
-            ComponentDamageResult[] changes = new ComponentDamageResult[_changedHealth.Count];
-            int index = 0;
-            foreach (ShipComponent part in _detachedParts.EnumerateComponents())
-            {
-                if (!_changedHealth.TryGetValue(part, out double? health))
-                    continue;
-                changes[index++] = new()
-                {
-                    ComponentID = part.ComponentID,
-                    CurrentHealth = health ?? part.Health,
-                };
-            }
-            return changes;
         }
 
         /// <summary>
@@ -308,7 +273,7 @@ namespace Rebellion.Gameplay
         /// <param name="health">The current condition, or null for full health.</param>
         private void SetHealth(ShipComponent part, double? health)
         {
-            if (_detachedParts == null)
+            if (!_detached)
                 part.CurrentHealth = health;
             else if (part.CurrentHealth == health)
                 _changedHealth?.Remove(part);

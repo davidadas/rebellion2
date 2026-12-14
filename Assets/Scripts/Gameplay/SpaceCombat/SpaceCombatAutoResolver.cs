@@ -734,8 +734,7 @@ namespace Rebellion.Gameplay
             foreach (CapitalShipState ship in ships)
             {
                 int hullAfter = GetCommittedHullStrength(ship);
-                ComponentDamageResult[] damage = ship.ComponentDamage.CaptureChanges();
-                if (hullAfter >= ship.InitialHull && damage == null)
+                if (hullAfter >= ship.InitialHull)
                     continue;
 
                 result.ShipDamage.Add(
@@ -744,7 +743,6 @@ namespace Rebellion.Gameplay
                         Ship = ship.Ship,
                         HullBefore = ship.InitialHull,
                         HullAfter = hullAfter,
-                        ComponentDamage = damage,
                     }
                 );
             }
@@ -852,16 +850,15 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Returns whether a resolved tactical unit sustained damage.
+        /// Reports damage carried into the campaign.
         /// </summary>
         /// <param name="unit">The resolved tactical unit.</param>
-        /// <returns>True when the unit has hull, component, or squadron damage.</returns>
+        /// <returns>True when the unit has lasting hull, component, or squadron damage.</returns>
         private static bool IsDamaged(TacticalUnit unit)
         {
             return unit switch
             {
                 CapitalShipState ship => ship.CurrentHull < ship.Ship.MaxHullStrength
-                    || ship.ComponentDamage.HasDamage
                     || ship.Ship.HasDamagedComponents,
                 StarfighterState fighter => fighter.CurrentSquadronSize
                     < fighter.InitialSquadronSize,
