@@ -111,6 +111,21 @@ namespace Rebellion.Tests.Content.Packages
             );
         }
 
+        [Test]
+        public async Task InstallLocalAsync_LongContentID_UsesBoundedFolderNameAsync()
+        {
+            string archive = CreateArchive("LongContentID", nativeID: new string('a', 160));
+
+            InstalledModPackage installed = await store.InstallLocalAsync(
+                archive,
+                Array.Empty<string>(),
+                null,
+                CancellationToken.None
+            );
+
+            Assert.That(installed.Content.Single().Folder, Has.Length.EqualTo(24));
+        }
+
         [TestCase(false, "1.0.0")]
         [TestCase(true, "1.0.0")]
         [TestCase(true, "2.0.0")]
@@ -2017,11 +2032,13 @@ namespace Rebellion.Tests.Content.Packages
         /// <param name="name">The content identity and archive name.</param>
         /// <param name="version">The distribution release.</param>
         /// <param name="nativeVersion">An optional native release distinct from its distribution.</param>
+        /// <param name="nativeID">An optional native identifier distinct from the archive name.</param>
         /// <returns>The fixture-owned archive path.</returns>
         private string CreateArchive(
             string name,
             string version = "1.0.0",
-            string nativeVersion = null
+            string nativeVersion = null,
+            string nativeID = null
         )
         {
             string source = Path.Combine(folder, name + "-" + version + "-source");
@@ -2030,7 +2047,7 @@ namespace Rebellion.Tests.Content.Packages
                 Path.Combine(source, "pack.xml"),
                 new ContentPackDefinition
                 {
-                    ID = name,
+                    ID = nativeID ?? name,
                     DisplayName = name,
                     Version = nativeVersion ?? version,
                 }

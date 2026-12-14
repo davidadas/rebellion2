@@ -20,6 +20,10 @@ public sealed class ModPackageStore
     private const int _maximumArchiveEntries = 100000;
     private const long _maximumExtractedBytes = 16L * 1024 * 1024 * 1024;
     private const long _maximumEntryBytes = 4L * 1024 * 1024 * 1024;
+
+    // The 96-bit prefix saves at least 42 characters over the content ID plus the full SHA-256 hash.
+    // That leaves more room for staging directories and nested files under Windows MAX_PATH.
+    private const int _managedFolderHashLength = 24;
     private readonly string _contentRoot;
     private readonly string _packsRoot;
     private readonly string _modsRoot;
@@ -1004,8 +1008,7 @@ public sealed class ModPackageStore
                 throw new InvalidDataException(
                     "The archive declares the same content ID more than once: " + content.ID
                 );
-            // Keep the installed path compact even when the authored ID is long.
-            content.Folder = ReleaseKey(content)[..24];
+            content.Folder = ReleaseKey(content)[.._managedFolderHashLength];
             if (root == extracted && File.Exists(manifestPath))
                 File.Delete(manifestPath);
             Directory.Move(root, Path.Combine(payload, content.Folder));
