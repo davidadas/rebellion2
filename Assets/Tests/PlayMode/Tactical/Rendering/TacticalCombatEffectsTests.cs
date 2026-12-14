@@ -358,7 +358,8 @@ namespace Rebellion.Tests.Tactical.Rendering
                 target,
                 new BeamEffect { ColorHex = "#34AA78", Width = 0.08f },
                 TacticalCombatSession.SuperlaserTravelSeconds,
-                camera: null
+                camera: null,
+                muzzleScale: 1
             );
 
         [UnityTest]
@@ -394,7 +395,7 @@ namespace Rebellion.Tests.Tactical.Rendering
             camera.transform.rotation = Quaternion.Euler(10, 20, 0);
             CombatUnit target = CreateShot(HardpointWeaponType.Turbolaser).Target;
             Vector3 muzzlePosition = new(1, 2, 3);
-            _effects.ShowBeam(() => muzzlePosition, target, null, 1, camera);
+            _effects.ShowBeam(() => muzzlePosition, target, null, 1, camera, 1);
             MeshRenderer flash = _root
                 .GetComponentsInChildren<MeshRenderer>()
                 .Single(renderer => renderer.name == "Muzzle flash");
@@ -438,25 +439,13 @@ namespace Rebellion.Tests.Tactical.Rendering
             preparing.GetAwaiter().GetResult();
 
             CombatUnit target = CreateShot(HardpointWeaponType.Turbolaser).Target;
-            Transform billboard = new GameObject("Station artwork").transform;
-            billboard.SetParent(_root.transform, false);
-            billboard.rotation = Quaternion.Euler(17, 35, 0);
-            _effects.ShowBeam(() => Vector3.up, target, null, 0.25f, null, billboard);
+            _effects.ShowBeam(() => Vector3.up, target, null, 0.25f, null, 1);
             var player = _root.GetComponentInChildren<Animation>();
             Assert.That(player, Is.Not.Null);
             Assert.That(player.IsPlaying("Muzzle"), Is.True);
-            Assert.That(
-                Quaternion.Angle(player.transform.rotation, billboard.rotation),
-                Is.LessThan(0.01f)
-            );
-            billboard.rotation = Quaternion.Euler(43, -30, 0);
             _effects.Advance(0.3f);
             Assert.That(_root.GetComponentInChildren<MeshRenderer>().enabled, Is.False);
             Assert.That(player.gameObject.activeInHierarchy, Is.True);
-            Assert.That(
-                Quaternion.Angle(player.transform.rotation, billboard.rotation),
-                Is.LessThan(0.01f)
-            );
             _effects.Advance(0.25f);
             yield return null;
             Assert.IsTrue(player == null);

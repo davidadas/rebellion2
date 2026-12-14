@@ -44,25 +44,20 @@ namespace Rebellion.Tactical.Rendering
         internal bool IsPlaying => _active.Count > 0 || _bursts.Count > 0 || _previewShots != null;
 
         /// <summary>
-        /// Resolves the superlaser muzzle on the presented station artwork.
+        /// Resolves a superlaser muzzle in the station's battle frame.
         /// </summary>
         /// <param name="stationCenter">The center of the station artwork.</param>
-        /// <param name="billboard">The scene transform of the station artwork, when available.</param>
+        /// <param name="billboardWidth">The width of the station artwork in scene units.</param>
         /// <param name="settings">The station's authored firing settings.</param>
-        /// <returns>The emitter position in world coordinates.</returns>
+        /// <returns>The fixed 3D emitter position.</returns>
         internal static Vector3 GetSuperlaserMuzzle(
             Vector3 stationCenter,
-            Transform billboard,
+            float billboardWidth,
             Superlaser settings
-        )
-        {
-            if (settings?.MuzzleOffset is not { } offset)
-                return stationCenter;
-            Vector3 position = new(offset.X, offset.Y, offset.Z);
-            return billboard != null
-                ? billboard.TransformPoint(position)
-                : stationCenter + position;
-        }
+        ) =>
+            settings?.MuzzleOffset is { } offset
+                ? stationCenter + new Vector3(offset.X, offset.Y, offset.Z) * billboardWidth
+                : stationCenter;
 
         /// <summary>
         /// Creates the shared wireframe geometry and faction-colored beam materials.
@@ -336,15 +331,15 @@ namespace Rebellion.Tactical.Rendering
         /// <param name="appearance">The authored color and width.</param>
         /// <param name="travelSeconds">The duration from the fire command to impact.</param>
         /// <param name="camera">The camera that faces any sprite frames toward the player.</param>
-        /// <param name="billboard">The artwork whose placement and size the firing effect follows.</param>
+        /// <param name="muzzleScale">The world size of the art holding the muzzle.</param>
         public void ShowBeam(
             Func<Vector3> origin,
             CombatUnit target,
             BeamEffect appearance,
             float travelSeconds,
             Camera camera,
-            Transform billboard = null
-        ) => ShowBeam(origin, target, default, appearance, travelSeconds, camera, billboard);
+            float muzzleScale
+        ) => ShowBeam(origin, target, default, appearance, travelSeconds, camera, muzzleScale);
 
         /// <summary>
         /// Plays a superlaser shot between two fixed preview points.
@@ -353,13 +348,13 @@ namespace Rebellion.Tactical.Rendering
         /// <param name="destination">The demonstration target in the same frame.</param>
         /// <param name="appearance">The beam color and width.</param>
         /// <param name="camera">The camera facing the sprite frames.</param>
-        /// <param name="billboard">The artwork whose placement and size the firing effect follows.</param>
+        /// <param name="muzzleScale">The width of the art holding the muzzle.</param>
         internal void ShowBeam(
             Vector3 origin,
             Vector3 destination,
             BeamEffect appearance,
             Camera camera,
-            Transform billboard
+            float muzzleScale
         ) =>
             ShowBeam(
                 () => origin,
@@ -368,7 +363,7 @@ namespace Rebellion.Tactical.Rendering
                 appearance,
                 TacticalCombatSession.SuperlaserTravelSeconds,
                 camera,
-                billboard
+                muzzleScale
             );
 
         /// <summary>
@@ -380,7 +375,7 @@ namespace Rebellion.Tactical.Rendering
         /// <param name="appearance">The beam color and width.</param>
         /// <param name="travelSeconds">The beam's growth time in seconds.</param>
         /// <param name="camera">The camera facing the sprite frames.</param>
-        /// <param name="billboard">The artwork whose placement and size the firing effect follows.</param>
+        /// <param name="muzzleScale">The width of the art holding the muzzle.</param>
         private void ShowBeam(
             Func<Vector3> origin,
             CombatUnit target,
@@ -388,7 +383,7 @@ namespace Rebellion.Tactical.Rendering
             BeamEffect appearance,
             float travelSeconds,
             Camera camera,
-            Transform billboard
+            float muzzleScale
         )
         {
             Beam beam = Acquire();
@@ -404,7 +399,7 @@ namespace Rebellion.Tactical.Rendering
                     : 0.01f,
                 destination: destination
             );
-            beam.ExtendFrom(origin, _firingEffect, camera, billboard);
+            beam.ExtendFrom(origin, _firingEffect, camera, muzzleScale);
         }
 
         /// <summary>
@@ -690,7 +685,6 @@ namespace Rebellion.Tactical.Rendering
             private Func<Vector3> _getBeamOrigin;
             private TacticalCombatEffectAnimation _muzzleAnimation;
             private Camera _muzzleCamera;
-            private Transform _muzzleBillboard;
             private MeshRenderer _muzzleSprite;
             private GameObject _muzzle;
             private float _muzzleDuration;
@@ -788,12 +782,12 @@ namespace Rebellion.Tactical.Rendering
             /// <param name="getOrigin">Resolves the current muzzle position.</param>
             /// <param name="animation">The optional effect at the muzzle.</param>
             /// <param name="camera">The camera facing the sprite effect.</param>
-            /// <param name="billboard">The artwork whose orientation and size the effect follows.</param>
+            /// <param name="muzzleScale">The world size of the art holding the muzzle.</param>
             public void ExtendFrom(
                 Func<Vector3> getOrigin,
                 TacticalCombatEffectAnimation animation,
                 Camera camera,
-                Transform billboard
+                float muzzleScale
             )
             {
                 _getBeamOrigin = getOrigin;
@@ -801,7 +795,6 @@ namespace Rebellion.Tactical.Rendering
                     return;
                 _muzzleAnimation = animation;
                 _muzzleCamera = camera;
-                _muzzleBillboard = billboard;
                 if (animation.HasModel)
                     _muzzle = animation.InstantiateModel(Root.transform, loop: false);
                 else if (animation.Frames.Length != 0)
@@ -818,13 +811,13 @@ namespace Rebellion.Tactical.Rendering
                     _muzzleSprite.sharedMaterial = animation.Frames[0];
                     _muzzleSprite.shadowCastingMode = ShadowCastingMode.Off;
                     _muzzleSprite.receiveShadows = false;
+                    _muzzle.transform.rotation = camera.transform.rotation;
                 }
-                if (_muzzle != null && billboard != null)
-                    _muzzle.transform.localScale *= billboard.localScale.x;
+                if (_muzzle != null)
+                    _muzzle.transform.localScale *= muzzleScale;
                 _muzzleDuration = animation.DurationSeconds is > 0 and < float.PositiveInfinity
                     ? animation.DurationSeconds.Value
                     : 0.1f * animation.Frames.Length;
-                AdvanceMuzzle();
             }
 
             /// <summary>
@@ -841,15 +834,11 @@ namespace Rebellion.Tactical.Rendering
                     _muzzleSprite = null;
                     _muzzleAnimation = null;
                     _muzzleCamera = null;
-                    _muzzleBillboard = null;
                     return;
                 }
-                if (_muzzleBillboard != null)
-                    _muzzle.transform.rotation = _muzzleBillboard.rotation;
-                else if (_muzzleSprite != null)
-                    _muzzle.transform.rotation = _muzzleCamera.transform.rotation;
                 if (_muzzleSprite != null)
                 {
+                    _muzzle.transform.rotation = _muzzleCamera.transform.rotation;
                     Material[] frames = _muzzleAnimation.Frames;
                     int index = Mathf.Min(
                         frames.Length - 1,

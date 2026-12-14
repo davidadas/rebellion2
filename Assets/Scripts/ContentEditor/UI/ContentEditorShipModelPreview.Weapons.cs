@@ -46,7 +46,9 @@ public sealed partial class ContentEditorShipModelPreview
         modelCenter = previewBillboard.position;
         modelRadius = scale * Mathf.Sqrt(0.5f);
         placementViewExtents = Vector2.one * (scale * 0.5f);
-        camera.transform.rotation = Quaternion.identity;
+        camera.transform.rotation = string.IsNullOrWhiteSpace(billboardAddress)
+            ? Quaternion.identity
+            : Quaternion.Euler(0, -45, 0);
         previewBillboard.rotation = camera.transform.rotation;
         camera.farClipPlane = modelRadius * 5f + 2f;
         zoom = 1;
@@ -126,7 +128,7 @@ public sealed partial class ContentEditorShipModelPreview
                     )
                     : TacticalCombatEffects.GetSuperlaserMuzzle(
                         modelCenter,
-                        previewBillboard,
+                        previewBillboard != null ? previewBillboard.localScale.x : 1,
                         superlaser
                     );
             Vector3 muzzle = camera.WorldToViewportPoint(origin);
@@ -145,7 +147,7 @@ public sealed partial class ContentEditorShipModelPreview
                     rig.InverseTransformPoint(destination),
                     superlaser.Beam,
                     camera,
-                    previewBillboard
+                    previewBillboard != null ? previewBillboard.localScale.x : 1
                 );
             weaponPreview = effects;
             effects = null;

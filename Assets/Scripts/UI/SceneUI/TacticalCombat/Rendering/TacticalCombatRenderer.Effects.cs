@@ -90,21 +90,18 @@ namespace Rebellion.Tactical.Rendering
             Superlaser settings = (station.Unit as CapitalShip)?.Superlaser;
             _effects.ShowBeam(
                 () =>
-                    _modelRoot.InverseTransformPoint(
-                        TacticalCombatEffects.GetSuperlaserMuzzle(
-                            visual.Billboard?.position
-                                ?? _modelRoot.TransformPoint(
-                                    visual.StationPosition ?? ToUnity(station.Position)
-                                ),
-                            visual.Billboard,
-                            settings
-                        )
+                    TacticalCombatEffects.GetSuperlaserMuzzle(
+                        visual.Billboard == null
+                            ? visual.StationPosition ?? ToUnity(station.Position)
+                            : _modelRoot.InverseTransformPoint(visual.Billboard.position),
+                        visual.Billboard?.localScale.x ?? 1,
+                        settings
                     ),
                 target,
                 settings?.Beam,
                 TacticalCombatSession.SuperlaserTravelSeconds,
                 _battleCamera,
-                visual.Billboard
+                visual.Billboard?.localScale.x ?? 1
             );
         }
     }
