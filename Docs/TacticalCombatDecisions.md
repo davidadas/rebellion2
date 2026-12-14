@@ -65,7 +65,6 @@ Bring back the ship equipment model from the older 3D combat branch and preserve
 - Reuse the battle roster when building reports. Capture the extra report fields needed for cargo and personnel without making a second full copy of every unit.
 - Record active and requested group membership once each. Derive reverse lookups when applying multiplayer snapshots.
 - Share the equipment and component-damage representation used to enter and leave automatic and manual combat. Preserve each mode's simulation rules. Track auto-resolve's missing component damage as a separate source-parity fix.
-- Keep new auto-resolve subsystem damage local to the fight to preserve the campaign's existing auto-resolve balance. Played combat commits its own subsystem damage, including damage dealt before switching to an immediate result.
 - Restore the encounter, scheduler phase, clock, random stream, and queued work from the battle checkpoint. Verify paused-on-load behavior and compare resumed results with uninterrupted play. Manual campaign saves are disabled during an active battle.
 - Remove the unused `_torpedoStrength` field and the unused unit-level `TargetID` that only passes through snapshots. Keep the target fields used by actual orders and events.
 - Replace the seven ending flags in the completed network result with the information the receiving path uses. Preserve the separate local path that asks for an immediate result.

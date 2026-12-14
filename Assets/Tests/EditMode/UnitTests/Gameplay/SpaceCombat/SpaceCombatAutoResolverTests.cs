@@ -93,7 +93,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ApplyHyperdriveHit_DamagesPrimaryBeforeBackup()
+        public void ApplyHyperdriveHit_TwoWorkingDrives_DamagesPrimaryBeforeBackup()
         {
             var primary = new Hyperdrive { Rating = 80, Health = 20 };
             var backup = new Hyperdrive { Rating = 140, Health = 20 };
@@ -115,16 +115,25 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsNull(backup.CurrentHealth);
         }
 
-        [TestCase(99, false, false)]
-        [TestCase(99, true, true)]
-        [TestCase(85, false, true)]
+        [TestCase(99, 1, false, false)]
+        [TestCase(99, 0, false, true)]
+        [TestCase(99, 0.05, false, true)]
+        [TestCase(99, 0.15, false, false)]
+        [TestCase(99, 1, true, true)]
+        [TestCase(85, 1, false, true)]
         public void Resolve_SubsystemHit_WithdrawalRequiresAWorkingHyperdrive(
             int damageRoll,
+            double subsystemFactor,
             bool backupDrive,
             bool escapes
         )
         {
             CapitalShip attacker = CreateShip("attacker", 10000, 20);
+            foreach (var (_, bank) in attacker.Components.EnumerateWeaponBanks())
+                bank.Projectile.DamageFactors = new ProjectileDamageFactors
+                {
+                    Subsystem = subsystemFactor,
+                };
             CapitalShip target = CreateShip("target", 1000, 2);
             attacker.SublightSpeed = target.SublightSpeed = 4;
             var primary = new Hyperdrive { Rating = 80, Health = 2 };
