@@ -1123,6 +1123,27 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
+        public void Render_StrategyConfirmationWithRenamedFrame_UsesPrefabReferences()
+        {
+            var preview = view.GetComponentsInChildren<ContentEditorArtworkWindowPreview>(true)
+                .First(surface => surface.transform.Find("ConfirmDialogWindow") != null);
+            Transform dialog = preview.transform.Find("ConfirmDialogWindow");
+            RawImage background = dialog.Find("BackgroundImage").GetComponent<RawImage>();
+            Texture original = background.texture;
+            background.name = "Renamed frame";
+            var navigation = new ContentEditorNavigation();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(navigation.Find(ContentEditorContentSections.ConfirmationWindowPageKey));
+            TMP_Dropdown panels = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfacePanel");
+
+            panels.value = panels.options.FindIndex(option => option.text == "Strategy command");
+
+            Assert.That(dialog.gameObject.activeInHierarchy, Is.True);
+            Assert.That(background.texture, Is.SameAs(original));
+        }
+
+        [Test]
         public void Render_ConfirmationWindow_FramesOnlyTheDialogArtwork()
         {
             ContentEditorNavigation navigation = new();

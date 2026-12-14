@@ -217,22 +217,26 @@ public sealed class ModPackageStore
     /// <returns>The existing project folders not owned by an installation receipt.</returns>
     public string[] GetUnmanagedProjectFolders()
     {
-        HashSet<string> managed = new(
-            ReadRegistry()
-                .Packages.SelectMany(package => package.Content)
-                .Select(content => content.Folder),
-            StringComparer.OrdinalIgnoreCase
-        );
+        var managed = GetManagedDirectories().ToHashSet(StringComparer.OrdinalIgnoreCase);
         return Directory.Exists(_modsRoot)
             ? Directory
                 .EnumerateDirectories(_modsRoot)
-                .Where(folder =>
-                    !managed.Contains(Path.GetFileName(folder)) && HasDefinition(folder)
-                )
+                .Where(folder => !managed.Contains(folder) && HasDefinition(folder))
                 .OrderBy(folder => folder, StringComparer.Ordinal)
                 .ToArray()
             : Array.Empty<string>();
     }
+
+    /// <summary>
+    /// Lists the installation state directory and content folders owned by package receipts.
+    /// </summary>
+    /// <returns>The absolute paths reserved for package management.</returns>
+    public string[] GetManagedDirectories() =>
+        ReadRegistry()
+            .Packages.SelectMany(package => package.Content)
+            .Select(content => Path.Combine(_modsRoot, content.Folder))
+            .Prepend(_stateRoot)
+            .ToArray();
 
     /// <summary>
     /// Lists managed packages and manually installed native content without changing either.

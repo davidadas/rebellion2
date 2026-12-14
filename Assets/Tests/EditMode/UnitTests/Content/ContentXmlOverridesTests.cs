@@ -41,6 +41,27 @@ namespace Rebellion.Tests.Content
         }
 
         [Test]
+        public void Merge_InterfaceLayers_UpdatesByControlIdAndPreservesUnrelatedLayers()
+        {
+            const string baseline =
+                "<ContentPack><InterfaceLayers>"
+                + "<InterfaceLayer ID='Info'><Order>1</Order></InterfaceLayer>"
+                + "<InterfaceLayer ID='Close'><Order>2</Order></InterfaceLayer>"
+                + "</InterfaceLayers></ContentPack>";
+            const string overlay =
+                "<ContentPack Inherit='true'><InterfaceLayers>"
+                + "<InterfaceLayer ID='Close'><Order>4</Order></InterfaceLayer>"
+                + "</InterfaceLayers></ContentPack>";
+
+            var order = XElement
+                .Parse(ContentXmlOverrides.Merge(baseline, overlay))
+                .Descendants("InterfaceLayer")
+                .Select(layer => ((string)layer.Attribute("ID"), (int)layer.Element("Order")));
+
+            Assert.That(order, Is.EquivalentTo(new[] { ("Info", 1), ("Close", 4) }));
+        }
+
+        [Test]
         public void Merge_HardpointOverride_MatchesComponentID()
         {
             const string baseline =

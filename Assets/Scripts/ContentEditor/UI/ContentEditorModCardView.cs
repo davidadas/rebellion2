@@ -8,6 +8,8 @@ using UnityEngine.UI;
 /// </summary>
 public sealed class ContentEditorModCardView : SelectableListRowView
 {
+    private const double _listingClickCooldownSeconds = 0.75;
+
     [SerializeField]
     private RawImage hitArea;
 
@@ -44,6 +46,8 @@ public sealed class ContentEditorModCardView : SelectableListRowView
     private Action<ContentEditorModEntry> activate;
     private bool requiresInstallation;
     private bool bound;
+    private string lastOpenedListing;
+    private double listingClickAvailableAt;
     internal ContentEditorModEntry Entry { get; private set; }
 
     /// <summary>
@@ -162,8 +166,14 @@ public sealed class ContentEditorModCardView : SelectableListRowView
     private void OpenListing()
     {
         string url = Entry?.Listing?.package_url;
-        if (!string.IsNullOrWhiteSpace(url))
-            openListing?.Invoke(url);
+        if (!likeAction.IsInteractable() || string.IsNullOrWhiteSpace(url) || openListing == null)
+            return;
+        double now = Time.realtimeSinceStartupAsDouble;
+        if (url == lastOpenedListing && now < listingClickAvailableAt)
+            return;
+        lastOpenedListing = url;
+        listingClickAvailableAt = now + _listingClickCooldownSeconds;
+        openListing(url);
     }
 
     /// <summary>

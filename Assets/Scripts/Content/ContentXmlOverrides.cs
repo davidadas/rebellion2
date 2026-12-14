@@ -859,7 +859,10 @@ public static class ContentXmlOverrides
             or "Unit" => "TypeID",
             "Planet" or "GameEvent" or "Faction" or "MessageDefinition" => "InstanceID",
             "FactionTheme" => "FactionInstanceID",
-            "Trait" or nameof(WindowBackgroundArtwork) or nameof(ButtonArtworkOverride) => "ID",
+            "Trait"
+            or nameof(WindowBackgroundArtwork)
+            or nameof(ButtonArtworkOverride)
+            or nameof(InterfaceLayer) => "ID",
             "TacticalCombatHudImage" => "Key",
             "Cue" => nameof(TacticalCombatCue.Name),
             "Effect" => "EffectID",

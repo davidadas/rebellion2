@@ -31,6 +31,42 @@ namespace Rebellion.Tests.ContentEditor
         }
 
         [Test]
+        public void DeleteLocalProject_RegisteredLocalImport_PreservesPackageFolder()
+        {
+            const string id = "imported";
+            string folder = Path.Combine(ContentFileResolver.ResolveModsRootPath(contentRoot), id);
+            Directory.CreateDirectory(folder);
+            string manifest = Path.Combine(folder, "pack.xml");
+            File.WriteAllText(
+                manifest,
+                "<ContentPackage Type='Mod'><ID>imported</ID></ContentPackage>"
+            );
+            var registry = new ContentInstallationRegistry
+            {
+                Packages = new[]
+                {
+                    new InstalledModPackage
+                    {
+                        PackageID = "local-imported",
+                        Version = "1.0.0",
+                        Local = true,
+                        Content = new[]
+                        {
+                            new InstalledModContent { ID = id, Folder = id },
+                        },
+                    },
+                },
+            };
+            registry.Write(contentRoot);
+            var store = new ModPackageStore(contentRoot, new ThunderstoreClient());
+
+            Assert.Throws<IOException>(() =>
+                ContentPackEditorStorage.DeleteLocalProject(contentRoot, folder, store)
+            );
+            Assert.That(File.Exists(manifest), Is.True);
+        }
+
+        [Test]
         public void Save_OneReportPicture_ReopeningInheritsUpdatedBaseTextAndNewReports()
         {
             const string baseline =

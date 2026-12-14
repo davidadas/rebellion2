@@ -44,15 +44,15 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
         }
         if (window.TryGetComponent(out ConfirmDialogWindowView confirmation))
         {
+            var authored = confirmation.GetAuthoredArtwork();
             confirmation.Render(
                 new ConfirmDialogWindowRenderData(
                     0,
                     0,
                     GetTexture(assets, theme.ConfirmDialogTheme?.BackgroundImagePath)
-                        ?? window.Find("BackgroundImage").GetComponent<RawImage>().texture
-                            as Texture2D,
+                        ?? authored.Background,
                     GetTexture(assets, theme.ConfirmDialogTheme?.MoveTitleImagePath)
-                        ?? window.Find("TitleImage").GetComponent<RawImage>().texture as Texture2D,
+                        ?? authored.Title,
                     new[] { "Move this unit?" }
                 ),
                 takeFocus: false

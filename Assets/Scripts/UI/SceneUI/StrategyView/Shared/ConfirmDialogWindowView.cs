@@ -57,6 +57,7 @@ public sealed class ConfirmDialogWindowView : MonoBehaviour, IContentInitializab
     private readonly List<TextMeshProUGUI> lineTextFields = new List<TextMeshProUGUI>();
     private readonly List<string> renderedLines = new List<string>();
     private bool renderedAnyLines;
+    private (Texture2D Background, Texture2D Title)? authoredArtwork;
 
     /// <summary>
     /// Occurs when a choice request is raised.
@@ -67,6 +68,16 @@ public sealed class ConfirmDialogWindowView : MonoBehaviour, IContentInitializab
     /// Occurs when the view is destroyed.
     /// </summary>
     public event Action<ConfirmDialogWindowView> Destroyed;
+
+    /// <summary>
+    /// Captures the authored frame before the preview applies faction artwork.
+    /// </summary>
+    /// <returns>The frame textures supplied by the prefab.</returns>
+    public (Texture2D Background, Texture2D Title) GetAuthoredArtwork() =>
+        authoredArtwork ??= (
+            backgroundImage != null ? backgroundImage.texture as Texture2D : null,
+            titleImage != null ? titleImage.texture as Texture2D : null
+        );
 
     /// <summary>
     /// Verifies authored references and binds the two choice buttons.

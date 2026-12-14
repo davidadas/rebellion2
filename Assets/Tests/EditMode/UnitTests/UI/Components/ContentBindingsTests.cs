@@ -109,6 +109,24 @@ public sealed class ContentBindingsTests
     }
 
     [Test]
+    public void RequireTexture_InvalidButtonOverride_UsesBuiltInArtwork()
+    {
+        var pack = new ContentPackDefinition
+        {
+            ButtonArtwork = new()
+            {
+                new() { ID = _textureAddress, ImagePath = "/invalid.png" },
+            },
+        };
+        using ContentAssets assets = CreateContentAssets(pack);
+
+        Assert.That(
+            ContentBindings.RequireTexture(assets, _textureAddress),
+            Is.SameAs(assets.GetTexture(_textureAddress))
+        );
+    }
+
+    [Test]
     public void Apply_StrippedImageSprite_RestoresFromContent()
     {
         Sprite expectedSprite = CreateSprite();

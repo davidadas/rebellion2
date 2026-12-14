@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Rebellion.Util.Logging;
 using UnityEngine;
 
 /// <summary>
@@ -69,12 +70,20 @@ public static class ContentBindings
         string overrideAddress = (
             contentAssets as ContentAssets
         )?.PackDefinition?.GetButtonArtworkPath(address);
-        return (
-                string.IsNullOrWhiteSpace(overrideAddress)
-                    ? null
-                    : contentAssets.GetTexture(overrideAddress)
-            )
-            ?? contentAssets.GetTexture(address)
+        if (!string.IsNullOrWhiteSpace(overrideAddress))
+        {
+            try
+            {
+                Texture2D replacement = contentAssets.GetTexture(overrideAddress);
+                if (replacement != null)
+                    return replacement;
+            }
+            catch (ArgumentException exception)
+            {
+                GameLogger.Warning($"Invalid button artwork for {address}: {exception.Message}");
+            }
+        }
+        return contentAssets.GetTexture(address)
             ?? throw new InvalidOperationException($"Content texture is missing: {address}");
     }
 

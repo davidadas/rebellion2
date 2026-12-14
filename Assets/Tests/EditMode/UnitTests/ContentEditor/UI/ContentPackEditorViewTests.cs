@@ -1513,6 +1513,37 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
+        public void RenderRows_ThumbsUpClickedTwice_OpensOneListing()
+        {
+            ContentEditorModEntry entry = new(
+                new ThunderstorePackage
+                {
+                    name = "Pack",
+                    full_name = "Test-Pack",
+                    package_url = "https://thunderstore.io/c/rebellion2/p/Test/Pack/",
+                    versions = new[]
+                    {
+                        new ThunderstorePackageVersion { version_number = "1.0.0" },
+                    },
+                },
+                null
+            );
+            view.SetWorkspaceNavigation(ContentEditorPage.Browse);
+            view.ModManager.Show();
+            view.ModManager.RenderRows(new[] { entry }, false, 1, true);
+            Button like = view
+                .ModManager.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "LikeOnThunderstore");
+            int opened = 0;
+            view.ModManager.CardListingRequested += _ => opened++;
+
+            like.onClick.Invoke();
+            like.onClick.Invoke();
+
+            Assert.That(opened, Is.EqualTo(1));
+        }
+
+        [Test]
         public void Render_ManyCategories_SelectsMultipleKeysWithoutClosingDropdown()
         {
             view.SetWorkspaceNavigation(ContentEditorPage.Browse);

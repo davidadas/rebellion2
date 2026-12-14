@@ -1780,6 +1780,37 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [UnityTest]
+        public IEnumerator ActivateLibraryCard_DependentEnabledForAnotherPack_BlocksDisablingItsDependency()
+        {
+            yield return PrepareLibrary();
+            GetLibraryActivationButton("Parent").onClick.Invoke();
+            yield return WaitForSelection();
+            string root = Path.Combine(folder, "library", "Content");
+            var store = new ModPackageStore(root, new ThunderstoreClient());
+            var alternate = InstallSelectionFixtureAsync(
+                store,
+                null,
+                "1.0.0",
+                "1.0.0",
+                gamePack: true
+            );
+            while (!alternate.IsCompleted)
+                yield return null;
+            InstalledModContent pack = alternate.GetAwaiter().GetResult().Content.Single();
+            var preferences = UnityEngine.JsonUtility.FromJson<UserSettingsModel>(
+                File.ReadAllText(settingsPath)
+            );
+            preferences.Content.SetActivePack(pack.ID, pack.Version, string.Empty);
+            File.WriteAllText(settingsPath, UnityEngine.JsonUtility.ToJson(preferences));
+            string correction = null;
+            view.ModManager.FailureRequested += (_, label, _, _) => correction = label;
+
+            GetLibraryActivationButton("Dependency").onClick.Invoke();
+
+            Assert.That(correction, Is.EqualTo("View Parent"));
+        }
+
+        [UnityTest]
         public IEnumerator Activate_InvalidSavedSettings_OffersTheSettingsFolderWithoutChangingTheFile()
         {
             yield return PrepareLibrary();

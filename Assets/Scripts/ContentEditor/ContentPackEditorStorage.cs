@@ -51,11 +51,10 @@ public static class ContentPackEditorStorage
         _ = ContentPackageManifest.Find(target, ContentPackageType.GamePack);
         if (
             store
-                .GetInstalled()
-                .Where(package => !package.Local)
-                .SelectMany(package => package.Content)
-                .Any(content =>
-                    ContentEditorPaths.Contains(Path.Combine(modsRoot, content.Folder), target)
+                .GetManagedDirectories()
+                .Any(directory =>
+                    ContentEditorPaths.Contains(directory, target)
+                    || ContentEditorPaths.Contains(target, directory)
                 )
         )
             throw new IOException(

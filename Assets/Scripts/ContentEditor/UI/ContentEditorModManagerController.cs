@@ -1131,7 +1131,17 @@ internal sealed class ContentEditorModManagerController : IDisposable
                 string activePack = GetActivePack(preferences);
                 InstalledModPackage dependent = installed.FirstOrDefault(candidate =>
                     candidate.ReleaseID != current.ReleaseID
-                    && IsPackageEnabled(candidate, activePack, preferences)
+                    && (
+                        IsPackageEnabled(candidate, activePack, preferences)
+                        || candidate.Content.Any(content =>
+                            !content.IsPack
+                            && mods.Any(mod =>
+                                mod.BasePackID == content.BasePackID
+                                && mod.BasePackVersion == content.BasePackVersion
+                            )
+                            && IsAddOnEnabled(content, preferences)
+                        )
+                    )
                     && store
                         .GetRequiredPackages(candidate, installed)
                         .Any(required => required.ReleaseID == current.ReleaseID)
@@ -1141,7 +1151,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
                     recovery.ShowError(
                         new InvalidOperationException(
                             dependent.Name
-                                + " requires this add-on. Disable that package or choose another default game pack first."
+                                + " requires this add-on. Disable the dependent add-on first. If it is the default game pack, choose another pack."
                         ),
                         "View " + dependent.Name,
                         () => ShowPackage(dependent)
