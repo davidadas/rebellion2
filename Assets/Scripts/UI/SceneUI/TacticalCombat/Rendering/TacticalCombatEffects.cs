@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
-using Rebellion.Content;
 using Rebellion.Game.Combat;
 using Rebellion.Game.ShipComponents;
 using UnityEngine;
