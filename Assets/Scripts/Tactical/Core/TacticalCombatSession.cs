@@ -346,6 +346,8 @@ namespace Rebellion.Tactical
                         unit,
                         unit.HasPlanetaryProtection
                     );
+                    if (unit.Unit is CapitalShip { Superlaser.FiringSoundPaths: { } clips })
+                        Audio.Notifications.SetSound(TacticalCombatSound.Superlaser, clips);
                     BattleStation.ChargeCompleted += NotifyStationCharged;
                     if (!WasRestored)
                     {

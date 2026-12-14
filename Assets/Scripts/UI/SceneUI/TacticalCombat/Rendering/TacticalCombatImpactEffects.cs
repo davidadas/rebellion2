@@ -20,9 +20,12 @@ namespace Rebellion.Tactical.Rendering
         private readonly Camera _camera;
         private readonly Func<CombatUnit, Vector3> _getPosition;
         private readonly Func<int?> _getCloseUpPrimary;
-        private readonly Dictionary<string, Animation> _animations = new(StringComparer.Ordinal);
-        private readonly Dictionary<CombatEffect, Animation> _impactAnimations = new();
-        private readonly List<Animation> _resources = new();
+        private readonly Dictionary<string, TacticalCombatEffectAnimation> _animations = new(
+            StringComparer.Ordinal
+        );
+        private readonly Dictionary<CombatEffect, TacticalCombatEffectAnimation> _impactAnimations =
+            new();
+        private readonly List<TacticalCombatEffectAnimation> _resources = new();
         private readonly Dictionary<CombatUnit, Visual> _visuals = new();
 
         /// <summary>
@@ -61,14 +64,17 @@ namespace Rebellion.Tactical.Rendering
                             $"Tactical effect '{definition.EffectID}' is repeated.",
                             nameof(definitions)
                         );
-                    Animation animation = new(definition, shader, assets);
+                    TacticalCombatEffectAnimation animation = new(definition, shader, assets);
                     _resources.Add(animation);
                     _animations.Add(definition.EffectID, animation);
                 }
 
                 // Identical authored effects across weapons share the same render resources.
                 var byAssets =
-                    new Dictionary<(string, string, float?, float, float, float), Animation>();
+                    new Dictionary<
+                        (string, string, float?, float, float, float),
+                        TacticalCombatEffectAnimation
+                    >();
                 foreach (CombatEffect effect in impacts ?? Array.Empty<CombatEffect>())
                 {
                     if (effect == null || _impactAnimations.ContainsKey(effect))
@@ -81,9 +87,9 @@ namespace Rebellion.Tactical.Rendering
                         effect.OriginX,
                         effect.OriginY
                     );
-                    if (!byAssets.TryGetValue(key, out Animation animation))
+                    if (!byAssets.TryGetValue(key, out TacticalCombatEffectAnimation animation))
                     {
-                        animation = new Animation(effect, shader, assets);
+                        animation = new TacticalCombatEffectAnimation(effect, shader, assets);
                         _resources.Add(animation);
                         byAssets.Add(key, animation);
                     }
@@ -108,7 +114,7 @@ namespace Rebellion.Tactical.Rendering
             CancellationToken cancellationToken
         )
         {
-            foreach (Animation animation in _resources)
+            foreach (TacticalCombatEffectAnimation animation in _resources)
                 await animation.PrepareModelAsync(models, _parent, cancellationToken);
         }
 
@@ -139,7 +145,7 @@ namespace Rebellion.Tactical.Rendering
                     && (unit.IsFighter || unit.IsBattleStation)
             )
                 return;
-            if (_impactAnimations.TryGetValue(effect, out Animation animation))
+            if (_impactAnimations.TryGetValue(effect, out TacticalCombatEffectAnimation animation))
             {
                 int priority =
                     impact == TacticalCombatImpactKind.Shield
@@ -162,7 +168,13 @@ namespace Rebellion.Tactical.Rendering
         public void ShowDestruction(CombatUnit unit)
         {
             CombatEffect effect = GetDestructionEffect(unit);
-            if (effect != null && _impactAnimations.TryGetValue(effect, out Animation animation))
+            if (
+                effect != null
+                && _impactAnimations.TryGetValue(
+                    effect,
+                    out TacticalCombatEffectAnimation animation
+                )
+            )
                 Show(unit, animation, 128);
             else if (!unit.IsFighter && !unit.IsBattleStation)
                 Show(unit, nameof(TacticalCombatEffectKind.Destruction), 128);
@@ -270,7 +282,7 @@ namespace Rebellion.Tactical.Rendering
         /// <param name="priority">The effect's ordering and family bits.</param>
         private void Show(CombatUnit unit, string effectID, int priority)
         {
-            if (_animations.TryGetValue(effectID, out Animation animation))
+            if (_animations.TryGetValue(effectID, out TacticalCombatEffectAnimation animation))
                 Show(unit, animation, priority);
         }
 
@@ -280,7 +292,7 @@ namespace Rebellion.Tactical.Rendering
         /// <param name="unit">The participant receiving the effect.</param>
         /// <param name="animation">The loaded animation frames.</param>
         /// <param name="priority">The effect ordering and family flags.</param>
-        private void Show(CombatUnit unit, Animation animation, int priority)
+        private void Show(CombatUnit unit, TacticalCombatEffectAnimation animation, int priority)
         {
             Visual visual = GetVisual(unit);
             if (visual.Show(animation, priority) && _getCloseUpPrimary() == unit.Index)
@@ -309,148 +321,12 @@ namespace Rebellion.Tactical.Rendering
         {
             foreach (Visual visual in _visuals.Values)
                 visual.Dispose();
-            foreach (Animation animation in _resources)
+            foreach (TacticalCombatEffectAnimation animation in _resources)
                 animation.Dispose();
             _visuals.Clear();
             _animations.Clear();
             _resources.Clear();
             _impactAnimations.Clear();
-        }
-
-        private sealed class Animation : IDisposable
-        {
-            private readonly string _modelPath;
-            private readonly float _size;
-            private ContentModelInstance _model;
-            private GameObject _template;
-
-            public Mesh Mesh { get; }
-            public Material[] Frames { get; } = Array.Empty<Material>();
-            public float? DurationSeconds { get; private set; }
-            public bool HasModel => _template != null;
-
-            /// <summary>
-            /// Captures one shared animation's frames and image-anchored quad.
-            /// </summary>
-            /// <param name="definition">The authored frames and drawing geometry.</param>
-            /// <param name="shader">The tactical unlit shader.</param>
-            /// <param name="assets">The addressed texture source.</param>
-            public Animation(CombatEffect definition, Shader shader, ContentAssets assets)
-            {
-                _modelPath = string.IsNullOrWhiteSpace(definition.ModelPath)
-                    ? null
-                    : definition.ModelPath;
-                _size = definition.Size;
-                DurationSeconds = definition.DurationSeconds;
-                if (_modelPath != null)
-                    return;
-
-                float x = definition.OriginX;
-                float y = definition.OriginY;
-                float size = definition.Size;
-                Mesh = new Mesh
-                {
-                    name = "Tactical impact",
-                    vertices = new[]
-                    {
-                        new Vector3(-x, -y, 0) * size,
-                        new Vector3(1 - x, -y, 0) * size,
-                        new Vector3(-x, 1 - y, 0) * size,
-                        new Vector3(1 - x, 1 - y, 0) * size,
-                    },
-                    uv = new[] { Vector2.zero, Vector2.right, Vector2.up, Vector2.one },
-                    triangles = new[] { 0, 2, 1, 2, 3, 1 },
-                };
-                Mesh.RecalculateBounds();
-                Frames = new Material[definition.FramePaths?.Count ?? 0];
-                try
-                {
-                    for (int index = 0; index < Frames.Length; index++)
-                    {
-                        Texture texture =
-                            assets.GetTexture(definition.FramePaths[index])
-                            ?? throw new InvalidOperationException(
-                                $"Tactical effect frame is missing: {definition.FramePaths[index]}"
-                            );
-                        Frames[index] = new Material(shader) { mainTexture = texture };
-                    }
-                }
-                catch
-                {
-                    Dispose();
-                    throw;
-                }
-            }
-
-            /// <summary>
-            /// Loads one model effect into an inactive template.
-            /// </summary>
-            /// <param name="models">The shared model cache.</param>
-            /// <param name="parent">The battle effect hierarchy.</param>
-            /// <param name="cancellationToken">Cancels model preparation.</param>
-            /// <returns>The template preparation task.</returns>
-            public async Task PrepareModelAsync(
-                ContentModelCache models,
-                Transform parent,
-                CancellationToken cancellationToken
-            )
-            {
-                if (_modelPath == null)
-                    return;
-                _template = new GameObject("Impact model template");
-                _template.transform.SetParent(parent, false);
-                _template.SetActive(false);
-                _template.transform.localScale = Vector3.one * (_size > 0 ? _size : 1);
-                _model = await models.InstantiateAsync(
-                    _modelPath,
-                    _template.transform,
-                    cancellationToken
-                );
-                float longestClip = 0;
-                foreach (Transform node in _template.GetComponentsInChildren<Transform>(true))
-                    node.gameObject.layer = PresentationLayers.TacticalCombat;
-                foreach (
-                    UnityEngine.Animation player in _template.GetComponentsInChildren<UnityEngine.Animation>(
-                        true
-                    )
-                )
-                foreach (AnimationState clip in player)
-                    longestClip = Mathf.Max(longestClip, clip.length);
-                DurationSeconds ??= longestClip > 0 ? longestClip : 1;
-            }
-
-            /// <summary>
-            /// Creates a playable instance of the prepared model effect.
-            /// </summary>
-            /// <param name="parent">The effect pose owner.</param>
-            /// <param name="loop">Whether the model animation repeats.</param>
-            /// <returns>The effect hierarchy owned by the displayed instance.</returns>
-            public GameObject InstantiateModel(Transform parent, bool loop)
-            {
-                GameObject instance = UnityEngine.Object.Instantiate(_template, parent, false);
-                instance.SetActive(true);
-                foreach (
-                    UnityEngine.Animation player in instance.GetComponentsInChildren<UnityEngine.Animation>()
-                )
-                {
-                    if (loop)
-                        player.wrapMode = WrapMode.Loop;
-                    player.Play();
-                }
-                return instance;
-            }
-
-            /// <summary>
-            /// Releases this sequence's shared materials and mesh.
-            /// </summary>
-            public void Dispose()
-            {
-                _model?.Dispose();
-                UnityEngine.Object.Destroy(_template);
-                UnityEngine.Object.Destroy(Mesh);
-                foreach (Material frame in Frames)
-                    UnityEngine.Object.Destroy(frame);
-            }
         }
 
         private sealed class Visual : IDisposable
@@ -460,8 +336,8 @@ namespace Rebellion.Tactical.Rendering
             private readonly MeshRenderer _impactRenderer;
             private readonly MeshFilter _lockMesh;
             private readonly MeshRenderer _lockRenderer;
-            private Animation _impact;
-            private Animation _lock;
+            private TacticalCombatEffectAnimation _impact;
+            private TacticalCombatEffectAnimation _lock;
             private GameObject _impactModel;
             private GameObject _lockModel;
             private int _priority;
@@ -494,7 +370,7 @@ namespace Rebellion.Tactical.Rendering
             public void SetLock(
                 TacticalCombatEffectKind kind,
                 bool enabled,
-                IReadOnlyDictionary<string, Animation> animations
+                IReadOnlyDictionary<string, TacticalCombatEffectAnimation> animations
             )
             {
                 int selector = kind == TacticalCombatEffectKind.TractorRestraint ? 1 : 2;
@@ -517,7 +393,12 @@ namespace Rebellion.Tactical.Rendering
                 {
                     if (selector == (_lockFlags & 3))
                         return;
-                    if (!animations.TryGetValue(kind.ToString(), out Animation animation))
+                    if (
+                        !animations.TryGetValue(
+                            kind.ToString(),
+                            out TacticalCombatEffectAnimation animation
+                        )
+                    )
                         return;
                     if ((_lockFlags & 3) == 0)
                         _lockRegistered = true;
@@ -544,7 +425,9 @@ namespace Rebellion.Tactical.Rendering
             /// Preserves selector reattachment order across a model detail transition.
             /// </summary>
             /// <param name="animations">The encounter's authored animation resources.</param>
-            public void RestartLocks(IReadOnlyDictionary<string, Animation> animations)
+            public void RestartLocks(
+                IReadOnlyDictionary<string, TacticalCombatEffectAnimation> animations
+            )
             {
                 bool gravity = (_lockFlags & 2) != 0;
                 if (gravity)
@@ -603,7 +486,7 @@ namespace Rebellion.Tactical.Rendering
             /// <param name="animation">The shared authored sequence.</param>
             /// <param name="priority">The effect's precedence and family bits.</param>
             /// <returns>Whether the requested effect replaced the current sequence.</returns>
-            public bool Show(Animation animation, int priority)
+            public bool Show(TacticalCombatEffectAnimation animation, int priority)
             {
                 if (
                     priority <= _priority
@@ -632,7 +515,9 @@ namespace Rebellion.Tactical.Rendering
             /// Leaves a newly admitted close-up impact unattached while clearing both lock selectors.
             /// </summary>
             /// <param name="animations">The encounter's authored impact and lock animations.</param>
-            public void SuppressInitialImpact(IReadOnlyDictionary<string, Animation> animations)
+            public void SuppressInitialImpact(
+                IReadOnlyDictionary<string, TacticalCombatEffectAnimation> animations
+            )
             {
                 _impactRenderer.enabled = false;
                 if (_impactModel)
@@ -656,7 +541,7 @@ namespace Rebellion.Tactical.Rendering
                 bool isCloseUpPrimary,
                 Transform parent,
                 Camera camera,
-                IReadOnlyDictionary<string, Animation> animations
+                IReadOnlyDictionary<string, TacticalCombatEffectAnimation> animations
             )
             {
                 _root.transform.localPosition = position;

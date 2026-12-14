@@ -1,0 +1,152 @@
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+using Rebellion.Content;
+using Rebellion.Game.ShipComponents;
+using UnityEngine;
+
+namespace Rebellion.Tactical.Rendering
+{
+    /// <summary>
+    /// Prepares the reusable sprite frames or playable model for an authored combat effect.
+    /// </summary>
+    internal sealed class TacticalCombatEffectAnimation : IDisposable
+    {
+        private readonly string _modelPath;
+        private readonly float _size;
+        private ContentModelInstance _model;
+        private GameObject _template;
+
+        public Mesh Mesh { get; }
+        public Material[] Frames { get; } = Array.Empty<Material>();
+        public float? DurationSeconds { get; private set; }
+        public bool HasModel => _template != null;
+
+        /// <summary>
+        /// Captures one shared animation's frames and image-anchored quad.
+        /// </summary>
+        /// <param name="definition">The authored frames and drawing geometry.</param>
+        /// <param name="shader">The tactical unlit shader.</param>
+        /// <param name="assets">The addressed texture source.</param>
+        public TacticalCombatEffectAnimation(
+            CombatEffect definition,
+            Shader shader,
+            ContentAssets assets
+        )
+        {
+            _modelPath = string.IsNullOrWhiteSpace(definition.ModelPath)
+                ? null
+                : definition.ModelPath;
+            _size = definition.Size;
+            DurationSeconds = definition.DurationSeconds;
+            if (_modelPath != null)
+                return;
+
+            float x = definition.OriginX;
+            float y = definition.OriginY;
+            float size = definition.Size;
+            Mesh = new Mesh
+            {
+                name = "Tactical effect",
+                vertices = new[]
+                {
+                    new Vector3(-x, -y, 0) * size,
+                    new Vector3(1 - x, -y, 0) * size,
+                    new Vector3(-x, 1 - y, 0) * size,
+                    new Vector3(1 - x, 1 - y, 0) * size,
+                },
+                uv = new[] { Vector2.zero, Vector2.right, Vector2.up, Vector2.one },
+                triangles = new[] { 0, 2, 1, 2, 3, 1 },
+            };
+            Mesh.RecalculateBounds();
+            Frames = new Material[definition.FramePaths?.Count ?? 0];
+            try
+            {
+                for (int index = 0; index < Frames.Length; index++)
+                {
+                    Texture texture =
+                        assets.GetTexture(definition.FramePaths[index])
+                        ?? throw new InvalidOperationException(
+                            $"Tactical effect frame is missing: {definition.FramePaths[index]}"
+                        );
+                    Frames[index] = new Material(shader) { mainTexture = texture };
+                }
+            }
+            catch
+            {
+                Dispose();
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// Loads one model effect into an inactive template.
+        /// </summary>
+        /// <param name="models">The shared model cache.</param>
+        /// <param name="parent">The battle effect hierarchy.</param>
+        /// <param name="cancellationToken">Cancels model preparation.</param>
+        /// <returns>The template preparation task.</returns>
+        public async Task PrepareModelAsync(
+            ContentModelCache models,
+            Transform parent,
+            CancellationToken cancellationToken
+        )
+        {
+            if (_modelPath == null)
+                return;
+            _template = new GameObject("Tactical effect model template");
+            _template.transform.SetParent(parent, false);
+            _template.SetActive(false);
+            _template.transform.localScale = Vector3.one * (_size > 0 ? _size : 1);
+            _model = await models.InstantiateAsync(
+                _modelPath,
+                _template.transform,
+                cancellationToken
+            );
+            float longestClip = 0;
+            foreach (Transform node in _template.GetComponentsInChildren<Transform>(true))
+                node.gameObject.layer = PresentationLayers.TacticalCombat;
+            foreach (
+                UnityEngine.Animation player in _template.GetComponentsInChildren<UnityEngine.Animation>(
+                    true
+                )
+            )
+            foreach (AnimationState clip in player)
+                longestClip = Mathf.Max(longestClip, clip.length);
+            DurationSeconds ??= longestClip > 0 ? longestClip : 1;
+        }
+
+        /// <summary>
+        /// Creates a playable instance of the prepared model effect.
+        /// </summary>
+        /// <param name="parent">The effect pose owner.</param>
+        /// <param name="loop">Whether the model animation repeats.</param>
+        /// <returns>The effect hierarchy owned by the displayed instance.</returns>
+        public GameObject InstantiateModel(Transform parent, bool loop)
+        {
+            GameObject instance = UnityEngine.Object.Instantiate(_template, parent, false);
+            instance.SetActive(true);
+            foreach (
+                UnityEngine.Animation player in instance.GetComponentsInChildren<UnityEngine.Animation>()
+            )
+            {
+                if (loop)
+                    player.wrapMode = WrapMode.Loop;
+                player.Play();
+            }
+            return instance;
+        }
+
+        /// <summary>
+        /// Releases this sequence's shared materials and mesh.
+        /// </summary>
+        public void Dispose()
+        {
+            _model?.Dispose();
+            UnityEngine.Object.Destroy(_template);
+            UnityEngine.Object.Destroy(Mesh);
+            foreach (Material frame in Frames)
+                UnityEngine.Object.Destroy(frame);
+        }
+    }
+}
