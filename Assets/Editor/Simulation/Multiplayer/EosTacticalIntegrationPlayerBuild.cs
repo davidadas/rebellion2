@@ -32,7 +32,6 @@ public static class EosTacticalIntegrationPlayerBuild
     private const string _harnessSourceRoot = "Assets/Tests/Runtime";
     private const string _builderSourceRoot = "Assets/Editor/Simulation/Multiplayer";
     private const string _playerName = "EosTacticalIntegration";
-    private const string _identityKey = "SimulationBuild";
 
     /// <summary>
     /// Builds the current source into a temporary player without launching either account.
@@ -176,6 +175,7 @@ public static class EosTacticalIntegrationPlayerBuild
                 "The integration assembly does not contain its agreed runtime entry."
             );
         VerifyAssemblyFreshness(game);
+        VerifyAssemblyFreshness(typeof(AppBootstrap).Assembly);
         VerifyAssemblyFreshness(typeof(CombatSide).Assembly);
         VerifyAssemblyFreshness(typeof(SpaceCombatTheme).Assembly);
         VerifyAssemblyFreshness(typeof(TacticalCombatSession).Assembly);
@@ -187,9 +187,7 @@ public static class EosTacticalIntegrationPlayerBuild
         VerifyAssemblyFreshness(harness);
         VerifyDirectoryFreshness(editor, _builderSourceRoot);
         VerifyDirectoryFreshness(harness, _harnessSourceRoot);
-        string identity = game.GetCustomAttributes<AssemblyMetadataAttribute>()
-            .Single(attribute => attribute.Key == _identityKey)
-            .Value;
+        string identity = MultiplayerCompatibility.SimulationBuild;
         Type inputs = AppDomain
             .CurrentDomain.GetAssemblies()
             .Single(assembly => assembly.GetName().Name == "Unity.Rebellion.Build.CodeGen")
