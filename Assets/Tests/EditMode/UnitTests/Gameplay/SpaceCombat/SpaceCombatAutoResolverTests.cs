@@ -58,30 +58,6 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(75, tractor.CurrentHealth);
         }
 
-        [Test]
-        public void ApplyComponentHit_TractorBeamHit_SharesDamageAcrossWorkingBeams()
-        {
-            var firstBeam = new TractorBeam { Health = 20 };
-            var secondBeam = new TractorBeam { Health = 40 };
-            var components = new ShipComponentCollection();
-            components.Items.AddRange(new[] { firstBeam, secondBeam });
-            var damage = new SpaceCombatComponentDamage(components, detached: true);
-
-            damage.ApplyComponentHit(TacticalShipSystem.TractorBeam, 20);
-            Assert.IsTrue(damage.IsOperational(firstBeam));
-            Assert.IsTrue(damage.IsOperational(secondBeam));
-
-            damage.ApplyComponentHit(TacticalShipSystem.TractorBeam, 20);
-            Assert.IsFalse(damage.IsOperational(firstBeam));
-            Assert.IsTrue(damage.IsOperational(secondBeam));
-
-            damage.ApplyComponentHit(TacticalShipSystem.TractorBeam, 20);
-            Assert.IsFalse(damage.IsOperational(secondBeam));
-
-            Assert.IsNull(firstBeam.CurrentHealth);
-            Assert.IsNull(secondBeam.CurrentHealth);
-        }
-
         [TestCase(0.0, 1000)]
         [TestCase(2.0, 985)]
         public void Resolve_ShieldOverflow_UsesOnlyUnspentVolleyAtTheHullRate(
@@ -117,7 +93,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ApplyComponentHit_HyperdriveHit_DamagesPrimaryBeforeBackup()
+        public void ApplyHyperdriveHit_DamagesPrimaryBeforeBackup()
         {
             var primary = new Hyperdrive { Rating = 80, Health = 20 };
             var backup = new Hyperdrive { Rating = 140, Health = 20 };
@@ -125,18 +101,58 @@ namespace Rebellion.Tests.Gameplay
             components.Items.AddRange(new[] { primary, backup });
             var damage = new SpaceCombatComponentDamage(components, detached: true);
 
-            damage.ApplyComponentHit(TacticalShipSystem.Hyperdrive, 10);
+            damage.ApplyHyperdriveHit(10);
             Assert.IsTrue(damage.IsOperational(primary));
 
-            damage.ApplyComponentHit(TacticalShipSystem.Hyperdrive, 10);
+            damage.ApplyHyperdriveHit(10);
             Assert.IsFalse(damage.IsOperational(primary));
             Assert.IsTrue(damage.HasWorkingDrive);
 
-            damage.ApplyComponentHit(TacticalShipSystem.Hyperdrive, 20);
+            damage.ApplyHyperdriveHit(20);
             Assert.IsFalse(damage.HasWorkingDrive);
 
             Assert.IsNull(primary.CurrentHealth);
             Assert.IsNull(backup.CurrentHealth);
+        }
+
+        [TestCase(99, false, false)]
+        [TestCase(99, true, true)]
+        [TestCase(85, false, true)]
+        public void Resolve_SubsystemHit_WithdrawalRequiresAWorkingHyperdrive(
+            int damageRoll,
+            bool backupDrive,
+            bool escapes
+        )
+        {
+            CapitalShip attacker = CreateShip("attacker", 10000, 20);
+            CapitalShip target = CreateShip("target", 1000, 2);
+            attacker.SublightSpeed = target.SublightSpeed = 4;
+            var primary = new Hyperdrive { Rating = 80, Health = 2 };
+            target.Hyperdrives = backupDrive
+                ? new[]
+                {
+                    primary,
+                    new Hyperdrive { Rating = 140, Health = 2 },
+                }
+                : new[] { primary };
+            GameConfig.SpaceCombatConfig config = CreateConfig();
+            config.AutoResolveStagnationIterations = 3;
+            config.AutoResolveRetreatStrengthRatio = 0.25;
+
+            SpaceCombatResult result = Resolve(
+                config,
+                new[] { attacker },
+                Array.Empty<Starfighter>(),
+                new[] { target },
+                Array.Empty<Starfighter>(),
+                defenderCanWithdraw: true,
+                random: new FixedCombatRNG(damageRoll),
+                attackerHasInitiative: true
+            );
+
+            (int hullAfter, bool withdrew) = GetShipOutcome(result, target);
+            Assert.AreEqual(escapes, withdrew);
+            Assert.AreEqual(escapes ? 980 : 0, hullAfter);
         }
 
         [Test]

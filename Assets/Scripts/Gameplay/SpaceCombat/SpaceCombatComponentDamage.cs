@@ -100,49 +100,20 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Applies delivered damage to a hyperdrive or shares it among working tractor beams.
+        /// Damages the first working hyperdrive in installation order.
         /// </summary>
-        /// <param name="system">The system selected by combat.</param>
-        /// <param name="damage">The damage budget for this component hit.</param>
-        internal void ApplyComponentHit(TacticalShipSystem system, double damage)
+        /// <param name="damage">The damage dealt to the drive.</param>
+        internal void ApplyHyperdriveHit(double damage)
         {
-            if (damage <= 0)
+            if (damage <= 0 || _parts[_driveSystem] is not { } drives)
                 return;
 
-            int index = (int)system;
-            List<ShipComponent> parts = _parts[index];
-            if (index == _driveSystem)
-            {
-                if (parts != null)
-                    foreach (ShipComponent drive in parts)
-                        if ((GetHealth(drive) ?? drive.Health) > 0)
-                        {
-                            ChangeHealth(drive, -damage);
-                            break;
-                        }
-                return;
-            }
-
-            if (parts == null)
-            {
-                ApplySystemHit(system);
-                return;
-            }
-
-            int workingCount = 0;
-            foreach (ShipComponent part in parts)
-                if ((GetHealth(part) ?? part.Health) > 0)
-                    workingCount++;
-
-            if (workingCount == 0)
-                return;
-
-            double damagePerPart = damage / workingCount;
-            foreach (ShipComponent part in parts)
-                if ((GetHealth(part) ?? part.Health) > 0)
-                    ChangeHealth(part, -damagePerPart);
-
-            _levels[index] = GetLevel(parts);
+            foreach (ShipComponent drive in drives)
+                if (IsOperational(drive))
+                {
+                    ChangeHealth(drive, -damage);
+                    return;
+                }
         }
 
         /// <summary>

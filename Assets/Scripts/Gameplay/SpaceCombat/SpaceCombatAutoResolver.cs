@@ -1814,17 +1814,15 @@ namespace Rebellion.Gameplay
                     (hull - originalHull) * 100 / originalHull + random.NextInt(0, 100);
                 float score = (float)liveScore;
                 double subsystemFactor = damage.HullSubsystem / damage.Hull;
-                double delivered = (originalHull - hull) * subsystemFactor;
+                // Tractor-beam hits in the (80, 90] band have no in-battle effect here.
                 if (liveScore > 50 && score <= 65)
                     ComponentDamage.ApplySystemHit(TacticalShipSystem.Shields, subsystemFactor);
                 else if (score > 65 && score <= 80)
                     ComponentDamage.ApplySystemHit(TacticalShipSystem.Weapons, subsystemFactor);
-                else if (score > 80 && score <= 90)
-                    ComponentDamage.ApplyComponentHit(TacticalShipSystem.TractorBeam, delivered);
                 else if (score > 90 && score <= 95)
                     ComponentDamage.ApplySystemHit(TacticalShipSystem.Engines, subsystemFactor);
                 else if (score > 95 && score <= 100)
-                    ComponentDamage.ApplyComponentHit(TacticalShipSystem.Hyperdrive, delivered);
+                    ComponentDamage.ApplyHyperdriveHit((originalHull - hull) * subsystemFactor);
             }
 
             /// <summary>
