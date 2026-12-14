@@ -1825,10 +1825,19 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         ContentPackEditorField[] settings = ContentEditorInspectorLayout
             .GetShipModelSettings(selectedRecord)
             .ToArray();
+        ContentPackEditorField[] billboards = settings
+            .Where(field =>
+                field.ContainerType == typeof(ShipModel)
+                && field.MemberName
+                    is nameof(ShipModel.BillboardImagePath)
+                        or nameof(ShipModel.ConstructionBillboardImagePath)
+            )
+            .ToArray();
+        bool showModel = billboards.Length == 0 || !string.IsNullOrWhiteSpace(model.Value);
         (RectInt bounds, Vector2 inset) = MeasureShipViewer();
         bool hullBounds = selectedRecord.Kind == nameof(CapitalShip);
         bool hasSettings = settings.Length > 0 || sprites != null || hullBounds;
-        bool beside = hasSettings && inset.x > 0;
+        bool beside = showModel && hasSettings && inset.x > 0;
         if (beside)
         {
             if (modelCard.transform.parent != fieldScroll.transform)
@@ -1845,29 +1854,48 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 width,
                 Mathf.FloorToInt(fieldScroll.ScrollArea.ViewportHeight) - 6
             );
-        int cardBottom = RenderModelCard(model, bounds, editingComponents: false);
-
-        collectionDropdown.transform.SetParent(modelCard.transform, false);
-        collectionDropdown.gameObject.SetActive(true);
-        collectionDropdown.transform.SetAsLastSibling();
-        collectionDropdown.ClearOptions();
-        collectionDropdown.AddOptions(
-            new List<string> { "High detail", "Medium detail", "Low detail" }
-        );
-        collectionDropdown.SetValueWithoutNotify(selectedModelDetail);
-        collectionDropdown.RefreshShownValue();
-        int cardWidth = Mathf.FloorToInt(modelCard.RectTransform.rect.width);
-        int padding = ContentEditorCardView.ContentInset;
-        int selectorWidth = Mathf.Min(128, Mathf.Max(1, (cardWidth - 2 * padding) / 2));
-        modelCard.SetChildRect(
-            (RectTransform)collectionDropdown.transform,
-            new Rect(cardWidth - padding - selectorWidth, padding, selectorWidth, 26)
-        );
-
-        int bottom = beside ? 6 : cardBottom + 8;
+        int bottom = 6;
+        if (showModel)
+        {
+            int cardBottom = RenderModelCard(model, bounds, editingComponents: false);
+            PlaceModelDetailSelector(sprites != null && string.IsNullOrWhiteSpace(model.Value));
+            if (!beside)
+                bottom = cardBottom + 8;
+        }
+        else
+        {
+            modelPreview.Clear();
+            HideModelControls();
+        }
         int fieldCount = 0;
         int cardIndex = 0;
         int labelIndex = 0;
+        if (billboards.Length > 0)
+        {
+            int imageIndex = 0;
+            int y = BeginInspectorCard(ref cardIndex, "ShipBillboards", bottom, width);
+            GetInspectorContentBounds(width, out float left, out float contentWidth);
+            y += PlaceLabel("Tactical billboards", labelIndex++, left, y, contentWidth, true);
+            y = PlaceArtworkOutputGallery(
+                billboards,
+                null,
+                null,
+                y,
+                width,
+                ref fieldCount,
+                ref imageIndex,
+                ref labelIndex,
+                useSourceDimensions: true
+            );
+            bottom = CompleteInspectorCard(bottom, y);
+        }
+        if (!showModel)
+        {
+            int y = BeginInspectorCard(ref cardIndex, "ShipModelImport", bottom, width);
+            GetInspectorContentBounds(width, out float left, out float contentWidth);
+            y += PlaceField(model, fieldCount++, left, y, contentWidth, 120, compact: true);
+            bottom = CompleteInspectorCard(bottom, y);
+        }
         if (hullBounds)
         {
             int y = BeginInspectorCard(ref cardIndex, "HullBoundsCard", bottom, width);
@@ -1887,6 +1915,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         }
         foreach (
             var group in settings
+                .Except(billboards)
                 .GroupBy(field => field.Group == nameof(CapitalShip.Model))
                 .OrderByDescending(group => group.Key)
         )
@@ -1938,6 +1967,32 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         foreach (ContentEditorFieldView field in fieldViews.Skip(fieldCount))
             field.Clear();
         fieldScroll.SetContentHeight(bottom, resetScroll);
+    }
+
+    /// <summary>
+    /// Selects a mesh detail level or a distance for the authored squadron sprites.
+    /// </summary>
+    /// <param name="spritesOnly">Whether the ship has sprite slots and no assigned GLB.</param>
+    private void PlaceModelDetailSelector(bool spritesOnly)
+    {
+        collectionDropdown.transform.SetParent(modelCard.transform, false);
+        collectionDropdown.gameObject.SetActive(true);
+        collectionDropdown.transform.SetAsLastSibling();
+        collectionDropdown.ClearOptions();
+        collectionDropdown.AddOptions(
+            spritesOnly
+                ? new List<string> { "Near", "Middle", "Far" }
+                : new List<string> { "High detail", "Medium detail", "Low detail" }
+        );
+        collectionDropdown.SetValueWithoutNotify(selectedModelDetail);
+        collectionDropdown.RefreshShownValue();
+        int cardWidth = Mathf.FloorToInt(modelCard.RectTransform.rect.width);
+        int padding = ContentEditorCardView.ContentInset;
+        int selectorWidth = Mathf.Min(128, Mathf.Max(1, (cardWidth - 2 * padding) / 2));
+        modelCard.SetChildRect(
+            (RectTransform)collectionDropdown.transform,
+            new Rect(cardWidth - padding - selectorWidth, padding, selectorWidth, 26)
+        );
     }
 
     /// <summary>
@@ -2044,7 +2099,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             columns = 2;
         int rows = (actions.Length + columns - 1) / columns;
         int actionsHeight = rows * actionHeight + (rows - 1) * actionGap;
-        bool showHint = ready || editingComponents && showSprite;
+        bool showHint = ready || showSprite;
         int helpHeight =
             !showHint ? 0
             : previewWidth >= 420 ? 26
@@ -2069,7 +2124,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             )
         );
         modelFileName.text =
-            spriteAddress != null ? Path.GetFileName(spriteAddress.Replace('\\', '/'))
+            spriteAddress != null ? "Squadron sprite"
             : address != null ? GetModelFileName(address)
             : "No model assigned";
         int previewTop = inset + headerHeight;
@@ -2111,10 +2166,11 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             editingComponents ? "Open Model"
             : address == null ? "Import GLB..."
             : "Change model...";
-        modelHelp.text =
-            showSprite && editingComponents
+        modelHelp.text = showSprite
+            ? editingComponents
                 ? "Add a 3D model to place components."
-                : "Drag to rotate. Scroll to zoom.";
+                : Path.GetFileName(spriteAddress.Replace('\\', '/'))
+            : "Drag to rotate. Scroll to zoom.";
         modelHelp.textWrappingMode = TextWrappingModes.Normal;
         int actionsTop = previewTop + previewHeight + gap;
         int buttonTop = actionsTop + helpHeight;
@@ -3049,7 +3105,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     }
 
     /// <summary>
-    /// Places the distinct large, medium, and small output cuts in one responsive gallery.
+    /// Places artwork previews and their media controls in one responsive gallery.
     /// </summary>
     /// <param name="fields">The normal output fields.</param>
     /// <param name="background">The optional effective faction background.</param>
@@ -3059,6 +3115,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// <param name="fieldIndex">The next reusable field view.</param>
     /// <param name="imageIndex">The next reusable preview image.</param>
     /// <param name="labelIndex">The next reusable label.</param>
+    /// <param name="useSourceDimensions">Whether to show the source artwork at its authored aspect ratio.</param>
     /// <returns>The first position below the complete output gallery.</returns>
     private int PlaceArtworkOutputGallery(
         IReadOnlyList<ContentPackEditorField> fields,
@@ -3068,19 +3125,29 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         float width,
         ref int fieldIndex,
         ref int imageIndex,
-        ref int labelIndex
+        ref int labelIndex,
+        bool useSourceDimensions = false
     )
     {
         var outputs = fields
             .Select(field =>
             {
+                Texture2D texture = ResolveArtworkTexture(field);
                 bool found = TryGetArtworkDimensions(field, out Vector2Int dimensions);
+                if (useSourceDimensions)
+                {
+                    dimensions =
+                        texture == null
+                            ? Vector2Int.one
+                            : new Vector2Int(texture.width, texture.height);
+                    found = true;
+                }
                 return new
                 {
                     Field = field,
                     Found = found,
                     Dimensions = dimensions,
-                    Texture = ResolveArtworkTexture(field),
+                    Texture = texture,
                 };
             })
             .Where(output => output.Found)
@@ -3133,9 +3200,10 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 int labelHeight = PlaceLabel(caption, labelIndex++, x, y, cardWidths[index], false);
                 int imageY = y + labelHeight + 4;
                 Texture2D entity = output.Texture;
-                var gameplayBackground = showOutputArtworkBackground
-                    ? GetGameplayArtworkBackground(output.Field)
-                    : default;
+                var gameplayBackground =
+                    !useSourceDimensions && showOutputArtworkBackground
+                        ? GetGameplayArtworkBackground(output.Field)
+                        : default;
                 PlaceArtworkComposition(
                     "Output-" + output.Field.MemberName,
                     Mathf.RoundToInt(x),
@@ -3333,6 +3401,10 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         Vector2Int dimensions
     )
     {
+        if (field.MemberName == nameof(ShipModel.BillboardImagePath))
+            return "Completed";
+        if (field.MemberName == nameof(ShipModel.ConstructionBillboardImagePath))
+            return "Under construction";
         string caption = GetArtworkFieldCaption(field);
         if (caption.EndsWith(" image", StringComparison.OrdinalIgnoreCase))
             caption = caption[..^6];

@@ -3122,6 +3122,60 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
+        public void Render_ShipModel_ShowsBothTacticalBillboardsWithoutAnAssignedGlb()
+        {
+            ContentPackEditorRecord station = project
+                .GetCatalogs()
+                .First(catalog => catalog.Name == "Capital ships")
+                .Records.First();
+            ShipModel artwork = TestContent
+                .Pack.GameData.CapitalShips.Single(ship => ship.CanDestroyPlanets)
+                .Model;
+            station.Element.Elements(nameof(CapitalShip.Model)).Remove();
+            station.Element.Add(
+                new XElement(
+                    nameof(CapitalShip.Model),
+                    new XElement(nameof(ShipModel.BillboardImagePath), artwork.BillboardImagePath),
+                    new XElement(
+                        nameof(ShipModel.ConstructionBillboardImagePath),
+                        artwork.ConstructionBillboardImagePath
+                    )
+                )
+            );
+
+            SelectRecord(station);
+            RenderSection(ContentEditorContentSections.ModelSection);
+            Canvas.ForceUpdateCanvases();
+
+            foreach (
+                string member in new[]
+                {
+                    nameof(ShipModel.BillboardImagePath),
+                    nameof(ShipModel.ConstructionBillboardImagePath),
+                }
+            )
+            {
+                var field = view.GetComponentsInChildren<ContentEditorFieldView>()
+                    .Single(control => control.Field?.MemberName == member)
+                    .Field;
+                var preview = view.GetComponentsInChildren<RawImage>()
+                    .Single(image =>
+                        image.name.EndsWith($"Output-{member}-Entity", StringComparison.Ordinal)
+                    );
+                Assert.That(preview.texture, Is.Not.Null);
+                Assert.That(
+                    preview.texture,
+                    Is.SameAs(assets.GetTexture(field.GetMediaAddress(field.Value)))
+                );
+            }
+            Assert.That(
+                view.GetComponentsInChildren<TMP_Dropdown>()
+                    .Any(dropdown => dropdown.name == "CollectionSelection"),
+                Is.False
+            );
+        }
+
+        [Test]
         public void Render_FighterModel_UsesTheSelectedSpriteDetail()
         {
             ContentPackEditorRecord fighter = project
@@ -3146,6 +3200,10 @@ namespace Rebellion.Tests.ContentEditor.UI
             RenderSection(ContentEditorContentSections.ModelSection);
             TMP_Dropdown detail = view.GetComponentsInChildren<TMP_Dropdown>()
                 .Single(dropdown => dropdown.name == "CollectionSelection");
+            CollectionAssert.AreEqual(
+                new[] { "Near", "Middle", "Far" },
+                detail.options.Select(option => option.text)
+            );
             string[] members =
             {
                 nameof(ShipModel.HighDetailSpritePaths),
