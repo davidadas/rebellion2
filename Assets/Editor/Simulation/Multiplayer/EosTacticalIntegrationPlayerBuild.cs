@@ -263,14 +263,7 @@ public static class EosTacticalIntegrationPlayerBuild
         manifest.contentRoot = ContentPackLoader.OpenActive().ContentRootPath;
         if (!File.Exists(Path.Combine(manifest.contentRoot, "catalog.xml")))
             throw new FileNotFoundException("The active external content catalog is missing.");
-        string configurationDirectory = Path.Combine(Application.streamingAssetsPath, "EOS");
-        if (
-            !Directory.Exists(configurationDirectory)
-            || !Directory.EnumerateFiles(configurationDirectory, "*.json").Any()
-        )
-            throw new FileNotFoundException(
-                "Install the local EOS configuration in the ignored StreamingAssets/EOS directory before building."
-            );
+        Rebellion.Util.IO.EosBuildConfiguration.ValidateSource(BuildTarget.StandaloneWindows64);
         manifest.mediaRevision = File.ReadAllText(".github/media-revision").Trim();
     }
 
@@ -344,14 +337,10 @@ public static class EosTacticalIntegrationPlayerBuild
                 .GetFiles(data, "EOSSDK-Win64-Shipping.dll", SearchOption.AllDirectories)
                 .Single()
         );
-        string configuration = Path.Combine(data, "StreamingAssets", "EOS");
-        if (
-            !Directory.Exists(configuration)
-            || !Directory.EnumerateFiles(configuration, "*.json").Any()
-        )
-            throw new InvalidOperationException(
-                "The integration player is missing its local EOS configuration."
-            );
+        Rebellion.Util.IO.EosBuildConfiguration.ValidateBuiltPlayer(
+            BuildTarget.StandaloneWindows64,
+            manifest.playerPath
+        );
     }
 
     /// <summary>

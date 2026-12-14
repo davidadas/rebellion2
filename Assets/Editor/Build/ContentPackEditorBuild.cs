@@ -137,6 +137,7 @@ public static class ContentPackEditorBuild
     /// <returns>The platform-correct editor artifact path.</returns>
     private static string BuildPlayer(BuildTarget target, string outputPath, bool enableDiagnostics)
     {
+        Rebellion.Util.IO.EosBuildConfiguration.ValidateSource(target);
         UIBuilderMenu.BuildRuntimeContentPackEditor();
         string originalProductName = PlayerSettings.productName;
         string originalIdentifier = PlayerSettings.GetApplicationIdentifier(
