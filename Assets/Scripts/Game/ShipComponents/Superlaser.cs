@@ -11,7 +11,7 @@ namespace Rebellion.Game.ShipComponents
     public sealed class Superlaser
     {
         /// <summary>
-        /// The firing point relative to the station center, along the battle axes in billboard widths.
+        /// The firing point in the station artwork's local frame, measured in billboard widths.
         /// </summary>
         public Vector3? MuzzleOffset { get; set; }
 

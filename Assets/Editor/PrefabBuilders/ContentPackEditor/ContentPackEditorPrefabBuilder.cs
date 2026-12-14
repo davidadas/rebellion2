@@ -1189,7 +1189,7 @@ public static class ContentPackEditorPrefabBuilder
         add.gameObject.SetActive(false);
         Button remove = PlainButton("RemoveShipComponent", parent, "Remove component");
         remove.gameObject.SetActive(false);
-        Button preview = Button("PreviewWeapon", parent, "Preview");
+        Button preview = Button("PreviewWeapon", parent, "Test Fire");
         preview.gameObject.SetActive(false);
         Button place = Button("PlaceShipComponent", parent, "Place on hull");
         place.gameObject.SetActive(false);

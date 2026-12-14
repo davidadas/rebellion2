@@ -57,7 +57,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             ship.Element("Superlaser")?.Remove();
             ship.Add(
                 XElement.Parse(
-                    "<Superlaser><MuzzleOffset X='0' Y='0.22' Z='-0.18'/><Beam><ColorHex>#00FF00</ColorHex></Beam></Superlaser>"
+                    "<Superlaser><MuzzleOffset X='-0.13671875' Y='0.21484375' Z='-0.002'/><Beam><ColorHex>#00FF00</ColorHex></Beam></Superlaser>"
                 )
             );
             project.SetDocumentText(roster, document.ToString());
@@ -82,7 +82,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                     .Any(row => row.GetComponentInChildren<TMP_Text>().text == "Superlaser"),
                 Is.True
             );
-            Assert.That(preview.GetComponentInChildren<TMP_Text>().text, Is.EqualTo("Preview"));
+            Assert.That(preview.GetComponentInChildren<TMP_Text>().text, Is.EqualTo("Test Fire"));
             MeshRenderer billboard = view.GetComponentsInChildren<MeshRenderer>()
                 .Single(renderer => renderer.name == "Preview billboard");
 
@@ -92,12 +92,10 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .Single(renderer => renderer.name == "Beam geometry");
             Assert.That(beam.sharedMaterial.color, Is.EqualTo(Color.green));
             Assert.That(beam.gameObject.layer, Is.EqualTo(billboard.gameObject.layer));
-            Vector3 muzzle =
-                (beam.transform.position - billboard.transform.position)
-                / billboard.transform.localScale.x;
-            Assert.That(muzzle.x, Is.Zero.Within(0.001f));
-            Assert.That(muzzle.y, Is.EqualTo(0.22f).Within(0.001f));
-            Assert.That(muzzle.z, Is.EqualTo(-0.18f).Within(0.001f));
+            Vector3 muzzle = billboard.transform.InverseTransformPoint(beam.transform.position);
+            Assert.That(muzzle.x, Is.EqualTo(-0.13671875f).Within(0.001f));
+            Assert.That(muzzle.y, Is.EqualTo(0.21484375f).Within(0.001f));
+            Assert.That(muzzle.z, Is.EqualTo(-0.002f).Within(0.001f));
             Assert.That(roster.Text, Is.EqualTo(authored));
         }
 

@@ -1351,7 +1351,7 @@ namespace Rebellion.Tests.Tactical.Rendering
             var ship = (CapitalShip)source.Unit;
             Superlaser settings = ship.Superlaser = new Superlaser
             {
-                MuzzleOffset = new(0, 0.22f, -0.18f),
+                MuzzleOffset = new(-0.14f, 0.21f, -0.002f),
                 FiringEffect = new CombatEffect
                 {
                     FramePaths = new() { ship.Model.BillboardImagePath },
@@ -1372,16 +1372,21 @@ namespace Rebellion.Tests.Tactical.Rendering
                 .Single(item => item.name == source.InstanceID)
                 .Find("Billboard");
             Transform beam = objects.Single(item => item.name == "Weapon beam");
-            Vector3 muzzle =
-                billboard.position + new Vector3(0, 0.22f, -0.18f) * billboard.localScale.x;
-            Assert.That(Vector3.Distance(beam.position, muzzle), Is.LessThan(0.001f));
-            view.Renderer.Camera.transform.rotation = Quaternion.Euler(20, 45, 0);
+            Vector3 imageMuzzle = new(-0.14f, 0.21f, -0.002f);
+            Vector3 initialMuzzle = billboard.TransformPoint(imageMuzzle);
+            Assert.That(Vector3.Distance(beam.position, initialMuzzle), Is.LessThan(0.001f));
+            view.Renderer.ApplyCameraCommand(TacticalCombatCameraCommand.RotateRight);
             view.Renderer.RenderUnits();
             view.Renderer.AdvanceEffects(0.1f);
-            Assert.That(Vector3.Distance(beam.position, muzzle), Is.LessThan(0.001f));
+            Assert.That(Vector3.Distance(beam.position, initialMuzzle), Is.GreaterThan(0.001f));
+            Assert.That(
+                Vector3.Distance(beam.position, billboard.TransformPoint(imageMuzzle)),
+                Is.LessThan(0.001f)
+            );
 
             Transform flash = objects.Single(item => item.name == "Muzzle flash");
             Assert.That(flash.IsChildOf(beam), Is.True);
+            Assert.That(Quaternion.Angle(flash.rotation, billboard.rotation), Is.LessThan(0.01f));
             Assert.That(
                 flash.GetComponent<MeshRenderer>().sharedMaterial.mainTexture,
                 Is.SameAs(assets.GetTexture(ship.Model.BillboardImagePath))
