@@ -1110,6 +1110,48 @@ public sealed class ContentPackEditorProject : IDisposable
     }
 
     /// <summary>
+    /// Stores one hull or component box in the pack and its undo history.
+    /// </summary>
+    /// <param name="ship">The ship being edited.</param>
+    /// <param name="component">The installed part, or null for the capital ship hull.</param>
+    /// <param name="bounds">The authored box, or null to clear it.</param>
+    internal void SetShipBounds(
+        ContentPackEditorRecord ship,
+        XElement component,
+        ComponentBounds bounds
+    )
+    {
+        RequireOwnedRecord(ship);
+        if (component != null)
+            RequireShipComponent(ship, component);
+        else if (ship.Kind != nameof(CapitalShip))
+            throw new ArgumentException("Choose a capital ship hull.", nameof(ship));
+
+        XElement owner = component ?? ship.Element;
+        XElement previous = owner.Element(nameof(ShipComponent.Bounds));
+        XElement replacement = null;
+        if (bounds != null)
+        {
+            using StringWriter text = new(CultureInfo.InvariantCulture);
+            new GameSerializer(
+                typeof(ComponentBounds),
+                new GameSerializerSettings { RootName = nameof(ShipComponent.Bounds) }
+            ).Serialize(text, bounds);
+            replacement = XElement.Parse(text.ToString());
+        }
+        if (XNode.DeepEquals(previous, replacement))
+            return;
+        using (BeginEdit(bounds == null ? "Clear bounds" : "Edit bounds"))
+        {
+            if (previous == null)
+                owner.Add(replacement);
+            else
+                previous.ReplaceWith(replacement);
+            ship.Catalog.Commit();
+        }
+    }
+
+    /// <summary>
     /// Commits the coverage painted by one complete gesture to the pack and undo history.
     /// </summary>
     /// <param name="record">The ship that owns the mount.</param>

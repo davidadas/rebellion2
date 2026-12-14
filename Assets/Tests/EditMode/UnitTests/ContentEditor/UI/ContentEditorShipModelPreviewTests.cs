@@ -731,6 +731,94 @@ namespace Rebellion.Tests.ContentEditor.UI
 
         [TestCase(false)]
         [TestCase(true)]
+        public async Task Bounds_DragWidthGrip_UpdatesOnlyWidthOnReleaseAsync(bool component)
+        {
+            string folder = Path.Combine(Path.GetTempPath(), "model-bounds-" + Guid.NewGuid());
+            Directory.CreateDirectory(folder);
+            GameObject rig = new("Preview rig", typeof(Canvas));
+            try
+            {
+                WriteTriangle(Path.Combine(folder, "ship.glb"), withAttachment: component);
+                using ContentAssets assets = new(new ContentFileResolver(folder, folder));
+                Camera camera = new GameObject(
+                    "Preview camera",
+                    typeof(Camera)
+                ).GetComponent<Camera>();
+                camera.orthographic = true;
+                camera.transform.SetParent(rig.transform, false);
+                var image = new GameObject("Viewport", typeof(RawImage)).GetComponent<RawImage>();
+                image.transform.SetParent(rig.transform, false);
+                image.rectTransform.sizeDelta = new Vector2(800, 500);
+                var preview = image.gameObject.AddComponent<ContentEditorShipModelPreview>();
+                using SerializedObject serialized = new(preview);
+                serialized.FindProperty("camera").objectReferenceValue = camera;
+                serialized.ApplyModifiedPropertiesWithoutUndo();
+                preview.ResizeViewport(800, 500);
+                const float scale = 2f;
+                await ShowAsync(preview, assets, "Pack/ship", scale);
+
+                ComponentBounds hull = preview.FitBounds(component: false);
+                Assert.That(hull.Size.X, Is.EqualTo(scale).Within(0.0001f));
+                Assert.That(hull.Size.Y, Is.EqualTo(scale).Within(0.0001f));
+                if (component)
+                    preview.ShowComponents(
+                        new[]
+                        {
+                            new ShieldGenerator
+                            {
+                                Position = hull.Center / scale,
+                                ModelNodePath = "MountAnchor",
+                            },
+                        },
+                        0,
+                        null,
+                        null
+                    );
+                var box = new ComponentBounds
+                {
+                    Center = component ? ShipPosition.Zero : hull.Center,
+                    Size = new ShipPosition(0.6f, 0.35f, 0.4f),
+                };
+                var saved = new List<ComponentBounds>();
+                preview.ShowBounds(box, component, saved.Add);
+                Canvas.ForceUpdateCanvases();
+                var overlay = image.GetComponentInChildren<ContentEditorHardpointMarkers>();
+                Mesh mesh = overlay.canvasRenderer.GetMesh();
+                int red = Array.FindIndex(
+                    mesh.colors32,
+                    color => color.Equals(new Color32(255, 137, 118, 255))
+                );
+                Assert.That(red, Is.GreaterThanOrEqualTo(0));
+                Vector2 start = RectTransformUtility.WorldToScreenPoint(
+                    null,
+                    overlay.transform.TransformPoint(mesh.vertices[red])
+                );
+                var pointer = new PointerEventData(null)
+                {
+                    button = PointerEventData.InputButton.Left,
+                    position = start,
+                };
+                preview.OnPointerDown(pointer);
+                pointer.position += Vector2.right * 24;
+                preview.OnDrag(pointer);
+                Assert.That(saved, Is.Empty);
+                preview.OnPointerUp(pointer);
+
+                ComponentBounds accepted = saved.Single();
+                Assert.That(accepted.Size.X, Is.Not.EqualTo(box.Size.X));
+                Assert.That(accepted.Size.Y, Is.EqualTo(box.Size.Y));
+                Assert.That(accepted.Size.Z, Is.EqualTo(box.Size.Z));
+                Assert.That(accepted.Center, Is.EqualTo(box.Center));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rig);
+                Directory.Delete(folder, true);
+            }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
         public async Task MoveHardpoint_FromModelPreview_KeepsTheProjectedPointAndCommitsOnReleaseAsync(
             bool attached
         )

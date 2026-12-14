@@ -393,7 +393,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 Does.Not.Contain("DetectionRating")
             );
             if (kind == "CapitalShip")
-                Assert.That(fields.Count(field => field.Group == "Bounds"), Is.EqualTo(3));
+                Assert.That(fields.Count(field => field.Group == "Bounds"), Is.EqualTo(6));
             else
             {
                 RenderSection(ContentEditorContentSections.ComponentsSection);

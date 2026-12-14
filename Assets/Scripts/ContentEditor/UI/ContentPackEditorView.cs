@@ -287,6 +287,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         System.Numerics.Vector3?,
         string
     > ShipComponentMoved;
+    internal event Action<ContentPackEditorRecord, XElement, ComponentBounds> ShipBoundsSubmitted;
     internal event Action<
         ContentPackEditorRecord,
         XElement,
@@ -679,6 +680,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         form.ShipComponentAddRequested += ForwardShipComponentAdd;
         form.ShipComponentRemoveRequested += ConfirmShipComponentRemoval;
         form.ShipComponentMoved += ForwardShipComponentMove;
+        form.ShipBoundsSubmitted += ForwardShipBounds;
         form.HardpointArcSubmitted += SubmitHardpointArc;
         form.CollectionRemoveRequested += ConfirmCollectionRemove;
         form.TraitModifierTypeRequested += ForwardTraitModifierType;
@@ -783,6 +785,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             form.ShipComponentAddRequested -= ForwardShipComponentAdd;
             form.ShipComponentRemoveRequested -= ConfirmShipComponentRemoval;
             form.ShipComponentMoved -= ForwardShipComponentMove;
+            form.ShipBoundsSubmitted -= ForwardShipBounds;
             form.HardpointArcSubmitted -= SubmitHardpointArc;
             form.CollectionRemoveRequested -= ConfirmCollectionRemove;
             form.TraitModifierTypeRequested -= ForwardTraitModifierType;
@@ -4808,6 +4811,18 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         System.Numerics.Vector3? position,
         string attachment
     ) => ShipComponentMoved?.Invoke(record, component, position, attachment);
+
+    /// <summary>
+    /// Passes the completed bounds edit to the workspace that owns the pack.
+    /// </summary>
+    /// <param name="record">The ship being edited.</param>
+    /// <param name="component">The installed part, or null for hull bounds.</param>
+    /// <param name="bounds">The authored box, or null to clear it.</param>
+    private void ForwardShipBounds(
+        ContentPackEditorRecord record,
+        XElement component,
+        ComponentBounds bounds
+    ) => ShipBoundsSubmitted?.Invoke(record, component, bounds);
 
     /// <summary>
     /// Publishes the selection's completed arc edit.

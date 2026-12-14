@@ -250,8 +250,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     private readonly List<TMP_Dropdown> traitModifierTypes = new();
     private readonly List<CollectionEditorView> setupCollections = new();
     private readonly List<Button> setupUnitButtons = new();
-    private readonly List<Button> artworkActionButtons = new();
-    private int artworkActionCount;
+    private readonly List<Button> inspectorActionButtons = new();
+    private int inspectorActionCount;
     private readonly Dictionary<string, Button> officerStatusApplyButtons = new();
     private Button artworkCutsButton;
     private Button gameplayLayersButton;
@@ -278,6 +278,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         System.Numerics.Vector3?,
         string
     > ShipComponentMoved;
+    internal event Action<ContentPackEditorRecord, XElement, ComponentBounds> ShipBoundsSubmitted;
     internal event Action<
         ContentPackEditorRecord,
         XElement,
@@ -1186,16 +1187,20 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     private void HandleFieldChanged(ContentPackEditorField field)
     {
         if (
-            section == ContentEditorContentSections.ComponentsSection
-            && field.MemberName
-                is nameof(Hardpoint.FacingDegrees)
-                    or nameof(ShipComponent.ModelPath)
-                    or nameof(WeaponBank.WeaponType)
-                    or nameof(CooldownRange.Min)
-                    or nameof(CooldownRange.Max)
-                    or nameof(WeaponBank.Range)
+            field.XmlElement.Parent?.Name == nameof(ShipComponent.Bounds)
+            || section == ContentEditorContentSections.ModelSection
+                && field.ContainerType == typeof(ShipModel)
+                && field.MemberName == nameof(ShipModel.Scale)
+            || section == ContentEditorContentSections.ComponentsSection
+                && field.MemberName
+                    is nameof(Hardpoint.FacingDegrees)
+                        or nameof(ShipComponent.ModelPath)
+                        or nameof(WeaponBank.WeaponType)
+                        or nameof(CooldownRange.Min)
+                        or nameof(CooldownRange.Max)
+                        or nameof(WeaponBank.Range)
         )
-            refreshHardpointPreview = true;
+            refreshShipPreview = true;
         HandleFieldChanged();
     }
 
@@ -1250,10 +1255,14 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// </summary>
     private void LateUpdate()
     {
-        if (!refreshHardpointPreview)
+        if (!refreshShipPreview)
             return;
-        refreshHardpointPreview = false;
-        if (section == ContentEditorContentSections.ComponentsSection)
+        refreshShipPreview = false;
+        if (
+            section
+            is ContentEditorContentSections.ComponentsSection
+                or ContentEditorContentSections.ModelSection
+        )
             RenderFields(false);
     }
 
@@ -1817,7 +1826,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             .GetShipModelSettings(selectedRecord)
             .ToArray();
         (RectInt bounds, Vector2 inset) = MeasureShipViewer();
-        bool hasSettings = settings.Length > 0 || sprites != null;
+        bool hullBounds = selectedRecord.Kind == nameof(CapitalShip);
+        bool hasSettings = settings.Length > 0 || sprites != null || hullBounds;
         bool beside = hasSettings && inset.x > 0;
         if (beside)
         {
@@ -1858,6 +1868,16 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         int fieldCount = 0;
         int cardIndex = 0;
         int labelIndex = 0;
+        if (hullBounds)
+        {
+            int y = BeginInspectorCard(ref cardIndex, "HullBoundsCard", bottom, width);
+            GetInspectorContentBounds(width, out float left, out float contentWidth);
+            y = RenderBounds(null, y, left, contentWidth, ref fieldCount, ref labelIndex);
+            bottom = CompleteInspectorCard(bottom, y);
+        }
+        else
+            modelPreview.ShowBounds(null, component: false, apply: null);
+
         if (sprites != null)
         {
             int y = BeginInspectorCard(ref cardIndex, "FighterSpritesCard", bottom, width);
@@ -1890,53 +1910,13 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 );
             }
             else
-                y = RenderHullGeometry(
-                    group,
-                    y,
-                    left,
-                    contentWidth,
-                    ref fieldCount,
-                    ref labelIndex
-                );
-            bottom = CompleteInspectorCard(bottom, y);
-        }
-        foreach (ContentEditorFieldView field in fieldViews.Skip(fieldCount))
-            field.Clear();
-        fieldScroll.SetContentHeight(bottom, resetScroll);
-    }
-
-    /// <summary>
-    /// Lays out the hull dimensions and movement collision fields on the Model tab.
-    /// </summary>
-    /// <param name="fields">The editable hull geometry fields.</param>
-    /// <param name="y">The top of the geometry controls.</param>
-    /// <param name="left">The left edge of the controls.</param>
-    /// <param name="width">The available width.</param>
-    /// <param name="fieldIndex">The next reusable field slot.</param>
-    /// <param name="labelIndex">The next reusable heading slot.</param>
-    /// <returns>The position below the geometry controls.</returns>
-    private int RenderHullGeometry(
-        IEnumerable<ContentPackEditorField> fields,
-        int y,
-        float left,
-        float width,
-        ref int fieldIndex,
-        ref int labelIndex
-    )
-    {
-        var groups = fields
-            .GroupBy(field => field.Group == nameof(CapitalShip.Bounds))
-            .OrderByDescending(group => group.Key);
-        foreach (var group in groups)
-        {
-            if (!group.Key)
             {
                 y += PlaceLabel(
                     "Movement collision",
                     labelIndex++,
                     left,
                     y,
-                    width,
+                    contentWidth,
                     true,
                     "Sets the cylinder used to keep moving ships separated."
                 );
@@ -1945,71 +1925,19 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                         group,
                         left,
                         y,
-                        width,
-                        ref fieldIndex,
+                        contentWidth,
+                        ref fieldCount,
                         ref labelIndex,
                         labelWidth: 112,
                         sectionDepth: 2
                     )
                 );
-                continue;
             }
-
-            y += PlaceLabel(
-                "Hull bounds",
-                labelIndex++,
-                left,
-                y,
-                width,
-                true,
-                "Sets the hull center and its dimensions in model units."
-            );
-            const int gap = 8;
-            int columns = width >= 334 ? 3 : 1;
-            float cellWidth = (width - gap * (columns - 1)) / columns;
-            foreach (var vector in group.GroupBy(field => field.SectionPath.ElementAtOrDefault(1)))
-            {
-                if (!string.IsNullOrEmpty(vector.Key))
-                    y += PlaceLabel(
-                        vector.Key,
-                        labelIndex++,
-                        left,
-                        y,
-                        width,
-                        false,
-                        vector.Key == "Center"
-                            ? "Hull box center relative to the ship's origin. X points to starboard, Y upward, and Z forward."
-                            : "The hull box's full width, height, and length in model units."
-                    );
-                int column = 0;
-                int rowHeight = 0;
-                foreach (ContentPackEditorField axis in vector)
-                {
-                    rowHeight = Mathf.Max(
-                        rowHeight,
-                        PlaceField(
-                            axis,
-                            fieldIndex++,
-                            left + column * (cellWidth + gap),
-                            y,
-                            cellWidth,
-                            labelWidth: 26,
-                            height: 44,
-                            compact: true
-                        )
-                    );
-                    column++;
-                    if (column == columns)
-                    {
-                        y += rowHeight;
-                        column = 0;
-                        rowHeight = 0;
-                    }
-                }
-                y += rowHeight + gap;
-            }
+            bottom = CompleteInspectorCard(bottom, y);
         }
-        return y;
+        foreach (ContentEditorFieldView field in fieldViews.Skip(fieldCount))
+            field.Clear();
+        fieldScroll.SetContentHeight(bottom, resetScroll);
     }
 
     /// <summary>
@@ -2044,11 +1972,12 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         ShipModel artwork = model?.Record.ReadShipModel();
         if (artwork != null)
             artwork.ModelPath = address;
-        float? modelScale = editingComponents
-            ? artwork?.Scale is float scale && float.IsFinite(scale) && scale > 0
-                ? scale
-                : 1
-            : null;
+        float? modelScale =
+            editingComponents || model?.Record.Kind == nameof(CapitalShip)
+                ? artwork?.Scale is float scale && float.IsFinite(scale) && scale > 0
+                    ? scale
+                    : 1
+                : null;
         modelPreview.Show(
             assets,
             artwork,
@@ -3298,7 +3227,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         int y,
         int width
     ) =>
-        PlaceArtworkAction(
+        PlaceInspectorAction(
             "ReuseIllustration-" + target.MemberName,
             source.MemberName == "EncyclopediaImagePath"
                 ? "Use encyclopedia image"
@@ -3310,7 +3239,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         );
 
     /// <summary>
-    /// Places a pooled action below an image picker.
+    /// Places a pooled action in the active inspector.
     /// </summary>
     /// <param name="key">The action's control name.</param>
     /// <param name="caption">The button text.</param>
@@ -3318,7 +3247,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// <param name="y">The button's top edge.</param>
     /// <param name="width">The available width.</param>
     /// <param name="action">The action to run on click.</param>
-    private void PlaceArtworkAction(
+    private void PlaceInspectorAction(
         string key,
         string caption,
         float x,
@@ -3327,11 +3256,11 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         Action action
     )
     {
-        if (artworkActionButtons.Count <= artworkActionCount)
-            artworkActionButtons.Add(
+        if (inspectorActionButtons.Count <= inspectorActionCount)
+            inspectorActionButtons.Add(
                 Instantiate(setupUnitsTemplate, fieldScroll.ScrollArea.ContentRoot)
             );
-        Button button = artworkActionButtons[artworkActionCount++];
+        Button button = inspectorActionButtons[inspectorActionCount++];
         button.name = key;
         button.GetComponentInChildren<TMP_Text>().text = caption;
         button.onClick.AddListener(() => action());
@@ -3356,7 +3285,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         float width
     )
     {
-        PlaceArtworkAction(
+        PlaceInspectorAction(
             "ClearField-" + field.Group + "-" + field.MemberName,
             caption,
             x,
@@ -6230,8 +6159,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         }
         if (illustrationBackgroundToggle != null)
             illustrationBackgroundToggle.gameObject.SetActive(false);
-        artworkActionCount = 0;
-        foreach (Button button in artworkActionButtons)
+        inspectorActionCount = 0;
+        foreach (Button button in inspectorActionButtons)
         {
             button.onClick.RemoveAllListeners();
             button.gameObject.SetActive(false);

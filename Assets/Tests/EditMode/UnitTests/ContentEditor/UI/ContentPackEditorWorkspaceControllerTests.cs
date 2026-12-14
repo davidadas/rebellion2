@@ -147,6 +147,64 @@ namespace Rebellion.Tests.ContentEditor.UI
             }
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Bounds_UnsetBox_CanAddEditClearAndUndo(bool component)
+        {
+            ContentPackEditorRecord ship = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .First(record => record.Kind == (component ? "Starfighter" : "CapitalShip"));
+            ship.Element.Elements("Model").Remove();
+            ship.Element.Elements("Components").Remove();
+            ship.Element.Elements("Bounds").Remove();
+            XElement owner = component
+                ? project.AddShipComponent(ship, "ShieldGenerator")
+                : ship.Element;
+            SelectRecord(ship);
+            Click(component ? "ComponentsTab" : "ModelTab");
+            Assert.IsNull(owner.Element("Bounds"));
+
+            Click("AddBounds");
+            Assert.That(
+                (float)owner.Element("Bounds").Element("Size").Attribute("X"),
+                Is.EqualTo(1f)
+            );
+            ContentEditorFieldView width = view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Single(row => row.Field.XmlElement.Name == "Size" && row.Field.MemberName == "X");
+            TMP_InputField input = width.GetComponentInChildren<TMP_InputField>();
+            input.SetTextWithoutNotify("2.75");
+            input.onEndEdit.Invoke(input.text);
+            Assert.That(
+                (float)owner.Element("Bounds").Element("Size").Attribute("X"),
+                Is.EqualTo(2.75f)
+            );
+            Assert.That(
+                (float)owner.Element("Bounds").Element("Size").Attribute("Y"),
+                Is.EqualTo(1f)
+            );
+
+            Click("ClearBounds");
+            Assert.IsNull(owner.Element("Bounds"));
+            Assert.IsTrue(project.Undo());
+            ContentPackEditorRecord restored = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .Single(record => record.Kind == ship.Kind && record.ID == ship.ID);
+            XElement restoredOwner = component
+                ? restored.GetShipComponents().Single()
+                : restored.Element;
+            Assert.That(
+                (float)restoredOwner.Element("Bounds").Element("Size").Attribute("X"),
+                Is.EqualTo(2.75f)
+            );
+
+            void Click(string button) =>
+                view.GetComponentsInChildren<Button>()
+                    .Single(control => control.name == button)
+                    .onClick.Invoke();
+        }
+
         /// <summary>
         /// Opens the Components tab for the selected ship.
         /// </summary>

@@ -20,7 +20,7 @@ using ShipPosition = System.Numerics.Vector3;
 /// <summary>
 /// Loads a selected GLB into the editor's isolated preview rig.
 /// </summary>
-public sealed class ContentEditorShipModelPreview
+public sealed partial class ContentEditorShipModelPreview
     : MonoBehaviour,
         IDragHandler,
         IScrollHandler,
@@ -115,8 +115,12 @@ public sealed class ContentEditorShipModelPreview
     internal bool RangeViewSelected => viewBeforeDrawing?.CombatMap ?? framingCombatMap;
     internal bool DrawingArc => viewBeforeDrawing.HasValue;
     internal bool CanDrawArc => modelMount != null && SelectedArc != null && !PlacingOnHull;
-    private bool HasHardpointDrag =>
-        arcDrawing.HasValue || arcDrag != null || rangeDrag.HasValue || draggedHardpoint >= 0;
+    private bool HasPreviewDrag =>
+        boundsDrag.HasValue
+        || arcDrawing.HasValue
+        || arcDrag != null
+        || rangeDrag.HasValue
+        || draggedHardpoint >= 0;
 
     private Hardpoint SelectedMount =>
         (uint)selectedHardpoint < (uint)components.Count
@@ -180,6 +184,13 @@ public sealed class ContentEditorShipModelPreview
         )
             return;
 
+        if (boundsDrag.HasValue)
+        {
+            if (eventData.pointerId == dragPointer && TryGetPreviewPoint(eventData, out var cursor))
+                DragBounds(cursor);
+            return;
+        }
+
         if (DrawingArc)
         {
             if (
@@ -230,13 +241,7 @@ public sealed class ContentEditorShipModelPreview
     /// <param name="eventData">The wheel movement over the preview.</param>
     public void OnScroll(PointerEventData eventData)
     {
-        if (
-            modelMount == null
-            || DrawingArc
-            || draggedHardpoint >= 0
-            || arcDrag != null
-            || rangeDrag != null
-        )
+        if (modelMount == null || DrawingArc || HasPreviewDrag)
             return;
 
         float steps = Mathf.Clamp(eventData.scrollDelta.y, -1f, 1f);
@@ -555,6 +560,8 @@ public sealed class ContentEditorShipModelPreview
         pending = null;
         LoadFailed = false;
         SpriteAddress = null;
+        previewBounds = null;
+        boundsDrag = null;
         ClearHardpoints();
         hullMeshes = Array.Empty<MeshFilter>();
         hullColliders = null;
@@ -966,7 +973,7 @@ public sealed class ContentEditorShipModelPreview
     /// <returns>Whether an active preview tool was canceled.</returns>
     internal bool CancelHardpointTool()
     {
-        bool dragging = HasHardpointDrag;
+        bool dragging = HasPreviewDrag;
         if (dragging)
             cancelledPointer = dragPointer;
         if (CancelArcDrawing() || CancelHullPlacement())
@@ -974,6 +981,7 @@ public sealed class ContentEditorShipModelPreview
         if (!dragging)
             return false;
 
+        boundsDrag = null;
         if (arcDrag != null)
         {
             arcDrag = null;
@@ -995,7 +1003,7 @@ public sealed class ContentEditorShipModelPreview
     /// <param name="focused">Whether the application has focus.</param>
     private void OnApplicationFocus(bool focused)
     {
-        if (!focused && HasHardpointDrag)
+        if (!focused && HasPreviewDrag)
             CancelHardpointTool();
     }
 
@@ -1074,6 +1082,11 @@ public sealed class ContentEditorShipModelPreview
             || !TryGetPreviewPoint(eventData, out Vector2 cursor)
         )
             return;
+        if (TryGrabBoundsHandle(cursor))
+        {
+            dragPointer = eventData.pointerId;
+            return;
+        }
         if (DrawingArc)
         {
             if (SelectedArc is not { } original || !firingArcPlot.CanStart(cursor))
@@ -1118,6 +1131,14 @@ public sealed class ContentEditorShipModelPreview
         if (eventData.pointerId == cancelledPointer)
         {
             cancelledPointer = null;
+            return;
+        }
+        if (boundsDrag is { } box && eventData.pointerId == dragPointer)
+        {
+            boundsDrag = null;
+            UpdateMarkers();
+            if (box.Value.Center != box.Original.Center || box.Value.Size != box.Original.Size)
+                applyBounds?.Invoke(box.Value);
             return;
         }
         if (rangeDrag is { } range && eventData.pointerId == dragPointer)
@@ -1308,6 +1329,7 @@ public sealed class ContentEditorShipModelPreview
         }
         foreach (var component in componentModels)
             UpdateComponentModelPose(component.Key, component.Value.Mount);
+        bool showingBounds = ProjectBounds();
         ArcVolume[] volumes = Array.Empty<ArcVolume>();
         Vector3[] handles = Array.Empty<Vector3>();
         Vector3? handleOrigin = null;
@@ -1321,7 +1343,7 @@ public sealed class ContentEditorShipModelPreview
 
         if (DrawingArc && mount != null)
             firingArcPlot.Show(mount.FacingDegrees, shownArcs, selectedArc);
-        else if (!PlacingOnHull && mount != null && SelectedArc is { } arc)
+        else if (!showingBounds && !PlacingOnHull && mount != null && SelectedArc is { } arc)
         {
             (Vector3 muzzle, float guideRadius) = GetAngularFrame();
             Vector3 origin = framingCombatMap ? modelMount.transform.position : muzzle;

@@ -97,6 +97,8 @@ internal static class ContentEditorContentSections
     internal const string ModelSection = "Model";
     internal const string ComponentsSection = "Components";
 
+    private static readonly string[] _boundsAxes = { "X", "Y", "Z" };
+
     private static readonly string[] _factionCutsceneMembers =
     {
         nameof(FactionTheme.IntroCutscenePath),
@@ -166,6 +168,72 @@ internal static class ContentEditorContentSections
                 node.Parent == parts && node != layout
                 || layout != null && node.Parent == layout && node.Name == nameof(Hardpoint)
             );
+    }
+
+    /// <summary>
+    /// Reads the authored box for preview while leaving invalid values available to edit.
+    /// </summary>
+    /// <param name="element">The bounds XML when authored.</param>
+    /// <returns>The decoded box, or null when unavailable for preview.</returns>
+    internal static ComponentBounds ReadBounds(XElement element)
+    {
+        if (element == null)
+            return null;
+        try
+        {
+            using var reader = element.CreateReader();
+            return (ComponentBounds)
+                new GameSerializer(
+                    typeof(ComponentBounds),
+                    new GameSerializerSettings { RootName = nameof(ShipComponent.Bounds) }
+                ).Deserialize(reader);
+        }
+        catch (Exception exception) when (exception is FormatException or OverflowException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Binds all six box coordinates even when the authored vectors omit a zero value.
+    /// </summary>
+    /// <param name="ship">The ship containing the box.</param>
+    /// <param name="bounds">The box element being edited.</param>
+    /// <returns>The center and size fields in XYZ order.</returns>
+    internal static IEnumerable<ContentPackEditorField> BoundsFields(
+        ContentPackEditorRecord ship,
+        XElement bounds
+    )
+    {
+        bool component = bounds.Parent != ship.Element;
+        string heading = component ? "Component bounds" : "Hull bounds";
+        foreach (
+            string member in new[] { nameof(ComponentBounds.Center), nameof(ComponentBounds.Size) }
+        )
+        {
+            XElement vector = bounds.Element(member) ?? new XElement(member);
+            foreach (string axis in _boundsAxes)
+            {
+                XAttribute value = vector.Attribute(axis) ?? new XAttribute(axis, 0f);
+                yield return new ContentPackEditorField(
+                    ship,
+                    vector,
+                    $"{heading} / {member} / {axis}",
+                    attribute: value,
+                    attach: () =>
+                    {
+                        if (vector.Parent == null)
+                            bounds.Add(vector);
+                        if (value.Parent == null)
+                            vector.Add(value);
+                    },
+                    valueTypeOverride: typeof(float),
+                    groupOverride: component ? ComponentsSection : nameof(ShipComponent.Bounds),
+                    caption: axis,
+                    sectionPath: new[] { member }
+                );
+            }
+        }
     }
 
     /// <summary>

@@ -64,7 +64,7 @@ public sealed partial class ContentEditorFormView
     private XElement selectedComponent;
     private int selectedWeaponBank;
     private XElement firingArcMount;
-    private bool refreshHardpointPreview;
+    private bool refreshShipPreview;
 
     internal (
         string ComponentID,
@@ -538,6 +538,8 @@ public sealed partial class ContentEditorFormView
 
         XElement partElement = selectedComponent;
         XElement arcMount = selectedMount == null ? null : partElement;
+        if (partElement == null || selectedMount != null && componentPanel != ComponentPanel.Mount)
+            modelPreview.ShowBounds(null, component: true, apply: null);
         placeShipComponentButton.gameObject.SetActive(
             partElement != null
                 && (selectedMount == null || componentPanel == ComponentPanel.Mount)
@@ -1011,6 +1013,7 @@ public sealed partial class ContentEditorFormView
         if (!string.IsNullOrWhiteSpace(modelField.Value))
             bottom = PlaceClearFieldAction(modelField, "Remove model", left, bottom, contentWidth);
 
+        bottom = RenderBounds(part, bottom, left, contentWidth, ref fieldIndex, ref labelIndex);
         foreach (
             ContentPackEditorField field in ContentEditorContentSections.ShipComponentFields(
                 ship,

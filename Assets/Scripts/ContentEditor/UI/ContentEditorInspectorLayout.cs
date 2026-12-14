@@ -159,6 +159,7 @@ internal static class ContentEditorInspectorLayout
             .Where(field =>
                 ContentEditorContentSections.GetShipSection(field)
                     == ContentEditorContentSections.ModelSection
+                && field.Group != nameof(CapitalShip.Bounds)
                 && IsUsedShipField(field)
                 && !ContentEditorContentSections.UsesShipModelPicker(field)
             );

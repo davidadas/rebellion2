@@ -54,6 +54,7 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
         view.ShipComponentAddRequested += AddShipComponent;
         view.ShipComponentRemoveRequested += RemoveShipComponent;
         view.ShipComponentMoved += MoveShipComponent;
+        view.ShipBoundsSubmitted += SetShipBounds;
         view.HardpointArcSubmitted += SetHardpointFiringArc;
         view.CollectionRemoveRequested += RemoveCollectionEntry;
         view.TraitModifierTypeRequested += SetTraitModifierType;
@@ -276,6 +277,22 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
     )
     {
         Project.MoveShipComponent(record, component, position, attachment);
+        view.RefreshInspector();
+    }
+
+    /// <summary>
+    /// Saves the box and refreshes the inspector after the completed edit.
+    /// </summary>
+    /// <param name="record">The ship being edited.</param>
+    /// <param name="component">The installed part, or null for hull bounds.</param>
+    /// <param name="bounds">The authored box, or null to clear it.</param>
+    private void SetShipBounds(
+        ContentPackEditorRecord record,
+        XElement component,
+        ComponentBounds bounds
+    )
+    {
+        Project.SetShipBounds(record, component, bounds);
         view.RefreshInspector();
     }
 
@@ -674,6 +691,7 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
         view.ShipComponentAddRequested -= AddShipComponent;
         view.ShipComponentRemoveRequested -= RemoveShipComponent;
         view.ShipComponentMoved -= MoveShipComponent;
+        view.ShipBoundsSubmitted -= SetShipBounds;
         view.HardpointArcSubmitted -= SetHardpointFiringArc;
         view.CollectionRemoveRequested -= RemoveCollectionEntry;
         view.TraitModifierTypeRequested -= SetTraitModifierType;
