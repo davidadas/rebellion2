@@ -32,7 +32,6 @@ public static class EosTacticalIntegrationPlayerBuild
     private const string _harnessSourceRoot = "Assets/Tests/Runtime";
     private const string _builderSourceRoot = "Assets/Editor/Simulation/Multiplayer";
     private const string _playerName = "EosTacticalIntegration";
-    private const string _identityKey = "SimulationBuild";
 
     /// <summary>
     /// Builds the current source into a temporary player without launching either account.
@@ -176,6 +175,7 @@ public static class EosTacticalIntegrationPlayerBuild
                 "The integration assembly does not contain its agreed runtime entry."
             );
         VerifyAssemblyFreshness(game);
+        VerifyAssemblyFreshness(typeof(AppBootstrap).Assembly);
         VerifyAssemblyFreshness(typeof(CombatSide).Assembly);
         VerifyAssemblyFreshness(typeof(SpaceCombatTheme).Assembly);
         VerifyAssemblyFreshness(typeof(TacticalCombatSession).Assembly);
@@ -187,9 +187,7 @@ public static class EosTacticalIntegrationPlayerBuild
         VerifyAssemblyFreshness(harness);
         VerifyDirectoryFreshness(editor, _builderSourceRoot);
         VerifyDirectoryFreshness(harness, _harnessSourceRoot);
-        string identity = game.GetCustomAttributes<AssemblyMetadataAttribute>()
-            .Single(attribute => attribute.Key == _identityKey)
-            .Value;
+        string identity = MultiplayerCompatibility.SimulationBuild;
         Type inputs = AppDomain
             .CurrentDomain.GetAssemblies()
             .Single(assembly => assembly.GetName().Name == "Unity.Rebellion.Build.CodeGen")
@@ -263,14 +261,7 @@ public static class EosTacticalIntegrationPlayerBuild
         manifest.contentRoot = ContentPackLoader.OpenActive().ContentRootPath;
         if (!File.Exists(Path.Combine(manifest.contentRoot, "catalog.xml")))
             throw new FileNotFoundException("The active external content catalog is missing.");
-        string configurationDirectory = Path.Combine(Application.streamingAssetsPath, "EOS");
-        if (
-            !Directory.Exists(configurationDirectory)
-            || !Directory.EnumerateFiles(configurationDirectory, "*.json").Any()
-        )
-            throw new FileNotFoundException(
-                "Install the local EOS configuration in the ignored StreamingAssets/EOS directory before building."
-            );
+        Rebellion.Util.IO.EosBuildConfiguration.ValidateSource(BuildTarget.StandaloneWindows64);
         manifest.mediaRevision = File.ReadAllText(".github/media-revision").Trim();
     }
 
@@ -344,14 +335,10 @@ public static class EosTacticalIntegrationPlayerBuild
                 .GetFiles(data, "EOSSDK-Win64-Shipping.dll", SearchOption.AllDirectories)
                 .Single()
         );
-        string configuration = Path.Combine(data, "StreamingAssets", "EOS");
-        if (
-            !Directory.Exists(configuration)
-            || !Directory.EnumerateFiles(configuration, "*.json").Any()
-        )
-            throw new InvalidOperationException(
-                "The integration player is missing its local EOS configuration."
-            );
+        Rebellion.Util.IO.EosBuildConfiguration.ValidateBuiltPlayer(
+            BuildTarget.StandaloneWindows64,
+            manifest.playerPath
+        );
     }
 
     /// <summary>

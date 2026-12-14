@@ -21,8 +21,12 @@ namespace Rebellion.Tests.Multiplayer.Tactical
             peers.Begin(MultiplayerRole.Guest);
             int hostShots = 0;
             int guestShots = 0;
+            int hostImpacts = 0;
+            int guestImpacts = 0;
             peers.HostDriver.Session.ShotFired += _ => hostShots++;
             peers.GuestDriver.Session.ShotFired += _ => guestShots++;
+            peers.HostDriver.Session.ImpactApplied += (_, _, _, _) => hostImpacts++;
+            peers.GuestDriver.Session.ImpactApplied += (_, _, _, _) => guestImpacts++;
             ImpairedBattleLink link = new(roundTripMilliseconds, snapshotLossPercent);
 
             for (int frame = 0; frame < 60000 && !peers.HostDriver.CompletionReady; frame++)
@@ -49,6 +53,8 @@ namespace Rebellion.Tests.Multiplayer.Tactical
             Assert.IsTrue(peers.GuestDriver.CompletionReady);
             Assert.Greater(hostShots, 0);
             Assert.AreEqual(hostShots, guestShots, "Reliable firing edges were lost or replayed.");
+            Assert.Greater(hostImpacts, 0);
+            Assert.AreEqual(hostImpacts, guestImpacts, "Reliable impacts were lost or replayed.");
             Assert.Greater(link.DroppedSnapshots, 0);
             Assert.AreEqual(1, peers.HostResults);
             Assert.AreEqual(1, peers.GuestResults);

@@ -526,12 +526,14 @@ namespace Rebellion.Tactical
         /// <param name="impact">The surface reached by the projectile, or None at firing.</param>
         /// <param name="shot">The authoritative weapon discharge.</param>
         /// <param name="mount">The index of the mount that supplied the presentation asset.</param>
+        /// <param name="bankID">The resolved bank that supplied the presentation asset.</param>
         private void CaptureSynchronizedImpact(
             CombatUnit target,
             HardpointWeaponType weapon,
             TacticalCombatImpactKind impact,
             TacticalCombatShot shot,
-            int? mount
+            int? mount,
+            string bankID
         ) =>
             RecordSynchronizedEvent(
                 new()
@@ -543,7 +545,7 @@ namespace Rebellion.Tactical
                     SourceID = mount.HasValue ? shot.Source.InstanceID : null,
                     FiringArc = mount.HasValue ? shot.Arc : null,
                     HardpointIndex = mount,
-                    BankID = shot.BankID,
+                    BankID = mount.HasValue ? bankID : null,
                 }
             );
 

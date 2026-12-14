@@ -21,6 +21,7 @@ public static class ContentPackEditorBuild
     {
         BuildTarget target = EditorUserBuildSettings.activeBuildTarget;
         string outputPath = GetRequiredArgument(_buildPlayerPathArgument);
+        Rebellion.Util.IO.EosBuildConfiguration.ValidateSource(target);
         BuildPlayer(target, outputPath, false);
     }
 
@@ -40,6 +41,7 @@ public static class ContentPackEditorBuild
         if (string.IsNullOrWhiteSpace(outputPath))
             return;
 
+        Rebellion.Util.IO.EosBuildConfiguration.ValidateSource(target);
         string builtPath = BuildPlayer(target, outputPath, false);
         StandalonePlayerBuild.LaunchPlayer(
             target,
