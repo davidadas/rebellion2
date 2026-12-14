@@ -736,7 +736,7 @@ public sealed class ContentFileResolver
     /// <param name="workingMod">The explicit project.</param>
     /// <param name="available">Compatible installations, including the project and older releases.</param>
     /// <param name="rootsByID">The selected physical content roots to update.</param>
-    /// <returns>The installed requirements and the working mod in discovery order.</returns>
+    /// <returns>The installed requirements and the working mod ordered by ID to break load-order ties.</returns>
     private static IReadOnlyList<ContentModDefinition> SelectWorkingMods(
         ContentModDefinition workingMod,
         IReadOnlyList<(ContentModDefinition Mod, string Root)> available,
@@ -772,6 +772,7 @@ public sealed class ContentFileResolver
                 && ReferenceEquals(mod, entry.Mod)
             )
             .Select(entry => entry.Mod)
+            .OrderBy(mod => mod.ID, StringComparer.Ordinal)
             .ToArray();
     }
 
