@@ -5394,6 +5394,60 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsNotNull(fleet.Movement);
         }
 
+        /// <summary>
+        /// Keeps both ships in a withdrawing fleet when one loses its drive during departure.
+        /// </summary>
+        [Test]
+        public void CompleteTacticalCombat_DriveDisabledDuringWithdrawal_MovesBothShips()
+        {
+            (GameRoot game, SpaceCombatCommands commands, CapitalShip damaged) =
+                CreateTacticalEncounter();
+            (Planet destination, _) = CreatePlanet(game, "withdrawal-home", "FNEMP1");
+            Fleet fleet = damaged.GetParentOfType<Fleet>();
+            damaged.DamageControl = 0;
+            damaged.ClearPrimaryWeaponDamage();
+            CapitalShip companion = (CapitalShip)damaged.CreateCopy();
+            companion.InstanceID = "withdrawal-companion";
+            game.AttachNode(companion, fleet);
+
+            TacticalCombatSession battle = commands.BeginTacticalCombat();
+            CombatUnit damagedCombatant = battle.GetUnit(damaged.InstanceID);
+            Assert.IsTrue(battle.BeginWithdrawal(battle.PlayerSide));
+            for (
+                int frame = 0;
+                frame < 6000
+                    && !battle.IsComplete
+                    && damagedCombatant.Status != CombatUnitStatus.EnteringHyperspace;
+                frame++
+            )
+                battle.Advance(50);
+            Assert.AreEqual(CombatUnitStatus.EnteringHyperspace, damagedCombatant.Status);
+            TacticalCombatDamage.ApplyComponentEvent(
+                damagedCombatant,
+                TacticalShipSystem.Hyperdrive,
+                isRepair: false
+            );
+            Assert.Zero(((CapitalShip)damagedCombatant.Unit).GetOperationalHyperdrive());
+
+            for (int frame = 0; frame < 6000 && !battle.IsComplete; frame++)
+                battle.Advance(50);
+            Assert.IsTrue(battle.IsComplete);
+            SpaceCombatResult result = commands
+                .CompleteTacticalCombat(battle)
+                .OfType<SpaceCombatResult>()
+                .Single();
+
+            CollectionAssert.AreEquivalent(
+                new ISceneNode[] { damaged, companion },
+                result.WithdrawnUnits
+            );
+            Assert.Zero(damaged.GetOperationalHyperdrive());
+            Assert.Greater(companion.GetOperationalHyperdrive(), 0);
+            Assert.AreSame(fleet, damaged.GetParentOfType<Fleet>());
+            Assert.AreSame(fleet, companion.GetParentOfType<Fleet>());
+            Assert.AreEqual(destination.InstanceID, fleet.Movement?.DestinationPlanetInstanceID);
+        }
+
         [Test]
         public void CompleteTacticalCombat_WithdrawalWithImmobileShip_MovesOnlyEscapedSurvivor()
         {
