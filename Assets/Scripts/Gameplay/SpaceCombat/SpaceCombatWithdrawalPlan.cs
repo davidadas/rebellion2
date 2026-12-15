@@ -171,12 +171,16 @@ namespace Rebellion.Gameplay
                 participatingFighters,
                 eligibleUnits
             );
+            List<CapitalShip> withdrawingShips =
+                eligibleUnits == null
+                    ? eligibleShips.Where(MovementQueries.CanTravelBetweenPlanets).ToList()
+                    : eligibleShips;
 
-            AddFleetDestinations(plan, fleets, planet, eligibleShips);
+            AddFleetDestinations(plan, fleets, planet, withdrawingShips);
             AddFighterDestinations(
                 plan,
                 planet,
-                eligibleShips,
+                withdrawingShips,
                 participatingFighters,
                 eligibleFighters
             );
@@ -244,13 +248,12 @@ namespace Rebellion.Gameplay
             IReadOnlyList<CapitalShip> eligibleShips
         )
         {
-            List<CapitalShip> mobileShips = (eligibleShips ?? Array.Empty<CapitalShip>())
-                .Where(ship => MovementQueries.CanTravelBetweenPlanets(ship))
-                .ToList();
+            IReadOnlyList<CapitalShip> withdrawingShips =
+                eligibleShips ?? Array.Empty<CapitalShip>();
             List<Fleet> mobileFleets = (fleets ?? Array.Empty<Fleet>())
                 .Where(fleet =>
                     fleet != null
-                    && mobileShips.Any(ship =>
+                    && withdrawingShips.Any(ship =>
                         ReferenceEquals(ship.GetParentOfType<Fleet>(), fleet)
                     )
                 )
@@ -259,7 +262,6 @@ namespace Rebellion.Gameplay
             if (representativeFleet == null)
                 return;
 
-            // Each ship in the retreating group has already passed its drive check.
             Planet destination = _movement
                 .FindSafeRelocationDestinations(
                     representativeFleet,
@@ -276,7 +278,9 @@ namespace Rebellion.Gameplay
                 plan.AddFleet(
                     fleet,
                     destination,
-                    mobileShips.Where(ship => ReferenceEquals(ship.GetParentOfType<Fleet>(), fleet))
+                    withdrawingShips.Where(ship =>
+                        ReferenceEquals(ship.GetParentOfType<Fleet>(), fleet)
+                    )
                 );
             }
         }
