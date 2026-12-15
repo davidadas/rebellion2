@@ -125,13 +125,15 @@ namespace Rebellion.Gameplay
         /// <param name="maneuverRatio">The firing unit's maneuverability relative to the target.</param>
         /// <param name="targetHasShields">Whether the target has shields at the start of this firing step.</param>
         /// <param name="weaponDamage">The original recharge penalty from weapon system damage.</param>
+        /// <param name="finiteTorpedoes">Whether limited salvos replace sustained torpedo damage.</param>
         /// <returns>The damage rates for the selected firing arc.</returns>
         internal SpaceCombatDamageRates GetDamageRates(
             double hullFraction,
             bool targetsFighters,
             double maneuverRatio,
             bool targetHasShields,
-            int weaponDamage = 0
+            int weaponDamage = 0,
+            bool finiteTorpedoes = false
         )
         {
             float recharge = (float)GetRechargeRate(hullFraction, weaponDamage);
@@ -182,7 +184,13 @@ namespace Rebellion.Gameplay
                 AddContribution(weapons, contribution);
             }
 
-            if (_isStarfighter && !targetsFighters && !targetHasShields && _torpedoes.Strength > 0)
+            if (
+                !finiteTorpedoes
+                && _isStarfighter
+                && !targetsFighters
+                && !targetHasShields
+                && _torpedoes.Strength > 0
+            )
             {
                 float torpedoDamage = (float)(
                     _torpedoes.Strength

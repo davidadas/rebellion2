@@ -407,6 +407,10 @@ public sealed class GameFlowController : MonoBehaviour
         MultiplayerCoordinator multiplayer = GameLaunchContext.IsMultiplayer
             ? AppBootstrap.EnsureExists().GetMultiplayerCoordinator()
             : null;
+        if (!loadedGame && multiplayer is { IsHost: true, IsRejoining: false })
+            game.Summary.FiniteStarfighterTorpedoes = bootstrap
+                .GetUserSettingsManager()
+                .Settings.Gameplay.FiniteStarfighterTorpedoes;
         IGameSessionOwner owner = multiplayer;
         GameSession session = loadedGame
             ? runtime.StartLoadedGame(game, owner)

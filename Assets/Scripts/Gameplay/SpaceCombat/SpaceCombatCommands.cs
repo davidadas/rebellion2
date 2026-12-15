@@ -943,7 +943,8 @@ namespace Rebellion.Gameplay
             _autoResolver = new SpaceCombatAutoResolver(
                 game.Config.Combat.SpaceCombat,
                 game.Random,
-                starfighterTypes
+                starfighterTypes,
+                game.Summary?.FiniteStarfighterTorpedoes == true
             );
             _queries = queries ?? throw new ArgumentNullException(nameof(queries));
             _withdrawalResolver = new SpaceCombatWithdrawalResolver(game, _queries);

@@ -1040,6 +1040,175 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(expected, GetShipOutcome(result, target).HullAfter);
         }
 
+        [TestCase(-1.0)]
+        [TestCase(double.NaN)]
+        [TestCase(double.PositiveInfinity)]
+        public void Resolve_InvalidFiniteTorpedoDamage_IsRejectedOnlyWhenEnabled(double damage)
+        {
+            GameConfig.SpaceCombatConfig config = CreateConfig();
+            config.AutoResolveFiniteTorpedoDamage = damage;
+            void Resolve(bool enabled) =>
+                new SpaceCombatAutoResolver(
+                    config,
+                    new FixedCombatRNG(0),
+                    finiteTorpedoes: enabled
+                ).Resolve(
+                    Array.Empty<CapitalShip>(),
+                    Array.Empty<Starfighter>(),
+                    Array.Empty<CapitalShip>(),
+                    Array.Empty<Starfighter>(),
+                    false,
+                    false
+                );
+
+            Assert.Throws<InvalidOperationException>(() => Resolve(true));
+            Assert.DoesNotThrow(() => Resolve(false));
+        }
+
+        [TestCase(12, 2, 976)]
+        [TestCase(6, 2, 988)]
+        [TestCase(12, 0, 1000)]
+        public void Resolve_FiniteTorpedoes_SpendOnlyAvailableSalvos(
+            int craft,
+            int salvos,
+            int expectedHull
+        )
+        {
+            Starfighter fighter = CreateFighter("fighter", 12, 10);
+            fighter.CurrentSquadronSize = craft;
+            fighter.Torpedoes = salvos;
+            CapitalShip target = CreateShip("target", 1000, 1);
+            target.Hyperdrives = new[]
+            {
+                new Hyperdrive { Rating = 80 },
+                new Hyperdrive { Rating = 120 },
+            };
+            GameConfig.SpaceCombatConfig config = CreateConfig();
+            config.AutoResolveStagnationIterations = 5;
+            config.LaserCannonCapitalDamageMultiplier = 0;
+            config.TurbolaserFighterDamageMultiplier = 0;
+            config.AutoResolveFiniteTorpedoDamage = 1;
+            SpaceCombatAutoResolver resolver = new SpaceCombatAutoResolver(
+                config,
+                new FixedCombatRNG(0),
+                finiteTorpedoes: true
+            );
+
+            SpaceCombatResult result = resolver.Resolve(
+                Array.Empty<CapitalShip>(),
+                new[] { fighter },
+                new[] { target },
+                Array.Empty<Starfighter>(),
+                false,
+                true,
+                attackerHasInitiative: true,
+                defenderUsesRetreatThreshold: false
+            );
+
+            Assert.AreEqual(expectedHull, GetShipOutcome(result, target).HullAfter);
+            SpaceCombatResult secondBattle = resolver.Resolve(
+                Array.Empty<CapitalShip>(),
+                new[] { fighter },
+                new[] { target },
+                Array.Empty<Starfighter>(),
+                false,
+                true,
+                attackerHasInitiative: true,
+                defenderUsesRetreatThreshold: false
+            );
+            Assert.AreEqual(expectedHull, GetShipOutcome(secondBattle, target).HullAfter);
+        }
+
+        [Test]
+        public void Resolve_FiniteTorpedoes_ShieldsDoNotSpendSalvosBeforeHullIsExposed()
+        {
+            Starfighter fighter = CreateFighter("fighter", 12, 10);
+            fighter.Torpedoes = 1;
+            CapitalShip target = CreateShip("target", 1000, 1);
+            target.MaxShieldStrength = 12;
+            target.Hyperdrives = new[]
+            {
+                new Hyperdrive { Rating = 80 },
+                new Hyperdrive { Rating = 120 },
+            };
+            GameConfig.SpaceCombatConfig config = CreateConfig();
+            config.AutoResolveStagnationIterations = 5;
+            config.AutoResolveFighterWeaponRechargeMultiplier = 1;
+            config.LaserCannonCapitalDamageMultiplier = 1;
+            config.TurbolaserFighterDamageMultiplier = 0;
+            config.AutoResolveFiniteTorpedoDamage = 1;
+            SpaceCombatAutoResolver resolver = new SpaceCombatAutoResolver(
+                config,
+                new FixedCombatRNG(0),
+                finiteTorpedoes: true
+            );
+
+            SpaceCombatResult result = resolver.Resolve(
+                Array.Empty<CapitalShip>(),
+                new[] { fighter },
+                new[] { target },
+                Array.Empty<Starfighter>(),
+                false,
+                true,
+                attackerHasInitiative: true,
+                defenderUsesRetreatThreshold: false
+            );
+
+            fighter.Torpedoes = 0;
+            SpaceCombatResult withoutTorpedoes = resolver.Resolve(
+                Array.Empty<CapitalShip>(),
+                new[] { fighter },
+                new[] { target },
+                Array.Empty<Starfighter>(),
+                false,
+                true,
+                attackerHasInitiative: true,
+                defenderUsesRetreatThreshold: false
+            );
+            Assert.AreEqual(
+                GetShipOutcome(withoutTorpedoes, target).HullAfter - 12,
+                GetShipOutcome(result, target).HullAfter
+            );
+        }
+
+        [Test]
+        public void Resolve_FiniteTorpedoes_SquadronsHaveSeparateAmmunition()
+        {
+            Starfighter first = CreateFighter("first", 12, 10);
+            Starfighter second = CreateFighter("second", 12, 10);
+            first.Torpedoes = 1;
+            second.Torpedoes = 2;
+            CapitalShip target = CreateShip("target", 1000, 1);
+            target.Hyperdrives = new[]
+            {
+                new Hyperdrive { Rating = 80 },
+                new Hyperdrive { Rating = 120 },
+            };
+            GameConfig.SpaceCombatConfig config = CreateConfig();
+            config.AutoResolveStagnationIterations = 5;
+            config.LaserCannonCapitalDamageMultiplier = 0;
+            config.TurbolaserFighterDamageMultiplier = 0;
+            config.AutoResolveFiniteTorpedoDamage = 1;
+            SpaceCombatAutoResolver resolver = new SpaceCombatAutoResolver(
+                config,
+                new FixedCombatRNG(0),
+                finiteTorpedoes: true
+            );
+
+            SpaceCombatResult result = resolver.Resolve(
+                Array.Empty<CapitalShip>(),
+                new[] { first, second },
+                new[] { target },
+                Array.Empty<Starfighter>(),
+                false,
+                true,
+                attackerHasInitiative: true,
+                defenderUsesRetreatThreshold: false
+            );
+
+            Assert.AreEqual(964, GetShipOutcome(result, target).HullAfter);
+        }
+
         [Test]
         public void Resolve_IonWeaponsWithoutShields_DamageCapitalHull()
         {
@@ -2288,6 +2457,45 @@ namespace Rebellion.Tests.Gameplay
             );
             Assert.IsFalse(result.FighterLosses.Any());
             Assert.AreEqual(3, result.IterationsCompleted);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Resolve_FiniteTorpedoes_OnlySquadronSelectedToFireSpendsASalvo(
+            bool hasSecondSquadron
+        )
+        {
+            GameConfig.SpaceCombatConfig config = CreateConfig();
+            config.PlanetDestroyerAttackRunIterations = 3;
+            config.PlanetDestroyerWithdrawalIterations = 3;
+            config.AttackRunSelectionMaximumEvaluations = 1;
+            CapitalShip first = CreatePlanetDestroyer("first");
+            CapitalShip second = CreatePlanetDestroyer("second");
+            Starfighter fighter = CreateTorpedoFighter("fighter", 12);
+            fighter.Torpedoes = 1;
+            Starfighter reserve = CreateTorpedoFighter("reserve", 12);
+            reserve.Torpedoes = 1;
+            SpaceCombatAutoResolver resolver = new SpaceCombatAutoResolver(
+                config,
+                new SequenceRNG(new[] { 1, 1 }),
+                finiteTorpedoes: true
+            );
+
+            SpaceCombatResult result = resolver.Resolve(
+                Array.Empty<CapitalShip>(),
+                hasSecondSquadron ? new[] { fighter, reserve } : new[] { fighter },
+                new[] { first, second },
+                Array.Empty<Starfighter>(),
+                true,
+                true
+            );
+
+            Assert.AreEqual(0, GetShipOutcome(result, first).HullAfter);
+            if (hasSecondSquadron)
+                Assert.AreEqual(0, GetShipOutcome(result, second).HullAfter);
+            else
+                Assert.Greater(GetShipOutcome(result, second).HullAfter, 0);
+            Assert.AreEqual(hasSecondSquadron ? 1 : 0, result.FighterLosses.Count);
         }
 
         [Test]

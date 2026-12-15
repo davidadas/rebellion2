@@ -427,12 +427,14 @@ public static class OptionsMenuPrefabBuilder
             UserGameplayOption.PauseAfterEnemyBombardment,
             UserGameplayOption.PauseWhenSpaceBattleBegins,
             UserGameplayOption.EnableTacticalCombat,
+            UserGameplayOption.FiniteStarfighterTorpedoes,
         };
         string[] labels =
         {
             "Pause After Enemy Bombardment",
             "Pause on Space Battles",
             "Enable Original 3D Combat",
+            "Finite Starfighter Torpedoes",
         };
         const int firstToggleY = 214;
         const int toggleSpacing = 26;

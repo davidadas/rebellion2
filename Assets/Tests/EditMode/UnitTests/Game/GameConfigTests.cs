@@ -63,6 +63,26 @@ namespace Rebellion.Tests.Game
             );
         }
 
+        [Test]
+        public void FiniteTorpedoDamage_AuthoredValue_RoundTrips()
+        {
+            GameConfig config = SerializationHelper.Deserialize<GameConfig>(
+                "<GameConfig><Combat><SpaceCombat>"
+                    + "<AutoResolveFiniteTorpedoDamage>0.263</AutoResolveFiniteTorpedoDamage>"
+                    + "</SpaceCombat></Combat></GameConfig>"
+            );
+            Assert.AreEqual(0.263, config.Combat.SpaceCombat.AutoResolveFiniteTorpedoDamage);
+            config.Combat.SpaceCombat.AutoResolveFiniteTorpedoDamage = 2.5;
+            GameConfig restored = SerializationHelper.Deserialize<GameConfig>(
+                SerializationHelper.Serialize(config)
+            );
+            Assert.AreEqual(2.5, restored.Combat.SpaceCombat.AutoResolveFiniteTorpedoDamage);
+            Assert.AreEqual(
+                2.5,
+                config.CreateCopy().Combat.SpaceCombat.AutoResolveFiniteTorpedoDamage
+            );
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void MergeRules_BlockadeOverlay_ReplacesWithdrawalPenalty(bool inherit)

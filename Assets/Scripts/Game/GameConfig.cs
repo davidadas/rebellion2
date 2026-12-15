@@ -2149,6 +2149,11 @@ namespace Rebellion.Game
 
             public double AutoResolveTorpedoDamagePerStrength { get; set; }
 
+            /// <summary>
+            /// Damage dealt by one surviving fighter's torpedo in finite-ammunition mode.
+            /// </summary>
+            public double AutoResolveFiniteTorpedoDamage { get; set; }
+
             public double AutoResolveFighterWeaponRechargeMultiplier { get; set; }
 
             /// <summary>
@@ -2196,6 +2201,7 @@ namespace Rebellion.Game
                     TurbolaserFighterDamageMultiplier = TurbolaserFighterDamageMultiplier,
                     AutoResolveWeaponDamagePerStrength = AutoResolveWeaponDamagePerStrength,
                     AutoResolveTorpedoDamagePerStrength = AutoResolveTorpedoDamagePerStrength,
+                    AutoResolveFiniteTorpedoDamage = AutoResolveFiniteTorpedoDamage,
                     AutoResolveFighterWeaponRechargeMultiplier =
                         AutoResolveFighterWeaponRechargeMultiplier,
                     AutoResolveCapitalWeaponRechargeMultiplier =

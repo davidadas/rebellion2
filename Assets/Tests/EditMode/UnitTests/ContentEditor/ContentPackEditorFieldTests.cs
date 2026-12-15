@@ -10,6 +10,32 @@ namespace Rebellion.Tests.ContentEditor
     [TestFixture]
     public sealed class ContentPackEditorFieldTests
     {
+        [Test]
+        public void ValidateValues_FiniteTorpedoDamage_RejectsNegativeValues()
+        {
+            ContentPackEditorCatalog catalog = Create(
+                "<GameConfig><Combat><SpaceCombat>"
+                    + "<AutoResolveFiniteTorpedoDamage>0.263</AutoResolveFiniteTorpedoDamage>"
+                    + "</SpaceCombat></Combat></GameConfig>"
+            );
+            ContentPackEditorField field = catalog
+                .Records.Single()
+                .GetFields()
+                .Single(item => item.MemberName == "AutoResolveFiniteTorpedoDamage");
+            Assert.AreEqual("0.263", field.Value);
+            Assert.AreEqual("Combat", field.Group);
+            Assert.Throws<ArgumentException>(() => field.ValidateValues(new[] { "-1" }));
+            field.SetValue("2.5");
+            Assert.AreEqual(
+                "2.5",
+                XDocument
+                    .Parse(catalog.Document.Text)
+                    .Descendants("AutoResolveFiniteTorpedoDamage")
+                    .Single()
+                    .Value
+            );
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void IsInherited_ClearedCanonicalRole_RemainsAnOverride(bool recreateField)

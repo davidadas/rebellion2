@@ -22,6 +22,7 @@ namespace Rebellion.Tests.UserSettings
             settings.UserInterface.QuickOpenMapItems = true;
             settings.Gameplay.GameLaunchSpeed = GameLaunchSpeed.Fast;
             settings.Gameplay.ShowMissionOdds = false;
+            settings.Gameplay.FiniteStarfighterTorpedoes = true;
 
             string json = JsonUtility.ToJson(settings);
             global::UserSettings restored = JsonUtility.FromJson<global::UserSettings>(json);
@@ -39,6 +40,7 @@ namespace Rebellion.Tests.UserSettings
             Assert.IsTrue(restored.UserInterface.QuickOpenMapItems);
             Assert.AreEqual(GameLaunchSpeed.Fast, restored.Gameplay.GameLaunchSpeed);
             Assert.IsFalse(restored.Gameplay.ShowMissionOdds);
+            Assert.IsTrue(restored.Gameplay.FiniteStarfighterTorpedoes);
         }
 
         [Test]
@@ -53,6 +55,17 @@ namespace Rebellion.Tests.UserSettings
 
             settings.RestoreDefaults();
             Assert.IsFalse(settings.DisableBriefings);
+        }
+
+        [Test]
+        public void FiniteTorpedoes_DefaultAndRestore_DisablesTheOption()
+        {
+            UserGameplaySettings settings = JsonUtility.FromJson<UserGameplaySettings>("{}");
+            Assert.IsFalse(settings.IsEnabled(UserGameplayOption.FiniteStarfighterTorpedoes));
+            settings.SetEnabled(UserGameplayOption.FiniteStarfighterTorpedoes, true);
+            Assert.IsTrue(settings.IsEnabled(UserGameplayOption.FiniteStarfighterTorpedoes));
+            settings.RestoreDefaults();
+            Assert.IsFalse(settings.FiniteStarfighterTorpedoes);
         }
 
         [Test]

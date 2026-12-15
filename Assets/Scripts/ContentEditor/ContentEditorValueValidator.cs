@@ -5,7 +5,7 @@ using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 
 /// <summary>
-/// Checks authored integer values against the constraints used by their runtime consumers.
+/// Checks authored numeric values against the constraints used by their runtime consumers.
 /// </summary>
 internal static class ContentEditorValueValidator
 {
@@ -17,6 +17,21 @@ internal static class ContentEditorValueValidator
     internal static void Validate(ContentPackEditorField field, string value)
     {
         Type owner = field.ContainerType;
+        if (
+            owner == typeof(GameConfig.SpaceCombatConfig)
+            && field.MemberName
+                == nameof(GameConfig.SpaceCombatConfig.AutoResolveFiniteTorpedoDamage)
+            && double.TryParse(
+                value,
+                NumberStyles.Float,
+                CultureInfo.InvariantCulture,
+                out double damage
+            )
+            && (!double.IsFinite(damage) || damage < 0)
+        )
+            throw new ArgumentException(
+                "Finite torpedo damage must be a nonnegative finite number."
+            );
         if (
             !int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int number)
         )

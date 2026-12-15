@@ -139,6 +139,41 @@ namespace Rebellion.Tests.Managers
             Assert.IsNotEmpty(game.Metadata.CampaignID);
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void StartGame_ChangingPreferences_RetainsTheCampaignTorpedoRule(bool coordinated)
+        {
+            GameRoot initial = CreateGame();
+            initial.Summary.FiniteStarfighterTorpedoes = coordinated;
+            _gameplaySettings.FiniteStarfighterTorpedoes = !coordinated;
+            GameSession session = _sessionManager.StartGame(
+                initial,
+                coordinated ? new TestSessionOwner() : null
+            );
+            Assert.IsTrue(session.Game.Summary.FiniteStarfighterTorpedoes);
+
+            _gameplaySettings.FiniteStarfighterTorpedoes = false;
+            Assert.IsTrue(session.Game.Summary.FiniteStarfighterTorpedoes);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void StartLoadedGame_FiniteTorpedoPreferenceDiffers_UsesTheSavedRule(
+            bool coordinated
+        )
+        {
+            GameRoot saved = CreateGame();
+            saved.Summary.FiniteStarfighterTorpedoes = true;
+            _gameplaySettings.FiniteStarfighterTorpedoes = false;
+
+            GameSession session = _sessionManager.StartLoadedGame(
+                saved,
+                coordinated ? new TestSessionOwner() : null
+            );
+
+            Assert.IsTrue(session.Game.Summary.FiniteStarfighterTorpedoes);
+        }
+
         [Test]
         public void StartLoadedGame_AnalyticsEnabled_InitializesCampaignIdentityBeforeTicks()
         {

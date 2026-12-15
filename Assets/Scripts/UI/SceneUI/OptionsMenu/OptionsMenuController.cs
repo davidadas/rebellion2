@@ -284,6 +284,12 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
             )
         )
             statusMessage = "Pending Apply";
+        GameRoot activeGame = GetActiveGame();
+        Dictionary<UserGameplayOption, bool> gameplayStates = _settingsSession.GetGameplayStates();
+        if (activeGame != null)
+            gameplayStates[UserGameplayOption.FiniteStarfighterTorpedoes] = activeGame
+                .Summary
+                .FiniteStarfighterTorpedoes;
         _view.Render(
             new OptionsMenuRenderData(
                 _window.X,
@@ -296,11 +302,11 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
                 _bindingSession.Rows,
                 _saveSlots,
                 _selectedSlot,
-                HasActiveGame(),
+                activeGame != null,
                 CanSaveGame(),
                 _bindingSession.ListeningRow,
                 _bindingSession.ListeningSecondary,
-                _settingsSession.GetGameplayStates(),
+                gameplayStates,
                 _settingsSession.Gameplay.AutosaveIntervalTicks,
                 _settingsSession.Gameplay.AutosavesToKeep,
                 _settingsSession.GetUserInterfaceStates(),
@@ -1252,7 +1258,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
             return;
         }
 
-        _settingsSession.RestoreDefaults(_activeTab);
+        _settingsSession.RestoreDefaults(_activeTab, HasActiveGame());
         MarkDirty();
     }
 
@@ -1456,6 +1462,8 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
     /// <param name="option">The option.</param>
     private void HandleGameplayToggle(UserGameplayOption option)
     {
+        if (option == UserGameplayOption.FiniteStarfighterTorpedoes && HasActiveGame())
+            return;
         _settingsSession.ToggleGameplay(option);
         MarkDirty();
     }

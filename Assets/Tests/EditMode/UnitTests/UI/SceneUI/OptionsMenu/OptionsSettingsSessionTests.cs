@@ -403,6 +403,20 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         }
 
         [Test]
+        public void FiniteTorpedoes_ChangedAndLocked_CanBeRevertedCommittedAndPreserved()
+        {
+            _session.ToggleGameplay(UserGameplayOption.FiniteStarfighterTorpedoes);
+            Assert.IsTrue(_session.IsDirty);
+            _session.Revert();
+            Assert.IsFalse(_session.Gameplay.FiniteStarfighterTorpedoes);
+            _session.ToggleGameplay(UserGameplayOption.FiniteStarfighterTorpedoes);
+            _session.Commit();
+            _session.RestoreDefaults(OptionsMenuTab.Gameplay, preserveFiniteTorpedoes: true);
+            Assert.IsTrue(_session.Gameplay.FiniteStarfighterTorpedoes);
+            Assert.IsTrue(_userSettings.Load().Gameplay.FiniteStarfighterTorpedoes);
+        }
+
+        [Test]
         public void ToggleAnalytics_ChangedThenReverted_RestoresUndecidedChoice()
         {
             _session.ToggleAnalytics();

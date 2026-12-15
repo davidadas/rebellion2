@@ -162,6 +162,19 @@ Custom games expose **World generation > AI behavior > AI decision interval (tic
 value overrides the selected difficulty for that campaign and is retained in custom presets and
 saves. Use a positive whole number; 1 evaluates new assignments every tick.
 
+### Finite starfighter torpedoes
+
+Enable **Finite Starfighter Torpedoes** before starting a campaign to limit salvos in
+automatic space combat. Each squadron can fire as many salvos per battle as its `Torpedoes`
+rating. A salvo fires one torpedo per surviving craft at an unshielded capital ship. A
+planet-destroyer attack run spends one salvo from the squadron selected to fire. Squadrons
+reload between battles. The setting defaults to off and is saved with the campaign. In
+multiplayer, the host selects it when starting a new campaign.
+
+Set **Game rules > Combat > Space Combat > Finite Torpedo Damage**
+(`AutoResolveFiniteTorpedoDamage`) to the hull damage per torpedo in finite mode. The
+provisional playtest default is 0.263.
+
 ### Installed versions
 
 Updates install required dependencies while keeping older versions and your current setup.
