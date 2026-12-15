@@ -4,12 +4,31 @@ using System.Linq;
 using System.Xml.Linq;
 using NUnit.Framework;
 using Rebellion.Game.ShipComponents;
+using Rebellion.Game.Units;
 
 namespace Rebellion.Tests.ContentEditor
 {
     [TestFixture]
     public sealed class ContentPackEditorFieldTests
     {
+        [TestCase(nameof(ShipModel.BillboardImagePath))]
+        [TestCase(nameof(ShipModel.ConstructionBillboardImagePath))]
+        public void MediaType_ShipBillboard_UsesImageFiles(string member)
+        {
+            ContentPackEditorCatalog catalog = Create(
+                "<CapitalShips><CapitalShip><TypeID>SHIP</TypeID><Model>"
+                    + $"<{member}>Pack/Art/billboard</{member}>"
+                    + "</Model></CapitalShip></CapitalShips>"
+            );
+            ContentPackEditorField field = catalog
+                .Records.Single()
+                .GetFields()
+                .Single(candidate => candidate.MemberName == member);
+
+            Assert.That(field.MediaType, Is.EqualTo(ContentPackEditorMediaType.Image));
+            CollectionAssert.Contains(field.MediaExtensions, ".png");
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void IsInherited_ClearedCanonicalRole_RemainsAnOverride(bool recreateField)
