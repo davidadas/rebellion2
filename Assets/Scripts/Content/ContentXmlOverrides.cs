@@ -838,6 +838,9 @@ public static class ContentXmlOverrides
         element.Name.LocalName switch
         {
             "Preload" when element.Parent?.Parent?.Name == "ContentPack" => "ID",
+            "Control" when element.Parent?.Name == nameof(MainMenuLayout) => nameof(
+                MainMenuControlLayout.ID
+            ),
             _ => IdentityMemberName(element.Name.LocalName),
         };
 
