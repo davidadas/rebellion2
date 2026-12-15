@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Rebellion.Game.ShipComponents;
 using UnityEngine;
@@ -35,23 +36,37 @@ namespace Rebellion.Tactical.Rendering
         /// <param name="modelRoot">The root of the loaded model.</param>
         internal void BindModel(int detail, Transform modelRoot)
         {
-            Transform mount = string.IsNullOrWhiteSpace(_mount.ModelNodePath)
-                ? modelRoot
-                : Find(modelRoot, _mount.ModelNodePath);
             Transform yaw = Find(modelRoot, _mount.YawPivot?.ModelNodePath);
             Transform pitch = Find(modelRoot, _mount.PitchPivot?.ModelNodePath);
-            List<Transform> muzzles = new();
-            if (_mount.Muzzles != null)
-                foreach (string path in _mount.Muzzles)
-                    if (Find(mount, path) is { } muzzle)
-                        muzzles.Add(muzzle);
+            Transform[] muzzles = ResolveMuzzles(_mount, modelRoot);
 
-            if (yaw == null && pitch == null && muzzles.Count == 0)
+            if (yaw == null && pitch == null && muzzles.Length == 0)
                 return;
-            Model model = new(yaw, pitch, muzzles.ToArray());
+            Model model = new(yaw, pitch, muzzles);
             _models[detail] = model;
             if (_referenceModel == null || _referenceModel.Pitch == null && pitch != null)
                 _referenceModel = model;
+        }
+
+        /// <summary>
+        /// Resolves available barrel nodes in the hardpoint's firing order.
+        /// </summary>
+        /// <param name="hardpoint">The installed hardpoint.</param>
+        /// <param name="modelRoot">The ship's loaded model root.</param>
+        /// <returns>The barrel transforms in authored order.</returns>
+        internal static Transform[] ResolveMuzzles(Hardpoint hardpoint, Transform modelRoot)
+        {
+            if (modelRoot == null || hardpoint.Muzzles is not { Count: > 0 } paths)
+                return Array.Empty<Transform>();
+
+            Transform mount = string.IsNullOrWhiteSpace(hardpoint.ModelNodePath)
+                ? modelRoot
+                : Find(modelRoot, hardpoint.ModelNodePath);
+            List<Transform> muzzles = new(paths.Count);
+            foreach (string path in paths)
+                if (Find(mount, path) is { } muzzle)
+                    muzzles.Add(muzzle);
+            return muzzles.ToArray();
         }
 
         /// <summary>

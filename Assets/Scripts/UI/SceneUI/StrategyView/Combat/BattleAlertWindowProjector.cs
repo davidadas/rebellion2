@@ -30,7 +30,8 @@ internal sealed class BattleAlertWindowProjector
     /// <param name="y">The source-space vertical window position.</param>
     /// <param name="uiContext">The current strategy UI context.</param>
     /// <param name="pendingPlanet">The pending encounter's faction-visible planet projection.</param>
-    /// <param name="takeCommandEnabled">Whether Take Command accepts input, or null when hidden.</param>
+    /// <param name="takeCommandEnabled">Whether Take Command accepts input.</param>
+    /// <param name="responseEnabled">Whether the session can accept a new battle response.</param>
     /// <returns>The complete immutable window presentation.</returns>
     internal BattleAlertWindowRenderData Project(
         BattleAlertWindowMode mode,
@@ -44,7 +45,8 @@ internal sealed class BattleAlertWindowProjector
         int y,
         UIContext uiContext,
         Planet pendingPlanet,
-        bool? takeCommandEnabled = null
+        bool takeCommandEnabled = false,
+        bool responseEnabled = true
     )
     {
         BattleAlertWindowTheme theme = uiContext
@@ -80,7 +82,8 @@ internal sealed class BattleAlertWindowProjector
             uiContext,
             theme,
             titleColor,
-            takeCommandEnabled
+            takeCommandEnabled,
+            responseEnabled
         );
     }
 
@@ -208,7 +211,8 @@ internal sealed class BattleAlertWindowProjector
     /// <param name="uiContext">The current strategy UI context.</param>
     /// <param name="theme">The active battle-alert theme.</param>
     /// <param name="titleColor">The faction-themed title color.</param>
-    /// <param name="takeCommandEnabled">Whether Take Command accepts input, or null when hidden.</param>
+    /// <param name="takeCommandEnabled">Whether Take Command accepts input.</param>
+    /// <param name="responseEnabled">Whether the session can accept a new battle response.</param>
     /// <returns>The pending-combat window presentation.</returns>
     private static BattleAlertWindowRenderData ProjectPending(
         BattleAlertPanel panel,
@@ -220,7 +224,8 @@ internal sealed class BattleAlertWindowProjector
         UIContext uiContext,
         BattleAlertWindowTheme theme,
         Color titleColor,
-        bool? takeCommandEnabled
+        bool takeCommandEnabled,
+        bool responseEnabled
     )
     {
         IReadOnlyList<BattleAlertRowRenderData> rows =
@@ -240,7 +245,8 @@ internal sealed class BattleAlertWindowProjector
                 theme,
                 pending,
                 playerFactionId,
-                takeCommandEnabled
+                takeCommandEnabled,
+                responseEnabled
             ),
             GetResponseStatus(pending, playerFactionId)
         );
@@ -401,32 +407,49 @@ internal sealed class BattleAlertWindowProjector
     /// <param name="theme">The active battle-alert theme.</param>
     /// <param name="pending">The pending encounter.</param>
     /// <param name="playerFactionId">The current player faction identifier.</param>
-    /// <param name="takeCommandEnabled">Whether Take Command accepts input, or null when hidden.</param>
+    /// <param name="takeCommandEnabled">Whether Take Command accepts input.</param>
+    /// <param name="responseEnabled">Whether the session can accept a new battle response.</param>
     /// <returns>The command buttons in source order.</returns>
     private static IReadOnlyList<BattleAlertButtonRenderData> CreatePendingCommandButtons(
         UIContext uiContext,
         BattleAlertWindowTheme theme,
         PendingCombatResult pending,
         string playerFactionId,
-        bool? takeCommandEnabled
+        bool takeCommandEnabled,
+        bool responseEnabled
     )
     {
+        bool attacker = pending.AttackerOwnerInstanceID == playerFactionId;
+        bool defender = pending.DefenderOwnerInstanceID == playerFactionId;
+        bool canRespond =
+            responseEnabled && !string.IsNullOrEmpty(playerFactionId) && (attacker || defender);
         bool? choice =
-            pending.AttackerOwnerInstanceID == playerFactionId
-                ? pending.AttackerRetreatResponse
-                : pending.DefenderRetreatResponse;
+            attacker ? pending.AttackerRetreatResponse
+            : defender ? pending.DefenderRetreatResponse
+            : null;
         return new[]
         {
             CreateButton(
                 uiContext,
                 theme?.RetreatButton,
-                CanPlayerRetreat(pending, playerFactionId),
-                choice == true
+                canRespond && CanPlayerRetreat(pending, playerFactionId),
+                choice == true,
+                useUpImageWhenDisabled: false
             ),
-            CreateButton(uiContext, theme?.AutoResolveButton, true, choice == false),
-            takeCommandEnabled is bool enabled
-                ? CreateButton(uiContext, theme?.TakeCommandButton, enabled, false)
-                : null,
+            CreateButton(
+                uiContext,
+                theme?.AutoResolveButton,
+                canRespond,
+                choice == false,
+                useUpImageWhenDisabled: false
+            ),
+            CreateButton(
+                uiContext,
+                theme?.TakeCommandButton,
+                canRespond && takeCommandEnabled,
+                false,
+                useUpImageWhenDisabled: false
+            ),
         };
     }
 
@@ -574,20 +597,22 @@ internal sealed class BattleAlertWindowProjector
     /// <param name="enabled">Whether the button accepts input.</param>
     /// <param name="selected">Whether the selected-state texture is displayed.</param>
     /// <param name="bounds">The optional panel-specific bounds.</param>
+    /// <param name="useUpImageWhenDisabled">Whether enabled artwork may stand in for unconfigured disabled artwork.</param>
     /// <returns>The immutable button presentation.</returns>
     private static BattleAlertButtonRenderData CreateButton(
         UIContext uiContext,
         WindowButtonImageTheme theme,
         bool enabled,
         bool selected,
-        RectInt? bounds = null
+        RectInt? bounds = null,
+        bool useUpImageWhenDisabled = true
     )
     {
         string normalPath = enabled
             ? selected
-                ? theme?.DownImagePath
+                ? theme?.DownImagePath ?? theme?.UpImagePath
                 : theme?.UpImagePath
-            : theme?.DisabledImagePath ?? theme?.UpImagePath;
+            : theme?.DisabledImagePath ?? (useUpImageWhenDisabled ? theme?.UpImagePath : null);
         return new BattleAlertButtonRenderData(
             enabled,
             GetTexture(uiContext, normalPath),

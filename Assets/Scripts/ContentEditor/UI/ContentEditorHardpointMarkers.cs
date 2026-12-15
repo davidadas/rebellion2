@@ -66,9 +66,18 @@ internal sealed class ContentEditorHardpointMarkers : MaskableGraphic
     private static readonly Color32 _bearingHandle = new(74, 217, 245, 255);
     private static readonly Color32 _elevationHandle = new(194, 151, 255, 255);
     private static readonly Color32 _rangeHandle = new(105, 231, 174, 255);
+    private static readonly Color32[] _boundsColors =
+    {
+        new(255, 137, 118, 255),
+        new(126, 233, 162, 255),
+        new(124, 186, 255, 255),
+        new(255, 223, 142, 255),
+    };
     private Vector3[] points = Array.Empty<Vector3>();
     private ArcVolume[] volumes = Array.Empty<ArcVolume>();
     private Vector3[] arcHandles = Array.Empty<Vector3>();
+    private Vector3[] boundsEdges = Array.Empty<Vector3>();
+    private Vector3[] boundsHandles = Array.Empty<Vector3>();
     private Vector3? handleOrigin;
     private Vector3[] mapBoundary = Array.Empty<Vector3>();
     private Vector3? shipCenter;
@@ -112,6 +121,25 @@ internal sealed class ContentEditorHardpointMarkers : MaskableGraphic
     }
 
     /// <summary>
+    /// Shows the projected box and its editing grips beside the model.
+    /// </summary>
+    /// <param name="edges">The projected endpoints of the box edges.</param>
+    /// <param name="handles">The projected X, Y, Z, and center grips.</param>
+    internal void ShowBounds(Vector3[] edges, Vector3[] handles)
+    {
+        boundsEdges = edges;
+        boundsHandles = handles;
+        SetVerticesDirty();
+    }
+
+    /// <summary>
+    /// Finds the bounds grip nearest the pointer.
+    /// </summary>
+    /// <param name="viewPoint">The normalized pointer location.</param>
+    /// <returns>The grip index, or null if none is in reach.</returns>
+    internal int? PickBoundsHandle(Vector2 viewPoint) => PickGrip(boundsHandles, viewPoint);
+
+    /// <summary>
     /// Shows the hull point that would receive the new mount.
     /// </summary>
     /// <param name="point">The projected landing point, or null to hide the preview.</param>
@@ -142,23 +170,33 @@ internal sealed class ContentEditorHardpointMarkers : MaskableGraphic
     /// <returns>Whether the pointer hit a handle.</returns>
     internal bool TryPickHandle(Vector2 viewPoint, out ArcHandle handle, out Vector2 anchor)
     {
+        int? index = PickGrip(arcHandles, viewPoint);
+        handle = index is int picked ? (ArcHandle)picked : default;
+        anchor = index is int point ? arcHandles[point] : default;
+        return index.HasValue;
+    }
+
+    /// <summary>
+    /// Picks the closest visible grip in a projected tool overlay.
+    /// </summary>
+    /// <param name="grips">The tool's projected controls.</param>
+    /// <param name="viewPoint">The normalized pointer location.</param>
+    /// <returns>The closest grip within the pick radius when one is present.</returns>
+    private int? PickGrip(Vector3[] grips, Vector2 viewPoint)
+    {
         Vector2 pointer = ToLocal(viewPoint);
         float distance = _pickRadius * _pickRadius;
-        handle = default;
-        anchor = default;
-        bool found = false;
-        for (int index = 0; index < arcHandles.Length; index++)
+        int? found = null;
+        for (int index = 0; index < grips.Length; index++)
         {
-            Vector3 point = arcHandles[index];
+            Vector3 point = grips[index];
             if (!IsVisible(point))
                 continue;
             float next = (ToLocal(point) - pointer).sqrMagnitude;
             if (next >= distance)
                 continue;
             distance = next;
-            found = true;
-            handle = (ArcHandle)index;
-            anchor = point;
+            found = index;
         }
         return found;
     }
@@ -196,7 +234,9 @@ internal sealed class ContentEditorHardpointMarkers : MaskableGraphic
         Vector2? next = null;
         if (viewPoint is { } cursor)
         {
-            if (rangeGuide is { } range && PickRangeHandle(cursor))
+            if (PickBoundsHandle(cursor) is int grip)
+                next = boundsHandles[grip];
+            else if (rangeGuide is { } range && PickRangeHandle(cursor))
                 next = range.Grip;
             else if (TryPickHandle(cursor, out _, out Vector2 anchor))
                 next = anchor;
@@ -277,6 +317,14 @@ internal sealed class ContentEditorHardpointMarkers : MaskableGraphic
                     AddDisk(mesh, center, 3f, _outline);
                     break;
             }
+        }
+        for (int index = 0; index + 1 < boundsEdges.Length; index += 2)
+            DrawLine(mesh, boundsEdges[index], boundsEdges[index + 1], _boundsColors[3]);
+        for (int index = 0; index < boundsHandles.Length; index++)
+        {
+            Vector3 point = boundsHandles[index];
+            if (IsVisible(point))
+                DrawPoint(mesh, ToLocal(point), 8f, _boundsColors[index]);
         }
         if (rangeGuide is { Grip: var grip } && IsVisible(grip))
         {
