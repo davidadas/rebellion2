@@ -89,7 +89,7 @@ public sealed partial class ContentEditorShipModelPreview
             Transform model = componentModels.TryGetValue(selectedHardpoint, out var asset)
                 ? asset.Model.ModelRoot
                 : ComponentAttachment();
-            if (model == null || model == instance.ModelRoot)
+            if (model == null || model == instance?.ModelRoot)
                 return null;
             meshes = model.GetComponentsInChildren<MeshFilter>();
         }
@@ -150,7 +150,7 @@ public sealed partial class ContentEditorShipModelPreview
     /// <returns>The authored attachment node when resolved.</returns>
     private Transform ComponentAttachment() =>
         ContentModelInstance.FindNode(
-            instance.ModelRoot,
+            instance?.ModelRoot,
             components[selectedHardpoint].ModelNodePath
         );
 

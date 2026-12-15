@@ -20,7 +20,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         private const string _officerFinder = "Finder window (officers)";
 
         [UnityTest]
-        public IEnumerator Components_PreviewFiresSuperlaserFromTheAuthoredMuzzle()
+        public IEnumerator Components_PreviewUsesTheAuthoredSuperlaserAndReportsInvalidSettings()
         {
             RequireGraphics();
             ContentEditorShipModelPreview shipPreview =
@@ -62,18 +62,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             );
             project.SetDocumentText(roster, document.ToString());
             string authored = roster.Text;
-            workspace.RenderProject(project, assets);
-            SelectRecord(
-                project
-                    .GetCatalogs()
-                    .Single(catalog => catalog.Document == roster)
-                    .Records.Single(record => record.ID == station.ID)
-            );
-            view.GetComponentsInChildren<Button>()
-                .Single(button => button.name == "ComponentsTab")
-                .onClick.Invoke();
-            Button preview = view.GetComponentsInChildren<Button>(true)
-                .Single(button => button.name == "PreviewWeapon");
+            Button preview = OpenComponents();
             for (int frame = 0; frame < 60 && !preview.gameObject.activeInHierarchy; frame++)
                 yield return null;
             Assert.IsTrue(preview.gameObject.activeInHierarchy && preview.interactable);
@@ -99,6 +88,36 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(muzzle.y, Is.EqualTo(0.22f).Within(0.001f));
             Assert.That(muzzle.z, Is.EqualTo(-0.18f).Within(0.001f));
             Assert.That(roster.Text, Is.EqualTo(authored));
+
+            ship.Element("Superlaser").Add(new XElement("UnknownSetting"));
+            project.SetDocumentText(roster, document.ToString());
+            preview = OpenComponents();
+            for (int frame = 0; frame < 60 && !preview.gameObject.activeInHierarchy; frame++)
+                yield return null;
+            Assert.IsTrue(preview.gameObject.activeInHierarchy && preview.interactable);
+            string validationError = null;
+            view.GetComponentInChildren<ContentEditorFormView>().ValidationFailed += message =>
+                validationError = message;
+
+            preview.onClick.Invoke();
+
+            Assert.That(validationError, Does.Contain("Unknown element 'UnknownSetting'"));
+
+            Button OpenComponents()
+            {
+                workspace.RenderProject(project, assets);
+                SelectRecord(
+                    project
+                        .GetCatalogs()
+                        .Single(catalog => catalog.Document == roster)
+                        .Records.Single(record => record.ID == station.ID)
+                );
+                view.GetComponentsInChildren<Button>()
+                    .Single(button => button.name == "ComponentsTab")
+                    .onClick.Invoke();
+                return view.GetComponentsInChildren<Button>(true)
+                    .Single(button => button.name == "PreviewWeapon");
+            }
         }
 
         [UnityTest]

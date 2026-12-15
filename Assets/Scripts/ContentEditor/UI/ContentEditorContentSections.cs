@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Xml;
 using System.Xml.Linq;
 using Rebellion.Content;
 using Rebellion.Game.Missions;
@@ -174,24 +173,9 @@ internal static class ContentEditorContentSections
     /// </summary>
     /// <param name="element">The bounds XML when authored.</param>
     /// <returns>The decoded box, or null when unavailable for preview.</returns>
-    internal static ComponentBounds ReadBounds(XElement element)
-    {
-        if (element == null)
-            return null;
-        try
-        {
-            using var reader = element.CreateReader();
-            return (ComponentBounds)
-                new GameSerializer(
-                    typeof(ComponentBounds),
-                    new GameSerializerSettings { RootName = nameof(ShipComponent.Bounds) }
-                ).Deserialize(reader);
-        }
-        catch (Exception exception) when (exception is FormatException or OverflowException)
-        {
-            return null;
-        }
-    }
+    internal static ComponentBounds ReadBounds(XElement element) =>
+        (ComponentBounds)
+            ContentPackEditorRecord.ReadPreviewValue(element, typeof(ComponentBounds), out _);
 
     /// <summary>
     /// Binds all six box coordinates even when the authored vectors omit a zero value.
@@ -249,33 +233,35 @@ internal static class ContentEditorContentSections
         (XElement, ShipComponent) ReadComponent(XElement element)
         {
             Type type = ContentPackEditorFieldSchema.GetValueType(ship.Element, element);
-            GameSerializer serializer = new(type);
-            try
+            if (
+                ContentPackEditorRecord.ReadPreviewValue(element, type, out _) is ShipComponent part
+            )
+                return (element, part);
+
+            // The form still binds the authored XML, even when the preview needs defaults.
+            XElement preview = new(element);
+            var elements = element
+                .DescendantsAndSelf()
+                .Zip(preview.DescendantsAndSelf(), (source, copy) => (source, copy))
+                .ToArray();
+            foreach (var (source, copy) in elements)
             {
-                using XmlReader reader = element.CreateReader();
-                return (element, (ShipComponent)serializer.Deserialize(reader));
+                if (!source.HasElements && InvalidValue(source.Value, source))
+                    copy.Remove();
+                else
+                    foreach (XAttribute attribute in source.Attributes())
+                        if (InvalidValue(attribute.Value, source, attribute))
+                            copy.Attribute(attribute.Name)?.Remove();
             }
-            catch (Exception exception)
-                when (exception is FormatException or OverflowException or ArgumentException)
-            {
-                // Only the preview uses defaults for invalid values. The form still binds the authored XML.
-                XElement preview = new(element);
-                var elements = element
-                    .DescendantsAndSelf()
-                    .Zip(preview.DescendantsAndSelf(), (source, copy) => (source, copy))
-                    .ToArray();
-                foreach (var (source, copy) in elements)
-                {
-                    if (!source.HasElements && InvalidValue(source.Value, source))
-                        copy.Remove();
-                    else
-                        foreach (XAttribute attribute in source.Attributes())
-                            if (InvalidValue(attribute.Value, source, attribute))
-                                copy.Attribute(attribute.Name)?.Remove();
-                }
-                using XmlReader reader = preview.CreateReader();
-                return (element, (ShipComponent)serializer.Deserialize(reader));
-            }
+            if (
+                ContentPackEditorRecord.ReadPreviewValue(preview, type, out _)
+                is ShipComponent repaired
+            )
+                return (element, repaired);
+
+            var fallback = (ShipComponent)Activator.CreateInstance(type);
+            fallback.ComponentID = (string)element.Attribute(nameof(ShipComponent.ComponentID));
+            return (element, fallback);
         }
 
         bool InvalidValue(string value, XElement source, XAttribute attribute = null)

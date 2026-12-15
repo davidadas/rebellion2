@@ -2237,7 +2237,18 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     {
         if (!Commit() || selectedRecord == null)
             return;
-        Superlaser superlaser = SuperlaserSelected ? selectedRecord.ReadShipSuperlaser() : null;
+        Superlaser superlaser = null;
+        if (SuperlaserSelected)
+        {
+            superlaser = selectedRecord.ReadShipSuperlaser(out string error);
+            if (superlaser == null)
+            {
+                ReportValidationError(
+                    $"Weapon preview could not play. {error ?? "Superlaser settings are missing."}"
+                );
+                return;
+            }
+        }
         string factionPath = $"Factions/{selectedRecord.Catalog?.Faction}/";
         int factionIndex = Array.FindIndex(
             project?.Definition?.FactionPaths?.ToArray() ?? Array.Empty<string>(),

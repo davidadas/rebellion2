@@ -106,6 +106,50 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
+        public async Task PreviewWeapon_WhenCameraIsUnavailable_ReportsTheSetupFailure()
+        {
+            string folder = Path.Combine(Path.GetTempPath(), "model-preview-" + Guid.NewGuid());
+            Directory.CreateDirectory(folder);
+            GameObject rig = new("Preview rig");
+            try
+            {
+                WriteTriangle(Path.Combine(folder, "ship.glb"));
+                using ContentAssets assets = new(new ContentFileResolver(folder, folder));
+                Camera camera = new GameObject(
+                    "Preview camera",
+                    typeof(Camera)
+                ).GetComponent<Camera>();
+                camera.transform.SetParent(rig.transform, false);
+                GameObject viewport = new("Viewport", typeof(RawImage));
+                viewport.transform.SetParent(rig.transform, false);
+                var preview = viewport.AddComponent<ContentEditorShipModelPreview>();
+                using SerializedObject serialized = new(preview);
+                SerializedProperty cameraProperty = serialized.FindProperty("camera");
+                cameraProperty.objectReferenceValue = camera;
+                serialized.ApplyModifiedPropertiesWithoutUndo();
+                await ShowAsync(preview, assets, "Pack/ship");
+
+                cameraProperty.objectReferenceValue = null;
+                serialized.ApplyModifiedPropertiesWithoutUndo();
+                string error = null;
+
+                await preview.PreviewWeaponAsync(
+                    new Superlaser(),
+                    0,
+                    _ => { },
+                    message => error = message
+                );
+
+                Assert.That(error, Does.StartWith("Weapon preview could not play."));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rig);
+                Directory.Delete(folder, true);
+            }
+        }
+
+        [Test]
         public async Task Show_SingleRootModels_TiltKeepsCameraFixedAcrossFileSwitchesAsync()
         {
             string folder = Path.Combine(Path.GetTempPath(), "model-preview-" + Guid.NewGuid());

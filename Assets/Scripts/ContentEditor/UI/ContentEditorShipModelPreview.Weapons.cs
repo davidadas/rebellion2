@@ -93,20 +93,22 @@ public sealed partial class ContentEditorShipModelPreview
         Action<string> reportError
     )
     {
-        WeaponBank bank = SelectedMount?.Banks?.ElementAtOrDefault(selectedWeaponBank);
-        if (modelMount == null || (superlaser == null && bank == null))
-            return;
-
-        StopWeaponPreview();
-        if (framingCombatMap)
-            RestoreShipView();
-        using var request = new CancellationTokenSource();
-        pendingWeaponPreview = request;
-        ContentAssets assets = source;
-        Transform rig = camera.transform.parent;
-        TacticalCombatEffects effects = new(rig, weaponPreviewShader, camera.gameObject.layer);
+        CancellationTokenSource request = null;
+        TacticalCombatEffects effects = null;
         try
         {
+            WeaponBank bank = SelectedMount?.Banks?.ElementAtOrDefault(selectedWeaponBank);
+            if (modelMount == null || (superlaser == null && bank == null))
+                return;
+
+            StopWeaponPreview();
+            if (framingCombatMap)
+                RestoreShipView();
+            request = new CancellationTokenSource();
+            pendingWeaponPreview = request;
+            ContentAssets assets = source;
+            Transform rig = camera.transform.parent;
+            effects = new TacticalCombatEffects(rig, weaponPreviewShader, camera.gameObject.layer);
             IReadOnlyList<string> sounds = superlaser?.FiringSoundPaths ?? bank?.FiringSoundPaths;
             string sound = sounds?.FirstOrDefault(path => !string.IsNullOrWhiteSpace(path));
             AudioClip clip = sound == null ? null : await assets.LoadAudioAsync(sound);
@@ -153,10 +155,10 @@ public sealed partial class ContentEditorShipModelPreview
             if (clip != null)
                 playSound(clip);
         }
-        catch (OperationCanceledException) { }
+        catch (OperationCanceledException) when (request?.IsCancellationRequested == true) { }
         catch (Exception exception)
         {
-            if (!request.IsCancellationRequested)
+            if (request?.IsCancellationRequested != true)
                 reportError($"Weapon preview could not play. {exception.Message}");
         }
         finally
@@ -164,6 +166,7 @@ public sealed partial class ContentEditorShipModelPreview
             effects?.Dispose();
             if (ReferenceEquals(pendingWeaponPreview, request))
                 pendingWeaponPreview = null;
+            request?.Dispose();
         }
     }
 

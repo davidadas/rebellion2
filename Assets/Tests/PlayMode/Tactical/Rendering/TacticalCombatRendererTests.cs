@@ -1394,6 +1394,40 @@ namespace Rebellion.Tests.Tactical.Rendering
         }
 
         [UnityTest]
+        public IEnumerator ShowSuperlaser_NoAuthoredSettings_UsesTheStockDishAndGreenBeam()
+        {
+            TacticalCombatSession encounter = CreateEncounter(_pack.GameData);
+            CombatUnit station = encounter.BattleStation.Unit;
+            ((CapitalShip)station.Unit).Superlaser = null;
+            CombatUnit target = encounter.Units.First(unit =>
+                unit.Side != station.Side && !unit.IsFighter
+            );
+            yield return PrepareRenderer(encounter);
+            view.Renderer.RenderUnits();
+
+            view.Renderer.ShowSuperlaser(station, target);
+            view.Renderer.AdvanceEffects(0.5f);
+
+            Transform[] objects = view.Renderer.GetComponentsInChildren<Transform>();
+            Transform stationRoot = objects.Single(item => item.name == station.InstanceID);
+            Transform beam = objects.Single(item => item.name == "Weapon beam");
+            Transform emitter = beam.Find("Focusing emitter");
+            float depth = encounter.BattleDepth;
+            Vector3 muzzle =
+                stationRoot.localPosition + new Vector3(0, depth * 0.11f, -depth * 0.09f);
+            Assert.That(Vector3.Distance(beam.localPosition, muzzle), Is.LessThan(0.0001f));
+            Assert.That(
+                beam.GetChild(0).GetComponent<MeshRenderer>().sharedMaterial.color,
+                Is.EqualTo(Color.green)
+            );
+            Assert.That(emitter.gameObject.activeInHierarchy, Is.True);
+            Assert.That(
+                emitter.GetComponent<MeshRenderer>().sharedMaterial.color,
+                Is.EqualTo(Color.green)
+            );
+        }
+
+        [UnityTest]
         public IEnumerator Focus_StationFrame_AimsAtBattleOriginWithoutMovingItsBillboard()
         {
             TacticalCombatSession encounter = CreateEncounter(_pack.GameData);

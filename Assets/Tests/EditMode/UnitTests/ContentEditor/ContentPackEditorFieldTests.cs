@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Xml.Linq;
 using NUnit.Framework;
+using Rebellion.Game.ShipComponents;
 
 namespace Rebellion.Tests.ContentEditor
 {
@@ -56,6 +57,44 @@ namespace Rebellion.Tests.ContentEditor
             );
             Assert.AreEqual("1", fields.Single(field => field.MemberName == "Power").Value);
             Assert.AreEqual("20", fields.Single(field => field.MemberName == "Range").Value);
+        }
+
+        [TestCase("<Power>invalid</Power>", 20)]
+        [TestCase("<UnknownSetting />", 0)]
+        [TestCase("<Power>invalid</Power><UnknownSetting />", 0)]
+        public void ReadShipComponents_InvalidPart_LeavesOtherPartsAndDraftIntact(
+            string invalidSettings,
+            int expectedRange
+        )
+        {
+            ContentPackEditorCatalog catalog = Create(
+                "<CapitalShips><CapitalShip><TypeID>SHIP</TypeID><Components>"
+                    + $"<TractorBeam ComponentID='tractor'>{invalidSettings}<Range>20</Range></TractorBeam>"
+                    + "<ShieldGenerator ComponentID='shield'><Capacity>120</Capacity></ShieldGenerator>"
+                    + "</Components></CapitalShip></CapitalShips>"
+            );
+            ContentPackEditorRecord ship = catalog.Records.Single();
+            string authored = catalog.Document.Text;
+
+            var parts = ContentEditorContentSections.ReadShipComponents(ship);
+
+            Assert.That(parts.Length, Is.EqualTo(2));
+            TractorBeam tractor = (TractorBeam)parts[0].Component;
+            Assert.That(tractor.ComponentID, Is.EqualTo("tractor"));
+            Assert.That(tractor.Range, Is.EqualTo(expectedRange));
+            Assert.That(((ShieldGenerator)parts[1].Component).Capacity, Is.EqualTo(120));
+            Assert.That(catalog.Document.Text, Is.EqualTo(authored));
+        }
+
+        [TestCase("<Size X='invalid' />")]
+        [TestCase("<UnknownSetting />")]
+        public void ReadBounds_InvalidValue_HidesTheBoxAndKeepsTheDraft(string settings)
+        {
+            XElement bounds = XElement.Parse($"<Bounds>{settings}</Bounds>");
+            XElement authored = new(bounds);
+
+            Assert.That(ContentEditorContentSections.ReadBounds(bounds), Is.Null);
+            Assert.That(XNode.DeepEquals(bounds, authored), Is.True);
         }
 
         [Test]

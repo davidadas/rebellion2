@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
+using System.Xml;
 using System.Xml.Linq;
 using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
@@ -163,31 +165,55 @@ public sealed class ContentPackEditorRecord
     /// <summary>
     /// Reads the ship model settings used to preview the current record.
     /// </summary>
-    /// <returns>The authored model, or null when the record has no artwork.</returns>
-    internal ShipModel ReadShipModel()
-    {
-        XElement model = Element.Element(nameof(CapitalShip.Model));
-        if (model == null)
-            return null;
-        using var reader = model.CreateReader();
-        return (ShipModel)
-            new GameSerializer(
-                typeof(ShipModel),
-                new GameSerializerSettings { RootName = nameof(CapitalShip.Model) }
-            ).Deserialize(reader);
-    }
+    /// <returns>The authored model, or null when unavailable for preview.</returns>
+    internal ShipModel ReadShipModel() =>
+        (ShipModel)ReadPreviewValue(
+            Element.Element(nameof(CapitalShip.Model)),
+            typeof(ShipModel),
+            out _
+        );
 
     /// <summary>
     /// Reads the working record's superlaser settings for playback.
     /// </summary>
-    /// <returns>The authored settings, when present.</returns>
-    internal Superlaser ReadShipSuperlaser()
+    /// <param name="error">The validation message when the settings cannot be read.</param>
+    /// <returns>The authored settings, or null when unavailable for playback.</returns>
+    internal Superlaser ReadShipSuperlaser(out string error) =>
+        (Superlaser)ReadPreviewValue(SuperlaserSettings, typeof(Superlaser), out error);
+
+    /// <summary>
+    /// Reads an authored fragment for preview while leaving the working XML available to edit.
+    /// </summary>
+    /// <param name="element">The authored fragment, when present.</param>
+    /// <param name="type">The serialized type represented by the fragment.</param>
+    /// <param name="error">The serializer's validation message if reading fails.</param>
+    /// <returns>The decoded value, or null when unavailable for preview.</returns>
+    internal static object ReadPreviewValue(XElement element, Type type, out string error)
     {
-        XElement effect = SuperlaserSettings;
-        if (effect == null)
+        error = null;
+        if (element == null)
             return null;
-        using var reader = effect.CreateReader();
-        return (Superlaser)new GameSerializer(typeof(Superlaser)).Deserialize(reader);
+        try
+        {
+            using var reader = element.CreateReader();
+            return new GameSerializer(
+                type,
+                new GameSerializerSettings { RootName = element.Name.LocalName }
+            ).Deserialize(reader);
+        }
+        catch (Exception exception)
+            when (exception
+                    is FormatException
+                        or OverflowException
+                        or ArgumentException
+                        or InvalidOperationException
+                        or InvalidDataException
+                        or XmlException
+            )
+        {
+            error = exception.Message;
+            return null;
+        }
     }
 
     /// <summary>
