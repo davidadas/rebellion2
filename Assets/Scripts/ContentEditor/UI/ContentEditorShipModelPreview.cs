@@ -20,7 +20,7 @@ using ShipPosition = System.Numerics.Vector3;
 /// <summary>
 /// Loads a selected GLB into the editor's isolated preview rig.
 /// </summary>
-public sealed class ContentEditorShipModelPreview
+public sealed partial class ContentEditorShipModelPreview
     : MonoBehaviour,
         IDragHandler,
         IScrollHandler,
@@ -61,11 +61,20 @@ public sealed class ContentEditorShipModelPreview
     private ShipModel artwork;
     private int detailLevel;
     private bool allowSprites;
+    private string billboardAddress;
+    private bool renderSprite;
     private CancellationTokenSource pending;
     private ContentModelCache cache;
     private ContentModelInstance instance;
     private GameObject modelMount;
     private RenderTexture texture;
+    private readonly Dictionary<
+        int,
+        (Transform Mount, ContentModelInstance Model)
+    > componentModels = new();
+    private (int Index, string Address)[] componentAssets = Array.Empty<(int, string)>();
+    private CancellationTokenSource pendingComponentModels;
+    private IReadOnlyList<string> modelNodePaths = Array.Empty<string>();
 
     private float? appliedModelScale;
     private ContentEditorHardpointMarkers markers;
@@ -87,7 +96,7 @@ public sealed class ContentEditorShipModelPreview
     private Vector3 dragOffset;
     private ShipPosition draggedPosition;
     private Action<int> selectHardpoint;
-    private Action<int, ShipPosition> moveHardpoint;
+    private Action<int, ShipPosition, bool> moveHardpoint;
     private Action<ShipPosition> placeNewHardpoint;
     private MeshFilter[] hullMeshes = Array.Empty<MeshFilter>();
     private MeshCollider[] hullColliders;
@@ -95,6 +104,7 @@ public sealed class ContentEditorShipModelPreview
 
     internal Texture Texture => texture;
     internal string SpriteAddress { get; private set; }
+    internal IReadOnlyList<string> ModelNodePaths => modelNodePaths;
     private bool HasPreviewHull => modelMount != null && hullMeshes.Length > 0;
     internal bool CanPlaceOnHull =>
         HasPreviewHull && (selectedHardpoint >= 0 || PlacingNewHardpoint);
@@ -107,8 +117,12 @@ public sealed class ContentEditorShipModelPreview
     internal bool RangeViewSelected => viewBeforeDrawing?.CombatMap ?? framingCombatMap;
     internal bool DrawingArc => viewBeforeDrawing.HasValue;
     internal bool CanDrawArc => modelMount != null && SelectedArc != null && !PlacingOnHull;
-    private bool HasHardpointDrag =>
-        arcDrawing.HasValue || arcDrag != null || rangeDrag.HasValue || draggedHardpoint >= 0;
+    private bool HasPreviewDrag =>
+        boundsDrag.HasValue
+        || arcDrawing.HasValue
+        || arcDrag != null
+        || rangeDrag.HasValue
+        || draggedHardpoint >= 0;
 
     private Hardpoint SelectedMount =>
         (uint)selectedHardpoint < (uint)components.Count
@@ -167,10 +181,18 @@ public sealed class ContentEditorShipModelPreview
     {
         if (
             modelMount == null
+            || previewBillboard != null
             || eventData.button != PointerEventData.InputButton.Left
             || eventData.pointerId == cancelledPointer
         )
             return;
+
+        if (boundsDrag.HasValue)
+        {
+            if (eventData.pointerId == dragPointer && TryGetPreviewPoint(eventData, out var cursor))
+                DragBounds(cursor);
+            return;
+        }
 
         if (DrawingArc)
         {
@@ -222,13 +244,7 @@ public sealed class ContentEditorShipModelPreview
     /// <param name="eventData">The wheel movement over the preview.</param>
     public void OnScroll(PointerEventData eventData)
     {
-        if (
-            modelMount == null
-            || DrawingArc
-            || draggedHardpoint >= 0
-            || arcDrag != null
-            || rangeDrag != null
-        )
+        if (modelMount == null || DrawingArc || HasPreviewDrag)
             return;
 
         float steps = Mathf.Clamp(eventData.scrollDelta.y, -1f, 1f);
@@ -256,7 +272,8 @@ public sealed class ContentEditorShipModelPreview
     {
         framingCombatMap = view.CombatMap;
         viewAngles = view.Angles;
-        RotateModel(modelMount.transform);
+        if (previewBillboard == null)
+            RotateModel(modelMount.transform);
         SetZoom(view.Zoom);
     }
 
@@ -440,7 +457,7 @@ public sealed class ContentEditorShipModelPreview
             float mapRadius = _mapDepth * Mathf.Sqrt(0.5f);
             fit = Mathf.Max(fit, 1.12f * Mathf.Max(mapRadius, SelectedWeaponRange) / safeAspect);
         }
-        camera.transform.position = center - Vector3.forward * (modelRadius * 3f + 1f);
+        camera.transform.position = center - camera.transform.forward * (modelRadius * 3f + 1f);
         camera.orthographicSize = Mathf.Max(0.01f, fit / zoom);
     }
 
@@ -474,6 +491,8 @@ public sealed class ContentEditorShipModelPreview
     /// <param name="ready">Reflows the form when the preview is available.</param>
     /// <param name="reportError">Reports a load error while the selection is current.</param>
     /// <param name="modelScale">The authored scale of the model in the battle.</param>
+    /// <param name="billboard">The station image shown beside the superlaser preview.</param>
+    /// <param name="renderSpriteInScene">Renders fighter art into the camera for a weapon preview.</param>
     internal void Show(
         ContentAssets assets,
         ShipModel model,
@@ -481,7 +500,9 @@ public sealed class ContentEditorShipModelPreview
         bool useSprites,
         Action ready,
         Action<string> reportError,
-        float? modelScale = null
+        float? modelScale = null,
+        string billboard = null,
+        bool renderSpriteInScene = false
     )
     {
         bool sameFile = ReferenceEquals(source, assets) && artwork?.ModelPath == model?.ModelPath;
@@ -490,6 +511,8 @@ public sealed class ContentEditorShipModelPreview
             && detailLevel == level
             && allowSprites == useSprites
             && appliedModelScale == modelScale
+            && billboardAddress == billboard
+            && renderSprite == renderSpriteInScene
             && (!useSprites || SameSprites(artwork, model))
         )
             return;
@@ -510,6 +533,8 @@ public sealed class ContentEditorShipModelPreview
         detailLevel = level;
         allowSprites = useSprites;
         appliedModelScale = modelScale;
+        billboardAddress = billboard;
+        renderSprite = renderSpriteInScene;
         cache = retainedCache;
         if (cache == null && !string.IsNullOrWhiteSpace(model.ModelPath))
             cache = new ContentModelCache(assets);
@@ -542,11 +567,17 @@ public sealed class ContentEditorShipModelPreview
     /// </summary>
     internal void Clear()
     {
+        StopWeaponPreview();
+        ClearPreviewBillboard();
         pending?.Cancel();
         pending?.Dispose();
         pending = null;
         LoadFailed = false;
         SpriteAddress = null;
+        billboardAddress = null;
+        renderSprite = false;
+        previewBounds = null;
+        boundsDrag = null;
         ClearHardpoints();
         hullMeshes = Array.Empty<MeshFilter>();
         hullColliders = null;
@@ -558,6 +589,7 @@ public sealed class ContentEditorShipModelPreview
         ReleaseTexture(camera, ref texture);
         instance?.Dispose();
         instance = null;
+        modelNodePaths = Array.Empty<string>();
         DestroyMount(modelMount);
         modelMount = null;
         foreach (Material material in previewMaterials.Values)
@@ -605,6 +637,12 @@ public sealed class ContentEditorShipModelPreview
         {
             await Task.Yield();
             cancellation.ThrowIfCancellationRequested();
+            if (!string.IsNullOrWhiteSpace(billboardAddress))
+            {
+                ShowPreviewBillboard(billboardAddress, _mapDepth * 0.5f);
+                ready();
+                return;
+            }
             var details = await ShipModelArtwork.ResolveAsync(
                 model,
                 loading,
@@ -619,7 +657,11 @@ public sealed class ContentEditorShipModelPreview
                     !string.IsNullOrWhiteSpace(path)
                 );
                 if (SpriteAddress != null)
+                {
+                    if (renderSprite)
+                        ShowPreviewBillboard(SpriteAddress, 0.3f);
                     ready();
+                }
                 return;
             }
 
@@ -645,6 +687,11 @@ public sealed class ContentEditorShipModelPreview
             GetComponent<RawImage>().raycastTarget = true;
             instance = loaded;
             modelMount = mount;
+            modelNodePaths = GetModelNodePaths(loaded.ModelRoot, "")
+                .Distinct(StringComparer.Ordinal)
+                .OrderBy(path => path, StringComparer.Ordinal)
+                .Prepend(".")
+                .ToArray();
             hullMeshes = loaded
                 .ModelRoot.GetComponentsInChildren<MeshFilter>()
                 .Where(filter =>
@@ -681,14 +728,16 @@ public sealed class ContentEditorShipModelPreview
     /// <param name="installed">The components available for preview.</param>
     /// <param name="selected">The active selection index, or minus one.</param>
     /// <param name="select">The action that selects a component.</param>
-    /// <param name="move">The action that commits a component move.</param>
+    /// <param name="move">Applies a position and indicates whether it was placed on the hull.</param>
     /// <param name="bankIndex">The weapon bank whose range is displayed.</param>
+    /// <param name="reportError">Reports a component model that could not be previewed.</param>
     internal void ShowComponents(
         IReadOnlyList<ShipComponent> installed,
         int selected,
         Action<int> select,
-        Action<int, ShipPosition> move,
-        int bankIndex = 0
+        Action<int, ShipPosition, bool> move,
+        int bankIndex = 0,
+        Action<string> reportError = null
     )
     {
         if (
@@ -700,12 +749,14 @@ public sealed class ContentEditorShipModelPreview
                     components,
                     (next, previous) =>
                         next.Position == previous.Position
+                        && next.ModelNodePath == previous.ModelNodePath
                         && (next as Hardpoint)?.FacingDegrees
                             == (previous as Hardpoint)?.FacingDegrees
                 )
                 .All(matches => matches)
         )
         {
+            StopWeaponPreview();
             CancelArcDrawing();
             draggedHardpoint = -1;
             arcDrag = null;
@@ -718,6 +769,9 @@ public sealed class ContentEditorShipModelPreview
         selectedWeaponBank = bankIndex;
         selectHardpoint = select;
         moveHardpoint = move;
+        if (framingCombatMap && SelectedMount == null)
+            RestoreShipView();
+        ShowComponentModels(reportError);
         UpdateMarkers();
     }
 
@@ -726,6 +780,9 @@ public sealed class ContentEditorShipModelPreview
     /// </summary>
     internal void ClearHardpoints()
     {
+        if (selectedHardpoint >= 0)
+            StopWeaponPreview();
+        ClearComponentModels();
         ViewState? previous = viewBeforeDrawing;
         viewBeforeDrawing = null;
         arcDrawing = null;
@@ -757,12 +814,154 @@ public sealed class ContentEditorShipModelPreview
     }
 
     /// <summary>
-    /// Enables hull placement at the model's close-up scale.
+    /// Enumerates the addressable nodes in a model hierarchy.
     /// </summary>
-    internal void ToggleHullPlacement()
+    /// <param name="root">The current node in the hierarchy.</param>
+    /// <param name="path">Its path relative to the model root.</param>
+    /// <returns>Paths for the addressable descendants.</returns>
+    private static IEnumerable<string> GetModelNodePaths(Transform root, string path)
     {
-        if (!CancelHullPlacement())
-            BeginHullPlacement();
+        foreach (Transform child in root)
+        {
+            if (string.IsNullOrWhiteSpace(child.name) || child.name.Contains('/'))
+                continue;
+            string childPath = path.Length == 0 ? child.name : $"{path}/{child.name}";
+            yield return childPath;
+            foreach (string descendant in GetModelNodePaths(child, childPath))
+                yield return descendant;
+        }
+    }
+
+    /// <summary>
+    /// Resolves a model attachment point in authored ship coordinates.
+    /// </summary>
+    /// <param name="path">The node path relative to the model root.</param>
+    /// <returns>The point on the ship, or null when the node is unavailable.</returns>
+    internal ShipPosition? GetModelNodePosition(string path)
+    {
+        Transform node = ContentModelInstance.FindNode(instance?.ModelRoot, path);
+        return node == null ? null : FromPreviewWorld(node.position);
+    }
+
+    /// <summary>
+    /// Resolves the position used by the component marker, model, and arc preview.
+    /// </summary>
+    /// <param name="index">The index of the installed component.</param>
+    /// <returns>The dragged, authored, or attached position when available.</returns>
+    private ShipPosition? ComponentPosition(int index) =>
+        index == draggedHardpoint
+            ? draggedPosition
+            : components[index].Position ?? GetModelNodePosition(components[index].ModelNodePath);
+
+    /// <summary>
+    /// Loads component previews when the requested assets change.
+    /// </summary>
+    /// <param name="reportError">The action that reports a model load failure.</param>
+    private void ShowComponentModels(Action<string> reportError)
+    {
+        if (modelMount == null || cache == null)
+            return;
+        var requested = components
+            .Select((component, index) => (Index: index, Address: component.ModelPath))
+            .Where(entry => !string.IsNullOrWhiteSpace(entry.Address))
+            .ToArray();
+        if (componentAssets.SequenceEqual(requested))
+            return;
+
+        ClearComponentModels();
+        componentAssets = requested;
+        if (requested.Length == 0)
+            return;
+        pendingComponentModels = new CancellationTokenSource();
+        foreach (var (index, address) in requested)
+            _ = LoadComponentModelAsync(index, address, pendingComponentModels.Token, reportError);
+    }
+
+    /// <summary>
+    /// Instantiates one component preview and registers its resources for cleanup.
+    /// </summary>
+    /// <param name="index">The index of the installed component.</param>
+    /// <param name="address">The component's GLB address.</param>
+    /// <param name="cancellation">The token for the current preview request.</param>
+    /// <param name="reportError">The action that reports a model load failure.</param>
+    /// <returns>The asynchronous preview load.</returns>
+    private async Task LoadComponentModelAsync(
+        int index,
+        string address,
+        CancellationToken cancellation,
+        Action<string> reportError
+    )
+    {
+        ContentModelInstance loaded = null;
+        GameObject mount = new("Component model");
+        mount.transform.SetParent(modelMount.transform, false);
+        try
+        {
+            loaded = await cache.InstantiateAsync(address, mount.transform, cancellation);
+            cancellation.ThrowIfCancellationRequested();
+            foreach (Transform node in loaded.ModelRoot.GetComponentsInChildren<Transform>(true))
+                node.gameObject.layer = camera.gameObject.layer;
+            foreach (Renderer renderer in loaded.ModelRoot.GetComponentsInChildren<Renderer>(true))
+                UsePreviewMaterials(renderer);
+            UpdateComponentModelPose(index, mount.transform);
+            componentModels.Add(index, (mount.transform, loaded));
+            loaded = null;
+            mount = null;
+        }
+        catch (Exception exception)
+        {
+            if (!cancellation.IsCancellationRequested)
+                reportError?.Invoke(
+                    $"Could not preview component model '{address}'. {exception.Message}"
+                );
+        }
+        finally
+        {
+            loaded?.Dispose();
+            DestroyMount(mount);
+        }
+    }
+
+    /// <summary>
+    /// Positions a component preview at its authored point and attachment orientation.
+    /// </summary>
+    /// <param name="index">The index of the installed component.</param>
+    /// <param name="mount">The transform holding the component model.</param>
+    private void UpdateComponentModelPose(int index, Transform mount)
+    {
+        ShipPosition? position = ComponentPosition(index);
+        if (position is not { } point)
+        {
+            mount.gameObject.SetActive(false);
+            return;
+        }
+        Transform node = ContentModelInstance.FindNode(
+            instance.ModelRoot,
+            components[index].ModelNodePath
+        );
+        mount.SetPositionAndRotation(
+            GetComponentWorldPosition(point),
+            node == null ? modelMount.transform.rotation : node.rotation
+        );
+        mount.localScale = Vector3.one * (appliedModelScale ?? 1f);
+        mount.gameObject.SetActive(true);
+    }
+
+    /// <summary>
+    /// Cancels pending component loads and releases the preview instances.
+    /// </summary>
+    private void ClearComponentModels()
+    {
+        pendingComponentModels?.Cancel();
+        pendingComponentModels?.Dispose();
+        pendingComponentModels = null;
+        foreach (var (mount, model) in componentModels.Values)
+        {
+            model.Dispose();
+            DestroyMount(mount.gameObject);
+        }
+        componentModels.Clear();
+        componentAssets = Array.Empty<(int, string)>();
     }
 
     /// <summary>
@@ -803,7 +1002,7 @@ public sealed class ContentEditorShipModelPreview
     /// <returns>Whether an active preview tool was canceled.</returns>
     internal bool CancelHardpointTool()
     {
-        bool dragging = HasHardpointDrag;
+        bool dragging = HasPreviewDrag;
         if (dragging)
             cancelledPointer = dragPointer;
         if (CancelArcDrawing() || CancelHullPlacement())
@@ -811,6 +1010,7 @@ public sealed class ContentEditorShipModelPreview
         if (!dragging)
             return false;
 
+        boundsDrag = null;
         if (arcDrag != null)
         {
             arcDrag = null;
@@ -832,7 +1032,7 @@ public sealed class ContentEditorShipModelPreview
     /// <param name="focused">Whether the application has focus.</param>
     private void OnApplicationFocus(bool focused)
     {
-        if (!focused && HasHardpointDrag)
+        if (!focused && HasPreviewDrag)
             CancelHardpointTool();
     }
 
@@ -911,6 +1111,11 @@ public sealed class ContentEditorShipModelPreview
             || !TryGetPreviewPoint(eventData, out Vector2 cursor)
         )
             return;
+        if (TryGrabBoundsHandle(cursor))
+        {
+            dragPointer = eventData.pointerId;
+            return;
+        }
         if (DrawingArc)
         {
             if (SelectedArc is not { } original || !firingArcPlot.CanStart(cursor))
@@ -936,7 +1141,10 @@ public sealed class ContentEditorShipModelPreview
         if (draggedHardpoint < 0)
             return;
         dragPointer = eventData.pointerId;
-        draggedPosition = components[draggedHardpoint].Position.GetValueOrDefault();
+        draggedPosition = (
+            components[draggedHardpoint].Position
+            ?? GetModelNodePosition(components[draggedHardpoint].ModelNodePath)
+        ).GetValueOrDefault();
         dragOffset = Project(draggedPosition) - new Vector3(cursor.x, cursor.y, 0f);
         UpdateMarkers();
     }
@@ -952,6 +1160,14 @@ public sealed class ContentEditorShipModelPreview
         if (eventData.pointerId == cancelledPointer)
         {
             cancelledPointer = null;
+            return;
+        }
+        if (boundsDrag is { } box && eventData.pointerId == dragPointer)
+        {
+            boundsDrag = null;
+            UpdateMarkers();
+            if (box.Value.Center != box.Original.Center || box.Value.Size != box.Original.Size)
+                applyBounds?.Invoke(box.Value);
             return;
         }
         if (rangeDrag is { } range && eventData.pointerId == dragPointer)
@@ -998,8 +1214,8 @@ public sealed class ContentEditorShipModelPreview
         {
             int index = draggedHardpoint;
             draggedHardpoint = -1;
-            if (draggedPosition != components[index].Position.GetValueOrDefault())
-                moveHardpoint?.Invoke(index, draggedPosition);
+            if (draggedPosition != ComponentPosition(index).GetValueOrDefault())
+                moveHardpoint?.Invoke(index, draggedPosition, false);
             else
                 selectHardpoint?.Invoke(index);
             UpdateMarkers();
@@ -1018,7 +1234,7 @@ public sealed class ContentEditorShipModelPreview
             if (add != null)
                 add(position);
             else
-                moveHardpoint?.Invoke(index, position);
+                moveHardpoint?.Invoke(index, position, true);
         }
     }
 
@@ -1136,12 +1352,13 @@ public sealed class ContentEditorShipModelPreview
         Vector3[] points = new Vector3[components.Count];
         for (int index = 0; index < points.Length; index++)
         {
-            ShipPosition? position = components[index].Position;
-            if (index == draggedHardpoint)
-                position = draggedPosition;
+            ShipPosition? position = ComponentPosition(index);
             if (position is { } point)
                 points[index] = Project(point);
         }
+        foreach (var component in componentModels)
+            UpdateComponentModelPose(component.Key, component.Value.Mount);
+        bool showingBounds = ProjectBounds();
         ArcVolume[] volumes = Array.Empty<ArcVolume>();
         Vector3[] handles = Array.Empty<Vector3>();
         Vector3? handleOrigin = null;
@@ -1155,9 +1372,9 @@ public sealed class ContentEditorShipModelPreview
 
         if (DrawingArc && mount != null)
             firingArcPlot.Show(mount.FacingDegrees, shownArcs, selectedArc);
-        else if (!PlacingOnHull && mount != null && SelectedArc is { } arc)
+        else if (!showingBounds && !PlacingOnHull && mount != null && SelectedArc is { } arc)
         {
-            (Vector3 muzzle, float guideRadius) = GetAngularFrame(mount);
+            (Vector3 muzzle, float guideRadius) = GetAngularFrame();
             Vector3 origin = framingCombatMap ? modelMount.transform.position : muzzle;
             float radius = framingCombatMap ? SelectedWeaponRange : guideRadius;
             if (radius > 0)
@@ -1274,11 +1491,12 @@ public sealed class ContentEditorShipModelPreview
     /// <summary>
     /// Anchors close-up aiming controls to the authored muzzle, keeping their endpoints in view.
     /// </summary>
-    /// <param name="mount">The selected mount.</param>
     /// <returns>The aiming origin and the length of its guides.</returns>
-    private (Vector3 Origin, float Distance) GetAngularFrame(Hardpoint mount)
+    private (Vector3 Origin, float Distance) GetAngularFrame()
     {
-        Vector3 muzzle = MuzzlePosition(mount);
+        Vector3 muzzle = GetComponentWorldPosition(
+            ComponentPosition(selectedHardpoint).GetValueOrDefault()
+        );
         Vector3 point = camera.WorldToViewportPoint(muzzle);
         float margin =
             2
@@ -1289,18 +1507,6 @@ public sealed class ContentEditorShipModelPreview
             );
         return (muzzle, Mathf.Clamp(margin * 0.86f, 0, modelRadius));
     }
-
-    /// <summary>
-    /// Gets the selected mount's preview position, including its current drag.
-    /// </summary>
-    /// <param name="mount">The hardpoint being edited.</param>
-    /// <returns>The world-space origin of the firing overlay.</returns>
-    private Vector3 MuzzlePosition(Hardpoint mount) =>
-        GetComponentWorldPosition(
-            draggedHardpoint == selectedHardpoint
-                ? draggedPosition
-                : mount.Position.GetValueOrDefault()
-        );
 
     /// <summary>
     /// Projects the outer surface and limits of each angular volume through the ship camera.
@@ -1609,7 +1815,7 @@ public sealed class ContentEditorShipModelPreview
         )
             return false;
 
-        (Vector3 origin, float radius) = GetAngularFrame(mount);
+        (Vector3 origin, float radius) = GetAngularFrame();
         Rect bounds = GetArcBounds(mount, arc);
         Vector2 angles = GripAngles(handle, bounds);
         Vector3 direction = modelMount.transform.TransformDirection(

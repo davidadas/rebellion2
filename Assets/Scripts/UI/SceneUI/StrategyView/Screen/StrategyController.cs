@@ -835,7 +835,8 @@ public sealed class StrategyController
             CloseWindow,
             MarkDirty,
             GetTacticalCommandAvailability,
-            BeginTacticalCombatAsync
+            BeginTacticalCombatAsync,
+            CanSubmitBattleResponse
         );
         confirmDialogWindowController = new ConfirmDialogWindowController(
             () => uiContext,
@@ -4236,27 +4237,32 @@ public sealed class StrategyController
     }
 
     /// <summary>
+    /// Determines whether the current session can submit a battle response.
+    /// </summary>
+    /// <returns>Whether the session may submit the response.</returns>
+    private bool CanSubmitBattleResponse() =>
+        tacticalCoordinator?.IsMultiplayerGame != true || tacticalCoordinator.IsSynchronized;
+
+    /// <summary>
     /// Determines the Take Command button state from the pending battle and its artwork.
     /// </summary>
-    /// <returns>Whether the button accepts input, or null when it is hidden.</returns>
-    private bool? GetTacticalCommandAvailability()
+    /// <returns>Whether the button accepts input.</returns>
+    private bool GetTacticalCommandAvailability()
     {
         if (
             !IsGameplayOptionEnabled(UserGameplayOption.EnableTacticalCombat)
+            || !CanSubmitBattleResponse()
             || tacticalCoordinator?.IsMultiplayerGame == true
-                && (
-                    !tacticalCoordinator.IsSynchronized
-                    || tacticalCoordinator.ActiveTacticalCombatDriver?.CompletionReady == false
-                )
+                && tacticalCoordinator.ActiveTacticalCombatDriver?.CompletionReady == false
         )
-            return null;
+            return false;
 
         SpaceCombatCommands commands = session.GetService<SpaceCombatCommands>();
         if (!commands.TryGetPendingTacticalRoster(out var roster))
         {
             tacticalArtworkRoster = null;
             tacticalArtworkCheck = null;
-            return null;
+            return false;
         }
 
         if (
@@ -4270,7 +4276,7 @@ public sealed class StrategyController
         }
 
         if (!tacticalArtworkCheck.IsCompleted)
-            return null;
+            return false;
 
         return tacticalArtworkCheck.IsCompletedSuccessfully && tacticalArtworkCheck.Result;
     }
@@ -4323,7 +4329,7 @@ public sealed class StrategyController
 
         SpaceCombatCommands commands = session.GetService<SpaceCombatCommands>();
         TacticalCombatSession battle = commands.ActiveTacticalCombat;
-        if (battle?.WasRestored != true && GetTacticalCommandAvailability() != true)
+        if (battle?.WasRestored != true && !GetTacticalCommandAvailability())
             return;
 
         tacticalCombatStarting = true;

@@ -12,6 +12,29 @@ namespace Rebellion.Tests.Content
     [TestFixture]
     public sealed class GameDataCatalogTests
     {
+        [TestCase("<MuzzleOffset X='NaN' Y='0' Z='0'/>", "MuzzleOffset")]
+        [TestCase("<MuzzleOffset X='0' Y='0' Z='NaN'/>", "MuzzleOffset")]
+        [TestCase("<Beam><Width>-0.1</Width></Beam>", "beam width")]
+        [TestCase(
+            "<FiringEffect><ModelPath>Pack/flash</ModelPath><FramePaths><Path>Pack/frame</Path></FramePaths></FiringEffect>",
+            "either sprite frames or a model"
+        )]
+        public void Create_InvalidSuperlaser_ReportsTheShipAndSetting(
+            string settings,
+            string expected
+        )
+        {
+            CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(
+                $"<CapitalShip><TypeID>station</TypeID><Superlaser>{settings}</Superlaser></CapitalShip>"
+            );
+
+            InvalidDataException error = Assert.Throws<InvalidDataException>(() =>
+                TestGameData.Create(capitalShips: new[] { ship })
+            );
+            StringAssert.Contains("Ship 'station' superlaser", error.Message);
+            StringAssert.Contains(expected, error.Message);
+        }
+
         [TestCase(
             "<Hardpoint ComponentID='misplaced'/>",
             "hardpoint 'misplaced' belongs inside <Components><Hardpoints>"

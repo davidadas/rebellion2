@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Rebellion.Game.ShipComponents;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -168,6 +169,11 @@ public sealed class ContentEditorFieldView : MonoBehaviour
         mediaNameVisible = showMediaName;
         if (presentation.MediaChoices != null || IsAudioList(field))
             return SetMediaSelectorLayout(bounds, labelWidth);
+        if (
+            field.MemberName == nameof(ShipComponent.ModelPath)
+            && typeof(ShipComponent).IsAssignableFrom(field.ContainerType)
+        )
+            return SetComponentModelLayout(bounds);
         error.gameObject.SetActive(true);
         bool hasHelp = labelWidth > 0 && !string.IsNullOrWhiteSpace(field.HelpText);
         RectTransform helpRect = (RectTransform)help.transform;
@@ -270,7 +276,7 @@ public sealed class ContentEditorFieldView : MonoBehaviour
         );
         float valueHeight =
             field.IsMediaDirectory ? (field.IsList ? 48 : 32)
-            : multiline ? bodyHeight - valueTop - 20
+            : multiline ? bodyHeight - valueTop - (stackedMedia ? 48 : 20)
             : 34;
         RectTransform value = (RectTransform)input.transform;
         value.anchorMin = new Vector2(0, 1);
@@ -370,8 +376,17 @@ public sealed class ContentEditorFieldView : MonoBehaviour
         {
             RectTransform preview = (RectTransform)previewButton.transform;
             RectTransform import = (RectTransform)importButton.transform;
-            UILayout.SetSourceRect(preview, 0, bodyHeight - 54, 90, 32);
-            UILayout.SetSourceRect(import, 100, bodyHeight - 54, Mathf.Max(90, importWidth), 32);
+            int actionTop = bodyHeight - (field.IsMediaDirectory ? 54 : 40);
+            int previewWidth = Mathf.Clamp(Mathf.FloorToInt(bounds.width * 0.42f), 1, 90);
+            int importLeft = previewWidth + 10;
+            UILayout.SetSourceRect(preview, 4, actionTop, previewWidth, 32);
+            UILayout.SetSourceRect(
+                import,
+                importLeft,
+                actionTop,
+                Mathf.Clamp(Mathf.FloorToInt(bounds.width) - importLeft - 4, 1, importWidth),
+                32
+            );
         }
         else
         {
@@ -465,6 +480,87 @@ public sealed class ContentEditorFieldView : MonoBehaviour
         selectItemsButton.gameObject.SetActive(true);
         error.gameObject.SetActive(HasError);
         return height;
+    }
+
+    /// <summary>
+    /// Fits the model import control and filename in the mount inspector.
+    /// </summary>
+    /// <param name="bounds">The available field rectangle.</param>
+    /// <returns>The height including any validation message.</returns>
+    private int SetComponentModelLayout(Rect bounds)
+    {
+        int width = Mathf.FloorToInt(bounds.width);
+        bool assigned = !string.IsNullOrWhiteSpace(field.Value);
+        TMP_Text buttonLabel = importButton.GetComponentInChildren<TMP_Text>();
+        buttonLabel.text = assigned ? "Change model..." : "Choose GLB...";
+        int buttonWidth = Mathf.CeilToInt(buttonLabel.GetPreferredValues().x) + 24;
+        bool hasHelp = !string.IsNullOrWhiteSpace(field.HelpText);
+        int helpWidth = hasHelp
+            ? Mathf.RoundToInt(((RectTransform)help.transform).rect.width) + 4
+            : 0;
+        bool stacked = label.GetPreferredValues().x + helpWidth + buttonWidth + 18 > width;
+        int captionWidth = Mathf.Max(
+            1,
+            (stacked ? width - 8 : width - buttonWidth - 14) - helpWidth
+        );
+        int captionHeight = Mathf.Max(
+            28,
+            Mathf.CeilToInt(
+                label.GetPreferredValues(label.text, captionWidth, float.PositiveInfinity).y
+            )
+        );
+        int buttonTop = stacked ? captionHeight + 4 : 4;
+        int mediaTop = buttonTop + 38;
+        int height = assigned ? mediaTop + 26 : buttonTop + 38;
+        int feedbackHeight = HasError
+            ? Mathf.CeilToInt(
+                error
+                    .GetPreferredValues(
+                        error.text,
+                        Mathf.Max(1, width - 12),
+                        float.PositiveInfinity
+                    )
+                    .y
+            ) + 8
+            : 0;
+        PlaceMediaActions(bounds, height + feedbackHeight, showChoice: false);
+        label.gameObject.SetActive(true);
+        label.textWrappingMode = TextWrappingModes.Normal;
+        label.overflowMode = TextOverflowModes.Overflow;
+        UILayout.SetSourceRect(label.rectTransform, 4, 4, captionWidth, captionHeight);
+        help.gameObject.SetActive(hasHelp);
+        if (hasHelp)
+            help.PositionBeside(label, 4, 4);
+        importButton.gameObject.SetActive(true);
+        UILayout.SetSourceRect(
+            (RectTransform)importButton.transform,
+            stacked ? 4 : width - buttonWidth - 4,
+            buttonTop,
+            Mathf.Min(buttonWidth, width - 8),
+            32
+        );
+        previewButton.gameObject.SetActive(false);
+        selectedMedia.gameObject.SetActive(assigned);
+        if (assigned)
+            UILayout.SetSourceRect(
+                selectedMedia.rectTransform,
+                4,
+                mediaTop,
+                Mathf.Max(1, width - 8),
+                22
+            );
+        if (HasError)
+        {
+            error.gameObject.SetActive(true);
+            UILayout.SetSourceRect(
+                error.rectTransform,
+                4,
+                height,
+                Mathf.Max(1, width - 8),
+                feedbackHeight
+            );
+        }
+        return height + feedbackHeight;
     }
 
     /// <summary>
@@ -885,12 +981,8 @@ public sealed class ContentEditorFieldView : MonoBehaviour
             bool isChecklist =
                 !isPicker && field.IsList && (choiceValues.Count > 0 || referenceLabels != null);
             bool booleanValue = false;
-            bool hardpointChoice =
-                isChoice
-                && field.Record.Kind == "CapitalShip"
-                && field.Group == ContentEditorContentSections.HardpointsSection;
             bool showBoolean =
-                !hardpointChoice && field.IsBoolean && bool.TryParse(field.Value, out booleanValue);
+                !isChoice && field.IsBoolean && bool.TryParse(field.Value, out booleanValue);
             bool emptyReference = referenceLabels != null && choiceValues.Count == 0;
             choiceDropdown.gameObject.SetActive(
                 isChoice || field.IsMediaDirectory || emptyReference

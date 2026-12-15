@@ -141,7 +141,30 @@ public sealed class GameDataCatalog
             ValidateEffectAssets(effect, $"Space combat effect '{effect.EffectID}'");
         }
         foreach (CapitalShip ship in CapitalShips)
+        {
             ValidateShip(ship.TypeID, ship.Model, ship.Components);
+            if (ship.Superlaser is { } superlaser)
+            {
+                string location = $"Ship '{ship.TypeID}' superlaser";
+                ValidateSoundPaths(superlaser.FiringSoundPaths, $"{location} firing sound");
+                ValidateEffectAssets(superlaser.FiringEffect, $"{location} firing effect");
+                if (
+                    superlaser.MuzzleOffset is { } point
+                    && !(
+                        float.IsFinite(point.X)
+                        && float.IsFinite(point.Y)
+                        && float.IsFinite(point.Z)
+                    )
+                )
+                    throw new InvalidDataException(
+                        $"{location} MuzzleOffset must have finite values on all three axes."
+                    );
+                if (superlaser.Beam is { } beam && (!float.IsFinite(beam.Width) || beam.Width < 0))
+                    throw new InvalidDataException(
+                        $"{location} needs a finite, nonnegative beam width."
+                    );
+            }
+        }
         foreach (Starfighter fighter in Starfighters)
             ValidateShip(fighter.TypeID, fighter.Model, fighter.Components);
 

@@ -54,7 +54,8 @@ public sealed class BattleAlertWindowController
     private readonly Func<UIContext> getUIContext;
     private readonly Func<Vector2Int> getWindowPosition;
     private readonly Action markDirty;
-    private readonly Func<bool?> getTakeCommandAvailability;
+    private readonly Func<bool> getTakeCommandAvailability;
+    private readonly Func<bool> canSubmitResponse;
     private readonly Action<BattleAlertWindowView> takeCommand;
     private readonly Action<string> playSfx;
     private readonly Action<string> playTrack;
@@ -65,6 +66,7 @@ public sealed class BattleAlertWindowController
     private readonly StrategyWindowLayerView windowLayer;
     private readonly UIWindowManager windowManager;
     private IBattleAlertWindowActions actions;
+    private bool responseAvailable;
 
     /// <summary>
     /// Creates a battle-alert controller from explicit combat operations.
@@ -83,8 +85,9 @@ public sealed class BattleAlertWindowController
     /// <param name="getWindowPosition">Returns the authored battle-alert placement.</param>
     /// <param name="closeWindow">Closes a registered strategy window.</param>
     /// <param name="markDirty">Invalidates strategy presentation after window changes.</param>
-    /// <param name="getTakeCommandAvailability">Gets whether Take Command accepts input, or null when hidden.</param>
+    /// <param name="getTakeCommandAvailability">Gets whether Take Command accepts input.</param>
     /// <param name="takeCommand">Opens the interactive encounter.</param>
+    /// <param name="canSubmitResponse">Gets whether the current session can submit a battle response.</param>
     internal BattleAlertWindowController(
         Func<bool> hasPendingCombat,
         Func<PendingCombatResult> getPendingCombat,
@@ -100,8 +103,9 @@ public sealed class BattleAlertWindowController
         Func<Vector2Int> getWindowPosition,
         Action<UIWindow> closeWindow,
         Action markDirty,
-        Func<bool?> getTakeCommandAvailability = null,
-        Action<BattleAlertWindowView> takeCommand = null
+        Func<bool> getTakeCommandAvailability = null,
+        Action<BattleAlertWindowView> takeCommand = null,
+        Func<bool> canSubmitResponse = null
     )
     {
         this.hasPendingCombat =
@@ -124,8 +128,9 @@ public sealed class BattleAlertWindowController
             getWindowPosition ?? throw new ArgumentNullException(nameof(getWindowPosition));
         this.closeWindow = closeWindow ?? throw new ArgumentNullException(nameof(closeWindow));
         this.markDirty = markDirty ?? throw new ArgumentNullException(nameof(markDirty));
-        this.getTakeCommandAvailability = getTakeCommandAvailability ?? (() => null);
+        this.getTakeCommandAvailability = getTakeCommandAvailability ?? (() => false);
         this.takeCommand = takeCommand;
+        this.canSubmitResponse = canSubmitResponse ?? (() => true);
     }
 
     /// <summary>
@@ -233,9 +238,16 @@ public sealed class BattleAlertWindowController
         {
             BattleAlertWindowSession session = GetSession(existing);
             session.ReconcileMode(GetWindowMode(hasPending, session.Result));
+            bool available = canSubmitResponse();
+            if (session.Mode == BattleAlertWindowMode.Pending && responseAvailable != available)
+            {
+                responseAvailable = available;
+                markDirty();
+            }
             return false;
         }
 
+        responseAvailable = canSubmitResponse();
         BattleAlertWindowView opened = OpenWindow();
         if (opened == null)
             return false;
@@ -438,7 +450,8 @@ public sealed class BattleAlertWindowController
             y,
             getUIContext(),
             pendingPlanet,
-            pending != null && session.Result == null ? getTakeCommandAvailability() : null
+            pending != null && session.Result == null && getTakeCommandAvailability(),
+            !pendingChoices.Contains(view) && canSubmitResponse()
         );
     }
 
@@ -452,29 +465,36 @@ public sealed class BattleAlertWindowController
         if (
             !sessions.TryGetValue(view, out BattleAlertWindowSession session)
             || session.Result != null
+            || !canSubmitResponse()
             || !pendingChoices.Add(view)
         )
             return;
 
+        bool awaitingResponse = false;
         try
         {
             switch (choice)
             {
                 case BattleAlertChoice.TakeCommand:
-                    if (getTakeCommandAvailability() == true)
+                    if (getTakeCommandAvailability())
                         takeCommand?.Invoke(view);
                     break;
                 case BattleAlertChoice.Retreat:
-                    await resolveRetreat();
-                    break;
                 case BattleAlertChoice.AutoResolve:
-                    await autoResolve();
+                    Task<SpaceCombatResult> response =
+                        choice == BattleAlertChoice.Retreat ? resolveRetreat() : autoResolve();
+                    awaitingResponse = !response.IsCompleted;
+                    if (awaitingResponse)
+                        markDirty();
+                    await response;
                     break;
             }
         }
         finally
         {
-            pendingChoices.Remove(view);
+            bool removed = pendingChoices.Remove(view);
+            if (awaitingResponse && removed && session.Result == null)
+                markDirty();
         }
     }
 

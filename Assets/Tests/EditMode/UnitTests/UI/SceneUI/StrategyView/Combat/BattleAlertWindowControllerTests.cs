@@ -11,6 +11,7 @@ using Rebellion.Game.Messages;
 using Rebellion.Game.Results;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
+using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -378,9 +379,8 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
 
         [TestCase(true)]
         [TestCase(false)]
-        [TestCase(null)]
         public void RenderWindow_TacticalCommandAvailability_RendersAndGatesTakeCommand(
-            bool? availability
+            bool availability
         )
         {
             BattleAlertWindowView requested = null;
@@ -392,20 +392,17 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
             _controller.RenderWindow(view, window);
 
             Button takeCommand = FindButton(view, "TakeCommandButtonImage");
-            Assert.AreEqual(availability.HasValue, takeCommand.gameObject.activeInHierarchy);
-            Assert.AreEqual(availability == true, takeCommand.IsInteractable());
+            Assert.IsTrue(takeCommand.gameObject.activeInHierarchy);
+            Assert.AreEqual(availability, takeCommand.IsInteractable());
             WindowButtonImageTheme artwork = _uiContext
                 .GetPlayerFactionTheme()
                 .StrategyWindows.BattleAlert.TakeCommandButton;
-            Texture expectedTexture = availability switch
-            {
-                true => _uiContext.GetTexture(artwork.UpImagePath),
-                false => _uiContext.GetTexture(artwork.DisabledImagePath),
-                null => null,
-            };
+            Texture expectedTexture = _uiContext.GetTexture(
+                availability ? artwork.UpImagePath : artwork.DisabledImagePath
+            );
             Assert.AreSame(expectedTexture, takeCommand.GetComponent<RawImage>().texture);
             takeCommand.onClick.Invoke();
-            Assert.AreSame(availability == true ? view : null, requested);
+            Assert.AreSame(availability ? view : null, requested);
             Assert.IsFalse(_controller.HasCombatResult(view));
 
             Button autoResolve = FindButton(view, "AutoResolveButtonImage");
@@ -413,6 +410,72 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
             Assert.IsTrue(autoResolve.interactable);
             autoResolve.onClick.Invoke();
             Assert.IsTrue(_controller.HasCombatResult(view));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void RenderWindow_MissingCommandArtwork_KeepsActionsVisible(bool canRespond)
+        {
+            BattleAlertWindowTheme theme = _uiContext
+                .GetPlayerFactionTheme()
+                .StrategyWindows.BattleAlert;
+            WindowButtonImageTheme simulationArtwork = theme.AutoResolveButton;
+            WindowButtonImageTheme tacticalArtwork = theme.TakeCommandButton;
+            try
+            {
+                theme.AutoResolveButton = null;
+                theme.TakeCommandButton = null;
+                _controller = CreateController(true, canSubmitResponse: () => canRespond);
+                _controller.Initialize(_actions);
+                BattleAlertWindowView view = OpenWindow(out UIWindow window);
+
+                _controller.RenderWindow(view, window);
+
+                foreach (
+                    (string name, string text) in new[]
+                    {
+                        ("AutoResolveButtonImage", "Run Simulation"),
+                        ("TakeCommandButtonImage", "Take Command"),
+                    }
+                )
+                {
+                    Button button = FindButton(view, name);
+                    TMP_Text label = button.GetComponentInChildren<TMP_Text>();
+                    Assert.IsTrue(button.gameObject.activeInHierarchy);
+                    Assert.AreEqual(canRespond, button.interactable);
+                    Assert.AreSame(Texture2D.whiteTexture, button.GetComponent<RawImage>().texture);
+                    Assert.AreEqual(text, label.text);
+                }
+            }
+            finally
+            {
+                theme.AutoResolveButton = simulationArtwork;
+                theme.TakeCommandButton = tacticalArtwork;
+            }
+        }
+
+        [Test]
+        public async Task RenderWindow_InFlightCombatResponse_ReenablesSimulationAfterSubmissionAsync()
+        {
+            BattleAlertWindowView view = OpenWindow(out UIWindow window);
+            _controller.RenderWindow(view, window);
+            Button autoResolve = FindButton(view, "AutoResolveButtonImage");
+            _resolutionCompletion = new TaskCompletionSource<SpaceCombatResult>();
+
+            autoResolve.onClick.Invoke();
+            _controller.RenderWindow(view, window);
+
+            Assert.IsTrue(autoResolve.gameObject.activeInHierarchy);
+            Assert.IsFalse(autoResolve.interactable);
+
+            _pending.RequiresBothResponses = true;
+            _pending.AttackerRetreatResponse = false;
+            _resolutionCompletion.SetResult(null);
+            await Task.Yield();
+            _controller.RenderWindow(view, window);
+
+            Assert.IsTrue(autoResolve.gameObject.activeInHierarchy);
+            Assert.IsTrue(autoResolve.interactable);
         }
 
         [TestCase(true)]
@@ -965,12 +1028,14 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
         /// <summary>
         /// Creates controller.
         /// </summary>
-        /// <param name="takeCommandAvailability">Whether Take Command accepts input, or null when hidden.</param>
+        /// <param name="takeCommandAvailability">Whether Take Command accepts input.</param>
         /// <param name="takeCommand">Receives an admitted tactical request.</param>
+        /// <param name="canSubmitResponse">Gets whether the session can submit battle responses.</param>
         /// <returns>The created controller.</returns>
         private BattleAlertWindowController CreateController(
-            bool? takeCommandAvailability = null,
-            Action<BattleAlertWindowView> takeCommand = null
+            bool takeCommandAvailability = false,
+            Action<BattleAlertWindowView> takeCommand = null,
+            Func<bool> canSubmitResponse = null
         )
         {
             return new BattleAlertWindowController(
@@ -996,7 +1061,8 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
                 window => _windowManager.DestroyWindow(window),
                 () => _dirtyCount++,
                 () => takeCommandAvailability,
-                takeCommand
+                takeCommand,
+                canSubmitResponse
             );
         }
 

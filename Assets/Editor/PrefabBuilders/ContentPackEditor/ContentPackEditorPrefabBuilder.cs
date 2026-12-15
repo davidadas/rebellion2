@@ -384,7 +384,7 @@ public static class ContentPackEditorPrefabBuilder
             "Missions",
             "Cutscenes",
             ContentEditorContentSections.ModelSection,
-            ContentEditorContentSections.HardpointsSection,
+            ContentEditorContentSections.ComponentsSection,
         };
         Button[] tabButtons = new Button[sections.Length];
         for (int i = 0; i < sections.Length; i++)
@@ -424,8 +424,8 @@ public static class ContentPackEditorPrefabBuilder
         tabButtons[13].name = "ModelTab";
         Assign(view, "modelTab", tabButtons[13]);
         tabButtons[13].gameObject.SetActive(false);
-        tabButtons[14].name = "HardpointsTab";
-        Assign(view, "hardpointsTab", tabButtons[14]);
+        tabButtons[14].name = "ComponentsTab";
+        Assign(view, "componentsTab", tabButtons[14]);
         tabButtons[14].gameObject.SetActive(false);
         Button[] generationTabs = ContentPackEditorView
             .GenerationSections.Select(
@@ -457,6 +457,7 @@ public static class ContentPackEditorPrefabBuilder
         Assign(form, "previewImage", image);
         BuildModelWorkspace(form, fields.ScrollArea.ContentRoot, root.transform);
         BuildFiringArcWorkspace(form, fields.ScrollArea.ContentRoot);
+        BuildComponentsWorkspace(form, fields);
         Stretch((RectTransform)fields.transform, 0, 136, 0, 0);
         preview.SetParent(fields.ScrollArea.ContentRoot, false);
         Rect(preview, 0, 0, 280, 160);
@@ -884,6 +885,7 @@ public static class ContentPackEditorPrefabBuilder
         range.gameObject.SetActive(false);
         Assign(modelPreview, "rangeReadout", range);
         Assign(modelPreview, "previewShader", LoadModelShader(_shipPreviewShaderFile));
+        Assign(modelPreview, "weaponPreviewShader", Shader.Find("Rebellion/Tactical fighter"));
         Assign(form, "modelPreview", modelPreview);
         Assign(form, "modelImage", image);
 
@@ -915,8 +917,7 @@ public static class ContentPackEditorPrefabBuilder
         zoom.raycastTarget = false;
         Assign(form, "modelZoomLabel", zoom);
 
-        RectTransform actions = ActionRow(card.transform, 0, 32);
-        actions.name = "ModelActions";
+        RectTransform actions = Layer("ModelActions", card.transform);
         Assign(form, "modelActions", actions);
         Button resetView = Button("ResetModelView", actions, "Reset view");
         Assign(form, "resetModelViewButton", resetView);
@@ -928,7 +929,7 @@ public static class ContentPackEditorPrefabBuilder
         Assign(form, "fitCombatMapButton", fitMap);
         Assign(form, "fitCombatMapLabel", fitMap.GetComponentInChildren<TMP_Text>());
 
-        Button draw = Button("DrawArc", card.transform, "Draw arc");
+        Button draw = Button("DrawArc", actions, "Draw arc");
         Assign(form, "drawArcButton", draw);
         Assign(form, "drawArcLabel", draw.GetComponentInChildren<TMP_Text>());
         panel.gameObject.SetActive(false);
@@ -945,77 +946,79 @@ public static class ContentPackEditorPrefabBuilder
         ContentEditorFiringArc editor = panel.gameObject.AddComponent<ContentEditorFiringArc>();
         TextMeshProUGUI heading = Label("FiringArcHeading", panel, "Firing arcs", 17);
         heading.fontStyle = FontStyles.Bold;
-        Row(heading.rectTransform, 0, 28, right: 180);
-
-        Button options = PlainButton("FiringArcOptions", panel, "Details");
-        RectTransform optionsRect = (RectTransform)options.transform;
-        optionsRect.anchorMin = optionsRect.anchorMax = optionsRect.pivot = Vector2.one;
-        optionsRect.anchoredPosition = Vector2.zero;
-        optionsRect.sizeDelta = new Vector2(92, 28);
-
-        Button reset = PlainButton("ResetFiringArc", panel, "Reset arc");
-        RectTransform resetRect = (RectTransform)reset.transform;
-        resetRect.anchorMin = resetRect.anchorMax = resetRect.pivot = Vector2.one;
-        resetRect.anchoredPosition = new Vector2(-100, 0);
-        resetRect.sizeDelta = new Vector2(72, 28);
-
+        heading.alignment = TextAlignmentOptions.MidlineLeft;
+        AddArcHelp(
+            heading,
+            "The directions this mount can fire. Blocked arcs cut gaps out of its firing coverage.",
+            9
+        );
+        Button options = PlainButton("FiringArcOptions", panel, "Show angles");
         TMP_Dropdown region = Dropdown("FiringArcRegion", panel);
-        Row(region.GetComponent<RectTransform>(), 34, 32);
-        TMP_Text summary = Label("FiringArcSummary", panel, string.Empty, 16);
-        summary.enableAutoSizing = true;
-        summary.fontSizeMin = 13;
-        summary.fontSizeMax = 16;
-        summary.textWrappingMode = TextWrappingModes.NoWrap;
-        Row(summary.rectTransform, 33, 22);
-
-        Button full = PlainButton("FullElevation", panel, "Full elevation");
-        RectTransform fullRect = (RectTransform)full.transform;
-        fullRect.anchorMin = fullRect.anchorMax = fullRect.pivot = Vector2.one;
-        fullRect.anchoredPosition = new Vector2(0, -31);
-        fullRect.sizeDelta = new Vector2(120, 27);
-
+        TMP_Text summary = Label("FiringArcSummary", panel, string.Empty, 15);
+        summary.textWrappingMode = TextWrappingModes.Normal;
+        summary.alignment = TextAlignmentOptions.MidlineLeft;
         RectTransform details = Layer("FiringArcOptionsContent", panel);
-        Row(details, 59, 110);
-        RectTransform angles = Layer("FiringArcAngles", details);
-        Row(angles, 0, 54);
-        AddAngle("bearing", "Aim offset", 0);
-        AddAngle("width", "Sweep", 1);
-        AddAngle("bottom", "Bottom", 2);
-        AddAngle("top", "Top", 3);
+        AddAngle(
+            "bearing",
+            "Direction",
+            "The center of the arc, measured sideways from the mount's facing."
+        );
+        AddAngle(
+            "width",
+            "Sweep",
+            "The arc's full left-to-right width. 360° covers all horizontal directions."
+        );
+        AddAngle(
+            "bottom",
+            "Bottom",
+            "The lowest elevation the arc covers. −90° points straight down."
+        );
+        AddAngle("top", "Top", "The highest elevation the arc covers. 90° points straight up.");
 
-        RectTransform actions = ActionRow(details, 62, 32);
-        HorizontalLayoutGroup layout = actions.GetComponent<HorizontalLayoutGroup>();
-        layout.spacing = 8;
-        layout.childControlWidth = layout.childForceExpandWidth = true;
-        layout.childControlHeight = layout.childForceExpandHeight = true;
-
+        Assign(editor, "heading", heading);
         Assign(editor, "options", options);
         Assign(editor, "optionsLabel", options.GetComponentInChildren<TMP_Text>());
         Assign(editor, "details", details);
         Assign(editor, "summary", summary);
         Assign(editor, "region", region);
-        Assign(editor, "addFire", Button("AddFireArc", actions, "Add fire"));
-        Assign(editor, "addBlock", Button("AddBlockedArc", actions, "Add block"));
-        Assign(editor, "remove", Button("RemoveFiringArc", actions, "Remove"));
-        Assign(editor, "reset", reset);
-        Assign(editor, "fullElevation", full);
+        Assign(editor, "addFire", Button("AddFireArc", panel, "Add firing arc"));
+        Assign(editor, "addBlock", Button("AddBlockedArc", panel, "Add blocked arc"));
+        Assign(editor, "remove", PlainButton("RemoveFiringArc", panel, "Remove arc"));
+        Assign(editor, "reset", PlainButton("ResetFiringArc", panel, "Reset arcs"));
+        Assign(editor, "fullElevation", PlainButton("FullElevation", panel, "Full elevation"));
         Assign(form, "firingArcPanel", panel);
         Assign(form, "firingArcEditor", editor);
         panel.gameObject.SetActive(false);
 
-        void AddAngle(string field, string label, int column)
+        void AddAngle(string field, string label, string guidance)
         {
-            RectTransform cell = Layer(label, angles);
-            cell.anchorMin = new Vector2(column / 4f, 0);
-            cell.anchorMax = new Vector2((column + 1) / 4f, 1);
-            cell.offsetMin = Vector2.zero;
-            cell.offsetMax = new Vector2(column == 3 ? 0 : -8, 0);
+            RectTransform cell = Layer(label, details);
             TMP_Text caption = Label("Label", cell, label + " \u00b0", 14, muted: true);
             Row(caption.rectTransform, 0, 18);
             TMP_InputField input = Input("Angle", cell, string.Empty);
             input.contentType = TMP_InputField.ContentType.DecimalNumber;
             Row(input.GetComponent<RectTransform>(), 22, 32);
+            AddArcHelp(caption, guidance, 1, input);
             Assign(editor, field, input);
+        }
+
+        static void AddArcHelp(
+            TMP_Text caption,
+            string guidance,
+            int top,
+            TMP_InputField input = null
+        )
+        {
+            HelpTooltipView info = HelpIcon(caption.transform.parent);
+            Rect(
+                (RectTransform)info.transform,
+                Mathf.CeilToInt(caption.GetPreferredValues().x) + 4,
+                top,
+                16,
+                16
+            );
+            info.Configure(guidance, input, caption.font);
+            info.gameObject.SetActive(true);
         }
 
         static void Row(RectTransform rect, int top, int height, int left = 0, int right = 0)
@@ -1146,10 +1149,75 @@ public static class ContentPackEditorPrefabBuilder
     }
 
     /// <summary>
-    /// Authors the starting-message browser using shared search, scrolling, and selectable rows.
+    /// Builds the equipment list and its actions alongside the ship preview.
     /// </summary>
-    /// <param name="fields">The inspector's scroll layout.</param>
-    /// <param name="form">The owner of message selection and editing.</param>
+    /// <param name="form">The owner of the selected ship.</param>
+    /// <param name="fields">The inspector's scrolling form.</param>
+    private static void BuildComponentsWorkspace(
+        ContentEditorFormView form,
+        ScrollAreaLayout fields
+    )
+    {
+        Transform parent = fields.ScrollArea.ContentRoot;
+        RawImage settingsFrame = BuildInspectorCard("ComponentSettingsFrame", fields.transform);
+        settingsFrame.transform.SetAsFirstSibling();
+        settingsFrame.gameObject.SetActive(false);
+        Assign(form, "componentSettingsFrame", settingsFrame.GetComponent<ContentEditorCardView>());
+
+        ScrollAreaLayout list = Scroll("InstalledComponents", parent);
+        RectTransform root = Layer("ComponentRowTemplate", list.ScrollArea.ContentRoot);
+        Rect(root, 0, 0, 248, 34);
+        RawImage hitArea = root.gameObject.AddComponent<RawImage>();
+        BindColor(hitArea, ContentEditorColorRole.Input);
+        TextMeshProUGUI caption = Label("PartName", root, "", 14);
+        Stretch(caption.rectTransform, 10, 0, 10, 0);
+        caption.alignment = TextAlignmentOptions.MidlineLeft;
+        caption.textWrappingMode = TextWrappingModes.NoWrap;
+        caption.overflowMode = TextOverflowModes.Ellipsis;
+        caption.raycastTarget = false;
+        ContentEditorComponentRowView row =
+            root.gameObject.AddComponent<ContentEditorComponentRowView>();
+        Assign(row, "hitArea", hitArea);
+        Assign(row, "caption", caption);
+        root.gameObject.SetActive(false);
+        list.gameObject.SetActive(false);
+
+        Button add = Button("AddShipComponent", parent, "Add component");
+        AddDropdownArrow(add.transform);
+        RectTransform addLabel = add.GetComponentInChildren<TMP_Text>().rectTransform;
+        addLabel.offsetMax = new Vector2(-23, addLabel.offsetMax.y);
+        add.gameObject.SetActive(false);
+        Button remove = PlainButton("RemoveShipComponent", parent, "Remove component");
+        remove.gameObject.SetActive(false);
+        Button preview = Button("PreviewWeapon", parent, "Test Fire");
+        preview.gameObject.SetActive(false);
+        Button place = Button("PlaceShipComponent", parent, "Place on hull");
+        place.gameObject.SetActive(false);
+        TMP_Dropdown filter = Dropdown("ComponentFilter", parent);
+        filter.gameObject.SetActive(false);
+        Assign(form, "componentListScroll", list);
+        Assign(form, "componentRowTemplate", row);
+        Assign(form, "addShipComponentButton", add);
+        Assign(form, "removeShipComponentButton", remove);
+        Assign(form, "previewWeaponButton", preview);
+        Assign(form, "placeShipComponentButton", place);
+        Assign(form, "componentFilterDropdown", filter);
+        Button[] panels =
+        {
+            Button("BankPanel", parent, "Banks"),
+            Button("ArcPanel", parent, "Arcs"),
+            Button("MountPanel", parent, "Mount"),
+        };
+        foreach (Button panel in panels)
+            panel.gameObject.SetActive(false);
+        Assign(form, "componentPanelButtons", panels);
+    }
+
+    /// <summary>
+    /// Builds the searchable message list and its inspector preview.
+    /// </summary>
+    /// <param name="fields">The inspector's scrolling form.</param>
+    /// <param name="form">The form that binds the message browser.</param>
     private static void BuildMessageBrowser(ScrollAreaLayout fields, ContentEditorFormView form)
     {
         RectTransform browser = Layer("MessageBrowser", fields.transform);
@@ -1434,6 +1502,7 @@ public static class ContentPackEditorPrefabBuilder
         outline.effectDistance = new Vector2(1, -1);
         ContentEditorColorPickerView picker =
             root.gameObject.AddComponent<ContentEditorColorPickerView>();
+        Assign(picker, "help", HelpIcon(root));
 
         TextMeshProUGUI title = Label("Title", root, "Selection frames", 17);
         title.fontStyle = FontStyles.Bold;
@@ -1646,6 +1715,7 @@ public static class ContentPackEditorPrefabBuilder
         Rect(root, 0, 0, 900, 120);
         CollectionEditorView view = root.gameObject.AddComponent<CollectionEditorView>();
         Assign(view, "heading", Label("Heading", root, "Starting units", 17));
+        Assign(view, "help", HelpIcon(root));
         Assign(view, "entries", Dropdown("Entries", root));
         Assign(view, "add", Button("Add", root, "Add entry"));
         Assign(view, "remove", PlainButton("Delete", root, "Delete entry"));

@@ -211,6 +211,8 @@ namespace Rebellion.Game.Units
         /// </summary>
         public bool CanDestroyPlanets { get; set; }
 
+        public Superlaser Superlaser { get; set; }
+
         /// <summary>
         /// Sector garrison divisor while operational and stationary; values zero or one have no effect.
         /// </summary>
@@ -611,6 +613,7 @@ namespace Rebellion.Game.Units
             copy.LnrPool = LnrPool;
             copy.Movement = Movement?.CreateCopy();
             copy.CanDestroyPlanets = CanDestroyPlanets;
+            copy.Superlaser = Superlaser?.CreateCopy();
             copy.SectorSuppression = SectorSuppression;
             copy.DetectionRating = DetectionRating;
             copy.Components = Components.CreateCopy();

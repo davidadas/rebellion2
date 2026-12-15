@@ -159,10 +159,21 @@ namespace Rebellion.Tactical.Rendering
             _effects = new TacticalCombatEffects(
                 _modelRoot,
                 _fighterShader,
-                session.BattleDepth,
                 GetPresentationPosition,
                 GetShotOrigin
             );
+            if (
+                session.BattleStation?.Unit.Unit is CapitalShip
+                {
+                    Superlaser.FiringEffect: { } firingEffect
+                }
+            )
+                await _effects.PrepareFiringEffectAsync(
+                    firingEffect,
+                    assets,
+                    models,
+                    cancellationToken
+                );
             _impacts = new TacticalCombatImpactEffects(
                 _modelRoot,
                 _battleCamera,

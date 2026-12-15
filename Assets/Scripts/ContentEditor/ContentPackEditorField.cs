@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Util.Serialization;
 
 /// <summary>
@@ -52,6 +53,8 @@ public sealed class ContentPackEditorField
 
     internal bool IsFactionColor =>
         record.Kind == nameof(FactionTheme) && Group == nameof(FactionTheme.ColorScheme);
+    internal bool IsProjectileColor =>
+        MemberName == nameof(ProjectileData.ColorHex) && ContainerType == typeof(ProjectileData);
     internal bool CanResetToDefault =>
         CanInherit
             ? !IsInherited && (!IsFactionColor || element.Parent != null)

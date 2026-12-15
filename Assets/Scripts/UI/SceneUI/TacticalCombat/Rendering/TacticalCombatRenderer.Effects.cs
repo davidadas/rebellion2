@@ -1,5 +1,6 @@
 using Rebellion.Game.Combat;
 using Rebellion.Game.ShipComponents;
+using Rebellion.Game.Units;
 using Rebellion.UI;
 using UnityEngine;
 using TacticalCombatEffectKind = global::Rebellion.Content.TacticalCombatEffectKind;
@@ -82,19 +83,35 @@ namespace Rebellion.Tactical.Rendering
         /// </summary>
         /// <param name="station">The firing station.</param>
         /// <param name="target">The selected capital ship.</param>
-        /// <param name="battleDepth">The battle's deployment span.</param>
-        public void ShowSuperlaser(CombatUnit station, CombatUnit target, float battleDepth)
+        internal void ShowSuperlaser(CombatUnit station, CombatUnit target)
         {
-            foreach (Visual visual in _visuals)
-                if (ReferenceEquals(visual.Unit, station))
-                {
-                    _effects.ShowSuperlaser(
-                        (visual.StationPosition ?? ToUnity(station.Position))
-                            + new Vector3(0, battleDepth * 0.11f, battleDepth * -0.09f),
-                        target
-                    );
-                    return;
-                }
+            if (!_visualsByIndex.TryGetValue(station.Index, out Visual visual))
+                return;
+            Superlaser settings = (station.Unit as CapitalShip)?.Superlaser;
+            if (settings == null)
+            {
+                float depth = _session.BattleDepth;
+                Vector3 stationPosition = visual.StationPosition ?? ToUnity(station.Position);
+                Vector3 muzzle = stationPosition + new Vector3(0, depth * 0.11f, -depth * 0.09f);
+                _effects.ShowDefaultSuperlaser(muzzle, target, depth);
+                return;
+            }
+
+            _effects.ShowBeam(
+                () =>
+                    TacticalCombatEffects.GetSuperlaserMuzzle(
+                        visual.Billboard == null
+                            ? visual.StationPosition ?? ToUnity(station.Position)
+                            : _modelRoot.InverseTransformPoint(visual.Billboard.position),
+                        visual.Billboard?.localScale.x ?? 1,
+                        settings
+                    ),
+                target,
+                settings.Beam,
+                TacticalCombatSession.SuperlaserTravelSeconds,
+                _battleCamera,
+                visual.Billboard?.localScale.x ?? 1
+            );
         }
     }
 }
