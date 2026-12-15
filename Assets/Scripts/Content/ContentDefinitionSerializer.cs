@@ -20,15 +20,15 @@ public static class ContentDefinitionSerializer
         .Name;
 
     /// <summary>
-    /// Checks whether an authored manifest still stores its Neutral theme in the legacy field.
+    /// Checks whether an authored manifest still stores its Neutral theme in the deprecated field.
     /// </summary>
-    /// <param name="root">The authored manifest or sparse overlay.</param>
+    /// <param name="root">The authored pack manifest or sparse overlay.</param>
     /// <returns>Whether the deprecated reference is present.</returns>
     public static bool HasLegacyThemePath(XElement root) =>
         root.Element(_legacyThemePathElement) != null;
 
     /// <summary>
-    /// Writes the shared theme list and removes the deprecated scalar from an authored manifest.
+    /// Writes the shared theme list and removes the deprecated field from an authored manifest.
     /// </summary>
     /// <param name="root">The authored pack manifest.</param>
     /// <param name="paths">The effective theme paths to preserve.</param>
@@ -115,13 +115,12 @@ public static class ContentDefinitionSerializer
                 );
             }
             root = ContentPackageManifest.AsCampaignRoot(root);
-            var legacyThemePath = (string)root.Element(_legacyThemePathElement);
             using XmlReader normalized = root.CreateReader();
             result = serializer.Deserialize(normalized);
             if (result is ContentPackDefinition gamePack)
             {
                 gamePack.UsesPackageManifest = usesPackageManifest;
-                gamePack.LegacyNeutralThemePath = legacyThemePath;
+                gamePack.LegacyNeutralThemePath = (string)root.Element(_legacyThemePathElement);
             }
         }
         else
@@ -133,6 +132,7 @@ public static class ContentDefinitionSerializer
     /// <summary>
     /// Writes one XML definition without serializer namespace noise.
     /// </summary>
+    /// <remarks>Retains legacy theme fallbacks until the editor resolves and migrates them.</remarks>
     /// <typeparam name="T">The definition type.</typeparam>
     /// <param name="filePath">The absolute destination path.</param>
     /// <param name="definition">The definition to write.</param>
@@ -180,11 +180,9 @@ public static class ContentDefinitionSerializer
                     if (usePackageManifest || gamePack.UsesPackageManifest)
                         ContentPackageManifest.SetType(document.Root, ContentPackageType.GamePack);
                     if (!string.IsNullOrWhiteSpace(gamePack.LegacyNeutralThemePath))
-                        SetThemePaths(
-                            document.Root,
-                            gamePack
-                                .ThemePaths.Append(gamePack.LegacyNeutralThemePath)
-                                .Distinct(StringComparer.Ordinal)
+                        document.Root.SetElementValue(
+                            _legacyThemePathElement,
+                            gamePack.LegacyNeutralThemePath
                         );
                     document.Save(writer);
                 }

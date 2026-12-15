@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
 using TMPro;
@@ -70,7 +71,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Finder
             Assert.AreSame(_texture, FindComponent<RawImage>("OverlayFrameImage").texture);
             Assert.AreSame(_texture, FindComponent<RawImage>("ButtonStripImage").texture);
             Assert.AreEqual("Systems Finder", FindText("TitleTextField").text);
-            Assert.AreEqual("System name:", FindText("LabelTextField").text);
+            Assert.AreEqual("System Name", FindText("LabelTextField").text);
             Assert.AreEqual("cor", FindComponent<TMP_InputField>("LabelInputField").text);
             Assert.AreEqual("All Systems", FindText("TabTitleTextField").text);
             Assert.IsTrue(FindObject("TabSlot0ButtonImage").activeSelf);
@@ -86,6 +87,31 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Finder
             Assert.AreEqual("1", FindRowText(rows[0], "CountColumnSlot0TextField").text);
             Assert.AreEqual("3", FindRowText(rows[0], "CountColumnSlot2TextField").text);
             Assert.IsFalse(FindRowObject(rows[1], "CountColumnSlot1TextField").activeSelf);
+        }
+
+        [Test]
+        public void Render_CopiedFinder_ContainsOnlyTheNewResultRows()
+        {
+            FinderWindowRenderData data = CreateRenderData(
+                FinderMode.Systems,
+                false,
+                CreateFrame(false, CreateDialogButtons(2)),
+                CreateTabs(3),
+                new[] { CreateRow("corellia", "Corellia", true, "1") }
+            );
+            _view.Render(data);
+            FinderWindowView copy = UnityEngine.Object.Instantiate(_view);
+            try
+            {
+                copy.Render(data);
+
+                FinderWindowRowView[] rows = copy.GetComponentsInChildren<FinderWindowRowView>();
+                Assert.That(rows.Select(row => row.RowId), Is.EqualTo(new[] { "corellia" }));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(copy.gameObject);
+            }
         }
 
         [Test]
@@ -195,17 +221,97 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Finder
         }
 
         [Test]
-        public void Render_TooManyTabs_ThrowsMissingReferenceException()
+        public void Render_SevenPersonnelTabs_SelectsTheLastTabOnce()
         {
             FinderWindowRenderData data = CreateRenderData(
-                FinderMode.Systems,
+                FinderMode.Personnel,
                 false,
                 CreateFrame(false, CreateDialogButtons(2)),
-                CreateTabs(6),
+                CreateTabs(7),
                 Array.Empty<FinderWindowRowRenderData>()
             );
+            List<int> selectedTabs = new List<int>();
+            _view.TabSelected += (_, index) => selectedTabs.Add(index);
 
-            Assert.Throws<MissingReferenceException>(() => _view.Render(data));
+            _view.Render(data);
+            Button lastTab = FindComponent<Button>("TabSlot6ButtonImage");
+            _view.Render(data);
+            ExecuteEvents.Execute(
+                lastTab.gameObject,
+                new PointerEventData(null) { button = PointerEventData.InputButton.Left },
+                ExecuteEvents.pointerClickHandler
+            );
+
+            Assert.That(lastTab, Is.SameAs(FindComponent<Button>("TabSlot6ButtonImage")));
+            Assert.That(_view.GetTabIndex(lastTab.GetComponent<RawImage>()), Is.EqualTo(6));
+            Assert.That(selectedTabs, Is.EqualTo(new[] { 6 }));
+        }
+
+        [TestCase(0)]
+        [TestCase(14)]
+        public void Render_TabsExtendPastViewport_ScrollsToLastTab(int lastTabOffsetX)
+        {
+            FinderWindowTabRenderData[] tabs = CreateTabs(10);
+            tabs[^1] = new FinderWindowTabRenderData(
+                _texture,
+                _texture,
+                new Vector2Int(lastTabOffsetX, 0)
+            );
+            _view.Render(
+                CreateRenderData(
+                    FinderMode.Systems,
+                    false,
+                    CreateFrame(false, CreateDialogButtons(2)),
+                    tabs,
+                    Array.Empty<FinderWindowRowRenderData>()
+                )
+            );
+            ScrollRect scroll = FindComponent<ScrollRect>("TabsViewport");
+            RectTransform lastTab = FindRect("TabSlot9ButtonImage");
+            RectInt viewport = UILayout.GetSourceRect(scroll.viewport);
+            Assert.That(scroll.horizontalScrollbar.gameObject.activeInHierarchy, Is.True);
+            Assert.That(
+                UILayout.GetSourceRect(lastTab, _view.transform).xMax,
+                Is.GreaterThan(viewport.xMax)
+            );
+
+            scroll.horizontalScrollbar.value = 1f;
+
+            Assert.That(
+                UILayout.GetSourceRect(lastTab, _view.transform).xMax,
+                Is.EqualTo(viewport.xMax)
+            );
+        }
+
+        [Test]
+        public void Render_TabCountShrinks_HidesUnusedTabsAndRestoresTheLeftEdge()
+        {
+            FinderWindowFrameRenderData frame = CreateFrame(false, CreateDialogButtons(2));
+            _view.Render(
+                CreateRenderData(
+                    FinderMode.Systems,
+                    false,
+                    frame,
+                    CreateTabs(10),
+                    Array.Empty<FinderWindowRowRenderData>()
+                )
+            );
+            ScrollRect scroll = FindComponent<ScrollRect>("TabsViewport");
+            scroll.horizontalScrollbar.value = 1f;
+
+            _view.Render(
+                CreateRenderData(
+                    FinderMode.Systems,
+                    false,
+                    frame,
+                    CreateTabs(2),
+                    Array.Empty<FinderWindowRowRenderData>()
+                )
+            );
+
+            Assert.That(scroll.content.anchoredPosition.x, Is.Zero);
+            Assert.That(scroll.horizontalScrollbar.gameObject.activeSelf, Is.False);
+            Assert.That(FindObject("TabSlot9ButtonImage").activeSelf, Is.False);
         }
 
         [Test]
@@ -304,6 +410,27 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Finder
                 new RectInt(38, 142, 348, 162),
                 UILayout.GetSourceRect(FindObject("RowsScrollArea").transform as RectTransform)
             );
+        }
+
+        [Test]
+        public void Render_SpecialForcesPanel_SearchLabelFitsBeforeInput()
+        {
+            _view.Render(
+                CreateRenderData(
+                    FinderMode.Personnel,
+                    true,
+                    CreateFrame(false, CreateDialogButtons(2)),
+                    CreateTabs(2),
+                    Array.Empty<FinderWindowRowRenderData>()
+                )
+            );
+
+            TextMeshProUGUI label = FindText("LabelTextField");
+            RectInt labelBounds = UILayout.GetSourceRect(label.rectTransform);
+            RectInt searchBounds = UILayout.GetSourceRect(FindRect("LabelInputField"));
+            Assert.AreEqual("System Name", label.text);
+            Assert.Less(labelBounds.xMax, searchBounds.xMin);
+            Assert.LessOrEqual(label.GetPreferredValues(label.text).x, labelBounds.width);
         }
 
         [Test]
@@ -520,7 +647,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Finder
                 rows.Length == 0 ? -1 : 0,
                 "cor",
                 $"{mode} Finder",
-                "System name:",
+                FinderWindowProjector.GetWindowLabel(mode, panel),
                 mode == FinderMode.Systems ? "All Systems" : mode.ToString(),
                 frame,
                 tabs,

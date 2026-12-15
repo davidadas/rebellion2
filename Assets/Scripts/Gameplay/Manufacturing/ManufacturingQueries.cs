@@ -346,12 +346,12 @@ namespace Rebellion.Gameplay
                     SpecialForces _ => planet.CanHostOwnedUnits(),
                     Starfighter _ => planet.CanHostOwnedUnits()
                         && !BlockadeQueries.IsBlockadedFor(game, planet, ownerInstanceId),
-                    Building building => planet.GetAvailableEnergy()
-                        + CountReplacedItems<Building>(
+                    Building building => planet.GetAvailableEnergy(
+                        CountReplacedItems<Building>(
                             replacedItems,
                             item => ReferenceEquals(item.GetParent(), planet)
                         )
-                        >= count
+                    ) >= count
                         && (
                             building.BuildingType != BuildingType.Mine
                             || planet.GetUnminedResourceNodeCount()

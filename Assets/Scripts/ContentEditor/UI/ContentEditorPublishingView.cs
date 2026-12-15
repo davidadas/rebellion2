@@ -69,6 +69,9 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
     private TextMeshProUGUI _status;
 
     [SerializeField]
+    private ActionNoticeView _statusNotice;
+
+    [SerializeField]
     private TextMeshProUGUI _iconLabel;
 
     [SerializeField]
@@ -291,9 +294,16 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
     /// </summary>
     /// <param name="message">The user-facing operation result.</param>
     /// <param name="isError">Whether the operation failed.</param>
-    internal void ShowStatus(string message, bool isError = false)
+    /// <param name="correction">The action that corrects this error, when available.</param>
+    /// <param name="actionLabel">The accessible correction label.</param>
+    internal void ShowStatus(
+        string message,
+        bool isError = false,
+        Action correction = null,
+        string actionLabel = null
+    )
     {
-        _status.text = message;
+        _statusNotice.Show(message, isError ? actionLabel : null, isError ? correction : null);
         _status
             .GetComponent<ContentEditorColorBinding>()
             .SetRole(isError ? ContentEditorColorRole.Error : ContentEditorColorRole.Text);

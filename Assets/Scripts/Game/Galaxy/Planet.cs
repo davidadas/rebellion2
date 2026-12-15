@@ -62,6 +62,11 @@ namespace Rebellion.Game.Galaxy
 
         // Planet Asset Info.
         public string PlanetIconPath { get; set; }
+
+        /// <summary>
+        /// The image of this planet displayed in space combat.
+        /// </summary>
+        public string SpaceCombatImagePath { get; set; }
         public string EncyclopediaImagePath { get; set; }
         public List<EncyclopediaEntryStat> EncyclopediaStats { get; set; } =
             new List<EncyclopediaEntryStat>();
@@ -181,6 +186,7 @@ namespace Rebellion.Game.Galaxy
             copy.PositionX = PositionX;
             copy.PositionY = PositionY;
             copy.PlanetIconPath = PlanetIconPath;
+            copy.SpaceCombatImagePath = SpaceCombatImagePath;
             ((IEncyclopediaSource)this).CopyEncyclopediaStateTo(copy);
             copy.IsUnexploredView = IsUnexploredView;
             copy.IsDestroyed = IsDestroyed;
@@ -332,10 +338,13 @@ namespace Rebellion.Game.Galaxy
         /// <summary>
         /// Gets the remaining energy available for new facilities.
         /// </summary>
+        /// <param name="releasedBuildingCount">The number of buildings the order would remove from this planet.</param>
         /// <returns>Remaining energy units, or zero when the planet is destroyed.</returns>
-        public int GetAvailableEnergy()
+        public int GetAvailableEnergy(int releasedBuildingCount = 0)
         {
-            return IsDestroyed ? 0 : Math.Max(0, EnergyCapacity - GetEnergyUsed());
+            return IsDestroyed
+                ? 0
+                : Math.Max(0, EnergyCapacity - GetEnergyUsed() + releasedBuildingCount);
         }
 
         /// <summary>
@@ -1285,12 +1294,11 @@ namespace Rebellion.Game.Galaxy
 
         /// <summary>
         /// Returns true if this planet can accept the child. Destroyed planets reject manufactured
-        /// surface units. Fleets and Missions are always
-        /// accepted. Starfighters may remain at a surviving planet independently of its surface
-        /// ownership or colonization. Uncolonized planets accept regiments and facilities under construction;
-        /// an owned uncolonized planet with a stationed friendly unit also accepts its owner's
-        /// other surface units. Colonized planets accept surface children when ownership and
-        /// capacity rules permit them.
+        /// surface units. Fleets and missions are always accepted. A planet can station its owner's
+        /// starfighters, and an unowned planet can accept starfighters from either faction.
+        /// Uncolonized planets accept regiments and facilities under construction. An owned
+        /// uncolonized planet with a stationed friendly unit also accepts its owner's other surface
+        /// units. Colonized planets accept surface children when ownership and capacity permit them.
         /// </summary>
         /// <param name="child">The candidate child node.</param>
         /// <returns>True if AddChild would succeed; otherwise false.</returns>
@@ -1314,8 +1322,9 @@ namespace Rebellion.Game.Galaxy
                 case SpecialForces specialForces:
                     return CanHostOwnedUnits()
                         && specialForces.GetOwnerInstanceID() == GetOwnerInstanceID();
-                case Starfighter _:
-                    return true;
+                case Starfighter fighter:
+                    return string.IsNullOrEmpty(GetOwnerInstanceID())
+                        || fighter.GetOwnerInstanceID() == GetOwnerInstanceID();
                 case Building building:
                     return (
                             IsColonized

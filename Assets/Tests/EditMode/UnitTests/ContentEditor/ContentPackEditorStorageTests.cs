@@ -865,9 +865,78 @@ namespace Rebellion.Tests.ContentEditor
                     "<BasePackID>missing</BasePackID>"
                 )
             );
-            Assert.Throws<InvalidDataException>(() => ContentPackEditorStorage.Save(project));
+            Assert.Throws<ContentPackNotFoundException>(() =>
+                ContentPackEditorStorage.Save(project)
+            );
             Assert.AreEqual(saved, File.ReadAllText(manifest.TargetPath));
             Assert.AreEqual("base-pack", project.Definition.BasePackID);
+        }
+
+        [Test]
+        public void SetField_InheritedShipModel_ReplacesTheSharedPath()
+        {
+            UpdateBaseFactionDefinition(definition =>
+                definition.CapitalShipsPath = "Factions/Fixture/Data/capital-ships.xml"
+            );
+            const string definition =
+                "<CapitalShips><CapitalShip><TypeID>ship</TypeID><Model>"
+                + "<ModelPath>Pack/Data/ship</ModelPath>"
+                + "<Scale>3</Scale></Model></CapitalShip></CapitalShips>";
+            WriteFixtureFile("Factions/Fixture/Data/capital-ships.xml", definition);
+            WriteFixtureFile("Data/ship.glb", "Ship model fixture");
+            WriteFixtureFile("Data/test-model.glb", "Model fixture");
+            ContentPackEditorProject project = CreateWorkingProject();
+            ContentPackEditorRecord ship = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .Single(record => record.Kind == "CapitalShip" && record.ID == "ship");
+            ContentPackEditorField field = ship.GetShipModelPath();
+            Assert.AreEqual(ContentPackEditorMediaType.Model, field.MediaType);
+            Assert.AreEqual("Pack/Data/ship", field.Value);
+            ContentPackEditorDocument document = ship.Catalog.Document;
+            Assert.IsFalse(document.IsDirty);
+
+            string address;
+            using (project.BeginEdit("Change ship model"))
+            {
+                string fixture = Path.Combine(
+                    contentRoot,
+                    "Packs",
+                    "BasePack",
+                    "Data",
+                    "test-model.glb"
+                );
+                address = ContentPackEditorStorage.ImportAsset(project, fixture, field);
+                project.SetField(field, address);
+            }
+            string imported = Path.Combine(project.PackRootPath, address[5..]);
+            Assert.IsTrue(File.Exists(imported));
+            AssertModel(document, address);
+
+            Assert.IsTrue(project.Undo());
+            Assert.IsFalse(File.Exists(imported));
+            AssertModel(document, "Pack/Data/ship");
+            Assert.IsTrue(project.Redo());
+            Assert.IsTrue(File.Exists(imported));
+            ContentPackEditorStorage.Save(project);
+
+            ContentPackEditorProject reopened = ContentPackEditorStorage.OpenFolder(
+                contentRoot,
+                project.PackRootPath
+            );
+            AssertModel(
+                reopened.Documents.Single(candidate => candidate.Address == document.Address),
+                address
+            );
+            Assert.AreEqual(definition, File.ReadAllText(document.SourcePath));
+
+            static void AssertModel(ContentPackEditorDocument document, string address)
+            {
+                XElement model = XElement.Parse(document.Text).Descendants("Model").Single();
+                Assert.AreEqual(address, (string)model.Element("ModelPath"));
+                Assert.AreEqual(1, model.Descendants("ModelPath").Count());
+                Assert.AreEqual("3", model.Element("Scale").Value);
+            }
         }
 
         [Test]
@@ -957,6 +1026,34 @@ namespace Rebellion.Tests.ContentEditor
         }
 
         [Test]
+        public void Save_ApprovedDraftWithMissingArtwork_PersistsItsWorkingXml()
+        {
+            const string missingArtwork = "Pack/Assets/missing-officer-image";
+            using ContentPackEditorProject project = CreateLoadableProject();
+            ContentPackEditorDocument officers = project
+                .GetCatalogs()
+                .First(catalog => catalog.Name == "Officers")
+                .Document;
+            XDocument xml = XDocument.Parse(officers.Text);
+            xml.Descendants("Officer").First().SetElementValue("DisplayImagePath", missingArtwork);
+            project.SetDocumentText(officers, xml.ToString());
+
+            ContentPackEditorStorage.Save(project, null, allowContentErrors: true);
+
+            using ContentPackEditorProject reopened = ContentPackEditorStorage.OpenFolder(
+                project.ContentRootPath,
+                project.ProjectRootPath
+            );
+            Assert.That(
+                reopened
+                    .GetCatalogs()
+                    .Single(catalog => catalog.Document.Address == officers.Address)
+                    .Document.Text,
+                Does.Contain(missingArtwork)
+            );
+        }
+
+        [Test]
         public void Save_MalformedXml_DoesNotReplaceTarget()
         {
             ContentPackEditorProject project = ContentPackEditorStorage.Create(
@@ -1001,6 +1098,27 @@ namespace Rebellion.Tests.ContentEditor
             Assert.IsFalse(File.Exists(units.TargetPath));
         }
 
+        [TestCase("CountBuggula_Mod")]
+        [TestCase("Old-Pack_Name")]
+        public void Create_MixedCaseIdentifier_PreservesItsSpelling(string packID)
+        {
+            using ContentPackEditorProject project = ContentPackEditorStorage.Create(
+                contentRoot,
+                "base-pack",
+                packID,
+                "Existing project",
+                "1.0.0"
+            );
+
+            ContentPackEditorStorage.Save(project);
+            using ContentPackEditorProject reopened = ContentPackEditorStorage.OpenFolder(
+                contentRoot,
+                project.ProjectRootPath
+            );
+
+            Assert.AreEqual(packID, reopened.ID);
+        }
+
         [Test]
         public void Create_InvalidIdentifier_DoesNotCreatePackDirectory()
         {
@@ -1024,6 +1142,10 @@ namespace Rebellion.Tests.ContentEditor
         [TestCase("starts-")]
         [TestCase("-ends")]
         [TestCase("two--hyphens")]
+        [TestCase("../outside")]
+        [TestCase("nested/pack")]
+        [TestCase("nested\\pack")]
+        [TestCase("bad.name")]
         public void Create_StructurallyInvalidIdentifier_DoesNotCreatePackDirectory(string packID)
         {
             Assert.Throws<ArgumentException>(() =>

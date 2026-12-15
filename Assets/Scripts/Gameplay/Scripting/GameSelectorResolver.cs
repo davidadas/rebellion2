@@ -47,6 +47,8 @@ namespace Rebellion.Gameplay.Scripting
                 SelectFirst value => Select(value, game, provider, context),
                 SelectBinding value => Select(value, game, context),
                 SelectNearestParent value => Select(value, game, provider, context),
+                SelectParent value => Select(value, game),
+                SelectEscapeDestinations value => Select(value, game),
                 SelectPreviousLocation value => Select(value, game, context),
                 SpawnUnits => throw new InvalidOperationException(
                     "SpawnUnits may only be used as a PlaceUnits unit source."
@@ -254,6 +256,74 @@ namespace Rebellion.Gameplay.Scripting
             GameRoot game,
             GameEvaluationContext context
         ) => SelectLocated(definition, game, context);
+
+        /// <summary>
+        /// Tests one actual mission participant against an authored participant selector without
+        /// scanning the scene graph.
+        /// </summary>
+        /// <param name="definition">The authored participant selector.</param>
+        /// <param name="participant">The mission participant being tested.</param>
+        /// <param name="location">The mission location captured by the triggering result.</param>
+        /// <returns>True when the participant satisfies the selector.</returns>
+        internal static bool MatchesMissionParticipant(
+            GameSelector definition,
+            IMissionParticipant participant,
+            Planet location
+        )
+        {
+            if (participant == null)
+                return false;
+
+            return definition switch
+            {
+                SelectOfficers value when participant is Officer officer => MatchesParticipant(
+                    value,
+                    officer,
+                    location
+                ) && (!value.IsCaptured.HasValue || officer.IsCaptured == value.IsCaptured.Value),
+                SelectSpecialForces value when participant is SpecialForces specialForces =>
+                    MatchesParticipant(value, specialForces, location),
+                SelectOfficers or SelectSpecialForces => false,
+                null => throw new NullReferenceException(),
+                _ => throw new InvalidOperationException(
+                    $"Mission participant selector '{definition.GetType().Name}' is not supported."
+                ),
+            };
+        }
+
+        /// <summary>
+        /// Tests one participant against common owned and located selector filters.
+        /// </summary>
+        /// <param name="definition">The authored selector.</param>
+        /// <param name="participant">The participant being tested.</param>
+        /// <param name="location">The mission location captured by the triggering result.</param>
+        /// <typeparam name="T">The selected participant type.</typeparam>
+        /// <returns>True when every common selector filter matches.</returns>
+        private static bool MatchesParticipant<T>(
+            LocatedSceneNodeSelector<T> definition,
+            T participant,
+            Planet location
+        )
+            where T : class, IMissionParticipant
+        {
+            if (!string.IsNullOrWhiteSpace(definition.PlanetBinding))
+                throw new InvalidOperationException(
+                    "Mission participant selectors cannot use a planet binding before trigger bindings are created."
+                );
+
+            return (
+                    string.IsNullOrWhiteSpace(definition.InstanceID)
+                    || participant.InstanceID == definition.InstanceID
+                )
+                && (
+                    string.IsNullOrWhiteSpace(definition.OwnerFactionInstanceID)
+                    || participant.GetOwnerInstanceID() == definition.OwnerFactionInstanceID
+                )
+                && (
+                    string.IsNullOrWhiteSpace(definition.PlanetInstanceID)
+                    || location?.InstanceID == definition.PlanetInstanceID
+                );
+        }
 
         /// <summary>
         /// Returns fleets that match the authored location filters.
@@ -559,6 +629,40 @@ namespace Rebellion.Gameplay.Scripting
                 .Select(node => SceneAncestors.Resolve(node, definition.Type))
                 .Where(node => node != null)
                 .Distinct();
+
+        /// <summary>
+        /// Returns the current immediate parent of the authored unit.
+        /// </summary>
+        /// <param name="definition">The authored unit reference.</param>
+        /// <param name="game">The game containing the unit.</param>
+        /// <returns>The unit's live parent, if present.</returns>
+        private static IEnumerable<ISceneNode> Select(SelectParent definition, GameRoot game)
+        {
+            ISceneNode parent = game.GetSceneNodeByInstanceID<ISceneNode>(definition.UnitInstanceID)
+                ?.GetParent();
+            return parent == null ? Enumerable.Empty<ISceneNode>() : new[] { parent };
+        }
+
+        /// <summary>
+        /// Returns the authored officer's escape destinations in movement order.
+        /// </summary>
+        /// <param name="definition">The authored officer reference.</param>
+        /// <param name="game">The active campaign.</param>
+        /// <returns>The candidate destinations for the officer's faction.</returns>
+        private static IEnumerable<ISceneNode> Select(
+            SelectEscapeDestinations definition,
+            GameRoot game
+        )
+        {
+            Officer officer = game.GetSceneNodeByInstanceID<Officer>(definition.UnitInstanceID);
+            return officer == null
+                ? Enumerable.Empty<ISceneNode>()
+                : CaptiveCommands.GetEscapeDestinations(
+                    game,
+                    game.GetFactionByOwnerInstanceID(officer.GetOwnerInstanceID()),
+                    officer.GetParentOfType<Planet>()
+                );
+        }
 
         /// <summary>
         /// Returns the remembered previous location of the authored unit.

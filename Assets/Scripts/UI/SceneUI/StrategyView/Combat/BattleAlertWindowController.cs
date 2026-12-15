@@ -54,6 +54,9 @@ public sealed class BattleAlertWindowController
     private readonly Func<UIContext> getUIContext;
     private readonly Func<Vector2Int> getWindowPosition;
     private readonly Action markDirty;
+    private readonly Func<bool> getTakeCommandAvailability;
+    private readonly Func<bool> canSubmitResponse;
+    private readonly Action<BattleAlertWindowView> takeCommand;
     private readonly Action<string> playSfx;
     private readonly Action<string> playTrack;
     private readonly Action stopMusic;
@@ -63,6 +66,7 @@ public sealed class BattleAlertWindowController
     private readonly StrategyWindowLayerView windowLayer;
     private readonly UIWindowManager windowManager;
     private IBattleAlertWindowActions actions;
+    private bool responseAvailable;
 
     /// <summary>
     /// Creates a battle-alert controller from explicit combat operations.
@@ -81,6 +85,9 @@ public sealed class BattleAlertWindowController
     /// <param name="getWindowPosition">Returns the authored battle-alert placement.</param>
     /// <param name="closeWindow">Closes a registered strategy window.</param>
     /// <param name="markDirty">Invalidates strategy presentation after window changes.</param>
+    /// <param name="getTakeCommandAvailability">Gets whether Take Command accepts input.</param>
+    /// <param name="takeCommand">Opens the interactive encounter.</param>
+    /// <param name="canSubmitResponse">Gets whether the current session can submit a battle response.</param>
     internal BattleAlertWindowController(
         Func<bool> hasPendingCombat,
         Func<PendingCombatResult> getPendingCombat,
@@ -95,7 +102,10 @@ public sealed class BattleAlertWindowController
         UIWindowManager windowManager,
         Func<Vector2Int> getWindowPosition,
         Action<UIWindow> closeWindow,
-        Action markDirty
+        Action markDirty,
+        Func<bool> getTakeCommandAvailability = null,
+        Action<BattleAlertWindowView> takeCommand = null,
+        Func<bool> canSubmitResponse = null
     )
     {
         this.hasPendingCombat =
@@ -118,6 +128,9 @@ public sealed class BattleAlertWindowController
             getWindowPosition ?? throw new ArgumentNullException(nameof(getWindowPosition));
         this.closeWindow = closeWindow ?? throw new ArgumentNullException(nameof(closeWindow));
         this.markDirty = markDirty ?? throw new ArgumentNullException(nameof(markDirty));
+        this.getTakeCommandAvailability = getTakeCommandAvailability ?? (() => false);
+        this.takeCommand = takeCommand;
+        this.canSubmitResponse = canSubmitResponse ?? (() => true);
     }
 
     /// <summary>
@@ -225,9 +238,16 @@ public sealed class BattleAlertWindowController
         {
             BattleAlertWindowSession session = GetSession(existing);
             session.ReconcileMode(GetWindowMode(hasPending, session.Result));
+            bool available = canSubmitResponse();
+            if (session.Mode == BattleAlertWindowMode.Pending && responseAvailable != available)
+            {
+                responseAvailable = available;
+                markDirty();
+            }
             return false;
         }
 
+        responseAvailable = canSubmitResponse();
         BattleAlertWindowView opened = OpenWindow();
         if (opened == null)
             return false;
@@ -254,7 +274,7 @@ public sealed class BattleAlertWindowController
                 continue;
             playerFactionID ??= GetPlayerFactionID();
             if (
-                BattleResultPresentation.GetSideForOwner(combat, playerFactionID) == null
+                combat.GetSideForOwner(playerFactionID) == null
                 || observedCombats.TryGetValue(combat, out _)
             )
                 continue;
@@ -287,19 +307,29 @@ public sealed class BattleAlertWindowController
             return false;
 
         SpaceCombatResult result = completedCombats.Dequeue();
+        PresentCombatResult(view, result);
+        return true;
+    }
+
+    /// <summary>
+    /// Projects one settled encounter and its participant-specific audio through the shared result window.
+    /// </summary>
+    /// <param name="view">The result window to update.</param>
+    /// <param name="result">The settled encounter.</param>
+    private void PresentCombatResult(BattleAlertWindowView view, SpaceCombatResult result)
+    {
         BattleResultPresentation presentation = BattleResultPresentation.Create(result);
         SetCombatResult(view, presentation);
         if (
             result.ManualRetreatingFactionID == GetPlayerFactionID()
-            || result.AttackerOutcome == SpaceCombatSideOutcome.Withdrawn
-                && result.DefenderOutcome == SpaceCombatSideOutcome.Withdrawn
+            || result.AttackerOutcome == SpaceCombatResult.SideOutcome.Withdrawn
+                && result.DefenderOutcome == SpaceCombatResult.SideOutcome.Withdrawn
         )
             stopMusic();
         else
             PlayResultAudio(presentation);
         actions.RebuildBattleSnapshot();
         markDirty();
-        return true;
     }
 
     /// <summary>
@@ -419,7 +449,9 @@ public sealed class BattleAlertWindowController
             x,
             y,
             getUIContext(),
-            pendingPlanet
+            pendingPlanet,
+            pending != null && session.Result == null && getTakeCommandAvailability(),
+            !pendingChoices.Contains(view) && canSubmitResponse()
         );
     }
 
@@ -433,26 +465,54 @@ public sealed class BattleAlertWindowController
         if (
             !sessions.TryGetValue(view, out BattleAlertWindowSession session)
             || session.Result != null
+            || !canSubmitResponse()
             || !pendingChoices.Add(view)
         )
             return;
 
+        bool awaitingResponse = false;
         try
         {
             switch (choice)
             {
-                case BattleAlertChoice.Retreat:
-                    await resolveRetreat();
+                case BattleAlertChoice.TakeCommand:
+                    if (getTakeCommandAvailability())
+                        takeCommand?.Invoke(view);
                     break;
+                case BattleAlertChoice.Retreat:
                 case BattleAlertChoice.AutoResolve:
-                    await autoResolve();
+                    Task<SpaceCombatResult> response =
+                        choice == BattleAlertChoice.Retreat ? resolveRetreat() : autoResolve();
+                    awaitingResponse = !response.IsCompleted;
+                    if (awaitingResponse)
+                        markDirty();
+                    await response;
                     break;
             }
         }
         finally
         {
-            pendingChoices.Remove(view);
+            bool removed = pendingChoices.Remove(view);
+            if (awaitingResponse && removed && session.Result == null)
+                markDirty();
         }
+    }
+
+    /// <summary>
+    /// Returns from interactive combat without repeating a result already released by the shared pipeline.
+    /// </summary>
+    /// <param name="view">The originating battle alert.</param>
+    /// <param name="result">The committed battle result.</param>
+    internal void ShowTacticalResult(BattleAlertWindowView view, SpaceCombatResult result)
+    {
+        if (observedCombats.TryGetValue(result, out _))
+            return;
+        if (view == null || !sessions.ContainsKey(view))
+            view = FindWindow() ?? OpenWindow();
+        if (view == null)
+            return;
+        observedCombats.Add(result, new object());
+        PresentCombatResult(view, result);
     }
 
     /// <summary>

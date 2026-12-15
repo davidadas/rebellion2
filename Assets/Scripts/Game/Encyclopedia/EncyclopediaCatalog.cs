@@ -87,14 +87,12 @@ namespace Rebellion.Game.Encyclopedia
                 return rows;
 
             foreach (EncyclopediaEntry entry in entries)
-            {
                 if (
                     entry != null
                     && IsInCategory(entry, category)
                     && IsVisibleToFaction(entry, factionInstanceId)
                 )
                     rows.Add(entry);
-            }
 
             rows.Sort(
                 (left, right) =>
@@ -123,16 +121,10 @@ namespace Rebellion.Game.Encyclopedia
             if (entries == null || string.IsNullOrEmpty(typeId))
                 return null;
 
-            foreach (EncyclopediaEntry entry in entries)
-            {
-                if (
-                    string.Equals(entry?.TypeID, typeId, StringComparison.Ordinal)
-                    && IsVisibleToFaction(entry, factionInstanceId)
-                )
-                    return entry;
-            }
-
-            return null;
+            return entries.FirstOrDefault(entry =>
+                string.Equals(entry?.TypeID, typeId, StringComparison.Ordinal)
+                && IsVisibleToFaction(entry, factionInstanceId)
+            );
         }
 
         /// <summary>
@@ -157,10 +149,13 @@ namespace Rebellion.Game.Encyclopedia
         /// <returns>True when the entry can be viewed by the faction.</returns>
         private static bool IsVisibleToFaction(EncyclopediaEntry entry, string factionInstanceId)
         {
-            return string.IsNullOrEmpty(entry.VisibleFactionInstanceID)
+            return (
+                    entry.Category != EncyclopediaEntryCategory.Mission
+                    && string.IsNullOrEmpty(entry.VisibleFactionInstanceID)
+                )
                 || string.Equals(
-                    entry.VisibleFactionInstanceID,
-                    factionInstanceId,
+                    entry.VisibleFactionInstanceID ?? string.Empty,
+                    factionInstanceId ?? string.Empty,
                     StringComparison.Ordinal
                 );
         }

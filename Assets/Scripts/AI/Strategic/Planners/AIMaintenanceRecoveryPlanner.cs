@@ -34,7 +34,7 @@ namespace Rebellion.AI.Planners
                 ) >= 0
             )
                 return new List<AIProposal>();
-            List<IManufacturable> units = context.Faction.GetOwnedUnitsByType<IManufacturable>();
+            List<IManufacturable> units = context.Assessment.OwnedManufacturables.ToList();
             Dictionary<IManufacturable, List<KeyValuePair<Requirement, double>>> contributions =
                 units
                     .Where(unit => AIMaintenanceRecoveryProposal.CanRetire(context, unit))

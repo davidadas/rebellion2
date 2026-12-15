@@ -137,37 +137,40 @@ public sealed class MessagesDetailPanelView : MonoBehaviour, IContentInitializab
     /// <summary>
     /// Gets the source rectangles defining message details and navigation.
     /// </summary>
-    public IReadOnlyDictionary<string, RectInt> LayoutRegions =>
-        new Dictionary<string, RectInt>
+    public IReadOnlyDictionary<string, WindowLayoutRegion> LayoutRegions =>
+        new Dictionary<string, WindowLayoutRegion>
         {
-            [nameof(MessagesWindowLayout.DetailImageArea)] = cardTemplateRect,
-            [nameof(MessagesWindowLayout.OverlayImageArea)] = overlayTemplateRect,
-            [nameof(MessagesWindowLayout.HeaderArea)] = UILayout.GetSourceRect(
+            [nameof(MessagesWindowLayout.DetailImageArea)] = new(cardTemplateRect, cardImage),
+            [nameof(MessagesWindowLayout.OverlayImageArea)] = new(
+                overlayTemplateRect,
+                overlayImage
+            ),
+            [nameof(MessagesWindowLayout.HeaderArea)] = UILayout.GetLayoutRegion(
                 headerTextField.rectTransform,
                 transform
             ),
-            [nameof(MessagesWindowLayout.TextArea)] = linesScrollAreaTemplateRect,
-            [nameof(MessagesWindowLayout.IconArea)] = UILayout.GetSourceRect(
+            [nameof(MessagesWindowLayout.TextArea)] = new(linesScrollAreaTemplateRect),
+            [nameof(MessagesWindowLayout.IconArea)] = UILayout.GetLayoutRegion(
                 iconImage.rectTransform,
                 transform
             ),
-            [nameof(MessagesWindowLayout.NextButtonArea)] = UILayout.GetSourceRect(
+            [nameof(MessagesWindowLayout.NextButtonArea)] = UILayout.GetLayoutRegion(
                 nextButtonImage.rectTransform,
                 transform
             ),
-            [nameof(MessagesWindowLayout.PreviousButtonArea)] = UILayout.GetSourceRect(
+            [nameof(MessagesWindowLayout.PreviousButtonArea)] = UILayout.GetLayoutRegion(
                 previousButtonImage.rectTransform,
                 transform
             ),
-            [nameof(MessagesWindowLayout.ContinueButtonArea)] = UILayout.GetSourceRect(
+            [nameof(MessagesWindowLayout.ContinueButtonArea)] = UILayout.GetLayoutRegion(
                 missionContinueButtonImage.rectTransform,
                 transform
             ),
-            [nameof(MessagesWindowLayout.AbortButtonArea)] = UILayout.GetSourceRect(
+            [nameof(MessagesWindowLayout.AbortButtonArea)] = UILayout.GetLayoutRegion(
                 missionAbortButtonImage.rectTransform,
                 transform
             ),
-            [nameof(MessagesWindowLayout.MissionChoiceTextArea)] =
+            [nameof(MessagesWindowLayout.MissionChoiceTextArea)] = new(
                 missionChoiceTextArea == null
                     ? new RectInt(
                         _missionChoiceLinesX,
@@ -180,7 +183,8 @@ public sealed class MessagesDetailPanelView : MonoBehaviour, IContentInitializab
                         missionChoiceTextArea.Y,
                         missionChoiceTextArea.Width,
                         missionChoiceTextArea.Height
-                    ),
+                    )
+            ),
         };
 
     /// <summary>
@@ -594,7 +598,9 @@ public sealed class MessagesDetailPanelView : MonoBehaviour, IContentInitializab
         RectInt lineRect = lineTextTemplateRect;
         if (visible)
         {
-            scrollAreaRect = LayoutRegions[nameof(MessagesWindowLayout.MissionChoiceTextArea)];
+            scrollAreaRect = LayoutRegions[
+                nameof(MessagesWindowLayout.MissionChoiceTextArea)
+            ].Bounds;
             int viewportWidth = Mathf.Max(
                 1,
                 scrollAreaRect.width - linesScrollbarTemplateRect.width

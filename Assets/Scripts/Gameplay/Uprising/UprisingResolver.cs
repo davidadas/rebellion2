@@ -22,6 +22,7 @@ namespace Rebellion.Gameplay
         private readonly GameRoot _game;
         private readonly IRandomNumberProvider _provider;
         private readonly PlanetaryControlCommands _planetaryControl;
+        private readonly CaptiveCommands _captives;
         private readonly DuelResolver _duelResolver;
         private readonly FogOfWarRecorder _intelligence = new();
         private readonly Dictionary<Planet, int> _garrisonSurplusByPlanet =
@@ -34,16 +35,19 @@ namespace Rebellion.Gameplay
         /// <param name="provider">Random number provider for uprising rolls.</param>
         /// <param name="planetaryControl">Planetary control operations for ownership changes.</param>
         /// <param name="jediCommands">The session-owned Force progression operations.</param>
+        /// <param name="captives">Releases captives when their travel to safety is accepted.</param>
         public UprisingResolver(
             GameRoot game,
             IRandomNumberProvider provider,
             PlanetaryControlCommands planetaryControl,
-            JediCommands jediCommands
+            JediCommands jediCommands,
+            CaptiveCommands captives
         )
         {
             _game = game;
             _provider = provider;
             _planetaryControl = planetaryControl;
+            _captives = captives ?? throw new ArgumentNullException(nameof(captives));
             _duelResolver = new DuelResolver(
                 game,
                 provider,
@@ -125,9 +129,16 @@ namespace Rebellion.Gameplay
         {
             List<GameResult> results = new List<GameResult>();
             IMissionParticipant participant = mission.RollParticipantAttempts(_provider, _game);
-            bool objectiveAchieved = participant != null && ResolveMissionAttempt(mission, results);
-            if (objectiveAchieved)
-                mission.ImproveMissionParticipantRating(participant);
+            bool objectiveAchieved = false;
+            bool reducedEnemySupport = false;
+            if (participant != null)
+            {
+                objectiveAchieved = mission is InciteUprisingMission inciteMission
+                    ? ResolveInciteMissionAttempt(inciteMission, results, out reducedEnemySupport)
+                    : ResolveSubdueMissionAttempt((SubdueUprisingMission)mission, results);
+                if (objectiveAchieved)
+                    mission.ImproveMissionParticipantRating(participant);
+            }
 
             MissionOutcome outcome = objectiveAchieved
                 ? MissionOutcome.Success
@@ -141,22 +152,14 @@ namespace Rebellion.Gameplay
                 && mission.GetParentOfType<Planet>()?.IsInUprising == true
             )
                 completionReason = MissionCompletionReason.UprisingProgress;
-            results.Add(mission.BuildCompletedResult(outcome, completionReason, _game));
+            MissionCompletedResult report = mission.BuildCompletedResult(
+                outcome,
+                completionReason,
+                _game
+            );
+            report.ReducedEnemySupport = reducedEnemySupport;
+            results.Add(report);
             return results;
-        }
-
-        /// <summary>
-        /// Applies one successful participant attempt for an uprising mission.
-        /// </summary>
-        /// <param name="mission">The uprising mission being attempted.</param>
-        /// <param name="results">The result collection receiving uprising effects.</param>
-        /// <returns>True when the mission objective was achieved.</returns>
-        private bool ResolveMissionAttempt(Mission mission, List<GameResult> results)
-        {
-            if (mission is InciteUprisingMission inciteMission)
-                return ResolveInciteMissionAttempt(inciteMission, results);
-
-            return ResolveSubdueMissionAttempt((SubdueUprisingMission)mission, results);
         }
 
         /// <summary>
@@ -164,19 +167,26 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="mission">The incite-uprising mission being resolved.</param>
         /// <param name="results">The result collection receiving uprising and control effects.</param>
+        /// <param name="reducedEnemySupport">Whether support fell for the enemy faction still controlling the target.</param>
         /// <returns>True when the mission's control objective is achieved.</returns>
         private bool ResolveInciteMissionAttempt(
             InciteUprisingMission mission,
-            List<GameResult> results
+            List<GameResult> results,
+            out bool reducedEnemySupport
         )
         {
+            reducedEnemySupport = false;
             Planet planet = mission?.GetParentOfType<Planet>();
             if (planet == null)
                 return false;
 
             Faction controller = GetControllingFaction(planet);
+            int previousSupport = 0;
             if (controller != null)
+            {
+                previousSupport = planet.GetPopularSupport(controller.InstanceID);
                 ResolveUprisingIncident(planet, controller, results);
+            }
 
             results.AddRange(_planetaryControl.ReconcilePlanet(planet));
             results.AddRange(ReconcileGarrison(planet));
@@ -186,6 +196,11 @@ namespace Rebellion.Gameplay
                 .Select(faction => faction.InstanceID)
                 .FirstOrDefault(instanceId => instanceId != mission.OwnerInstanceID);
             bool opposingFactionControlsPlanet = planet.OwnerInstanceID == opposingFactionId;
+            reducedEnemySupport =
+                opposingFactionControlsPlanet
+                && controller != null
+                && controller.InstanceID == opposingFactionId
+                && planet.GetPopularSupport(opposingFactionId) < previousSupport;
             bool missionFactionHasTroops = planet
                 .GetAllRegiments()
                 .Any(regiment =>
@@ -1141,26 +1156,22 @@ namespace Rebellion.Gameplay
                     && officer.Movement == null
                     && !officer.IsKilled
                     && officer.IsCaptured == isCaptured
+                    && (!isCaptured || officer.IsActive())
                 )
                 .ToList();
         }
 
         /// <summary>
-        /// Releases an officer and records the capture-state transition.
+        /// Sends a captive to safety and records the release after movement is accepted.
         /// </summary>
         /// <param name="officer">The officer whose state changes.</param>
         /// <param name="planet">The planet where the incident occurs.</param>
         /// <param name="results">The result collection receiving the state change.</param>
         private void FreeOfficer(Officer officer, Planet planet, List<GameResult> results)
         {
-            results.Add(
-                CaptiveStateTransition.Release(
-                    officer,
-                    planet,
-                    _game.CurrentTick,
-                    officer.CaptorInstanceID
-                )
-            );
+            OfficerCaptureStateResult release = _captives.TryReleaseToSafety(officer, planet);
+            if (release != null)
+                results.Add(release);
         }
 
         /// <summary>

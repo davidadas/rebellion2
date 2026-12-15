@@ -198,6 +198,52 @@ namespace Rebellion.Tests.ContentEditor
             Assert.AreEqual("DisplayImagePath", issue.Field.MemberName);
         }
 
+        [TestCase(null)]
+        [TestCase("")]
+        [TestCase("removed-planet")]
+        public void GetFieldErrors_InvalidFixedStartingPlanet_LinksToTheAffectedRow(string planetID)
+        {
+            using ContentPackEditorProject project = CreateLoadableProject();
+            ContentPackEditorDocument generation = project
+                .GetCatalogs()
+                .Single(catalog => catalog.Name == "Starting setup")
+                .Document;
+            XDocument xml = XDocument.Parse(generation.Text);
+            XElement row = new XElement("StartingPlanet", new XElement("Loyalty", 43));
+            row.SetElementValue("PlanetTypeID", planetID);
+            xml.Descendants("StartingPlanets").Last().Add(row);
+            project.SetDocumentText(generation, xml.ToString());
+
+            ContentEditorValidationIssue issue = ContentEditorPackValidator
+                .GetFieldErrors(project)
+                .Single(item => item.Field?.MemberName == "PlanetTypeID");
+
+            Assert.That(issue.Message, Does.Contain("Choose a starting planet."));
+            Assert.That(issue.Field.Container.Element("Loyalty")?.Value, Is.EqualTo("43"));
+        }
+
+        [Test]
+        public void GetFieldErrors_RandomRimStartingPlanet_AllowsAnEmptyPlanet()
+        {
+            using ContentPackEditorProject project = CreateLoadableProject();
+            ContentPackEditorDocument generation = project
+                .GetCatalogs()
+                .Single(catalog => catalog.Name == "Starting setup")
+                .Document;
+            XDocument xml = XDocument.Parse(generation.Text);
+            xml.Descendants("StartingPlanets")
+                .Last()
+                .Add(new XElement("StartingPlanet", new XElement("PickFromRim", true)));
+            project.SetDocumentText(generation, xml.ToString());
+
+            Assert.That(
+                ContentEditorPackValidator
+                    .GetFieldErrors(project)
+                    .Any(issue => issue.Field?.MemberName == "PlanetTypeID"),
+                Is.False
+            );
+        }
+
         [Test]
         public async Task ValidateAsync_MissingStartingOfficer_RejectsContentThatCannotStartAGameAsync()
         {
@@ -311,10 +357,7 @@ namespace Rebellion.Tests.ContentEditor
         [TestCase("Regiment", "MaintenanceCost", -1)]
         [TestCase("SpecialForce", "MaintenanceCost", -1)]
         [TestCase("Building", "ProcessRate", -1)]
-        [TestCase("CapitalShip", "StarfighterCapacity", -1)]
         [TestCase("CapitalShip", "RegimentCapacity", -1)]
-        [TestCase("CapitalShip", "HyperdriveCount", -1)]
-        [TestCase("Starfighter", "HyperdriveCount", -1)]
         [TestCase("Officer", "JediProbability", -1)]
         [TestCase("Officer", "JediProbability", 101)]
         [TestCase("Officer", "ForceValue", -32769)]
@@ -339,15 +382,26 @@ namespace Rebellion.Tests.ContentEditor
             StringAssert.Contains(record.Catalog.Document.Address, error.Message);
         }
 
+        [TestCase("Capacity")]
+        [TestCase("RechargeRate")]
+        public void SetField_NegativeShieldRating_RejectsTheEdit(string member)
+        {
+            ContentPackEditorProject project = CreateLoadableProject();
+            ContentPackEditorField field = Records(project)
+                .First(record => record.Kind == "CapitalShip")
+                .GetFields()
+                .Single(field =>
+                    field.Container?.Name.LocalName == "ShieldGenerator"
+                    && field.MemberName == member
+                );
+
+            Assert.That(() => project.SetField(field, "-1"), Throws.ArgumentException);
+        }
+
         [TestCase("Building", "ConstructionCost", 0)]
         [TestCase("Building", "MaintenanceCost", 0)]
         [TestCase("Building", "ProcessRate", 0)]
         [TestCase("CapitalShip", "RegimentCapacity", 0)]
-        [TestCase("CapitalShip", "StarfighterCapacity", 0)]
-        [TestCase("CapitalShip", "HyperdriveCount", 0)]
-        [TestCase("Starfighter", "HyperdriveCount", 0)]
-        [TestCase("CapitalShip", "HyperdriveCount", 3)]
-        [TestCase("Starfighter", "HyperdriveCount", 3)]
         [TestCase("Officer", "JediProbability", 0)]
         [TestCase("Officer", "JediProbability", 100)]
         [TestCase("Officer", "ForceValue", -32768)]
@@ -368,6 +422,28 @@ namespace Rebellion.Tests.ContentEditor
             project.SetField(field, value.ToString(CultureInfo.InvariantCulture));
 
             Assert.AreEqual(value.ToString(CultureInfo.InvariantCulture), field.Value);
+        }
+
+        [TestCase(-1)]
+        [TestCase(0)]
+        public void SetField_StarfighterBayCapacity_UsesTheInstalledComponent(int value)
+        {
+            ContentPackEditorProject project = CreateLoadableProject();
+            ContentPackEditorField field = Records(project)
+                .First(item => item.Kind == "CapitalShip")
+                .GetFields()
+                .First(candidate =>
+                    candidate.MemberName == "Capacity"
+                    && candidate.Container?.Name == "StarfighterBay"
+                );
+            string authored = value.ToString(CultureInfo.InvariantCulture);
+            if (value < 0)
+                Assert.Throws<ArgumentException>(() => project.SetField(field, authored));
+            else
+            {
+                project.SetField(field, authored);
+                Assert.AreEqual(authored, field.Value);
+            }
         }
 
         [Test]
@@ -450,13 +526,17 @@ namespace Rebellion.Tests.ContentEditor
             );
         }
 
-        [Test]
-        public async Task ValidateAsync_EmptyManufacturingFactions_ReturnsAWarningAsync()
+        [TestCase("BDFA01", true)]
+        [TestCase("BDHQ01", false)]
+        public async Task ValidateAsync_EmptyManufacturingFactions_WarnsForOrdinaryBuildingsOnlyAsync(
+            string typeID,
+            bool warns
+        )
         {
             ContentPackEditorProject project = CreateLoadableProject();
             project.SetFieldValues(
                 Records(project)
-                    .First(item => item.ID == "BDFA01")
+                    .First(item => item.ID == typeID)
                     .GetField("ManufacturingFactionInstanceIDs"),
                 Array.Empty<string>()
             );
@@ -467,8 +547,10 @@ namespace Rebellion.Tests.ContentEditor
             );
 
             Assert.That(
-                warnings,
-                Has.Some.Contains("Product 'BDFA01' has no allowed manufacturing factions")
+                warnings.Any(warning =>
+                    warning.Contains($"Product '{typeID}' has no allowed manufacturing factions")
+                ),
+                Is.EqualTo(warns)
             );
         }
 

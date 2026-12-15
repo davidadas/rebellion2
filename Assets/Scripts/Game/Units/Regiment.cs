@@ -32,6 +32,7 @@ namespace Rebellion.Game.Units
         // Status Info.
         public string ProducerOwnerID { get; set; }
         public string ProducerPlanetID { get; set; }
+        public string ManufacturingDestinationID { get; set; }
         public long ManufacturingQueueSequence { get; set; }
         public int ManufacturingProgress { get; set; } = 0;
         public ManufacturingStatus ManufacturingStatus { get; set; } = ManufacturingStatus.Building;
@@ -73,11 +74,7 @@ namespace Rebellion.Game.Units
             copy.DetectionRating = DetectionRating;
             copy.BombardmentDefense = BombardmentDefense;
             copy.UprisingDefense = UprisingDefense;
-            copy.ProducerOwnerID = ProducerOwnerID;
-            copy.ProducerPlanetID = ProducerPlanetID;
-            copy.ManufacturingQueueSequence = ManufacturingQueueSequence;
-            copy.ManufacturingProgress = ManufacturingProgress;
-            copy.ManufacturingStatus = ManufacturingStatus;
+            ((IManufacturable)this).CopyManufacturingStateTo(copy);
             copy.Movement = Movement?.CreateCopy();
         }
 

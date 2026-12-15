@@ -566,8 +566,15 @@ namespace Rebellion.Tests.Gameplay
                         ["travel"] = new OfficerTraitDefinition
                         {
                             ID = "travel",
-                            PersonnelTravelTimePercent = 50,
-                            SharesPersonnelTravelTimeModifier = true,
+                            Modifiers = new()
+                            {
+                                new()
+                                {
+                                    Stat = OfficerTraitStat.PersonnelTravelTime,
+                                    Percent = -50,
+                                    Scope = OfficerTraitModifierScope.Group,
+                                },
+                            },
                         },
                     }
                 );
@@ -595,7 +602,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void AbortMission_TravelTraitWithoutSharingSetting_KeepsCommonReturnDuration()
+        public void AbortMission_DeprecatedTravelTrait_KeepsCommonReturnDuration()
         {
             var (game, context, officer, decoy, movement, missions) = BuildTravelMissionScene();
             context.MissionTypeID = EspionageMission.MissionTypeID;
@@ -603,9 +610,9 @@ namespace Rebellion.Tests.Gameplay
             ((Planet)context.Location).AddVisitor(officer.GetOwnerInstanceID());
             Planet home = officer.GetParentOfType<Planet>();
             OfficerTraitDefinition trait = SerializationHelper.Deserialize<OfficerTraitDefinition>(
-                "<Trait ID=\"travel\"><PersonnelTravelTimePercent>50</PersonnelTravelTimePercent></Trait>"
+                "<Trait ID=\"travel\"><PersonnelTravelTimePercent>50</PersonnelTravelTimePercent>"
+                    + "<SharesPersonnelTravelTimeModifier>true</SharesPersonnelTravelTimeModifier></Trait>"
             );
-            Assert.IsFalse(trait.SharesPersonnelTravelTimeModifier);
             decoy.Traits.Add(trait.ID);
             decoy.BindTraitDefinitions(
                 new Dictionary<string, OfficerTraitDefinition> { [trait.ID] = trait }
@@ -617,7 +624,7 @@ namespace Rebellion.Tests.Gameplay
             for (int tick = 0; tick < outboundTicks; tick++)
                 processor.ProcessTick(game);
             int expectedTicks = new MovementQueries(game).CalculateTransitTicks(
-                officer,
+                decoy,
                 (Planet)context.Location,
                 home
             );
@@ -661,8 +668,15 @@ namespace Rebellion.Tests.Gameplay
                         new OfficerTraitDefinition
                         {
                             ID = "travel",
-                            PersonnelTravelTimePercent = 50,
-                            SharesPersonnelTravelTimeModifier = true,
+                            Modifiers = new()
+                            {
+                                new()
+                                {
+                                    Stat = OfficerTraitStat.PersonnelTravelTime,
+                                    Percent = -50,
+                                    Scope = OfficerTraitModifierScope.Group,
+                                },
+                            },
                         },
                     }
                 )
@@ -6198,8 +6212,15 @@ namespace Rebellion.Tests.Gameplay
             OfficerTraitDefinition trait = new OfficerTraitDefinition
             {
                 ID = "travel",
-                PersonnelTravelTimePercent = 50,
-                SharesPersonnelTravelTimeModifier = true,
+                Modifiers = new()
+                {
+                    new()
+                    {
+                        Stat = OfficerTraitStat.PersonnelTravelTime,
+                        Percent = -50,
+                        Scope = OfficerTraitModifierScope.Group,
+                    },
+                },
             };
             officer.Traits.Add(trait.ID);
             officer.BindTraitDefinitions(
@@ -7029,11 +7050,11 @@ namespace Rebellion.Tests.Gameplay
                 new PlanetaryControlQueries(game),
                 new FogOfWarQueries(game)
             );
-            UprisingResolver uprising = new UprisingResolver(
+            UprisingResolver uprising = TestSystems.CreateUprisingResolver(
                 game,
                 rng,
                 control,
-                new JediCommands(game, rng)
+                movement
             );
             MissionCommands missionSystem = TestSystems.CreateMissionCommands(
                 game,

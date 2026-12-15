@@ -131,6 +131,8 @@ public class MissionsWindowTheme
 [PersistableObject]
 public class MissionCreateWindowTheme
 {
+    public MissionCreateWindowLayout Layout { get; set; }
+
     public string TitleImagePath { get; set; }
 
     public WindowTabImageTheme MissionTab { get; set; }
@@ -140,6 +142,24 @@ public class MissionCreateWindowTheme
     public string AgentsHeaderImagePath { get; set; }
 
     public string DecoysHeaderImagePath { get; set; }
+}
+
+/// <summary>
+/// Defines the positions of the controls used to set up a mission.
+/// </summary>
+[PersistableObject]
+public class MissionCreateWindowLayout
+{
+    public SourceRectLayout CloseButtonArea { get; set; }
+    public SourceRectLayout MissionTabArea { get; set; }
+    public SourceRectLayout PersonnelTabArea { get; set; }
+    public SourceRectLayout InfoButtonArea { get; set; }
+    public SourceRectLayout ConfirmButtonArea { get; set; }
+    public SourceRectLayout CancelButtonArea { get; set; }
+    public SourceRectLayout MissionDropdownButtonArea { get; set; }
+    public SourceRectLayout MissionOddsCheckboxArea { get; set; }
+    public SourceRectLayout MoveToDecoysButtonArea { get; set; }
+    public SourceRectLayout MoveToAgentsButtonArea { get; set; }
 }
 
 /// <summary>
@@ -270,10 +290,20 @@ public class FleetWindowLayout
     public SourceRectLayout CapacityLeftArea { get; set; }
     public SourceRectLayout CapacityRightArea { get; set; }
     public SourceRectLayout BannerArea { get; set; }
+    public SourceRectLayout DetailBackgroundArea { get; set; }
     public SourceRectLayout CapitalShipsTabArea { get; set; }
     public SourceRectLayout StarfightersTabArea { get; set; }
     public SourceRectLayout RegimentsTabArea { get; set; }
     public SourceRectLayout PersonnelTabArea { get; set; }
+    public SourcePointLayout ListIconOffset { get; set; }
+    public SourcePointLayout ListEnrouteOverlayOffset { get; set; }
+    public SourcePointLayout ListDamagedOverlayOffset { get; set; }
+    public SourcePointLayout ListSelectionOffset { get; set; }
+    public SourcePointLayout ListStarfighterBadgeOffset { get; set; }
+    public SourcePointLayout ListTroopBadgeOffset { get; set; }
+    public SourcePointLayout ListPersonnelBadgeOffset { get; set; }
+    public SourcePointLayout DetailCardSelectionOffset { get; set; }
+    public SourcePointLayout DetailCardBackgroundOffset { get; set; }
 }
 
 /// <summary>

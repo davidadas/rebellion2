@@ -13,6 +13,7 @@ using Rebellion.Gameplay;
 using Rebellion.Generation;
 using Rebellion.Multiplayer;
 using Rebellion.Util.IO;
+using TMPro;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.Events;
@@ -20,6 +21,11 @@ using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
 using UnityEngine.UI;
 using UnityEngine.Video;
+using Action = global::System.Action;
+using Array = global::System.Array;
+using Convert = global::System.Convert;
+using PlayerRequestOutcome = global::Rebellion.Game.PlayerRequests.PlayerRequestOutcome;
+using SetSpeedRequest = global::Rebellion.Game.PlayerRequests.SetSpeedRequest;
 
 namespace Rebellion.Tests.Content
 {
@@ -39,7 +45,7 @@ namespace Rebellion.Tests.Content
             SessionState.SetString(
                 _settingsBackupKey,
                 File.Exists(settingsPath)
-                    ? System.Convert.ToBase64String(
+                    ? Convert.ToBase64String(
                         Encoding.UTF8.GetBytes(AtomicTextFile.ReadAllText(settingsPath))
                     )
                     : "-"
@@ -89,7 +95,7 @@ namespace Rebellion.Tests.Content
             else
                 AtomicTextFile.WriteAllText(
                     settingsPath,
-                    Encoding.UTF8.GetString(System.Convert.FromBase64String(settingsBackup))
+                    Encoding.UTF8.GetString(Convert.FromBase64String(settingsBackup))
                 );
             SessionState.EraseString(_settingsBackupKey);
         }
@@ -260,10 +266,9 @@ namespace Rebellion.Tests.Content
             yield return null;
 
             Assert.IsFalse(manager.HasActiveGame);
-            Task<Rebellion.Game.PlayerRequests.PlayerRequestOutcome> request =
-                requests.ExecuteAsync(
-                    new Rebellion.Game.PlayerRequests.SetSpeedRequest { Speed = TickSpeed.Fast }
-                );
+            Task<PlayerRequestOutcome> request = requests.ExecuteAsync(
+                new SetSpeedRequest { Speed = TickSpeed.Fast }
+            );
             while (!request.IsCompleted)
                 yield return null;
             Assert.IsFalse(request.GetAwaiter().GetResult().Accepted);
@@ -453,8 +458,9 @@ namespace Rebellion.Tests.Content
             int menuLoads = 0;
             int strategyLoads = 0;
             bool recoveryAccepted = false;
+            bool recoveryAcknowledged = false;
             BootstrapDestructionObserver observer = null;
-            System.Action requestRecovery = () =>
+            Action requestRecovery = () =>
                 recoveryAccepted = AppBootstrap.RecoverInterruptedMultiplayerLoad();
             List<AppBootstrap> replacements = new();
             UnityAction<Scene, LoadSceneMode> observeScene = (scene, mode) =>
@@ -516,6 +522,8 @@ namespace Rebellion.Tests.Content
                         && !replacements.Any(item => ReferenceEquals(item, current))
                     )
                         replacements.Add(current);
+                    if (recoveryAccepted && !recoveryAcknowledged)
+                        recoveryAcknowledged = TryAcknowledgeRecoveryPrompt();
                     yield return null;
                 }
 
@@ -523,6 +531,7 @@ namespace Rebellion.Tests.Content
                     recoveryAccepted,
                     "Reconstruction never reached its destruction boundary."
                 );
+                Assert.IsTrue(recoveryAcknowledged, "The recovery prompt never became available.");
                 Assert.IsFalse(LoadingScreenController.IsLoadInProgress);
                 Assert.AreEqual("MainMenu", SceneManager.GetActiveScene().name);
                 Assert.AreEqual(1, replacements.Count);
@@ -719,6 +728,7 @@ namespace Rebellion.Tests.Content
                 Assert.IsFalse(GameLaunchContext.IsLoadGame);
                 Assert.IsNull(GameLaunchContext.LocalPlayerFactionID);
                 Assert.IsNull(GameLaunchContext.SaveFileName);
+                bool recoveryAcknowledged = false;
                 deadline = Time.realtimeSinceStartup + 60f;
                 while (
                     (
@@ -727,7 +737,12 @@ namespace Rebellion.Tests.Content
                     )
                     && Time.realtimeSinceStartup < deadline
                 )
+                {
+                    if (!recoveryAcknowledged)
+                        recoveryAcknowledged = TryAcknowledgeRecoveryPrompt();
                     yield return null;
+                }
+                Assert.IsTrue(recoveryAcknowledged, "The recovery prompt never became available.");
                 Assert.AreEqual("MainMenu", SceneManager.GetActiveScene().name);
                 Assert.IsFalse(LoadingScreenController.IsLoadInProgress);
                 Assert.AreSame(current, AppBootstrap.Instance);
@@ -757,6 +772,45 @@ namespace Rebellion.Tests.Content
                     theme.IntroCutscenePath = introPath;
                 SceneManager.sceneLoaded -= DisableSceneRendering;
             }
+        }
+
+        /// <summary>
+        /// Clicks Return to Menu once the recovered menu is ready and the error is visible.
+        /// </summary>
+        /// <returns>Whether the recovery prompt was acknowledged.</returns>
+        private static bool TryAcknowledgeRecoveryPrompt()
+        {
+            if (SceneManager.GetActiveScene().name != "MainMenu")
+                return false;
+
+            LoadingScreenView loading = Object.FindAnyObjectByType<LoadingScreenView>();
+            if (loading == null)
+                return false;
+
+            Button returnButton = loading
+                .GetComponentsInChildren<Button>()
+                .SingleOrDefault(button =>
+                    button.name == "ContinueButton"
+                    && button.interactable
+                    && button
+                        .GetComponentsInChildren<TMP_Text>()
+                        .Any(label => label.text == "RETURN TO MENU")
+                );
+            if (returnButton == null)
+                return false;
+
+            Assert.That(
+                loading
+                    .GetComponentsInChildren<TMP_Text>()
+                    .Any(label =>
+                        label.name == "FailureDetailTextField"
+                        && !string.IsNullOrWhiteSpace(label.text)
+                    ),
+                Is.True,
+                "The error should stay visible until acknowledged."
+            );
+            returnButton.onClick.Invoke();
+            return true;
         }
 
         /// <summary>
@@ -797,7 +851,7 @@ namespace Rebellion.Tests.Content
                 UIContext context = new UIContext(
                     game,
                     new FactionThemeLibrary(pack.GameData.FactionThemes),
-                    new EncyclopediaCatalog(System.Array.Empty<EncyclopediaEntry>()),
+                    new EncyclopediaCatalog(Array.Empty<EncyclopediaEntry>()),
                     assets.GetTexture,
                     assets.GetTextureContentBounds,
                     assets.GetSmoothTexture
@@ -895,7 +949,7 @@ namespace Rebellion.Tests.Content
         /// </summary>
         private sealed class BootstrapDestructionObserver : MonoBehaviour
         {
-            public event System.Action Destroyed;
+            public event Action Destroyed;
 
             /// <summary>
             /// Notifies the integration test while the outgoing application's destruction completes.

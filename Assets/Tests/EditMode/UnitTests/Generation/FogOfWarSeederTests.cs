@@ -120,7 +120,11 @@ namespace Rebellion.Tests.Generation
             int expectedTick
         )
         {
-            var (game, sector, planet, _, alliance) = BuildScene();
+            var (game, sector, planet, empire, alliance) = BuildScene();
+            game.AttachNode(
+                new Fleet { InstanceID = "empty-fleet", OwnerInstanceID = empire.InstanceID },
+                planet
+            );
             GenerationContext context = Wrap(game);
             context.Config.StartingIntelligence = new List<StartingIntelligenceProfile>
             {
@@ -138,6 +142,7 @@ namespace Rebellion.Tests.Generation
                 planet.InstanceID
             ];
             Assert.AreEqual(expectedTick, snapshot.FleetsObservedAtTick);
+            Assert.IsEmpty(snapshot.Fleets);
         }
 
         [TestCase(GameDifficulty.Easy)]

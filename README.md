@@ -75,7 +75,7 @@ combat, including multiplayer combat, remain in development.
 
 ## Documentation
 
-- [Development setup and commands](Docs/Development.md)
+- [Development setup](Docs/Development.md)
 - [Modding and content packs](Docs/Modding/Index.md)
 - [Creating game events](Docs/Modding/Scripting/Events/Index.md)
 

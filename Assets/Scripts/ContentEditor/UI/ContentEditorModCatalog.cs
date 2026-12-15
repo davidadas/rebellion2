@@ -17,6 +17,7 @@ internal sealed class ContentEditorModEntry
     internal bool IsGamePack =>
         IncludedPack != null || Installation?.Content.Any(content => content.IsPack) == true;
     internal string CompatibilityIssue { get; }
+    private string LatestInstalledVersion { get; }
     internal string ID => Listing?.full_name ?? Installation?.PackageID ?? IncludedPack.ID;
     internal string Name => Listing?.name ?? Installation?.Name ?? IncludedPack.DisplayName;
     internal string Author => Listing?.owner ?? Installation?.Author ?? string.Empty;
@@ -45,7 +46,7 @@ internal sealed class ContentEditorModEntry
         Listing != null
         && Installation != null
         && System.Version.TryParse(Listing.Latest.version_number, out System.Version latest)
-        && System.Version.TryParse(Installation.Version, out System.Version installed)
+        && System.Version.TryParse(LatestInstalledVersion, out System.Version installed)
         && latest > installed;
     internal string State =>
         !string.IsNullOrEmpty(CompatibilityIssue) ? "Needs attention"
@@ -66,12 +67,14 @@ internal sealed class ContentEditorModEntry
     /// <param name="compatibilityIssue">The assessed installation requirement, when available.</param>
     /// <param name="includedPack">A pack supplied by the game outside managed mod folders.</param>
     /// <param name="isActivePack">Whether this package contains the selected default pack.</param>
+    /// <param name="latestInstalledVersion">The newest installed release when displaying an older active release.</param>
     internal ContentEditorModEntry(
         ThunderstorePackage listing,
         InstalledModPackage installation,
         string compatibilityIssue = null,
         ContentPackDefinition includedPack = null,
-        bool isActivePack = false
+        bool isActivePack = false,
+        string latestInstalledVersion = null
     )
     {
         Listing = listing;
@@ -79,6 +82,7 @@ internal sealed class ContentEditorModEntry
         CompatibilityIssue = compatibilityIssue;
         IncludedPack = includedPack;
         IsActivePack = isActivePack;
+        LatestInstalledVersion = latestInstalledVersion ?? installation?.Version;
     }
 
     /// <summary>
@@ -125,12 +129,21 @@ internal static class ContentEditorModCatalog
             package => package.full_name,
             StringComparer.Ordinal
         );
-        Dictionary<string, InstalledModPackage> installations = installed.ToDictionary(
-            package => package.PackageID,
-            StringComparer.Ordinal
-        );
+        Dictionary<string, InstalledModPackage> installations = installed
+            .GroupBy(package => package.PackageID, StringComparer.Ordinal)
+            .ToDictionary(
+                group => group.Key,
+                group =>
+                    group
+                        .OrderByDescending(
+                            package => package.Version,
+                            ContentPackageManifest.VersionComparer
+                        )
+                        .First(),
+                StringComparer.Ordinal
+            );
         IEnumerable<ContentEditorModEntry> entries = installedOnly
-            ? installed.Select(package => new ContentEditorModEntry(
+            ? installations.Values.Select(package => new ContentEditorModEntry(
                 listings.TryGetValue(package.PackageID, out ThunderstorePackage listing)
                     ? listing
                     : null,
@@ -147,8 +160,8 @@ internal static class ContentEditorModCatalog
                         : null
                 ))
                 .Concat(
-                    installed
-                        .Where(package => !listings.ContainsKey(package.PackageID))
+                    installations
+                        .Values.Where(package => !listings.ContainsKey(package.PackageID))
                         .Select(package => new ContentEditorModEntry(null, package))
                 );
         string[] terms = (query ?? string.Empty)
@@ -182,6 +195,25 @@ internal static class ContentEditorModCatalog
             .Select(item => item.Entry)
             .ToArray();
     }
+
+    /// <summary>
+    /// Selects an exact native release or the newest available release when no version was selected.
+    /// </summary>
+    /// <param name="packs">The installed native pack releases.</param>
+    /// <param name="id">The selected native identifier.</param>
+    /// <param name="version">The selected native version, or null for the newest release.</param>
+    /// <returns>The matching release, or null when that selection is unavailable.</returns>
+    internal static ContentPackDefinition SelectPackRelease(
+        IReadOnlyList<ContentPackDefinition> packs,
+        string id,
+        string version = null
+    ) =>
+        packs
+            .Where(pack =>
+                pack.ID == id && (string.IsNullOrEmpty(version) || pack.Version == version)
+            )
+            .OrderByDescending(pack => pack.Version, ContentPackageManifest.VersionComparer)
+            .FirstOrDefault();
 
     /// <summary>
     /// Evaluates a package's recorded installation and publication state.
@@ -243,6 +275,12 @@ internal static class ContentEditorModCatalog
         string identity = Normalize(entry.ID);
         string description = Normalize(entry.Description);
         string categories = Normalize(string.Join(" ", entry.Categories));
+        string initials = string.Concat(
+            System
+                .Text.RegularExpressions.Regex.Split(entry.Name ?? string.Empty, @"[^\p{L}\p{N}]+")
+                .Where(word => word.Length > 0)
+                .Select(word => char.ToLowerInvariant(word[0]))
+        );
         int score = name == string.Join(string.Empty, terms) ? 100 : 0;
         foreach (string term in terms)
         {
@@ -255,6 +293,8 @@ internal static class ContentEditorModCatalog
             else if (author.Contains(term))
                 score += 12;
             else if (identity.Contains(term))
+                score += 8;
+            else if (initials == term)
                 score += 8;
             else if (categories.Contains(term))
                 score += 6;

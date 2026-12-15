@@ -21,6 +21,9 @@ public sealed class UIContext
     private readonly Func<string, Color32, Texture2D> loadAlphaTintedTexture;
     private readonly Func<Texture2D, RectInt> getTextureContentBounds;
     private IReadOnlyList<Faction> factionPresentations;
+    private GameConfig.GarrisonConfig garrisonConfig;
+    private int ownershipTransferThreshold;
+    private Faction playerFactionPresentation;
     private string playerFactionInstanceId;
 
     public GameRoot Game => game;
@@ -92,6 +95,15 @@ public sealed class UIContext
     }
 
     /// <summary>
+    /// Resolves optional faction artwork without throwing for an unidentified faction.
+    /// </summary>
+    /// <param name="factionInstanceId">The faction identifier, or null for Neutral.</param>
+    /// <param name="theme">The theme bound to the identifier.</param>
+    /// <returns>Whether the theme is available.</returns>
+    internal bool TryGetTheme(string factionInstanceId, out FactionTheme theme) =>
+        themeLibrary.TryGetTheme(factionInstanceId, out theme);
+
+    /// <summary>
     /// Gets the current player faction's presentation theme.
     /// </summary>
     /// <returns>The current player faction theme.</returns>
@@ -101,22 +113,14 @@ public sealed class UIContext
     }
 
     /// <summary>
-    /// Gets mission artwork from the shared theme when available, with faction artwork as a fallback.
+    /// Loads the requested mission icon from the viewing faction's theme.
     /// </summary>
-    /// <param name="factionInstanceId">The faction displaying the mission.</param>
+    /// <param name="factionInstanceId">The faction displaying the mission, or null for Neutral.</param>
     /// <param name="key">The mission icon key.</param>
     /// <param name="small">Whether the compact icon is requested.</param>
-    /// <returns>The resolved mission texture, when available.</returns>
-    public Texture2D GetMissionIconTexture(string factionInstanceId, string key, bool small)
-    {
-        if (MissionIconKeys.UsesSharedArtwork(key))
-        {
-            Texture2D shared = GetTexture(GetTheme(null)?.MissionIcons?.GetImagePath(key, small));
-            if (shared != null)
-                return shared;
-        }
-        return GetTexture(GetTheme(factionInstanceId)?.MissionIcons?.GetImagePath(key, small));
-    }
+    /// <returns>The faction's configured mission texture, when available.</returns>
+    public Texture2D GetMissionIconTexture(string factionInstanceId, string key, bool small) =>
+        GetTexture(GetTheme(factionInstanceId).MissionIcons?.GetImagePath(key, small));
 
     /// <summary>
     /// Gets the current player faction identifier.
@@ -134,6 +138,33 @@ public sealed class UIContext
     public IReadOnlyList<Faction> GetFactionPresentations()
     {
         return factionPresentations;
+    }
+
+    /// <summary>
+    /// Gets detached identity data for the current player faction.
+    /// </summary>
+    /// <returns>The player faction presentation, or <see langword="null"/>.</returns>
+    public Faction GetPlayerFactionPresentation()
+    {
+        return playerFactionPresentation;
+    }
+
+    /// <summary>
+    /// Gets the presentation snapshot of the configured garrison rules.
+    /// </summary>
+    /// <returns>An independent copy of the active garrison rules.</returns>
+    public GameConfig.GarrisonConfig GetGarrisonConfig()
+    {
+        return garrisonConfig;
+    }
+
+    /// <summary>
+    /// Gets the support threshold used to present planetary control.
+    /// </summary>
+    /// <returns>The configured ownership-transfer threshold.</returns>
+    public int GetOwnershipTransferThreshold()
+    {
+        return ownershipTransferThreshold;
     }
 
     /// <summary>
@@ -159,6 +190,11 @@ public sealed class UIContext
             })
             .ToList()
             .AsReadOnly();
+        playerFactionPresentation = factionPresentations.FirstOrDefault(faction =>
+            string.Equals(faction.InstanceID, playerFactionInstanceId, StringComparison.Ordinal)
+        );
+        garrisonConfig = game.Config?.AI?.Garrison?.CreateCopy() ?? new GameConfig.GarrisonConfig();
+        ownershipTransferThreshold = game.Config?.SupportShift?.OwnershipTransferThreshold ?? 0;
     }
 
     /// <summary>

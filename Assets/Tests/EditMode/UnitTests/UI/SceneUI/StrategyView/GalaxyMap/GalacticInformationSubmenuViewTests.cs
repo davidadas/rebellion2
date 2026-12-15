@@ -78,7 +78,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.GalaxyMap
                 new RectInt(40, 50, 120, 90),
                 UILayout.GetSourceRect(_view.transform as RectTransform)
             );
-            Image background = FindChild<Image>(_view, "BackgroundImage");
+            RawImage background = FindChild<RawImage>(_view, "BackgroundImage");
             Assert.AreEqual(new Color32(20, 30, 40, 255), (Color32)background.color);
             Assert.AreEqual(
                 new RectInt(0, 0, 120, 90),

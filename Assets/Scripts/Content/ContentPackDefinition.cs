@@ -78,6 +78,10 @@ public sealed class ContentPackDefinition
     [XmlElement]
     public EncyclopediaWindowLayout EncyclopediaWindowLayout { get; set; }
 
+    [XmlArray]
+    [XmlArrayItem(nameof(WindowBackgroundArtwork))]
+    public List<WindowBackgroundArtwork> WindowBackgrounds { get; set; } = new();
+
     /// <summary>
     /// Gets or sets the prompt area in the shared confirmation dialog's source coordinates.
     /// </summary>
@@ -133,6 +137,20 @@ public sealed class ContentPackDefinition
     /// </summary>
     /// <returns>Whether the pack explicitly registers themes.</returns>
     public bool ShouldSerializeThemePaths() => ThemePaths.Count > 0;
+
+    /// <summary>
+    /// Omits the background list when the pack uses only the authored artwork.
+    /// </summary>
+    /// <returns>Whether the pack has window background settings.</returns>
+    public bool ShouldSerializeWindowBackgrounds() => WindowBackgrounds.Count > 0;
+
+    /// <summary>
+    /// Finds the pack artwork for an individual window background.
+    /// </summary>
+    /// <param name="id">The authored background slot identifier.</param>
+    /// <returns>The optional artwork and placement override.</returns>
+    internal WindowBackgroundArtwork GetWindowBackground(string id) =>
+        WindowBackgrounds.Find(background => background.ID == id);
 }
 
 /// <summary>
@@ -143,6 +161,8 @@ public sealed class PlanetSectorWindowLayout
     public string BackgroundColorHex { get; set; }
     public string BackgroundImagePath { get; set; }
     public SourcePointLayout SwapButton { get; set; }
+    public string SwapButtonImagePath { get; set; }
+    public string SwapButtonPressedImagePath { get; set; }
     public SourcePointLayout CloseButton { get; set; }
 }
 
@@ -173,6 +193,16 @@ public sealed class PlanetWindowHeaderLayout
     public string MinimizePressedImagePath { get; set; }
     public string CloseImagePath { get; set; }
     public string ClosePressedImagePath { get; set; }
+}
+
+/// <summary>
+/// Overrides the image for a built-in window background.
+/// </summary>
+public sealed class WindowBackgroundArtwork
+{
+    public string ID { get; set; }
+    public string ImagePath { get; set; }
+    public SourcePointLayout PositionOffset { get; set; }
 }
 
 /// <summary>
@@ -254,13 +284,28 @@ public sealed class MainMenuControlLayout
 /// <summary>
 /// Identifies an exact inherited content pack release.
 /// </summary>
+[System.Serializable]
 public sealed class ContentPackDependency
 {
-    [XmlAttribute]
-    public string ID { get; set; }
+    [UnityEngine.SerializeField]
+    private string _id;
+
+    [UnityEngine.SerializeField]
+    private string _version;
 
     [XmlAttribute]
-    public string Version { get; set; }
+    public string ID
+    {
+        get => _id;
+        set => _id = value;
+    }
+
+    [XmlAttribute]
+    public string Version
+    {
+        get => _version;
+        set => _version = value;
+    }
 }
 
 /// <summary>
@@ -320,6 +365,9 @@ public sealed class ContentFactionDefinition
 
     [XmlElement]
     public string DisplayName { get; set; }
+
+    [XmlElement]
+    public string EditorIconImagePath { get; set; }
 
     [XmlElement]
     public string FactionDataPath { get; set; }

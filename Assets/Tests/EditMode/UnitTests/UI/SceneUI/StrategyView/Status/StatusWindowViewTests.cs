@@ -109,15 +109,15 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Status
             );
 
             Assert.That(
-                _view.LayoutRegions[nameof(StatusWindowLayout.InfoButtonArea)],
+                _view.LayoutRegions[nameof(StatusWindowLayout.InfoButtonArea)].Bounds,
                 Is.EqualTo(new RectInt(230, 200, 24, 24))
             );
             Assert.That(
-                _view.LayoutRegions[nameof(StatusWindowLayout.CloseButtonArea)],
+                _view.LayoutRegions[nameof(StatusWindowLayout.CloseButtonArea)].Bounds,
                 Is.EqualTo(new RectInt(270, 200, 24, 24))
             );
             Assert.That(
-                _view.LayoutRegions[nameof(StatusWindowLayout.NameArea)],
+                _view.LayoutRegions[nameof(StatusWindowLayout.NameArea)].Bounds,
                 Is.EqualTo(new RectInt(200, 120, 140, 24))
             );
             ScrollAreaView rows = FindComponent<ScrollAreaView>("RowsScrollArea");

@@ -14,6 +14,7 @@ using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Missions;
 using Rebellion.Game.Research;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 using Rebellion.Tests.AI.Helpers;
@@ -775,7 +776,11 @@ namespace Rebellion.Tests.AI.Planners
             AITurnContext context = CreateYardAllocationContext(out Planet _, out Planet small);
             CapitalShip smallHull = (CapitalShip)
                 context.Faction.ResearchQueue[ManufacturingType.Ship][1].GetReference();
-            smallHull.PrimaryWeapons[PrimaryWeaponType.Turbolaser][0] = 0;
+            smallHull.SetPrimaryWeaponStrength(
+                HardpointWeaponType.Turbolaser,
+                TacticalWeaponArc.Forward,
+                0
+            );
 
             AIManufactureProposal proposal = new AIProductionPlanner()
                 .Plan(context)
@@ -1036,6 +1041,86 @@ namespace Rebellion.Tests.AI.Planners
             {
                 Assert.IsEmpty(proposals);
             }
+        }
+
+        [TestCase(true, true, true)]
+        [TestCase(true, false, false)]
+        [TestCase(false, true, false)]
+        public void Plan_ColonizationFleetSeed_PrefersLargerTransportWhenAffordable(
+            bool largerTransportAvailable,
+            bool largerTransportAffordable,
+            bool expectLargerTransport
+        )
+        {
+            GameRoot game = AITestSceneBuilder.CreateGame(out Faction faction, out Faction _);
+            game.Config.AI.Selection.MaintenanceHeadroomReserve = 0;
+            PlanetSector sector = AITestSceneBuilder.AddSector(game, "sector");
+            Planet planet = AITestSceneBuilder.AddPlanet(
+                game,
+                sector,
+                "producer",
+                faction.InstanceID
+            );
+            AITestSceneBuilder.AddProductionFacility(
+                game,
+                planet,
+                "yard",
+                BuildingType.Shipyard,
+                ManufacturingType.Ship
+            );
+
+            CapitalShip smaller = AITestSceneBuilder.CreateCapitalShip(
+                "small-transport",
+                faction.InstanceID,
+                regimentCapacity: 1
+            );
+            smaller.Roles.Add(CapitalShipRole.Transport);
+            smaller.ConstructionCost = 2;
+            CapitalShip larger = AITestSceneBuilder.CreateCapitalShip(
+                "large-transport",
+                faction.InstanceID,
+                regimentCapacity: 2
+            );
+            larger.Roles.Add(CapitalShipRole.Transport);
+            larger.ConstructionCost = 4;
+            larger.MaintenanceCost = largerTransportAffordable ? 0 : 10000;
+            faction.ResearchQueue[ManufacturingType.Ship] = new List<Technology>
+            {
+                new Technology(smaller),
+            };
+            if (largerTransportAvailable)
+                faction.ResearchQueue[ManufacturingType.Ship].Add(new Technology(larger));
+
+            AITurnContext context = AITestSceneBuilder.CreateContext(game, faction);
+            context.SetProductionDemands(
+                new[]
+                {
+                    new AIProductionDemand(
+                        "colonization",
+                        AIProductionDemandKind.ColonizationFleetSeedCapitalShip,
+                        ManufacturingType.Ship,
+                        BuildingType.None,
+                        planet,
+                        1,
+                        capitalShipRole: AICapitalShipProductionRole.TroopTransport
+                    ),
+                }
+            );
+            foreach (AIProposal proposal in new AIProductionPlanner().Plan(context))
+            {
+                proposal.SetScore(100);
+                context.AddProposal(proposal);
+            }
+
+            AIManufactureProposal selected = new AISelectionPhase()
+                .Select(context)
+                .OfType<AIManufactureProposal>()
+                .Single();
+
+            Assert.AreSame(
+                expectLargerTransport ? larger : smaller,
+                selected.Product.GetReference()
+            );
         }
 
         [Test]
@@ -2252,8 +2337,16 @@ namespace Rebellion.Tests.AI.Planners
             weakShip.TypeID = "weak";
             weakShip.ConstructionCost = 30;
             weakShip.MaintenanceCost = 0;
-            weakShip.PrimaryWeapons[PrimaryWeaponType.Turbolaser][0] = 0;
-            weakShip.PrimaryWeapons[PrimaryWeaponType.LaserCannon][0] = 75;
+            weakShip.SetPrimaryWeaponStrength(
+                HardpointWeaponType.Turbolaser,
+                TacticalWeaponArc.Forward,
+                0
+            );
+            weakShip.SetPrimaryWeaponStrength(
+                HardpointWeaponType.LaserCannon,
+                TacticalWeaponArc.Forward,
+                75
+            );
             weakShip.WeaponRecharge = 10;
             CapitalShip battleShip = AITestSceneBuilder.CreateCapitalShip(
                 "battle-template",
@@ -2310,8 +2403,16 @@ namespace Rebellion.Tests.AI.Planners
             );
             laserShip.TypeID = "laser";
             laserShip.MaintenanceCost = 0;
-            laserShip.PrimaryWeapons[PrimaryWeaponType.Turbolaser][0] = 0;
-            laserShip.PrimaryWeapons[PrimaryWeaponType.LaserCannon][0] = 300;
+            laserShip.SetPrimaryWeaponStrength(
+                HardpointWeaponType.Turbolaser,
+                TacticalWeaponArc.Forward,
+                0
+            );
+            laserShip.SetPrimaryWeaponStrength(
+                HardpointWeaponType.LaserCannon,
+                TacticalWeaponArc.Forward,
+                300
+            );
             laserShip.WeaponRecharge = 20;
             CapitalShip turbolaserShip = AITestSceneBuilder.CreateCapitalShip(
                 "turbolaser-template",

@@ -511,21 +511,21 @@ namespace Rebellion.AI.Scorers
             );
             score.Add(
                 AIUtility.Fulfillment(
-                    officer.GetBaseRating(ResearchDiscipline.ShipDesign),
+                    officer.GetEffectiveRating(ResearchDiscipline.ShipDesign),
                     utility.ShipResearch
                 ) * probability,
                 utility.ShipResearch
             );
             score.Add(
                 AIUtility.Fulfillment(
-                    officer.GetBaseRating(ResearchDiscipline.FacilityDesign),
+                    officer.GetEffectiveRating(ResearchDiscipline.FacilityDesign),
                     utility.FacilityResearch
                 ) * probability,
                 utility.FacilityResearch
             );
             score.Add(
                 AIUtility.Fulfillment(
-                    officer.GetBaseRating(ResearchDiscipline.TroopTraining),
+                    officer.GetEffectiveRating(ResearchDiscipline.TroopTraining),
                     utility.TroopResearch
                 ) * probability,
                 utility.TroopResearch

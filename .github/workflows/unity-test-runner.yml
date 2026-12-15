@@ -65,7 +65,7 @@ jobs:
 
       - name: Checkout repository
         if: inputs.reviewed_head_sha == ''
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ inputs.checkout_ref }}
           fetch-depth: 2
@@ -73,7 +73,7 @@ jobs:
 
       - name: Checkout PR base
         if: inputs.reviewed_head_sha != ''
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ inputs.base_sha }}
           fetch-depth: 0
@@ -81,7 +81,7 @@ jobs:
 
       - name: Checkout reviewed PR head
         if: inputs.reviewed_head_sha != ''
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: ${{ inputs.reviewed_head_repository }}
           ref: ${{ inputs.reviewed_head_sha }}
@@ -121,13 +121,9 @@ jobs:
             exit 1
           fi
 
-      - name: Build and verify Linux native vector library
-        if: ${{ hashFiles('Native/TacticalMath/CMakeLists.txt') != '' }}
-        run: python3 Tools/build_tactical_math.py --build-directory "$RUNNER_TEMP/tactical-math" --target linux-x64
-
       - name: Checkout media (git only, no LFS)
         if: inputs.media_sha != ''
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: adasgames/rebellion2-media
           persist-credentials: false
@@ -362,6 +358,7 @@ jobs:
               Rebellion.Saves
               Rebellion.SceneGraph
               Rebellion.Sessions
+              Rebellion.Tactical.Core
               Rebellion.UserSettings
               Rebellion.Util
             )

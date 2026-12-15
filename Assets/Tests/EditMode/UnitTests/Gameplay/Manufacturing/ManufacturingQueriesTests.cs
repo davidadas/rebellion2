@@ -450,6 +450,42 @@ namespace Rebellion.Tests.Gameplay
             );
         }
 
+        [TestCase(1, false)]
+        [TestCase(2, true)]
+        public void CanAcceptManufacturingOrder_ReclaimingBuildingsOnOverCapacityPlanet_AccountsForEnergyDeficit(
+            int retiredCount,
+            bool expected
+        )
+        {
+            GameRoot game = CreateOrderTestGame();
+            Planet planet = CreateOrderTestConstructionPlanet(game, "producer", "empire");
+            Building[] resources =
+            {
+                CreateOrderTestBuildingTemplate("mine"),
+                CreateOrderTestBuildingTemplate("refinery"),
+            };
+            resources[1].BuildingType = BuildingType.Refinery;
+            foreach (Building resource in resources)
+            {
+                resource.OwnerInstanceID = "empire";
+                game.AttachNode(resource, planet);
+            }
+            planet.EnergyCapacity = planet.GetEnergyUsed() - 1;
+            Building yard = CreateOrderTestConstructionFacility("new-yard", "empire", 2);
+
+            bool canAccept = ManufacturingQueries.CanAcceptManufacturingOrder(
+                planet,
+                yard,
+                planet,
+                1,
+                "empire",
+                removedItems: resources.Take(retiredCount).ToArray(),
+                game: game
+            );
+
+            Assert.AreEqual(expected, canAccept);
+        }
+
         [Test]
         public void CanAcceptManufacturingOrder_StarfighterForBlockadedPlanet_ReturnsFalse()
         {

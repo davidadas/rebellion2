@@ -33,5 +33,10 @@ namespace Rebellion.Gameplay.GameEvents
 
             return _commands.ProcessScheduledEvents(game.GetEventPool());
         }
+
+        /// <summary>
+        /// Releases reservations after scheduled events and their reactions have completed.
+        /// </summary>
+        internal void ReleaseOfficerReservations() => _commands.ReleaseOfficerReservations();
     }
 }

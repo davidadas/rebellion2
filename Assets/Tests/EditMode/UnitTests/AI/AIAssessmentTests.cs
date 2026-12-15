@@ -11,11 +11,14 @@ using Rebellion.Game;
 using Rebellion.Game.Factions;
 using Rebellion.Game.FogOfWar;
 using Rebellion.Game.Galaxy;
+using Rebellion.Game.GameEvents;
 using Rebellion.Game.Missions;
 using Rebellion.Game.Scripting;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 using Rebellion.Tests.AI.Helpers;
+using ArgumentOutOfRangeException = global::System.ArgumentOutOfRangeException;
 
 namespace Rebellion.Tests.AI
 {
@@ -23,6 +26,28 @@ namespace Rebellion.Tests.AI
     [Category("RequiresMedia")]
     public class AIAssessmentTests
     {
+        [Test]
+        public void AvailableMissionParticipants_OfficerReservedByEvent_ExcludesOnlyFromAI()
+        {
+            GameRoot game = AITestSceneBuilder.CreateFleetPlanningGame(out Faction empire, out _);
+            PlanetSector sector = AITestSceneBuilder.AddSector(game, "sector");
+            Planet planet = AITestSceneBuilder.AddPlanet(game, sector, "planet", empire.InstanceID);
+            Officer reserved = EntityFactory.CreateOfficer("reserved", empire.InstanceID);
+            Officer available = EntityFactory.CreateOfficer("available", empire.InstanceID);
+            game.AttachNode(reserved, planet);
+            game.AttachNode(available, planet);
+            game.EventRuntime.ReserveOfficers(
+                "escort",
+                new EventOfficerReservation { OfficerInstanceIDs = new List<string> { "reserved" } }
+            );
+
+            AIAssessment assessment = AITestSceneBuilder.CreateContext(game, empire).Assessment;
+
+            CollectionAssert.AreEqual(new[] { available }, assessment.AvailableMissionParticipants);
+            Assert.IsFalse(assessment.CanAssignOfficerToPlanet(reserved, planet));
+            Assert.IsTrue(empire.IsAvailableMissionParticipant(reserved));
+        }
+
         [TestCase(nameof(AIAssessment.GetReadyFleetCombatValueAgainstCapitalShips))]
         [TestCase(nameof(AIAssessment.GetProjectedFleetCombatValueAgainstCapitalShips))]
         [TestCase(nameof(AIAssessment.GetReadyFleetRegimentCount))]
@@ -3417,7 +3442,11 @@ namespace Rebellion.Tests.AI
             game.AttachNode(inboundFleet, planet);
             game.AttachNode(inboundShip, inboundFleet);
             AITestSceneBuilder.RevealPlanet(game, empire, planet);
-            inboundShip.PrimaryWeapons[PrimaryWeaponType.Turbolaser][0] = 300;
+            inboundShip.SetPrimaryWeaponStrength(
+                HardpointWeaponType.Turbolaser,
+                TacticalWeaponArc.Forward,
+                300
+            );
 
             AIAssessment assessment = AITestSceneBuilder.CreateContext(game, empire).Assessment;
 
@@ -3651,7 +3680,7 @@ namespace Rebellion.Tests.AI
                     assessment.GetReadyFleetRegimentAttackStrength(fleet),
                 nameof(AIAssessment.GetProjectedFleetRegimentAttackStrength) =>
                     assessment.GetProjectedFleetRegimentAttackStrength(fleet),
-                _ => throw new System.ArgumentOutOfRangeException(nameof(query)),
+                _ => throw new ArgumentOutOfRangeException(nameof(query)),
             };
     }
 }

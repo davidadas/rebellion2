@@ -102,6 +102,7 @@ public sealed class FleetWindowView : MonoBehaviour, IPointerClickHandler, IDrop
     private Vector2 renameInputHomeSize;
     private TextMeshProUGUI renameSourceTextField;
     private bool scrollEventsBound;
+    private FleetWindowLayout appliedLayout;
 
     private readonly Dictionary<RectTransform, RectInt> layoutDefaults = new();
     private readonly Dictionary<
@@ -112,46 +113,50 @@ public sealed class FleetWindowView : MonoBehaviour, IPointerClickHandler, IDrop
     /// <summary>
     /// Gets the effective bounds of the window's editable controls.
     /// </summary>
-    public IReadOnlyDictionary<string, RectInt> LayoutRegions =>
-        new Dictionary<string, RectInt>
+    public IReadOnlyDictionary<string, WindowLayoutRegion> LayoutRegions =>
+        new Dictionary<string, WindowLayoutRegion>
         {
-            [nameof(FleetWindowLayout.FleetListArea)] = UILayout.GetSourceRect(
+            [nameof(FleetWindowLayout.FleetListArea)] = UILayout.GetLayoutRegion(
                 (RectTransform)fleetListScrollArea.transform,
                 transform
             ),
-            [nameof(FleetWindowLayout.UnitListArea)] = UILayout.GetSourceRect(
+            [nameof(FleetWindowLayout.UnitListArea)] = UILayout.GetLayoutRegion(
                 (RectTransform)detailItemsScrollArea.transform,
                 transform
             ),
-            [nameof(FleetWindowLayout.NameArea)] = UILayout.GetSourceRect(
+            [nameof(FleetWindowLayout.NameArea)] = UILayout.GetLayoutRegion(
                 fleetNameTextField.rectTransform,
                 transform
             ),
-            [nameof(FleetWindowLayout.CapacityLeftArea)] = UILayout.GetSourceRect(
+            [nameof(FleetWindowLayout.CapacityLeftArea)] = UILayout.GetLayoutRegion(
                 capacityLeftTextField.rectTransform,
                 transform
             ),
-            [nameof(FleetWindowLayout.CapacityRightArea)] = UILayout.GetSourceRect(
+            [nameof(FleetWindowLayout.CapacityRightArea)] = UILayout.GetLayoutRegion(
                 capacityRightTextField.rectTransform,
                 transform
             ),
-            [nameof(FleetWindowLayout.BannerArea)] = UILayout.GetSourceRect(
+            [nameof(FleetWindowLayout.DetailBackgroundArea)] = UILayout.GetLayoutRegion(
+                detailBackgroundImage.rectTransform,
+                transform
+            ),
+            [nameof(FleetWindowLayout.BannerArea)] = UILayout.GetLayoutRegion(
                 bannerImage.rectTransform,
                 transform
             ),
-            [nameof(FleetWindowLayout.CapitalShipsTabArea)] = UILayout.GetSourceRect(
+            [nameof(FleetWindowLayout.CapitalShipsTabArea)] = UILayout.GetLayoutRegion(
                 tabImages[0].rectTransform,
                 transform
             ),
-            [nameof(FleetWindowLayout.StarfightersTabArea)] = UILayout.GetSourceRect(
+            [nameof(FleetWindowLayout.StarfightersTabArea)] = UILayout.GetLayoutRegion(
                 tabImages[1].rectTransform,
                 transform
             ),
-            [nameof(FleetWindowLayout.RegimentsTabArea)] = UILayout.GetSourceRect(
+            [nameof(FleetWindowLayout.RegimentsTabArea)] = UILayout.GetLayoutRegion(
                 tabImages[2].rectTransform,
                 transform
             ),
-            [nameof(FleetWindowLayout.PersonnelTabArea)] = UILayout.GetSourceRect(
+            [nameof(FleetWindowLayout.PersonnelTabArea)] = UILayout.GetLayoutRegion(
                 tabImages[3].rectTransform,
                 transform
             ),
@@ -248,6 +253,7 @@ public sealed class FleetWindowView : MonoBehaviour, IPointerClickHandler, IDrop
     /// <param name="layout">The owning theme's optional window layout.</param>
     public void ApplyLayout(FleetWindowLayout layout)
     {
+        appliedLayout = layout;
         fleetListScrollArea.ApplySourceLayout(layout?.FleetListArea);
         detailItemsScrollArea.ApplySourceLayout(
             layout?.UnitListArea,
@@ -272,6 +278,12 @@ public sealed class FleetWindowView : MonoBehaviour, IPointerClickHandler, IDrop
             layout?.CapacityRightArea,
             layoutDefaults,
             textDefaults,
+            transform
+        );
+        UILayout.ApplySourceLayout(
+            detailBackgroundImage.rectTransform,
+            layout?.DetailBackgroundArea,
+            layoutDefaults,
             transform
         );
         foreach (
@@ -724,7 +736,7 @@ public sealed class FleetWindowView : MonoBehaviour, IPointerClickHandler, IDrop
             FleetListRowView row = GetFleetRowView(i);
             row.SetAvailableWidth(fleetListScrollArea.ViewportWidth);
             row.SetIndex(i);
-            row.Render(safeRows[i]);
+            row.Render(safeRows[i], appliedLayout);
         }
 
         for (int i = safeRows.Count; i < fleetRowViews.Count; i++)
@@ -793,6 +805,10 @@ public sealed class FleetWindowView : MonoBehaviour, IPointerClickHandler, IDrop
             StrategyUnitCardView item = GetDetailItemView(i);
             item.SetIndex(i);
             item.Render(safeItems[i]);
+            item.ApplyArtworkOffsets(
+                appliedLayout?.DetailCardBackgroundOffset,
+                appliedLayout?.DetailCardSelectionOffset
+            );
         }
 
         for (int i = safeItems.Count; i < detailItemViews.Count; i++)

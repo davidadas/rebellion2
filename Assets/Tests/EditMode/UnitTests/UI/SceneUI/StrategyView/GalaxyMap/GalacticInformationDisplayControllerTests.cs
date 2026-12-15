@@ -23,7 +23,6 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.GalaxyMap
         private TestActions _actions;
         private GalacticInformationDisplayController _controller;
         private GalacticInformationDisplayView _displayView;
-        private GalacticInformationLegendView _legendView;
         private List<string> _playedSounds;
         private GameObject _rootObject;
         private UIContext _uiContext;
@@ -48,7 +47,6 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.GalaxyMap
                 .InstantiatePrefab(_displayPrefabPath)
                 .GetComponent<GalacticInformationDisplayView>();
             _displayView.transform.SetParent(_rootObject.transform, false);
-            _legendView = _rootObject.GetComponentInChildren<GalacticInformationLegendView>(true);
             foreach (
                 GalacticInformationFrameView frame in _displayView.GetComponentsInChildren<GalacticInformationFrameView>(
                     true
@@ -66,11 +64,6 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.GalaxyMap
                 UIComponentTestHelper.InvokeLifecycle(submenu, "Awake");
             }
             UIComponentTestHelper.InvokeLifecycle(_displayView, "Awake");
-            UIComponentTestHelper.InvokeLifecycle(
-                _legendView.GetComponentInChildren<GalacticInformationFrameView>(true),
-                "Awake"
-            );
-            UIComponentTestHelper.InvokeLifecycle(_legendView, "Awake");
             _playedSounds = new List<string>();
             _actions = new TestActions();
             _controller = new GalacticInformationDisplayController(
@@ -78,7 +71,6 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.GalaxyMap
                 path => _playedSounds.Add(path)
             );
             _controller.Initialize(_actions);
-            _controller.BindLegendView(_legendView);
             _controller.BindDisplayView(_displayView);
         }
 

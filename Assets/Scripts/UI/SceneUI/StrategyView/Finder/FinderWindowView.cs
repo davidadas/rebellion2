@@ -11,6 +11,8 @@ using UnityEngine.UI;
 /// </summary>
 public sealed class FinderWindowView : MonoBehaviour
 {
+    private const int _firstFactionTabSlot = 1;
+
     [SerializeField]
     private RawImage backgroundImage;
 
@@ -55,6 +57,12 @@ public sealed class FinderWindowView : MonoBehaviour
 
     [SerializeField]
     private TMP_InputField labelInputField;
+
+    [SerializeField]
+    private ScrollRect tabScroll;
+
+    [SerializeField]
+    private RectMask2D tabMask;
 
     [SerializeField]
     private RawImage[] tabImageSlots = Array.Empty<RawImage>();
@@ -125,6 +133,11 @@ public sealed class FinderWindowView : MonoBehaviour
     private readonly List<Button> boundButtons = new List<Button>();
     private readonly List<UnityAction> boundButtonListeners = new List<UnityAction>();
     private readonly List<string> renderedRowIds = new List<string>();
+    private readonly List<(
+        RawImage Image,
+        RawImagePressVisual PressVisual,
+        Button Button
+    )> tabSlots = new List<(RawImage, RawImagePressVisual, Button)>();
 
     private FinderWindowRenderData lastData;
     private bool renderedAnyRows;
@@ -140,6 +153,40 @@ public sealed class FinderWindowView : MonoBehaviour
     private Texture[] defaultTwoButtonTextures = Array.Empty<Texture>();
     private Texture[] defaultFourButtonTextures = Array.Empty<Texture>();
     private Texture[] defaultTabTextures = Array.Empty<Texture>();
+    private FinderWindowLayout contentLayout;
+    private readonly Dictionary<RectTransform, RectInt> layoutDefaults = new();
+    private readonly Dictionary<
+        TMP_Text,
+        (TextOverflowModes Overflow, TextWrappingModes Wrapping)
+    > textDefaults = new();
+
+    /// <summary>
+    /// Gets the current text and results bounds in window source coordinates.
+    /// </summary>
+    public IReadOnlyDictionary<string, WindowLayoutRegion> LayoutRegions =>
+        new Dictionary<string, WindowLayoutRegion>
+        {
+            [nameof(FinderWindowLayout.TitleArea)] = UILayout.GetLayoutRegion(
+                titleTextField.rectTransform,
+                transform
+            ),
+            [nameof(FinderWindowLayout.SearchLabelArea)] = UILayout.GetLayoutRegion(
+                labelTextField.rectTransform,
+                transform
+            ),
+            [nameof(FinderWindowLayout.SearchArea)] = UILayout.GetLayoutRegion(
+                (RectTransform)labelInputField.transform,
+                transform
+            ),
+            [nameof(FinderWindowLayout.TabTitleArea)] = UILayout.GetLayoutRegion(
+                tabTitleTextField.rectTransform,
+                transform
+            ),
+            [nameof(FinderWindowLayout.ResultsArea)] = UILayout.GetLayoutRegion(
+                (RectTransform)rowsScrollArea.transform,
+                transform
+            ),
+        };
 
     /// <summary>
     /// Raised when an authored command button is pressed.
@@ -182,7 +229,7 @@ public sealed class FinderWindowView : MonoBehaviour
     public event Action<FinderWindowView, string> SearchTextChanged;
 
     /// <summary>
-    /// Raised when one authored tab is selected.
+    /// Raised when one Finder tab is selected.
     /// </summary>
     public event Action<FinderWindowView, int> TabSelected;
 
@@ -204,6 +251,35 @@ public sealed class FinderWindowView : MonoBehaviour
     {
         UnbindControls();
         Destroyed?.Invoke(this);
+    }
+
+    /// <summary>
+    /// Applies the optional title and search bounds and retains the mode-dependent results layout.
+    /// </summary>
+    /// <param name="layout">The owning faction's optional Finder layout.</param>
+    public void ApplyLayout(FinderWindowLayout layout)
+    {
+        contentLayout = layout;
+        UILayout.ApplyTextLayout(
+            titleTextField,
+            layout?.TitleArea,
+            layoutDefaults,
+            textDefaults,
+            transform
+        );
+        UILayout.ApplyTextLayout(
+            labelTextField,
+            layout?.SearchLabelArea,
+            layoutDefaults,
+            textDefaults,
+            transform
+        );
+        UILayout.ApplySourceLayout(
+            (RectTransform)labelInputField.transform,
+            layout?.SearchArea,
+            layoutDefaults,
+            transform
+        );
     }
 
     /// <summary>
@@ -240,7 +316,7 @@ public sealed class FinderWindowView : MonoBehaviour
     /// </summary>
     private void BindControls()
     {
-        BindTabButtons();
+        EnsureTabSlots(tabImageSlots.Length);
         BindDialogButtons(upperButtons);
         BindDialogButtons(twoButtons);
         BindDialogButtons(fourButtons);
@@ -307,14 +383,28 @@ public sealed class FinderWindowView : MonoBehaviour
     }
 
     /// <summary>
-    /// Binds each authored tab button to its stable slot index.
+    /// Registers the authored tabs once and creates more controls as the presentation grows.
     /// </summary>
-    private void BindTabButtons()
+    /// <param name="count">The number of tabs in the presentation.</param>
+    private void EnsureTabSlots(int count)
     {
-        for (int i = 0; i < tabButtons.Length; i++)
+        int requiredSlots = Math.Max(count, tabImageSlots.Length);
+        while (tabSlots.Count < requiredSlots)
         {
-            int tab = i;
-            BindButton(tabButtons[i], () => HandleTabSelected(tab));
+            int index = tabSlots.Count;
+            if (index < tabImageSlots.Length)
+            {
+                Button button = tabButtons[index];
+                tabSlots.Add((tabImageSlots[index], tabPressVisuals[index], button));
+                BindButton(button, () => HandleTabSelected(index));
+                continue;
+            }
+
+            RawImage image = Instantiate(tabImageSlots[_firstFactionTabSlot], tabScroll.content);
+            image.name = $"TabSlot{index}ButtonImage";
+            Button createdButton = image.GetComponent<Button>();
+            tabSlots.Add((image, image.GetComponent<RawImagePressVisual>(), createdButton));
+            BindButton(createdButton, () => HandleTabSelected(index));
         }
     }
 
@@ -525,7 +615,7 @@ public sealed class FinderWindowView : MonoBehaviour
     /// <param name="button">The authored button control.</param>
     /// <param name="defaultTexture">The authored fallback texture.</param>
     /// <param name="data">The resolved command presentation.</param>
-    private static void RenderDialogButton(
+    private void RenderDialogButton(
         RawImage image,
         RawImagePressVisual pressVisual,
         Button button,
@@ -541,27 +631,9 @@ public sealed class FinderWindowView : MonoBehaviour
             return;
         }
 
-        ApplyButtonLayout(image, data.SourceRect, texture);
+        UILayout.ApplyImageLayout(image, data.SourceRect, layoutDefaults, texture);
         pressVisual.SetInteractiveTextures(texture, data.PressedTexture ?? texture);
         button.interactable = true;
-    }
-
-    /// <summary>
-    /// Applies configured source bounds or preserves authored right alignment.
-    /// </summary>
-    /// <param name="image">The authored button image.</param>
-    /// <param name="sourceRect">The optional configured source bounds.</param>
-    /// <param name="texture">The resolved button texture.</param>
-    private static void ApplyButtonLayout(RawImage image, RectInt? sourceRect, Texture texture)
-    {
-        if (!sourceRect.HasValue)
-        {
-            UILayout.SetRightAlignedImageSize(image, texture);
-            return;
-        }
-
-        RectInt rect = sourceRect.Value;
-        UILayout.SetSourceRect(image.rectTransform, rect.x, rect.y, rect.width, rect.height);
     }
 
     /// <summary>
@@ -606,34 +678,55 @@ public sealed class FinderWindowView : MonoBehaviour
     }
 
     /// <summary>
-    /// Renders projected tab artwork into the authored tab slots.
+    /// Renders projected tab artwork and exposes scrolling when the row exceeds the viewport.
     /// </summary>
     /// <param name="data">The current Finder presentation.</param>
     private void RenderTabs(FinderWindowRenderData data)
     {
-        if (data.Tabs.Count > tabImageSlots.Length || data.Tabs.Count > tabButtons.Length)
-        {
-            throw new MissingReferenceException(
-                $"{name} cannot render {data.Tabs.Count} Finder tabs."
-            );
-        }
+        EnsureTabSlots(data.Tabs.Count);
+        float contentWidth = tabScroll.viewport.rect.width;
 
         for (int i = 0; i < data.Tabs.Count; i++)
         {
-            RawImage image = tabImageSlots[i];
-            ApplyTabLayout(image, i, data.Mode);
-            Texture texture = data.Tabs[i].Texture ?? defaultTabTextures[i];
-            tabPressVisuals[i]
-                .SetInteractiveTextures(texture, data.Tabs[i].PressedTexture ?? texture);
-            tabButtons[i].interactable = texture != null;
+            var slot = tabSlots[i];
+            contentWidth = Mathf.Max(
+                contentWidth,
+                ApplyTabLayout(slot.Image, i, data.Mode, data.Tabs[i].Offset)
+            );
+            int fallbackSlot = i < defaultTabTextures.Length ? i : _firstFactionTabSlot;
+            Texture texture = data.Tabs[i].Texture ?? defaultTabTextures[fallbackSlot];
+            slot.PressVisual.SetInteractiveTextures(
+                texture,
+                data.Tabs[i].PressedTexture ?? texture
+            );
+            slot.Button.interactable = texture != null;
         }
 
-        for (int i = data.Tabs.Count; i < tabImageSlots.Length; i++)
+        for (int i = data.Tabs.Count; i < tabSlots.Count; i++)
         {
-            tabImageSlots[i].gameObject.SetActive(false);
-            tabButtons[i].interactable = false;
+            tabSlots[i].Image.gameObject.SetActive(false);
+            tabSlots[i].Button.interactable = false;
         }
+
+        RectTransform content = tabScroll.content;
+        content.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, contentWidth);
+        float minimumX = tabScroll.viewport.rect.width - contentWidth;
+        content.anchoredPosition = new Vector2(
+            Mathf.Clamp(content.anchoredPosition.x, minimumX, 0f),
+            0f
+        );
+        bool overflows = minimumX < 0f;
+        tabMask.enabled = overflows;
+        tabScroll.enabled = overflows;
+        tabScroll.horizontalScrollbar.gameObject.SetActive(overflows);
     }
+
+    /// <summary>
+    /// Finds the semantic slot occupied by a rendered tab image.
+    /// </summary>
+    /// <param name="image">The image to identify.</param>
+    /// <returns>The slot index, or -1 for images outside the tab bar.</returns>
+    public int GetTabIndex(RawImage image) => tabSlots.FindIndex(slot => slot.Image == image);
 
     /// <summary>
     /// Renders the active tab title using the authored mode-specific typography template.
@@ -649,6 +742,14 @@ public sealed class FinderWindowView : MonoBehaviour
             template.color,
             UILayout.GetSourceRect(template.rectTransform)
         );
+        if (contentLayout?.TabTitleArea is SourceRectLayout area)
+            UILayout.ApplyTextLayout(
+                tabTitleTextField,
+                area,
+                layoutDefaults,
+                textDefaults,
+                transform
+            );
     }
 
     /// <summary>
@@ -692,7 +793,10 @@ public sealed class FinderWindowView : MonoBehaviour
         if (activeRowTemplate == template && rowsList != null)
             return rowsList;
 
-        rowsList?.Clear();
+        if (rowsList == null)
+            ClearCopiedResultRows();
+        else
+            rowsList.Clear();
         activeRowTemplate = template;
         rowsList = new SelectableListView<FinderWindowRowView, FinderWindowRowRenderData>(
             rowsScrollArea,
@@ -705,6 +809,32 @@ public sealed class FinderWindowView : MonoBehaviour
             transform
         );
         return rowsList;
+    }
+
+    /// <summary>
+    /// Removes generated result rows from a copied window while keeping its authored row templates.
+    /// </summary>
+    private void ClearCopiedResultRows()
+    {
+        foreach (
+            FinderWindowRowView row in rowsScrollArea.ContentRoot.GetComponentsInChildren<FinderWindowRowView>(
+                true
+            )
+        )
+        {
+            if (
+                row == rowTemplate
+                || row == personnelRowTemplate
+                || row == personnelPanelRowTemplate
+            )
+                continue;
+
+            row.gameObject.SetActive(false);
+            if (Application.isPlaying)
+                Destroy(row.gameObject);
+            else
+                DestroyImmediate(row.gameObject);
+        }
     }
 
     /// <summary>
@@ -743,7 +873,13 @@ public sealed class FinderWindowView : MonoBehaviour
     {
         RectInt rowsClip = UILayout.GetSourceRect(GetRowsClipTemplate(mode, panel));
         RectInt scrollbar = UILayout.GetSourceRect(GetScrollbarTemplate(mode, panel));
-        RectInt bounds = Union(rowsClip, scrollbar);
+        RectInt templateBounds = Union(rowsClip, scrollbar);
+        SourceRectLayout area = contentLayout?.ResultsArea;
+        RectInt bounds =
+            area == null
+                ? templateBounds
+                : new RectInt(area.X, area.Y, Mathf.Max(1, area.Width), Mathf.Max(1, area.Height));
+        Vector2Int resize = bounds.size - templateBounds.size;
         UILayout.SetSourceRect(
             rowsScrollArea.transform as RectTransform,
             bounds.x,
@@ -752,10 +888,13 @@ public sealed class FinderWindowView : MonoBehaviour
             bounds.height
         );
         rowsScrollArea.SetLayout(
-            new Vector2(rowsClip.x - bounds.x, rowsClip.y - bounds.y),
-            new Vector2(rowsClip.width, rowsClip.height),
-            new Vector2(scrollbar.x - bounds.x, scrollbar.y - bounds.y),
-            new Vector2(scrollbar.width, scrollbar.height)
+            rowsClip.position - templateBounds.position,
+            new Vector2(
+                Mathf.Max(1, rowsClip.width + resize.x),
+                Mathf.Max(1, rowsClip.height + resize.y)
+            ),
+            scrollbar.position - templateBounds.position + new Vector2Int(resize.x, 0),
+            new Vector2(scrollbar.width, Mathf.Max(1, scrollbar.height + resize.y))
         );
     }
 
@@ -863,7 +1002,9 @@ public sealed class FinderWindowView : MonoBehaviour
     /// <param name="image">The tab image to position.</param>
     /// <param name="index">The authored tab slot index.</param>
     /// <param name="mode">The active Finder category.</param>
-    private void ApplyTabLayout(RawImage image, int index, FinderMode mode)
+    /// <param name="offset">The authored displacement from this mode's slot.</param>
+    /// <returns>The right edge of the tab in the scroll content's source space.</returns>
+    private int ApplyTabLayout(RawImage image, int index, FinderMode mode, Vector2Int offset)
     {
         RectTransform[] templates = GetTabLayoutTemplates(mode);
         RectInt first = UILayout.GetSourceRect(templates[0]);
@@ -875,7 +1016,14 @@ public sealed class FinderWindowView : MonoBehaviour
             rect = new RectInt(first.x + index * tabPitch, first.y, first.width, first.height);
         }
 
-        UILayout.SetSourceRect(image.rectTransform, rect.x, rect.y, rect.width, rect.height);
+        UILayout.SetSourceRect(
+            image.rectTransform,
+            rect.x + offset.x,
+            rect.y + offset.y,
+            rect.width,
+            rect.height
+        );
+        return rect.xMax + offset.x;
     }
 
     /// <summary>
@@ -1003,7 +1151,17 @@ public sealed class FinderWindowView : MonoBehaviour
         VerifyText(labelTextField, "LabelTextField");
         if (labelInputField == null || labelInputField.textComponent == null)
             throw new MissingReferenceException($"{name}/LabelInputField is incomplete.");
+        if (
+            tabScroll == null
+            || tabScroll.viewport == null
+            || tabScroll.content == null
+            || tabScroll.horizontalScrollbar == null
+            || tabMask == null
+        )
+            throw new MissingReferenceException($"{name}/TabsViewport is incomplete.");
         VerifyButtonLayout("Tab", tabImageSlots, tabPressVisuals, tabButtons);
+        if (tabImageSlots.Length <= _firstFactionTabSlot)
+            throw new MissingReferenceException($"{name}/Faction tab template is missing.");
         VerifyTabLayoutTemplates("Default", defaultTabSlotTemplates);
         VerifyTabLayoutTemplates("Compact", compactTabSlotTemplates);
         VerifyText(tabTitleTextField, "TabTitleTextField");

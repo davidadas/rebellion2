@@ -1422,36 +1422,6 @@ namespace Rebellion.Game.FogOfWar
         }
 
         /// <summary>
-        /// Updates ownership in an existing planet snapshot without creating new intelligence.
-        /// </summary>
-        /// <param name="faction">The faction whose existing snapshot is updated.</param>
-        /// <param name="planet">The planet whose ownership changed.</param>
-        /// <param name="sector">The sector containing the planet.</param>
-        public void UpdateKnownPlanetOwnershipSnapshot(
-            Faction faction,
-            Planet planet,
-            PlanetSector sector
-        )
-        {
-            if (faction == null || planet == null || sector == null)
-                return;
-
-            if (
-                !faction.Fog.Snapshots.TryGetValue(
-                    sector.InstanceID,
-                    out PlanetSectorSnapshot sectorSnapshot
-                )
-                || !sectorSnapshot.Planets.TryGetValue(
-                    planet.InstanceID,
-                    out PlanetSnapshot snapshot
-                )
-            )
-                return;
-
-            UpdatePlanetOwnership(planet, snapshot);
-        }
-
-        /// <summary>
         /// Updates ownership on a known planet and its known buildings.
         /// </summary>
         /// <param name="planet">The authoritative planet containing the current ownership.</param>

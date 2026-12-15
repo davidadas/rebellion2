@@ -7,6 +7,8 @@ using Rebellion.Util.Serialization;
 [PersistableObject]
 public class FinderWindowTheme
 {
+    public FinderWindowLayout Layout { get; set; }
+
     public WindowButtonImageTheme AllSystemsButton { get; set; }
 
     public WindowButtonImageTheme SystemsButton { get; set; }
@@ -64,6 +66,19 @@ public class FinderWindowTheme
     public string TwoButtonStripImagePath { get; set; }
 
     public string FourButtonStripImagePath { get; set; }
+}
+
+/// <summary>
+/// Defines the Finder title, search controls, and results layout.
+/// </summary>
+[PersistableObject]
+public class FinderWindowLayout
+{
+    public SourceRectLayout TitleArea { get; set; }
+    public SourceRectLayout SearchLabelArea { get; set; }
+    public SourceRectLayout SearchArea { get; set; }
+    public SourceRectLayout TabTitleArea { get; set; }
+    public SourceRectLayout ResultsArea { get; set; }
 }
 
 /// <summary>

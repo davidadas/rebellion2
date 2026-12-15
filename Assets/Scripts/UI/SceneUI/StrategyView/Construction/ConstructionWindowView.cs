@@ -208,70 +208,70 @@ public sealed class ConstructionWindowView
     /// <summary>
     /// Gets the effective bounds of the window's editable controls.
     /// </summary>
-    public IReadOnlyDictionary<string, RectInt> LayoutRegions =>
-        new Dictionary<string, RectInt>
+    public IReadOnlyDictionary<string, WindowLayoutRegion> LayoutRegions =>
+        new Dictionary<string, WindowLayoutRegion>
         {
-            [nameof(ConstructionWindowLayout.ItemImageArea)] = UILayout.GetSourceRect(
+            [nameof(ConstructionWindowLayout.ItemImageArea)] = UILayout.GetLayoutRegion(
                 selectedItemImage.rectTransform,
                 transform
             ),
-            [nameof(ConstructionWindowLayout.NameArea)] = UILayout.GetSourceRect(
+            [nameof(ConstructionWindowLayout.NameArea)] = UILayout.GetLayoutRegion(
                 selectedNameTextField.rectTransform,
                 transform
             ),
-            [nameof(ConstructionWindowLayout.CountLabelArea)] = UILayout.GetSourceRect(
+            [nameof(ConstructionWindowLayout.CountLabelArea)] = UILayout.GetLayoutRegion(
                 buildCountLabelTextField.rectTransform,
                 transform
             ),
-            [nameof(ConstructionWindowLayout.CountInputArea)] = UILayout.GetSourceRect(
+            [nameof(ConstructionWindowLayout.CountInputArea)] = UILayout.GetLayoutRegion(
                 (RectTransform)buildCountInputField.transform,
                 transform
             ),
-            [nameof(ConstructionWindowLayout.IncrementButtonArea)] = UILayout.GetSourceRect(
+            [nameof(ConstructionWindowLayout.IncrementButtonArea)] = UILayout.GetLayoutRegion(
                 incrementButtonImage.rectTransform,
                 transform
             ),
-            [nameof(ConstructionWindowLayout.DecrementButtonArea)] = UILayout.GetSourceRect(
+            [nameof(ConstructionWindowLayout.DecrementButtonArea)] = UILayout.GetLayoutRegion(
                 decrementButtonImage.rectTransform,
                 transform
             ),
-            [nameof(ConstructionWindowLayout.ConstructionCostArea)] = UILayout.GetSourceRect(
+            [nameof(ConstructionWindowLayout.ConstructionCostArea)] = UILayout.GetLayoutRegion(
                 constructionCostTextField.rectTransform,
                 transform
             ),
-            [nameof(ConstructionWindowLayout.MaintenanceCostArea)] = UILayout.GetSourceRect(
+            [nameof(ConstructionWindowLayout.MaintenanceCostArea)] = UILayout.GetLayoutRegion(
                 maintenanceCostTextField.rectTransform,
                 transform
             ),
-            [nameof(ConstructionWindowLayout.CompletionLabelArea)] = UILayout.GetSourceRect(
+            [nameof(ConstructionWindowLayout.CompletionLabelArea)] = UILayout.GetLayoutRegion(
                 completionLabelTextField.rectTransform,
                 transform
             ),
-            [nameof(ConstructionWindowLayout.CompletionValueArea)] = UILayout.GetSourceRect(
+            [nameof(ConstructionWindowLayout.CompletionValueArea)] = UILayout.GetLayoutRegion(
                 completionValueTextField.rectTransform,
                 transform
             ),
-            [nameof(ConstructionWindowLayout.DeploymentLabelArea)] = UILayout.GetSourceRect(
+            [nameof(ConstructionWindowLayout.DeploymentLabelArea)] = UILayout.GetLayoutRegion(
                 deploymentLabelTextField.rectTransform,
                 transform
             ),
-            [nameof(ConstructionWindowLayout.DeploymentValueArea)] = UILayout.GetSourceRect(
+            [nameof(ConstructionWindowLayout.DeploymentValueArea)] = UILayout.GetLayoutRegion(
                 deploymentValueTextField.rectTransform,
                 transform
             ),
-            [nameof(ConstructionWindowLayout.DropdownButtonArea)] = UILayout.GetSourceRect(
+            [nameof(ConstructionWindowLayout.DropdownButtonArea)] = UILayout.GetLayoutRegion(
                 dropdownButtonImage.rectTransform,
                 transform
             ),
-            [nameof(ConstructionWindowLayout.InfoButtonArea)] = UILayout.GetSourceRect(
+            [nameof(ConstructionWindowLayout.InfoButtonArea)] = UILayout.GetLayoutRegion(
                 infoButtonImage.rectTransform,
                 transform
             ),
-            [nameof(ConstructionWindowLayout.OkButtonArea)] = UILayout.GetSourceRect(
+            [nameof(ConstructionWindowLayout.OkButtonArea)] = UILayout.GetLayoutRegion(
                 okButtonImage.rectTransform,
                 transform
             ),
-            [nameof(ConstructionWindowLayout.CancelButtonArea)] = UILayout.GetSourceRect(
+            [nameof(ConstructionWindowLayout.CancelButtonArea)] = UILayout.GetLayoutRegion(
                 cancelButtonImage.rectTransform,
                 transform
             ),

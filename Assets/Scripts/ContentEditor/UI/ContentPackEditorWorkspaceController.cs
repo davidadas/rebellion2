@@ -5,7 +5,11 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Xml.Linq;
+using Rebellion.Game;
 using Rebellion.Game.Messages;
+using Rebellion.Game.ShipComponents;
+using Rebellion.Game.Units;
 using UnityEngine;
 
 /// <summary>
@@ -18,6 +22,7 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
     private ContentAssets assets;
 
     public ContentPackEditorProject Project => session.Project;
+    internal bool IsEditingCapitalShip => session.Selection.Record?.Kind == nameof(CapitalShip);
 
     /// <summary>
     /// Connects the workspace's semantic editing requests to their application owner.
@@ -34,7 +39,6 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
         view.AddSectorRequested += AddSector;
         view.AddPlanetRequested += AddPlanet;
         view.AddMessageRequested += AddMessage;
-        view.AddMissionArticleRequested += AddMissionArticle;
         view.MissionReportOverrideRequested += SetMissionReportOverride;
         view.AddNamePoolRequested += AddNamePool;
         view.RemoveMessageRequested += RemoveMessage;
@@ -47,7 +51,13 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
         view.FieldValidationRequested += ValidateField;
         view.SectionInheritanceResetRequested += ResetSectionInheritance;
         view.CollectionAddRequested += AddCollectionEntry;
+        view.ShipComponentAddRequested += AddShipComponent;
+        view.ShipComponentRemoveRequested += RemoveShipComponent;
+        view.ShipComponentMoved += MoveShipComponent;
+        view.ShipBoundsSubmitted += SetShipBounds;
+        view.HardpointArcSubmitted += SetHardpointFiringArc;
         view.CollectionRemoveRequested += RemoveCollectionEntry;
+        view.TraitModifierTypeRequested += SetTraitModifierType;
         view.CollectionQuantitiesSubmitted += ApplyCollectionQuantities;
         view.MapEditStarted += session.BeginMapEdit;
         view.MapMoved += MoveRecord;
@@ -222,9 +232,99 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
     /// Adds an independent setup entry through project history.
     /// </summary>
     /// <param name="collection">The destination collection.</param>
-    private void AddCollectionEntry(ContentPackEditorCollection collection)
+    /// <param name="entry">The new collection entry.</param>
+    private void AddCollectionEntry(ContentPackEditorCollection collection, XElement entry)
     {
-        Project.AddCollectionEntry(collection);
+        Project.AddCollectionEntry(collection, entry);
+        view.RefreshInspector();
+    }
+
+    /// <summary>
+    /// Adds a component through project history before the form selects it.
+    /// </summary>
+    /// <param name="record">The ship being edited.</param>
+    /// <param name="kind">The selected component type.</param>
+    /// <param name="position">The selected position on the hull, when available.</param>
+    /// <param name="facing">The initial bearing for a hardpoint.</param>
+    /// <returns>The installed component.</returns>
+    private XElement AddShipComponent(
+        ContentPackEditorRecord record,
+        string kind,
+        System.Numerics.Vector3? position,
+        float facing
+    ) => Project.AddShipComponent(record, kind, position, facing);
+
+    /// <summary>
+    /// Removes a component through project history.
+    /// </summary>
+    /// <param name="record">The ship being edited.</param>
+    /// <param name="component">The component to remove.</param>
+    private void RemoveShipComponent(ContentPackEditorRecord record, XElement component) =>
+        Project.RemoveShipComponent(record, component);
+
+    /// <summary>
+    /// Commits the authored component placement through project history.
+    /// </summary>
+    /// <param name="record">The record being edited.</param>
+    /// <param name="component">The component being edited.</param>
+    /// <param name="position">The placement in authored ship coordinates.</param>
+    /// <param name="attachment">The new model node when changing attachment.</param>
+    private void MoveShipComponent(
+        ContentPackEditorRecord record,
+        XElement component,
+        System.Numerics.Vector3? position,
+        string attachment
+    )
+    {
+        Project.MoveShipComponent(record, component, position, attachment);
+        view.RefreshInspector();
+    }
+
+    /// <summary>
+    /// Saves the box and refreshes the inspector after the completed edit.
+    /// </summary>
+    /// <param name="record">The ship being edited.</param>
+    /// <param name="component">The installed part, or null for hull bounds.</param>
+    /// <param name="bounds">The authored box, or null to clear it.</param>
+    private void SetShipBounds(
+        ContentPackEditorRecord record,
+        XElement component,
+        ComponentBounds bounds
+    )
+    {
+        Project.SetShipBounds(record, component, bounds);
+        view.RefreshInspector();
+    }
+
+    /// <summary>
+    /// Writes an arc edit through project history and refreshes the tools.
+    /// </summary>
+    /// <param name="record">The ship being edited.</param>
+    /// <param name="mount">The edited hardpoint.</param>
+    /// <param name="coverage">The new coverage, or null to restore the default.</param>
+    private void SetHardpointFiringArc(
+        ContentPackEditorRecord record,
+        XElement mount,
+        IReadOnlyList<FiringArcSector> coverage
+    )
+    {
+        Project.SetHardpointFiringArc(record, mount, coverage);
+        view.RefreshInspector();
+    }
+
+    /// <summary>
+    /// Changes a trait modifier's operation through project history and refreshes its value control.
+    /// </summary>
+    /// <param name="record">The owning trait.</param>
+    /// <param name="modifier">The selected modifier row.</param>
+    /// <param name="percentage">Whether the row applies a percentage.</param>
+    private void SetTraitModifierType(
+        ContentPackEditorRecord record,
+        XElement modifier,
+        bool percentage
+    )
+    {
+        Project.SetTraitModifierType(record, modifier, percentage);
         view.RefreshInspector();
     }
 
@@ -265,34 +365,85 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
     /// <param name="issue">The failure and its authoring location.</param>
     private void ShowValidationIssue(ContentEditorValidationIssue issue)
     {
+        if (issue.DocumentAddress == null)
+            return;
         ContentPackEditorCatalog catalog = Project
             ?.GetCatalogs()
             .FirstOrDefault(item => item.Document.Address == issue.DocumentAddress);
         ContentPackEditorField source = issue.Field;
+        if (issue.EventRecordKey != null)
+        {
+            ContentPackEditorRecord eventRecord = catalog?.Records.FirstOrDefault(record =>
+                record.Key == issue.EventRecordKey
+            );
+            if (eventRecord != null)
+                view.ShowUnconnectedEvent(eventRecord);
+            return;
+        }
         if (catalog != null && source == null)
         {
             view.ShowValidationDocument(catalog, issue.Section);
             return;
         }
-        ContentPackEditorField field = catalog
+        ContentPackEditorRecord record = catalog
             ?.Records.SelectMany(record => new[] { record }.Concat(record.Planets))
-            .Where(record => record.Key == source.Record.Key)
-            .SelectMany(record => record.GetFields())
+            .FirstOrDefault(record => source != null && record.Key == source.Record.Key);
+        ContentPackEditorField field =
+            record == null ? null : ResolveValidationField(record, source);
+        if (field == null)
+        {
+            view.RenderStatus(
+                "That content changed after validation. Validate the pack again.",
+                true,
+                view.RequestPackValidation,
+                "Validate again"
+            );
+            return;
+        }
+        view.ShowField(field, issue.FieldError);
+    }
+
+    /// <summary>
+    /// Resolves a validation field from the live project or the unchanged XML of a snapshot.
+    /// </summary>
+    /// <param name="record">The current record that owns the setting.</param>
+    /// <param name="source">The field reported by validation.</param>
+    /// <returns>The current editable field if its location can be resolved.</returns>
+    private static ContentPackEditorField ResolveValidationField(
+        ContentPackEditorRecord record,
+        ContentPackEditorField source
+    )
+    {
+        if (record.Element == source.Record.Element)
+            return source;
+
+        if (record.Kind == nameof(GameGenerationConfig))
+        {
+            if (
+                source.Container == null
+                || !XNode.DeepEquals(record.Element, source.Record.Element)
+            )
+                return null;
+            XElement owner = ContentEditorXmlScope.FindInCopy(
+                source.Container,
+                record.Element.Document
+            );
+            return record
+                .GetFields(owner)
+                .FirstOrDefault(candidate =>
+                    candidate.Container == owner
+                    && candidate.MemberName == source.MemberName
+                    && candidate.XmlAttributeName == source.XmlAttributeName
+                );
+        }
+        return record
+            .GetFields()
             .FirstOrDefault(candidate =>
                 candidate.Name == source.Name
                 && candidate.MemberName == source.MemberName
                 && candidate.XmlAttributeName == source.XmlAttributeName
                 && candidate.SectionPath.SequenceEqual(source.SectionPath)
             );
-        if (field == null)
-        {
-            view.RenderStatus(
-                "That content changed after validation. Validate the pack again.",
-                true
-            );
-            return;
-        }
-        view.ShowField(field, issue.FieldError);
     }
 
     /// <summary>
@@ -346,8 +497,18 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
     /// <param name="scope">The block being edited.</param>
     /// <param name="text">The replacement XML.</param>
     /// <param name="scopeIndex">The visible scope to retain.</param>
-    private void ApplyXml(ContentEditorXmlScope scope, string text, int scopeIndex) =>
-        view.ShowAppliedXml(Project.SetXml(scope, text), scopeIndex, scope.IsAuthoredDocument);
+    private void ApplyXml(ContentEditorXmlScope scope, string text, int scopeIndex)
+    {
+        ContentPackEditorRecord updated =
+            scope?.Record.Kind == "GameEvent"
+                ? Project.SetEventXml(
+                    scope.Record,
+                    text,
+                    replacement => view.StoreAppliedEventLayout(scope.Record, replacement)
+                )
+                : Project.SetXml(scope, text);
+        view.ShowAppliedXml(updated, scopeIndex, scope.IsAuthoredDocument);
+    }
 
     /// <summary>
     /// Creates an independent copy through the project identity and history rules.
@@ -418,23 +579,6 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
     private void AddMessage(ContentPackEditorRecord faction, MessageType type)
     {
         ContentPackEditorField title = Project.AddFactionMessage(faction, type);
-        view.RenderProject(Project, assets);
-        view.FocusField(title);
-    }
-
-    /// <summary>
-    /// Adds a mission article and focuses its title in the current faction presentation.
-    /// </summary>
-    /// <param name="catalog">The linked faction encyclopedia.</param>
-    /// <param name="theme">The owning faction theme.</param>
-    /// <param name="missionID">The mission identifier.</param>
-    private void AddMissionArticle(
-        ContentPackEditorCatalog catalog,
-        ContentPackEditorRecord theme,
-        string missionID
-    )
-    {
-        ContentPackEditorField title = Project.AddMissionArticle(catalog, theme, missionID);
         view.RenderProject(Project, assets);
         view.FocusField(title);
     }
@@ -532,7 +676,6 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
         view.AddSectorRequested -= AddSector;
         view.AddPlanetRequested -= AddPlanet;
         view.AddMessageRequested -= AddMessage;
-        view.AddMissionArticleRequested -= AddMissionArticle;
         view.MissionReportOverrideRequested -= SetMissionReportOverride;
         view.AddNamePoolRequested -= AddNamePool;
         view.RemoveMessageRequested -= RemoveMessage;
@@ -545,7 +688,13 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
         view.FieldValidationRequested -= ValidateField;
         view.SectionInheritanceResetRequested -= ResetSectionInheritance;
         view.CollectionAddRequested -= AddCollectionEntry;
+        view.ShipComponentAddRequested -= AddShipComponent;
+        view.ShipComponentRemoveRequested -= RemoveShipComponent;
+        view.ShipComponentMoved -= MoveShipComponent;
+        view.ShipBoundsSubmitted -= SetShipBounds;
+        view.HardpointArcSubmitted -= SetHardpointFiringArc;
         view.CollectionRemoveRequested -= RemoveCollectionEntry;
+        view.TraitModifierTypeRequested -= SetTraitModifierType;
         view.CollectionQuantitiesSubmitted -= ApplyCollectionQuantities;
         view.MapEditStarted -= session.BeginMapEdit;
         view.MapMoved -= MoveRecord;

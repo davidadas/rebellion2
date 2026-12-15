@@ -32,7 +32,8 @@ public sealed class MessagesWindowView : MonoBehaviour, ICancelable
     /// <summary>
     /// Gets the named source rectangles of the message detail panel.
     /// </summary>
-    public IReadOnlyDictionary<string, RectInt> LayoutRegions => detailPanel.LayoutRegions;
+    public IReadOnlyDictionary<string, WindowLayoutRegion> LayoutRegions =>
+        detailPanel.LayoutRegions;
 
     /// <summary>
     /// Raised when the owning strategy window should close.
@@ -124,7 +125,8 @@ public sealed class MessagesWindowView : MonoBehaviour, ICancelable
     /// </summary>
     /// <param name="member">The layout member to inspect.</param>
     /// <returns>Whether that region is displayed.</returns>
-    public bool IsRegionVisible(string member) => detailPanel.IsRegionVisible(member);
+    public bool IsRegionVisible(string member) =>
+        renderedDetail && detailPanel.IsRegionVisible(member);
 
     /// <summary>
     /// Applies the faction's optional message layout to the detail panel.

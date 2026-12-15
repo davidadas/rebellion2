@@ -59,7 +59,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             WriteFixtureFile(
                 "Data/starfighters.xml",
                 "<Starfighters><Starfighter><TypeID>FIGHTER</TypeID>"
-                    + "<Roles><StarfighterRole>Bomber</StarfighterRole></Roles>"
+                    + "<Role>Bomber</Role>"
                     + "</Starfighter></Starfighters>"
             );
             UpdateBaseFactionDefinition(faction =>

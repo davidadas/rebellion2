@@ -85,12 +85,17 @@ public sealed class ContentEditorArtworkEditTarget
 
     internal bool IsEditorSelected => editorSelected;
 
+    internal bool IsSelectedForPlacement => editorSelected || IsSelected;
+
     internal bool IsContentRegion { get; set; }
 
     internal IReadOnlyList<ContentEditorArtworkPlacement> Placements => placements;
 
     private bool IsSelected => EventSystem.current?.currentSelectedGameObject == gameObject;
     private bool UsesAuthoredHitArea => placementText != null || interactionArea != null;
+
+    internal bool IsBackdrop =>
+        IsGalaxyBackdrop || releasedField?.Container?.Name == nameof(WindowBackgroundArtwork);
 
     internal bool IsGalaxyBackdrop =>
         releasedField?.MemberName == nameof(GalaxyBackground.ImagePath)
@@ -228,6 +233,31 @@ public sealed class ContentEditorArtworkEditTarget
         placementText.OnPreRenderText += UpdateTextGeometry;
         placementText.ForceMeshUpdate(ignoreActiveState: true);
         SetHovered(false);
+    }
+
+    /// <summary>
+    /// Moves a visible control while retaining its existing artwork bindings.
+    /// </summary>
+    /// <param name="placement">The control's editable position.</param>
+    /// <param name="onOpened">Opens the position fields when the control has no artwork fields.</param>
+    internal void BindControlPlacement(
+        ContentEditorArtworkPlacement placement,
+        Action<ContentPackEditorField> onOpened
+    )
+    {
+        if (Field == null)
+            Bind(
+                placement.XField,
+                placement.XField,
+                onOpened,
+                default,
+                default,
+                null,
+                new[] { placement }
+            );
+        else
+            placements = new[] { placement };
+        IsContentRegion = true;
     }
 
     /// <summary>
@@ -472,8 +502,8 @@ public sealed class ContentEditorArtworkEditTarget
     public void OnPointerEnter(PointerEventData eventData)
     {
         if (
-            UsesAuthoredHitArea
-            && GetComponentInParent<ContentEditorArtworkWindowPreview>() is { } preview
+            GetComponentInParent<ContentEditorArtworkWindowPreview>() is { } preview
+            && (UsesAuthoredHitArea || preview.SelectOnSingleClick)
         )
         {
             preview.OnPointerMove(eventData);
@@ -493,8 +523,8 @@ public sealed class ContentEditorArtworkEditTarget
     public void OnPointerExit(PointerEventData eventData)
     {
         if (
-            !UsesAuthoredHitArea
-            || GetComponentInParent<ContentEditorArtworkWindowPreview>() == null
+            GetComponentInParent<ContentEditorArtworkWindowPreview>() is not { } preview
+            || !UsesAuthoredHitArea && !preview.SelectOnSingleClick
         )
             SetHovered(false);
     }
@@ -519,22 +549,8 @@ public sealed class ContentEditorArtworkEditTarget
         if (IsPreviewDragging)
             return;
         if (
-            eventData?.button == PointerEventData.InputButton.Left
-            && GetComponentInParent<ContentEditorArtworkWindowPreview>()
-                is { SelectOnSingleClick: true } editor
-            && !UsesAuthoredHitArea
-        )
-        {
-            Select(this);
-            if (editor.TrySelectArtwork(Field))
-            {
-                eventData.Use();
-                return;
-            }
-        }
-        if (
-            UsesAuthoredHitArea
-            && GetComponentInParent<ContentEditorArtworkWindowPreview>() is { } preview
+            GetComponentInParent<ContentEditorArtworkWindowPreview>() is { } preview
+            && (UsesAuthoredHitArea || preview.SelectOnSingleClick)
         )
         {
             preview.OnPointerClick(eventData);

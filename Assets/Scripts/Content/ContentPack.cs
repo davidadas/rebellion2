@@ -119,6 +119,26 @@ public sealed class ContentPack
     }
 
     /// <summary>
+    /// Gets the faction's icon, with the theme badge as a fallback for older packs.
+    /// </summary>
+    /// <param name="factionID">The faction instance ID stored in the save or preset.</param>
+    /// <returns>The configured image address, or null when there is no icon.</returns>
+    public string GetFactionIconImagePath(string factionID)
+    {
+        if (string.IsNullOrWhiteSpace(factionID))
+            return null;
+
+        string icon = Factions
+            .FirstOrDefault(faction => faction.ID == factionID)
+            ?.EditorIconImagePath;
+        return string.IsNullOrWhiteSpace(icon)
+            ? GameData
+                .FactionThemes.Find(theme => theme.FactionInstanceID == factionID)
+                ?.SavedGameSlotIconImagePath
+            : icon;
+    }
+
+    /// <summary>
     /// Checks whether a game summary belongs to this pack, version, and scenario.
     /// </summary>
     /// <param name="summary">The game summary to compare.</param>

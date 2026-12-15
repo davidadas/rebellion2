@@ -15,6 +15,27 @@ public static class MainMenuExitPresentation
     private const float _frameIntervalSeconds = 1f / 60f;
 
     /// <summary>
+    /// Resolves the Exit lever artwork used by the game and content editor.
+    /// </summary>
+    /// <param name="layout">The optional artwork override.</param>
+    /// <returns>The effective animation sheet and pressed image addresses.</returns>
+    public static (string Animation, string Pressed) GetArtworkAddresses(
+        MainMenuControlLayout layout
+    )
+    {
+        bool staticOverride = !string.IsNullOrWhiteSpace(layout?.ImagePath);
+        bool animationOverride = !string.IsNullOrWhiteSpace(layout?.AnimationImagePath);
+        string animation =
+            staticOverride ? null
+            : animationOverride ? layout.AnimationImagePath
+            : _defaultAnimationAddress;
+        string pressed = layout?.PressedImagePath;
+        if (string.IsNullOrWhiteSpace(pressed) && !staticOverride && !animationOverride)
+            pressed = _defaultPressedSpriteAddress;
+        return (animation, pressed);
+    }
+
+    /// <summary>
     /// Configures one Exit image as the default animation, a pack animation, or a static image.
     /// </summary>
     /// <param name="image">The image displayed by the Exit control.</param>
@@ -41,15 +62,11 @@ public static class MainMenuExitPresentation
             );
         }
 
-        Texture2D animationSheet = staticOverride
-            ? null
-            : ContentBindings.RequireTexture(
-                contentAssets,
-                animationOverride ? layout.AnimationImagePath : _defaultAnimationAddress
-            );
-        string pressedAddress = layout?.PressedImagePath;
-        if (string.IsNullOrWhiteSpace(pressedAddress) && !staticOverride && !animationOverride)
-            pressedAddress = _defaultPressedSpriteAddress;
+        (string animationAddress, string pressedAddress) = GetArtworkAddresses(layout);
+        Texture2D animationSheet =
+            animationAddress == null
+                ? null
+                : ContentBindings.RequireTexture(contentAssets, animationAddress);
         Sprite pressedSprite = string.IsNullOrWhiteSpace(pressedAddress)
             ? null
             : ContentBindings.RequireSprite(contentAssets, pressedAddress);

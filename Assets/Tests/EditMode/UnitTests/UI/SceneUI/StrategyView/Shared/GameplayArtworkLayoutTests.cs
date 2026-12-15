@@ -146,6 +146,21 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Shared
         }
 
         [Test]
+        public void GetUnitOrder_UnconfiguredOfficer_DrawsTravelBehindPortrait()
+        {
+            CollectionAssert.AreEqual(
+                new[]
+                {
+                    GameplayArtworkLayer.Travel,
+                    GameplayArtworkLayer.Entity,
+                    GameplayArtworkLayer.Damage,
+                    GameplayArtworkLayer.Captured,
+                },
+                GameplayArtworkLayout.GetUnitOrder(new Officer())
+            );
+        }
+
+        [Test]
         public void GetUnitOrder_PartialShipOrder_AppendsShipDefaultLayers()
         {
             var ship = new CapitalShip

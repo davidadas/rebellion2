@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Xml.Linq;
+using Rebellion.Game.Galaxy;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 
 /// <summary>
@@ -44,12 +47,19 @@ internal static class ContentEditorInspectorLayout
     internal static IReadOnlyList<ContentPackEditorField> GetFields(ContentPackEditorRecord record)
     {
         List<ContentPackEditorField> fields = record.GetFields().ToList();
+        if (record.Kind is nameof(CapitalShip) or nameof(Starfighter))
+            fields.RemoveAll(field =>
+                !IsUsedShipField(field)
+                || ContentEditorContentSections.GetShipSection(field)
+                    is ContentEditorContentSections.ModelSection
+                        or ContentEditorContentSections.ComponentsSection
+            );
         if (record.Kind == nameof(Officer))
         {
             fields.RemoveAll(field => field.Group == nameof(Officer.VoiceSet));
             fields.AddRange(ContentEditorUnitAudio.GetFields(record));
         }
-        if (record.Kind == "Planet")
+        if (record.Kind == nameof(Planet))
             foreach (string member in ContentEditorPlanetArtwork.Members)
                 if (!fields.Any(field => field.MemberName == member))
                     fields.Add(record.GetField(member));
@@ -69,22 +79,30 @@ internal static class ContentEditorInspectorLayout
                     is nameof(Building.ProductionType)
                         or nameof(Building.WeaponStrength)
             );
+        if (record.Kind == "Trait")
+        {
+            fields.RemoveAll(field =>
+                field.MemberName == nameof(OfficerTraitModifier.Scope)
+                && (string)field.XmlElement.Attribute(nameof(OfficerTraitModifier.Stat))
+                    != nameof(OfficerTraitStat.PersonnelTravelTime)
+            );
+        }
         foreach (string member in ContentEditorUnitArtworkLayout.GetMembers(record.Kind))
             if (!fields.Any(field => field.MemberName == member))
                 fields.Add(record.GetField(member));
-        if (
-            record.Kind is "CapitalShip" or "Starfighter"
-            && !fields.Any(field => field.MemberName == nameof(CapitalShip.HyperdriveCount))
-        )
-            fields.Add(record.GetField(nameof(CapitalShip.HyperdriveCount)));
-        if (record.Kind == "Faction" && record.Element.Element("FactionDataPath") == null)
-            foreach (string member in new[] { "HQInstanceID", "DisallowedMissionTypeIDs" })
+        if (record.Kind == "Faction")
+        {
+            string[] members =
+                record.Element.Element(nameof(ContentFactionDefinition.FactionDataPath)) == null
+                    ? new[] { "HQInstanceID", "DisallowedMissionTypeIDs" }
+                    : new[] { nameof(ContentFactionDefinition.EditorIconImagePath) };
+            foreach (string member in members)
                 if (!fields.Any(field => field.MemberName == member))
                     fields.Add(record.GetField(member));
+        }
         if (record.Kind == "Starfighter")
         {
-            fields.RemoveAll(field => field.MemberName == "Roles");
-            foreach (string member in new[] { "Role", "FormationPriority" })
+            foreach (string member in new[] { "Role", nameof(Starfighter.FormationOrder) })
             {
                 fields.RemoveAll(field => field.MemberName == member);
                 fields.Add(record.GetField(member));
@@ -126,18 +144,97 @@ internal static class ContentEditorInspectorLayout
                 if (!fields.Any(field => field.Group == member))
                     fields.Add(record.GetField(member));
         }
-        if (record.Kind == "Trait")
-            foreach (
-                string member in new[]
-                {
-                    "LeadershipBonusPercent",
-                    "PersonnelTravelTimePercent",
-                    "SharesPersonnelTravelTimeModifier",
-                }
-            )
-                if (!fields.Any(field => field.MemberName == member))
-                    fields.Add(record.GetField(member));
         return fields;
+    }
+
+    /// <summary>
+    /// Finds the fields displayed beside the ship model picker.
+    /// </summary>
+    /// <param name="ship">The ship record being edited.</param>
+    /// <returns>The model and geometry settings for the Model tab.</returns>
+    internal static IEnumerable<ContentPackEditorField> GetShipModelSettings(
+        ContentPackEditorRecord ship
+    ) =>
+        ship.GetFields()
+            .Where(field =>
+                ContentEditorContentSections.GetShipSection(field)
+                    == ContentEditorContentSections.ModelSection
+                && field.Group != nameof(CapitalShip.Bounds)
+                && IsUsedShipField(field)
+                && !ContentEditorContentSections.UsesShipModelPicker(field)
+            );
+
+    /// <summary>
+    /// Limits ship controls to settings consumed by the game and its presentation.
+    /// </summary>
+    /// <param name="field">The authored ship field.</param>
+    /// <returns>Whether to show the field in the inspector.</returns>
+    private static bool IsUsedShipField(ContentPackEditorField field) =>
+        field.Group switch
+        {
+            nameof(CapitalShip.ReverseSpeed)
+            or nameof(CapitalShip.ForwardAccelerationTimeSeconds)
+            or nameof(CapitalShip.ForwardDecelerationTimeSeconds)
+            or nameof(CapitalShip.SlideAccelerationTimeSeconds)
+            or nameof(CapitalShip.SlideDecelerationTimeSeconds)
+            or nameof(CapitalShip.SideSlipDampingSeconds)
+            or nameof(CapitalShip.RotationDampingSeconds)
+            or nameof(CapitalShip.BankingConstant) => false,
+            nameof(CapitalShip.MaximumVelocity) => field.MemberName
+                == nameof(System.Numerics.Vector3.Z),
+            nameof(CapitalShip.TurnTimeSeconds) => field.MemberName == nameof(ShipTurnTime.Yaw),
+            nameof(CapitalShip.MovementCollision) => field.ContainerType
+                == typeof(MovementCollisionCylinder),
+            nameof(CapitalShip.Model) => field
+                .XmlElement.AncestorsAndSelf()
+                .FirstOrDefault(node => node.Parent?.Name == nameof(CapitalShip.Model))
+                ?.Name.LocalName
+                is not (nameof(ShipModel.BurningEffect) or nameof(ShipModel.BreakupModelPaths)),
+            _ => true,
+        };
+
+    /// <summary>
+    /// Identifies the supported bank and projectile settings.
+    /// </summary>
+    /// <param name="field">An authored field in the bank.</param>
+    /// <returns>Whether the setting contributes to the bank.</returns>
+    internal static bool IsUsedWeaponBankField(ContentPackEditorField field)
+    {
+        var ancestry = field.XmlElement.AncestorsAndSelf().ToArray();
+        XElement bank = ancestry.FirstOrDefault(node => node.Name == "Bank");
+        if (bank == null)
+            return false;
+        XElement setting = ancestry.FirstOrDefault(node => node.Parent == bank);
+        if (
+            setting?.Name == nameof(WeaponBank.ShotsPerVolley)
+            && bank.Element(nameof(WeaponBank.FiringSequence)) != null
+        )
+            return false;
+        if (setting?.Name == nameof(WeaponBank.Projectile))
+            return ancestry.FirstOrDefault(node => node.Parent == setting)?.Name.LocalName
+                is nameof(ProjectileData.Damage)
+                    or nameof(ProjectileData.DeliveryMode)
+                    or nameof(ProjectileData.Speed)
+                    or nameof(ProjectileData.LifetimeSeconds)
+                    or nameof(ProjectileData.Length)
+                    or nameof(ProjectileData.Width)
+                    or nameof(ProjectileData.EffectDurationSeconds)
+                    or nameof(ProjectileData.ColorHex)
+                    or nameof(ProjectileData.DamageMultiplierByTarget)
+                    or nameof(ProjectileData.ShieldImpactSoundPaths)
+                    or nameof(ProjectileData.HullImpactSoundPaths)
+                    or nameof(ProjectileData.ShieldImpactEffect)
+                    or nameof(ProjectileData.HullImpactEffect);
+
+        return setting?.Name.LocalName
+            is nameof(WeaponBank.WeaponType)
+                or nameof(WeaponBank.Range)
+                or nameof(WeaponBank.FiringSoundPaths)
+                or nameof(WeaponBank.ShotsPerVolley)
+                or nameof(WeaponBank.FireIntervalSeconds)
+                or nameof(WeaponBank.RandomCooldownSeconds)
+                or nameof(WeaponBank.Accuracy)
+                or nameof(WeaponBank.AccuracyByTarget);
     }
 
     /// <summary>
@@ -165,12 +262,7 @@ internal static class ContentEditorInspectorLayout
         {
             "DisplayName" => 0,
             "TypeID" or "InstanceID" => 1,
-            "LaserCannon" => 2,
-            "LaserRange" => 3,
-            "IonCannon" => 4,
-            "IonRange" => 5,
-            "Torpedoes" => 6,
-            "TorpedoRange" => 7,
+            nameof(ContentFactionDefinition.EditorIconImagePath) => 2,
             "GarrisonTroopTypeID" => 0,
             "UprisingResistance" => 1,
             "CivilianBombardmentCoreSupportPenalty" => 2,

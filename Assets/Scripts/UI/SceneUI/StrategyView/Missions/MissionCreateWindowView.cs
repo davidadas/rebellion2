@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using TMPro;
 using UnityEngine;
 using UnityEngine.Events;
@@ -32,6 +33,11 @@ public sealed class MissionCreateWindowView
     private RawImage backgroundImage;
 
     [SerializeField]
+    private RawImage personnelBackgroundImage;
+
+    public const string PersonnelBackgroundID = "CreateMissionPersonnel";
+
+    [SerializeField]
     private TextMeshProUGUI titleTextField;
 
     [SerializeField]
@@ -48,6 +54,9 @@ public sealed class MissionCreateWindowView
     private Button[] tabButtons = Array.Empty<Button>();
 
     [Header("Actions")]
+    [SerializeField]
+    private RawImage closeButtonImage;
+
     [SerializeField]
     private Button infoButton;
 
@@ -133,12 +142,6 @@ public sealed class MissionCreateWindowView
 
     [Header("Authored Assets")]
     [SerializeField]
-    private Texture2D missionBackgroundTexture;
-
-    [SerializeField]
-    private Texture2D personnelBackgroundTexture;
-
-    [SerializeField]
     private Texture2D dropdownButtonUpTexture;
 
     [SerializeField]
@@ -168,6 +171,17 @@ public sealed class MissionCreateWindowView
         MissionCreateWindowRenderData.TabCount
     ];
     private RectInt targetPreviewSlotRect;
+    private readonly Dictionary<RectTransform, RectInt> layoutDefaults = new();
+
+    /// <summary>
+    /// Gets the source rectangles and graphics for the window's editable controls.
+    /// </summary>
+    public IReadOnlyDictionary<string, WindowLayoutRegion> LayoutRegions =>
+        GetControlLayouts(null)
+            .ToDictionary(
+                control => control.Member,
+                control => UILayout.GetLayoutRegion(control.Rect, transform)
+            );
 
     /// <summary>
     /// Occurs when a cancel request is raised.
@@ -285,14 +299,6 @@ public sealed class MissionCreateWindowView
     /// <param name="contentAssets">The active content asset source.</param>
     public void InitializeContent(IContentAssetSource contentAssets)
     {
-        missionBackgroundTexture = ContentBindings.RequireTexture(
-            contentAssets,
-            "Application/Strategy/UI/Windows/ui_strategyview_missioncreate_mission_background"
-        );
-        personnelBackgroundTexture = ContentBindings.RequireTexture(
-            contentAssets,
-            "Application/Strategy/UI/Windows/ui_strategyview_missioncreate_personnel_background"
-        );
         dropdownButtonUpTexture = ContentBindings.RequireTexture(
             contentAssets,
             "Application/Strategy/UI/Windows/ui_strategyview_construction_open_button"
@@ -317,6 +323,85 @@ public sealed class MissionCreateWindowView
     }
 
     /// <summary>
+    /// Applies the faction's control positions and keeps the dropdown with its button.
+    /// </summary>
+    /// <param name="layout">The optional faction layout.</param>
+    public void ApplyLayout(MissionCreateWindowLayout layout)
+    {
+        foreach (var control in GetControlLayouts(layout))
+            UILayout.ApplySourceLayout(control.Rect, control.Area, layoutDefaults, transform);
+
+        RectInt dropdown = UILayout.ApplySourceLayout(dropdownRoot, null, layoutDefaults);
+        RectTransform button = dropdownButtonImage.rectTransform;
+        Vector2Int offset =
+            UILayout.GetSourceRect(button).position - layoutDefaults[button].position;
+        UILayout.SetSourcePosition(dropdownRoot, dropdown.x + offset.x, dropdown.y + offset.y);
+    }
+
+    /// <summary>
+    /// Pairs each named layout setting with the control used by the window.
+    /// </summary>
+    /// <param name="layout">The optional faction layout.</param>
+    /// <returns>The controls in window order and their configured bounds.</returns>
+    private IEnumerable<(
+        string Member,
+        RectTransform Rect,
+        SourceRectLayout Area
+    )> GetControlLayouts(MissionCreateWindowLayout layout)
+    {
+        yield return (
+            nameof(MissionCreateWindowLayout.CloseButtonArea),
+            closeButtonImage.rectTransform,
+            layout?.CloseButtonArea
+        );
+        yield return (
+            nameof(MissionCreateWindowLayout.MissionTabArea),
+            tabImages[0].rectTransform,
+            layout?.MissionTabArea
+        );
+        yield return (
+            nameof(MissionCreateWindowLayout.PersonnelTabArea),
+            tabImages[1].rectTransform,
+            layout?.PersonnelTabArea
+        );
+        yield return (
+            nameof(MissionCreateWindowLayout.InfoButtonArea),
+            (RectTransform)infoButton.transform,
+            layout?.InfoButtonArea
+        );
+        yield return (
+            nameof(MissionCreateWindowLayout.ConfirmButtonArea),
+            (RectTransform)okButton.transform,
+            layout?.ConfirmButtonArea
+        );
+        yield return (
+            nameof(MissionCreateWindowLayout.CancelButtonArea),
+            (RectTransform)cancelButton.transform,
+            layout?.CancelButtonArea
+        );
+        yield return (
+            nameof(MissionCreateWindowLayout.MissionDropdownButtonArea),
+            dropdownButtonImage.rectTransform,
+            layout?.MissionDropdownButtonArea
+        );
+        yield return (
+            nameof(MissionCreateWindowLayout.MissionOddsCheckboxArea),
+            (RectTransform)missionOddsCheckbox.transform,
+            layout?.MissionOddsCheckboxArea
+        );
+        yield return (
+            nameof(MissionCreateWindowLayout.MoveToDecoysButtonArea),
+            (RectTransform)moveRightButton.transform,
+            layout?.MoveToDecoysButtonArea
+        );
+        yield return (
+            nameof(MissionCreateWindowLayout.MoveToAgentsButtonArea),
+            (RectTransform)moveLeftButton.transform,
+            layout?.MoveToAgentsButtonArea
+        );
+    }
+
+    /// <summary>
     /// Applies one complete Mission Create presentation snapshot.
     /// </summary>
     /// <param name="data">The immutable Mission Create snapshot.</param>
@@ -329,12 +414,9 @@ public sealed class MissionCreateWindowView
         VerifyContentReferences();
         dropdownOpen = data.DropdownOpen;
         UILayout.SetSourcePosition(transform as RectTransform, data.X, data.Y);
-        UILayout.SetInteractiveImageTexture(
-            backgroundImage,
-            data.ActiveTab == MissionCreateWindowTab.Mission
-                ? missionBackgroundTexture
-                : personnelBackgroundTexture
-        );
+        bool selectingMission = data.ActiveTab == MissionCreateWindowTab.Mission;
+        backgroundImage.gameObject.SetActive(selectingMission);
+        personnelBackgroundImage.gameObject.SetActive(!selectingMission);
         RenderTitle(data.TitleTexture, data.ActiveTab);
         RenderTabs(data.Tabs);
         okButtonPressVisual.SetInteractiveTextures(
@@ -968,7 +1050,7 @@ public sealed class MissionCreateWindowView
     /// </summary>
     private void VerifyReferences()
     {
-        if (backgroundImage == null)
+        if (backgroundImage == null || personnelBackgroundImage == null)
             throw new MissingReferenceException($"{name}/BackgroundImage is missing.");
         if (titleTextField == null)
             throw new MissingReferenceException($"{name}/TitleTextField is missing.");
@@ -980,6 +1062,8 @@ public sealed class MissionCreateWindowView
             "TabPressVisuals"
         );
         VerifyReferenceArray(tabButtons, MissionCreateWindowRenderData.TabCount, "TabButtons");
+        if (closeButtonImage == null)
+            throw new MissingReferenceException($"{name}/CloseButtonImage is missing.");
         if (infoButton == null)
             throw new MissingReferenceException($"{name}/InfoButton is missing.");
         if (okButton == null)
@@ -1053,10 +1137,6 @@ public sealed class MissionCreateWindowView
     /// </summary>
     private void VerifyContentReferences()
     {
-        if (missionBackgroundTexture == null)
-            throw new MissingReferenceException($"{name}/MissionBackgroundTexture is missing.");
-        if (personnelBackgroundTexture == null)
-            throw new MissingReferenceException($"{name}/PersonnelBackgroundTexture is missing.");
         if (dropdownButtonUpTexture == null)
             throw new MissingReferenceException($"{name}/DropdownButtonUpTexture is missing.");
         if (dropdownButtonDownTexture == null)

@@ -32,7 +32,7 @@ public sealed class ContentEditorModOrderView : MonoBehaviour, ICancelable
     private TMP_Text empty;
 
     [SerializeField]
-    private TMP_Text status;
+    private ActionNoticeView statusNotice;
 
     [SerializeField]
     private Button apply;
@@ -44,18 +44,28 @@ public sealed class ContentEditorModOrderView : MonoBehaviour, ICancelable
     private IReadOnlyList<ContentModDefinition> original;
     private Dictionary<string, ContentModDefinition> modsByID;
     private Action<IReadOnlyList<string>> save;
+    private Action<Exception> failed;
     private SortableRowView held;
     private CardReorderDrag drag;
     private CardReorderMenu moveMenu;
     private ContentEditorAppearance appearance;
     private Canvas canvas;
     private float listScale;
+    private bool bound;
 
     /// <summary>
     /// Wires the dialog's two footer actions.
     /// </summary>
-    private void Awake()
+    private void Awake() => Bind();
+
+    /// <summary>
+    /// Connects the dialog controls once for both runtime and authoring previews.
+    /// </summary>
+    private void Bind()
     {
+        if (bound)
+            return;
+        bound = true;
         apply.onClick.AddListener(Apply);
         close.onClick.AddListener(Close);
     }
@@ -90,25 +100,29 @@ public sealed class ContentEditorModOrderView : MonoBehaviour, ICancelable
     /// <param name="displayName">The selected game pack.</param>
     /// <param name="mods">The currently applied mod releases.</param>
     /// <param name="onApply">Called with the proposed order. A failure leaves the dialog open.</param>
+    /// <param name="onFailure">Presents a correction without discarding the proposed order.</param>
     internal void Show(
         string displayName,
         IReadOnlyList<ContentModDefinition> mods,
-        Action<IReadOnlyList<string>> onApply
+        Action<IReadOnlyList<string>> onApply,
+        Action<Exception> onFailure = null
     )
     {
+        Bind();
         appearance = GetComponentInParent<ContentEditorAppearance>();
         canvas = GetComponentInParent<Canvas>()?.rootCanvas;
         drag ??= new CardReorderDrag(scroll.ScrollArea, (RectTransform)transform)
         {
             CheckMove = CheckMove,
-            ShowRestriction = restriction => status.text = restriction ?? string.Empty,
+            ShowRestriction = restriction => statusNotice.Show(restriction),
         };
         moveMenu ??= new CardReorderMenu((RectTransform)transform, close, 152, 30);
         original = mods;
         modsByID = mods.ToDictionary(mod => mod.ID, StringComparer.Ordinal);
         save = onApply;
+        failed = onFailure;
         gamePack.text = displayName;
-        status.text = string.Empty;
+        statusNotice.Show(string.Empty);
         empty.gameObject.SetActive(mods.Count == 0);
         gameObject.SetActive(true);
         transform.SetAsLastSibling();
@@ -188,7 +202,7 @@ public sealed class ContentEditorModOrderView : MonoBehaviour, ICancelable
             return;
         moveMenu.Hide();
         held = row;
-        status.text = string.Empty;
+        statusNotice.Show(string.Empty);
         drag.Accent = ColorFor(ContentEditorColorRole.Accent);
         drag.Error = ColorFor(ContentEditorColorRole.Error);
         drag.Begin(rows, rows.IndexOf(row), eventData);
@@ -292,7 +306,7 @@ public sealed class ContentEditorModOrderView : MonoBehaviour, ICancelable
     {
         int origin = rows.IndexOf(row);
         string restriction = CheckMove(origin, destination);
-        status.text = restriction ?? string.Empty;
+        statusNotice.Show(restriction);
         if (!string.IsNullOrEmpty(restriction))
             return false;
         rows.RemoveAt(origin);
@@ -332,7 +346,12 @@ public sealed class ContentEditorModOrderView : MonoBehaviour, ICancelable
         }
         catch (Exception exception)
         {
-            status.text = exception.Message;
+            statusNotice.Show(
+                exception.Message,
+                failed == null ? null : "Review error",
+                failed == null ? null : () => failed(exception)
+            );
+            failed?.Invoke(exception);
         }
     }
 
@@ -356,6 +375,7 @@ public sealed class ContentEditorModOrderView : MonoBehaviour, ICancelable
         rows.Clear();
         original = null;
         save = null;
+        failed = null;
         gameObject.SetActive(false);
     }
 }

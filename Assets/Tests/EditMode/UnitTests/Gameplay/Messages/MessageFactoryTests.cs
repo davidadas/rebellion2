@@ -2387,6 +2387,57 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual("mission_report", message.BackgroundImageKey);
         }
 
+        [TestCase(MissionCompletionReason.Failure, true)]
+        [TestCase(MissionCompletionReason.UprisingProgress, false)]
+        [Category("RequiresMedia")]
+        public void CreateMessages_InciteSupportReduced_ReportsProgress(
+            MissionCompletionReason reason,
+            bool hasOfficerReporter
+        )
+        {
+            var (game, alliance, _, _, target) = BuildTwoFactionMessageScene();
+            Mission mission = new InciteUprisingMission { OwnerInstanceID = alliance.InstanceID };
+            game.AttachNode(mission, target);
+            List<IMissionParticipant> participants = new List<IMissionParticipant>();
+            if (hasOfficerReporter)
+                participants.Add(
+                    new Officer
+                    {
+                        TypeID = "OFAL003",
+                        OwnerInstanceID = alliance.InstanceID,
+                        VoiceSet = new OfficerVoiceSet
+                        {
+                            MissionFailurePaths = new List<string> { "failure-voice" },
+                        },
+                    }
+                );
+            Message message = FirstMessageFor(
+                CreateMessages(
+                    game,
+                    TestContent.Data.MessageDefinitions,
+                    new MissionCompletedResult
+                    {
+                        Mission = mission,
+                        MissionTypeID = mission.ConfigKey,
+                        Location = target,
+                        Outcome = MissionOutcome.Failed,
+                        CompletionReason = reason,
+                        ReducedEnemySupport = true,
+                        CanContinue = true,
+                        Participants = participants,
+                    }
+                ),
+                alliance
+            );
+
+            StringAssert.StartsWith(
+                $"Enemy support has fallen. The enemy still controls {target.GetDisplayName()}.",
+                message.Body
+            );
+            Assert.IsTrue(message.MissionContinuationPending);
+            Assert.IsNull(message.OfficerVoicePath);
+        }
+
         [TestCase("FNALL1", "Alliance")]
         [TestCase("FNEMP1", "Empire")]
         [Category("RequiresMedia")]
@@ -5651,7 +5702,7 @@ namespace Rebellion.Tests.Gameplay
                     AttackerFleet = new Fleet { OwnerInstanceID = alliance.InstanceID },
                     DefenderFleet = new Fleet { OwnerInstanceID = empire.InstanceID },
                     Planet = target,
-                    Winner = CombatSide.Attacker,
+                    Winner = SpaceCombatResult.BattleOutcome.Attacker,
                 }
             );
 
@@ -5689,9 +5740,9 @@ namespace Rebellion.Tests.Gameplay
                     AttackerOwnerInstanceID = alliance.InstanceID,
                     DefenderOwnerInstanceID = empire.InstanceID,
                     Planet = target,
-                    Winner = CombatSide.Attacker,
-                    AttackerOutcome = SpaceCombatSideOutcome.Active,
-                    DefenderOutcome = SpaceCombatSideOutcome.Destroyed,
+                    Winner = SpaceCombatResult.BattleOutcome.Attacker,
+                    AttackerOutcome = SpaceCombatResult.SideOutcome.Active,
+                    DefenderOutcome = SpaceCombatResult.SideOutcome.Destroyed,
                 }
             );
 
@@ -5722,9 +5773,9 @@ namespace Rebellion.Tests.Gameplay
                     AttackerOwnerInstanceID = alliance.InstanceID,
                     DefenderOwnerInstanceID = empire.InstanceID,
                     Planet = target,
-                    Winner = CombatSide.Attacker,
-                    AttackerOutcome = SpaceCombatSideOutcome.Active,
-                    DefenderOutcome = SpaceCombatSideOutcome.Destroyed,
+                    Winner = SpaceCombatResult.BattleOutcome.Attacker,
+                    AttackerOutcome = SpaceCombatResult.SideOutcome.Active,
+                    DefenderOutcome = SpaceCombatResult.SideOutcome.Destroyed,
                     AttackingUnits = { snapshot },
                 }
             );
@@ -5734,8 +5785,8 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsNotNull(report);
             Assert.AreEqual(CombatReportType.SpaceBattle, report.CombatType);
             Assert.AreEqual(target.InstanceID, report.PlanetInstanceID);
-            Assert.AreEqual(CombatSide.Attacker, report.Winner);
-            Assert.AreEqual(SpaceCombatSideOutcome.Destroyed, report.DefenderOutcome);
+            Assert.AreEqual(SpaceCombatResult.BattleOutcome.Attacker, report.Winner);
+            Assert.AreEqual(SpaceCombatResult.SideOutcome.Destroyed, report.DefenderOutcome);
             Assert.AreEqual("Test Cruiser", report.AttackingUnits.Single().DisplayName);
             Assert.AreEqual(
                 "battle-result-cruiser",
@@ -5764,9 +5815,9 @@ namespace Rebellion.Tests.Gameplay
                     AttackerOwnerInstanceID = alliance.InstanceID,
                     DefenderOwnerInstanceID = empire.InstanceID,
                     Planet = target,
-                    Winner = CombatSide.Defender,
-                    AttackerOutcome = SpaceCombatSideOutcome.Withdrawn,
-                    DefenderOutcome = SpaceCombatSideOutcome.Active,
+                    Winner = SpaceCombatResult.BattleOutcome.Defender,
+                    AttackerOutcome = SpaceCombatResult.SideOutcome.Withdrawn,
+                    DefenderOutcome = SpaceCombatResult.SideOutcome.Active,
                     AttackerRetreatPlanetInstanceID = retreat.InstanceID,
                 }
             );
@@ -5806,7 +5857,7 @@ namespace Rebellion.Tests.Gameplay
                     AttackerOwnerInstanceID = alliance.InstanceID,
                     DefenderOwnerInstanceID = empire.InstanceID,
                     Planet = target,
-                    Winner = CombatSide.Attacker,
+                    Winner = SpaceCombatResult.BattleOutcome.Attacker,
                 }
             );
 

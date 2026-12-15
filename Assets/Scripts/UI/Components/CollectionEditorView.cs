@@ -14,6 +14,9 @@ public sealed class CollectionEditorView : MonoBehaviour
     private TMP_Text heading;
 
     [SerializeField]
+    private HelpTooltipView help;
+
+    [SerializeField]
     private TMP_Dropdown entries;
 
     [SerializeField]
@@ -65,47 +68,107 @@ public sealed class CollectionEditorView : MonoBehaviour
     /// <param name="title">The collection's purpose.</param>
     /// <param name="names">The entry captions.</param>
     /// <param name="selected">The selected entry index.</param>
-    /// <param name="addCaption">The specific creation action.</param>
-    public void Render(string title, IReadOnlyList<string> names, int selected, string addCaption)
+    /// <param name="addCaption">The creation action, or null for a selection-only control.</param>
+    /// <param name="compact">Whether to use the compact arrangement.</param>
+    /// <param name="emptyCaption">The text displayed when the collection has no entries.</param>
+    /// <param name="removeCaption">The optional label for the removal action.</param>
+    /// <param name="helpText">Optional guidance for the collection picker.</param>
+    public void Render(
+        string title,
+        IReadOnlyList<string> names,
+        int selected,
+        string addCaption,
+        bool compact = false,
+        string emptyCaption = "No entries",
+        string removeCaption = null,
+        string helpText = null
+    )
     {
         Bind();
         heading.text = title;
-        add.GetComponentInChildren<TMP_Text>().text = addCaption;
+        add.gameObject.SetActive(addCaption != null);
+        remove.gameObject.SetActive(addCaption != null);
+        TMP_Text addLabel = add.GetComponentInChildren<TMP_Text>(true);
+        TMP_Text removeLabel = remove.GetComponentInChildren<TMP_Text>(true);
+        addLabel.text = addCaption ?? string.Empty;
+        removeLabel.text = removeCaption ?? (compact ? "Remove" : "Delete entry");
         entries.ClearOptions();
-        entries.AddOptions(names.Count == 0 ? new List<string> { "No entries" } : names.ToList());
-        entries.SetValueWithoutNotify(Math.Max(0, selected));
-        entries.RefreshShownValue();
-        entries.interactable = remove.interactable = names.Count > 0;
-        RectTransform rect = (RectTransform)transform;
-        UILayout.SetSourceRect(
-            heading.rectTransform,
-            4,
-            0,
-            Mathf.RoundToInt(rect.rect.width - 8),
-            32
-        );
+        entries.AddOptions(names.Count == 0 ? new List<string> { emptyCaption } : names.ToList());
+        SetSelectionWithoutNotify(selected);
+        entries.interactable = names.Count > 0;
+        remove.interactable = names.Count > 0;
+        const int padding = 4;
+        const int gap = 8;
+        const int controlHeight = 34;
+        var root = (RectTransform)transform;
+        int width = Mathf.Max(1, Mathf.FloorToInt(root.rect.width) - 2 * padding);
+        bool hasHelp = !string.IsNullOrWhiteSpace(helpText);
+        int helpWidth = hasHelp
+            ? Mathf.RoundToInt(((RectTransform)help.transform).rect.width) + 4
+            : 0;
+        int labelWidth = Mathf.CeilToInt(heading.GetPreferredValues().x) + 2 + helpWidth;
+        bool inline = compact && addCaption == null && width - labelWidth - gap >= 144;
+        int headingWidth = Mathf.Max(1, (inline ? labelWidth : width) - helpWidth);
+        int labelHeight = inline
+            ? controlHeight
+            : Mathf.Max(
+                24,
+                Mathf.CeilToInt(
+                    heading.GetPreferredValues(title, headingWidth, float.PositiveInfinity).y
+                ) + 2
+            );
+        int inputLeft = inline ? labelWidth + gap : 0;
+        int inputTop = inline ? 0 : labelHeight + 4;
+        UILayout.SetSourceRect(heading.rectTransform, padding, 0, headingWidth, labelHeight);
+        help.Configure(helpText, captionFont: heading.font);
+        help.gameObject.SetActive(hasHelp);
+        if (hasHelp)
+            help.PositionBeside(heading, padding);
         UILayout.SetSourceRect(
             (RectTransform)entries.transform,
-            4,
-            38,
-            Mathf.RoundToInt(rect.rect.width - 8),
-            34
+            padding + inputLeft,
+            inputTop,
+            width - inputLeft,
+            controlHeight
         );
-        UILayout.SetSourceRect(
-            (RectTransform)add.transform,
-            4,
-            80,
-            Mathf.Min(220, Mathf.RoundToInt(rect.rect.width - 116)),
-            32
-        );
-        UILayout.SetSourceRect(
-            (RectTransform)remove.transform,
-            Mathf.RoundToInt(rect.rect.width - 108),
-            80,
-            100,
-            32
-        );
+        int height = inputTop + controlHeight;
+        if (addCaption != null)
+        {
+            int leftWidth = (width - gap) / 2;
+            int minimumWidth =
+                Mathf.CeilToInt(
+                    Mathf.Max(addLabel.GetPreferredValues().x, removeLabel.GetPreferredValues().x)
+                ) + 20;
+            bool stack = leftWidth < minimumWidth;
+            int top = height + gap;
+            UILayout.SetSourceRect(
+                (RectTransform)add.transform,
+                padding,
+                top,
+                stack ? width : leftWidth,
+                controlHeight
+            );
+            UILayout.SetSourceRect(
+                (RectTransform)remove.transform,
+                stack ? padding : padding + leftWidth + gap,
+                stack ? top + controlHeight + gap : top,
+                stack ? width : width - leftWidth - gap,
+                controlHeight
+            );
+            height = top + controlHeight + (stack ? controlHeight + gap : 0);
+        }
+        root.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, height);
         gameObject.SetActive(true);
+    }
+
+    /// <summary>
+    /// Shows the accepted selection without submitting another request.
+    /// </summary>
+    /// <param name="index">The accepted entry index.</param>
+    public void SetSelectionWithoutNotify(int index)
+    {
+        entries.SetValueWithoutNotify(Math.Max(0, index));
+        entries.RefreshShownValue();
     }
 
     /// <summary>

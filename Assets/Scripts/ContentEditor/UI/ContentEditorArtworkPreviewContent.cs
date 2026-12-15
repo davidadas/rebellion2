@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Xml.Linq;
+using Rebellion.Game.Factions;
+using Rebellion.Game.Units;
 using UnityEngine;
 
 /// <summary>
@@ -106,6 +108,114 @@ internal sealed class ContentEditorArtworkPreviewContent
         ContentEditorPresentation.GetNeutralTheme(project)?.GalaxyBackground;
 
     /// <summary>
+    /// Gets the artwork the gameplay mission window would show for this faction.
+    /// </summary>
+    /// <param name="key">The mission icon key.</param>
+    /// <param name="small">Whether to load the list icon.</param>
+    /// <returns>The resolved icon texture, when configured.</returns>
+    internal Texture2D GetMissionIconTexture(string key, bool small) =>
+        assets.GetTexture(theme.MissionIcons?.GetImagePath(key, small));
+
+    /// <summary>
+    /// Gets the Finder tabs in the order used by the gameplay view.
+    /// </summary>
+    /// <param name="mode">The active Finder category.</param>
+    /// <returns>The semantic tabs for this preview.</returns>
+    internal IReadOnlyList<FinderWindowTab> GetFinderTabs(FinderMode mode)
+    {
+        IEnumerable<XElement> paths =
+            records
+                .FirstOrDefault(record => record.Catalog.Document.Address == "Pack/pack.xml")
+                ?.Element.Element("FactionPaths")
+                ?.Elements("Path")
+            ?? Enumerable.Empty<XElement>();
+        Faction[] factions = paths
+            .Select(path =>
+                records
+                    .FirstOrDefault(record =>
+                        record.Catalog.Document.Address == "Pack/" + path.Value.Replace('\\', '/')
+                    )
+                    ?.Element.Element("FactionDataPath")
+                    ?.Value
+            )
+            .Where(path => !string.IsNullOrWhiteSpace(path))
+            .SelectMany(path =>
+                records.Where(record =>
+                    record.Kind == nameof(Faction)
+                    && record.Catalog.Document.Address == "Pack/" + path.Replace('\\', '/')
+                )
+            )
+            .Select(record => new Faction
+            {
+                InstanceID = record.Element.Element("InstanceID")?.Value,
+                DisplayName = record.Name,
+            })
+            .ToArray();
+        return FinderWindowTabCatalog.Create(mode, factions, factionInstanceID);
+    }
+
+    /// <summary>
+    /// Resolves a rendered Finder tab to the faction theme supplying its artwork and layout.
+    /// </summary>
+    /// <param name="tab">The tab represented by the rendered slot.</param>
+    /// <param name="active">Whether the slot displays its pressed image.</param>
+    /// <param name="fields">The Finder artwork fields available on this surface.</param>
+    /// <returns>The field supplying the tab, or null when no artwork is configured.</returns>
+    internal ContentPackEditorField GetFinderTabField(
+        FinderWindowTab tab,
+        bool active,
+        IReadOnlyList<ContentPackEditorField> fields
+    )
+    {
+        string button = tab.Kind switch
+        {
+            FinderWindowTabKind.Faction => nameof(FinderWindowTheme.SystemsButton),
+            FinderWindowTabKind.Neutral => nameof(FinderWindowTheme.NeutralSystemsButton),
+            FinderWindowTabKind.Unexplored => nameof(FinderWindowTheme.UnexploredSystemsButton),
+            _ => nameof(FinderWindowTheme.AllSystemsButton),
+        };
+        string state = active
+            ? nameof(WindowButtonImageTheme.DownImagePath)
+            : nameof(WindowButtonImageTheme.UpImagePath);
+        string faction = tab.FactionInstanceId ?? factionInstanceID;
+        if (
+            faction != factionInstanceID
+            && !records.Any(record =>
+                record.Kind == nameof(FactionTheme)
+                && record.Element.Element(nameof(FactionTheme.FactionInstanceID))?.Value == faction
+                && record
+                    .Element.Element(nameof(FactionTheme.StrategyWindows))
+                    ?.Element(nameof(StrategyWindowsTheme.Finder))
+                    ?.Element(nameof(FinderWindowTheme.SystemsButton)) != null
+            )
+        )
+            faction = factionInstanceID;
+        return fields
+            .Where(field =>
+                field.IsMedia
+                && field.Container?.Name == button
+                && field.Container.Parent?.Name == nameof(StrategyWindowsTheme.Finder)
+                && field.Record.Element.Element(nameof(FactionTheme.FactionInstanceID))?.Value
+                    == faction
+            )
+            .OrderByDescending(field => field.MemberName == state)
+            .FirstOrDefault();
+    }
+
+    /// <summary>
+    /// Gets the current artwork for one faction without opening a game session.
+    /// </summary>
+    /// <param name="instanceID">The faction whose artwork is requested.</param>
+    /// <returns>The authored faction theme, or null when no theme is configured.</returns>
+    internal FactionTheme GetFactionTheme(string instanceID) =>
+        instanceID == factionInstanceID
+            ? theme
+            : ContentEditorPresentation
+                .GetFactionThemes(project)
+                .Select(item => item.Theme)
+                .FirstOrDefault(candidate => candidate.FactionInstanceID == instanceID);
+
+    /// <summary>
     /// Selects a representative target for the mission previews.
     /// </summary>
     /// <returns>The first authored planet, or null when the pack has no planets.</returns>
@@ -200,6 +310,10 @@ internal sealed class ContentEditorArtworkPreviewContent
         Texture2D display = Resolve(record, "DisplayImagePath");
         Texture2D small = Resolve(record, "SmallDisplayImagePath") ?? display;
         int.TryParse(record.Element.Element("MaintenanceCost")?.Value, out int maintenanceCost);
+        string descriptionMember =
+            record.Kind == nameof(CapitalShip)
+                ? ContentEditorContentSections.EncyclopediaDescriptionMember(record)
+                : "EncyclopediaDescription";
         return new ContentEditorArtworkPreviewEntity(
             record.Name,
             small,
@@ -207,7 +321,7 @@ internal sealed class ContentEditorArtworkPreviewContent
             Resolve(record, "MessageImagePath") ?? display ?? small,
             Resolve(record, "EncyclopediaImagePath") ?? display ?? small,
             ResolveEncyclopediaBackground(record),
-            record.Element.Element("EncyclopediaDescription")?.Value,
+            record.Element.Element(descriptionMember)?.Value,
             maintenanceCost
         );
     }
@@ -245,13 +359,7 @@ internal sealed class ContentEditorArtworkPreviewContent
 
         if (string.IsNullOrWhiteSpace(owner))
             return null;
-        FactionTheme ownerTheme =
-            owner == factionInstanceID
-                ? theme
-                : ContentEditorPresentation
-                    .GetFactionThemes(project)
-                    .Select(item => item.Theme)
-                    .FirstOrDefault(candidate => candidate.FactionInstanceID == owner);
+        FactionTheme ownerTheme = GetFactionTheme(owner);
         return assets.GetTexture(ownerTheme?.ArtworkDefaults?.GetBackgroundImagePath(record.Kind));
     }
 

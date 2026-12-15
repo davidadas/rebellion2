@@ -13,6 +13,14 @@ with. A mod saved in the default location appears in **Options > Mods**. Select 
 activate it.
 Use **Export** to share a ZIP. Mods can add units, factions, or scenarios.
 **Open project** supports both mods and game packs.
+When the editor reopens a project at launch, it selects the first officer if one is available.
+
+The editor starts in **Full mode**, showing every category and tab. Choose **Simplified mode**
+above the sidebar search for the core faction, galaxy, and unit tools. Your choice is remembered.
+
+Valid field edits are applied to the open project. If leaving an inspector would lose pending
+input, choose **Discard** to continue or **Keep editing** to return to it. **Save** writes the
+project to disk.
 
 ### 1. Find the Mods directory
 
@@ -52,7 +60,7 @@ Create a new folder directly inside `Mods`. For this example, create `ModExample
   <Version>1.0.0</Version>
   <DisplayName>Mod Example</DisplayName>
   <BasePackID>classic-galactic-civil-war</BasePackID>
-  <BasePackVersion>1.0.0</BasePackVersion>
+  <BasePackVersion>1.1.0</BasePackVersion>
 </ContentPackage>
 ```
 
@@ -154,6 +162,12 @@ Custom games expose **World generation > AI behavior > AI decision interval (tic
 value overrides the selected difficulty for that campaign and is retained in custom presets and
 saves. Use a positive whole number; 1 evaluates new assignments every tick.
 
+### Installed versions
+
+Updates install required dependencies while keeping older versions and your current setup.
+Select a release to activate or uninstall it. Missing content can be installed, found in the
+catalog, or imported from a ZIP.
+
 ### 4. Enable the mod
 
 Launch Rebellion 2 and open **Options > Mods**. A compatible definition appears by its
@@ -162,20 +176,17 @@ Launch Rebellion 2 and open **Options > Mods**. A compatible definition appears 
 ![The Mods options page showing Mod Example enabled.](Images/mods-menu.png)
 
 Use the switch to enable or disable the mod, then select **Apply**. The game reloads the selected
-content and returns to the main menu without closing. If the mod does not appear, confirm that
-the manifest is directly inside the mod folder and that its `BasePackID` and `BasePackVersion` match the
-active game pack. Invalid definitions are skipped without preventing other mods from loading; the
-game log identifies the invalid file and reason.
+content and returns to the main menu. If the mod is missing from the list, confirm that the manifest
+is directly inside the mod folder and that its `BasePackID` and `BasePackVersion` match the active
+game pack.
 
-New compatible mods appear checked in the proposed selection. The game uses the last applied
-selection until you select **Apply**. Dependency and ordering rules determine where new mods fit.
+Drag a compatible mod card or its left grip to change its priority, even while the mod is off.
+Dependency and ordering rules limit where each card can go. **Pending Apply** appears at the bottom
+of the window while changes are staged. **Apply** validates the selected content before saving the
+selection and priority.
 
-Drag a mod card or its left grip to change its position. Click the grip or press Enter on it
-to open **Move earlier** and **Move later**. **Apply** checks the combined rules and campaign
-startup before saving the selection. The Mods page
-shows blocked mods and which mod wins when two mods replace the same file or write the same
-setting. The mod that loads later wins. Files fall back to the selected pack and then shared
-application content.
+Hover over a mod's information icon to see errors or file and setting conflicts. The mod that loads
+later wins a conflict. Files fall back to the selected pack and then shared application content.
 
 Each mod project needs its own ID. If multiple active folders declare the same ID, the Mods page
 lists the folders and blocks the copies from loading for new games. A save can still load a unique
@@ -213,75 +224,12 @@ missing base packs, and duplicate IDs in the active inheritance chain are reject
 
 ### Setting inheritance
 
-Structured content XML can opt into setting inheritance by adding `Inherit="true"` to its root.
-The game loads the inherited document first and applies only the values present in the overlay.
-For example, a derived pack can change one Empire theme setting in
-`Factions/Empire/Strategy/UI/theme.xml`:
+For files that inherit settings, the editor shows inherited values and saves only your overrides.
+Use the tab's reset button, such as **Reset artwork**, to restore inherited values.
 
-```xml
-<FactionThemes Inherit="true">
-  <FactionTheme>
-    <FactionInstanceID>FNEMP1</FactionInstanceID>
-    <UseUpperButtonLayout>false</UseUpperButtonLayout>
-  </FactionTheme>
-</FactionThemes>
-```
-
-Every other Empire theme setting, including image paths, remains inherited. The file also retains
-other factions supplied by the inherited document. Explicit `0`, `false`, and empty string values
-are overrides; omitting a setting inherits it.
-
-Unit and sector records are matched by `TypeID`. Planets, factions, and events use `InstanceID`;
-themes use `FactionInstanceID`, officer traits use their `ID` attribute, and dictionary entries use
-`Key`. Omitted identified records remain inherited. Remove an identified record explicitly with
-`Remove="true"` on that record and its identifying member. An overlay can remove an optional
-member with `Remove="true"` on that member, or remove an attribute with
-`RemoveAttributes="AttributeName"` on its containing element. Resetting an override instead removes
-the local instruction and restores the inherited value.
-
-Ordered or unidentified collections, such as action lists, conditions, and rank lists, replace the
-inherited collection as a whole when supplied. An empty ordered collection clears the list. Do not
-expect individual actions to be matched by their position or by the variables they reference.
-Documents whose root is itself an ordered or unidentified collection use a complete replacement
-when edited, including when the last entry is removed.
-
-The content editor displays resolved inherited values while keeping their authored overrides
-separate. Editing an inherited document saves only the changed settings. Authored overrides use a
-distinct input color. The reset button names what it resets, for example **Reset artwork**.
-It clears the overrides shown in the active tab and uses the inherited or built-in defaults.
-Resetting the last override removes the unnecessary local file. Undo, redo, exports, and test
-snapshots retain the authored overrides rather than copying displayed defaults into the pack.
-
-Artwork edits count as unsaved changes. Save commits them, and Discard restores the last save.
-If an XML file changes on disk, **Load disk version** keeps other XML drafts and artwork already
-on disk, and clears undo history. **Overwrite with edits** saves the editor's version of the file.
-**Keep disk files** discards editor changes while keeping the files on disk.
-
-If a save fails partway through writing settings, the editor attempts to restore every written
-document. Blocked restores keep the pack marked as unsaved and retain the preceding files with
-a recovery manifest. After resolving the reported file conflict or permissions, retry Save or
-Discard to finish recovery.
-
-Artwork undo and redo belong to the open editing session. Temporary revisions are stored in a
-separate `.rebellion2-editor/History/<session>` directory for each open project and are removed
-when that project closes, is replaced, or the editor exits normally. Ordinary saves and refreshing
-the same project preserve its undo history. Cleanup preserves authored artwork, editable layer
-sources, conversion backups, and revisions owned by other open projects. Files left by older
-editor versions or interrupted sessions are not automatically deleted.
-
-Existing files without `Inherit="true"` keep their full-replacement behavior. Resetting a setting
-in an existing replacement retains its other authored values. The package manifest carries the
-complete identity and dependency information. Packs using setting overlays require game and editor
-builds that support this format; distribution metadata must require a compatible game version.
-
-Message definitions with stable `InstanceID` values inherit per report and per setting. Changing
-one report's picture keeps the other reports and its unedited text inherited. Keep an existing
-report's ID when changing its text or outcome; give a new report its own unique ID. Removing a
-report records an explicit removal so future base updates do not bring it back.
-
-Older anonymous message lists remain complete replacements, including their omissions. They are
-not automatically converted or rewritten. Explicitly reordering existing reports also retains a
-complete replacement because their lookup order affects which report is selected.
+When editing XML by hand, add `Inherit="true"` to the root and include only the settings you want
+to change. Keep existing record IDs. Leave a setting out to inherit it. Ordered lists are replaced
+in full.
 
 ### Main menu
 
@@ -295,6 +243,12 @@ Drag a selection frame by its visible outline to position it independently of it
 The **Advanced** tab lets you edit the layout XML. Zero offsets restore the generated positions.
 
 ### Shared interfaces
+
+Open the matching **Finder window** entry directly under **Interfaces**. Search and results
+placement apply to all six Finder modes for the selected faction.
+Use **Construction window** for the build dialog and **Facilities window** for planet inventory.
+Edit galaxy map filter artwork in **Galactic information display**.
+In **Messages window**, choose **Mission response** to place the Continue and Abort buttons.
 
 In **Interfaces > Planet sector window**, use **Shared layout** to place the Swap and Close
 buttons and set a solid color or background image. Use **Faction artwork** to edit the
@@ -310,6 +264,9 @@ from the assigned video. Use **Replace** to choose a new video and the preview d
 it fullscreen at a supported resolution. Click during playback to return to the editor.
 
 ### Faction and neutral themes
+
+Set **Faction icon** in the faction's **Identity** section to use the same image in the editor,
+save lists, and custom game presets.
 
 In the Content Pack Editor, open a faction's **Colors** tab to set its primary
 color, selected menu text color, and individual interface tints. **Reset colors**
@@ -376,6 +333,7 @@ stored in the operating system's credential store, never in the project or expor
 libsecret and a running Secret Service. Click the connection link after restarting to reconnect.
 
 Select **Review release**, then **Publish release**. Every update needs a new project version.
+Edit a mod's name and version under **File > Mod settings > Name and version**, then save.
 If submission times out, check the package's Thunderstore page before retrying.
 
 ### Sharing an add-on mod
@@ -392,7 +350,6 @@ through the ownership-verifying installer.
 ## Guides
 
 - [Creating game events](Scripting/Events/Index.md)
-- [Creating and modifying units](Units/Index.md)
 
 ## Compatibility
 
@@ -408,3 +365,55 @@ when the active installation has a different version. For exported derived packs
 inherited releases available there or installed. Older derived packs without these version
 declarations continue to resolve their parents by ID.
 The mod manager retains intact replaced or removed releases for exact-version loading.
+
+## Officer trait modifiers
+
+`OfficerTraitsPath` in `pack.xml` selects the trait definitions. Assign them to an officer using
+`Traits` containing `TraitID` entries. A trait can adjust any of `Diplomacy`, `Espionage`, `Combat`,
+`Leadership`, `ShipResearch`, `TroopResearch`, `FacilityResearch`, and
+`PersonnelTravelTime`:
+
+```xml
+<OfficerTraits>
+  <Trait ID="veteran">
+    <Modifiers>
+      <Modifier Stat="Combat" Amount="10"/>
+      <Modifier Stat="Diplomacy" Amount="-10"/>
+      <Modifier Stat="Leadership" Percent="25"/>
+      <Modifier Stat="Espionage" Percent="-20"/>
+      <Modifier Stat="PersonnelTravelTime" Percent="-50" Scope="Group"/>
+    </Modifiers>
+  </Trait>
+</OfficerTraits>
+```
+
+For skills, `Amount` adds or subtracts points; `Percent` adds or subtracts a percentage of the stored rating.
+Choose Flat or Percentage for each modifier row. Flat writes `Amount`; Percentage writes `Percent`.
+To apply both, add two rows for the same stat. Across active traits,
+percentages are added together and applied to the stored rating before flat amounts are added.
+For example, a stored rating of 80 with one `Amount="10"` row and another `Percent="25"` row becomes 110. Fractional
+points are truncated toward zero after combining percentages. Force bonuses also use the stored
+rating, and combat injuries are subtracted after the bonuses. Stored ratings are never changed
+by traits. The same trait applies once even when granted by several events.
+
+Older modifier entries containing both attributes remain readable. The editor separates them
+into independent rows without changing their combined effect or marking the document edited.
+
+The deprecated `LeadershipBonusPercent` element remains readable and converts into
+`<Modifier Stat="Leadership" Percent="..."/>`. Serialization writes only the modifier form.
+Trait IDs and event-owned grants retain their existing save format.
+
+For `PersonnelTravelTime`, `Amount` changes the journey by ticks and `Percent` changes its duration
+by a percentage. For example, `Percent="-50"` halves the journey; `Amount="-2"` then removes two
+more ticks. Percentage changes across an officer's active traits combine before rounding the
+duration down and applying flat tick changes. Existing minimum travel times still apply.
+
+`Scope="Self"` affects only the officer who has the trait. `Scope="Group"` also lets that modifier
+affect an officer-only travel group. The group uses the fastest group-scoped result supplied by an
+officer in the group; mixed groups containing other unit types receive no personnel travel
+modifiers. `Self` is the default when `Scope` is omitted.
+
+The deprecated `PersonnelTravelTimePercent` element remains readable. A travel percentage of
+50 converts to `Stat="PersonnelTravelTime" Percent="-50"`. The deprecated
+`SharesPersonnelTravelTimeModifier` element selects `Group` when true and `Self` when false.
+Serialization writes only the modifier form.

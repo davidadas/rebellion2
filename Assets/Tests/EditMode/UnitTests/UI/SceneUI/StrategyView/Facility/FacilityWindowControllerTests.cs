@@ -598,6 +598,97 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Facility
             Assert.AreEqual(ship.InstanceID, destinationItemId);
         }
 
+        [TestCase(FacilityWindowTab.Training, false)]
+        [TestCase(FacilityWindowTab.Training, true)]
+        [TestCase(FacilityWindowTab.Shipyards, false)]
+        [TestCase(FacilityWindowTab.Shipyards, true)]
+        public void TryGetConstructionDestinationIDs_QueuedUnit_UsesSelectedDestination(
+            FacilityWindowTab tab,
+            bool retargetToShip
+        )
+        {
+            bool training = tab == FacilityWindowTab.Training;
+            IManufacturable template = training
+                ? new Regiment { TypeID = "regiment", ConstructionCost = 20 }
+                : new Starfighter { TypeID = "starfighter", ConstructionCost = 20 };
+            ManufacturingType type = template.GetManufacturingType();
+            Planet producer = _planet.Planet;
+            producer.EnergyCapacity = 2;
+            _game.AttachNode(
+                new Building
+                {
+                    InstanceID = "production-facility",
+                    OwnerInstanceID = _playerFactionId,
+                    BuildingType = training ? BuildingType.TrainingFacility : BuildingType.Shipyard,
+                    ProductionType = type,
+                    ProcessRate = 1,
+                    ManufacturingStatus = ManufacturingStatus.Complete,
+                },
+                producer
+            );
+            GameFleet fleet = new()
+            {
+                InstanceID = "destination-fleet",
+                OwnerInstanceID = _playerFactionId,
+            };
+            CapitalShip firstCarrier = new()
+            {
+                InstanceID = "first-carrier",
+                OwnerInstanceID = _playerFactionId,
+                RegimentCapacity = 2,
+                StarfighterCapacity = 2,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+            };
+            CapitalShip secondCarrier = new()
+            {
+                InstanceID = "second-carrier",
+                OwnerInstanceID = _playerFactionId,
+                RegimentCapacity = 2,
+                StarfighterCapacity = 2,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+            };
+            _game.AttachNode(fleet, producer);
+            _game.AttachNode(firstCarrier, fleet);
+            _game.AttachNode(secondCarrier, fleet);
+            ManufacturingCommands commands = _session.GetService<ManufacturingCommands>();
+            Assert.IsTrue(
+                commands.SetManufacturingOrder(producer, template, fleet, 1, _playerFactionId)
+            );
+
+            if (retargetToShip)
+            {
+                Assert.IsTrue(
+                    commands.RetargetManufacturingDestination(
+                        producer,
+                        type,
+                        secondCarrier,
+                        _playerFactionId
+                    )
+                );
+            }
+
+            FacilityWindowView view = OpenWindow(out _);
+            bool found = _controller.TryGetConstructionDestinationIDs(
+                view,
+                tab,
+                out string planetId,
+                out string itemId
+            );
+
+            Assert.IsTrue(found);
+            Assert.AreEqual(producer.InstanceID, planetId);
+            Assert.AreEqual(retargetToShip ? secondCarrier.InstanceID : fleet.InstanceID, itemId);
+            bool expanded = commands.SetManufacturingOrder(
+                producer,
+                template,
+                _game.GetSceneNodeByInstanceID<ISceneNode>(itemId),
+                4,
+                _playerFactionId
+            );
+            Assert.AreEqual(!retargetToShip, expanded);
+            Assert.AreEqual(retargetToShip ? 1 : 4, producer.ManufacturingQueue[type].Count);
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public async Task OnTargetSelected_OriginatingPresentationReplaced_DoesNotInvalidatePresentationAsync(

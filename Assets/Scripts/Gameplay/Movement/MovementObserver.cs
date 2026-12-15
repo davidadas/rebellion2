@@ -328,7 +328,9 @@ namespace Rebellion.Gameplay
                         && !(removedInstanceIds?.Contains(occupant.InstanceID) ?? false)
                     )
                     .OrderBy(occupant =>
-                        occupant is Starfighter fighter && fighter.Hyperdrive <= 0 ? 0 : 1
+                        occupant is Starfighter fighter && fighter.GetOperationalHyperdrive() <= 0
+                            ? 0
+                            : 1
                     )
                     .ToList()
             )
@@ -478,7 +480,7 @@ namespace Rebellion.Gameplay
                 .FirstOrDefault(fighter =>
                     fighter.ManufacturingStatus == ManufacturingStatus.Complete
                     && fighter.Movement == null
-                    && fighter.Hyperdrive > 0
+                    && fighter.GetOperationalHyperdrive() > 0
                     && CanVacateRecoveryCarrier(fighter, origin)
                 );
             if (mobileFighter == null)

@@ -254,6 +254,165 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(Math.Max(1, normalTicks / 2), acceleratedTicks);
         }
 
+        [TestCase(-3, -50)]
+        [TestCase(3, 50)]
+        [TestCase(-1000, 0)]
+        public void TryGetTransitTicks_TravelModifier_AdjustsTicksAndPreservesMinimum(
+            int amount,
+            int percent
+        )
+        {
+            var scene = BuildScene();
+            Assert.IsTrue(
+                scene.movement.TryGetTransitTicks(
+                    new IMovable[] { scene.officer },
+                    scene.destination,
+                    out int normalTicks
+                )
+            );
+            OfficerTraitDefinition trait = new()
+            {
+                ID = "travel",
+                Modifiers = new()
+                {
+                    new()
+                    {
+                        Stat = OfficerTraitStat.PersonnelTravelTime,
+                        Amount = amount,
+                        Percent = percent,
+                    },
+                },
+            };
+            scene.officer.Traits.Add(trait.ID);
+            scene.officer.BindTraitDefinitions(
+                new Dictionary<string, OfficerTraitDefinition> { [trait.ID] = trait }
+            );
+
+            Assert.IsTrue(
+                scene.movement.TryGetTransitTicks(
+                    new IMovable[] { scene.officer },
+                    scene.destination,
+                    out int ticks
+                )
+            );
+
+            Assert.AreEqual(Math.Max(1, normalTicks * (100 + percent) / 100 + amount), ticks);
+        }
+
+        [TestCase(20, 5)]
+        [TestCase(100, 50)]
+        public void GetPersonnelGroupTravelTime_DifferentSharedEffects_ChoosesBestForJourney(
+            int baseTicks,
+            int expectedTicks
+        )
+        {
+            Officer first = new();
+            Officer second = new();
+            OfficerTraitDefinition percent = new()
+            {
+                ID = "percent",
+                Modifiers = new()
+                {
+                    new()
+                    {
+                        Stat = OfficerTraitStat.PersonnelTravelTime,
+                        Percent = -50,
+                        Scope = OfficerTraitModifierScope.Group,
+                    },
+                },
+            };
+            OfficerTraitDefinition flat = new()
+            {
+                ID = "flat",
+                Modifiers = new()
+                {
+                    new()
+                    {
+                        Stat = OfficerTraitStat.PersonnelTravelTime,
+                        Amount = -15,
+                        Scope = OfficerTraitModifierScope.Group,
+                    },
+                },
+            };
+            first.Traits.Add(percent.ID);
+            second.Traits.Add(flat.ID);
+            first.BindTraitDefinitions(
+                new Dictionary<string, OfficerTraitDefinition> { [percent.ID] = percent }
+            );
+            second.BindTraitDefinitions(
+                new Dictionary<string, OfficerTraitDefinition> { [flat.ID] = flat }
+            );
+
+            int ticks = MovementQueries.GetPersonnelGroupTravelTime(
+                new IMovable[] { first, second },
+                baseTicks
+            );
+
+            Assert.AreEqual(expectedTicks, ticks);
+        }
+
+        [Test]
+        public void GetPersonnelGroupTravelTime_SharedPenalty_AppliesToCompanions()
+        {
+            Officer first = new();
+            OfficerTraitDefinition trait = new()
+            {
+                ID = "slow",
+                Modifiers = new()
+                {
+                    new()
+                    {
+                        Stat = OfficerTraitStat.PersonnelTravelTime,
+                        Percent = 25,
+                        Scope = OfficerTraitModifierScope.Group,
+                    },
+                },
+            };
+            first.Traits.Add(trait.ID);
+            first.BindTraitDefinitions(
+                new Dictionary<string, OfficerTraitDefinition> { [trait.ID] = trait }
+            );
+
+            Assert.AreEqual(
+                125,
+                MovementQueries.GetPersonnelGroupTravelTime(
+                    new IMovable[] { first, new Officer() },
+                    100
+                )
+            );
+        }
+
+        [Test]
+        public void GetPersonnelGroupTravelTime_SelfModifier_DoesNotApplyToCompanions()
+        {
+            Officer first = new();
+            OfficerTraitDefinition trait = new()
+            {
+                ID = "fast",
+                Modifiers = new()
+                {
+                    new()
+                    {
+                        Stat = OfficerTraitStat.PersonnelTravelTime,
+                        Percent = -50,
+                        Scope = OfficerTraitModifierScope.Self,
+                    },
+                },
+            };
+            first.Traits.Add(trait.ID);
+            first.BindTraitDefinitions(
+                new Dictionary<string, OfficerTraitDefinition> { [trait.ID] = trait }
+            );
+
+            Assert.AreEqual(
+                100,
+                MovementQueries.GetPersonnelGroupTravelTime(
+                    new IMovable[] { first, new Officer() },
+                    100
+                )
+            );
+        }
+
         [Test]
         public void TryGetTransitTicks_OfficerGroupWithTravelTrait_HalvesEntireGroupTransitTime()
         {
@@ -284,38 +443,6 @@ namespace Rebellion.Tests.Gameplay
             );
 
             Assert.AreEqual(Math.Max(1, normalTicks / 2), acceleratedTicks);
-        }
-
-        [Test]
-        public void TryGetTransitTicks_OfficerGroupWithPersonalTravelTrait_UsesNormalTime()
-        {
-            (
-                GameRoot game,
-                Planet origin,
-                Planet destination,
-                Officer officer,
-                MovementQueries movement
-            ) = BuildScene();
-            Officer companion = EntityFactory.CreateOfficer("o2", "empire");
-            game.AttachNode(companion, origin);
-            Assert.IsTrue(
-                movement.TryGetTransitTicks(
-                    new List<IMovable> { officer, companion },
-                    destination,
-                    out int normalTicks
-                )
-            );
-            BindTravelTrait(officer, sharesWithGroup: false);
-
-            Assert.IsTrue(
-                movement.TryGetTransitTicks(
-                    new List<IMovable> { officer, companion },
-                    destination,
-                    out int traitTicks
-                )
-            );
-
-            Assert.AreEqual(normalTicks, traitTicks);
         }
 
         [Test]
@@ -356,7 +483,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void GetPersonnelGroupTravelTimePercent_FleetContainingTraitOfficer_ReturnsNormalTime()
+        public void GetPersonnelGroupTravelTime_FleetContainingTraitOfficer_ReturnsNormalTime()
         {
             Officer officer = EntityFactory.CreateOfficer("officer", "empire");
             BindTravelTrait(officer);
@@ -372,8 +499,9 @@ namespace Rebellion.Tests.Gameplay
             ship.AddChild(officer);
             officer.SetParent(ship);
 
-            int travelTimePercent = MovementQueries.GetPersonnelGroupTravelTimePercent(
-                new List<IMovable> { fleet }
+            int travelTimePercent = MovementQueries.GetPersonnelGroupTravelTime(
+                new List<IMovable> { fleet },
+                100
             );
 
             Assert.AreEqual(100, travelTimePercent);
@@ -1251,14 +1379,20 @@ namespace Rebellion.Tests.Gameplay
         /// Connects an officer to a fifty-percent personnel travel trait.
         /// </summary>
         /// <param name="officer">The officer that receives the inherent trait.</param>
-        /// <param name="sharesWithGroup">Whether the trait also accelerates accompanying officers.</param>
-        private static void BindTravelTrait(Officer officer, bool sharesWithGroup = true)
+        private static void BindTravelTrait(Officer officer)
         {
             OfficerTraitDefinition definition = new OfficerTraitDefinition
             {
                 ID = "travel",
-                PersonnelTravelTimePercent = 50,
-                SharesPersonnelTravelTimeModifier = sharesWithGroup,
+                Modifiers = new()
+                {
+                    new()
+                    {
+                        Stat = OfficerTraitStat.PersonnelTravelTime,
+                        Percent = -50,
+                        Scope = OfficerTraitModifierScope.Group,
+                    },
+                },
             };
             officer.Traits.Add(definition.ID);
             officer.BindTraitDefinitions(

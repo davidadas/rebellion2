@@ -68,26 +68,26 @@ public sealed class AdvisorReportWindowView : MonoBehaviour, IContentInitializab
     /// <summary>
     /// Gets the effective bounds of the window's editable controls.
     /// </summary>
-    public IReadOnlyDictionary<string, RectInt> LayoutRegions =>
-        new Dictionary<string, RectInt>
+    public IReadOnlyDictionary<string, WindowLayoutRegion> LayoutRegions =>
+        new Dictionary<string, WindowLayoutRegion>
         {
-            [nameof(AdvisorReportWindowLayout.HeaderArea)] = UILayout.GetSourceRect(
+            [nameof(AdvisorReportWindowLayout.HeaderArea)] = UILayout.GetLayoutRegion(
                 titleTextField.rectTransform,
                 transform
             ),
-            [nameof(AdvisorReportWindowLayout.ReportArea)] = UILayout.GetSourceRect(
+            [nameof(AdvisorReportWindowLayout.ReportArea)] = UILayout.GetLayoutRegion(
                 (RectTransform)rowsScrollArea.transform,
                 transform
             ),
-            [nameof(AdvisorReportWindowLayout.GalaxyImageArea)] = UILayout.GetSourceRect(
+            [nameof(AdvisorReportWindowLayout.GalaxyImageArea)] = UILayout.GetLayoutRegion(
                 galaxyImage.rectTransform,
                 transform
             ),
-            [nameof(AdvisorReportWindowLayout.InfoButtonArea)] = UILayout.GetSourceRect(
+            [nameof(AdvisorReportWindowLayout.InfoButtonArea)] = UILayout.GetLayoutRegion(
                 infoButtonImage.rectTransform,
                 transform
             ),
-            [nameof(AdvisorReportWindowLayout.CloseButtonArea)] = UILayout.GetSourceRect(
+            [nameof(AdvisorReportWindowLayout.CloseButtonArea)] = UILayout.GetLayoutRegion(
                 closeButtonImage.rectTransform,
                 transform
             ),

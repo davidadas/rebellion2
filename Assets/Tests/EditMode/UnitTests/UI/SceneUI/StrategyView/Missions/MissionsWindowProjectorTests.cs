@@ -144,6 +144,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Missions
             Assert.IsTrue(data.HasSelectedMission);
             Assert.AreEqual("Target Officer", data.TargetName);
             Assert.AreSame(_uiContext.GetTexture(_entityImagePath), data.TargetTexture);
+            Assert.IsFalse(data.TargetIsPlanet);
             Assert.AreEqual(1, data.Missions.Count);
             Assert.AreEqual("Diplomacy Mission", data.Missions[0].Name);
             Assert.AreSame(
@@ -289,6 +290,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Missions
             MissionsWindowRenderData data = _projector.Build(session, _window, true);
 
             Assert.AreEqual("Corellia", data.TargetName);
+            Assert.IsTrue(data.TargetIsPlanet);
         }
 
         /// <summary>

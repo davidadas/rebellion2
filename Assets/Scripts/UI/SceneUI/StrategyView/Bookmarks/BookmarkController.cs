@@ -2,9 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Rebellion.Game.Galaxy;
-using Rebellion.Game.Missions;
 using Rebellion.Game.UIState;
-using Rebellion.Game.Units;
 using UnityEngine;
 
 /// <summary>
@@ -75,23 +73,22 @@ public sealed class BookmarkController
     }
 
     /// <summary>
-    /// Requests every small bookmark icon that can appear as bookmark ownership changes.
+    /// Requests the planet marker artwork and fallback icons used by bookmarks.
     /// </summary>
     internal void RequestIconTextures()
     {
-        List<FactionTheme> themes = uiContext.GetAllThemes();
-        foreach (FactionTheme theme in themes)
+        foreach (
+            string factionId in uiContext
+                .GetAllThemes()
+                .Select(theme => theme.FactionInstanceID)
+                .Append(null)
+        )
         {
-            StrategyBookmarkIcons icons = theme?.StrategyBookmarkIcons;
-            uiContext.GetTexture(icons?.FacilityImagePath);
-            uiContext.GetTexture(icons?.DefenseImagePath);
-            uiContext.GetTexture(icons?.FleetImagePath);
-            uiContext.GetTexture(icons?.MissionImagePath);
+            GetBookmarkFactionArtwork(factionId, PlanetIcon.Facility);
+            GetBookmarkFactionArtwork(factionId, PlanetIcon.Defense);
+            GetBookmarkFactionArtwork(factionId, PlanetIcon.Fleet);
+            GetBookmarkFactionArtwork(factionId, PlanetIcon.Mission);
         }
-        GetBookmarkFactionArtwork(null, PlanetIcon.Facility);
-        GetBookmarkFactionArtwork(null, PlanetIcon.Defense);
-        GetBookmarkFactionArtwork(null, PlanetIcon.Fleet);
-        GetBookmarkFactionArtwork(null, PlanetIcon.Mission);
     }
 
     /// <summary>
@@ -229,83 +226,59 @@ public sealed class BookmarkController
     /// Resolves one bookmark's feature icon from current domain state and faction theme.
     /// </summary>
     /// <param name="bookmark">The bookmark to project.</param>
-    /// <returns>The resolved artwork, or an empty result when the feature is absent.</returns>
+    /// <returns>The resolved artwork, or an empty result for an unresolved or unsupported target.</returns>
     private (Texture2D Texture, RectInt Crop) GetBookmarkArtwork(BookmarkEntry bookmark)
     {
-        if (bookmark?.Planet == null)
+        Planet planet = bookmark?.Planet?.Planet;
+        if (planet == null)
             return default;
 
         PlanetIcon icon = bookmark.Icon;
-        Planet planet = bookmark.Planet.Planet;
+        string playerFactionId = uiContext.GetPlayerFactionInstanceID();
         return icon switch
         {
-            PlanetIcon.Facility => HasFacilities(planet)
-                ? GetBookmarkFactionArtwork(planet?.OwnerInstanceID, icon)
-                : default,
-            PlanetIcon.Defense => HasDefenses(planet)
-                ? GetBookmarkFactionArtwork(planet?.OwnerInstanceID, icon)
-                : default,
-            PlanetIcon.Fleet => GetBookmarkFleetArtwork(planet),
-            PlanetIcon.Mission => GetBookmarkMissionArtwork(planet),
+            PlanetIcon.Facility or PlanetIcon.Defense => GetBookmarkFactionArtwork(
+                planet.OwnerInstanceID,
+                icon
+            ),
+            PlanetIcon.Fleet => GetBookmarkFactionArtwork(
+                PlanetSectorWindowProjector.GetOverlayFactionID(planet, icon, playerFactionId)
+                    ?? planet.OwnerInstanceID,
+                icon
+            ),
+            PlanetIcon.Mission => GetBookmarkFactionArtwork(
+                PlanetSectorWindowProjector.GetOverlayFactionID(planet, icon, playerFactionId),
+                icon
+            ),
             _ => default,
         };
     }
 
     /// <summary>
-    /// Resolves a fleet bookmark icon from the factions currently present at the planet.
-    /// </summary>
-    /// <param name="planet">The bookmarked planet.</param>
-    /// <returns>The resolved fleet bookmark artwork.</returns>
-    private (Texture2D Texture, RectInt Crop) GetBookmarkFleetArtwork(Planet planet)
-    {
-        return GetBookmarkFactionArtwork(
-            SelectPresentFactionID(GetFleetOwnerFactionIDs(planet), planet?.OwnerInstanceID),
-            PlanetIcon.Fleet
-        );
-    }
-
-    /// <summary>
-    /// Resolves a mission bookmark icon from the factions currently active at the planet.
-    /// </summary>
-    /// <param name="planet">The bookmarked planet.</param>
-    /// <returns>The resolved mission bookmark artwork.</returns>
-    private (Texture2D Texture, RectInt Crop) GetBookmarkMissionArtwork(Planet planet)
-    {
-        return GetBookmarkFactionArtwork(
-            SelectPresentFactionID(GetMissionOwnerFactionIDs(planet), planet?.OwnerInstanceID),
-            PlanetIcon.Mission
-        );
-    }
-
-    /// <summary>
-    /// Resolves one themed icon and frames any positioned Neutral planet artwork reused by it.
+    /// Frames the planet marker in the bookmark slot or loads its themed fallback icon.
     /// </summary>
     /// <param name="factionId">The faction presentation identifier.</param>
     /// <param name="icon">The feature category.</param>
-    /// <returns>The icon and its optional visible-pixel crop.</returns>
+    /// <returns>The icon and its optional visible-pixel crop, or an empty result when the theme is missing.</returns>
     private (Texture2D Texture, RectInt Crop) GetBookmarkFactionArtwork(
         string factionId,
         PlanetIcon icon
     )
     {
-        FactionTheme theme = uiContext.GetTheme(factionId);
-        string path = GetBookmarkImagePath(theme?.StrategyBookmarkIcons, icon);
-        if (!string.IsNullOrEmpty(factionId))
-            return (uiContext.GetTexture(path), default);
+        if (!uiContext.TryGetTheme(factionId, out FactionTheme theme))
+            return default;
 
-        Texture2D texture = uiContext.GetSmoothTexture(path);
-        PlanetOverlayIcons overlays = theme?.PlanetOverlayTheme?.PlanetOverlayIcons;
-        string overlayPath = icon switch
-        {
-            PlanetIcon.Facility => overlays?.Buildings?.NormalImagePath,
-            PlanetIcon.Defense => overlays?.Defenses?.NormalImagePath,
-            _ => null,
-        };
-        RectInt crop =
-            texture != null && path == overlayPath
-                ? uiContext.GetTextureContentBounds(texture)
-                : default;
-        return (texture, crop);
+        Texture2D marker = uiContext.GetSmoothTexture(
+            PlanetSectorWindowProjector.GetOverlayImagePath(theme, icon, pressed: false)
+        );
+        if (marker != null)
+            return (marker, uiContext.GetTextureContentBounds(marker));
+
+        string path = GetBookmarkImagePath(theme.StrategyBookmarkIcons, icon);
+        Texture2D fallback = string.IsNullOrEmpty(factionId)
+            ? uiContext.GetSmoothTexture(path)
+            : uiContext.GetTexture(path);
+        return (fallback, default);
     }
 
     /// <summary>
@@ -324,97 +297,5 @@ public sealed class BookmarkController
             PlanetIcon.Mission => icons?.MissionImagePath,
             _ => null,
         };
-    }
-
-    /// <summary>
-    /// Reports whether one planet currently contains a bookmarkable production facility.
-    /// </summary>
-    /// <param name="planet">The planet to inspect.</param>
-    /// <returns>True when at least one supported facility exists.</returns>
-    private static bool HasFacilities(Planet planet)
-    {
-        return planet
-                ?.GetChildren<Building>()
-                ?.Any(building =>
-                    building.GetBuildingType()
-                        is BuildingType.Mine
-                            or BuildingType.Refinery
-                            or BuildingType.Shipyard
-                            or BuildingType.TrainingFacility
-                            or BuildingType.ConstructionFacility
-                ) == true;
-    }
-
-    /// <summary>
-    /// Reports whether one planet currently contains a bookmarkable defensive unit.
-    /// </summary>
-    /// <param name="planet">The planet to inspect.</param>
-    /// <returns>True when at least one supported defense exists.</returns>
-    private static bool HasDefenses(Planet planet)
-    {
-        return planet != null
-            && (
-                planet
-                    .GetChildren<Building>()
-                    .Count(building =>
-                        building.GetBuildingType() is BuildingType.Defense or BuildingType.Weapon
-                    ) > 0
-                || planet.GetChildren<Regiment>().Count > 0
-                || planet.GetChildren<Starfighter>().Count > 0
-            );
-    }
-
-    /// <summary>
-    /// Gets the distinct fleet-owner faction identifiers currently present at one planet.
-    /// </summary>
-    /// <param name="planet">The planet to inspect.</param>
-    /// <returns>The faction identifiers in domain order.</returns>
-    private static List<string> GetFleetOwnerFactionIDs(Planet planet)
-    {
-        return planet
-                ?.GetChildren<Fleet>()
-                ?.Select(fleet => fleet.OwnerInstanceID)
-                .Where(factionId => !string.IsNullOrEmpty(factionId))
-                .Distinct(StringComparer.Ordinal)
-                .ToList()
-            ?? new List<string>();
-    }
-
-    /// <summary>
-    /// Gets the distinct mission-owner faction identifiers currently present at one planet.
-    /// </summary>
-    /// <param name="planet">The planet to inspect.</param>
-    /// <returns>The faction identifiers in domain order.</returns>
-    private static List<string> GetMissionOwnerFactionIDs(Planet planet)
-    {
-        return planet
-                ?.GetChildren<Mission>()
-                ?.Select(mission => mission.OwnerInstanceID)
-                .Where(factionId => !string.IsNullOrEmpty(factionId))
-                .Distinct(StringComparer.Ordinal)
-                .ToList()
-            ?? new List<string>();
-    }
-
-    /// <summary>
-    /// Selects the represented faction when one or both factions are present.
-    /// </summary>
-    /// <param name="presentFactionIds">The faction identifiers currently present.</param>
-    /// <param name="ownerFactionId">The planet owner faction identifier.</param>
-    /// <returns>The faction identifier whose bookmark art should be shown.</returns>
-    private static string SelectPresentFactionID(
-        IReadOnlyList<string> presentFactionIds,
-        string ownerFactionId
-    )
-    {
-        if (presentFactionIds == null || presentFactionIds.Count == 0)
-            return null;
-
-        if (presentFactionIds.Count == 1)
-            return presentFactionIds[0];
-
-        return presentFactionIds.FirstOrDefault(factionId =>
-                !string.Equals(factionId, ownerFactionId, StringComparison.Ordinal)
-            ) ?? presentFactionIds[0];
     }
 }

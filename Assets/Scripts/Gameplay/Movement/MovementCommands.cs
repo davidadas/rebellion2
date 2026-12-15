@@ -19,6 +19,8 @@ namespace Rebellion.Gameplay
     /// </summary>
     public class MovementCommands
     {
+        private const int _offMapTransitTicks = 1;
+
         private readonly GameRoot _game;
         private readonly FogOfWarCommands _fogOfWar;
         private readonly FogOfWarQueries _fogOfWarQueries;
@@ -91,6 +93,370 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
+        /// Moves surviving squadrons to their recovery destinations after battle losses are applied.
+        /// </summary>
+        /// <param name="battlePlanet">The landing site for squadrons without a carrier.</param>
+        /// <param name="recoveries">The landing decisions from the battle result.</param>
+        /// <returns>The completed squadron placements.</returns>
+        internal List<GameResult> RecoverStarfighters(
+            Planet battlePlanet,
+            IReadOnlyList<FighterRecoveryResult> recoveries
+        ) => RecoverStarfighters(PlanStarfighterRecovery(battlePlanet, recoveries));
+
+        /// <summary>
+        /// Validates final hangar assignments against the campaign and the pending combat losses.
+        /// </summary>
+        /// <param name="battlePlanet">The landing site for squadrons without a carrier.</param>
+        /// <param name="recoveries">The landing decisions from the battle result.</param>
+        /// <param name="losses">Squadron changes that will be applied before landing.</param>
+        /// <param name="shipDamage">Ship damage that will be committed with these landings.</param>
+        /// <returns>The ordered parent changes for surviving squadrons.</returns>
+        internal IReadOnlyList<(ISceneNode Node, ContainerNode Parent)> PlanStarfighterRecovery(
+            Planet battlePlanet,
+            IReadOnlyList<FighterRecoveryResult> recoveries,
+            IReadOnlyList<FighterLossResult> losses = null,
+            IReadOnlyList<ShipDamageResult> shipDamage = null
+        )
+        {
+            if (recoveries == null)
+                throw new ArgumentNullException(nameof(recoveries));
+            if (recoveries.Count == 0)
+                return Array.Empty<(ISceneNode, ContainerNode)>();
+
+            Dictionary<Starfighter, int> remainingSquads =
+                losses
+                    ?.Where(loss => loss.Fighter != null)
+                    .ToDictionary(loss => loss.Fighter, loss => loss.SquadsAfter)
+                ?? new();
+            HashSet<CapitalShip> lostCarriers =
+                shipDamage
+                    ?.Where(damage => damage.HullAfter <= 0)
+                    .Select(damage => damage.Ship)
+                    .ToHashSet()
+                ?? new();
+            List<(ISceneNode Node, ContainerNode Parent)> moves = new(recoveries.Count);
+            HashSet<Starfighter> fighters = new();
+            Dictionary<CapitalShip, (int Arrivals, int Departures)> berthChanges = new();
+            foreach (var loss in remainingSquads)
+                if (loss.Value <= 0 && loss.Key.GetParent() is CapitalShip carrier)
+                {
+                    berthChanges.TryGetValue(carrier, out var counts);
+                    berthChanges[carrier] = (counts.Arrivals, counts.Departures + 1);
+                }
+
+            foreach (FighterRecoveryResult recovery in recoveries)
+            {
+                Starfighter fighter =
+                    recovery?.Fighter
+                    ?? throw new ArgumentException(
+                        "A recovery requires a squadron.",
+                        nameof(recoveries)
+                    );
+                if (remainingSquads.GetValueOrDefault(fighter, fighter.CurrentSquadronSize) <= 0)
+                    continue;
+
+                if (recovery.Carrier != null && lostCarriers.Contains(recovery.Carrier))
+                    throw new InvalidOperationException(
+                        "A destroyed ship cannot receive a squadron."
+                    );
+
+                ContainerNode destination = recovery.Carrier ?? (ContainerNode)battlePlanet;
+                if (destination == null || !fighters.Add(fighter))
+                    throw new ArgumentException(
+                        "Each surviving squadron requires one landing destination.",
+                        nameof(recoveries)
+                    );
+
+                ISceneNode origin = fighter.GetParent();
+                if (ReferenceEquals(origin, destination))
+                    continue;
+                if (
+                    origin is not (Planet or CapitalShip)
+                    || !origin.GetChildren<Starfighter>(includeDisabled: true).Contains(fighter)
+                )
+                    throw new InvalidOperationException(
+                        "The squadron must belong to its current host."
+                    );
+
+                if (origin is CapitalShip source)
+                {
+                    berthChanges.TryGetValue(source, out var counts);
+                    berthChanges[source] = (counts.Arrivals, counts.Departures + 1);
+                }
+
+                if (destination is CapitalShip carrier)
+                {
+                    berthChanges.TryGetValue(carrier, out var counts);
+                    berthChanges[carrier] = (counts.Arrivals + 1, counts.Departures);
+                }
+                else if (!destination.CanAcceptChild(fighter))
+                    throw new InvalidOperationException(
+                        "The landing planet cannot accept the squadron."
+                    );
+
+                moves.Add((fighter, destination));
+            }
+
+            foreach (var (carrier, counts) in berthChanges)
+                if (
+                    counts.Arrivals > 0
+                    && !carrier.CanAcceptStarfighters(counts.Arrivals, counts.Departures)
+                )
+                    throw new InvalidOperationException(
+                        "The carrier cannot accept the arriving squadrons."
+                    );
+
+            return moves;
+        }
+
+        /// <summary>
+        /// Applies the preflighted battle landings after losses have released their berths.
+        /// </summary>
+        /// <param name="moves">The validated parent changes.</param>
+        /// <returns>The placements after every squadron has reached its host.</returns>
+        internal List<GameResult> RecoverStarfighters(
+            IReadOnlyList<(ISceneNode Node, ContainerNode Parent)> moves
+        )
+        {
+            List<GameResult> placements = new(moves.Count);
+            foreach (var (node, _) in moves)
+                placements.Add(
+                    new UnitPlacedResult
+                    {
+                        Unit = (IMovable)node,
+                        PreviousPlanet = node.GetParentOfType<Planet>(),
+                        Tick = _game.CurrentTick,
+                    }
+                );
+            _game.ApplyNodeMoves(moves);
+            return placements;
+        }
+
+        /// <summary>
+        /// Places surviving fighters in reserved bays after releasing their previous berths.
+        /// </summary>
+        /// <param name="assignments">The reserved fighter-to-carrier assignments.</param>
+        internal void ApplyStarfighterCarrierAssignments(
+            IReadOnlyDictionary<Starfighter, CapitalShip> assignments
+        )
+        {
+            if (assignments == null)
+                return;
+
+            List<KeyValuePair<Starfighter, CapitalShip>> transfers = assignments
+                .Where(assignment =>
+                    !ReferenceEquals(
+                        assignment.Key.GetParentOfType<CapitalShip>(),
+                        assignment.Value
+                    )
+                )
+                .ToList();
+            foreach (KeyValuePair<Starfighter, CapitalShip> assignment in transfers)
+                _game.DetachNode(assignment.Key);
+            foreach (KeyValuePair<Starfighter, CapitalShip> assignment in transfers)
+                _game.AttachNode(assignment.Key, assignment.Value);
+        }
+
+        /// <summary>
+        /// Sends a group of officers on a one-day leg to or from an off-map location.
+        /// </summary>
+        /// <param name="units">The officers traveling together.</param>
+        /// <param name="destinations">Candidate containers in preference order.</param>
+        /// <param name="sourceEventInstanceID">The event ordering the trip.</param>
+        /// <param name="results">The movement results produced by the order.</param>
+        /// <returns>True when the entire group has a valid route.</returns>
+        internal bool TryRequestOffMapMove(
+            IReadOnlyList<IMovable> units,
+            IReadOnlyList<ContainerNode> destinations,
+            string sourceEventInstanceID,
+            ICollection<GameResult> results
+        )
+        {
+            if (
+                units.Count == 0
+                || units.Any(unit =>
+                    unit is not Officer { IsKilled: false, IsCaptured: false } officer
+                    || !officer.IsActive()
+                    || unit.GetTransitMovement() != null
+                )
+            )
+                return false;
+
+            ContainerNode origin =
+                (ContainerNode)(units[0].GetParent() as OffMapLocation)
+                ?? units[0].GetParentOfType<Planet>();
+            if (
+                origin == null
+                || units.Any(unit =>
+                    !ReferenceEquals(origin, unit.GetParent())
+                    && !ReferenceEquals(origin, unit.GetParentOfType<Planet>())
+                )
+            )
+                return false;
+
+            foreach (ContainerNode candidate in destinations)
+            {
+                ContainerNode destination = _queries.ResolveRegisteredContainer(candidate);
+                if (destination == null || origin == destination)
+                    continue;
+
+                if (destination is not OffMapLocation)
+                {
+                    if (origin is not OffMapLocation)
+                        continue;
+                    destination = _queries.ResolvePersonnelGroupDestination(units, destination);
+                    if (destination == null)
+                        continue;
+                }
+
+                StartOffMapMove(units, origin, destination, sourceEventInstanceID, results);
+                return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Releases or transfers the captives at the escort's off-map location and starts their return trip together.
+        /// </summary>
+        /// <param name="escort">The officer accompanying the captives.</param>
+        /// <param name="destinations">Candidate receiving containers in preference order.</param>
+        /// <param name="release">Whether to release the captives or transfer them to the escort's faction.</param>
+        /// <param name="sourceEventInstanceID">The event ordering the handoff.</param>
+        /// <param name="results">The collection receiving custody and departure results.</param>
+        /// <returns>True when the destination accepts the escort and every eligible captive.</returns>
+        internal bool TryEscortOffMapCaptives(
+            Officer escort,
+            IReadOnlyList<ContainerNode> destinations,
+            bool release,
+            string sourceEventInstanceID,
+            ICollection<GameResult> results
+        )
+        {
+            if (
+                escort?.GetParent() is not OffMapLocation location
+                || escort.IsKilled
+                || escort.IsCaptured
+                || !escort.IsActive()
+                || escort.Movement != null
+            )
+                return false;
+
+            string factionID = escort.GetOwnerInstanceID();
+            List<Officer> captives = location
+                .GetChildren<Officer>()
+                .Where(officer =>
+                    officer.IsCaptured && !officer.IsKilled && officer.Movement == null
+                )
+                .ToList();
+            if (
+                release
+                && (
+                    captives.Count == 0
+                    || captives.Any(officer => officer.GetOwnerInstanceID() != factionID)
+                )
+            )
+                return false;
+
+            Officer[] escortParty = { escort };
+            ContainerNode destination = destinations
+                .Where(candidate => candidate != null)
+                .Select(candidate =>
+                    _queries.ResolvePersonnelGroupDestination(escortParty, candidate)
+                )
+                .FirstOrDefault(candidate =>
+                    candidate != null
+                    && (release || captives.All(officer => candidate.CanAcceptChild(officer)))
+                );
+            if (destination == null)
+                return false;
+
+            Faction captor = release ? null : _game.GetFactionByOwnerInstanceID(factionID);
+            Planet arrival = destination as Planet ?? destination.GetParentOfType<Planet>();
+            foreach (Officer captive in captives)
+            {
+                if (release)
+                {
+                    results.Add(
+                        CaptiveStateTransition.Release(captive, location, _game.CurrentTick, null)
+                    );
+                }
+                else
+                {
+                    results.Add(
+                        CaptiveStateTransition.Capture(
+                            captive,
+                            captor,
+                            escort,
+                            arrival,
+                            _game,
+                            _movementRandom,
+                            _game.CurrentTick
+                        )
+                    );
+                }
+            }
+
+            List<IMovable> party = new() { escort };
+            party.AddRange(captives);
+            StartOffMapMove(party, location, destination, sourceEventInstanceID, results);
+            return true;
+        }
+
+        /// <summary>
+        /// Starts transit after validating the complete party and its destination.
+        /// </summary>
+        /// <param name="units">The validated officers.</param>
+        /// <param name="origin">The departure planet or off-map location.</param>
+        /// <param name="destination">The container receiving the officers.</param>
+        /// <param name="sourceEventInstanceID">The event ordering the trip.</param>
+        /// <param name="results">The collection receiving departure results.</param>
+        private void StartOffMapMove(
+            IReadOnlyList<IMovable> units,
+            ContainerNode origin,
+            ContainerNode destination,
+            string sourceEventInstanceID,
+            ICollection<GameResult> results
+        )
+        {
+            Planet departure = origin as Planet;
+            Planet arrival = destination as Planet ?? destination.GetParentOfType<Planet>();
+            Point position = departure?.GetPosition() ?? arrival?.GetPosition() ?? Point.Empty;
+            string groupID = _game.GenerateRuntimeIdentifier();
+            foreach (IMovable unit in units)
+            {
+                ISceneNode previousLocation = unit.GetParent();
+                if (previousLocation is Mission)
+                    previousLocation = departure;
+                MoveNode(unit, destination, results);
+                unit.LastParentInstanceID = previousLocation.InstanceID;
+                unit.LastParentNode = previousLocation;
+                unit.Movement = new MovementState(
+                    new MovementLeg(_offMapTransitTicks, position, arrival?.InstanceID),
+                    previousLocation.InstanceID,
+                    groupID,
+                    sourceEventInstanceID
+                );
+                results.Add(
+                    new GameObjectEnrouteResult
+                    {
+                        GameObject = unit,
+                        PreviousPlanet = departure,
+                        Tick = _game.CurrentTick,
+                    }
+                );
+                results.Add(
+                    new GameObjectEnrouteActiveResult
+                    {
+                        GameObject = unit,
+                        IsActive = true,
+                        Tick = _game.CurrentTick,
+                    }
+                );
+            }
+        }
+
+        /// <summary>
         /// Returns and clears results queued by immediate movement operations.
         /// </summary>
         /// <returns>The pending movement results.</returns>
@@ -143,6 +509,28 @@ namespace Rebellion.Gameplay
                 GameLogger.Warning($"RequestMove rejected: {rejectionReason}");
             return false;
         }
+
+        /// <summary>
+        /// Finds the first receiving location that can accept the entire movement group.
+        /// </summary>
+        /// <param name="units">The units moving together.</param>
+        /// <param name="destinations">The authored destination candidates.</param>
+        /// <param name="scriptedDeparture">The departure planet supplied by the event, if any.</param>
+        /// <returns>The first accepted destination, or null when none accepts the group.</returns>
+        internal ContainerNode FindAcceptedGroupDestination(
+            List<IMovable> units,
+            IEnumerable<ContainerNode> destinations,
+            Planet scriptedDeparture = null
+        ) =>
+            destinations.FirstOrDefault(destination =>
+                _queries.TryResolveMoveGroupDestinations(
+                    units,
+                    destination,
+                    out _,
+                    out _,
+                    scriptedDeparture
+                )
+            );
 
         /// <summary>
         /// Places a complete unit group at the first accepting destination without transit.
@@ -303,6 +691,13 @@ namespace Rebellion.Gameplay
             }
 
             Planet requestedPlanet = MovementQueries.RequireDestinationPlanet(destination);
+            if (!MovementQueries.CanStartTravel(unit, requestedPlanet))
+            {
+                rejectionReason =
+                    $"{unit.GetDisplayName()} requires working hyperdrives to travel between planets.";
+                return false;
+            }
+
             if (MovementQueries.IsBlockedFromDestinationByBlockade(unit, requestedPlanet, _game))
             {
                 rejectionReason =
@@ -869,6 +1264,15 @@ namespace Rebellion.Gameplay
 
             if (liveDestination is Planet planet && liveItems.Any(item => item is CapitalShip))
             {
+                CapitalShip stranded = liveItems
+                    .OfType<CapitalShip>()
+                    .FirstOrDefault(ship => !MovementQueries.CanStartTravel(ship, planet));
+                if (stranded != null)
+                {
+                    rejectionReason = $"{stranded.GetDisplayName()} has no working hyperdrive.";
+                    return false;
+                }
+
                 createdDestinationFleet = _fleetSystem.CreateAtPlanet(planet, ownerInstanceId);
                 if (createdDestinationFleet == null)
                     return false;
@@ -1139,7 +1543,7 @@ namespace Rebellion.Gameplay
                 IMovable unit = units[index];
                 ContainerNode resolvedDestination = destinations[index];
                 if (MovementQueries.IsManufacturingDestinationChange(unit))
-                    ApplyManufacturingDestination(unit, resolvedDestination);
+                    ApplyManufacturingDestination(unit, destination, resolvedDestination);
                 else if (
                     !ExecuteAcceptedMove(
                         unit,
@@ -1172,9 +1576,6 @@ namespace Rebellion.Gameplay
             Planet scriptedDeparture = null
         )
         {
-            int personnelTravelTimePercent = MovementQueries.GetPersonnelGroupTravelTimePercent(
-                units
-            );
             int groupTransitTicks = 0;
             for (int index = 0; index < units.Count; index++)
             {
@@ -1188,6 +1589,10 @@ namespace Rebellion.Gameplay
 
                 Planet originPlanet = scriptedDeparture ?? unit.GetParentOfType<Planet>();
                 Planet destinationPlanet = MovementQueries.RequireDestinationPlanet(destination);
+                groupTransitTicks = Math.Max(
+                    groupTransitTicks,
+                    GetReceivingTransportMovement(unit, destination)?.TicksRemaining() ?? 0
+                );
                 if (ReferenceEquals(originPlanet, destinationPlanet))
                     continue;
 
@@ -1202,7 +1607,7 @@ namespace Rebellion.Gameplay
                         originPosition,
                         originPlanet,
                         destinationPlanet,
-                        personnelTravelTimePercent
+                        units
                     )
                 );
             }
@@ -1311,11 +1716,58 @@ namespace Rebellion.Gameplay
                     fleet != null && fleet.Movement == null && !fleet.HasOperationalCapitalShips()
                 )
                 .ToHashSet();
+            List<IMovable> waitingForTransport = null;
+            arrivals.RemoveAll(movable =>
+            {
+                if (GetReceivingTransportMovement(movable, movable.GetParent()) == null)
+                    return false;
+                (waitingForTransport ??= new()).Add(movable);
+                return true;
+            });
+            ResolveArrivals(arrivals, results, arrivingFleets);
+
+            if (waitingForTransport != null)
+            {
+                waitingForTransport.RemoveAll(movable =>
+                    movable.Movement?.IsComplete() != true
+                    || GetReceivingTransportMovement(movable, movable.GetParent()) != null
+                );
+                ResolveArrivals(waitingForTransport, results, arrivingFleets);
+            }
+        }
+
+        /// <summary>
+        /// Resolves encounters and completes arrivals whose receiving transport has settled.
+        /// </summary>
+        /// <param name="arrivals">The settled arrivals.</param>
+        /// <param name="results">The results generated by the movement phase.</param>
+        /// <param name="arrivingFleets">Fleets whose first operational ship is arriving.</param>
+        private void ResolveArrivals(
+            IReadOnlyList<IMovable> arrivals,
+            List<GameResult> results,
+            HashSet<Fleet> arrivingFleets
+        )
+        {
             ResolvePersonnelArrivalGroups(arrivals, results);
             foreach (IMovable movable in arrivals)
             {
                 if (movable.Movement?.IsComplete() != true || movable.GetParent() == null)
                     continue;
+
+                if (movable.GetParent() is OffMapLocation offMapLocation)
+                {
+                    MovementState movement = movable.Movement;
+                    movable.Movement = null;
+                    AddArrivalResults(
+                        movable,
+                        null,
+                        movement.MovementGroupID,
+                        results,
+                        movement.SourceEventInstanceID,
+                        offMapDestination: offMapLocation
+                    );
+                    continue;
+                }
 
                 Planet destinationPlanet = movable.GetParentOfType<Planet>();
                 if (destinationPlanet == null)
@@ -1353,6 +1805,15 @@ namespace Rebellion.Gameplay
             )
                 return false;
 
+            if (movable.Movement.IsComplete())
+                return true;
+
+            if (movable.GetParent() is OffMapLocation)
+            {
+                movable.Movement.Advance(1, movable.Movement.CurrentPosition);
+                return movable.Movement.IsComplete();
+            }
+
             Planet destinationPlanet = movable.GetParentOfType<Planet>();
             if (destinationPlanet == null)
                 throw new InvalidOperationException(
@@ -1367,6 +1828,20 @@ namespace Rebellion.Gameplay
 
             return movable.Movement.IsComplete();
         }
+
+        /// <summary>
+        /// Returns active travel of a ship or fleet that personnel are trying to reach.
+        /// </summary>
+        /// <param name="unit">The unit arriving at the destination.</param>
+        /// <param name="destination">The receiving scene node.</param>
+        /// <returns>The transport's own or inherited movement, if applicable.</returns>
+        private static MovementState GetReceivingTransportMovement(
+            IMovable unit,
+            ISceneNode destination
+        ) =>
+            unit is IMissionParticipant && destination is (Fleet or CapitalShip)
+                ? ((IMovable)destination).GetTransitMovement()
+                : null;
 
         /// <summary>
         /// Resolves one arrival encounter for each completed personnel movement group.
@@ -1455,15 +1930,18 @@ namespace Rebellion.Gameplay
         /// <param name="participants">The personnel crossing together.</param>
         /// <param name="planet">The planetary system being crossed.</param>
         /// <param name="results">The collection receiving encounter results.</param>
+        /// <param name="location">The local area the personnel are crossing.</param>
         private void ResolvePersonnelEncounterGroup(
             IReadOnlyList<IMissionParticipant> participants,
             Planet planet,
-            ICollection<GameResult> results
+            ICollection<GameResult> results,
+            PersonnelMovementEncounterLocation location = PersonnelMovementEncounterLocation.Orbit
         )
         {
             PersonnelMovementEncounterOdds encounter = _queries.GetPersonnelEncounterOdds(
                 participants,
-                planet
+                planet,
+                location
             );
             bool detected = encounter.Detectors.Any(detector =>
                 RollMovementPercent(detector.DetectionProbability)
@@ -2107,6 +2585,7 @@ namespace Rebellion.Gameplay
         /// <param name="sourceEventInstanceID">The event that requested the movement, if any.</param>
         /// <param name="completedManufacturingDelivery">Whether the arrival completed a manufactured delivery.</param>
         /// <param name="arrivedFleet">The fleet whose presence is established by the arrival.</param>
+        /// <param name="offMapDestination">The off-map endpoint of the trip, when applicable.</param>
         private void AddArrivalResults(
             IMovable movable,
             Planet destinationPlanet,
@@ -2114,7 +2593,8 @@ namespace Rebellion.Gameplay
             ICollection<GameResult> results,
             string sourceEventInstanceID = null,
             bool completedManufacturingDelivery = false,
-            Fleet arrivedFleet = null
+            Fleet arrivedFleet = null,
+            OffMapLocation offMapDestination = null
         )
         {
             results.Add(
@@ -2130,6 +2610,7 @@ namespace Rebellion.Gameplay
                 {
                     Unit = movable,
                     Destination = destinationPlanet,
+                    OffMapDestination = offMapDestination,
                     MovementGroupID = movementGroupID,
                     ArrivedFleet = arrivedFleet,
                     SourceEventInstanceID = sourceEventInstanceID,
@@ -2186,6 +2667,57 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
+        /// Relocates active squadrons restored at planets that cannot station them.
+        /// </summary>
+        /// <returns>The relocation and loss results for the restored squadrons.</returns>
+        internal IReadOnlyList<GameResult> ReconcileStarfighterStationing()
+        {
+            IReadOnlyList<Planet> planets = _game.GetSceneNodesByType<Planet>().ToList();
+            List<(Planet Planet, Starfighter Fighter)> displaced = planets
+                .SelectMany(planet =>
+                    planet
+                        .DirectOrbitalStarfighters.Where(fighter =>
+                            fighter.IsEnabled
+                            && SpaceCombatQueries.IsActiveStarfighter(fighter)
+                            && !string.IsNullOrEmpty(fighter.OwnerInstanceID)
+                            && !planet.CanAcceptChild(fighter)
+                        )
+                        .Select(fighter => (planet, fighter))
+                )
+                .OrderBy(entry => entry.fighter.GetOperationalHyperdrive() > 0)
+                .ToList();
+            if (displaced.Count == 0)
+                return Array.Empty<GameResult>();
+
+            List<ContainerNode> destinations = planets
+                .Cast<ContainerNode>()
+                .Concat(
+                    _game
+                        .GetSceneNodesByType<CapitalShip>()
+                        .Where(ship => ship.CurrentHullStrength > 0)
+                )
+                .ToList();
+            List<GameResult> results = new();
+            foreach ((Planet planet, Starfighter fighter) in displaced)
+            {
+                if (
+                    TryEvacuateToNearestFriendlyPlanet(
+                        fighter,
+                        results,
+                        preferFriendlyPlanets: true,
+                        noDestinationLogLevel: GameLogger.LogLevel.Debug,
+                        receivingContainers: destinations
+                    )
+                )
+                    continue;
+
+                _game.DeleteNode(fighter);
+                results.Add(new StrandedStarfighterLostResult(fighter, planet, _game.CurrentTick));
+            }
+            return results;
+        }
+
+        /// <summary>
         /// Attempts to move a unit to the nearest friendly destination.
         /// </summary>
         /// <param name="unit">The unit to evacuate.</param>
@@ -2199,6 +2731,8 @@ namespace Rebellion.Gameplay
         /// <param name="preferFriendlyPlanets">
         /// Whether local carriers take precedence, followed by friendly planets and then remote carriers.
         /// </param>
+        /// <param name="noDestinationLogLevel">The severity when no destination accepts the unit.</param>
+        /// <param name="receivingContainers">The registered destinations already collected for this operation, when available.</param>
         /// <returns>True when a safe destination accepts the unit.</returns>
         internal bool TryEvacuateToNearestFriendlyPlanet(
             IMovable unit,
@@ -2206,7 +2740,9 @@ namespace Rebellion.Gameplay
             bool force = false,
             bool? opposingBlockadeAtDeparture = null,
             bool leaveOriginPlanet = false,
-            bool preferFriendlyPlanets = false
+            bool preferFriendlyPlanets = false,
+            GameLogger.LogLevel noDestinationLogLevel = GameLogger.LogLevel.Warning,
+            IEnumerable<ContainerNode> receivingContainers = null
         )
         {
             if (unit == null)
@@ -2258,7 +2794,8 @@ namespace Rebellion.Gameplay
                     currentPlanet,
                     forceInterplanetaryTravel: force,
                     leaveOriginPlanet: leaveOriginPlanet,
-                    preferFriendlyPlanets: preferFriendlyPlanets
+                    preferFriendlyPlanets: preferFriendlyPlanets,
+                    receivingContainers: receivingContainers
                 )
             )
             {
@@ -2282,15 +2819,109 @@ namespace Rebellion.Gameplay
                         fallback,
                         results,
                         out _,
-                        opposingBlockadeAtDeparture: opposingBlockadeAtDeparture
+                        opposingBlockadeAtDeparture: opposingBlockadeAtDeparture,
+                        forceInterplanetaryTravel: force
                     )
                 )
                     return true;
             }
 
             unit.Movement = null;
-            GameLogger.Warning($"{unit.GetDisplayName()} has no friendly planet to evacuate to.");
+            GameLogger.Log(
+                $"{unit.GetDisplayName()} has no reachable evacuation destination.",
+                noDestinationLogLevel
+            );
             return false;
+        }
+
+        /// <summary>
+        /// Evacuates free officers from an occupied planet or resolves capture when they are stranded.
+        /// </summary>
+        /// <param name="officers">The displaced officers stationed together at the origin.</param>
+        /// <param name="origin">The planet under hostile control.</param>
+        /// <param name="occupier">The faction holding the planet.</param>
+        /// <param name="results">The collection receiving movement, injury, and custody results.</param>
+        internal void EvacuateOfficers(
+            IReadOnlyList<Officer> officers,
+            Planet origin,
+            Faction occupier,
+            List<GameResult> results
+        )
+        {
+            foreach (
+                IGrouping<string, Officer> party in officers.GroupBy(officer =>
+                    officer.GetOwnerInstanceID()
+                )
+            )
+            {
+                List<Officer> evacuees = party.ToList();
+                // Officers from the same faction at the same origin have the same available destinations.
+                Officer first = evacuees[0];
+                ContainerNode destination = _queries
+                    .FindSafeRelocationDestinations(first, origin, forceInterplanetaryTravel: true)
+                    .FirstOrDefault(candidate =>
+                        _queries.TryResolveAcceptedDestination(first, candidate, out _, out _)
+                    );
+                if (destination == null)
+                {
+                    foreach (Officer officer in evacuees)
+                        CaptureStrandedOfficer(officer, origin, occupier, results);
+                    continue;
+                }
+
+                ResolvePersonnelEncounterGroup(
+                    evacuees,
+                    origin,
+                    results,
+                    PersonnelMovementEncounterLocation.Surface
+                );
+                evacuees.RemoveAll(officer => officer.IsCaptured || officer.IsKilled);
+                ResolvePersonnelEncounterGroup(evacuees, origin, results);
+                evacuees.RemoveAll(officer => officer.IsCaptured || officer.IsKilled);
+                if (evacuees.Count == 0)
+                    continue;
+
+                int transitTicks = CalculateGroupTransitTicks(
+                    evacuees,
+                    Enumerable.Repeat(destination, evacuees.Count).ToArray()
+                );
+                string groupID = _game.GenerateRuntimeIdentifier();
+                foreach (Officer officer in evacuees)
+                    ExecuteReturnMove(officer, destination, results, groupID, transitTicks);
+            }
+        }
+
+        /// <summary>
+        /// Resolves the injury risk of a stranded officer before placing the survivor in custody.
+        /// </summary>
+        /// <param name="officer">The officer with no friendly retreat destination.</param>
+        /// <param name="planet">The planet where the officer was stranded.</param>
+        /// <param name="occupier">The faction holding the planet.</param>
+        /// <param name="results">The collection receiving injury and custody results.</param>
+        private void CaptureStrandedOfficer(
+            Officer officer,
+            Planet planet,
+            Faction occupier,
+            List<GameResult> results
+        )
+        {
+            if (Mission.ApplyEvasionInjury(officer, null, planet, _game, _movementRandom, results))
+            {
+                _personnelCommands.KillOfficer(officer);
+                return;
+            }
+
+            OfficerCaptureStateResult capture = CaptiveStateTransition.Capture(
+                officer,
+                occupier,
+                capturingUnit: null,
+                planet,
+                _game,
+                _movementRandom,
+                _game.CurrentTick
+            );
+            if (capture != null)
+                results.Add(capture);
         }
 
         /// <summary>
@@ -2402,7 +3033,11 @@ namespace Rebellion.Gameplay
             foreach (
                 IMovable unit in units
                     .Where(unit => unit != null)
-                    .OrderBy(unit => unit is Starfighter fighter && fighter.Hyperdrive <= 0 ? 0 : 1)
+                    .OrderBy(unit =>
+                        unit is Starfighter fighter && fighter.GetOperationalHyperdrive() <= 0
+                            ? 0
+                            : 1
+                    )
                     .ToList()
             )
             {
@@ -2426,7 +3061,7 @@ namespace Rebellion.Gameplay
                 if (
                     destination == null
                     && unit is Starfighter starfighter
-                    && starfighter.Hyperdrive <= 0
+                    && starfighter.GetOperationalHyperdrive() <= 0
                 )
                 {
                     foreach (CapitalShip availableShip in availableShips)
@@ -2436,7 +3071,7 @@ namespace Rebellion.Gameplay
                             .FirstOrDefault(fighter =>
                                 fighter.ManufacturingStatus == ManufacturingStatus.Complete
                                 && fighter.Movement == null
-                                && fighter.Hyperdrive > 0
+                                && fighter.GetOperationalHyperdrive() > 0
                                 && _queries.CanEvacuateToNearestFriendlyPlanet(fighter)
                             );
                         if (independentlyMobileOccupant == null)
@@ -2509,6 +3144,7 @@ namespace Rebellion.Gameplay
         /// Whether the unit faced an opposing blockade before a preceding state transition, or
         /// null to inspect the current planet state.
         /// </param>
+        /// <param name="forceInterplanetaryTravel">Whether this mechanic supplies transportation.</param>
         /// <returns>True when the movement order was accepted; otherwise false.</returns>
         private bool ExecuteMove(
             IMovable unit,
@@ -2518,7 +3154,8 @@ namespace Rebellion.Gameplay
             string movementGroupID = null,
             string sourceEventInstanceID = null,
             int? transitTicksOverride = null,
-            bool? opposingBlockadeAtDeparture = null
+            bool? opposingBlockadeAtDeparture = null,
+            bool forceInterplanetaryTravel = false
         )
         {
             movementGroupID ??= _game.GenerateRuntimeIdentifier();
@@ -2529,7 +3166,8 @@ namespace Rebellion.Gameplay
                     unit,
                     destination,
                     out ContainerNode resolvedDestination,
-                    out rejectionReason
+                    out rejectionReason,
+                    forceInterplanetaryTravel
                 )
             )
                 return false;
@@ -2657,6 +3295,9 @@ namespace Rebellion.Gameplay
                     departurePlanet,
                     destinationPlanet
                 );
+            MovementState receivingMovement = GetReceivingTransportMovement(unit, destination);
+            if (receivingMovement != null)
+                transitTicks = Math.Max(transitTicks, receivingMovement.TicksRemaining());
 
             if (
                 unit.GetParent() == destination
@@ -2680,7 +3321,7 @@ namespace Rebellion.Gameplay
                 return true;
             }
 
-            if (destinationPlanet == departurePlanet)
+            if (destinationPlanet == departurePlanet && receivingMovement == null)
             {
                 MoveNode(unit, destination, results);
                 ClaimUncolonizedDestinationFromRegiment(unit, destination, results);
@@ -2888,7 +3529,7 @@ namespace Rebellion.Gameplay
             )
                 return false;
 
-            ApplyManufacturingDestination(unit, resolvedDestination);
+            ApplyManufacturingDestination(unit, destination, resolvedDestination);
             return true;
         }
 
@@ -2896,10 +3537,17 @@ namespace Rebellion.Gameplay
         /// Reparents an under-construction unit to its accepted delivery destination.
         /// </summary>
         /// <param name="unit">The unit being manufactured.</param>
+        /// <param name="destination">The selected delivery destination.</param>
         /// <param name="resolvedDestination">The accepted delivery destination.</param>
-        private void ApplyManufacturingDestination(IMovable unit, ContainerNode resolvedDestination)
+        private void ApplyManufacturingDestination(
+            IMovable unit,
+            ContainerNode destination,
+            ContainerNode resolvedDestination
+        )
         {
             MoveNode(unit, resolvedDestination, _pendingResults);
+            if (unit is IManufacturable item)
+                item.RecordManufacturingDestination(destination);
         }
 
         /// <summary>

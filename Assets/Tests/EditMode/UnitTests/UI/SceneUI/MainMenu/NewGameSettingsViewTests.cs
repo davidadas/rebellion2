@@ -853,8 +853,9 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu
             );
         }
 
-        [Test]
-        public void SelectCategory_ClonedChoiceHover_ShowsClonedValueTooltip()
+        [TestCase("Previous")]
+        [TestCase("Next")]
+        public void SelectCategory_ClonedChoiceHover_OnlyShowsTooltipOverValue(string arrow)
         {
             view.Initialize(TestContent.Pack, summary, optionsPrefab, null);
             view.SelectCategory(NewGameSettingsCategory.GameSetup);
@@ -862,19 +863,36 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu
                 .GetComponentsInChildren<OptionsChoiceFieldView>()
                 .Single(candidate => candidate.name == "Choice-content-pack");
             choice.Render("A CONTENT PACK NAME THAT CANNOT FIT IN THE SELECTOR");
-            OverflowTextTooltip tooltip = choice
-                .transform.Find("Value")
-                .GetComponent<OverflowTextTooltip>();
+            RectTransform value = (RectTransform)choice.transform.Find("Value");
+            OverflowTextTooltip tooltip = value.GetComponent<OverflowTextTooltip>();
             OverflowTextTooltipTrigger trigger = choice
-                .transform.Find("Next")
+                .transform.Find(arrow)
                 .GetComponent<OverflowTextTooltipTrigger>();
+            RectTransform glyph = (RectTransform)trigger.transform.Find("Glyph");
+            Vector2 arrowPosition = RectTransformUtility.WorldToScreenPoint(
+                null,
+                glyph.TransformPoint(glyph.rect.center)
+            );
+            PointerEventData pointer = new PointerEventData(null) { position = arrowPosition };
 
-            trigger.OnPointerEnter(new PointerEventData(null));
+            trigger.OnPointerEnter(pointer);
             tooltip.AdvanceHover(float.PositiveInfinity);
+            Assert.IsNull(choice.transform.Find("ValueTooltip"));
 
+            pointer.position = RectTransformUtility.WorldToScreenPoint(
+                null,
+                value.TransformPoint(value.rect.center)
+            );
+            trigger.OnPointerMove(pointer);
+            tooltip.AdvanceHover(float.PositiveInfinity);
             Transform tooltipRoot = choice.transform.Find("ValueTooltip");
             Assert.IsNotNull(tooltipRoot);
             Assert.IsTrue(tooltipRoot.gameObject.activeSelf);
+
+            pointer.position = arrowPosition;
+            trigger.OnPointerMove(pointer);
+            tooltip.AdvanceHover(float.PositiveInfinity);
+            Assert.IsFalse(tooltipRoot.gameObject.activeSelf);
         }
 
         [Test]

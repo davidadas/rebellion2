@@ -396,7 +396,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void BuildFactionView_LiveEnemyPlanetWithHiddenBuilding_PreservesKnownEnergy()
+        public void BuildFactionView_LiveEnemyPlanetWithHiddenBuilding_ShowsCurrentReservedEnergy()
         {
             _coruscant.EnergyCapacity = 3;
             _coruscant.AllocatedEnergy = 1;
@@ -430,7 +430,7 @@ namespace Rebellion.Tests.Gameplay
                 new[] { stationedBuilding.InstanceID },
                 viewCoruscant.GetChildren<Building>().Select(building => building.InstanceID)
             );
-            Assert.AreEqual(1, viewCoruscant.AllocatedEnergy);
+            Assert.AreEqual(2, viewCoruscant.AllocatedEnergy);
         }
 
         [Test]

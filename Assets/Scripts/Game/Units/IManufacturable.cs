@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Rebellion.SceneGraph;
 
 namespace Rebellion.Game.Units
 {
@@ -40,9 +41,35 @@ namespace Rebellion.Game.Units
         // Manufacturing Info.
         public string ProducerOwnerID { get; set; }
         public string ProducerPlanetID { get; set; }
+        public string ManufacturingDestinationID { get; set; }
         public long ManufacturingQueueSequence { get; set; }
         public int ManufacturingProgress { get; set; }
         public ManufacturingStatus ManufacturingStatus { get; set; }
+
+        /// <summary>
+        /// Records the selected destination when it differs from the item's assigned container.
+        /// </summary>
+        /// <param name="destination">The destination selected for the item.</param>
+        public void RecordManufacturingDestination(ISceneNode destination)
+        {
+            string destinationId = destination.InstanceID;
+            ManufacturingDestinationID =
+                destinationId == GetParent()?.InstanceID ? null : destinationId;
+        }
+
+        /// <summary>
+        /// Copies the item's production state to another instance.
+        /// </summary>
+        /// <param name="destination">The copied item receiving the manufacturing state.</param>
+        public void CopyManufacturingStateTo(IManufacturable destination)
+        {
+            destination.ProducerOwnerID = ProducerOwnerID;
+            destination.ProducerPlanetID = ProducerPlanetID;
+            destination.ManufacturingDestinationID = ManufacturingDestinationID;
+            destination.ManufacturingQueueSequence = ManufacturingQueueSequence;
+            destination.ManufacturingProgress = ManufacturingProgress;
+            destination.ManufacturingStatus = ManufacturingStatus;
+        }
 
         /// <summary>
         /// Returns the construction cost of the manufacturable.

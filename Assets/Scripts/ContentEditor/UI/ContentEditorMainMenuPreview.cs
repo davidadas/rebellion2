@@ -105,6 +105,41 @@ public sealed class ContentEditorMainMenuPreview
     }
 
     /// <summary>
+    /// Creates a still of the authored cockpit and two-dimensional menu artwork.
+    /// </summary>
+    /// <param name="parent">The offscreen thumbnail canvas.</param>
+    /// <param name="assets">The working pack's artwork.</param>
+    /// <param name="layout">The pack's menu artwork and placement settings.</param>
+    /// <returns>The copied cockpit surface with its model layers hidden.</returns>
+    internal RectTransform CreateStill(
+        Transform parent,
+        ContentAssets assets,
+        MainMenuLayout layout
+    )
+    {
+        ContentEditorMainMenuPreview still = Instantiate(this, parent, false);
+        still.renderWorld.gameObject.SetActive(false);
+        RectTransform root = (RectTransform)still.transform;
+        root.sizeDelta = referenceResolution;
+        still.viewport.GetComponent<AspectRatioFitter>().enabled = false;
+        still.viewport.anchorMin =
+            still.viewport.anchorMax =
+            still.viewport.pivot =
+                Vector2.one * 0.5f;
+        still.viewport.anchoredPosition = Vector2.zero;
+        still.viewport.sizeDelta = referenceResolution;
+        MainMenuArtwork menuArtwork = still.viewport.GetComponent<MainMenuArtwork>();
+        ContentBindings.Apply(still.viewport.gameObject, assets);
+        menuArtwork.Prepare(layout);
+        menuArtwork.ApplyImages(assets);
+        foreach (RawImage image in still.viewport.GetComponentsInChildren<RawImage>(true))
+            if (image.texture is RenderTexture)
+                image.enabled = false;
+        root.gameObject.SetActive(true);
+        return root;
+    }
+
+    /// <summary>
     /// Reports whether the current rendered scene can be reused for the requested artwork.
     /// </summary>
     /// <param name="assets">The working content source.</param>

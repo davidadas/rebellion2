@@ -48,6 +48,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             ((RectTransform)view.transform).sizeDelta = new Vector2(1600, 900);
             Canvas.ForceUpdateCanvases();
             workspace = new ContentPackEditorWorkspaceController(view);
+            view.ApplySettings(new ContentEditorSettings { AdvancedEditing = true });
             view.Initialize(new[] { source }, contentRoot);
             workspace.RenderProject(project, assets);
         }

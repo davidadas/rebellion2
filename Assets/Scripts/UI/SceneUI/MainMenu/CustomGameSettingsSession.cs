@@ -668,19 +668,14 @@ internal sealed class CustomGameSettingsSession
     }
 
     /// <summary>
-    /// Supplies the current visibility defaults for difficulties omitted by older scenarios.
+    /// Supplies visibility defaults for difficulties without a configured profile.
     /// </summary>
     /// <param name="config">The independent generation settings being edited.</param>
     private static void ReconcileStartingIntelligence(GameGenerationConfig config)
     {
-        IReadOnlyList<StartingIntelligenceProfile> profiles =
-            config.StartingIntelligence ?? new List<StartingIntelligenceProfile>();
         config.StartingIntelligence = Enum.GetValues(typeof(GameDifficulty))
             .Cast<GameDifficulty>()
-            .Select(difficulty =>
-                profiles.SingleOrDefault(profile => profile.Difficulty == difficulty)
-                ?? new StartingIntelligenceProfile { Difficulty = difficulty }
-            )
+            .Select(config.GetStartingIntelligence)
             .ToList();
     }
 
@@ -751,7 +746,7 @@ internal sealed class CustomGameSettingsSession
                 Key = "reveal-fleets",
                 Label = "Reveal fleets",
                 Description =
-                    "Reveals foreign fleets on initially explored Core worlds. Scenario visibility exceptions always apply.",
+                    "Reveals foreign fleets on initially explored Core worlds. Stationed starfighters remain visible on those worlds. Scenario visibility exceptions always apply.",
                 Read = () => profile.RevealFleets,
                 Write = value => profile.RevealFleets = value,
             }

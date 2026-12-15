@@ -108,6 +108,19 @@ namespace Rebellion.Game.Scripting
 
         public RollInteger RollInteger { get; set; }
     }
+
+    /// <summary>
+    /// Holds officers out of new AI assignments until the event's release conditions pass.
+    /// Each event owns one reservation. Activating this action again replaces that reservation.
+    /// </summary>
+    [PersistableObject(Name = "ReserveOfficers")]
+    public sealed class ReserveOfficersAction : GameAction
+    {
+        [PersistableMember(Name = "Officers")]
+        public List<GameSelector> Selectors { get; set; } = new List<GameSelector>();
+
+        public List<GameConditional> Until { get; set; } = new List<GameConditional>();
+    }
     #endregion
 
     #region FogOfWarActions
@@ -216,7 +229,16 @@ namespace Rebellion.Game.Scripting
         public string CaptorFactionInstanceID { get; set; }
 
         [PersistableAttribute]
+        public string CaptorUnitInstanceID { get; set; }
+
+        [PersistableAttribute]
+        public string CaptorLocationInstanceID { get; set; }
+
+        [PersistableAttribute]
         public bool CanEscape { get; set; } = true;
+
+        [PersistableAttribute]
+        public bool RollCaptureInjury { get; set; }
 
         [PersistableMember(Name = "Officers")]
         public List<GameSelector> Selectors { get; set; } = new List<GameSelector>();
@@ -359,15 +381,39 @@ namespace Rebellion.Game.Scripting
     }
 
     /// <summary>
-    /// Applies a data-authored inclusive random injury range to one officer.
+    /// Applies an authored amount of injury to explicitly named or selected officers.
     /// </summary>
     [PersistableObject(Name = "ApplyOfficerInjury")]
     public sealed class ApplyOfficerInjuryAction : GameAction
     {
         [PersistableAttribute]
         public string OfficerInstanceID { get; set; }
-        public int MinimumInjury { get; set; }
-        public int MaximumInjury { get; set; }
+
+        public int? MinimumInjury { get; set; }
+        public int? MaximumInjury { get; set; }
+        public int? Amount { get; set; }
+        public string AmountBinding { get; set; }
+        public RollInteger RollInteger { get; set; }
+
+        [PersistableMember(Name = "Officers")]
+        public List<GameSelector> Selectors { get; set; } = new List<GameSelector>();
+    }
+
+    /// <summary>
+    /// Removes an authored amount of injury from explicitly named or selected officers.
+    /// </summary>
+    [PersistableObject(Name = "HealOfficer")]
+    public sealed class HealOfficerAction : GameAction
+    {
+        [PersistableAttribute]
+        public string OfficerInstanceID { get; set; }
+
+        public int? Amount { get; set; }
+        public string AmountBinding { get; set; }
+        public RollInteger RollInteger { get; set; }
+
+        [PersistableMember(Name = "Officers")]
+        public List<GameSelector> Selectors { get; set; } = new List<GameSelector>();
     }
 
     /// <summary>
@@ -436,6 +482,10 @@ namespace Rebellion.Game.Scripting
     [PersistableObject(Name = "TriggerDuel")]
     public sealed class TriggerDuelAction : GameAction
     {
+        [PersistableMember(Name = "Combatants")]
+        public List<GameSelector> Combatants { get; set; } = new List<GameSelector>();
+
+        // Legacy fixed-pair authoring remains readable while content migrates to selectors.
         [PersistableAttribute]
         public string FirstOfficerInstanceID { get; set; }
 
@@ -448,6 +498,16 @@ namespace Rebellion.Game.Scripting
     #endregion
 
     #region PresentationActions
+
+    /// <summary>
+    /// Requests playback of an authored video through the active game presentation.
+    /// </summary>
+    [PersistableObject(Name = "PlayVideo")]
+    public sealed class PlayVideoAction : GameAction
+    {
+        [PersistableAttribute]
+        public string Path { get; set; }
+    }
 
     /// <summary>
     /// Replaces the display name of every explicitly named or selected entity.
@@ -688,6 +748,32 @@ namespace Rebellion.Game.Scripting
         /// </summary>
         [PersistableAttribute]
         public string DepartureUnitInstanceID { get; set; }
+    }
+
+    /// <summary>
+    /// Creates a named location outside the campaign map.
+    /// </summary>
+    [PersistableObject(Name = "CreateOffMapLocation")]
+    public sealed class CreateOffMapLocationAction : GameAction
+    {
+        [PersistableAttribute]
+        public string InstanceID { get; set; }
+
+        [PersistableAttribute]
+        public string DisplayName { get; set; }
+    }
+
+    /// <summary>
+    /// Sends an escort and the captives at its current off-map location to a receiving container.
+    /// </summary>
+    [PersistableObject(Name = "EscortCaptives")]
+    public sealed class EscortCaptivesAction : UnitTransferAction
+    {
+        /// <summary>
+        /// Gets or sets whether to release the captives into their own faction's custody.
+        /// </summary>
+        [PersistableAttribute]
+        public bool Release { get; set; }
     }
 
     /// <summary>

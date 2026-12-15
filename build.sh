@@ -189,6 +189,7 @@ do_lint() {
             Rebellion.Content
             Rebellion.Generation
             Rebellion.Analytics
+            Rebellion.Tactical.Core
             Rebellion.Gameplay
             Rebellion.AI
             Rebellion.Sessions
@@ -210,6 +211,15 @@ do_lint() {
                 "${extra_args[@]}"
         done
         echo ""
+        if [ -f ContentPackEditorAssembly.csproj ]; then
+            echo "=== ContentPackEditorAssembly ==="
+            dotnet build ContentPackEditorAssembly.csproj \
+                --no-dependencies \
+                -maxcpucount:1 \
+                -verbosity:normal \
+                "${extra_args[@]}"
+            echo ""
+        fi
         for test_project in UnitTests.csproj PlayModeTests.csproj NativeAudit.csproj; do
             if [ ! -f "$test_project" ]; then
                 continue
@@ -293,7 +303,7 @@ do_lint() {
         --analyzer-assemblies "$MEMBER_ORDER_ANALYZER" \
         --ignore-analyzer-references \
         --ignore-compiler-diagnostics \
-        --supported-diagnostics REB0001 REB0002 REB0003 REB0004 REB0005 REB0006 REB0007 REB0008 REB0009 REB0010 REB0011 REB0013 REB0014 REB0015 \
+        --supported-diagnostics REB0001 REB0002 REB0003 REB0004 REB0005 REB0006 REB0007 REB0008 REB0009 REB0010 REB0011 REB0013 REB0014 REB0015 REB0016 REB0017 \
         --severity-level error
     echo ""
     echo "Lint complete."

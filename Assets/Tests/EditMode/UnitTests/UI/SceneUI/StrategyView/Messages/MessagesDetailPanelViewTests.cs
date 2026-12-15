@@ -105,11 +105,11 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Messages
             Assert.That(image.yMin, Is.GreaterThanOrEqualTo(30));
             Assert.That(image.yMax, Is.LessThanOrEqualTo(100));
             Assert.That(
-                _view.LayoutRegions[nameof(MessagesWindowLayout.NextButtonArea)],
+                _view.LayoutRegions[nameof(MessagesWindowLayout.NextButtonArea)].Bounds,
                 Is.EqualTo(new RectInt(260, 20, 24, 20))
             );
             Assert.That(
-                _view.LayoutRegions[nameof(MessagesWindowLayout.TextArea)],
+                _view.LayoutRegions[nameof(MessagesWindowLayout.TextArea)].Bounds,
                 Is.EqualTo(new RectInt(25, 140, 200, 100))
             );
             Assert.That(

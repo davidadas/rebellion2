@@ -85,7 +85,7 @@ public sealed class GameSessionManager
         _sessionOwner != null ? !_operationsBlocked && _sessionOwner.CanRequestSave : CanSave;
 
     /// <summary>
-    /// Gets whether a complete settled snapshot can be captured immediately.
+    /// Gets whether this session can capture a complete save immediately.
     /// </summary>
     public bool CanSave =>
         !_operationsBlocked && _activeGameSession?.CanCaptureSettledState == true;

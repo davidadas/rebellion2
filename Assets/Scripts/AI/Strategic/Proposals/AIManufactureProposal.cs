@@ -708,7 +708,7 @@ namespace Rebellion.AI.Proposals
 
             if (
                 Math.Min(
-                    destinationPlanet.GetAvailableEnergy() + ReleasedDestinationSpace,
+                    destinationPlanet.GetAvailableEnergy(ReleasedDestinationSpace),
                     context.StrategicPlan.GetAvailableConstructionSpace(
                         destinationPlanet,
                         building.BuildingType,

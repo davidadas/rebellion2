@@ -130,11 +130,11 @@ namespace Rebellion.Tests.Gameplay
                 new PlanetaryControlQueries(game),
                 new FogOfWarQueries(game)
             );
-            UprisingResolver uprisingSystem = new UprisingResolver(
+            UprisingResolver uprisingSystem = TestSystems.CreateUprisingResolver(
                 game,
                 rng ?? new StubRNG(),
                 planetaryControl,
-                new JediCommands(game, rng ?? new StubRNG())
+                movementSystem
             );
             return (game, planet, new UprisingObserver(uprisingSystem));
         }

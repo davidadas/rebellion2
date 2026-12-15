@@ -77,7 +77,8 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Finder
                         "fleet commando",
                         "planet commando",
                         "foreign",
-                    }
+                    },
+                () => _playerFaction.GetOwnedUnitsByType<Officer>(includeDisabled: true)
             );
         }
 
@@ -495,7 +496,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Finder
                 new[] { new GalaxyMapSector(sector, new[] { mapPlanet }) },
                 new[] { _opponentFaction, _playerFaction },
                 _playerFactionId,
-                registeredOfficers: new[] { vader }
+                getKnownOfficers: () => new[] { vader }
             );
 
             FinderWindowRow row = FinderWindowProjector

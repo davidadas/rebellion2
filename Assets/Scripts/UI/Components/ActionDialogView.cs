@@ -65,6 +65,7 @@ public sealed class ActionDialogView : MonoBehaviour, ICancelable
     /// <param name="cancelText">The visible label for dismissing the prompt.</param>
     /// <param name="noteText">Optional emphasis below the main message.</param>
     /// <param name="focusCancel">Whether to give Cancel the initial keyboard focus.</param>
+    /// <param name="plainText">Whether to display external names and errors literally within the window.</param>
     public void Show(
         string text,
         string primaryText,
@@ -75,10 +76,13 @@ public sealed class ActionDialogView : MonoBehaviour, ICancelable
         string title = null,
         string cancelText = "Cancel",
         string noteText = null,
-        bool focusCancel = false
+        bool focusCancel = false,
+        bool plainText = false
     )
     {
         BindControls();
+        message.richText = !plainText;
+        message.overflowMode = plainText ? TextOverflowModes.Truncate : TextOverflowModes.Overflow;
         message.text = text;
         heading.text = title ?? string.Empty;
         heading.transform.parent.gameObject.SetActive(!string.IsNullOrEmpty(title));
@@ -89,11 +93,17 @@ public sealed class ActionDialogView : MonoBehaviour, ICancelable
         Bind(primaryButton, primaryText, primary);
         Bind(secondaryButton, secondaryText, secondary);
         RectTransform panel = (RectTransform)message.transform.parent;
+        Canvas canvas = GetComponentInParent<Canvas>()?.rootCanvas;
+        float availableHeight =
+            canvas == null ? 600 : ((RectTransform)canvas.transform).rect.height - 32;
+        float maximumTextHeight = Mathf.Max(44, availableHeight - headerHeight - 132);
         float textWidth = panel.rect.width - 40;
         float height = Mathf.Max(
             44,
             message.GetPreferredValues(text, textWidth, float.PositiveInfinity).y
         );
+        if (plainText)
+            height = Mathf.Min(height, maximumTextHeight);
         message.rectTransform.sizeDelta = new Vector2(textWidth, height);
         message.rectTransform.anchoredPosition = new Vector2(20, -18 - headerHeight);
         if (note != null)
@@ -103,12 +113,25 @@ public sealed class ActionDialogView : MonoBehaviour, ICancelable
             if (showNote)
             {
                 const int noteGap = 8;
+                note.richText = !plainText;
+                note.overflowMode = plainText
+                    ? TextOverflowModes.Truncate
+                    : TextOverflowModes.Overflow;
                 note.text = noteText;
                 float noteHeight = note.GetPreferredValues(
                     noteText,
                     textWidth,
                     float.PositiveInfinity
                 ).y;
+                if (plainText)
+                {
+                    noteHeight = Mathf.Min(noteHeight, maximumTextHeight * 0.25f);
+                    height = Mathf.Min(height, maximumTextHeight - noteGap - noteHeight);
+                    message.rectTransform.SetSizeWithCurrentAnchors(
+                        RectTransform.Axis.Vertical,
+                        height
+                    );
+                }
                 note.rectTransform.sizeDelta = new Vector2(textWidth, noteHeight);
                 note.rectTransform.anchoredPosition = new Vector2(
                     20,

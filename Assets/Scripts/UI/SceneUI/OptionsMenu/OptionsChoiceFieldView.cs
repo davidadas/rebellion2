@@ -113,8 +113,8 @@ public sealed class OptionsChoiceFieldView : MonoBehaviour
 
         OverflowTextTooltip tooltip = value.GetComponent<OverflowTextTooltip>();
         tooltip.Configure(value);
-        previous.GetComponent<OverflowTextTooltipTrigger>().Configure(tooltip);
-        next.GetComponent<OverflowTextTooltipTrigger>().Configure(tooltip);
+        previous.GetComponent<OverflowTextTooltipTrigger>().Configure(tooltip, value.rectTransform);
+        next.GetComponent<OverflowTextTooltipTrigger>().Configure(tooltip, value.rectTransform);
 
         OptionsChoiceFieldView choice = root.AddComponent<OptionsChoiceFieldView>();
         choice.Configure(value, previous, next);

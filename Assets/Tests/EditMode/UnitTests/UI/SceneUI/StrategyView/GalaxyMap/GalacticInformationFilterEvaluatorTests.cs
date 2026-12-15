@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using NUnit.Framework;
-using Rebellion.Game;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Units;
@@ -14,7 +13,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.GalaxyMap
         private const string _playerFactionId = "player";
         private const string _opponentFactionId = "opponent";
 
-        private GameRoot _game;
+        private IReadOnlyList<Faction> _factions;
 
         /// <summary>
         /// Sets up.
@@ -22,9 +21,11 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.GalaxyMap
         [SetUp]
         public void SetUp()
         {
-            _game = TestGame.Create(TestConfig.Create());
-            _game.GetFactions().Add(new Faction { InstanceID = _playerFactionId });
-            _game.GetFactions().Add(new Faction { InstanceID = _opponentFactionId });
+            _factions = new[]
+            {
+                new Faction { InstanceID = _playerFactionId },
+                new Faction { InstanceID = _opponentFactionId },
+            };
         }
 
         [TestCase(true)]
@@ -35,7 +36,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.GalaxyMap
             GalacticInformationFilterTheme filter = missingPlanet ? CreateFilter() : null;
 
             GalacticInformationMarker marker = GalacticInformationFilterEvaluator.Evaluate(
-                _game,
+                _factions,
                 planet,
                 _playerFactionId,
                 filter
@@ -63,7 +64,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.GalaxyMap
             );
 
             GalacticInformationMarker marker = GalacticInformationFilterEvaluator.Evaluate(
-                _game,
+                _factions,
                 planet,
                 _playerFactionId,
                 filter
@@ -88,7 +89,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.GalaxyMap
             planet.IsDestroyed = true;
 
             GalacticInformationMarker marker = GalacticInformationFilterEvaluator.Evaluate(
-                _game,
+                _factions,
                 planet,
                 _playerFactionId,
                 CreateFilter(mode)
@@ -105,7 +106,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.GalaxyMap
             planet.AllocatedEnergy = 3;
 
             GalacticInformationMarker marker = GalacticInformationFilterEvaluator.Evaluate(
-                _game,
+                _factions,
                 planet,
                 _playerFactionId,
                 CreateFilter(GalacticInformationFilterMode.AvailableEnergy)
@@ -136,7 +137,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.GalaxyMap
             GalacticInformationFilterTheme filter = CreateFilter(mode);
 
             GalacticInformationMarker marker = GalacticInformationFilterEvaluator.Evaluate(
-                _game,
+                _factions,
                 planet,
                 _playerFactionId,
                 filter
@@ -159,7 +160,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.GalaxyMap
             planet.AddTestChild(CreateProductionFacility(type));
 
             GalacticInformationMarker marker = GalacticInformationFilterEvaluator.Evaluate(
-                _game,
+                _factions,
                 planet,
                 _playerFactionId,
                 CreateFilter(mode)
@@ -184,13 +185,13 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.GalaxyMap
             );
 
             GalacticInformationMarker foreign = GalacticInformationFilterEvaluator.Evaluate(
-                _game,
+                _factions,
                 foreignPlanet,
                 _playerFactionId,
                 filter
             );
             GalacticInformationMarker busy = GalacticInformationFilterEvaluator.Evaluate(
-                _game,
+                _factions,
                 busyPlanet,
                 _playerFactionId,
                 filter
@@ -222,7 +223,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.GalaxyMap
             );
 
             GalacticInformationMarker marker = GalacticInformationFilterEvaluator.Evaluate(
-                _game,
+                _factions,
                 planet,
                 _playerFactionId,
                 filter
@@ -239,7 +240,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.GalaxyMap
             planet.AddTestChild(CreateFleet(_opponentFactionId, false));
 
             GalacticInformationMarker marker = GalacticInformationFilterEvaluator.Evaluate(
-                _game,
+                _factions,
                 planet,
                 _playerFactionId,
                 CreateFilter(GalacticInformationFilterMode.IdleFleets)
@@ -257,7 +258,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.GalaxyMap
             planet.AddTestChild(CreateFleet(_playerFactionId, false, ManufacturingStatus.Building));
 
             GalacticInformationMarker marker = GalacticInformationFilterEvaluator.Evaluate(
-                _game,
+                _factions,
                 planet,
                 _playerFactionId,
                 CreateFilter(GalacticInformationFilterMode.IdleFleets)
@@ -276,7 +277,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.GalaxyMap
             planet.AddTestChild(CreateFleet(_playerFactionId, false));
 
             GalacticInformationMarker marker = GalacticInformationFilterEvaluator.Evaluate(
-                _game,
+                _factions,
                 planet,
                 _playerFactionId,
                 CreateFilter(GalacticInformationFilterMode.FleetsEnroute)
@@ -297,7 +298,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.GalaxyMap
             planet.AddTestChild(CreateFleet(_playerFactionId, true));
 
             GalacticInformationMarker marker = GalacticInformationFilterEvaluator.Evaluate(
-                _game,
+                _factions,
                 planet,
                 _playerFactionId,
                 CreateFilter(GalacticInformationFilterMode.FleetWaypoints)
@@ -314,7 +315,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.GalaxyMap
             Planet planet = CreatePlanet(_opponentFactionId);
 
             GalacticInformationMarker marker = GalacticInformationFilterEvaluator.Evaluate(
-                _game,
+                _factions,
                 planet,
                 _playerFactionId,
                 CreateFilter(GalacticInformationFilterMode.IdleFleets)
@@ -358,7 +359,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.GalaxyMap
             );
 
             GalacticInformationMarker marker = GalacticInformationFilterEvaluator.Evaluate(
-                _game,
+                _factions,
                 planet,
                 _playerFactionId,
                 CreateFilter(GalacticInformationFilterMode.IdlePersonnel)
@@ -384,7 +385,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.GalaxyMap
             );
 
             GalacticInformationMarker marker = GalacticInformationFilterEvaluator.Evaluate(
-                _game,
+                _factions,
                 planet,
                 _playerFactionId,
                 CreateFilter(GalacticInformationFilterMode.ActivePersonnel)
@@ -406,7 +407,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.GalaxyMap
             );
 
             GalacticInformationMarker marker = GalacticInformationFilterEvaluator.Evaluate(
-                _game,
+                _factions,
                 planet,
                 _playerFactionId,
                 CreateFilter(GalacticInformationFilterMode.IdlePersonnel)
@@ -426,7 +427,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.GalaxyMap
             );
 
             GalacticInformationMarker marker = GalacticInformationFilterEvaluator.Evaluate(
-                _game,
+                _factions,
                 planet,
                 _playerFactionId,
                 CreateFilter(GalacticInformationFilterMode.ActivePersonnel)
@@ -455,13 +456,13 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.GalaxyMap
             officer.SetParent(ship);
 
             GalacticInformationMarker idleMarker = GalacticInformationFilterEvaluator.Evaluate(
-                _game,
+                _factions,
                 planet,
                 _playerFactionId,
                 CreateFilter(GalacticInformationFilterMode.IdlePersonnel)
             );
             GalacticInformationMarker activeMarker = GalacticInformationFilterEvaluator.Evaluate(
-                _game,
+                _factions,
                 planet,
                 _playerFactionId,
                 CreateFilter(GalacticInformationFilterMode.ActivePersonnel)

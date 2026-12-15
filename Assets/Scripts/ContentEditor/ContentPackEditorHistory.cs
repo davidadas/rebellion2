@@ -31,6 +31,7 @@ internal sealed class ContentPackEditorHistory : IDisposable
 
     public bool CanUndo => !disposed && undo.Count > 0 && depth == 0;
     public bool CanRedo => !disposed && redo.Count > 0 && depth == 0;
+    internal int Revision { get; private set; }
     internal bool HasUnsavedAssets => assets.Values.Any(asset => asset.Current != asset.Saved);
     public string UndoDescription => undo.Count == 0 ? string.Empty : undo.Peek().Description;
     public string RedoDescription => redo.Count == 0 ? string.Empty : redo.Peek().Description;
@@ -112,6 +113,7 @@ internal sealed class ContentPackEditorHistory : IDisposable
         redo.Clear();
         pending.Clear();
         pendingFiles.Clear();
+        Revision++;
     }
 
     /// <summary>
@@ -145,6 +147,7 @@ internal sealed class ContentPackEditorHistory : IDisposable
         assets.Clear();
         undo.Clear();
         redo.Clear();
+        Revision++;
     }
 
     /// <summary>
@@ -382,13 +385,12 @@ internal sealed class ContentPackEditorHistory : IDisposable
                 pending.Add(document, new Change(document, previous, document.CaptureState()));
             return;
         }
-        undo.Push(
+        RecordEdit(
             new Edit(
                 document.DisplayName,
                 new[] { new Change(document, previous, document.CaptureState()) }
             )
         );
-        redo.Clear();
     }
 
     /// <summary>
@@ -405,8 +407,18 @@ internal sealed class ContentPackEditorHistory : IDisposable
         pendingFiles.Clear();
         if (edit.Changes.Count == 0 && edit.Files.Count == 0)
             return;
+        RecordEdit(edit);
+    }
+
+    /// <summary>
+    /// Records a completed edit and advances the revision of the working content.
+    /// </summary>
+    /// <param name="edit">The committed document and artwork changes.</param>
+    private void RecordEdit(Edit edit)
+    {
         undo.Push(edit);
         redo.Clear();
+        Revision++;
     }
 
     /// <summary>
@@ -440,6 +452,7 @@ internal sealed class ContentPackEditorHistory : IDisposable
         RestoreEdit(edit, forward);
         source.Pop();
         destination.Push(edit);
+        Revision++;
         return true;
     }
 

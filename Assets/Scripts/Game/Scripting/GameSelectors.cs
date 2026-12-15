@@ -236,6 +236,26 @@ namespace Rebellion.Game.Scripting
     }
 
     /// <summary>
+    /// Selects the current immediate parent of a unit.
+    /// </summary>
+    [PersistableObject]
+    public sealed class SelectParent : GameSelector
+    {
+        [PersistableAttribute]
+        public string UnitInstanceID { get; set; }
+    }
+
+    /// <summary>
+    /// Selects the friendly receiving locations available for an officer's escape.
+    /// </summary>
+    [PersistableObject]
+    public sealed class SelectEscapeDestinations : GameSelector
+    {
+        [PersistableAttribute]
+        public string UnitInstanceID { get; set; }
+    }
+
+    /// <summary>
     /// Selects the remembered previous parent of one unit.
     /// </summary>
     [PersistableObject]

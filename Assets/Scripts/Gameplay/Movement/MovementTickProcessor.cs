@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Rebellion.Game;
+using Rebellion.Game.Galaxy;
 using Rebellion.Game.Results;
 using Rebellion.Game.Units;
 
@@ -37,6 +38,8 @@ namespace Rebellion.Gameplay
                     if (node is IMovable movable)
                         movables.Add(movable);
                 });
+            foreach (OffMapLocation location in game.OffMapLocations)
+                movables.AddRange(location.GetChildren<Officer>());
             _commands.UpdateMovements(movables, results);
             return results;
         }

@@ -51,6 +51,8 @@ public sealed class GalacticInformationDisplayRenderData
 
     public Color BackgroundColor { get; }
 
+    public Texture2D BackgroundTexture { get; }
+
     public GalacticInformationFrameRenderData Frame { get; }
 
     public IReadOnlyList<GalacticInformationCategoryRenderData> Categories { get; }
@@ -66,18 +68,21 @@ public sealed class GalacticInformationDisplayRenderData
     /// <param name="frame">The selector frame presentation.</param>
     /// <param name="categories">The category presentations in authored-slot order.</param>
     /// <param name="displayOffRow">The display-off row presentation.</param>
+    /// <param name="backgroundTexture">The optional replacement background.</param>
     public GalacticInformationDisplayRenderData(
         bool visible,
         RectInt selectorBounds,
         Color backgroundColor,
         GalacticInformationFrameRenderData frame,
         IReadOnlyList<GalacticInformationCategoryRenderData> categories,
-        GalacticInformationTextRowRenderData displayOffRow
+        GalacticInformationTextRowRenderData displayOffRow,
+        Texture2D backgroundTexture = null
     )
     {
         Visible = visible;
         SelectorBounds = selectorBounds;
         BackgroundColor = backgroundColor;
+        BackgroundTexture = backgroundTexture;
         Frame = frame;
         Categories = GalaxyMapRenderData.Copy(categories);
         DisplayOffRow = displayOffRow;
@@ -139,6 +144,8 @@ public sealed class GalacticInformationSubmenuRenderData
 
     public Color BackgroundColor { get; }
 
+    public Texture2D BackgroundTexture { get; }
+
     public GalacticInformationFrameRenderData Frame { get; }
 
     public IReadOnlyList<GalacticInformationFilterRenderData> Filters { get; }
@@ -151,17 +158,20 @@ public sealed class GalacticInformationSubmenuRenderData
     /// <param name="backgroundColor">The submenu background color.</param>
     /// <param name="frame">The submenu frame presentation.</param>
     /// <param name="filters">The filter rows in authored-slot order.</param>
+    /// <param name="backgroundTexture">The optional replacement background.</param>
     public GalacticInformationSubmenuRenderData(
         bool visible,
         RectInt bounds,
         Color backgroundColor,
         GalacticInformationFrameRenderData frame,
-        IReadOnlyList<GalacticInformationFilterRenderData> filters
+        IReadOnlyList<GalacticInformationFilterRenderData> filters,
+        Texture2D backgroundTexture = null
     )
     {
         Visible = visible;
         Bounds = bounds;
         BackgroundColor = backgroundColor;
+        BackgroundTexture = backgroundTexture;
         Frame = frame;
         Filters = GalaxyMapRenderData.Copy(filters);
     }
@@ -317,49 +327,5 @@ public sealed class GalacticInformationFrameRenderData
         Width = width;
         Height = height;
         Textures = GalaxyMapRenderData.Copy(textures);
-    }
-}
-
-/// <summary>
-/// Defines resolved presentation for the retained galactic-information legend.
-/// </summary>
-public sealed class GalacticInformationLegendRenderData
-{
-    public RectInt Bounds { get; }
-
-    public Texture2D Texture { get; }
-
-    public GalacticInformationFrameRenderData Frame { get; }
-
-    public RectInt CloseBounds { get; }
-
-    public Texture2D CloseTexture { get; }
-
-    public Texture2D ClosePressedTexture { get; }
-
-    /// <summary>
-    /// Creates immutable legend presentation data.
-    /// </summary>
-    /// <param name="bounds">The source-space legend bounds.</param>
-    /// <param name="texture">The resolved legend texture.</param>
-    /// <param name="frame">The legend frame presentation.</param>
-    /// <param name="closeBounds">The source-space close-control bounds.</param>
-    /// <param name="closeTexture">The resolved idle close texture.</param>
-    /// <param name="closePressedTexture">The resolved pressed close texture.</param>
-    public GalacticInformationLegendRenderData(
-        RectInt bounds,
-        Texture2D texture,
-        GalacticInformationFrameRenderData frame,
-        RectInt closeBounds,
-        Texture2D closeTexture,
-        Texture2D closePressedTexture
-    )
-    {
-        Bounds = bounds;
-        Texture = texture;
-        Frame = frame;
-        CloseBounds = closeBounds;
-        CloseTexture = closeTexture;
-        ClosePressedTexture = closePressedTexture;
     }
 }

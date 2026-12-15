@@ -93,11 +93,11 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Missions
             );
 
             Assert.That(
-                _view.LayoutRegions[nameof(MissionsWindowLayout.TargetImageArea)],
+                _view.LayoutRegions[nameof(MissionsWindowLayout.TargetImageArea)].Bounds,
                 Is.EqualTo(new RectInt(130, 40, 60, 30))
             );
             Assert.That(
-                _view.LayoutRegions[nameof(MissionsWindowLayout.DecoysTabArea)],
+                _view.LayoutRegions[nameof(MissionsWindowLayout.DecoysTabArea)].Bounds,
                 Is.EqualTo(new RectInt(165, 125, 50, 24))
             );
             ScrollAreaView list = FindComponent<ScrollAreaView>("MissionListScrollArea");
@@ -181,6 +181,67 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Missions
             Assert.AreEqual(MissionParticipantRole.Agent, participants[0].Role);
             Assert.AreEqual("Leia", FindParticipantText(participants[0]).text);
             Assert.AreEqual("Han", FindParticipantText(participants[1]).text);
+        }
+
+        [TestCase(false, 50, 37)]
+        [TestCase(true, 37, 43)]
+        public void Render_SquareTargetTexture_CentersAtTargetSize(
+            bool targetIsPlanet,
+            int expectedSize,
+            int expectedTop
+        )
+        {
+            _texture.Reinitialize(360, 360);
+            _view.Render(
+                CreateRenderData(
+                    true,
+                    new[] { CreateMission("Diplomacy", true) },
+                    Array.Empty<MissionParticipantRowRenderData>(),
+                    targetIsPlanet: targetIsPlanet
+                )
+            );
+
+            RectInt image = UILayout.GetSourceRect(
+                FindComponent<RawImage>("TargetImage").rectTransform
+            );
+            RectInt title = UILayout.GetSourceRect(FindText("TargetTitleTextField").rectTransform);
+            RectInt name = UILayout.GetSourceRect(FindText("TargetNameTextField").rectTransform);
+            Assert.That(image.size, Is.EqualTo(new Vector2Int(expectedSize, expectedSize)));
+            Assert.That(image.yMin, Is.EqualTo(expectedTop));
+            Assert.That(image.center.x, Is.EqualTo(title.center.x).Within(0.5f));
+            Assert.That(image.center.x, Is.EqualTo(name.center.x).Within(0.5f));
+            Assert.That(name.yMin, Is.GreaterThan(image.yMax));
+        }
+
+        [Test]
+        public void Render_PlanetInCustomTargetArea_UsesConfiguredArea()
+        {
+            _texture.Reinitialize(360, 360);
+            _view.ApplyLayout(
+                new MissionsWindowLayout
+                {
+                    TargetImageArea = new SourceRectLayout
+                    {
+                        X = 130,
+                        Y = 38,
+                        Width = 70,
+                        Height = 48,
+                    },
+                }
+            );
+            _view.Render(
+                CreateRenderData(
+                    true,
+                    new[] { CreateMission("Diplomacy", true) },
+                    Array.Empty<MissionParticipantRowRenderData>(),
+                    targetIsPlanet: true
+                )
+            );
+
+            RectInt image = UILayout.GetSourceRect(
+                FindComponent<RawImage>("TargetImage").rectTransform
+            );
+            Assert.That(image, Is.EqualTo(new RectInt(141, 38, 48, 48)));
         }
 
         [Test]
@@ -524,6 +585,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Missions
         /// <param name="targetTexture">The target texture.</param>
         /// <param name="tabs">The tabs.</param>
         /// <param name="showTargetImage">Whether show target image.</param>
+        /// <param name="targetIsPlanet">Whether the selection targets a planet.</param>
         /// <returns>The created render data.</returns>
         private MissionsWindowRenderData CreateRenderData(
             bool hasSelectedMission,
@@ -531,7 +593,8 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Missions
             MissionParticipantRowRenderData[] participants,
             Texture targetTexture = null,
             MissionsWindowTabRenderData[] tabs = null,
-            bool showTargetImage = true
+            bool showTargetImage = true,
+            bool targetIsPlanet = false
         )
         {
             return new MissionsWindowRenderData(
@@ -546,7 +609,8 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Missions
                 showTargetImage && hasSelectedMission ? targetTexture ?? _texture : null,
                 missions,
                 tabs ?? CreateTabs(),
-                participants
+                participants,
+                targetIsPlanet
             );
         }
 

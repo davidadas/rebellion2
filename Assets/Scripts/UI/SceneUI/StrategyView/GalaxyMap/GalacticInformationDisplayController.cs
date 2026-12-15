@@ -21,7 +21,6 @@ public sealed class GalacticInformationDisplayController : ICancelable
 
     private IGalacticInformationDisplayActions actions;
     private GalacticInformationDisplayView displayView;
-    private GalacticInformationLegendView legendView;
     private GalacticInformationFilterMode filterMode = GalacticInformationFilterMode.DisplayOff;
     private int activeCategoryIndex = -1;
     private int hoveredFilterIndex = -1;
@@ -77,31 +76,6 @@ public sealed class GalacticInformationDisplayController : ICancelable
     }
 
     /// <summary>
-    /// Subscribes the controller to the retained legend view.
-    /// </summary>
-    /// <param name="nextLegendView">The legend view to bind.</param>
-    public void BindLegendView(GalacticInformationLegendView nextLegendView)
-    {
-        if (nextLegendView == null)
-            throw new ArgumentNullException(nameof(nextLegendView));
-
-        EnsureInitialized();
-        if (ReferenceEquals(legendView, nextLegendView))
-            return;
-
-        if (legendView != null)
-        {
-            legendView.CloseRequested -= HandleLegendCloseRequested;
-            legendView.Destroyed -= HandleLegendViewDestroyed;
-        }
-
-        legendView = nextLegendView;
-        legendView.CloseRequested += HandleLegendCloseRequested;
-        legendView.Destroyed += HandleLegendViewDestroyed;
-        legendView.Hide();
-    }
-
-    /// <summary>
     /// Opens the selector and resets transient category and hover state.
     /// </summary>
     public void Show()
@@ -116,7 +90,7 @@ public sealed class GalacticInformationDisplayController : ICancelable
     }
 
     /// <summary>
-    /// Hides the selector and retained legend without changing the active filter.
+    /// Hides the selector while preserving the active filter.
     /// </summary>
     public void Hide()
     {
@@ -124,7 +98,6 @@ public sealed class GalacticInformationDisplayController : ICancelable
         ResetTransientState();
         if (displayView != null)
             RenderDisplay();
-        legendView?.Hide();
     }
 
     /// <summary>
@@ -309,15 +282,6 @@ public sealed class GalacticInformationDisplayController : ICancelable
     }
 
     /// <summary>
-    /// Hides the retained legend when its close control is clicked.
-    /// </summary>
-    private void HandleLegendCloseRequested()
-    {
-        legendView?.Hide();
-        actions.RequestGalacticInformationRender();
-    }
-
-    /// <summary>
     /// Releases subscriptions when Unity destroys the authored selector view.
     /// </summary>
     /// <param name="destroyedView">The destroyed selector view.</param>
@@ -330,20 +294,6 @@ public sealed class GalacticInformationDisplayController : ICancelable
         displayView = null;
         open = false;
         ResetTransientState();
-    }
-
-    /// <summary>
-    /// Releases subscriptions when Unity destroys the retained legend view.
-    /// </summary>
-    /// <param name="destroyedView">The destroyed legend view.</param>
-    private void HandleLegendViewDestroyed(GalacticInformationLegendView destroyedView)
-    {
-        if (!ReferenceEquals(legendView, destroyedView))
-            return;
-
-        legendView.CloseRequested -= HandleLegendCloseRequested;
-        legendView.Destroyed -= HandleLegendViewDestroyed;
-        legendView = null;
     }
 
     /// <summary>

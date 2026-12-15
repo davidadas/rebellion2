@@ -17,7 +17,10 @@ internal sealed class ContentEditorValidationIssue
 
     public string Section { get; }
 
+    internal string EventRecordKey { get; }
+
     public string Message => exception.Message;
+    internal bool BlocksSave { get; }
 
     /// <summary>
     /// Creates a navigable validation issue from a contextual field failure.
@@ -40,18 +43,38 @@ internal sealed class ContentEditorValidationIssue
     /// Creates a link to an inspector section or to the authored XML for a document.
     /// </summary>
     /// <param name="exception">The contextual validation failure.</param>
-    /// <param name="documentAddress">The logical content address, including for staged copies.</param>
+    /// <param name="documentAddress">The logical content address, or null when no location is known.</param>
     /// <param name="section">The editor tab, or null to open the authored XML.</param>
+    /// <param name="blocksSave">Whether the document must be corrected before saving.</param>
+    /// <param name="eventRecordKey">The event to open on the canvas, if applicable.</param>
     public ContentEditorValidationIssue(
         Exception exception,
-        string documentAddress,
-        string section = null
+        string documentAddress = null,
+        string section = null,
+        bool blocksSave = false,
+        string eventRecordKey = null
     )
     {
         this.exception = exception ?? throw new ArgumentNullException(nameof(exception));
-        DocumentAddress =
-            documentAddress ?? throw new ArgumentNullException(nameof(documentAddress));
+        DocumentAddress = documentAddress;
         Section = section;
+        BlocksSave = blocksSave;
+        EventRecordKey = eventRecordKey;
+    }
+
+    /// <summary>
+    /// Preserves a known correction target while retaining save restrictions from wrapping failures.
+    /// </summary>
+    /// <param name="source">The issue whose target and message are retained.</param>
+    /// <param name="blocksSave">The combined save restriction.</param>
+    private ContentEditorValidationIssue(ContentEditorValidationIssue source, bool blocksSave)
+    {
+        exception = source.exception;
+        Field = source.Field;
+        FieldError = source.FieldError;
+        DocumentAddress = source.DocumentAddress;
+        Section = source.Section;
+        BlocksSave = blocksSave;
     }
 
     /// <summary>
@@ -69,6 +92,25 @@ internal sealed class ContentEditorValidationIssue
     /// </summary>
     /// <param name="exception">The reported failure.</param>
     /// <returns>The validation issue, or null for an error without an authoring target.</returns>
-    public static ContentEditorValidationIssue FromException(Exception exception) =>
-        exception?.Data[_issueDataKey] as ContentEditorValidationIssue;
+    public static ContentEditorValidationIssue FromException(Exception exception)
+    {
+        ContentEditorValidationIssue first = null;
+        ContentEditorValidationIssue target = null;
+        bool blocksSave = false;
+        for (Exception current = exception; current != null; current = current.InnerException)
+            if (current.Data[_issueDataKey] is ContentEditorValidationIssue issue)
+            {
+                first ??= issue;
+                if (
+                    issue.DocumentAddress != null
+                    && (target == null || target.Field == null && issue.Field != null)
+                )
+                    target = issue;
+                blocksSave |= issue.BlocksSave;
+            }
+        ContentEditorValidationIssue result = target ?? first;
+        return result != null && blocksSave != result.BlocksSave
+            ? new ContentEditorValidationIssue(result, blocksSave)
+            : result;
+    }
 }

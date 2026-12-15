@@ -164,25 +164,13 @@ namespace Rebellion.Game.Scripting
     #region Mission
 
     /// <summary>
-    /// Determines how an authored participant list qualifies a completed mission.
-    /// </summary>
-    public enum ParticipantMatch
-    {
-        Any,
-        All,
-    }
-
-    /// <summary>
-    /// Qualifies a mission result by membership in its participant collection.
+    /// Selects the participants that qualify a mission result.
     /// </summary>
     [PersistableObject(Name = "Participants")]
     public sealed class MissionParticipantFilter
     {
-        // Participant Matching.
-        [PersistableAttribute]
-        public ParticipantMatch Match { get; set; } = ParticipantMatch.Any;
-
-        public List<GameUnitReference> Units { get; set; } = new List<GameUnitReference>();
+        [PersistableInlineCollection]
+        public List<GameSelector> Selectors { get; set; } = new List<GameSelector>();
     }
 
     /// <summary>
@@ -393,7 +381,7 @@ namespace Rebellion.Game.Scripting
         public string DefenderFactionInstanceID { get; set; }
 
         [PersistableAttribute]
-        public CombatSide? Winner { get; set; }
+        public SpaceCombatResult.BattleOutcome? Winner { get; set; }
 
         [PersistableAttribute]
         public string SourceEventInstanceID { get; set; }

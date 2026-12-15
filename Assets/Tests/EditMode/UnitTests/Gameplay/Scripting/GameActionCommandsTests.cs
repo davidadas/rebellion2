@@ -36,6 +36,71 @@ namespace Rebellion.Tests.Gameplay.Scripting
         }
 
         [Test]
+        public void Execute_CreateOffMapLocationFromXml_RegistersLocationOutsideGalaxy()
+        {
+            const string xml =
+                "<GameEvent><Actions>"
+                + "<CreateOffMapLocation InstanceID=\"SAFEHOUSE\" DisplayName=\"Safehouse\" />"
+                + "</Actions></GameEvent>";
+            GameEvent gameEvent = SerializationHelper.Deserialize<GameEvent>(xml);
+
+            gameEvent.Actions.Single().Execute(_game);
+
+            OffMapLocation location = _game.GetSceneNodeByInstanceID<OffMapLocation>("SAFEHOUSE");
+            Assert.That(location?.GetDisplayName(), Is.EqualTo("Safehouse"));
+            Assert.That(_game.GetSceneNodesByType<OffMapLocation>(), Is.Empty);
+        }
+
+        [Test]
+        public void Execute_PlayVideo_RecordsOrderedPresentationRequest()
+        {
+            PlayVideoAction action = new PlayVideoAction { Path = "Story/duel-victory.mp4" };
+
+            VideoPlaybackRequestedResult result = new GameActionCommands(_game, _game.Random)
+                .Execute(new[] { action }, null)
+                .OfType<VideoPlaybackRequestedResult>()
+                .Single();
+
+            Assert.That(result.Path, Is.EqualTo("Story/duel-victory.mp4"));
+            Assert.That(result.Tick, Is.EqualTo(_game.CurrentTick));
+        }
+
+        [TestCase(null)]
+        [TestCase("")]
+        [TestCase(" ")]
+        public void Execute_PlayVideoWithoutPath_ThrowsInvalidOperationException(string path)
+        {
+            PlayVideoAction action = new PlayVideoAction { Path = path };
+
+            InvalidOperationException exception = Assert.Throws<InvalidOperationException>(() =>
+                action.Execute(_game)
+            );
+
+            Assert.That(exception.Message, Is.EqualTo("PlayVideo requires a non-empty Path."));
+        }
+
+        [Test]
+        public void Execute_CreateOffMapLocationWithPlanetID_RejectsDuplicate()
+        {
+            GameRoot game = BuildGame(out Planet planet, out _);
+            CreateOffMapLocationAction action = new CreateOffMapLocationAction
+            {
+                InstanceID = planet.InstanceID,
+                DisplayName = "Safehouse",
+            };
+
+            InvalidOperationException exception = Assert.Throws<InvalidOperationException>(() =>
+                action.Execute(game)
+            );
+
+            StringAssert.Contains("duplicate node", exception.Message);
+            Assert.That(
+                game.GetSceneNodeByInstanceID<Planet>(planet.InstanceID),
+                Is.SameAs(planet)
+            );
+        }
+
+        [Test]
         public void Execute_PlaceUnitsInactiveExistingUnit_ThrowsInvalidOperationException()
         {
             GameRoot game = BuildGame(out Planet destination, out _);
@@ -597,6 +662,31 @@ namespace Rebellion.Tests.Gameplay.Scripting
         }
 
         [Test]
+        public void Execute_SetCaptureStatusWithInjury_RecordsInjuryBeforeCapture()
+        {
+            GameRoot game = BuildGame(out Planet planet, out _);
+            Officer officer = EntityFactory.CreateOfficer("officer", planet.OwnerInstanceID);
+            officer.IsMain = true;
+            game.AttachNode(officer, planet);
+            game.Config.DuelResolution.MinimumInjuryChance = 1;
+            game.Config.DuelResolution.InjuryBase = 1;
+            SetCaptureStatusAction action = new SetCaptureStatusAction
+            {
+                OfficerInstanceID = officer.InstanceID,
+                IsCaptured = true,
+                CaptorFactionInstanceID = "empire",
+                RollCaptureInjury = true,
+            };
+
+            List<GameResult> results = action.Execute(game, new FixedRandomProvider(new[] { 0.0 }));
+
+            CollectionAssert.AreEqual(
+                new[] { typeof(OfficerInjuredResult), typeof(OfficerCaptureStateResult) },
+                results.Select(result => result.GetType())
+            );
+        }
+
+        [Test]
         public void Execute_SetCaptureStatusOfficerInTransit_ReturnsNoResult()
         {
             GameRoot game = BuildGame(out Planet planet, out _);
@@ -1021,6 +1111,91 @@ namespace Rebellion.Tests.Gameplay.Scripting
         }
 
         [Test]
+        public void Execute_ApplyOfficerInjuryBoundAmountAndSelectedOfficers_InjuresEveryOfficer()
+        {
+            GameRoot game = BuildGame(out _, out Planet rebelPlanet);
+            Officer first = EntityFactory.CreateOfficer("first", "rebels");
+            Officer second = EntityFactory.CreateOfficer("second", "rebels");
+            game.AttachNode(first, rebelPlanet);
+            game.AttachNode(second, rebelPlanet);
+            GameEvaluationContext evaluation = new("injury");
+            evaluation.Bind("$injury", 7);
+            evaluation.Bind("$officers", new ISceneNode[] { first, second });
+
+            List<OfficerInjuredResult> results = new ApplyOfficerInjuryAction
+            {
+                AmountBinding = "$injury",
+                Selectors = new List<GameSelector> { new SelectBinding { Binding = "$officers" } },
+            }
+                .Execute(game, new SequenceRNG(), evaluation)
+                .OfType<OfficerInjuredResult>()
+                .ToList();
+
+            Assert.AreEqual(7, first.InjuryPoints);
+            Assert.AreEqual(7, second.InjuryPoints);
+            Assert.AreEqual(2, results.Count);
+            Assert.IsTrue(results.All(result => result.Severity == 7));
+        }
+
+        [Test]
+        public void Execute_HealOfficerPartialRecovery_ReducesInjuryWithoutCompletionResult()
+        {
+            GameRoot game = BuildGame(out _, out Planet rebelPlanet);
+            Officer officer = EntityFactory.CreateOfficer("officer", "rebels");
+            officer.ApplyInjury(10, game.Config.Recovery.MaxInjuryPoints);
+            game.AttachNode(officer, rebelPlanet);
+
+            List<GameResult> results = new HealOfficerAction
+            {
+                OfficerInstanceID = officer.InstanceID,
+                Amount = 4,
+            }.Execute(game);
+
+            Assert.AreEqual(6, officer.InjuryPoints);
+            Assert.IsEmpty(results);
+        }
+
+        [Test]
+        public void Execute_HealOfficerCompletedRecovery_ReportsRecovery()
+        {
+            GameRoot game = BuildGame(out _, out Planet rebelPlanet);
+            Officer officer = EntityFactory.CreateOfficer("officer", "rebels");
+            officer.ApplyInjury(10, game.Config.Recovery.MaxInjuryPoints);
+            game.AttachNode(officer, rebelPlanet);
+            GameEvaluationContext evaluation = new("healing");
+            evaluation.Bind("$officer", officer);
+
+            OfficerInjuredResult result = new HealOfficerAction
+            {
+                Selectors = new List<GameSelector> { new SelectBinding { Binding = "$officer" } },
+                Amount = 10,
+            }
+                .Execute(game, new SequenceRNG(), evaluation)
+                .OfType<OfficerInjuredResult>()
+                .Single();
+
+            Assert.AreEqual(0, officer.InjuryPoints);
+            Assert.AreEqual(0, result.Severity);
+            Assert.AreSame(officer, result.Officer);
+        }
+
+        [Test]
+        public void Execute_HealOfficerNonpositiveAmount_ThrowsInvalidOperationException()
+        {
+            GameRoot game = BuildGame(out _, out Planet rebelPlanet);
+            Officer officer = EntityFactory.CreateOfficer("officer", "rebels");
+            game.AttachNode(officer, rebelPlanet);
+
+            Assert.Throws<InvalidOperationException>(() =>
+                new HealOfficerAction
+                {
+                    OfficerInstanceID = officer.InstanceID,
+                    Amount = 0,
+                }.Execute(game)
+            );
+        }
+
+        [Test]
         public void Execute_ChangeRawResourceNodesDefault_IncreasesExplicitAmount()
         {
             GameRoot game = BuildGame(out Planet planet, out _);
@@ -1311,7 +1486,10 @@ namespace Rebellion.Tests.Gameplay.Scripting
             OfficerTraitDefinition trait = new OfficerTraitDefinition
             {
                 ID = "leadership",
-                LeadershipBonusPercent = 50,
+                Modifiers = new()
+                {
+                    new() { Stat = OfficerTraitStat.Leadership, Percent = 50 },
+                },
             };
             officer.BindTraitDefinitions(
                 new Dictionary<string, OfficerTraitDefinition> { [trait.ID] = trait }

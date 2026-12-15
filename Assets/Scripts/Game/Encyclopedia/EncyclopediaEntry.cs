@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Text;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Util.Serialization;
 
 namespace Rebellion.Game.Encyclopedia
@@ -20,6 +21,7 @@ namespace Rebellion.Game.Encyclopedia
     {
         public string Label { get; set; }
         public string Value { get; set; }
+        public HardpointWeaponType? WeaponType { get; set; }
 
         /// <summary>
         /// Builds the rendered text for one encyclopedia stat row.

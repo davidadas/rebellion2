@@ -100,6 +100,7 @@ namespace Rebellion.Tests.Content
         }
 
         [Test]
+        [Category("RequiresMedia")]
         public void CreateStrategy_InstalledPacks_EveryWarmupAddressResolves()
         {
             string contentRoot = ContentPackLoader.ResolveContentRootPath();

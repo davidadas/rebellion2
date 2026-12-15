@@ -698,13 +698,18 @@ namespace Rebellion.UI.SceneUI.MainMenu.Multiplayer
             IReadOnlyList<string> versions = preferences.GetModVersions(definition.ID);
             ContentPack selected = await Task.Run(() =>
                 active.Definition.ID == definition.ID
+                && (
+                    string.IsNullOrEmpty(preferences.GetPackVersion(definition.ID))
+                    || active.Definition.Version == preferences.GetPackVersion(definition.ID)
+                )
                     ? ContentPackLoader.LoadPack(active.FileResolver, active.Definition, null)
                     : ContentPackLoader.OpenDefaultScenario(
                         active.ContentRootPath,
                         definition.ID,
                         disabled,
                         order,
-                        appliedModVersions: versions
+                        appliedModVersions: versions,
+                        packVersion: preferences.GetPackVersion(definition.ID)
                     )
             );
             token.ThrowIfCancellationRequested();
@@ -864,13 +869,10 @@ namespace Rebellion.UI.SceneUI.MainMenu.Multiplayer
             _saves = _coordinator.GetVisibleSavedGames();
             _saveSlots.Clear();
             ContentPack pack = _coordinator.LobbyContent;
-            FactionThemeLibrary themes = new FactionThemeLibrary(pack.GameData.FactionThemes);
             IContentAssetSource assets = AppBootstrap.EnsureExists().GetContentAssets();
             foreach (SaveGameEntry entry in _saves)
             {
-                string path = string.IsNullOrEmpty(entry.Metadata?.PlayerFactionID)
-                    ? null
-                    : themes.GetTheme(entry.Metadata.PlayerFactionID)?.SavedGameSlotIconImagePath;
+                string path = pack.GetFactionIconImagePath(entry.Metadata?.PlayerFactionID);
                 _saveSlots.Add(
                     OptionsSaveSlot.FromSave(
                         entry,

@@ -558,12 +558,20 @@ namespace Rebellion.Game.Units
         /// </summary>
         /// <param name="adjustment">The signed amount to apply.</param>
         /// <returns>True when the stored loyalty changed; otherwise false.</returns>
-        public bool TryAdjustLoyalty(int adjustment)
+        public bool TryAdjustLoyalty(int adjustment) =>
+            adjustment != 0 && TrySetLoyalty((long)_loyalty + adjustment);
+
+        /// <summary>
+        /// Stores a requested loyalty value within its allowed range when the officer can betray.
+        /// </summary>
+        /// <param name="loyalty">The requested loyalty before clamping.</param>
+        /// <returns>Whether the stored loyalty changed.</returns>
+        internal bool TrySetLoyalty(long loyalty)
         {
-            if (!CanBetray || adjustment == 0)
+            if (!CanBetray)
                 return false;
 
-            int adjustedLoyalty = (int)Math.Clamp((long)_loyalty + adjustment, 0L, 100L);
+            int adjustedLoyalty = (int)Math.Clamp(loyalty, 0L, 100L);
             if (adjustedLoyalty == _loyalty)
                 return false;
 
@@ -745,44 +753,36 @@ namespace Rebellion.Game.Units
         }
 
         /// <summary>
-        /// Returns the travel-time percentage supplied by this officer's active traits.
+        /// Applies active travel-time modifiers to an unmodified journey duration.
         /// </summary>
-        /// <returns>One hundred for normal travel, or the strongest active reduction.</returns>
-        public int GetPersonnelTravelTimePercent()
+        /// <param name="baseTicks">The journey duration before trait adjustments.</param>
+        /// <returns>The duration after percentage and flat adjustments.</returns>
+        public int GetPersonnelTravelTime(int baseTicks)
         {
-            return GetPersonnelTravelTimePercent(sharedOnly: false);
+            TryGetTraitAdjustment(
+                OfficerTraitStat.PersonnelTravelTime,
+                baseTicks,
+                out int adjustment
+            );
+            return checked(baseTicks + adjustment);
         }
 
         /// <summary>
-        /// Returns the travel-time percentage supplied to an accompanying officer group.
+        /// Evaluates the active group travel-time modifiers supplied by this officer.
         /// </summary>
-        /// <returns>One hundred for normal travel, or the strongest shared reduction.</returns>
-        internal int GetSharedPersonnelTravelTimePercent()
+        /// <param name="baseTicks">The journey duration before trait adjustments.</param>
+        /// <param name="travelTicks">The adjusted duration, or the base duration when none apply.</param>
+        /// <returns>Whether the officer supplies a group travel modifier.</returns>
+        internal bool TryGetSharedPersonnelTravelTime(int baseTicks, out int travelTicks)
         {
-            return GetPersonnelTravelTimePercent(sharedOnly: true);
-        }
-
-        /// <summary>
-        /// Returns the strongest active personnel travel modifier matching the requested scope.
-        /// </summary>
-        /// <param name="sharedOnly">Whether to consider only modifiers authored to affect a group.</param>
-        /// <returns>One hundred for normal travel, or the strongest matching reduction.</returns>
-        private int GetPersonnelTravelTimePercent(bool sharedOnly)
-        {
-            int travelTimePercent = _ratingPercentScale;
-            foreach (OfficerTraitDefinition definition in _traitDefinitions.Values)
-            {
-                if (
-                    HasActiveTrait(definition.ID)
-                    && (!sharedOnly || definition.SharesPersonnelTravelTimeModifier)
-                )
-                    travelTimePercent = Math.Min(
-                        travelTimePercent,
-                        definition.PersonnelTravelTimePercent
-                    );
-            }
-
-            return travelTimePercent;
+            bool applies = TryGetTraitAdjustment(
+                OfficerTraitStat.PersonnelTravelTime,
+                baseTicks,
+                out int adjustment,
+                OfficerTraitModifierScope.Group
+            );
+            travelTicks = checked(baseTicks + adjustment);
+            return applies;
         }
 
         /// <summary>
@@ -836,28 +836,201 @@ namespace Rebellion.Game.Units
         /// <returns>The rating value after officer-specific modifiers.</returns>
         public int GetEffectiveRating(SkillRating rating)
         {
+            int baseRating = GetBaseRating(rating);
+            int bonus = GetTraitRatingBonus(rating, baseRating);
             switch (rating)
             {
                 case SkillRating.Diplomacy:
                 case SkillRating.Espionage:
                 case SkillRating.Combat:
-                    return CalculateForceRating(rating);
+                    return CalculateForceRating(rating, bonus);
             }
-            int officerRating = GetBaseRating(rating);
+            return checked(baseRating + bonus);
+        }
 
-            if (rating == SkillRating.Leadership)
+        /// <summary>
+        /// Combines active trait adjustments using the stored rating as the percentage basis.
+        /// </summary>
+        /// <param name="rating">The rating to adjust.</param>
+        /// <param name="baseRating">The stored rating before temporary effects.</param>
+        /// <returns>The combined point and percentage adjustment.</returns>
+        private int GetTraitRatingBonus(SkillRating rating, int baseRating)
+        {
+            OfficerTraitStat stat = rating switch
             {
-                int bonusPercent = 0;
-                foreach (OfficerTraitDefinition definition in _traitDefinitions.Values)
-                {
-                    if (HasActiveTrait(definition.ID))
-                        bonusPercent = checked(bonusPercent + definition.LeadershipBonusPercent);
-                }
-                officerRating = checked(
-                    officerRating + IntegerMath.ScaleByPercent(officerRating, bonusPercent)
-                );
+                SkillRating.Diplomacy => OfficerTraitStat.Diplomacy,
+                SkillRating.Espionage => OfficerTraitStat.Espionage,
+                SkillRating.Combat => OfficerTraitStat.Combat,
+                SkillRating.Leadership => OfficerTraitStat.Leadership,
+                SkillRating.ShipResearch => OfficerTraitStat.ShipResearch,
+                SkillRating.TroopResearch => OfficerTraitStat.TroopResearch,
+                SkillRating.FacilityResearch => OfficerTraitStat.FacilityResearch,
+                _ => OfficerTraitStat.None,
+            };
+            TryGetTraitAdjustment(stat, baseRating, out int adjustment);
+            return adjustment;
+        }
+
+        /// <summary>
+        /// Combines matching active modifiers using the unmodified value as the percentage basis.
+        /// </summary>
+        /// <param name="stat">The value to adjust.</param>
+        /// <param name="baseValue">The value before trait adjustments.</param>
+        /// <param name="adjustment">The combined percentage and flat adjustment.</param>
+        /// <param name="scope">The required recipient scope, or null to include every scope.</param>
+        /// <returns>Whether any matching active modifier applies.</returns>
+        private bool TryGetTraitAdjustment(
+            OfficerTraitStat stat,
+            int baseValue,
+            out int adjustment,
+            OfficerTraitModifierScope? scope = null
+        )
+        {
+            if (stat == OfficerTraitStat.None)
+            {
+                adjustment = 0;
+                return false;
             }
-            return officerRating;
+
+            int amount = 0;
+            int percent = 0;
+            bool applies = false;
+            List<string> traits = Traits;
+            if (traits != null)
+            {
+                for (int index = 0; index < traits.Count; index++)
+                {
+                    string traitID = traits[index];
+                    if (
+                        string.IsNullOrEmpty(traitID)
+                        || ContainsEarlierTrait(traits, index, traitID)
+                    )
+                        continue;
+                    applies |= AccumulateTraitAdjustment(
+                        traitID,
+                        stat,
+                        scope,
+                        ref amount,
+                        ref percent
+                    );
+                }
+            }
+            List<OfficerTraitGrant> grants = TraitGrants;
+            if (grants != null)
+            {
+                for (int index = 0; index < grants.Count; index++)
+                {
+                    OfficerTraitGrant grant = grants[index];
+                    if (
+                        grant == null
+                        || string.IsNullOrEmpty(grant.TraitID)
+                        || ContainsTrait(traits, grant.TraitID)
+                        || ContainsEarlierGrant(grants, index, grant.TraitID)
+                    )
+                        continue;
+                    applies |= AccumulateTraitAdjustment(
+                        grant.TraitID,
+                        stat,
+                        scope,
+                        ref amount,
+                        ref percent
+                    );
+                }
+            }
+            adjustment =
+                stat == OfficerTraitStat.PersonnelTravelTime
+                    ? checked(
+                        IntegerMath.ScaleByPercent(baseValue, checked(100 + percent))
+                        + amount
+                        - baseValue
+                    )
+                    : checked(amount + IntegerMath.ScaleByPercent(baseValue, percent));
+            return applies;
+        }
+
+        /// <summary>
+        /// Adds one active trait's matching modifiers without searching unrelated definitions.
+        /// </summary>
+        /// <param name="traitID">The active trait identifier.</param>
+        /// <param name="stat">The value being adjusted.</param>
+        /// <param name="scope">The required recipient scope, or null to include every scope.</param>
+        /// <param name="amount">The accumulated flat adjustment.</param>
+        /// <param name="percent">The accumulated percentage adjustment.</param>
+        /// <returns>Whether the trait supplied a matching modifier.</returns>
+        private bool AccumulateTraitAdjustment(
+            string traitID,
+            OfficerTraitStat stat,
+            OfficerTraitModifierScope? scope,
+            ref int amount,
+            ref int percent
+        )
+        {
+            if (!_traitDefinitions.TryGetValue(traitID, out OfficerTraitDefinition definition))
+                return false;
+
+            bool applies = false;
+            foreach (OfficerTraitModifier modifier in definition.Modifiers)
+            {
+                if (modifier.Stat != stat || scope.HasValue && modifier.Scope != scope.Value)
+                    continue;
+                applies = true;
+                amount = checked(amount + (modifier.Amount ?? 0));
+                percent = checked(percent + (modifier.Percent ?? 0));
+            }
+            return applies;
+        }
+
+        /// <summary>
+        /// Returns whether an authored trait was already encountered in the active trait list.
+        /// </summary>
+        /// <param name="traits">The authored trait identifiers.</param>
+        /// <param name="index">The exclusive end of the inspected range.</param>
+        /// <param name="traitID">The identifier to find.</param>
+        /// <returns>True when the identifier occurs before the specified index.</returns>
+        private static bool ContainsEarlierTrait(List<string> traits, int index, string traitID)
+        {
+            for (int previous = 0; previous < index; previous++)
+                if (string.Equals(traits[previous], traitID, StringComparison.Ordinal))
+                    return true;
+            return false;
+        }
+
+        /// <summary>
+        /// Returns whether an authored trait list contains the specified identifier.
+        /// </summary>
+        /// <param name="traits">The authored trait identifiers, or null.</param>
+        /// <param name="traitID">The identifier to find.</param>
+        /// <returns>True when the trait is authored on the officer.</returns>
+        private static bool ContainsTrait(List<string> traits, string traitID)
+        {
+            if (traits == null)
+                return false;
+            for (int index = 0; index < traits.Count; index++)
+                if (string.Equals(traits[index], traitID, StringComparison.Ordinal))
+                    return true;
+            return false;
+        }
+
+        /// <summary>
+        /// Returns whether a trait grant with the same identifier was already encountered.
+        /// </summary>
+        /// <param name="grants">The active trait grants.</param>
+        /// <param name="index">The exclusive end of the inspected range.</param>
+        /// <param name="traitID">The identifier to find.</param>
+        /// <returns>True when an earlier grant already activates the trait.</returns>
+        private static bool ContainsEarlierGrant(
+            List<OfficerTraitGrant> grants,
+            int index,
+            string traitID
+        )
+        {
+            for (int previous = 0; previous < index; previous++)
+                if (
+                    grants[previous] != null
+                    && string.Equals(grants[previous].TraitID, traitID, StringComparison.Ordinal)
+                )
+                    return true;
+            return false;
         }
 
         /// <summary>
@@ -865,7 +1038,7 @@ namespace Rebellion.Game.Units
         /// </summary>
         /// <param name="traitID">The trait identifier to find.</param>
         /// <returns>True when the trait is active; otherwise false.</returns>
-        private bool HasActiveTrait(string traitID)
+        internal bool HasActiveTrait(string traitID)
         {
             List<string> traits = Traits;
             if (traits != null)
@@ -930,6 +1103,16 @@ namespace Rebellion.Game.Units
         public int GetBaseRating(ResearchDiscipline discipline)
         {
             return GetBaseRating(GetRatingForResearchDiscipline(discipline));
+        }
+
+        /// <summary>
+        /// Returns the research rating after applying active trait modifiers.
+        /// </summary>
+        /// <param name="discipline">The research discipline to query.</param>
+        /// <returns>The officer's effective research rating for that discipline.</returns>
+        public int GetEffectiveRating(ResearchDiscipline discipline)
+        {
+            return GetEffectiveRating(GetRatingForResearchDiscipline(discipline));
         }
 
         /// <summary>
@@ -1148,10 +1331,11 @@ namespace Rebellion.Game.Units
         /// Calculates the current signed rating after Force and injury modifiers.
         /// </summary>
         /// <param name="rating">The diplomacy, espionage, or combat rating to calculate.</param>
-        /// <returns>The signed sixteen-bit Force-adjusted rating.</returns>
-        private int CalculateForceRating(SkillRating rating)
+        /// <param name="traitBonus">The trait adjustment calculated from the stored rating.</param>
+        /// <returns>The signed sixteen-bit rating after Force, traits, and injury.</returns>
+        private int CalculateForceRating(SkillRating rating, int traitBonus)
         {
-            int enhanced = ApplyForceRatingBonus(GetBaseRating(rating));
+            int enhanced = checked(ApplyForceRatingBonus(GetBaseRating(rating)) + traitBonus);
             if (rating == SkillRating.Combat)
                 enhanced = Math.Max(0, enhanced - InjuryPoints);
             return unchecked((short)enhanced);
@@ -1160,9 +1344,11 @@ namespace Rebellion.Game.Units
         /// <summary>
         /// Returns whether the officer can be ordered to move.
         /// </summary>
-        /// <returns>True if the officer has no active movement state and is not on an incomplete mission; otherwise, false.</returns>
+        /// <returns>True if the officer can receive a normal movement order.</returns>
         public bool IsMovable()
         {
+            if (GetParent() is OffMapLocation)
+                return false;
             if (GetParent() is Mission mission)
                 return mission.IsComplete() && Movement == null;
             return Movement == null;

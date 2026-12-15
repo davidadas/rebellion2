@@ -28,6 +28,7 @@ public sealed class GameFlowController : MonoBehaviour
     private FactionThemeLibrary themeLibrary;
     private UIContext uiContext;
     private PlanetDestructionCutsceneController planetDestructionCutsceneController;
+    private EventVideoController eventVideoController;
     private bool campaignEnding;
     private bool cutscenePlaying;
     private bool finishCampaignAfterCutscenes;
@@ -205,6 +206,7 @@ public sealed class GameFlowController : MonoBehaviour
         presentationCancellation?.Dispose();
         DisposeActiveTick();
         planetDestructionCutsceneController?.Dispose();
+        eventVideoController?.Dispose();
 
         if (activeGameManager != null)
         {
@@ -486,6 +488,8 @@ public sealed class GameFlowController : MonoBehaviour
             () => session.Game.GetPlayerFaction()?.InstanceID,
             EnqueueCutscene
         );
+        eventVideoController?.Dispose();
+        eventVideoController = new EventVideoController(session.Pipeline, EnqueueCutscene);
 
         strategyController.Initialize(
             session,

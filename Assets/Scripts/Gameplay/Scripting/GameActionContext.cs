@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Rebellion.Game;
+using Rebellion.Game.GameEvents;
 using Rebellion.Game.Results;
 using Rebellion.Util.Random;
 
@@ -12,13 +13,20 @@ namespace Rebellion.Gameplay.Scripting
     /// </summary>
     public sealed class GameActionContext
     {
+        private Stack<Action> _preparationUndo;
+        private bool _hasCommittedEffects;
+
         public GameRoot Game { get; }
         public IRandomNumberProvider Random { get; }
         public GameEvaluationContext Evaluation { get; }
+        internal bool StopRequested { get; private set; }
+        internal bool RetryRequested => StopRequested && !_hasCommittedEffects;
+        internal EventOfficerReservation OfficerReservation { get; set; }
         internal List<(
             string Name,
             string SourceEventInstanceID,
-            Func<string, List<GameResult>> Execute
+            Func<string, List<GameResult>> Execute,
+            bool RequiresCommands
         )> DeferredOperations { get; } = new();
         internal List<GameResult> Results { get; } = new List<GameResult>();
 
@@ -40,15 +48,54 @@ namespace Rebellion.Gameplay.Scripting
         }
 
         /// <summary>
+        /// Registers how to undo a reversible preparation step if a transfer cannot start.
+        /// </summary>
+        /// <param name="undo">Restores the state from before the step.</param>
+        internal void TrackPreparation(Action undo)
+        {
+            if (!_hasCommittedEffects)
+                (_preparationUndo ??= new Stack<Action>()).Push(undo);
+        }
+
+        /// <summary>
+        /// Preserves applied effects and their results if a later transfer cannot start.
+        /// </summary>
+        internal void CommitEffects()
+        {
+            _hasCommittedEffects = true;
+            _preparationUndo = null;
+        }
+
+        /// <summary>
+        /// Stops the actions after a rejected transfer and undoes preparation when retry is safe.
+        /// </summary>
+        internal void StopAfterRejectedTransfer()
+        {
+            StopRequested = true;
+            if (RetryRequested && _preparationUndo != null)
+            {
+                while (_preparationUndo.TryPop(out Action undo))
+                    undo();
+            }
+        }
+
+        /// <summary>
         /// Queues a command call after the complete authored action list has been interpreted.
         /// </summary>
         /// <param name="name">The authored operation name used in failure diagnostics.</param>
         /// <param name="execute">The command call and the resolved inputs it retains.</param>
-        internal void Defer(string name, Func<string, List<GameResult>> execute)
+        /// <param name="requiresCommands">Whether the operation depends on configured gameplay commands.</param>
+        internal void Defer(
+            string name,
+            Func<string, List<GameResult>> execute,
+            bool requiresCommands = true
+        )
         {
             if (execute == null)
                 return;
-            DeferredOperations.Add((name, Evaluation?.SourceEventInstanceID, execute));
+            DeferredOperations.Add(
+                (name, Evaluation?.SourceEventInstanceID, execute, requiresCommands)
+            );
         }
 
         /// <summary>

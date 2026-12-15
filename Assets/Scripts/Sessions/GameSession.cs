@@ -10,6 +10,7 @@ using Rebellion.Game.Results;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay.GameEvents;
 using Rebellion.SceneGraph;
+using Rebellion.Sessions;
 using Rebellion.Util.DependencyInjection;
 using Rebellion.Util.Random;
 
@@ -49,11 +50,10 @@ namespace Rebellion.Gameplay
         /// Gets whether settled state can be saved, including the completed-tick callback before
         /// its iterator releases the execution guard. Executing commands remain excluded.
         /// </summary>
-        public bool CanCaptureSettledState =>
-            IsOperationBoundaryClear
-            && !HasPendingGameplayResults
-            && !HasPendingOwnershipChanges
-            && Tick.IsSettled;
+        public bool CanCaptureSettledState => IsCaptureBoundaryClear && Tick.IsSettled;
+
+        private bool IsCaptureBoundaryClear =>
+            IsOperationBoundaryClear && !HasPendingGameplayResults && !HasPendingOwnershipChanges;
 
         private bool HasPendingGameplayResults =>
             !_disposed
@@ -93,10 +93,7 @@ namespace Rebellion.Gameplay
             _gameData = gameData ?? throw new ArgumentNullException(nameof(gameData));
             _canExecuteCommands = canExecuteCommands;
             Pipeline = new GameResultPipeline(() => Results, () => MessageObserver);
-            Tick = new GameTickProcessor(
-                (results, processMessages) => Pipeline.ProcessResults(results, processMessages),
-                results => Pipeline.ProcessMessageReactions(results)
-            );
+            Tick = new GameTickProcessor(Pipeline);
             _commands = new SimulationCommandQueue(() =>
                 Tick.CanAcceptPlayerActions
                 && _canExecuteCommands?.Invoke() != false
@@ -395,7 +392,11 @@ namespace Rebellion.Gameplay
             RebuildContentBindings();
             GetService<JediCommands>().ReconcileDiscoveryState();
             GetService<ManufacturingObserver>().RebuildQueues();
+            IReadOnlyList<GameResult> relocations = GetService<MovementCommands>()
+                .ReconcileStarfighterStationing();
             GetService<FogOfWarObserver>().ReconcileKnowledge();
+            if (relocations.Count > 0)
+                ProcessImmediateResults(relocations);
         }
 
         /// <summary>
@@ -404,6 +405,36 @@ namespace Rebellion.Gameplay
         private void RebuildContentBindings()
         {
             _gameData.BindOfficerDefinitions(GetPersistedOfficers());
+            IEnumerable<CapitalShip> ships = Game.GetRegisteredSceneNodesByType<CapitalShip>(
+                includeDisabled: true
+            );
+            IEnumerable<Starfighter> fighters = Game.GetRegisteredSceneNodesByType<Starfighter>(
+                includeDisabled: true
+            );
+            if (Game.ActiveBattle is { } battle)
+            {
+                ships = ships.Concat(
+                    battle.Combatants.Select(unit => unit.Unit).OfType<CapitalShip>()
+                );
+                fighters = fighters.Concat(
+                    battle.Combatants.Select(unit => unit.Unit).OfType<Starfighter>()
+                );
+            }
+            _gameData.BindCapitalShipContent(ships);
+
+            _gameData.BindStarfighterContent(fighters);
+
+            IEnumerable<BaseSceneNode> combatants =
+                Game.ActiveBattle?.Combatants.Select(combatant => combatant.Unit)
+                ?? Enumerable.Empty<BaseSceneNode>();
+            _gameData.BindCapitalShipContent(
+                Game.GetRegisteredSceneNodesByType<CapitalShip>(includeDisabled: true)
+                    .Concat(combatants.OfType<CapitalShip>())
+            );
+            _gameData.BindStarfighterContent(
+                Game.GetRegisteredSceneNodesByType<Starfighter>(includeDisabled: true)
+                    .Concat(combatants.OfType<Starfighter>())
+            );
 
             IManufacturable[] templates = CopyTemplates(_gameData.Buildings)
                 .Cast<IManufacturable>()

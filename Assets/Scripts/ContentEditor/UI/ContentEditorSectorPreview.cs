@@ -66,7 +66,7 @@ public sealed class ContentEditorSectorPreview
     /// <param name="layout">The optional sector-window overrides.</param>
     /// <param name="assets">The working content assets.</param>
     internal void ApplyWindowLayout(PlanetSectorWindowLayout layout, ContentAssets assets) =>
-        window.ApplyLayout(layout, LoadTexture(assets, layout?.BackgroundImagePath));
+        window.ApplyLayout(layout, assets.GetTexture);
 
     /// <summary>
     /// Gets the shared press visuals attached directly to the sector window.
@@ -86,22 +86,6 @@ public sealed class ContentEditorSectorPreview
     {
         foreach (RawImagePressVisual control in GetWindowControls())
             control.gameObject.SetActive(visible);
-    }
-
-    /// <summary>
-    /// Enables dragging the displayed header art using the shared artwork gesture target.
-    /// </summary>
-    /// <param name="control">The authored press visual used in the sector window.</param>
-    /// <param name="placement">The two pack values updated on release.</param>
-    internal void BindWindowControl(
-        RawImagePressVisual control,
-        ContentEditorArtworkPlacement placement
-    )
-    {
-        ContentEditorArtworkEditTarget target =
-            control.GetComponent<ContentEditorArtworkEditTarget>()
-            ?? control.gameObject.AddComponent<ContentEditorArtworkEditTarget>();
-        target.BindPlacement(placement);
     }
 
     /// <summary>

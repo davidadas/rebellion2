@@ -12,6 +12,7 @@ internal sealed class ContentEditorAssetChange
     private readonly string snapshotDirectory;
     private readonly string before;
     private string after;
+    private readonly bool projectFolder;
     internal string Path { get; }
     internal bool HasChanges => before != after;
     internal string Before => before;
@@ -23,14 +24,17 @@ internal sealed class ContentEditorAssetChange
     /// <param name="project">The writable project owning the file.</param>
     /// <param name="path">The verified destination.</param>
     /// <param name="snapshotDirectory">The temporary revision directory owned by this project's history.</param>
+    /// <param name="projectFolder">Whether the destination belongs to the project root.</param>
     internal ContentEditorAssetChange(
         ContentPackEditorProject project,
         string path,
-        string snapshotDirectory
+        string snapshotDirectory,
+        bool projectFolder = false
     )
     {
         this.project = project;
         this.snapshotDirectory = snapshotDirectory;
+        this.projectFolder = projectFolder;
         Path = path;
         before = File.Exists(path) ? SnapshotFile(path) : null;
         after = before;
@@ -90,7 +94,7 @@ internal sealed class ContentEditorAssetChange
     /// <returns>Whether the destination matches the captured bytes or absence.</returns>
     internal bool MatchesRevision(string expected)
     {
-        ContentEditorPaths.VerifyWritePath(project, Path);
+        ContentEditorPaths.VerifyWritePath(project, Path, projectFolder);
         return expected == null
             ? !File.Exists(Path)
             : File.Exists(Path) && FilesMatch(Path, expected);
@@ -108,7 +112,7 @@ internal sealed class ContentEditorAssetChange
     /// <param name="snapshot">The captured revision, or null for an absent file.</param>
     internal void RestoreRevision(string snapshot)
     {
-        ContentEditorPaths.VerifyWritePath(project, Path);
+        ContentEditorPaths.VerifyWritePath(project, Path, projectFolder);
         if (snapshot == null)
         {
             try

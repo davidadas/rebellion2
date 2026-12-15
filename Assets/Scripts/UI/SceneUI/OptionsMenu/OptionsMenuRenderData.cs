@@ -17,7 +17,7 @@ public enum OptionsMenuTab
 }
 
 /// <summary>
-/// Represents one loaded mod in the Mods menu.
+/// Represents one installed mod or installation issue in the Mods menu.
 /// </summary>
 public sealed class OptionsModRow
 {
@@ -33,15 +33,15 @@ public sealed class OptionsModRow
     public string Details { get; }
 
     /// <summary>
-    /// Creates a loaded-mod row.
+    /// Creates a mod row.
     /// </summary>
     /// <param name="id">The stable mod identifier.</param>
     /// <param name="version">The loaded mod version.</param>
     /// <param name="displayName">The player-facing mod name.</param>
-    /// <param name="enabled">Whether the player wants the mod enabled after restarting.</param>
+    /// <param name="enabled">Whether the player wants the mod enabled after applying.</param>
     /// <param name="loaded">Whether the mod is loaded in the current process.</param>
     /// <param name="errorMessage">The reason the mod could not be loaded, if any.</param>
-    /// <param name="loadOrder">The one-based position in the pending load order.</param>
+    /// <param name="loadOrder">The one-based position in the pending priority, or zero for unresolved entries.</param>
     /// <param name="details">Overrides from other enabled mods.</param>
     /// <param name="canToggleWithoutVersion">Whether the row manages an ambiguous installed ID.</param>
     public OptionsModRow(
@@ -73,32 +73,32 @@ public sealed class OptionsModRow
 /// </summary>
 public sealed class OptionsBindingRow
 {
+    public string MapName { get; }
     public string Action { get; }
     public string Primary { get; }
     public string Secondary { get; }
-    public bool IsHeader { get; }
     public bool PrimaryEditable { get; }
 
     /// <summary>
     /// Creates a binding row.
     /// </summary>
+    /// <param name="mapName">The authored input action map.</param>
     /// <param name="action">The human-readable action name.</param>
     /// <param name="primary">The primary bound keys.</param>
     /// <param name="secondary">The secondary bound keys, if any.</param>
-    /// <param name="isHeader">Whether this row is a group header rather than a bindable action.</param>
     /// <param name="primaryEditable">Whether the primary binding can be changed.</param>
     public OptionsBindingRow(
+        string mapName,
         string action,
         string primary,
         string secondary = "",
-        bool isHeader = false,
         bool primaryEditable = true
     )
     {
+        MapName = mapName;
         Action = action ?? string.Empty;
         Primary = primary ?? string.Empty;
         Secondary = secondary ?? string.Empty;
-        IsHeader = isHeader;
         PrimaryEditable = primaryEditable;
     }
 }
@@ -221,6 +221,8 @@ public sealed class OptionsMenuRenderData
     public bool ChatSoundsEnabled { get; }
 
     public IReadOnlyList<float> Volumes { get; }
+    public UserInputSettings InputSettings { get; }
+    public bool InTacticalCombat { get; }
 
     public IReadOnlyList<OptionsBindingRow> Bindings { get; }
     public IReadOnlyList<OptionsSaveSlot> SaveSlots { get; }
@@ -232,6 +234,7 @@ public sealed class OptionsMenuRenderData
 
     public bool HasActiveGame { get; }
     public bool CanSave { get; }
+    public bool CanLoad { get; }
 
     /// <summary>
     /// Creates the Options menu data.
@@ -263,6 +266,9 @@ public sealed class OptionsMenuRenderData
     /// <param name="analyticsEnabled">Whether analytics collection is enabled.</param>
     /// <param name="statusMessage">The result of the most recent settings action.</param>
     /// <param name="statusIsError">Whether the settings status represents an error.</param>
+    /// <param name="canLoad">Whether the owning interaction permits saved-game loading.</param>
+    /// <param name="inputSettings">The current user input settings.</param>
+    /// <param name="inTacticalCombat">Whether this menu belongs to a space battle.</param>
     /// <param name="chatSoundsEnabled">Whether incoming chat messages play a sound.</param>
     public OptionsMenuRenderData(
         int x,
@@ -292,11 +298,16 @@ public sealed class OptionsMenuRenderData
         bool analyticsEnabled = false,
         string statusMessage = "",
         bool statusIsError = false,
+        bool canLoad = true,
+        UserInputSettings inputSettings = null,
+        bool inTacticalCombat = false,
         bool chatSoundsEnabled = true
     )
     {
         X = x;
         Y = y;
+        InputSettings = inputSettings ?? new UserInputSettings();
+        InTacticalCombat = inTacticalCombat;
         ActiveTab = activeTab;
         ResolutionLabel = resolutionLabel ?? string.Empty;
         FullScreenLabel = fullScreenLabel ?? string.Empty;
@@ -322,6 +333,7 @@ public sealed class OptionsMenuRenderData
         SelectedSlot = selectedSlot;
         HasActiveGame = hasActiveGame;
         CanSave = canSave;
+        CanLoad = canLoad;
         ListeningRow = listeningRow;
         ListeningSecondary = listeningSecondary;
     }

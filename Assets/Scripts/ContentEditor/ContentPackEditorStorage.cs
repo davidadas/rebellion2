@@ -126,7 +126,13 @@ public static class ContentPackEditorStorage
                         definition,
                         CreateDocuments(resolver, definition, project.PackRootPath),
                         project.ProjectRootPath,
-                        mod
+                        mod,
+                        new ContentPackEditorDocument(
+                            ContentPackageManifest.FileName,
+                            path,
+                            path,
+                            proposed
+                        )
                     );
                     return proposed;
                 }
@@ -175,7 +181,16 @@ public static class ContentPackEditorStorage
         string manifest = ContentPackageManifest.Find(packRootPath, ContentPackageType.GamePack);
         if (ContentPackageManifest.ReadType(manifest) == ContentPackageType.Mod)
         {
-            ContentModDefinition mod = ContentFileResolver.ReadValidatedMod(packRootPath);
+            string path = ContentPackageManifest.Find(packRootPath, ContentPackageType.Mod);
+            if (!ContentEditorPaths.Contains(packRootPath, path))
+                throw new IOException("The package manifest resolves outside its project folder.");
+            var modManifest = new ContentPackEditorDocument(
+                ContentPackageManifest.FileName,
+                path,
+                path,
+                File.ReadAllText(path)
+            );
+            ContentModDefinition mod = modManifest.ReadModDefinition();
             ContentFileResolver modResolver = ContentPackLoader.CreateModFolderResolver(
                 contentRootPath,
                 packRootPath,
@@ -191,7 +206,8 @@ public static class ContentPackEditorStorage
                 effective,
                 CreateDocuments(modResolver, effective, writablePack),
                 packRootPath,
-                mod
+                mod,
+                modManifest
             );
         }
         ContentPackDefinition definition =
@@ -281,6 +297,7 @@ public static class ContentPackEditorStorage
     /// <param name="displayName">The new display name.</param>
     /// <param name="version">The initial version.</param>
     /// <param name="asMod">Whether to create a stackable mod.</param>
+    /// <param name="basePackVersion">The exact installed base release, or null to select the newest.</param>
     /// <returns>The newly opened project.</returns>
     public static ContentPackEditorProject CreateInFolder(
         string contentRootPath,
@@ -289,13 +306,15 @@ public static class ContentPackEditorStorage
         string packID,
         string displayName,
         string version,
-        bool asMod = false
+        bool asMod = false,
+        string basePackVersion = null
     )
     {
         ValidateIdentity(packID, displayName, version);
         ContentFileResolver baseResolver = ContentPackLoader.CreatePackResolver(
             contentRootPath,
-            basePackID
+            basePackID,
+            basePackVersion
         );
         ContentPackDefinition baseDefinition =
             ContentDefinitionSerializer.Deserialize<ContentPackDefinition>(
@@ -568,6 +587,32 @@ public static class ContentPackEditorStorage
         ContentEditorPaths.VerifyWritableLocation(project.ContentRootPath, project.PackRootPath);
         project.RestoreDocumentSave();
 
+        if (document.IsModManifest)
+        {
+            string path = document.TargetPath;
+            ContentEditorPaths.VerifyWritePath(project, path, projectFolder: true);
+            var replacement = new ContentPackEditorDocument(
+                document.Address,
+                path,
+                path,
+                File.ReadAllText(path)
+            );
+            replacement.ReadModDefinition();
+            XElement before = XElement.Parse(document.SavedText);
+            XElement after = XElement.Parse(replacement.Text);
+            foreach (XElement root in new[] { before, after })
+            {
+                root.Elements("DisplayName").Remove();
+                root.Elements("Version").Remove();
+            }
+            if (!XNode.DeepEquals(before, after))
+                throw new IOException(
+                    "The mod's package settings changed on disk. Reopen the project to load them."
+                );
+            project.ReloadDocument(document, new[] { replacement });
+            return;
+        }
+
         string modPackRoot = project.Mod == null ? null : project.PackRootPath;
         ContentFileResolver resolver = project.CreateResolver();
         if (document.IsApplicationRulesOverride && resolver.ResolveFile(document.Address) == null)
@@ -647,7 +692,8 @@ public static class ContentPackEditorStorage
                 inherited,
                 resolver
                     .ResolveFileLayers(address)
-                    .ToDictionary(path => path, File.ReadAllText, StringComparer.Ordinal)
+                    .ToDictionary(path => path, File.ReadAllText, StringComparer.Ordinal),
+                isModPackOverlay: true
             );
         }
         Dictionary<string, string> sources = resolver
@@ -716,6 +762,7 @@ public static class ContentPackEditorStorage
             PlanetSectorWindowLayout = source.PlanetSectorWindowLayout,
             PlanetWindowHeaderLayout = source.PlanetWindowHeaderLayout,
             EncyclopediaWindowLayout = source.EncyclopediaWindowLayout,
+            WindowBackgrounds = source.WindowBackgrounds,
             ConfirmationMessageArea = source.ConfirmationMessageArea,
             ConfirmationWindowArtwork = source.ConfirmationWindowArtwork,
             GameConfigPath = source.GameConfigPath,
@@ -744,24 +791,11 @@ public static class ContentPackEditorStorage
     /// <param name="version">The proposed version.</param>
     private static void ValidateIdentity(string packID, string displayName, string version)
     {
-        if (string.IsNullOrWhiteSpace(packID))
-            throw new ArgumentException("A content-pack ID is required.", nameof(packID));
+        ContentPackageManifest.ValidateID(packID);
         if (string.IsNullOrWhiteSpace(displayName))
             throw new ArgumentException("A display name is required.", nameof(displayName));
         if (string.IsNullOrWhiteSpace(version))
             throw new ArgumentException("A version is required.", nameof(version));
-        if (
-            packID.Any(character =>
-                !(char.IsLower(character) || char.IsDigit(character) || character == '-')
-            )
-            || packID[0] == '-'
-            || packID[^1] == '-'
-            || packID.Contains("--", StringComparison.Ordinal)
-        )
-            throw new ArgumentException(
-                "Content-pack IDs must use lowercase letters or digits separated by single hyphens.",
-                nameof(packID)
-            );
     }
 
     /// <summary>
@@ -1425,9 +1459,13 @@ public static class ContentPackEditorStorage
     /// </summary>
     /// <param name="project">The working documents to persist.</param>
     /// <param name="overwrites">The specific local file revisions approved for replacement.</param>
+    /// <param name="allowContentErrors">Whether to save the author's draft without artwork or theme upgrades.</param>
+    /// <param name="allowBaseChange">Whether saving can replace the open document set.</param>
     internal static void Save(
         ContentPackEditorProject project,
-        IReadOnlyDictionary<ContentPackEditorDocument, ContentPackEditorFileConflict> overwrites
+        IReadOnlyDictionary<ContentPackEditorDocument, ContentPackEditorFileConflict> overwrites,
+        bool allowContentErrors = false,
+        bool allowBaseChange = true
     )
     {
         ContentEditorPaths.VerifyWritableLocation(project.ContentRootPath, project.PackRootPath);
@@ -1435,10 +1473,12 @@ public static class ContentPackEditorStorage
         project.VerifyAssets();
         foreach (ContentPackEditorDocument document in project.AllDocuments)
         {
-            document.Validate();
+            project.ValidateDocument(document);
             document.VerifyUnchangedSources(overwrites?.GetValueOrDefault(document));
         }
-        project.ArtworkConversionReport = ContentEditorArtworkConversion.Convert(project);
+        project.ArtworkConversionReport = allowContentErrors
+            ? null
+            : ContentEditorArtworkConversion.Convert(project);
         ContentPackEditorDocument manifest = project.AllDocuments.Single(document =>
             document.Address == _packDefinitionAddress
         );
@@ -1451,21 +1491,19 @@ public static class ContentPackEditorStorage
             nextDefinition.BasePackID,
             StringComparison.Ordinal
         );
-        nextDefinition = NormalizeThemePaths(
-            project,
-            manifest,
-            nextDefinition,
-            nextResolver,
-            baseChanged
-        );
-        if (project.Mod != null && manifest.IsDirty)
-        {
-            if (!project.Mod.ExtendsPack)
-                throw new InvalidDataException(
-                    "Set ExtendsPack in the package manifest to edit campaign settings."
-                );
-            ContentPackLoader.ValidateModPackOverlay(manifest.AuthoredText);
-        }
+        if (baseChanged && !allowBaseChange)
+            throw new InvalidOperationException(
+                "Apply or revert the highlighted input before saving a base pack change."
+            );
+        if (!allowContentErrors)
+            nextDefinition = NormalizeThemePaths(
+                project,
+                manifest,
+                nextDefinition,
+                nextResolver,
+                baseChanged
+            );
+        project.ValidateDocument(manifest);
         ContentPackEditorDocument[] dirtyDocuments = project
             .AllDocuments.Where(document =>
                 document.IsDirty || overwrites?.ContainsKey(document) == true
@@ -1473,8 +1511,12 @@ public static class ContentPackEditorStorage
             .ToArray();
         foreach (ContentPackEditorDocument document in dirtyDocuments)
         {
-            document.Validate();
-            ContentEditorPaths.VerifyWritePath(project, document.TargetPath);
+            project.ValidateDocument(document);
+            ContentEditorPaths.VerifyWritePath(
+                project,
+                document.TargetPath,
+                projectFolder: document.IsModManifest
+            );
             document.VerifyUnchangedSources(overwrites?.GetValueOrDefault(document));
         }
         ContentPackEditorSaveRecovery recovery = project.BeginDocumentSave(dirtyDocuments);
@@ -1587,6 +1629,6 @@ public static class ContentPackEditorStorage
     /// <returns>The owned asset store.</returns>
     public static ContentAssets CreateAssets(ContentPackEditorProject project)
     {
-        return new ContentAssets(project.CreateResolver());
+        return new ContentAssets(project.CreateResolver(), project.Definition);
     }
 }

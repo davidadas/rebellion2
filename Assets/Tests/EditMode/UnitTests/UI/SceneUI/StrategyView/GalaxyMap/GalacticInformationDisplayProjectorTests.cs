@@ -163,69 +163,6 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.GalaxyMap
             }
         }
 
-        [Test]
-        public void ProjectLegend_ConfiguredFilter_ReturnsAuthoredLegendPresentation()
-        {
-            GalacticInformationDisplayTheme theme = _uiContext
-                .GetPlayerFactionTheme()
-                .GalacticInformationDisplay;
-            GalacticInformationFilterTheme filter = theme.GetFilter(
-                GalacticInformationFilterMode.Uprisings
-            );
-            Texture2D legendTexture = _uiContext.GetTexture(filter.LegendImagePath);
-            Texture2D closeTexture = _uiContext.GetTexture(theme.CloseUpImagePath);
-            Vector2Int legendSize = UILayout.GetTextureSourceSize(legendTexture);
-            Vector2Int closeSize = UILayout.GetTextureSourceSize(closeTexture);
-            Vector2Int position = new Vector2Int(17, 23);
-
-            GalacticInformationLegendRenderData data = _projector.ProjectLegend(
-                filter.Mode,
-                position
-            );
-
-            Assert.IsNotNull(data);
-            Assert.AreEqual(
-                new RectInt(position.x, position.y, legendSize.x, legendSize.y),
-                data.Bounds
-            );
-            Assert.AreSame(legendTexture, data.Texture);
-            Assert.AreEqual(legendSize.x, data.Frame.Width);
-            Assert.AreEqual(legendSize.y, data.Frame.Height);
-            Assert.AreEqual(8, data.Frame.Textures.Count);
-            for (int i = 0; i < data.Frame.Textures.Count; i++)
-            {
-                Assert.AreSame(
-                    _uiContext.GetTexture(theme.Frame.GetImagePath(i)),
-                    data.Frame.Textures[i]
-                );
-            }
-            Assert.AreEqual(
-                new RectInt(
-                    legendSize.x - closeSize.x - theme.CloseSourceInset.X,
-                    theme.CloseSourceInset.Y,
-                    closeSize.x,
-                    closeSize.y
-                ),
-                data.CloseBounds
-            );
-            Assert.AreSame(closeTexture, data.CloseTexture);
-            Assert.AreSame(
-                _uiContext.GetTexture(theme.ClosePressedImagePath),
-                data.ClosePressedTexture
-            );
-        }
-
-        [Test]
-        public void ProjectLegend_UnconfiguredFilter_ReturnsNull()
-        {
-            GalacticInformationLegendRenderData data = _projector.ProjectLegend(
-                GalacticInformationFilterMode.DisplayOff,
-                Vector2Int.zero
-            );
-
-            Assert.IsNull(data);
-        }
-
         /// <summary>
         /// Executes to rect.
         /// </summary>

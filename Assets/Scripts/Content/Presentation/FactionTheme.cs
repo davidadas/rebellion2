@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Xml;
 using System.Xml.Linq;
+using Rebellion.Content;
 using Rebellion.Game.Units;
 using Rebellion.Util.Serialization;
 using UnityEngine;
@@ -41,6 +43,8 @@ public class FactionTheme
     public List<PlanetDestructionCutscene> PlanetDestructionCutscenes { get; set; } = new();
 
     public TacticalHUDLayout TacticalHUDLayout { get; set; }
+
+    public SpaceCombatTheme SpaceCombat { get; set; }
 
     public StrategyAdvisorTheme StrategyAdvisor { get; set; }
 
@@ -274,6 +278,80 @@ public sealed class FactionArtworkDefaults
 [PersistableObject]
 public sealed class FactionThemes : List<FactionTheme>
 {
+    /// <summary>
+    /// Gets the selected faction's sounds with shared defaults for missing cues.
+    /// </summary>
+    /// <param name="factionID">The faction's instance ID.</param>
+    /// <returns>The shared and faction-specific sound cues.</returns>
+    internal IEnumerable<TacticalCombatCue> GetCombatSounds(string factionID)
+    {
+        FactionThemeLibrary themes = new(this, requireDefault: false);
+        themes.TryGetTheme(null, out FactionTheme neutral);
+        themes.TryGetTheme(factionID, out FactionTheme faction);
+        IEnumerable<TacticalCombatCue> shared =
+            neutral?.SpaceCombat?.SoundEffects ?? Enumerable.Empty<TacticalCombatCue>();
+        if (faction == neutral || faction?.SpaceCombat?.SoundEffects is not { Count: > 0 } cues)
+            return shared;
+
+        HashSet<string> overriddenNames = cues.Select(cue => cue?.Name?.Trim())
+            .ToHashSet(StringComparer.Ordinal);
+        return shared.Where(cue => !overriddenNames.Contains(cue?.Name?.Trim())).Concat(cues);
+    }
+
+    /// <summary>
+    /// Gets the selected faction's voice lines.
+    /// </summary>
+    /// <param name="factionID">The faction's instance ID.</param>
+    /// <returns>The faction's voice cues, if any.</returns>
+    internal IEnumerable<TacticalCombatCue> GetCombatVoices(string factionID) =>
+        Find(theme => theme.FactionInstanceID == factionID)?.SpaceCombat?.VoiceSet
+            as IEnumerable<TacticalCombatCue>
+        ?? Enumerable.Empty<TacticalCombatCue>();
+
+    /// <summary>
+    /// Reads resolved faction themes while discarding settings for retired presentation.
+    /// </summary>
+    /// <param name="xml">The effective theme XML.</param>
+    /// <returns>The configured faction themes.</returns>
+    internal static FactionThemes Read(string xml)
+    {
+        XElement root = XElement.Parse(xml);
+        RemoveRetiredSettings(root);
+        GameSerializerSettings settings = new() { RootName = nameof(FactionThemes) };
+        using XmlReader nodeReader = root.CreateReader();
+        using XmlReader reader = XmlReader.Create(nodeReader, settings.CreateReaderSettings());
+        return (FactionThemes)
+            new GameSerializer(typeof(FactionThemes), settings).Deserialize(reader);
+    }
+
+    /// <summary>
+    /// Removes retired legend settings from the effective themes used by the game and editor.
+    /// </summary>
+    /// <param name="root">The effective theme document root.</param>
+    public static void RemoveRetiredSettings(XElement root)
+    {
+        foreach (
+            XElement display in root.DescendantsAndSelf(nameof(FactionTheme))
+                .Elements(nameof(FactionTheme.GalacticInformationDisplay))
+        )
+        {
+            display
+                .Elements()
+                .Where(element =>
+                    element.Name.LocalName
+                        is "LegendSourcePosition"
+                            or "CloseSourceInset"
+                            or "CloseUpImagePath"
+                            or "ClosePressedImagePath"
+                )
+                .Remove();
+            display
+                .Descendants(nameof(GalacticInformationFilterTheme))
+                .Elements("LegendImagePath")
+                .Remove();
+        }
+    }
+
     /// <summary>
     /// Recognizes the default presentation used when there is no faction owner.
     /// </summary>

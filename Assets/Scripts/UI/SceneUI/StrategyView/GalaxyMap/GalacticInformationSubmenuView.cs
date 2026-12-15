@@ -11,7 +11,7 @@ using UnityEngine.UI;
 public sealed class GalacticInformationSubmenuView : MonoBehaviour
 {
     [SerializeField]
-    private Image backgroundImage;
+    private RawImage backgroundImage;
 
     [SerializeField]
     private GalacticInformationFrameView frameView;
@@ -103,7 +103,8 @@ public sealed class GalacticInformationSubmenuView : MonoBehaviour
             data.Bounds.width,
             data.Bounds.height
         );
-        backgroundImage.color = data.BackgroundColor;
+        backgroundImage.texture = data.BackgroundTexture;
+        backgroundImage.color = data.BackgroundTexture == null ? data.BackgroundColor : Color.white;
         backgroundImage.raycastTarget = true;
         frameView.Render(data.Frame);
 
@@ -117,6 +118,14 @@ public sealed class GalacticInformationSubmenuView : MonoBehaviour
 
         HideRows(count);
     }
+
+    /// <summary>
+    /// Gets the authored image slot for the given filter row.
+    /// </summary>
+    /// <param name="filter">The filter row index.</param>
+    /// <returns>The icon image, or null when the slot does not exist.</returns>
+    internal RawImage GetIconImage(int filter) =>
+        filter >= 0 && filter < iconImages.Length ? iconImages[filter] : null;
 
     /// <summary>
     /// Applies one immutable filter presentation to an authored row slot.

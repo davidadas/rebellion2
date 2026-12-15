@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Rebellion.Game.ShipComponents;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -50,6 +51,7 @@ public sealed class ContentEditorFieldView : MonoBehaviour
     private Action changed;
     private Action<ContentPackEditorField> importRequested;
     private readonly List<UICheckboxView> choices = new List<UICheckboxView>();
+    private string builtInPreviewAddress;
     private Action<ContentPackEditorField, string, Vector2Int?> previewRequested;
     private string videoPreviewAddress;
     private IReadOnlyList<Vector2Int> videoResolutions;
@@ -63,15 +65,15 @@ public sealed class ContentEditorFieldView : MonoBehaviour
     private bool canRevertError;
     private bool hasRejectedDraft;
 
-    public event Action<string> ValidationFailed;
     public event Action<ContentPackEditorField, IReadOnlyList<string>> Submitted;
     public event Action<ContentPackEditorField> ValidationRequested;
     public event Action<ContentPackEditorField> SelectionRequested;
     internal event Action<ContentPackEditorField> MediaReplacementRequested;
     internal event Action<ContentPackEditorField, int> AudioClipRemovalRequested;
+    internal event Action<ContentPackEditorField, string> TextDraftChanged;
 
     public int Height =>
-        presentation?.MediaChoices != null || IsAudioList(field)
+        presentation?.MediaChoices != null || IsAudioList(this.field)
             ? Mathf.CeilToInt(((RectTransform)transform).rect.height)
             : PreferredHeight(((RectTransform)transform).rect.width, lastLabelWidth);
 
@@ -80,14 +82,22 @@ public sealed class ContentEditorFieldView : MonoBehaviour
     public bool HasOpenChoice => choiceDropdown.IsExpanded;
     public ContentPackEditorField Field => this.field;
     internal bool NeedsMediaRefresh =>
-        (presentation?.MediaChoices != null || IsAudioList(field))
-        && field.Value != renderedMediaValue;
+        (presentation?.MediaChoices != null || IsAudioList(this.field))
+        && this.field.Value != renderedMediaValue;
 
     /// <summary>
-    /// Displays the authored asset name when the editor field has no replacement value.
+    /// Shows the default asset and makes the effective file available for preview.
     /// </summary>
-    /// <param name="assetName">The display name of the built-in artwork.</param>
-    internal void ShowBuiltInArtwork(string assetName) => selectedMedia.text = assetName;
+    /// <param name="assetName">The display name of the default asset.</param>
+    /// <param name="address">The default file available for preview.</param>
+    internal void ShowBuiltInArtwork(string assetName, string address = null)
+    {
+        selectedMedia.text = assetName;
+        builtInPreviewAddress = address;
+        previewButton.interactable = !string.IsNullOrWhiteSpace(address);
+        if (previewButton.interactable)
+            previewButton.gameObject.SetActive(true);
+    }
 
     /// <summary>
     /// Applies the owning form's background palette to the editable value.
@@ -159,6 +169,11 @@ public sealed class ContentEditorFieldView : MonoBehaviour
         mediaNameVisible = showMediaName;
         if (presentation.MediaChoices != null || IsAudioList(field))
             return SetMediaSelectorLayout(bounds, labelWidth);
+        if (
+            field.MemberName == nameof(ShipComponent.ModelPath)
+            && typeof(ShipComponent).IsAssignableFrom(field.ContainerType)
+        )
+            return SetComponentModelLayout(bounds);
         error.gameObject.SetActive(true);
         bool hasHelp = labelWidth > 0 && !string.IsNullOrWhiteSpace(field.HelpText);
         RectTransform helpRect = (RectTransform)help.transform;
@@ -261,7 +276,7 @@ public sealed class ContentEditorFieldView : MonoBehaviour
         );
         float valueHeight =
             field.IsMediaDirectory ? (field.IsList ? 48 : 32)
-            : multiline ? bodyHeight - valueTop - 20
+            : multiline ? bodyHeight - valueTop - (stackedMedia ? 48 : 20)
             : 34;
         RectTransform value = (RectTransform)input.transform;
         value.anchorMin = new Vector2(0, 1);
@@ -286,8 +301,15 @@ public sealed class ContentEditorFieldView : MonoBehaviour
         {
             value.anchorMin = value.anchorMax = value.pivot = Vector2.up;
             value.anchoredPosition = new Vector2(valueLeft, -valueTop);
+            float maximumWidth = 120;
+            if (field.Record.Kind == "CapitalShip")
+            {
+                float textWidth = input.textComponent.GetPreferredValues(input.text).x;
+                float padding = input.textViewport.offsetMin.x - input.textViewport.offsetMax.x;
+                maximumWidth = Mathf.Max(maximumWidth, Mathf.Ceil(textWidth + padding + 4));
+            }
             value.sizeDelta = new Vector2(
-                Mathf.Min(120, Mathf.Max(1, bounds.width - valueLeft - valueRight)),
+                Mathf.Min(maximumWidth, Mathf.Max(1, bounds.width - valueLeft - valueRight)),
                 valueHeight
             );
         }
@@ -354,8 +376,17 @@ public sealed class ContentEditorFieldView : MonoBehaviour
         {
             RectTransform preview = (RectTransform)previewButton.transform;
             RectTransform import = (RectTransform)importButton.transform;
-            UILayout.SetSourceRect(preview, 0, bodyHeight - 54, 90, 32);
-            UILayout.SetSourceRect(import, 100, bodyHeight - 54, Mathf.Max(90, importWidth), 32);
+            int actionTop = bodyHeight - (field.IsMediaDirectory ? 54 : 40);
+            int previewWidth = Mathf.Clamp(Mathf.FloorToInt(bounds.width * 0.42f), 1, 90);
+            int importLeft = previewWidth + 10;
+            UILayout.SetSourceRect(preview, 4, actionTop, previewWidth, 32);
+            UILayout.SetSourceRect(
+                import,
+                importLeft,
+                actionTop,
+                Mathf.Clamp(Mathf.FloorToInt(bounds.width) - importLeft - 4, 1, importWidth),
+                32
+            );
         }
         else
         {
@@ -449,6 +480,87 @@ public sealed class ContentEditorFieldView : MonoBehaviour
         selectItemsButton.gameObject.SetActive(true);
         error.gameObject.SetActive(HasError);
         return height;
+    }
+
+    /// <summary>
+    /// Fits the model import control and filename in the mount inspector.
+    /// </summary>
+    /// <param name="bounds">The available field rectangle.</param>
+    /// <returns>The height including any validation message.</returns>
+    private int SetComponentModelLayout(Rect bounds)
+    {
+        int width = Mathf.FloorToInt(bounds.width);
+        bool assigned = !string.IsNullOrWhiteSpace(field.Value);
+        TMP_Text buttonLabel = importButton.GetComponentInChildren<TMP_Text>();
+        buttonLabel.text = assigned ? "Change model..." : "Choose GLB...";
+        int buttonWidth = Mathf.CeilToInt(buttonLabel.GetPreferredValues().x) + 24;
+        bool hasHelp = !string.IsNullOrWhiteSpace(field.HelpText);
+        int helpWidth = hasHelp
+            ? Mathf.RoundToInt(((RectTransform)help.transform).rect.width) + 4
+            : 0;
+        bool stacked = label.GetPreferredValues().x + helpWidth + buttonWidth + 18 > width;
+        int captionWidth = Mathf.Max(
+            1,
+            (stacked ? width - 8 : width - buttonWidth - 14) - helpWidth
+        );
+        int captionHeight = Mathf.Max(
+            28,
+            Mathf.CeilToInt(
+                label.GetPreferredValues(label.text, captionWidth, float.PositiveInfinity).y
+            )
+        );
+        int buttonTop = stacked ? captionHeight + 4 : 4;
+        int mediaTop = buttonTop + 38;
+        int height = assigned ? mediaTop + 26 : buttonTop + 38;
+        int feedbackHeight = HasError
+            ? Mathf.CeilToInt(
+                error
+                    .GetPreferredValues(
+                        error.text,
+                        Mathf.Max(1, width - 12),
+                        float.PositiveInfinity
+                    )
+                    .y
+            ) + 8
+            : 0;
+        PlaceMediaActions(bounds, height + feedbackHeight, showChoice: false);
+        label.gameObject.SetActive(true);
+        label.textWrappingMode = TextWrappingModes.Normal;
+        label.overflowMode = TextOverflowModes.Overflow;
+        UILayout.SetSourceRect(label.rectTransform, 4, 4, captionWidth, captionHeight);
+        help.gameObject.SetActive(hasHelp);
+        if (hasHelp)
+            help.PositionBeside(label, 4, 4);
+        importButton.gameObject.SetActive(true);
+        UILayout.SetSourceRect(
+            (RectTransform)importButton.transform,
+            stacked ? 4 : width - buttonWidth - 4,
+            buttonTop,
+            Mathf.Min(buttonWidth, width - 8),
+            32
+        );
+        previewButton.gameObject.SetActive(false);
+        selectedMedia.gameObject.SetActive(assigned);
+        if (assigned)
+            UILayout.SetSourceRect(
+                selectedMedia.rectTransform,
+                4,
+                mediaTop,
+                Mathf.Max(1, width - 8),
+                22
+            );
+        if (HasError)
+        {
+            error.gameObject.SetActive(true);
+            UILayout.SetSourceRect(
+                error.rectTransform,
+                4,
+                height,
+                Mathf.Max(1, width - 8),
+                feedbackHeight
+            );
+        }
+        return height + feedbackHeight;
     }
 
     /// <summary>
@@ -645,12 +757,23 @@ public sealed class ContentEditorFieldView : MonoBehaviour
         if (field == null)
             return;
         input.SetTextWithoutNotify(GetEditorText(field));
+        PublishTextDraft(null);
         input.GetComponent<TextInputHistory>()?.ClearHistory();
         error.text = string.Empty;
         canRevertError = false;
         hasRejectedDraft = false;
         revertButton.gameObject.SetActive(false);
         changed?.Invoke();
+    }
+
+    /// <summary>
+    /// Restores a rejected draft through text history so it can still be redone.
+    /// </summary>
+    /// <returns>The history that handled the revision, or null when nothing changed.</returns>
+    internal TextInputHistory UndoRejectedDraft()
+    {
+        TextInputHistory history = input.GetComponent<TextInputHistory>();
+        return HasRejectedDraft && history?.Undo(GetEditorText(field)) == true ? history : null;
     }
 
     /// <summary>
@@ -718,6 +841,7 @@ public sealed class ContentEditorFieldView : MonoBehaviour
         selectItemsButton.onClick.AddListener(RequestSelection);
         bound = true;
         input.onEndEdit.AddListener(ApplyText);
+        input.onValueChanged.AddListener(PublishTextDraft);
         importButton.onClick.AddListener(InvokePrimaryMediaAction);
         choiceDropdown.onValueChanged.AddListener(SelectDropdownValue);
         previewButton.onClick.AddListener(PreviewSelectedMedia);
@@ -809,6 +933,7 @@ public sealed class ContentEditorFieldView : MonoBehaviour
             changed = onChanged;
             importRequested = onImport;
             previewRequested = onPreview;
+            builtInPreviewAddress = null;
             videoPreviewAddress = null;
             videoResolutions = null;
             editArtwork = null;
@@ -838,6 +963,7 @@ public sealed class ContentEditorFieldView : MonoBehaviour
                 field.MediaType
                     is ContentPackEditorMediaType.Image
                         or ContentPackEditorMediaType.Audio
+                        or ContentPackEditorMediaType.Model
             );
             previewButton.interactable = field.Values.Any(address =>
                 !string.IsNullOrWhiteSpace(address)
@@ -848,12 +974,14 @@ public sealed class ContentEditorFieldView : MonoBehaviour
             bool isPicker =
                 field.IsList
                 && referenceLabels != null
+                && field.Choices.Count == 0
                 && !field.IsFactionReference
                 && !field.IsTraitReference;
             bool isChecklist =
                 !isPicker && field.IsList && (choiceValues.Count > 0 || referenceLabels != null);
             bool booleanValue = false;
-            bool showBoolean = field.IsBoolean && bool.TryParse(field.Value, out booleanValue);
+            bool showBoolean =
+                !isChoice && field.IsBoolean && bool.TryParse(field.Value, out booleanValue);
             bool emptyReference = referenceLabels != null && choiceValues.Count == 0;
             choiceDropdown.gameObject.SetActive(
                 isChoice || field.IsMediaDirectory || emptyReference
@@ -936,9 +1064,9 @@ public sealed class ContentEditorFieldView : MonoBehaviour
                                 )
                                     ? referenceName
                                     : (
-                                        field.IsTraitReference
-                                            ? "Unknown trait: "
-                                            : "Unknown faction: "
+                                        field.IsTraitReference ? "Unknown trait: "
+                                        : field.IsFactionReference ? "Unknown faction: "
+                                        : string.Empty
                                     ) + choiceValues[i]
                             )
                             : ContentPackEditorField.FormatName(choiceValues[i]);
@@ -1039,6 +1167,31 @@ public sealed class ContentEditorFieldView : MonoBehaviour
     }
 
     /// <summary>
+    /// Updates a retained control's XML binding while keeping its input draft.
+    /// </summary>
+    /// <param name="value">The field from the current form projection.</param>
+    /// <param name="onChanged">The notification after a valid edit.</param>
+    internal void Rebind(ContentPackEditorField value, Action onChanged)
+    {
+        field = value;
+        changed = onChanged;
+    }
+
+    /// <summary>
+    /// Keeps a direct-edit gesture in sync with its existing validated field.
+    /// </summary>
+    /// <param name="text">The value shown by the input.</param>
+    /// <param name="complete">Whether to apply the complete gesture.</param>
+    internal void EditFromPreview(string text, bool complete)
+    {
+        input.SetTextWithoutNotify(text);
+        if (complete)
+            ApplyText(text);
+        else
+            PublishTextDraft(text);
+    }
+
+    /// <summary>
     /// Validates the accepted value for an explicit validation or save operation.
     /// </summary>
     public void ValidateCurrent()
@@ -1055,6 +1208,16 @@ public sealed class ContentEditorFieldView : MonoBehaviour
         {
             ShowError(exception, false);
         }
+    }
+
+    /// <summary>
+    /// Offers the current text to inspectors that can preview it before a commit.
+    /// </summary>
+    /// <param name="text">The proposed text, or null when the draft ends.</param>
+    private void PublishTextDraft(string text)
+    {
+        if (!rendering && field != null)
+            TextDraftChanged?.Invoke(field, text);
     }
 
     /// <summary>
@@ -1096,6 +1259,10 @@ public sealed class ContentEditorFieldView : MonoBehaviour
         catch (ArgumentException exception)
         {
             ShowError(exception, input.gameObject.activeSelf);
+        }
+        finally
+        {
+            PublishTextDraft(null);
         }
     }
 
@@ -1229,16 +1396,13 @@ public sealed class ContentEditorFieldView : MonoBehaviour
     }
 
     /// <summary>
-    /// Presents a concise field error and forwards the complete notice to the workspace.
+    /// Presents the error beside the field and offers to restore its accepted value.
     /// </summary>
     /// <param name="exception">The rejected edit or accepted-value failure.</param>
     /// <param name="rejectedDraft">Whether an uncommitted text draft caused the failure.</param>
     private void ShowError(ArgumentException exception, bool rejectedDraft)
     {
-        string message = exception.Message.Split('\n')[0];
-        if (error.text != message)
-            ValidationFailed?.Invoke(field.Name + ": " + message);
-        error.text = message;
+        error.text = exception.Message.Split('\n')[0];
         canRevertError = rejectedDraft;
         hasRejectedDraft = rejectedDraft;
         revertButton.gameObject.SetActive(rejectedDraft);
@@ -1302,7 +1466,11 @@ public sealed class ContentEditorFieldView : MonoBehaviour
                 .Count(character => character == '\n')
             : 0;
         string address = field.Values.ElementAtOrDefault(line) ?? field.Values.FirstOrDefault();
-        previewRequested?.Invoke(field, address, null);
+        previewRequested?.Invoke(
+            field,
+            string.IsNullOrWhiteSpace(address) ? builtInPreviewAddress : address,
+            null
+        );
     }
 
     /// <summary>

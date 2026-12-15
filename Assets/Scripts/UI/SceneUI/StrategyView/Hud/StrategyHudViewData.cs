@@ -512,6 +512,8 @@ public sealed class StrategyHudViewData
 
     public SpriteSheetAnimationViewData SaveIndicatorAnimation { get; }
 
+    public RectInt? SaveIndicatorBounds { get; }
+
     public IReadOnlyList<StrategyHudButtonViewData> Buttons => buttons;
 
     public IReadOnlyList<StrategyHudMessageNotificationViewData> MessageNotifications =>
@@ -536,6 +538,7 @@ public sealed class StrategyHudViewData
     /// <param name="sessionNoticeBounds">The notice bounds inside the current faction's galaxy play area.</param>
     /// <param name="saveIndicatorText">The save indicator label, or empty when hidden.</param>
     /// <param name="saveIndicatorAnimation">The current faction's resolved save animation.</param>
+    /// <param name="saveIndicatorBounds">The placement of the save animation and its label.</param>
     public StrategyHudViewData(
         Texture2D backgroundTexture,
         StrategyHudCounterViewData tickCounter,
@@ -552,7 +555,8 @@ public sealed class StrategyHudViewData
         bool canRespondToSpeedRequest = false,
         RectInt? sessionNoticeBounds = null,
         string saveIndicatorText = null,
-        SpriteSheetAnimationViewData saveIndicatorAnimation = null
+        SpriteSheetAnimationViewData saveIndicatorAnimation = null,
+        RectInt? saveIndicatorBounds = null
     )
     {
         BackgroundTexture = backgroundTexture;
@@ -569,6 +573,7 @@ public sealed class StrategyHudViewData
         SessionNoticeBounds = sessionNoticeBounds;
         SaveIndicatorText = saveIndicatorText ?? string.Empty;
         SaveIndicatorAnimation = saveIndicatorAnimation;
+        SaveIndicatorBounds = saveIndicatorBounds;
         this.buttons = Copy(buttons);
         this.messageNotifications = Copy(messageNotifications);
     }

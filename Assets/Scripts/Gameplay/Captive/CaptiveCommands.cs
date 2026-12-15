@@ -64,7 +64,11 @@ namespace Rebellion.Gameplay
         {
             Officer liveOfficer = ResolveOfficer(officer);
             Faction liveCaptor = ResolveFaction(captor);
-            if (liveOfficer == null || liveCaptor == null)
+            if (
+                liveOfficer == null
+                || liveCaptor == null
+                || liveOfficer.GetParent() is OffMapLocation
+            )
                 return false;
 
             Planet context =
@@ -94,7 +98,7 @@ namespace Rebellion.Gameplay
         public bool TryReleaseOfficer(Officer officer)
         {
             Officer liveOfficer = ResolveOfficer(officer);
-            if (liveOfficer?.IsCaptured != true)
+            if (liveOfficer?.IsCaptured != true || liveOfficer.GetParent() is OffMapLocation)
                 return false;
 
             OfficerCaptureStateResult result = CaptiveStateTransition.Release(
@@ -143,7 +147,7 @@ namespace Rebellion.Gameplay
                 && RollEscapeAttempt(officer, custodyContext)
             )
             {
-                OfficerCaptureStateResult result = TryEscapeCustody(officer, planet);
+                OfficerCaptureStateResult result = TryReleaseToSafety(officer, planet);
                 if (result != null)
                     results.Add(result);
             }
@@ -185,7 +189,7 @@ namespace Rebellion.Gameplay
         /// <param name="officer">The officer to release.</param>
         /// <param name="planet">The planet the officer escaped from.</param>
         /// <returns>A release result when movement succeeds; otherwise null.</returns>
-        private OfficerCaptureStateResult TryEscapeCustody(Officer officer, Planet planet)
+        internal OfficerCaptureStateResult TryReleaseToSafety(Officer officer, Planet planet)
         {
             string captorInstanceID = officer.CaptorInstanceID;
             officer.IsCaptured = false;
@@ -195,7 +199,7 @@ namespace Rebellion.Gameplay
             if (
                 !_movementCommands.TryRequestMove(
                     officer,
-                    GetEscapeDestinations(faction, officer, planet)
+                    GetEscapeDestinations(_game, faction, planet)
                 )
             )
             {
@@ -244,21 +248,20 @@ namespace Rebellion.Gameplay
         /// <summary>
         /// Returns friendly fleets and planets that could receive an escaping officer.
         /// </summary>
+        /// <param name="game">The active campaign.</param>
         /// <param name="faction">The escaping officer's faction.</param>
-        /// <param name="officer">The officer attempting to escape.</param>
         /// <param name="origin">The planet where the officer is held.</param>
         /// <returns>Candidate destinations ordered by distance, with local fleets preferred.</returns>
-        private IEnumerable<ContainerNode> GetEscapeDestinations(
+        internal static IEnumerable<ContainerNode> GetEscapeDestinations(
+            GameRoot game,
             Faction faction,
-            Officer officer,
             Planet origin
         )
         {
-            if (faction == null || officer == null || origin == null)
+            if (faction == null || origin == null)
                 return Enumerable.Empty<ContainerNode>();
 
-            IEnumerable<ContainerNode> fleets = _game
-                .GetSceneNodesByType<Fleet>()
+            IEnumerable<ContainerNode> fleets = game.GetSceneNodesByType<Fleet>()
                 .Where(fleet =>
                     fleet.GetOwnerInstanceID() == faction.InstanceID
                     && fleet.Movement == null

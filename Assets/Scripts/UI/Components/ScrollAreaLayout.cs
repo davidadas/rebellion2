@@ -18,10 +18,13 @@ public sealed class ScrollAreaLayout : MonoBehaviour
     [SerializeField, Min(1)]
     private float scrollStep = 38;
     private float contentHeight;
-    private float lastWidth;
     private Vector2 viewportInset;
+    private Vector2 viewportEndInset;
+    private float lastWidth;
+    private float lastHeight;
 
     public event Action WidthChanged;
+    public event Action HeightChanged;
 
     public ScrollAreaView ScrollArea => scrollArea;
 
@@ -43,33 +46,42 @@ public sealed class ScrollAreaLayout : MonoBehaviour
         if (scrollArea == null || !gameObject.activeInHierarchy)
             return;
         Rect rect = ((RectTransform)transform).rect;
+        float scrollRight = rect.width - viewportEndInset.x;
+        Vector2 viewportSize = new(
+            Mathf.Max(1, scrollRight - viewportInset.x - scrollbarWidth - scrollbarGap),
+            Mathf.Max(1, rect.height - viewportInset.y - viewportEndInset.y)
+        );
         scrollArea.SetLayout(
             viewportInset,
-            new Vector2(
-                Mathf.Max(1, rect.width - viewportInset.x - scrollbarWidth - scrollbarGap),
-                Mathf.Max(1, rect.height - viewportInset.y)
-            ),
-            new Vector2(rect.width - scrollbarWidth, viewportInset.y),
-            new Vector2(scrollbarWidth, Mathf.Max(24, rect.height - viewportInset.y))
+            viewportSize,
+            new Vector2(scrollRight - scrollbarWidth, viewportInset.y),
+            new Vector2(scrollbarWidth, Mathf.Max(24, viewportSize.y))
         );
         scrollArea.SetContentHeight(contentHeight, scrollStep, false);
-        if (!Mathf.Approximately(lastWidth, rect.width))
-        {
-            lastWidth = rect.width;
+        // The caller lays out inset changes immediately. Only pane resizing requests a reflow.
+        bool widthChanged = !Mathf.Approximately(lastWidth, rect.width);
+        bool heightChanged = !Mathf.Approximately(lastHeight, rect.height);
+        lastWidth = rect.width;
+        lastHeight = rect.height;
+        if (widthChanged)
             WidthChanged?.Invoke();
-        }
+        if (heightChanged)
+            HeightChanged?.Invoke();
     }
 
     /// <summary>
     /// Reserves space for fixed controls beside or above the scrolling viewport.
     /// </summary>
     /// <param name="inset">The nonnegative left and top offsets in layout coordinates.</param>
-    public void SetViewportInset(Vector2 inset)
+    /// <param name="endInset">The right and bottom padding around the viewport and scrollbar.</param>
+    public void SetViewportInset(Vector2 inset, Vector2 endInset = default)
     {
         inset = Vector2.Max(Vector2.zero, inset);
-        if (viewportInset == inset)
+        endInset = Vector2.Max(Vector2.zero, endInset);
+        if (viewportInset == inset && viewportEndInset == endInset)
             return;
         viewportInset = inset;
+        viewportEndInset = endInset;
         OnRectTransformDimensionsChange();
     }
 
