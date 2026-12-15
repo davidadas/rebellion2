@@ -1168,6 +1168,48 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
+        public void Render_StrategyConfirmation_OffersButtonArtworkInTheSharedPicker()
+        {
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(navigation.Find(ContentEditorContentSections.ConfirmationWindowPageKey));
+            TMP_Dropdown panels = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfacePanel");
+
+            panels.value = panels.options.FindIndex(option => option.text == "Strategy command");
+            ChooseInterfaceElement("OK");
+
+            Assert.That(view.GetComponentInChildren<ConfirmDialogWindowView>(), Is.Not.Null);
+            Assert.That(
+                view.GetComponentsInChildren<ContentEditorFieldView>()
+                    .Where(row => row.Field.IsMedia)
+                    .Select(row => row.Field.Caption),
+                Is.EquivalentTo(new[] { "Normal image", "Pressed image" })
+            );
+        }
+
+        [Test]
+        public void Render_StrategyConfirmationWithRenamedFrame_UsesPrefabReferences()
+        {
+            var preview = view.GetComponentsInChildren<ContentEditorArtworkWindowPreview>(true)
+                .First(surface => surface.transform.Find("ConfirmDialogWindow") != null);
+            Transform dialog = preview.transform.Find("ConfirmDialogWindow");
+            RawImage background = dialog.Find("BackgroundImage").GetComponent<RawImage>();
+            Texture original = background.texture;
+            background.name = "Renamed frame";
+            var navigation = new ContentEditorNavigation();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(navigation.Find(ContentEditorContentSections.ConfirmationWindowPageKey));
+            TMP_Dropdown panels = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfacePanel");
+
+            panels.value = panels.options.FindIndex(option => option.text == "Strategy command");
+
+            Assert.That(dialog.gameObject.activeInHierarchy, Is.True);
+            Assert.That(background.texture, Is.SameAs(original));
+        }
+
+        [Test]
         public void Render_ConfirmationWindow_FramesOnlyTheDialogArtwork()
         {
             ContentEditorNavigation navigation = new();
@@ -1294,10 +1336,10 @@ namespace Rebellion.Tests.ContentEditor.UI
                 ExecuteEvents.pointerEnterHandler
             );
             RectInt expected = UILayout.GetSourceRect(message);
-            RectTransform grab = resize
-                ? (RectTransform)region.Find("ContentEditorArtworkHoverFrame/ResizeHandle")
-                : region;
-            Vector3 worldPoint = grab.TransformPoint(grab.rect.center);
+            Vector2 grab = resize
+                ? new Vector2(region.rect.xMax - 2, region.rect.yMin + 2)
+                : region.rect.center;
+            Vector3 worldPoint = region.TransformPoint(grab);
             Vector2 end = RectTransformUtility.WorldToScreenPoint(
                 null,
                 message.parent.TransformPoint(
@@ -1755,11 +1797,12 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(rows.Length, Is.GreaterThan(1));
             Assert.That(
                 rows.All(row =>
-                    row.Field.IsMedia
-                    && UILayout.GetSourceRect((RectTransform)row.transform).y >= menuRect.yMax
+                    UILayout.GetSourceRect((RectTransform)row.transform).y >= menuRect.yMax
                 ),
                 Is.True
             );
+            Assert.That(rows.Any(row => row.Field.IsMedia), Is.True);
+            Assert.That(rows.Any(row => row.Field.Caption == "Draw order"), Is.True);
         }
 
         [Test]
@@ -2204,6 +2247,83 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
+        public void Render_MainMenuSelectedLaunchButtonDraggedFromEdge_ResizesInsteadOfMoving()
+        {
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(navigation.Find(ContentEditorMainMenuSettings.PageKey));
+            Canvas.ForceUpdateCanvases();
+            ContentEditorMainMenuPreview preview =
+                view.GetComponentInChildren<ContentEditorMainMenuPreview>();
+            RectTransform target = preview.LaunchControls[0];
+            ContentEditorArtworkEditTarget hotspot =
+                target.GetComponentInChildren<ContentEditorArtworkEditTarget>();
+            RectTransform hitArea = (RectTransform)hotspot.transform;
+            Vector3 edge = hitArea.TransformPoint(
+                new Vector3(hitArea.rect.xMax - 1, hitArea.rect.center.y)
+            );
+            Vector2 selection = RectTransformUtility.WorldToScreenPoint(
+                null,
+                hitArea.TransformPoint(hitArea.rect.center)
+            );
+            Vector2 start = RectTransformUtility.WorldToScreenPoint(null, edge);
+            List<IReadOnlyList<ContentEditorArtworkPlacementChange>> submissions = new();
+            view.ArtworkPlacementSubmitted += submitted => submissions.Add(submitted);
+            EventSystem previous = EventSystem.current;
+            GameObject eventObject = new("Main menu events", typeof(EventSystem));
+            EventSystem events = eventObject.GetComponent<EventSystem>();
+            UIComponentTestHelper.InvokeLifecycle(events, "OnEnable");
+            EventSystem.current = events;
+            try
+            {
+                preview.OnPointerClick(
+                    new PointerEventData(events)
+                    {
+                        button = PointerEventData.InputButton.Left,
+                        position = selection,
+                    }
+                );
+                events.SetSelectedGameObject(null);
+                PointerEventData drag = new(events)
+                {
+                    button = PointerEventData.InputButton.Left,
+                    pressPosition = start,
+                    position = start,
+                };
+
+                preview.OnBeginDrag(drag);
+                drag.position = RectTransformUtility.WorldToScreenPoint(
+                    null,
+                    edge + target.TransformVector(new Vector3(8, 0, 0))
+                );
+                preview.OnDrag(drag);
+                Assert.That(hotspot.ActiveResizeEdges, Is.EqualTo(Vector2Int.right));
+                preview.OnEndDrag(drag);
+            }
+            finally
+            {
+                UIComponentTestHelper.InvokeLifecycle(events, "OnDisable");
+                UnityEngine.Object.DestroyImmediate(eventObject);
+                if (previous != null)
+                    EventSystem.current = previous;
+            }
+
+            Assert.That(
+                submissions.Select(submission =>
+                    string.Join(",", submission.Select(change => change.Field.MemberName))
+                ),
+                Is.EqualTo(
+                    new[]
+                    {
+                        nameof(MainMenuLayout.LeftLaunchX)
+                            + ","
+                            + nameof(MainMenuControlSize.Width),
+                    }
+                )
+            );
+        }
+
+        [Test]
         public void Render_MainMenuSelectorDragged_MovesOnlyItsSelectionArtwork()
         {
             ContentEditorNavigation navigation = new();
@@ -2265,16 +2385,17 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
-        public void Render_MainMenuPage_OmitsNumericPlacementFields()
+        public void Render_MainMenuPage_OffersDrawOrderWithoutCoordinateInputs()
         {
             ContentEditorNavigation navigation = new();
             navigation.Render(project.GetCatalogs());
             SelectPage(navigation.Find(ContentEditorMainMenuSettings.PageKey));
 
-            Assert.IsFalse(
-                view.GetComponentsInChildren<ContentEditorFieldView>()
-                    .Any(control => control.Field?.IsNumber == true)
-            );
+            string[] numericFields = view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Where(control => control.Field?.IsNumber == true)
+                .Select(control => control.Field.MemberName)
+                .ToArray();
+            Assert.That(numericFields, Is.Not.Empty.And.All.EqualTo("Order"));
         }
 
         [Test]
@@ -2317,6 +2438,24 @@ namespace Rebellion.Tests.ContentEditor.UI
             );
             Assert.IsFalse(
                 images.Single(field => field.MemberName == "AnimationImagePath").IsMediaDirectory
+            );
+        }
+
+        [Test]
+        public void Render_MainMenuCommandArtwork_OffersThePressedImages()
+        {
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(navigation.Find(ContentEditorMainMenuSettings.PageKey));
+
+            Assert.That(
+                view.GetComponentsInChildren<ContentEditorFieldView>()
+                    .Select(row => row.Field)
+                    .Where(field =>
+                        field?.MemberName == nameof(MainMenuControlLayout.PressedImagePath)
+                    )
+                    .Select(field => (string)field.Container.Attribute("ID")),
+                Is.SupersetOf(new[] { "CreditsButton", "MultiplayerButton" })
             );
         }
 
@@ -2915,18 +3054,18 @@ namespace Rebellion.Tests.ContentEditor.UI
         [Test]
         public void Commit_CurrentValueErrorOnChoice_AllowsNavigationWithoutHidingTheError()
         {
-            ContentPackEditorRecord officer = project
+            ContentPackEditorRecord fighter = project
                 .GetCatalogs()
-                .First(catalog => catalog.Name == "Officers")
+                .First(catalog => catalog.Name == "Starfighters")
                 .Records.First();
-            SelectRecord(officer);
-            ContentPackEditorField rank = officer.GetField("CurrentRank");
+            SelectRecord(fighter);
+            ContentPackEditorField role = fighter.GetField("Role");
 
-            Assert.IsTrue(view.FocusField(rank, "Choose a listed value."));
+            Assert.IsTrue(view.FocusField(role, "Choose a listed value."));
             Assert.IsTrue(view.Commit());
 
             ContentEditorFieldView row = view.GetComponentsInChildren<ContentEditorFieldView>()
-                .Single(field => field.Field.MemberName == "CurrentRank");
+                .Single(field => field.Field.MemberName == "Role");
             Assert.IsTrue(row.HasError);
             Assert.IsFalse(row.HasRejectedDraft);
         }
@@ -4200,6 +4339,26 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
+        public void Render_EncyclopediaNavigation_OffersItsNormalAndDisabledArtwork()
+        {
+            SelectPage(ConfigureInterfaceWindow("Encyclopedia", new XElement("Encyclopedia")));
+            ChooseInterfaceElement("Next button (shared)");
+            TMP_Dropdown states = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceState");
+
+            Assert.That(
+                states.options.Select(option => option.text),
+                Is.EqualTo(new[] { "Normal", "Disabled" })
+            );
+            Assert.That(
+                view.GetComponentsInChildren<ContentEditorFieldView>()
+                    .Where(row => row.Field.IsMedia)
+                    .Select(row => row.Field.Caption),
+                Is.EquivalentTo(new[] { "Normal image", "Disabled image" })
+            );
+        }
+
+        [Test]
         public void Render_InterfaceScope_PreservesTheEncyclopediaArticleAndSharedArrowSelection()
         {
             ContentEditorTreeNode page = ConfigureInterfaceWindow(
@@ -4292,9 +4451,9 @@ namespace Rebellion.Tests.ContentEditor.UI
                 field.Field.XmlElement.Parent.Element("Key").Value,
                 Is.EqualTo("ships_arrived")
             );
+            Texture2D expected = assets.GetTexture(field.Field.Value);
             Assert.That(
-                view.GetComponentsInChildren<RawImage>()
-                    .Any(image => image.texture == assets.GetTexture(field.Field.Value)),
+                view.GetComponentsInChildren<RawImage>().Any(image => image.texture == expected),
                 Is.True
             );
             TMP_Dropdown panels = view.GetComponentsInChildren<TMP_Dropdown>()
@@ -4303,7 +4462,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             RawImage artwork = view
                 .transform.Find("InterfaceWorkspace/Canvas/ArtworkSlot/Artwork")
                 .GetComponent<RawImage>();
-            Assert.That(artwork.texture, Is.SameAs(assets.GetTexture(field.Field.Value)));
+            Assert.That(artwork.texture, Is.SameAs(expected));
         }
 
         [TestCase("Defense window", "Defense", "UnitListArea")]
@@ -4367,7 +4526,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 view.GetComponentsInChildren<ContentEditorFieldView>();
             Assert.That(
                 fields.Select(control => control.Field.MemberName),
-                Is.EquivalentTo(new[] { "X", "Y", "Width", "Height" })
+                Is.EquivalentTo(new[] { "X", "Y", "Width", "Height", "Order" })
             );
             foreach (ContentEditorFieldView control in fields)
             {
@@ -4730,14 +4889,14 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(
                 view.GetComponentsInChildren<ContentEditorFieldView>()
                     .Select(control => control.Field.MemberName),
-                Is.EquivalentTo(new[] { "ActiveImagePath", "X", "Y" })
+                Is.EquivalentTo(new[] { "ActiveImagePath", "X", "Y", "Width", "Height", "Order" })
             );
             Assert.That(elements.options.Any(option => option.text == "Agents tab area"), Is.False);
         }
 
         [TestCase("Status window", "Status", "CloseButtonArea")]
         [TestCase("Messages", "Messages", "NextButtonArea")]
-        public void Render_InterfaceImage_OffersPositionWithoutAResizeGrip(
+        public void Render_InterfaceImage_OffersEdgeResizeWithoutACornerBlock(
             string category,
             string window,
             string member
@@ -4762,12 +4921,30 @@ namespace Rebellion.Tests.ContentEditor.UI
             );
             Assert.That(
                 view.GetComponentsInChildren<ContentEditorFieldView>()
+                    .Where(control => !control.Field.IsMedia)
                     .Select(control => control.Field.MemberName),
-                Is.EquivalentTo(new[] { "X", "Y" })
+                Is.EquivalentTo(new[] { "X", "Y", "Width", "Height", "Order" })
             );
             ContentEditorArtworkEditTarget target =
-                view.GetComponentsInChildren<ContentEditorArtworkEditTarget>()
-                    .Single(control => control.name == "InterfaceRegion-" + member);
+                window == "Status"
+                    ? view.GetComponentInChildren<StatusWindowView>()
+                        .LayoutRegions[member]
+                        .Control.GetComponent<ContentEditorArtworkEditTarget>()
+                    : view.GetComponentsInChildren<RawImage>()
+                        .Single(control => control.name == "DetailNextButtonImage")
+                        .GetComponent<ContentEditorArtworkEditTarget>();
+            RectTransform rect = (RectTransform)target.transform;
+            RectTransform outline = (RectTransform)rect.Find("ContentEditorArtworkHoverFrame");
+            Assert.AreEqual(Vector2.zero, outline.offsetMin);
+            Assert.AreEqual(Vector2.zero, outline.offsetMax);
+            Image[] grips = outline.Find("ResizeGrips").GetComponentsInChildren<Image>();
+            Assert.That(grips, Has.Length.EqualTo(8));
+            Assert.That(grips.All(grip => !grip.raycastTarget), Is.True);
+            Vector2 right = RectTransformUtility.WorldToScreenPoint(
+                null,
+                rect.TransformPoint(new Vector2(rect.rect.xMax, rect.rect.center.y))
+            );
+            Assert.AreEqual(Vector2Int.right, target.GetResizeEdges(right + Vector2.right, null));
             Assert.That(
                 target
                     .GetComponentsInChildren<RectTransform>(true)
@@ -4796,9 +4973,9 @@ namespace Rebellion.Tests.ContentEditor.UI
             elements.value = elements.options.FindIndex(option =>
                 option.text == "Close button area"
             );
-            ContentEditorArtworkEditTarget target =
-                view.GetComponentsInChildren<ContentEditorArtworkEditTarget>()
-                    .Single(control => control.name == "InterfaceRegion-CloseButtonArea");
+            ContentEditorArtworkEditTarget target = view.GetComponentInChildren<StatusWindowView>()
+                .LayoutRegions[nameof(StatusWindowLayout.CloseButtonArea)]
+                .Control.GetComponent<ContentEditorArtworkEditTarget>();
             Transform frame = target.transform.Find("ContentEditorArtworkHoverFrame");
             Toggle guides = view.GetComponentsInChildren<Toggle>()
                 .Single(control => control.name == "ShowGuides");
@@ -4821,6 +4998,155 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(frame.gameObject.activeSelf, Is.False);
             guides.isOn = true;
             Assert.That(frame.gameObject.activeSelf, Is.True);
+        }
+
+        [TestCase(nameof(StatusWindowLayout.InfoButtonArea))]
+        [TestCase(nameof(StatusWindowLayout.CloseButtonArea))]
+        public void Render_StatusButton_PreviewsItsAuthoredStates(string member)
+        {
+            SelectPage(
+                ConfigureInterfaceWindow(
+                    "Status window",
+                    new XElement(
+                        "Status",
+                        new XElement(
+                            "BackgroundImagePath",
+                            "Pack/Factions/Alliance/Strategy/Messages/Images/advice"
+                        )
+                    )
+                )
+            );
+            TMP_Dropdown elements = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceElement");
+            elements.value = elements.options.FindIndex(option =>
+                option.text == ContentPackEditorField.FormatName(member)
+            );
+            StatusWindowView status = view.GetComponentInChildren<StatusWindowView>();
+            RawImage button = (RawImage)status.LayoutRegions[member].Artwork;
+            Texture normal = button.texture;
+            Texture pressed = button.GetComponent<RawImagePressVisual>().PressedTexture;
+            Texture[] states = view.GetComponentsInChildren<RawImage>()
+                .Where(image =>
+                    image.name.EndsWith("-Normal image", StringComparison.Ordinal)
+                    || image.name.EndsWith("-Pressed image", StringComparison.Ordinal)
+                    || image.name.EndsWith("-Disabled image", StringComparison.Ordinal)
+                )
+                .Select(image => image.texture)
+                .ToArray();
+
+            Assert.That(
+                states,
+                Is.EquivalentTo(
+                    member == nameof(StatusWindowLayout.InfoButtonArea)
+                        ? new[]
+                        {
+                            normal,
+                            pressed,
+                            status.GetDefaultButtonArtwork(info: true).Disabled,
+                        }
+                        : new[] { normal, pressed }
+                )
+            );
+        }
+
+        [Test]
+        public void Render_StatusWindowDisabledPreview_DisablesOnlyTheInfoButton()
+        {
+            SelectPage(
+                ConfigureInterfaceWindow(
+                    "Status window",
+                    new XElement(
+                        "Status",
+                        new XElement(
+                            "BackgroundImagePath",
+                            "Pack/Factions/Alliance/Strategy/Messages/Images/advice"
+                        )
+                    )
+                )
+            );
+            TMP_Dropdown states = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceState");
+
+            states.value = states.options.FindIndex(option => option.text == "Disabled");
+
+            StatusWindowView status = view.GetComponentInChildren<StatusWindowView>();
+            Assert.That(
+                (
+                    (RawImage)
+                        status.LayoutRegions[nameof(StatusWindowLayout.InfoButtonArea)].Artwork
+                ).texture,
+                Is.SameAs(status.GetDefaultButtonArtwork(info: true).Disabled)
+            );
+            Assert.That(
+                (
+                    (RawImage)
+                        status.LayoutRegions[nameof(StatusWindowLayout.CloseButtonArea)].Artwork
+                ).texture,
+                Is.SameAs(status.GetDefaultButtonArtwork(info: false).Normal)
+            );
+        }
+
+        [Test]
+        public void SubmitField_StatusButtonPressedArtwork_ReplacesThePreviewTexture()
+        {
+            const string image = "Pack/Factions/Alliance/Strategy/Messages/Images/advice";
+            SelectPage(
+                ConfigureInterfaceWindow(
+                    "Status window",
+                    new XElement("Status", new XElement("BackgroundImagePath", image))
+                )
+            );
+            TMP_Dropdown elements = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceElement");
+            elements.value = elements.options.FindIndex(option =>
+                option.text == "Info button area"
+            );
+            ContentEditorFieldView field = view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Single(control =>
+                    control.Field.MemberName == nameof(WindowButtonImageTheme.DownImagePath)
+                );
+
+            field.GetComponentInChildren<TMP_InputField>(true).onEndEdit.Invoke(image);
+
+            RawImage button = (RawImage)
+                view.GetComponentInChildren<StatusWindowView>()
+                    .LayoutRegions[nameof(StatusWindowLayout.InfoButtonArea)]
+                    .Artwork;
+            Assert.That(
+                button.GetComponent<RawImagePressVisual>().PressedTexture,
+                Is.SameAs(assets.GetTexture(image))
+            );
+        }
+
+        [TestCase(nameof(StatusWindowLayout.InfoButtonArea))]
+        [TestCase(nameof(StatusWindowLayout.CloseButtonArea))]
+        public void Render_StatusButton_PointerPressChangesThePreviewAndReleaseRestoresIt(
+            string member
+        )
+        {
+            SelectPage(
+                ConfigureInterfaceWindow(
+                    "Status window",
+                    new XElement(
+                        "Status",
+                        new XElement(
+                            "BackgroundImagePath",
+                            "Pack/Factions/Alliance/Strategy/Messages/Images/advice"
+                        )
+                    )
+                )
+            );
+            RawImage button = (RawImage)
+                view.GetComponentInChildren<StatusWindowView>().LayoutRegions[member].Artwork;
+            Texture normal = button.texture;
+            Texture pressed = button.GetComponent<RawImagePressVisual>().PressedTexture;
+            PointerEventData pointer = new(null) { button = PointerEventData.InputButton.Left };
+
+            ExecuteEvents.Execute(button.gameObject, pointer, ExecuteEvents.pointerDownHandler);
+            Assert.That(button.texture, Is.SameAs(pressed));
+
+            ExecuteEvents.Execute(button.gameObject, pointer, ExecuteEvents.pointerUpHandler);
+            Assert.That(button.texture, Is.SameAs(normal));
         }
 
         [Test]
@@ -4915,6 +5241,149 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(position, Is.Not.Null);
             Assert.That((int)position.Element("X"), Is.EqualTo(original.x + 6));
             Assert.That((int)position.Element("Y"), Is.EqualTo(original.y + 4));
+        }
+
+        [Test]
+        public void Render_InterfaceRegionDrawOrder_AppliesToTheGameplayControl()
+        {
+            SelectPage(
+                ConfigureInterfaceWindow(
+                    "Status window",
+                    new XElement(
+                        "Status",
+                        new XElement(
+                            "BackgroundImagePath",
+                            "Pack/Factions/Alliance/Strategy/Messages/Images/advice"
+                        )
+                    )
+                )
+            );
+            TMP_Dropdown elements = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceElement");
+            elements.value = elements.options.FindIndex(option => option.text == "Header area");
+            ContentEditorFieldView row = view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Single(control => control.Field.Caption == "Draw order");
+            TMP_InputField order = row.GetComponentInChildren<TMP_InputField>();
+
+            order.text = "-100";
+            order.onEndEdit.Invoke(order.text);
+
+            RectTransform header = view.GetComponentInChildren<StatusWindowView>()
+                .LayoutRegions["HeaderArea"]
+                .Control;
+            Assert.That(
+                header.GetComponent<InterfaceLayerBinding>().AppliedOrder,
+                Is.EqualTo(-100)
+            );
+            Assert.That(header.GetSiblingIndex(), Is.Zero);
+        }
+
+        [Test]
+        public void Render_StatusImageAreaDrawOrder_AppliesToTheVisibleImageContainer()
+        {
+            SelectPage(
+                ConfigureInterfaceWindow(
+                    "Status window",
+                    new XElement(
+                        "Status",
+                        new XElement(
+                            "BackgroundImagePath",
+                            "Pack/Factions/Alliance/Strategy/Messages/Images/advice"
+                        )
+                    )
+                )
+            );
+            TMP_Dropdown elements = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceElement");
+            elements.value = elements.options.FindIndex(option => option.text == "Image area");
+            ContentEditorFieldView row = view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Single(control => control.Field.Caption == "Draw order");
+            TMP_InputField order = row.GetComponentInChildren<TMP_InputField>();
+
+            order.text = "-100";
+            order.onEndEdit.Invoke(order.text);
+
+            StatusWindowView status = view.GetComponentInChildren<StatusWindowView>();
+            Transform images = status.transform.Find("Images");
+            Assert.That(
+                images.GetComponent<InterfaceLayerBinding>().AppliedOrder,
+                Is.EqualTo(-100)
+            );
+            Assert.That(images.GetSiblingIndex(), Is.Zero);
+        }
+
+        [Test]
+        public void Render_StatusWindow_PickerOffersBackgroundLayoutAndProducerLink()
+        {
+            const string image = "Pack/Factions/Alliance/Strategy/Messages/Images/advice";
+            SelectPage(
+                ConfigureInterfaceWindow(
+                    "Status window",
+                    new XElement(
+                        nameof(StrategyWindowsTheme.Status),
+                        new XElement(nameof(StatusWindowTheme.BackgroundImagePath), image),
+                        new XElement(nameof(StatusWindowTheme.FleetBannerImagePath), image),
+                        new XElement(nameof(StatusWindowTheme.FleetBannerEnrouteImagePath), image),
+                        new XElement(nameof(StatusWindowTheme.FleetBannerDamagedImagePath), image),
+                        new XElement(nameof(StatusWindowTheme.ShipyardImagePath), image),
+                        new XElement(nameof(StatusWindowTheme.ConstructionImagePath), image),
+                        new XElement(nameof(StatusWindowTheme.TrainingImagePath), image),
+                        new XElement(nameof(StatusWindowTheme.EnrouteImagePath), image)
+                    )
+                )
+            );
+            TMP_Dropdown elements = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceElement");
+
+            Assert.That(
+                elements.options.Select(option => option.text),
+                Is.EquivalentTo(
+                    new[]
+                    {
+                        "Background override",
+                        "Header area",
+                        "Name area",
+                        "Image area",
+                        "Text area",
+                        "Info button area",
+                        "Close button area",
+                        "Producer link",
+                    }
+                )
+            );
+        }
+
+        [Test]
+        public void Render_StatusWindow_LayoutPlacesDrawOrderBelowSizeWithoutScopeText()
+        {
+            SelectPage(
+                ConfigureInterfaceWindow(
+                    "Status window",
+                    new XElement(
+                        "Status",
+                        new XElement(
+                            "BackgroundImagePath",
+                            "Pack/Factions/Alliance/Strategy/Messages/Images/advice"
+                        )
+                    )
+                )
+            );
+            TMP_Dropdown elements = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceElement");
+            elements.value = elements.options.FindIndex(option => option.text == "Name area");
+            var positions = view.GetComponentsInChildren<ContentEditorFieldView>()
+                .ToDictionary(
+                    control => control.Field.MemberName,
+                    control => UILayout.GetSourceRect((RectTransform)control.transform).y
+                );
+
+            Assert.That(positions["Order"], Is.GreaterThan(positions["Height"]));
+            Assert.That(
+                view.GetComponentsInChildren<TMP_Text>().Select(text => text.text),
+                Has.None.Matches<string>(text =>
+                    text == "Artwork" || text.StartsWith("Changes apply", StringComparison.Ordinal)
+                )
+            );
         }
 
         [Test]
@@ -5056,8 +5525,9 @@ namespace Rebellion.Tests.ContentEditor.UI
             );
         }
 
-        [Test]
-        public void Render_InterfaceRegion_ResizeGripSubmitsItsWidthAndHeight()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Render_InterfaceRegion_ResizesOnlyTheGrabbedEdges(bool leftEdge)
         {
             SelectPage(
                 ConfigureInterfaceWindow(
@@ -5082,10 +5552,12 @@ namespace Rebellion.Tests.ContentEditor.UI
                     .Single(target => target.name == "InterfaceRegion-HeaderArea");
             RectTransform rect = (RectTransform)target.transform;
             RectInt before = UILayout.GetSourceRect(rect);
-            Vector3 corner = rect.TransformPoint(
-                new Vector3(rect.rect.xMax - 2, rect.rect.yMin + 2)
+            Vector3 grab = rect.TransformPoint(
+                leftEdge
+                    ? new Vector3(rect.rect.xMin + 2, rect.rect.center.y)
+                    : new Vector3(rect.rect.xMax - 2, rect.rect.yMin + 2)
             );
-            Vector2 start = RectTransformUtility.WorldToScreenPoint(null, corner);
+            Vector2 start = RectTransformUtility.WorldToScreenPoint(null, grab);
             PointerEventData drag = new(null)
             {
                 button = PointerEventData.InputButton.Left,
@@ -5099,7 +5571,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             preview.OnBeginDrag(drag);
             drag.position = RectTransformUtility.WorldToScreenPoint(
                 null,
-                corner + rect.TransformVector(new Vector3(6, -4, 0))
+                grab + rect.TransformVector(new Vector3(6, -4, 0))
             );
             preview.OnDrag(drag);
             preview.OnEndDrag(drag);
@@ -5108,8 +5580,116 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(
                 changes.Select(change => (change.Field.MemberName, change.Value)),
                 Is.EquivalentTo(
-                    new[] { ("Width", before.width + 6), ("Height", before.height + 4) }
+                    leftEdge
+                        ? new[] { ("X", before.x + 6), ("Width", before.width - 6) }
+                        : new[] { ("Width", before.width + 6), ("Height", before.height + 4) }
                 )
+            );
+        }
+
+        [TestCase(-1, 0)]
+        [TestCase(0, 1)]
+        [TestCase(1, 1)]
+        public void PreviewMove_ProportionalResize_KeepsTheOppositeEdgeOrCenterFixed(
+            int xEdge,
+            int yEdge
+        )
+        {
+            SelectPage(
+                ConfigureInterfaceWindow(
+                    "Status window",
+                    new XElement(
+                        "Status",
+                        new XElement(
+                            "BackgroundImagePath",
+                            "Pack/Factions/Alliance/Strategy/Messages/Images/advice"
+                        )
+                    )
+                )
+            );
+            TMP_Dropdown elements = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceElement");
+            elements.value = elements.options.FindIndex(option => option.text == "Name area");
+            Canvas.ForceUpdateCanvases();
+            ContentEditorArtworkEditTarget target =
+                view.GetComponentsInChildren<ContentEditorArtworkEditTarget>()
+                    .Single(control => control.name == "InterfaceRegion-NameArea");
+            RectTransform rect = (RectTransform)target.transform;
+            RectInt before = UILayout.GetSourceRect(rect);
+            Vector2 grab = new(
+                xEdge < 0 ? rect.rect.xMin + 2
+                    : xEdge > 0 ? rect.rect.xMax - 2
+                    : rect.rect.center.x,
+                yEdge > 0 ? rect.rect.yMin + 2 : rect.rect.center.y
+            );
+            Assert.That(
+                target.BeginMove(
+                    new PointerEventData(null)
+                    {
+                        pressPosition = RectTransformUtility.WorldToScreenPoint(
+                            null,
+                            rect.TransformPoint(grab)
+                        ),
+                    }
+                ),
+                Is.True
+            );
+            Vector2Int delta = new(xEdge * before.width, yEdge * before.height);
+
+            target.PreviewMove(delta, preserveAspect: true);
+
+            RectInt actual = UILayout.GetSourceRect(rect);
+            Assert.That(actual.size, Is.EqualTo(before.size * 2));
+            Assert.That(
+                actual.x,
+                Is.EqualTo(
+                    xEdge < 0 ? before.x - before.width
+                    : xEdge == 0 ? before.x - before.width / 2
+                    : before.x
+                )
+            );
+            Assert.That(actual.y, Is.EqualTo(yEdge == 0 ? before.y - before.height / 2 : before.y));
+        }
+
+        [Test]
+        public void CompleteMove_ReleasingAspectModifier_ResizesOnlyTheGrabbedEdge()
+        {
+            SelectPage(
+                ConfigureInterfaceWindow(
+                    "Status window",
+                    new XElement(
+                        "Status",
+                        new XElement(
+                            "BackgroundImagePath",
+                            "Pack/Factions/Alliance/Strategy/Messages/Images/advice"
+                        )
+                    )
+                )
+            );
+            TMP_Dropdown elements = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceElement");
+            elements.value = elements.options.FindIndex(option => option.text == "Name area");
+            Canvas.ForceUpdateCanvases();
+            ContentEditorArtworkEditTarget target =
+                view.GetComponentsInChildren<ContentEditorArtworkEditTarget>()
+                    .Single(control => control.name == "InterfaceRegion-NameArea");
+            RectTransform rect = (RectTransform)target.transform;
+            RectInt before = UILayout.GetSourceRect(rect);
+            Vector2 position = RectTransformUtility.WorldToScreenPoint(
+                null,
+                rect.TransformPoint(new Vector2(rect.rect.xMax - 2, rect.rect.center.y))
+            );
+            Assert.IsTrue(
+                target.BeginMove(new PointerEventData(null) { pressPosition = position })
+            );
+            Vector2Int delta = new(before.width, 0);
+            target.PreviewMove(delta, preserveAspect: true);
+
+            var changes = target.CompleteMove(delta, preserveAspect: false);
+
+            Assert.That(
+                changes.Select(change => (change.Field.MemberName, change.Value)),
+                Is.EquivalentTo(new[] { ("Width", before.width * 2) })
             );
         }
 

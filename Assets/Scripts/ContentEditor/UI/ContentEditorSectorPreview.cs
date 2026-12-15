@@ -24,6 +24,7 @@ public sealed class ContentEditorSectorPreview
     private ContentEditorArtworkEditTarget hoveredControl;
     private Vector2 dragOrigin;
     private Rect draggedControlBounds;
+    private Texture2D resizeCursor;
 
     [SerializeField]
     private PlanetSectorWindowView window;
@@ -39,6 +40,7 @@ public sealed class ContentEditorSectorPreview
     internal event Action<IReadOnlyList<ContentEditorArtworkPlacementChange>> ArtworkMoved;
 
     internal Color DefaultBackgroundColor => window.DefaultBackgroundColor;
+    internal RawImage BackgroundArtwork => window.BackgroundArtwork;
 
     /// <summary>
     /// Gets the faction-theme fields currently represented by literal editable images.
@@ -101,7 +103,7 @@ public sealed class ContentEditorSectorPreview
         if (
             target == null
             || !TryGetWindowPoint(eventData.pressPosition, eventData, out dragOrigin)
-            || !target.BeginMove()
+            || !target.BeginMove(eventData)
         )
         {
             ExecuteEvents.ExecuteHierarchy(
@@ -116,6 +118,7 @@ public sealed class ContentEditorSectorPreview
         ContentEditorArtworkEditTarget.SetPreviewDragging(this, true);
         ClearControlHover();
         ContentEditorArtworkEditTarget.Select(target);
+        SetResizeCursor(target.ActiveResizeEdges);
         eventData.Use();
     }
 
@@ -167,6 +170,10 @@ public sealed class ContentEditorSectorPreview
             eventData.position,
             eventData.enterEventCamera
         );
+        SetResizeCursor(
+            control?.GetResizeEdges(eventData.position, eventData.enterEventCamera)
+                ?? Vector2Int.zero
+        );
         if (hoveredControl == control)
             return;
         hoveredControl?.SetHovered(false);
@@ -187,6 +194,26 @@ public sealed class ContentEditorSectorPreview
     {
         hoveredControl?.SetHovered(false);
         hoveredControl = null;
+        SetResizeCursor(Vector2Int.zero);
+    }
+
+    /// <summary>
+    /// Updates the cursor while the pointer is over a resizable sector-window control.
+    /// </summary>
+    /// <param name="edges">The grabbed or hovered resize edges.</param>
+    private void SetResizeCursor(Vector2Int edges)
+    {
+        if (!Application.isPlaying)
+            return;
+        Texture2D cursor = ContentEditorHandCursor.GetResizeCursor(edges);
+        if (cursor == resizeCursor)
+            return;
+        resizeCursor = cursor;
+        Cursor.SetCursor(
+            cursor,
+            cursor == null ? Vector2.zero : new Vector2(16, 16),
+            CursorMode.Auto
+        );
     }
 
     /// <summary>
@@ -199,9 +226,15 @@ public sealed class ContentEditorSectorPreview
         GetWindowControls()
             .Where(control => control.isActiveAndEnabled)
             .Select(control => control.GetComponent<ContentEditorArtworkEditTarget>())
-            .LastOrDefault(target =>
+            .Where(target =>
                 target?.CanMove == true && target.ContainsScreenPoint(position, camera)
-            );
+            )
+            .OrderByDescending(target =>
+                target.IsSelectedForPlacement
+                && target.GetResizeEdges(position, camera) != Vector2Int.zero
+            )
+            .ThenByDescending(target => target.transform.GetSiblingIndex())
+            .FirstOrDefault();
 
     /// <summary>
     /// Moves the grabbed control within the window preview.
@@ -240,6 +273,7 @@ public sealed class ContentEditorSectorPreview
         ContentEditorArtworkEditTarget.SetPreviewDragging(this, false);
         var changes = draggedControl.CompleteMove(GetControlDragDelta(eventData));
         draggedControl = null;
+        SetResizeCursor(Vector2Int.zero);
         eventData.Use();
         ArtworkMoved?.Invoke(changes);
     }
@@ -253,6 +287,10 @@ public sealed class ContentEditorSectorPreview
     {
         if (!TryGetWindowPoint(eventData.position, eventData, out Vector2 point))
             return Vector2Int.zero;
+        if (draggedControl.ActiveResizeEdges != Vector2Int.zero)
+            return Vector2Int.RoundToInt(
+                new Vector2(point.x - dragOrigin.x, dragOrigin.y - point.y)
+            );
         return ConstrainControlMovement(draggedControlBounds, point - dragOrigin);
     }
 

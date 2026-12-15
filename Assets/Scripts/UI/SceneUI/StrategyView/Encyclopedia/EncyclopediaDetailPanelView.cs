@@ -133,6 +133,8 @@ public sealed class EncyclopediaDetailPanelView : MonoBehaviour, IContentInitial
                 : new Vector2Int(layout.NextButton.X, layout.NextButton.Y);
         UILayout.SetSourcePosition(previousButtonImage.rectTransform, previous.x, previous.y);
         UILayout.SetSourcePosition(nextButtonImage.rectTransform, next.x, next.y);
+        UILayout.ApplyPointSize(previousButtonImage.rectTransform, layout?.PreviousButton);
+        UILayout.ApplyPointSize(nextButtonImage.rectTransform, layout?.NextButton);
     }
 
     /// <summary>

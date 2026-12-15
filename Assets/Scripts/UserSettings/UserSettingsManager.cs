@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using Rebellion.Util.IO;
 using Rebellion.Util.Logging;
 using UnityEngine;
@@ -203,13 +205,81 @@ public sealed class UserSettingsManager
         string packVersion = null,
         IReadOnlyList<InstalledModContent> removedPacks = null,
         IReadOnlyList<InstalledModContent> removedMods = null
+    ) =>
+        UpdateContentSelectionAtPath(
+            Path.Combine(UserDataPaths.GameRoot, _settingsFileName),
+            contentRoot,
+            packID,
+            scenarioID,
+            mods,
+            enabled,
+            packVersion,
+            removedPacks,
+            removedMods
+        );
+
+    /// <summary>
+    /// Validates and saves a mod selection without blocking the calling Unity interface.
+    /// </summary>
+    /// <param name="contentRoot">The installed content root.</param>
+    /// <param name="mods">The exact mod releases to enable or disable.</param>
+    /// <param name="enabled">Whether to enable the releases.</param>
+    /// <param name="cancellationToken">Cancels validation before the selection is published.</param>
+    /// <returns>A task that completes after the validated settings have been saved.</returns>
+    public static Task UpdateModSelectionAsync(
+        string contentRoot,
+        IReadOnlyList<InstalledModContent> mods,
+        bool enabled,
+        CancellationToken cancellationToken
     )
     {
         string path = Path.Combine(UserDataPaths.GameRoot, _settingsFileName);
+        return Task.Run(
+            () =>
+                UpdateContentSelectionAtPath(
+                    path,
+                    contentRoot,
+                    null,
+                    null,
+                    mods,
+                    enabled,
+                    cancellationToken: cancellationToken
+                ),
+            cancellationToken
+        );
+    }
+
+    /// <summary>
+    /// Applies the requested content changes while holding the settings publication lock.
+    /// </summary>
+    /// <param name="path">The absolute settings path resolved by the caller.</param>
+    /// <param name="contentRoot">The installed content root.</param>
+    /// <param name="packID">The requested default game pack, or null to retain it.</param>
+    /// <param name="scenarioID">The requested default scenario, if applicable.</param>
+    /// <param name="mods">The exact mod releases to enable or disable.</param>
+    /// <param name="enabled">Whether to enable the releases.</param>
+    /// <param name="packVersion">The requested game pack release.</param>
+    /// <param name="removedPacks">The removed pack releases to clear from settings.</param>
+    /// <param name="removedMods">The removed mod releases to clear from settings.</param>
+    /// <param name="cancellationToken">Cancels validation before publication.</param>
+    private static void UpdateContentSelectionAtPath(
+        string path,
+        string contentRoot,
+        string packID,
+        string scenarioID,
+        IReadOnlyList<InstalledModContent> mods,
+        bool enabled,
+        string packVersion = null,
+        IReadOnlyList<InstalledModContent> removedPacks = null,
+        IReadOnlyList<InstalledModContent> removedMods = null,
+        CancellationToken cancellationToken = default
+    )
+    {
         AtomicTextFile.UpdateAllText(
             path,
             () =>
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 UserSettings settings = ReadSettingsForUpdate(path);
                 if (!File.Exists(path))
                     settings.Content.HasModLoadOrderPreferences = true;
@@ -289,9 +359,12 @@ public sealed class UserSettingsManager
                         group.Key.BasePackID,
                         group,
                         enabled,
-                        group.Key.BasePackVersion
+                        group.Key.BasePackVersion,
+                        cancellationToken
                     );
-                return JsonUtility.ToJson(settings, true);
+                string document = JsonUtility.ToJson(settings, true);
+                cancellationToken.ThrowIfCancellationRequested();
+                return document;
             }
         );
     }
@@ -620,15 +693,18 @@ public sealed class UserSettingsManager
     /// <param name="mods">The selected add-ons for this game pack.</param>
     /// <param name="enabled">Whether the selected add-ons should load.</param>
     /// <param name="packVersion">The pack release required by these add-ons.</param>
+    /// <param name="cancellationToken">Cancels validation before saving the selection.</param>
     private static void UpdateModSelection(
         string contentRoot,
         UserContentSettings selection,
         string packID,
         IEnumerable<InstalledModContent> mods,
         bool enabled,
-        string packVersion
+        string packVersion,
+        CancellationToken cancellationToken
     )
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (
             enabled
             && mods.GroupBy(mod => mod.ID)
@@ -729,7 +805,7 @@ public sealed class UserSettingsManager
             throw new InvalidOperationException(
                 $"Mod '{unavailable}' is unavailable for the selected game pack."
             );
-        CampaignContentValidator.ValidateCampaigns(candidate);
+        CampaignContentValidator.ValidateCampaigns(candidate, cancellationToken);
         selection.SetModLoadOrder(
             packID,
             candidate.FileResolver.Mods.Select(mod => mod.ID),

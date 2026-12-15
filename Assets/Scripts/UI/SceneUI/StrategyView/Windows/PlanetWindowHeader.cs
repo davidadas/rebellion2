@@ -86,8 +86,11 @@ public sealed class PlanetWindowHeader : MonoBehaviour
     /// <param name="rect">The authored header element.</param>
     /// <param name="origin">Its authored anchored position.</param>
     /// <param name="offset">The optional displacement from that position.</param>
-    private static void SetPosition(RectTransform rect, Vector2 origin, SourcePointLayout offset) =>
+    private static void SetPosition(RectTransform rect, Vector2 origin, SourcePointLayout offset)
+    {
         rect.anchoredPosition = offset == null ? origin : origin + new Vector2(offset.X, -offset.Y);
+        UILayout.ApplyPointSize(rect, offset);
+    }
 
     /// <summary>
     /// Positions a header button and loads its current artwork from the active asset store.

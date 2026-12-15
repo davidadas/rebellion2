@@ -13,6 +13,96 @@ namespace Rebellion.Tests.ContentEditor
     public sealed class ContentPackEditorStorageTests : ContentPackEditorTestBase
     {
         [Test]
+        public void DeleteLocalProject_LocalWorkingCopy_DeletesOnlyItsFolder()
+        {
+            using ContentPackEditorProject project = CreateWorkingProject();
+            string folder = project.ProjectRootPath;
+            string basePack = Path.Combine(contentRoot, "Packs", "BasePack");
+            File.WriteAllText(Path.Combine(folder, "notes.txt"), "Project notes");
+
+            ContentPackEditorStorage.DeleteLocalProject(
+                contentRoot,
+                folder,
+                new ModPackageStore(contentRoot, new ThunderstoreClient()),
+                Array.Empty<string>()
+            );
+
+            Assert.That(Directory.Exists(folder), Is.False);
+            Assert.That(File.Exists(Path.Combine(basePack, "pack.xml")), Is.True);
+        }
+
+        [Test]
+        public void DeleteLocalProject_RegisteredLocalImport_PreservesPackageFolder()
+        {
+            const string id = "imported";
+            string folder = Path.Combine(ContentFileResolver.ResolveModsRootPath(contentRoot), id);
+            Directory.CreateDirectory(folder);
+            string manifest = Path.Combine(folder, "pack.xml");
+            File.WriteAllText(
+                manifest,
+                "<ContentPackage Type='Mod'><ID>imported</ID></ContentPackage>"
+            );
+            var registry = new ContentInstallationRegistry
+            {
+                Packages = new[]
+                {
+                    new InstalledModPackage
+                    {
+                        PackageID = "local-imported",
+                        Version = "1.0.0",
+                        Local = true,
+                        Content = new[]
+                        {
+                            new InstalledModContent { ID = id, Folder = id },
+                        },
+                    },
+                },
+            };
+            registry.Write(contentRoot);
+            var store = new ModPackageStore(contentRoot, new ThunderstoreClient());
+
+            Assert.Throws<IOException>(() =>
+                ContentPackEditorStorage.DeleteLocalProject(
+                    contentRoot,
+                    folder,
+                    store,
+                    Array.Empty<string>()
+                )
+            );
+            Assert.That(File.Exists(manifest), Is.True);
+        }
+
+        [Test]
+        public void DeleteLocalProject_InheritedByAnotherProject_PreservesBothProjects()
+        {
+            ContentPackEditorProject basis = CreateWorkingProject();
+            ContentPackEditorProject dependent = ContentPackEditorStorage.Create(
+                contentRoot,
+                basis.ID,
+                "dependent-pack",
+                "Dependent pack",
+                "1.0.0"
+            );
+            string basisFolder = basis.ProjectRootPath;
+            string dependentFolder = dependent.ProjectRootPath;
+            basis.Dispose();
+            dependent.Dispose();
+            var store = new ModPackageStore(contentRoot, new ThunderstoreClient());
+
+            Assert.Throws<ModPackageStore.DependencyConflict>(() =>
+                ContentPackEditorStorage.DeleteLocalProject(
+                    contentRoot,
+                    basisFolder,
+                    store,
+                    Array.Empty<string>()
+                )
+            );
+
+            Assert.That(File.Exists(Path.Combine(basisFolder, "pack.xml")), Is.True);
+            Assert.That(File.Exists(Path.Combine(dependentFolder, "pack.xml")), Is.True);
+        }
+
+        [Test]
         public void Save_OneReportPicture_ReopeningInheritsUpdatedBaseTextAndNewReports()
         {
             const string baseline =

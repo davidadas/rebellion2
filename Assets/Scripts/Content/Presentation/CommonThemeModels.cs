@@ -1,5 +1,19 @@
+using System.Xml.Serialization;
 using Rebellion.Util.Serialization;
 using UnityEngine;
+
+/// <summary>
+/// Changes the draw order of one authored control within its existing parent.
+/// </summary>
+[PersistableObject]
+public sealed class InterfaceLayer
+{
+    [PersistableAttribute]
+    [XmlAttribute]
+    public string ID { get; set; }
+
+    public int Order { get; set; }
+}
 
 /// <summary>
 /// Defines a rectangle in source-resolution coordinates.
@@ -25,6 +39,22 @@ public class SourcePointLayout
     public int X { get; set; }
 
     public int Y { get; set; }
+
+    public int? Width { get; set; }
+
+    public int? Height { get; set; }
+
+    /// <summary>
+    /// Keeps the default width implicit in the saved layout.
+    /// </summary>
+    /// <returns>Whether the layout supplies a width.</returns>
+    public bool ShouldSerializeWidth() => Width.HasValue;
+
+    /// <summary>
+    /// Keeps the default height implicit in the saved layout.
+    /// </summary>
+    /// <returns>Whether the layout supplies a height.</returns>
+    public bool ShouldSerializeHeight() => Height.HasValue;
 
     /// <summary>
     /// Converts the configured point to a Unity integer vector.

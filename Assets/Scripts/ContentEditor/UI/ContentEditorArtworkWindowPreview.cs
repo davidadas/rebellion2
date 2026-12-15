@@ -120,7 +120,7 @@ public sealed class ContentEditorArtworkWindowPreview
             ContentEditorContentSections.CombatResultsCategory,
         },
         ["Window title bars"] = new[] { "WindowTitlePreview" },
-        [ConfirmationCategory] = new[] { "ConfirmationDialog" },
+        [ConfirmationCategory] = new[] { "ConfirmationDialog", "ConfirmDialogWindow" },
         [PlanetHeaderCategory] = new[] { PlanetHeaderWindowName },
         [GalaxyMapCategory] = new[] { GalaxyMapWindowName },
         ["Encyclopedia"] = new[] { "EncyclopediaWindow", EncyclopediaDetailWindowName },
@@ -328,14 +328,20 @@ public sealed class ContentEditorArtworkWindowPreview
         );
 
     /// <summary>
-    /// Shows the hand over panning areas and the regular pointer over movable artwork.
+    /// Shows resize arrows at editable edges and the hand over panning areas.
     /// </summary>
     private void RefreshCursor()
     {
         if (!Application.isPlaying)
             return;
+        Vector2Int edges =
+            draggedTarget != null ? draggedTarget.ActiveResizeEdges
+            : pointerInPreview && hoveredTarget != null
+                ? hoveredTarget.GetResizeEdges(pointerPosition, pointerCamera)
+            : Vector2Int.zero;
         Texture2D cursor =
             panning ? grabbingCursor
+            : edges != Vector2Int.zero ? ContentEditorHandCursor.GetResizeCursor(edges)
             : CanZoom && pointerInPreview && draggedTarget == null && !CanDragArtwork(hoveredTarget)
                 ? grabCursor
             : null;
@@ -515,7 +521,8 @@ public sealed class ContentEditorArtworkWindowPreview
                 project.Definition,
                 headerLayout,
                 panel,
-                selectedField
+                selectedField,
+                state
             );
             AttachEditCommands(window, themeFields, surfaceFields, assets, state, panel, content);
             if (category == "Strategy view")
@@ -551,6 +558,8 @@ public sealed class ContentEditorArtworkWindowPreview
     )
     {
         Clear();
+        activeCategory = ConfirmationCategory;
+        activeWindowName = "ConfirmationDialog";
         IReadOnlyList<RectTransform> windows = GetWindows(ConfirmationCategory);
         gameObject.SetActive(windows.Count > 0);
         foreach (RectTransform window in windows)
@@ -558,7 +567,6 @@ public sealed class ContentEditorArtworkWindowPreview
             RenderConfirmationWindow(window, assets, artwork);
             window.GetComponent<ConfirmationDialogView>().SetConfirmationMessageArea(messageArea);
         }
-        activeCategory = ConfirmationCategory;
         Layout(windows);
     }
 
@@ -623,6 +631,7 @@ public sealed class ContentEditorArtworkWindowPreview
     /// <param name="headerLayout">The pack's shared header settings.</param>
     /// <param name="panel">The optional gameplay mode of this preview.</param>
     /// <param name="selectedField">The control that determines which content is visible.</param>
+    /// <param name="state">The selected preview state.</param>
     private static void RenderWindow(
         RectTransform window,
         ContentEditorArtworkPreviewContent content,
@@ -631,7 +640,8 @@ public sealed class ContentEditorArtworkWindowPreview
         ContentPackDefinition pack,
         PlanetWindowHeaderLayout headerLayout,
         string panel,
-        ContentPackEditorField selectedField
+        ContentPackEditorField selectedField,
+        ContentEditorArtworkPreviewState state = ContentEditorArtworkPreviewState.Default
     )
     {
         if (window.TryGetComponent(out ConfirmationDialogView dialog))
@@ -656,7 +666,8 @@ public sealed class ContentEditorArtworkWindowPreview
             theme,
             assets,
             selectedField,
-            panel
+            panel,
+            state == ContentEditorArtworkPreviewState.Disabled
         );
         if (window.TryGetComponent(out PlanetWindowHeader header))
             header.Apply(headerLayout, assets);
@@ -741,7 +752,9 @@ public sealed class ContentEditorArtworkWindowPreview
             ContentEditorArtworkEditTarget target =
                 counter.GetComponent<ContentEditorArtworkEditTarget>()
                 ?? counter.gameObject.AddComponent<ContentEditorArtworkEditTarget>();
-            target.BindPlacement(new ContentEditorArtworkPlacement(fields[0], fields[1]));
+            target.BindPlacement(
+                new ContentEditorArtworkPlacement(fields[0], fields[1], new(fields[2], fields[3]))
+            );
         }
 
         RectTransform indicator = hud.SaveIndicatorTransform;
@@ -775,7 +788,10 @@ public sealed class ContentEditorArtworkWindowPreview
             default,
             default,
             null,
-            new[] { new ContentEditorArtworkPlacement(bounds[0], bounds[1]) }
+            new[]
+            {
+                new ContentEditorArtworkPlacement(bounds[0], bounds[1], new(bounds[2], bounds[3])),
+            }
         );
     }
 
@@ -957,9 +973,12 @@ public sealed class ContentEditorArtworkWindowPreview
             && battle.UsesPlanetaryResultLayout;
         bool encyclopedia = window.TryGetComponent<EncyclopediaWindowView>(out _);
         bool fleet = window.TryGetComponent<FleetWindowView>(out _);
+        bool status = window.TryGetComponent<StatusWindowView>(out _);
         foreach (RawImage image in window.GetComponentsInChildren<RawImage>(true))
         {
             if (!image.gameObject.activeInHierarchy || !image.enabled)
+                continue;
+            if (status && image.TryGetComponent<RawImagePressVisual>(out _))
                 continue;
             ContentPackEditorField background =
                 image.TryGetComponent(out ContentTextureBinding binding)
@@ -1636,6 +1655,7 @@ public sealed class ContentEditorArtworkWindowPreview
         pointerPosition = eventData.position;
         pointerCamera = eventData.enterEventCamera;
         UpdatePointerTarget(eventData);
+        RefreshCursor();
     }
 
     /// <summary>
@@ -1934,9 +1954,12 @@ public sealed class ContentEditorArtworkWindowPreview
                 })
                 .Where(candidate => candidate.Hit)
                 .OrderByDescending(candidate =>
-                    fromPress
-                    && candidate.Target.IsSelectedForPlacement
+                    candidate.Target.IsSelectedForPlacement
                     && CanDragArtwork(candidate.Target)
+                    && (
+                        fromPress
+                        || candidate.Target.GetResizeEdges(position, camera) != Vector2Int.zero
+                    )
                 )
                 .ThenBy(candidate => candidate.Target.IsBackdrop)
                 .ThenByDescending(candidate =>

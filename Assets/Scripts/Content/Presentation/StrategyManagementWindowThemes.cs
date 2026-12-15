@@ -170,6 +170,10 @@ public class StatusWindowTheme
 {
     public StatusWindowLayout Layout { get; set; }
 
+    public WindowButtonImageTheme InfoButton { get; set; }
+
+    public WindowButtonImageTheme CloseButton { get; set; }
+
     public string BackgroundImagePath { get; set; }
 
     public string FleetBannerImagePath { get; set; }

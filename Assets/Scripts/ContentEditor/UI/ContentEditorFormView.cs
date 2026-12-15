@@ -326,6 +326,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     public event Action<ContentPackEditorField> AssetEditRequested;
     public event Action<string> SectionRequested;
     internal event Action<Action> NavigationRequested;
+    internal event Action<ContentEditorModRule> ModRuleRequested;
     public event Action<
         IReadOnlyList<ContentEditorArtworkPlacementChange>
     > ArtworkPlacementSubmitted;
@@ -785,7 +786,13 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         interfaceThemeKey = null;
         interfaceElements = Array.Empty<ContentPackEditorField[]>();
         interfaceSharedControls = Array.Empty<InterfaceSharedControl>();
-        interfaceRegions = Array.Empty<(string, string, Graphic, ContentPackEditorField[])>();
+        interfaceRegions = Array.Empty<(
+            string,
+            string,
+            Graphic,
+            RectTransform,
+            ContentPackEditorField[]
+        )>();
         foreach (ContentEditorArtworkEditTarget target in interfaceRegionTargets)
         {
             target.Clear();
@@ -1192,6 +1199,13 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// <param name="field">The authoring field.</param>
     private void HandleFieldChanged(ContentPackEditorField field)
     {
+        if (field.ContainerType == typeof(InterfaceLayer))
+        {
+            if (mainMenuPreview != null)
+                ApplyInterfaceLayerOverrides(mainMenuPreview.gameObject);
+            else if (!interfaceWorkspace.gameObject.activeSelf)
+                ApplyInterfaceLayerOverrides(artworkWindowPreview.gameObject, GetInterfaceTheme());
+        }
         if (
             field.XmlElement.Parent?.Name == nameof(ShipComponent.Bounds)
             || section == ContentEditorContentSections.ModelSection
@@ -1614,7 +1628,42 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 narrowMedia ? 120 : 0
             );
         }
+        if (selectedRecord.Catalog.Document.IsModManifest && section == "General")
+            y = PlaceModRules(y, groupIndex);
         fieldScroll.SetContentHeight(y, rebind);
+    }
+
+    /// <summary>
+    /// Places dependency and ordering actions next to the mod's name and version.
+    /// </summary>
+    /// <param name="y">The top of the dependency section.</param>
+    /// <param name="groupIndex">The next reusable section label.</param>
+    /// <returns>The bottom of the added controls.</returns>
+    private int PlaceModRules(int y, int groupIndex)
+    {
+        int width = Mathf.Max(1, Mathf.FloorToInt(fieldScroll.ScrollArea.ViewportWidth) - 8);
+        y += PlaceLabel("Dependencies and load order", groupIndex, 4, y + 12, width, true) + 18;
+        foreach (
+            (ContentEditorModRule rule, string label) in new[]
+            {
+                (ContentEditorModRule.Requires, "Required mods"),
+                (ContentEditorModRule.LoadBefore, "Load before"),
+                (ContentEditorModRule.LoadAfter, "Load after"),
+            }
+        )
+        {
+            int count = ContentEditorModRules.GetIDs(project.Mod, rule).Count;
+            PlaceInspectorAction(
+                rule.ToString(),
+                $"{label} ({count})…",
+                4,
+                y,
+                Mathf.Min(width, 248),
+                () => ModRuleRequested?.Invoke(rule)
+            );
+            y += 40;
+        }
+        return y;
     }
 
     /// <summary>
@@ -5962,7 +6011,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         XElement layout = selectedRecord.Element.Element(layoutName) ?? new XElement(layoutName);
         ContentEditorArtworkPlacement[] placements = ContentEditorMainMenuSettings.GetPlacements(
             selectedRecord,
-            layout
+            layout,
+            mainMenuPreviewTemplate.LaunchControls
         );
         string[] addresses = factions.Select(faction => faction.Model?.Value).ToArray();
         IReadOnlyList<MainMenuArtwork.Control> controls = mainMenuPreviewTemplate.EditableControls;
@@ -6040,6 +6090,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 media,
                 OpenWindowArtwork
             );
+            ApplyInterfaceLayerOverrides(mainMenuPreview.gameObject);
         }
 
         List<InterfaceArtworkRow> rows = new();
@@ -6053,7 +6104,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                     $"{name} medallion",
                     model,
                     mainMenuPreview.GetMedallionImage(slot),
-                    $"{name} medallion"
+                    $"{name} medallion",
+                    layerTarget: mainMenuPreview.LaunchControls[slot]
                 )
             );
         }
@@ -6063,8 +6115,6 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             ContentPackEditorField animation = controlFields[index].Animation;
             ContentPackEditorField pressed = controlFields[index].Pressed;
             ContentPackEditorField selection = controlFields[index].Selection;
-            if (art == null && animation == null && pressed == null && selection == null)
-                continue;
             MainMenuArtwork.Control control =
                 mainMenuPreview?.EditableControls[index] ?? controls[index];
             string[] sections = { control.Caption };
@@ -6076,9 +6126,12 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                         control.Graphic,
                         control.ArtworkName,
                         sections: sections,
-                        builtInAddress: control.Model?.Address
+                        builtInAddress: control.Model?.Address,
+                        layerTarget: control.Target
                     )
                 );
+            else if (art == null && animation == null && pressed == null && selection == null)
+                rows.Add(new InterfaceArtworkRow(control.Caption, layerTarget: control.Target));
             if (animation != null && pressed != null)
             {
                 var lever = MainMenuExitPresentation.GetArtworkAddresses(
@@ -6115,6 +6168,20 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                             : assets.GetTexture(lever.Pressed),
                         sections: sections,
                         builtInAddress: lever.Pressed
+                    )
+                );
+            }
+            else if (pressed != null)
+            {
+                string address = MainMenuArtwork.GetDefaultPressedAddress(control.ID);
+                rows.Add(
+                    new(
+                        pressed.Caption,
+                        pressed,
+                        builtInName: "Default artwork",
+                        stockTexture: assets.GetTexture(address),
+                        sections: sections,
+                        builtInAddress: address
                     )
                 );
             }

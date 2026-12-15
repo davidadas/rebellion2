@@ -37,6 +37,33 @@ namespace Rebellion.Tests.UI.Components
         }
 
         [Test]
+        public void ApplyInterfaceLayers_DynamicControl_UsesRepresentedFactionOrder()
+        {
+            UIWindowManager windowManager = CreateWindowManager();
+            GameObject root = new GameObject("Window", typeof(RectTransform));
+            root.transform.SetParent(windowManager.transform, false);
+            GameObject first = new GameObject("First", typeof(RectTransform));
+            first.transform.SetParent(root.transform, false);
+            first.AddComponent<InterfaceLayerBinding>().Configure("Window/First");
+            windowManager.ApplyInterfaceLayers(root, Array.Empty<InterfaceLayer>());
+            GameObject second = new GameObject("Second", typeof(RectTransform));
+            second.transform.SetParent(root.transform, false);
+            second.AddComponent<InterfaceLayerBinding>().Configure("Window/Second");
+            var layers = new[]
+            {
+                new InterfaceLayer { ID = "Window/Second", Order = -100 },
+            };
+
+            windowManager.ApplyInterfaceLayers(root, layers);
+
+            Assert.That(second.transform.GetSiblingIndex(), Is.Zero);
+            Assert.That(
+                second.GetComponent<InterfaceLayerBinding>().AppliedOrder,
+                Is.EqualTo(-100)
+            );
+        }
+
+        [Test]
         public void TryCancel_FocusedWindow_UsesFocusedWindow()
         {
             UIWindowManager windowManager = CreateWindowManager();

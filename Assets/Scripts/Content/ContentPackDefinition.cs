@@ -82,6 +82,14 @@ public sealed class ContentPackDefinition
     [XmlArrayItem(nameof(WindowBackgroundArtwork))]
     public List<WindowBackgroundArtwork> WindowBackgrounds { get; set; } = new();
 
+    [XmlArray]
+    [XmlArrayItem(nameof(ButtonArtworkOverride))]
+    public List<ButtonArtworkOverride> ButtonArtwork { get; set; } = new();
+
+    [XmlArray]
+    [XmlArrayItem(nameof(InterfaceLayer))]
+    public List<InterfaceLayer> InterfaceLayers { get; set; } = new();
+
     /// <summary>
     /// Gets or sets the prompt area in the shared confirmation dialog's source coordinates.
     /// </summary>
@@ -145,6 +153,25 @@ public sealed class ContentPackDefinition
     public bool ShouldSerializeWindowBackgrounds() => WindowBackgrounds.Count > 0;
 
     /// <summary>
+    /// Omits the button artwork list when all built-in images are used.
+    /// </summary>
+    /// <returns>Whether the pack configures a button image.</returns>
+    public bool ShouldSerializeButtonArtwork() => ButtonArtwork.Count > 0;
+
+    /// <summary>
+    /// Finds the replacement for a built-in button state.
+    /// </summary>
+    /// <param name="id">The built-in image address shared by controls using that artwork.</param>
+    /// <returns>The configured replacement address, if present.</returns>
+    public string GetButtonArtworkPath(string id)
+    {
+        foreach (ButtonArtworkOverride artwork in ButtonArtwork)
+            if (artwork.ID == id)
+                return artwork.ImagePath;
+        return null;
+    }
+
+    /// <summary>
     /// Finds the pack artwork for an individual window background.
     /// </summary>
     /// <param name="id">The authored background slot identifier.</param>
@@ -203,6 +230,15 @@ public sealed class WindowBackgroundArtwork
     public string ID { get; set; }
     public string ImagePath { get; set; }
     public SourcePointLayout PositionOffset { get; set; }
+}
+
+/// <summary>
+/// Replaces a built-in button state wherever its shared artwork is used.
+/// </summary>
+public sealed class ButtonArtworkOverride
+{
+    public string ID { get; set; }
+    public string ImagePath { get; set; }
 }
 
 /// <summary>
@@ -279,6 +315,29 @@ public sealed class MainMenuControlLayout
     public string SelectionImagePath { get; set; }
     public int SelectionX { get; set; }
     public int SelectionY { get; set; }
+    public MainMenuControlSize Size { get; set; }
+    public MainMenuControlSize SelectionSize { get; set; }
+}
+
+/// <summary>
+/// Overrides one or both dimensions of a menu element in reference pixels.
+/// </summary>
+public sealed class MainMenuControlSize
+{
+    public int? Width { get; set; }
+    public int? Height { get; set; }
+
+    /// <summary>
+    /// Keeps an unchanged width implicit in the saved layout.
+    /// </summary>
+    /// <returns>Whether a width was authored.</returns>
+    public bool ShouldSerializeWidth() => Width.HasValue;
+
+    /// <summary>
+    /// Keeps an unchanged height implicit in the saved layout.
+    /// </summary>
+    /// <returns>Whether a height was authored.</returns>
+    public bool ShouldSerializeHeight() => Height.HasValue;
 }
 
 /// <summary>

@@ -69,6 +69,8 @@ public sealed class UIWindowManager : MonoBehaviour, ICancelable
 
     public IReadOnlyList<UIWindow> Windows => windows;
 
+    internal IReadOnlyList<InterfaceLayer> FactionLayers { get; set; }
+
     public UIWindow ActiveWindow { get; private set; }
 
     /// <summary>
@@ -87,6 +89,23 @@ public sealed class UIWindowManager : MonoBehaviour, ICancelable
     public void SetContentSource(IContentAssetSource source)
     {
         contentAssets = source;
+    }
+
+    /// <summary>
+    /// Applies the represented faction's draw order after a window has created its dynamic controls.
+    /// </summary>
+    /// <param name="root">The rendered window hierarchy.</param>
+    /// <param name="factionLayers">The represented faction's interface layers.</param>
+    public void ApplyInterfaceLayers(GameObject root, IReadOnlyList<InterfaceLayer> factionLayers)
+    {
+        if (root == null)
+            throw new ArgumentNullException(nameof(root));
+        InterfaceLayerBinding.Apply(
+            root,
+            (contentAssets as ContentAssets)?.PackDefinition?.InterfaceLayers,
+            factionLayers,
+            restoreDefaults: true
+        );
     }
 
     /// <summary>
@@ -132,7 +151,7 @@ public sealed class UIWindowManager : MonoBehaviour, ICancelable
         view.name = GetUniqueHierarchyName(parent, hierarchyName, prefab.name, id);
         view.gameObject.SetActive(false);
         if (contentAssets != null)
-            ContentBindings.Apply(view.gameObject, contentAssets);
+            ContentBindings.Apply(view.gameObject, contentAssets, FactionLayers);
 
         UIWindow window = GetRequiredWindowShell(view);
         window.SetContent(view);

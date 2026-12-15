@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -12,16 +13,19 @@ public readonly struct WindowLayoutRegion
 {
     public RectInt Bounds { get; }
     public Graphic Artwork { get; }
+    public RectTransform Control { get; }
 
     /// <summary>
     /// Associates a layout's source bounds with its rendered control.
     /// </summary>
     /// <param name="bounds">The region's source rectangle.</param>
     /// <param name="artwork">The optional artwork graphic inside that region.</param>
-    public WindowLayoutRegion(RectInt bounds, Graphic artwork = null)
+    /// <param name="control">The actual control laid out in the region.</param>
+    public WindowLayoutRegion(RectInt bounds, Graphic artwork = null, RectTransform control = null)
     {
         Bounds = bounds;
         Artwork = artwork;
+        Control = control;
     }
 }
 
@@ -30,6 +34,13 @@ public readonly struct WindowLayoutRegion
 /// </summary>
 public static class UILayout
 {
+    private static readonly ConditionalWeakTable<RectTransform, AuthoredSize> _pointSizes = new();
+
+    private sealed class AuthoredSize
+    {
+        public Vector2 Delta { get; set; }
+    }
+
     public const float HdPixelsPerSourceUnit = 4.5f;
     public const float MenuContentScale = 0.719f;
     public static readonly Vector2 MenuOverlayReferenceSize = new(853.33f, 480f);
@@ -158,6 +169,38 @@ public static class UILayout
     }
 
     /// <summary>
+    /// Applies the sized axes of a position-based layout while preserving its anchors.
+    /// </summary>
+    /// <param name="target">The control drawn in the source coordinate space.</param>
+    /// <param name="layout">The position and optional dimensions.</param>
+    internal static void ApplyPointSize(RectTransform target, SourcePointLayout layout) =>
+        ApplySize(target, layout?.Width, layout?.Height);
+
+    /// <summary>
+    /// Applies optional dimensions relative to the control's current coordinate space.
+    /// </summary>
+    /// <param name="target">The control drawn in the source coordinate space.</param>
+    /// <param name="width">The optional horizontal size.</param>
+    /// <param name="height">The optional vertical size.</param>
+    public static void ApplySize(RectTransform target, float? width, float? height)
+    {
+        bool hasWidth = width is > 0;
+        bool hasHeight = height is > 0;
+        if (!_pointSizes.TryGetValue(target, out AuthoredSize authored))
+        {
+            if (!hasWidth && !hasHeight)
+                return;
+            authored = new AuthoredSize { Delta = target.sizeDelta };
+            _pointSizes.Add(target, authored);
+        }
+        target.sizeDelta = authored.Delta;
+        if (hasWidth)
+            target.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, width.Value);
+        if (hasHeight)
+            target.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, height.Value);
+    }
+
+    /// <summary>
     /// Reads an editable control's bounds and its authored image from the same object.
     /// </summary>
     /// <param name="control">The authored control.</param>
@@ -168,7 +211,8 @@ public static class UILayout
         Graphic graphic = control.GetComponent<Graphic>();
         return new WindowLayoutRegion(
             GetSourceRect(control, window),
-            graphic is RawImage or Image ? graphic : null
+            graphic is RawImage or Image ? graphic : null,
+            control
         );
     }
 

@@ -344,6 +344,10 @@ internal static class ContentPackEditorFieldMetadata
         ["RecruitingFactionInstanceIDs"] = "Factions allowed to recruit this officer.",
         ["ManufacturingFactionInstanceIDs"] = "Factions allowed to build this unit or facility.",
         ["AllowedRanks"] = "Command assignments this officer is eligible to hold.",
+        ["RosterOrder"] =
+            "Lower numbers sort first when eligible officers are listed for missions.",
+        ["DetectionRating"] =
+            "How much this unit contributes to detecting enemy units and foiling missions.",
         ["NamePoolID"] =
             "Ships use the pool matching their Ship name pool ID. Each name is used in list order.",
         ["FallbackNamePoolID"] = "The pool to use after this pool runs out of unused names.",
@@ -408,8 +412,10 @@ internal static class ContentPackEditorFieldMetadata
             "The base value used by this unit's manufacturing-progress calculation.",
         ["Hyperdrive"] =
             "Controls hyperspace travel duration together with distance and movement rules.",
-        ["Roles"] = "The combat tasks this unit design is intended to perform.",
-        ["Role"] = "The combat role assigned to this starfighter design. Choose one role.",
+        ["Roles"] =
+            "Choose at least one role. The AI uses ship roles to assign tasks such as troop transport and colonization.",
+        ["Role"] =
+            "Choose one role. The default formation order groups this design by role for both player and AI fleets.",
         ["FormationOrder"] =
             "Orders the design in the faction's initial formations even when it is absent. Lower numbers come first. Without a number, present designs are ordered by combat role and type ID.",
         ["DistanceDivisor"] =
@@ -448,6 +454,11 @@ internal static class ContentPackEditorFieldMetadata
     /// <returns>The help text, or an empty string for undocumented extensions.</returns>
     internal static string GetDescription(ContentPackEditorField field)
     {
+        if (
+            field.ContainerType == typeof(InterfaceLayer)
+            && field.MemberName == nameof(InterfaceLayer.Order)
+        )
+            return "Higher numbers draw in front of lower numbers in the same interface group.";
         if (
             field.Container?.Name == nameof(FactionTheme.GalacticInformationDisplay)
             && field.MemberName == nameof(GalacticInformationDisplayTheme.BackgroundImagePath)

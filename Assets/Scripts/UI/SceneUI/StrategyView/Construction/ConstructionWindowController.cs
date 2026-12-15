@@ -369,11 +369,8 @@ public sealed class ConstructionWindowController
             session.BuildCount,
             canStartSelections
         );
-        view.ApplyLayout(
-            getUIContext()
-                ?.GetTheme(session.Planet?.OwnerFactionId)
-                ?.StrategyWindows?.Facility?.ConstructionLayout
-        );
+        FactionTheme factionTheme = getUIContext()?.GetTheme(session.Planet?.OwnerFactionId);
+        view.ApplyLayout(factionTheme?.StrategyWindows?.Facility?.ConstructionLayout);
         view.Render(
             projector.CreateRenderData(
                 window.X,
@@ -388,6 +385,7 @@ public sealed class ConstructionWindowController
                 session.DropdownOpen
             )
         );
+        windowManager.ApplyInterfaceLayers(view.gameObject, factionTheme?.InterfaceLayers);
     }
 
     /// <summary>

@@ -143,6 +143,8 @@ public sealed class ContentPackEditorController : MonoBehaviour
                 ShowThunderstoreConnection
             );
             view.ProjectsRequested += projects.Show;
+            view.Projects.DeleteRequested += ConfirmDeleteProject;
+            view.Projects.ManagePublishedRequested += ManagePublishedProject;
             projects.RefreshLocal();
             ContentEditorSettings settings = settingsManager.Load();
             view.ApplySettings(settings);
@@ -271,6 +273,8 @@ public sealed class ContentPackEditorController : MonoBehaviour
         if (projects != null)
         {
             view.ProjectsRequested -= projects.Show;
+            view.Projects.DeleteRequested -= ConfirmDeleteProject;
+            view.Projects.ManagePublishedRequested -= ManagePublishedProject;
             projects.Dispose();
         }
         modManager?.Dispose();
@@ -624,6 +628,69 @@ public sealed class ContentPackEditorController : MonoBehaviour
             return;
         }
         ContinueAfterChanges(() => OpenWorkingFolder(folder, ShowPublishing));
+    }
+
+    /// <summary>
+    /// Confirms deletion and closes an open project through the usual unsaved-changes flow.
+    /// </summary>
+    /// <param name="item">The working project selected in Projects.</param>
+    private void ConfirmDeleteProject(ContentEditorLocalProject item)
+    {
+        if (!view.CanUseProjects)
+            return;
+        view.ConfirmDeleteProject(
+            item.Name,
+            item.Folder,
+            () =>
+            {
+                if (
+                    project != null
+                    && ContentEditorPaths.Contains(item.Folder, project.ProjectRootPath)
+                )
+                    CloseProject(() => DeleteLocalProject(item));
+                else
+                    DeleteLocalProject(item);
+            }
+        );
+    }
+
+    /// <summary>
+    /// Deletes the selected project and refreshes local inventory and remembered folders.
+    /// </summary>
+    /// <param name="item">The confirmed working project.</param>
+    private void DeleteLocalProject(ContentEditorLocalProject item) =>
+        RunOperation(() =>
+        {
+            InstalledModContent removed = ContentPackEditorStorage.DeleteLocalProject(
+                contentRootPath,
+                item.Folder,
+                packageStore,
+                GetProtectedContentIDs()
+            );
+            settingsManager.ForgetProject(item.Folder);
+            modManager.RefreshAfterRemoval(new[] { removed });
+            projects.RefreshLocal();
+            view.Projects.ShowLocalStatus($"Deleted {item.Name}.");
+        });
+
+    /// <summary>
+    /// Hands package management to the authenticated Thunderstore listing.
+    /// </summary>
+    /// <param name="item">The published package owned by a connected team.</param>
+    private void ManagePublishedProject(ThunderstorePackage item)
+    {
+        if (
+            !Uri.TryCreate(item.package_url, UriKind.Absolute, out Uri url)
+            || url.Scheme != Uri.UriSchemeHttps
+            || url.Host != "thunderstore.io"
+        )
+            return;
+        view.ShowPackageAction(
+            $"Manage {item.DisplayName} on Thunderstore. Sign in as a team member and choose Manage Package to change its deprecation status.",
+            "Open Thunderstore",
+            () => Application.OpenURL(url.AbsoluteUri),
+            null
+        );
     }
 
     /// <summary>
@@ -2541,7 +2608,13 @@ public sealed class ContentPackEditorController : MonoBehaviour
         else if (errors is { Count: > 0 })
             view.RenderValidationErrors(errors, projectSaved: true);
         else
+        {
             view.RenderStatus("Project saved. " + project.ArtworkConversionReport, false);
+            view.RenderDeprecatedFieldWarnings(
+                ContentEditorPackValidator.GetDeprecatedFieldWarnings(project),
+                "Project saved."
+            );
+        }
         saved?.Invoke();
     }
 
@@ -2622,7 +2695,15 @@ public sealed class ContentPackEditorController : MonoBehaviour
                     ReportValidationProgress,
                     cancellationToken
                 );
-            view.RenderValidationResult("Project validated successfully.", warnings);
+            var deprecated = ContentEditorPackValidator.GetDeprecatedFieldWarnings(project);
+            if (deprecated.Count == 0)
+                view.RenderValidationResult("Project validated successfully.", warnings);
+            else
+                view.RenderDeprecatedFieldWarnings(
+                    deprecated,
+                    "Project validated successfully.",
+                    warnings
+                );
         });
     }
 
@@ -2651,10 +2732,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
                 )
                 .Where(mod => mod.ID != project.ID)
                 .ToDictionary(mod => mod.ID, mod => mod.DisplayName, StringComparer.Ordinal);
-            IReadOnlyList<string> current = ContentPackEditorStorage.GetModRuleIDs(
-                project.Mod,
-                rule
-            );
+            IReadOnlyList<string> current = ContentEditorModRules.GetIDs(project.Mod, rule);
             view.ShowModRuleChoices(
                 title,
                 choices,

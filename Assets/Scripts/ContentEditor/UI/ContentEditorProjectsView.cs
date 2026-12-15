@@ -60,6 +60,8 @@ public sealed class ContentEditorProjectsView : MonoBehaviour
     internal event Action<string> OpenRequested;
     internal event Action<string> PublishRequested;
     internal event Action<string> PackagePageRequested;
+    internal event Action<ContentEditorLocalProject> DeleteRequested;
+    internal event Action<ThunderstorePackage> ManagePublishedRequested;
     internal event Action ConnectRequested;
     internal event Action RefreshRequested;
 
@@ -295,6 +297,10 @@ public sealed class ContentEditorProjectsView : MonoBehaviour
                     "Publish…",
                     item.Error == null && editingEnabled
                         ? () => PublishRequested?.Invoke(item.Folder)
+                        : null,
+                    "Delete project…",
+                    editingEnabled && (item.Error == null || item.NeedsType)
+                        ? () => DeleteRequested?.Invoke(item)
                         : null
                 );
                 row.SetLayout(
@@ -328,7 +334,7 @@ public sealed class ContentEditorProjectsView : MonoBehaviour
                     project.PackageID == item.full_name && project.Error == null
                 );
                 row.Render(
-                    item.name.Replace('_', ' '),
+                    item.DisplayName,
                     item.owner
                         + " · "
                         + item.Latest.version_number
@@ -339,7 +345,9 @@ public sealed class ContentEditorProjectsView : MonoBehaviour
                     "Edit",
                     linked == null || !editingEnabled
                         ? null
-                        : () => OpenRequested?.Invoke(linked.Folder)
+                        : () => OpenRequested?.Invoke(linked.Folder),
+                    item.is_deprecated ? "Deprecation…" : "Deprecate…",
+                    editingEnabled ? () => ManagePublishedRequested?.Invoke(item) : null
                 );
                 row.SetLayout(
                     index * pitch,

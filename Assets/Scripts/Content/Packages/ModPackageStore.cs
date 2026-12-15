@@ -221,22 +221,26 @@ public sealed class ModPackageStore
     /// <returns>The existing project folders not owned by an installation receipt.</returns>
     public string[] GetUnmanagedProjectFolders()
     {
-        HashSet<string> managed = new(
-            ReadRegistry()
-                .Packages.SelectMany(package => package.Content)
-                .Select(content => content.Folder),
-            StringComparer.OrdinalIgnoreCase
-        );
+        var managed = GetManagedDirectories().ToHashSet(StringComparer.OrdinalIgnoreCase);
         return Directory.Exists(_modsRoot)
             ? Directory
                 .EnumerateDirectories(_modsRoot)
-                .Where(folder =>
-                    !managed.Contains(Path.GetFileName(folder)) && HasDefinition(folder)
-                )
+                .Where(folder => !managed.Contains(folder) && HasDefinition(folder))
                 .OrderBy(folder => folder, StringComparer.Ordinal)
                 .ToArray()
             : Array.Empty<string>();
     }
+
+    /// <summary>
+    /// Lists the installation state directory and content folders owned by package receipts.
+    /// </summary>
+    /// <returns>The absolute paths reserved for package management.</returns>
+    public string[] GetManagedDirectories() =>
+        ReadRegistry()
+            .Packages.SelectMany(package => package.Content)
+            .Select(content => Path.Combine(_modsRoot, content.Folder))
+            .Prepend(_stateRoot)
+            .ToArray();
 
     /// <summary>
     /// Lists managed packages and manually installed native content without changing either.
@@ -307,6 +311,46 @@ public sealed class ModPackageStore
                 }
             }
         return result.OrderBy(package => package.Name, StringComparer.OrdinalIgnoreCase).ToArray();
+    }
+
+    /// <summary>
+    /// Verifies that an unmanaged local project can be removed without breaking installed content.
+    /// </summary>
+    /// <param name="folder">The exact local project folder selected for deletion.</param>
+    /// <param name="protectedContentIDs">Content currently in use by the caller.</param>
+    /// <returns>The native content definition that will be removed.</returns>
+    public InstalledModContent ValidateLocalProjectRemoval(
+        string folder,
+        IReadOnlyCollection<string> protectedContentIDs
+    )
+    {
+        using FileStream lease = AcquireLease();
+        string target = Path.GetFullPath(folder)
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        InstalledModContent content = ReadContent(target);
+        string parent = Path.GetDirectoryName(target);
+        StringComparison pathComparison =
+            Path.DirectorySeparatorChar == '\\'
+                ? StringComparison.OrdinalIgnoreCase
+                : StringComparison.Ordinal;
+        if (!string.Equals(parent, _modsRoot, pathComparison))
+            return content;
+
+        string name = Path.GetFileName(target);
+        IReadOnlyList<InstalledModPackage> installed = GetInstalled();
+        InstalledModPackage current = installed.SingleOrDefault(package =>
+            package.Content.Any(item =>
+                string.Equals(item.Folder, name, StringComparison.OrdinalIgnoreCase)
+            )
+        );
+        if (current == null)
+            throw new InvalidOperationException(
+                "This project is no longer installed. Refresh the project list."
+            );
+        EnsurePackageCanBeRemoved(current, installed, ReadPackCopies(), protectedContentIDs);
+        return current.Content.Single(item =>
+            string.Equals(item.Folder, name, StringComparison.OrdinalIgnoreCase)
+        );
     }
 
     /// <summary>

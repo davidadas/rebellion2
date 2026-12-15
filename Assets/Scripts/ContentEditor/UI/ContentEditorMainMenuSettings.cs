@@ -100,14 +100,14 @@ internal static class ContentEditorMainMenuSettings
                     "Lever animation sheet",
                     attach
                 ),
-            !animatedExit
+            !animatedExit && MainMenuArtwork.GetDefaultPressedAddress(control.ID) == null
                 ? null
                 : ContentPackEditorField.CreateOptional(
                     record,
                     entry,
                     nameof(MainMenuControlLayout.PressedImagePath),
                     typeof(string),
-                    "Lever pressed artwork",
+                    "Pressed image",
                     attach
                 ),
             control.Selection == null
@@ -136,6 +136,13 @@ internal static class ContentEditorMainMenuSettings
                     typeof(int),
                     "Vertical offset",
                     attach
+                ),
+                GetSizeFields(
+                    record,
+                    entry,
+                    nameof(MainMenuControlLayout.Size),
+                    control.Target,
+                    attach
                 )
             ),
             control.Selection == null
@@ -155,6 +162,13 @@ internal static class ContentEditorMainMenuSettings
                         nameof(MainMenuControlLayout.SelectionY),
                         typeof(int),
                         "Selection vertical offset",
+                        attach
+                    ),
+                    GetSizeFields(
+                        record,
+                        entry,
+                        nameof(MainMenuControlLayout.SelectionSize),
+                        control.Selection.rectTransform,
                         attach
                     )
                 )
@@ -213,10 +227,12 @@ internal static class ContentEditorMainMenuSettings
     /// </summary>
     /// <param name="record">The pack manifest being edited.</param>
     /// <param name="layout">The shared layout element, which can be detached.</param>
+    /// <param name="launchControls">The authored button geometry for each launch slot.</param>
     /// <returns>The editable offsets in slot order.</returns>
     internal static ContentEditorArtworkPlacement[] GetPlacements(
         ContentPackEditorRecord record,
-        XElement layout
+        XElement layout,
+        IReadOnlyList<RectTransform> launchControls
     )
     {
         return Enumerable
@@ -224,6 +240,12 @@ internal static class ContentEditorMainMenuSettings
             .Select(slot =>
             {
                 (string x, string y) = MainMenuLayout.GetLaunchMembers(slot);
+                RectTransform control = launchControls[slot];
+                XElement entry =
+                    layout
+                        .Elements("Control")
+                        .FirstOrDefault(element => (string)element.Attribute("ID") == control.name)
+                    ?? new XElement("Control", new XAttribute("ID", control.name));
                 return new ContentEditorArtworkPlacement(
                     ContentPackEditorField.CreateOptional(
                         record,
@@ -238,10 +260,70 @@ internal static class ContentEditorMainMenuSettings
                         y,
                         typeof(int),
                         "Vertical offset"
+                    ),
+                    GetSizeFields(
+                        record,
+                        entry,
+                        nameof(MainMenuControlLayout.Size),
+                        control,
+                        () =>
+                        {
+                            if (layout.Parent == null)
+                                record.Element.Add(layout);
+                            if (entry.Parent == null)
+                                layout.Add(entry);
+                        }
                     )
                 );
             })
             .ToArray();
+    }
+
+    /// <summary>
+    /// Binds the optional width and height for a launch button, menu icon, or selection overlay.
+    /// </summary>
+    /// <param name="record">The working pack manifest.</param>
+    /// <param name="entry">The layout for the menu element.</param>
+    /// <param name="member">The size of the control or its selection overlay.</param>
+    /// <param name="control">The rendered control with its initial dimensions.</param>
+    /// <param name="attachEntry">Attaches the layout when the first dimension changes.</param>
+    /// <returns>The two independently editable dimensions.</returns>
+    private static ContentEditorArtworkPlacement GetSizeFields(
+        ContentPackEditorRecord record,
+        XElement entry,
+        string member,
+        RectTransform control,
+        Action attachEntry
+    )
+    {
+        XElement size = entry.Element(member) ?? new XElement(member);
+        Action attach = () =>
+        {
+            attachEntry();
+            if (size.Parent == null)
+                entry.Add(size);
+        };
+        Vector2Int dimensions = Vector2Int.RoundToInt(control.rect.size);
+        return new ContentEditorArtworkPlacement(
+            ContentPackEditorField.CreateOptional(
+                record,
+                size,
+                nameof(MainMenuControlSize.Width),
+                typeof(int),
+                attachOwner: attach,
+                containerTypeOverride: typeof(MainMenuControlSize),
+                defaultValue: dimensions.x.ToString(CultureInfo.InvariantCulture)
+            ),
+            ContentPackEditorField.CreateOptional(
+                record,
+                size,
+                nameof(MainMenuControlSize.Height),
+                typeof(int),
+                attachOwner: attach,
+                containerTypeOverride: typeof(MainMenuControlSize),
+                defaultValue: dimensions.y.ToString(CultureInfo.InvariantCulture)
+            )
+        );
     }
 
     /// <summary>

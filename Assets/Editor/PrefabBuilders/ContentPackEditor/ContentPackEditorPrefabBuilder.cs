@@ -2902,8 +2902,8 @@ public static class ContentPackEditorPrefabBuilder
             string.Empty,
             0,
             80,
-            152,
-            40,
+            190,
+            20,
             13,
             ContentEditorColorRole.Muted
         );
@@ -2913,6 +2913,8 @@ public static class ContentPackEditorPrefabBuilder
                 Vector2.one;
         popularity.rectTransform.anchoredPosition = new Vector2(-24, -80);
         popularity.alignment = TextAlignmentOptions.TopRight;
+        popularity.textWrappingMode = TextWrappingModes.NoWrap;
+        popularity.overflowMode = TextOverflowModes.Ellipsis;
         Assign(card, "popularity", popularity);
         foreach (TMP_Text label in new TMP_Text[] { name, author, description })
         {
@@ -2927,10 +2929,29 @@ public static class ContentPackEditorPrefabBuilder
         RectTransform actionRect = (RectTransform)action.transform;
         actionRect.anchorMin = actionRect.anchorMax = actionRect.pivot = Vector2.one;
         actionRect.anchoredPosition = new Vector2(-24, -24);
-        actionRect.sizeDelta = new Vector2(152, 44);
+        actionRect.sizeDelta = new Vector2(106, 44);
         BindColor(action.GetComponent<Image>(), ContentEditorColorRole.Accent, action);
         BindColor(action.GetComponentInChildren<TMP_Text>(), ContentEditorColorRole.Background);
         Assign(card, "primaryAction", action);
+        Button activation = PlainButton("ModActivation", surface.transform, "Enable");
+        RectTransform activationRect = (RectTransform)activation.transform;
+        activationRect.anchorMin = activationRect.anchorMax = activationRect.pivot = Vector2.one;
+        activationRect.anchoredPosition = new Vector2(-138, -24);
+        activationRect.sizeDelta = new Vector2(72, 44);
+        Assign(card, "activationAction", activation);
+        Button like = PlainButton("LikeOnThunderstore", surface.transform, "Like");
+        RectTransform likeRect = (RectTransform)like.transform;
+        likeRect.anchorMin = likeRect.anchorMax = likeRect.pivot = Vector2.one;
+        likeRect.anchoredPosition = new Vector2(-24, -102);
+        likeRect.sizeDelta = new Vector2(55, 32);
+        TMP_Text likeCaption = like.GetComponentInChildren<TMP_Text>();
+        likeCaption.fontSize = 13;
+        likeCaption.alignment = TextAlignmentOptions.Center;
+        likeCaption.textWrappingMode = TextWrappingModes.NoWrap;
+        likeCaption.overflowMode = TextOverflowModes.Ellipsis;
+        like.gameObject.AddComponent<HelpTooltipView>()
+            .Configure("Open Thunderstore to like this package.");
+        Assign(card, "likeAction", like);
         surface.gameObject.SetActive(false);
         return card;
     }
@@ -3112,6 +3133,7 @@ public static class ContentPackEditorPrefabBuilder
         }
         Assign(row, "primary", Button("OpenProject", card.transform, "Open"));
         Assign(row, "secondary", PlainButton("ProjectAction", card.transform, "Publish…"));
+        Assign(row, "extra", PlainButton("ProjectExtraAction", card.transform, string.Empty));
         Assign(view, name == "Local" ? "localTemplate" : "publishedTemplate", row);
         card.gameObject.SetActive(false);
     }

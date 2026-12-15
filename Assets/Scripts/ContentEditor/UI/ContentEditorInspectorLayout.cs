@@ -56,7 +56,9 @@ internal static class ContentEditorInspectorLayout
             );
         if (record.Kind == nameof(Officer))
         {
-            fields.RemoveAll(field => field.Group == nameof(Officer.VoiceSet));
+            fields.RemoveAll(field =>
+                field.Group is nameof(Officer.VoiceSet) or nameof(Officer.CurrentRank)
+            );
             fields.AddRange(ContentEditorUnitAudio.GetFields(record));
         }
         if (record.Kind == nameof(Planet))
@@ -108,6 +110,11 @@ internal static class ContentEditorInspectorLayout
                 fields.Add(record.GetField(member));
             }
         }
+        if (
+            record.Kind == nameof(CapitalShip)
+            && !fields.Any(field => field.MemberName == nameof(CapitalShip.Roles))
+        )
+            fields.Add(record.GetField(nameof(CapitalShip.Roles)));
         if (record.Kind == "Officer")
         {
             foreach (string skill in new[] { "Diplomacy", "Espionage", "Combat", "Leadership" })

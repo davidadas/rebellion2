@@ -167,6 +167,18 @@ public sealed class StatusWindowView : MonoBehaviour, IContentInitializable
     internal event Action<StatusWindowView> ControlPressed;
 
     /// <summary>
+    /// Gets the built-in artwork for a Status window button.
+    /// </summary>
+    /// <param name="info">Whether to get the Info button artwork.</param>
+    /// <returns>The normal, pressed and, when available, disabled textures.</returns>
+    public (Texture2D Normal, Texture2D Pressed, Texture2D Disabled) GetDefaultButtonArtwork(
+        bool info
+    ) =>
+        info
+            ? (infoButtonUpTexture, infoButtonDownTexture, infoButtonDisabledTexture)
+            : (closeButtonUpTexture, closeButtonDownTexture, null);
+
+    /// <summary>
     /// Verifies the authored hierarchy and binds command listeners.
     /// </summary>
     private void Awake()
@@ -240,7 +252,13 @@ public sealed class StatusWindowView : MonoBehaviour, IContentInitializable
     /// Applies optional region bounds while retaining authored defaults for unset regions.
     /// </summary>
     /// <param name="layout">The faction's optional window layout.</param>
-    public void ApplyLayout(StatusWindowLayout layout)
+    /// <param name="infoFallback">The optional layout from the Info artwork settings.</param>
+    /// <param name="closeFallback">The optional layout from the Close artwork settings.</param>
+    public void ApplyLayout(
+        StatusWindowLayout layout,
+        SourceRectLayout infoFallback = null,
+        SourceRectLayout closeFallback = null
+    )
     {
         VerifyReferences();
         headerOverflow ??= headerTextField.overflowMode;
@@ -265,12 +283,12 @@ public sealed class StatusWindowView : MonoBehaviour, IContentInitializable
         rowsScrollArea.ApplySourceLayout(layout?.TextArea);
         UILayout.ApplySourceLayout(
             infoButtonImage.rectTransform,
-            layout?.InfoButtonArea,
+            layout?.InfoButtonArea ?? infoFallback,
             layoutDefaults
         );
         UILayout.ApplySourceLayout(
             closeButtonImage.rectTransform,
-            layout?.CloseButtonArea,
+            layout?.CloseButtonArea ?? closeFallback,
             layoutDefaults
         );
         RectInt left = UILayout.ApplySourceLayout(
@@ -316,7 +334,13 @@ public sealed class StatusWindowView : MonoBehaviour, IContentInitializable
     /// Applies a complete status-window presentation to the authored hierarchy.
     /// </summary>
     /// <param name="data">The immutable presentation snapshot.</param>
-    public void Render(StatusWindowRenderData data)
+    /// <param name="theme">Optional faction overrides for the button textures.</param>
+    /// <param name="resolveTexture">Resolves configured button artwork.</param>
+    public void Render(
+        StatusWindowRenderData data,
+        StatusWindowTheme theme = null,
+        Func<string, Texture2D> resolveTexture = null
+    )
     {
         if (data == null)
             throw new ArgumentNullException(nameof(data));
@@ -328,16 +352,22 @@ public sealed class StatusWindowView : MonoBehaviour, IContentInitializable
         RenderImages(data.ImageTextures, data.CenterImage);
         RenderLabel(data.Label);
         RenderRows(data.Rows);
-        UILayout.SetInteractiveImageTexture(
-            infoButtonImage,
-            data.InfoDisabled ? infoButtonDisabledTexture : infoButtonUpTexture
-        );
+        Texture2D infoTexture = data.InfoDisabled
+            ? resolveTexture?.Invoke(theme?.InfoButton?.DisabledImagePath)
+                ?? infoButtonDisabledTexture
+            : resolveTexture?.Invoke(theme?.InfoButton?.UpImagePath) ?? infoButtonUpTexture;
+        UILayout.SetInteractiveImageTexture(infoButtonImage, infoTexture);
         infoButton.interactable = !data.InfoDisabled;
         infoButtonPressVisual.SetTextures(
-            data.InfoDisabled ? infoButtonDisabledTexture : infoButtonUpTexture,
-            data.InfoDisabled ? null : infoButtonDownTexture
+            infoTexture,
+            data.InfoDisabled
+                ? null
+                : resolveTexture?.Invoke(theme?.InfoButton?.DownImagePath) ?? infoButtonDownTexture
         );
-        closeButtonPressVisual.SetInteractiveTextures(closeButtonUpTexture, closeButtonDownTexture);
+        closeButtonPressVisual.SetInteractiveTextures(
+            resolveTexture?.Invoke(theme?.CloseButton?.UpImagePath) ?? closeButtonUpTexture,
+            resolveTexture?.Invoke(theme?.CloseButton?.DownImagePath) ?? closeButtonDownTexture
+        );
         gameObject.SetActive(true);
     }
 

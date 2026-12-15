@@ -131,6 +131,24 @@ public sealed class ContentEditorSettingsManager
                 .ToArray()
         );
     }
+
+    /// <summary>
+    /// Removes a deleted working folder from the remembered projects.
+    /// </summary>
+    /// <param name="folder">The former local project folder.</param>
+    internal void ForgetProject(string folder)
+    {
+        string path = Path.GetFullPath(folder);
+        StringComparison comparison =
+            Path.DirectorySeparatorChar == '\\'
+                ? StringComparison.OrdinalIgnoreCase
+                : StringComparison.Ordinal;
+        Update(settings =>
+            settings.ProjectFolders = settings
+                .ProjectFolders.Where(candidate => !string.Equals(candidate, path, comparison))
+                .ToArray()
+        );
+    }
 }
 
 /// <summary>

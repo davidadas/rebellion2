@@ -4,6 +4,7 @@
     <TypeID>SFEM01</TypeID>
     <UprisingDefense>0</UprisingDefense>
     <DisplayName>TIE Fighter Squadron</DisplayName>
+    <Role>Multirole</Role>
     <DisplayImagePath>Pack/Factions/Empire/Units/Starfighters/SFEM01/display</DisplayImagePath>
     <BattleResultImagePath>Pack/Factions/Empire/Units/Starfighters/SFEM01/battle-result</BattleResultImagePath>
     <BattleResultInTransitImagePath>Pack/Factions/Empire/Units/Starfighters/SFEM01/battle-result-in-transit</BattleResultInTransitImagePath>
@@ -78,6 +79,7 @@
     <TypeID>SFEM02</TypeID>
     <UprisingDefense>0</UprisingDefense>
     <DisplayName>TIE Bomber Squadron</DisplayName>
+    <Role>Bomber</Role>
     <DisplayImagePath>Pack/Factions/Empire/Units/Starfighters/SFEM02/display</DisplayImagePath>
     <BattleResultImagePath>Pack/Factions/Empire/Units/Starfighters/SFEM02/battle-result</BattleResultImagePath>
     <BattleResultInTransitImagePath>Pack/Factions/Empire/Units/Starfighters/SFEM02/battle-result-in-transit</BattleResultInTransitImagePath>

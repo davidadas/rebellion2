@@ -67,7 +67,7 @@ public sealed class ContentEditorDependenciesView : MonoBehaviour
         catalog.ToDictionary(
             package => package.full_name,
             package =>
-                package.name.Replace('_', ' ')
+                package.DisplayName
                 + " · "
                 + package.owner
                 + (package.is_deprecated ? " (deprecated)" : string.Empty),
