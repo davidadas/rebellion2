@@ -39,7 +39,7 @@ public sealed partial class ContentEditorShipModelPreview
         previewBillboard = modelMount.transform;
         previewBillboard.SetParent(camera.transform.parent, false);
         previewBillboard.localScale = Vector3.one * scale;
-        billboardMesh = TacticalCombatEffectAnimation.CreateSpriteQuad("Preview billboard");
+        billboardMesh = TacticalCombatEffects.CreateSpriteQuad("Preview billboard");
         billboardMaterial = new Material(weaponPreviewShader) { mainTexture = image };
         modelMount.GetComponent<MeshFilter>().sharedMesh = billboardMesh;
         modelMount.GetComponent<MeshRenderer>().sharedMaterial = billboardMaterial;
@@ -123,7 +123,7 @@ public sealed partial class ContentEditorShipModelPreview
             Hardpoint mount = SelectedMount;
             Transform[] muzzles =
                 superlaser == null && previewBillboard == null
-                    ? TacticalCombatTurret.ResolveMuzzles(mount, instance?.ModelRoot)
+                    ? TacticalCombatEffects.ResolveMuzzles(mount, instance?.ModelRoot)
                     : Array.Empty<Transform>();
             Vector3 origin =
                 superlaser == null

@@ -1653,7 +1653,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         )
         {
             int count = ContentEditorModRules.GetIDs(project.Mod, rule).Count;
-            PlaceArtworkAction(
+            PlaceInspectorAction(
                 rule.ToString(),
                 $"{label} ({count})…",
                 4,

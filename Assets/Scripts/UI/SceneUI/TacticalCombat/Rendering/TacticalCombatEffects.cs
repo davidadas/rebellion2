@@ -12,7 +12,7 @@ namespace Rebellion.Tactical.Rendering
     /// <summary>
     /// Owns pooled weapon effects and their independent presentation lifetimes.
     /// </summary>
-    internal sealed class TacticalCombatEffects : IDisposable
+    public sealed class TacticalCombatEffects : IDisposable
     {
         private readonly Transform _parent;
         private readonly int _layer;
@@ -42,7 +42,60 @@ namespace Rebellion.Tactical.Rendering
             int Faction
         ) _previewVolley;
         private double _previewTime;
-        internal bool IsPlaying => _active.Count > 0 || _bursts.Count > 0 || _previewShots != null;
+        public bool IsPlaying => _active.Count > 0 || _bursts.Count > 0 || _previewShots != null;
+
+        /// <summary>
+        /// Resolves available barrel nodes in the hardpoint's firing order.
+        /// </summary>
+        /// <param name="hardpoint">The installed hardpoint.</param>
+        /// <param name="modelRoot">The ship's loaded model root.</param>
+        /// <returns>The barrel transforms in authored order.</returns>
+        public static Transform[] ResolveMuzzles(Hardpoint hardpoint, Transform modelRoot)
+        {
+            if (modelRoot == null || hardpoint.Muzzles is not { Count: > 0 } paths)
+                return Array.Empty<Transform>();
+
+            Transform mount = string.IsNullOrWhiteSpace(hardpoint.ModelNodePath)
+                ? modelRoot
+                : ContentModelInstance.FindNode(modelRoot, hardpoint.ModelNodePath);
+            List<Transform> muzzles = new(paths.Count);
+            foreach (string path in paths)
+                if (ContentModelInstance.FindNode(mount, path) is { } muzzle)
+                    muzzles.Add(muzzle);
+            return muzzles.ToArray();
+        }
+
+        /// <summary>
+        /// Creates the quad used for ship billboards and sprite effects.
+        /// </summary>
+        /// <param name="name">The mesh name.</param>
+        /// <param name="x">The horizontal pivot from the left edge.</param>
+        /// <param name="y">The vertical pivot from the bottom edge.</param>
+        /// <param name="size">The width and height of the quad.</param>
+        /// <returns>The mesh owned by the caller.</returns>
+        public static Mesh CreateSpriteQuad(
+            string name,
+            float x = 0.5f,
+            float y = 0.5f,
+            float size = 1
+        )
+        {
+            Mesh mesh = new Mesh
+            {
+                name = name,
+                vertices = new[]
+                {
+                    new Vector3(-x, -y, 0) * size,
+                    new Vector3(1 - x, -y, 0) * size,
+                    new Vector3(-x, 1 - y, 0) * size,
+                    new Vector3(1 - x, 1 - y, 0) * size,
+                },
+                uv = new[] { Vector2.zero, Vector2.right, Vector2.up, Vector2.one },
+                triangles = new[] { 0, 2, 1, 2, 3, 1 },
+            };
+            mesh.RecalculateBounds();
+            return mesh;
+        }
 
         /// <summary>
         /// Resolves a superlaser muzzle in the station's battle frame.
@@ -51,7 +104,7 @@ namespace Rebellion.Tactical.Rendering
         /// <param name="billboardWidth">The width of the station artwork in scene units.</param>
         /// <param name="settings">The station's authored firing settings.</param>
         /// <returns>The fixed 3D emitter position.</returns>
-        internal static Vector3 GetSuperlaserMuzzle(
+        public static Vector3 GetSuperlaserMuzzle(
             Vector3 stationCenter,
             float billboardWidth,
             Superlaser settings
@@ -67,7 +120,7 @@ namespace Rebellion.Tactical.Rendering
         /// <param name="shader">The unlit tactical effect shader.</param>
         /// <param name="getPosition">Resolves a participant's current encounter-local rendering position.</param>
         /// <param name="getShotOrigin">Resolves the muzzle position for a discharge.</param>
-        public TacticalCombatEffects(
+        internal TacticalCombatEffects(
             Transform parent,
             Shader shader,
             Func<CombatUnit, Vector3> getPosition,
@@ -86,7 +139,7 @@ namespace Rebellion.Tactical.Rendering
         /// <param name="parent">The scene node owning the effects.</param>
         /// <param name="shader">The combat effects shader.</param>
         /// <param name="layer">The layer rendered by the preview camera.</param>
-        internal TacticalCombatEffects(Transform parent, Shader shader, int layer)
+        public TacticalCombatEffects(Transform parent, Shader shader, int layer)
         {
             _parent = parent;
             _layer = layer;
@@ -116,7 +169,7 @@ namespace Rebellion.Tactical.Rendering
         /// <param name="models">The shared model cache.</param>
         /// <param name="cancellationToken">The battle presentation lifetime.</param>
         /// <returns>The effect preparation task.</returns>
-        internal async Task PrepareFiringEffectAsync(
+        public async Task PrepareFiringEffectAsync(
             CombatEffect effect,
             ContentAssets assets,
             ContentModelCache models,
@@ -132,7 +185,7 @@ namespace Rebellion.Tactical.Rendering
         /// </summary>
         /// <param name="shot">The applied discharge.</param>
         /// <param name="factionIndex">The firing faction's authored color index.</param>
-        public void ShowShot(TacticalCombatShot shot, int factionIndex)
+        internal void ShowShot(TacticalCombatShot shot, int factionIndex)
         {
             WeaponBank weapon = shot.MountedWeapon;
             ShowProjectile(shot, weapon?.Projectile, factionIndex);
@@ -182,7 +235,7 @@ namespace Rebellion.Tactical.Rendering
         /// <param name="resolveMuzzle">Resolves each shot's muzzle in the preview rig.</param>
         /// <param name="destination">The demonstration target in the same frame.</param>
         /// <param name="factionIndex">The fallback color index.</param>
-        internal void ShowVolley(
+        public void ShowVolley(
             WeaponBank weapon,
             Func<int, Vector3> resolveMuzzle,
             Vector3 destination,
@@ -328,7 +381,7 @@ namespace Rebellion.Tactical.Rendering
         /// <param name="travelSeconds">The duration from the fire command to impact.</param>
         /// <param name="camera">The camera that faces any sprite frames toward the player.</param>
         /// <param name="muzzleScale">The world size of the art holding the muzzle.</param>
-        public void ShowBeam(
+        internal void ShowBeam(
             Func<Vector3> origin,
             CombatUnit target,
             BeamEffect appearance,
@@ -345,7 +398,7 @@ namespace Rebellion.Tactical.Rendering
         /// <param name="appearance">The beam color and width.</param>
         /// <param name="camera">The camera facing the sprite frames.</param>
         /// <param name="muzzleScale">The width of the art holding the muzzle.</param>
-        internal void ShowBeam(
+        public void ShowBeam(
             Vector3 origin,
             Vector3 destination,
             BeamEffect appearance,

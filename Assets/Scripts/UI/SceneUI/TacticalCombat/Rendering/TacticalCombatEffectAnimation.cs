@@ -41,7 +41,7 @@ namespace Rebellion.Tactical.Rendering
             if (_modelPath != null)
                 return;
 
-            Mesh = CreateSpriteQuad(
+            Mesh = TacticalCombatEffects.CreateSpriteQuad(
                 "Tactical effect",
                 definition.OriginX,
                 definition.OriginY,
@@ -65,38 +65,6 @@ namespace Rebellion.Tactical.Rendering
                 Dispose();
                 throw;
             }
-        }
-
-        /// <summary>
-        /// Creates the quad used for ship billboards and sprite effects.
-        /// </summary>
-        /// <param name="name">The mesh name.</param>
-        /// <param name="x">The horizontal pivot from the left edge.</param>
-        /// <param name="y">The vertical pivot from the bottom edge.</param>
-        /// <param name="size">The width and height of the quad.</param>
-        /// <returns>The mesh owned by the caller.</returns>
-        internal static Mesh CreateSpriteQuad(
-            string name,
-            float x = 0.5f,
-            float y = 0.5f,
-            float size = 1
-        )
-        {
-            Mesh mesh = new Mesh
-            {
-                name = name,
-                vertices = new[]
-                {
-                    new Vector3(-x, -y, 0) * size,
-                    new Vector3(1 - x, -y, 0) * size,
-                    new Vector3(-x, 1 - y, 0) * size,
-                    new Vector3(1 - x, 1 - y, 0) * size,
-                },
-                uv = new[] { Vector2.zero, Vector2.right, Vector2.up, Vector2.one },
-                triangles = new[] { 0, 2, 1, 2, 3, 1 },
-            };
-            mesh.RecalculateBounds();
-            return mesh;
         }
 
         /// <summary>

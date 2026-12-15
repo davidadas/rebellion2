@@ -1,5 +1,3 @@
-using System;
-using System.Collections.Generic;
 using Rebellion.Game.ShipComponents;
 using UnityEngine;
 
@@ -38,7 +36,7 @@ namespace Rebellion.Tactical.Rendering
         {
             Transform yaw = Find(modelRoot, _mount.YawPivot?.ModelNodePath);
             Transform pitch = Find(modelRoot, _mount.PitchPivot?.ModelNodePath);
-            Transform[] muzzles = ResolveMuzzles(_mount, modelRoot);
+            Transform[] muzzles = TacticalCombatEffects.ResolveMuzzles(_mount, modelRoot);
 
             if (yaw == null && pitch == null && muzzles.Length == 0)
                 return;
@@ -46,27 +44,6 @@ namespace Rebellion.Tactical.Rendering
             _models[detail] = model;
             if (_referenceModel == null || _referenceModel.Pitch == null && pitch != null)
                 _referenceModel = model;
-        }
-
-        /// <summary>
-        /// Resolves available barrel nodes in the hardpoint's firing order.
-        /// </summary>
-        /// <param name="hardpoint">The installed hardpoint.</param>
-        /// <param name="modelRoot">The ship's loaded model root.</param>
-        /// <returns>The barrel transforms in authored order.</returns>
-        internal static Transform[] ResolveMuzzles(Hardpoint hardpoint, Transform modelRoot)
-        {
-            if (modelRoot == null || hardpoint.Muzzles is not { Count: > 0 } paths)
-                return Array.Empty<Transform>();
-
-            Transform mount = string.IsNullOrWhiteSpace(hardpoint.ModelNodePath)
-                ? modelRoot
-                : Find(modelRoot, hardpoint.ModelNodePath);
-            List<Transform> muzzles = new(paths.Count);
-            foreach (string path in paths)
-                if (Find(mount, path) is { } muzzle)
-                    muzzles.Add(muzzle);
-            return muzzles.ToArray();
         }
 
         /// <summary>

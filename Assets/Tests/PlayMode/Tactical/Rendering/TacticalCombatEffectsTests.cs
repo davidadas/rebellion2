@@ -98,7 +98,7 @@ namespace Rebellion.Tests.Tactical.Rendering
             {
                 Muzzles = new() { "Top", "Missing", "Bottom" },
             };
-            Transform[] muzzles = TacticalCombatTurret.ResolveMuzzles(mount, _root.transform);
+            Transform[] muzzles = TacticalCombatEffects.ResolveMuzzles(mount, _root.transform);
             Assert.That(muzzles, Is.EqualTo(new[] { top, bottom }));
 
             List<Vector3> positions = new();

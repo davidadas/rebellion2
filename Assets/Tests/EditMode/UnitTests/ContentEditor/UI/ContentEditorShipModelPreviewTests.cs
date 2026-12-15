@@ -106,7 +106,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
-        public async Task PreviewWeapon_WhenCameraIsUnavailable_ReportsTheSetupFailure()
+        public async Task PreviewWeapon_WhenCameraIsUnavailable_ReportsTheSetupFailureAsync()
         {
             string folder = Path.Combine(Path.GetTempPath(), "model-preview-" + Guid.NewGuid());
             Directory.CreateDirectory(folder);

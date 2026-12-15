@@ -417,7 +417,7 @@ namespace Rebellion.Tactical.Rendering
         /// <returns>A billboard with a mesh filter and renderer.</returns>
         private GameObject CreateBillboard()
         {
-            _billboardMesh ??= TacticalCombatEffectAnimation.CreateSpriteQuad("Tactical billboard");
+            _billboardMesh ??= TacticalCombatEffects.CreateSpriteQuad("Tactical billboard");
             GameObject billboard = new GameObject(
                 "Billboard",
                 typeof(MeshFilter),
