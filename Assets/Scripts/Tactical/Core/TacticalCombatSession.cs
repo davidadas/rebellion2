@@ -346,6 +346,8 @@ namespace Rebellion.Tactical
                         unit,
                         unit.HasPlanetaryProtection
                     );
+                    if (unit.Unit is CapitalShip { Superlaser.FiringSoundPaths: { } clips })
+                        Audio.Notifications.SetSound(TacticalCombatSound.Superlaser, clips);
                     BattleStation.ChargeCompleted += NotifyStationCharged;
                     if (!WasRestored)
                     {
@@ -555,6 +557,8 @@ namespace Rebellion.Tactical
             WeaponBank bank =
                 shot.MountedWeapon
                 ?? (mount is int index ? shot.GetParticipatingWeapon(index) : null);
+            if (_synchronizationAuthority)
+                CaptureSynchronizedImpact(target, weapon, impact, shot, mount, bank?.BankID);
             CombatEffect effect = TacticalCombatShot.GetImpactEffect(bank, impact);
             ImpactApplied?.Invoke(target, weapon, impact, effect);
         }

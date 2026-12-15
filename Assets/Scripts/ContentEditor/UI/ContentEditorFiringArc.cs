@@ -13,6 +13,9 @@ using UnityEngine.UI;
 internal sealed class ContentEditorFiringArc : MonoBehaviour
 {
     [SerializeField]
+    private TMP_Text heading;
+
+    [SerializeField]
     private Button options;
 
     [SerializeField]
@@ -62,8 +65,6 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
     private bool showOptions;
     private bool submitting;
     private bool showingDraftError;
-    private int SummaryTop => arcs.Count > 1 ? 70 : 33;
-    internal int Height => SummaryTop + (showOptions ? 140 : 24);
     internal event Action LayoutChanged;
     internal event Action<Action> NavigationRequested;
     internal bool HasDraft
@@ -82,7 +83,7 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
     /// </summary>
     private void Awake()
     {
-        options?.onClick.AddListener(ToggleOptions);
+        options?.onClick.AddListener(() => RequestNavigation(ToggleOptions));
         region?.onValueChanged.AddListener(RequestRegion);
         foreach (TMP_InputField input in AngleInputs())
         {
@@ -91,11 +92,11 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
             input.onValueChanged.AddListener(_ => PreviewAngles());
             input.onEndEdit.AddListener(_ => Commit());
         }
-        addFire?.onClick.AddListener(() => AddArc(FiringArcMode.Fire));
-        addBlock?.onClick.AddListener(() => AddArc(FiringArcMode.Blocked));
-        remove?.onClick.AddListener(RemoveSelected);
-        reset?.onClick.AddListener(RestoreOriginal);
-        fullElevation?.onClick.AddListener(SetFullElevation);
+        addFire?.onClick.AddListener(() => RequestNavigation(() => AddArc(FiringArcMode.Fire)));
+        addBlock?.onClick.AddListener(() => RequestNavigation(() => AddArc(FiringArcMode.Blocked)));
+        remove?.onClick.AddListener(() => RequestNavigation(RemoveSelected));
+        reset?.onClick.AddListener(() => RequestNavigation(RestoreOriginal));
+        fullElevation?.onClick.AddListener(() => RequestNavigation(SetFullElevation));
     }
 
     /// <summary>
@@ -143,8 +144,10 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
             remove.gameObject.SetActive(arcs.Count > 1);
         if (reset != null)
             reset.gameObject.SetActive(authored);
-        FitOptions();
+        UpdateAngleControls();
         Show(arcs, preserveDraft);
+        if (preserveDraft)
+            PreviewAngles();
     }
 
     /// <summary>
@@ -152,31 +155,121 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
     /// </summary>
     private void ToggleOptions()
     {
-        if (!Commit())
-            return;
         showOptions = !showOptions;
-        FitOptions();
+        UpdateAngleControls();
         LayoutChanged?.Invoke();
     }
 
     /// <summary>
     /// Updates the form height to fit the visible arc controls.
     /// </summary>
-    private void FitOptions()
+    private void UpdateAngleControls()
     {
-        if (summary == null || details == null)
-            return;
-        Place(summary.rectTransform, SummaryTop, 22);
-        if (fullElevation != null)
-            Place((RectTransform)fullElevation.transform, SummaryTop - 2, 27);
-        Place(details, SummaryTop + 26, 110);
-        details.gameObject.SetActive(showOptions);
-        optionsLabel.text = showOptions ? "Hide details" : "Details";
+        if (details != null)
+            details.gameObject.SetActive(showOptions);
+        if (optionsLabel != null)
+            optionsLabel.text = showOptions ? "Hide angles" : "Show angles";
+    }
 
-        static void Place(RectTransform element, int top, int height)
+    /// <summary>
+    /// Fits the angle inputs and commands to the inspector width.
+    /// </summary>
+    /// <param name="availableWidth">The width available inside the inspector.</param>
+    /// <returns>The height occupied by the firing arc editor.</returns>
+    internal int Layout(float availableWidth)
+    {
+        const int gap = 8;
+        const int controlHeight = 34;
+        int width = Mathf.Max(1, Mathf.FloorToInt(availableWidth));
+        int disclosureWidth =
+            Mathf.CeilToInt(
+                Mathf.Max(
+                    optionsLabel.GetPreferredValues("Show angles").x,
+                    optionsLabel.GetPreferredValues("Hide angles").x
+                )
+            ) + 22;
+        bool inline = disclosureWidth + heading.GetPreferredValues().x + gap + 22 <= width;
+        int y = 0;
+        UILayout.SetSourceRect(
+            heading.rectTransform,
+            0,
+            y,
+            inline ? width - disclosureWidth - gap : width,
+            controlHeight
+        );
+        if (!inline)
+            y += controlHeight;
+        UILayout.SetSourceRect(
+            (RectTransform)options.transform,
+            inline ? width - disclosureWidth : 0,
+            y,
+            inline ? disclosureWidth : width,
+            controlHeight
+        );
+        y += controlHeight + gap;
+        if (region.gameObject.activeSelf)
         {
-            element.offsetMin = new Vector2(element.offsetMin.x, -top - height);
-            element.offsetMax = new Vector2(element.offsetMax.x, -top);
+            UILayout.SetSourceRect((RectTransform)region.transform, 0, y, width, controlHeight);
+            y += controlHeight + gap;
+        }
+
+        int summaryHeight = width < 320 ? 44 : 26;
+        UILayout.SetSourceRect(summary.rectTransform, 0, y, width, summaryHeight);
+        y += summaryHeight + gap;
+        if (showOptions)
+        {
+            const int cellHeight = 55;
+            int columns = width >= 208 ? 2 : 1;
+            int cellWidth = (width - gap * (columns - 1)) / columns;
+            int index = 0;
+            foreach (TMP_InputField input in AngleInputs())
+            {
+                int column = index % columns;
+                int row = index / columns;
+                UILayout.SetSourceRect(
+                    (RectTransform)input.transform.parent,
+                    column * (cellWidth + gap),
+                    row * (cellHeight + gap),
+                    cellWidth,
+                    cellHeight
+                );
+                index++;
+            }
+            int height = ((index + columns - 1) / columns) * (cellHeight + gap) - gap;
+            UILayout.SetSourceRect(details, 0, y, width, height);
+            y += height + gap;
+        }
+        y = PlaceButtons(y, addFire, addBlock);
+        y = PlaceButtons(y, remove, reset, fullElevation);
+        return y - gap;
+
+        int PlaceButtons(int top, params Button[] actions)
+        {
+            Button[] visible = actions.Where(button => button.gameObject.activeSelf).ToArray();
+            if (visible.Length == 0)
+                return top;
+            int minimumWidth =
+                Mathf.CeilToInt(
+                    visible.Max(button =>
+                        button.GetComponentInChildren<TMP_Text>().GetPreferredValues().x
+                    )
+                ) + 22;
+            int columns = Mathf.Clamp((width + gap) / (minimumWidth + gap), 1, visible.Length);
+            for (int start = 0; start < visible.Length; start += columns)
+            {
+                int count = Math.Min(columns, visible.Length - start);
+                int buttonWidth = (width - gap * (count - 1)) / count;
+                for (int column = 0; column < count; column++)
+                    UILayout.SetSourceRect(
+                        (RectTransform)visible[start + column].transform,
+                        column * (buttonWidth + gap),
+                        top,
+                        buttonWidth,
+                        controlHeight
+                    );
+                top += controlHeight + gap;
+            }
+            return top;
         }
     }
 
@@ -189,20 +282,22 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
     {
         if (arcs.Count == 0 || submitting)
             return;
-        if (coverage == null)
+        if (complete || coverage == null)
         {
-            Show(arcs);
-            return;
+            if (HasDraft)
+                PreviewAngles();
+            else
+                Show(arcs);
         }
-
-        List<FiringArcSector> edited = ReplaceSelected(coverage);
-        if (complete)
+        if (coverage != null)
         {
-            Show(arcs);
-            SubmitCoverage(edited, selected);
+            if (complete)
+                RequestNavigation(() => SubmitCoverage(ReplaceSelected(coverage), selected));
+            else if (!HasDraft)
+                Show(ReplaceSelected(coverage), preserveDraft: true);
+            else
+                preview?.Invoke(ReplaceSelected(coverage), selected);
         }
-        else
-            Show(edited);
     }
 
     /// <summary>
@@ -224,10 +319,19 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
     private void RequestRegion(int index)
     {
         region.SetValueWithoutNotify(selected);
+        RequestNavigation(() => SelectRegion(index));
+    }
+
+    /// <summary>
+    /// Resolves pending angles through the inspector navigation flow.
+    /// </summary>
+    /// <param name="change">The action to run when the draft is accepted or discarded.</param>
+    private void RequestNavigation(Action change)
+    {
         if (NavigationRequested != null)
-            NavigationRequested(() => SelectRegion(index));
+            NavigationRequested(change);
         else if (Commit())
-            SelectRegion(index);
+            change();
     }
 
     /// <summary>
@@ -478,14 +582,16 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
     private void SetFullElevation()
     {
         FiringArcSector arc = arcs[selected];
-        EditFromModel(
-            new FiringArcSector
-            {
-                StartDegrees = arc.StartDegrees,
-                SweepDegrees = arc.SweepDegrees,
-                Mode = arc.Mode,
-            },
-            complete: true
+        SubmitCoverage(
+            ReplaceSelected(
+                new FiringArcSector
+                {
+                    StartDegrees = arc.StartDegrees,
+                    SweepDegrees = arc.SweepDegrees,
+                    Mode = arc.Mode,
+                }
+            ),
+            selected
         );
     }
 
@@ -496,18 +602,17 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
     /// <param name="preserveDraft">Whether to keep the current angle field text.</param>
     private void Show(IReadOnlyList<FiringArcSector> regions, bool preserveDraft = false)
     {
-        showingDraftError = false;
         FiringArcSector arc = regions[selected];
         if (!preserveDraft)
+        {
+            showingDraftError = false;
             foreach (TMP_InputField input in AngleInputs())
                 input?.SetTextWithoutNotify(FormatAngle(GetAngle(arc, input)));
+        }
         bool unlimited = arc.MinElevationDegrees == -90f && arc.MaxElevationDegrees == 90f;
         if (fullElevation != null)
-        {
-            fullElevation.gameObject.SetActive(!unlimited);
-            fullElevation.interactable = ReferenceEquals(arcs, regions);
-        }
-        if (summary != null)
+            fullElevation.interactable = !unlimited && ReferenceEquals(arcs, regions);
+        if (summary != null && !showingDraftError)
         {
             string label = arc.Mode switch
             {
@@ -519,12 +624,6 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
                 ? "Full elevation"
                 : $"{arc.MinElevationDegrees:0.#}° to {arc.MaxElevationDegrees:+0.#;-0.#;0}°";
             summary.text = $"{label}{arc.SweepDegrees:0.#}° sweep  ·  {height}";
-            if (fullElevation != null)
-            {
-                Vector2 offset = summary.rectTransform.offsetMax;
-                offset.x = unlimited ? 0 : -128;
-                summary.rectTransform.offsetMax = offset;
-            }
         }
         preview?.Invoke(regions, selected);
     }

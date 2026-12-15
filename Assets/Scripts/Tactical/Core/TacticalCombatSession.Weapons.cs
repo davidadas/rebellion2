@@ -268,10 +268,8 @@ namespace Rebellion.Tactical
 
             if (remaining > 1)
             {
-                double interval = TacticalCombatFireControl.GetFireInterval(weapon);
-                // A burst with no explicit separation still advances on the millisecond battle clock.
                 QueueWeaponCommand(
-                    now + (interval > 0 ? interval * 1000 : 1),
+                    now + TacticalCombatFireControl.GetTimedShotIntervalMilliseconds(weapon),
                     new(CommandKind.FireWeapon, unit, shot.Target, shot, value: remaining - 1)
                 );
                 return;

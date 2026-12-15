@@ -53,7 +53,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         /// <param name="station">The firing station.</param>
         /// <param name="target">The enemy capital ship.</param>
         private void HandleSuperlaser(CombatUnit station, CombatUnit target) =>
-            _view.Renderer.ShowSuperlaser(station, target, _session.BattleDepth);
+            _view.Renderer.ShowSuperlaser(station, target);
 
         /// <summary>
         /// Begins the effect for a direct destruction command before its participant is deactivated.

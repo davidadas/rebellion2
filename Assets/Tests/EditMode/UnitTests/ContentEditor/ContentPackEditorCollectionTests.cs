@@ -50,12 +50,12 @@ namespace Rebellion.Tests.ContentEditor
                 .GetCatalogs()
                 .SelectMany(catalog => catalog.Records)
                 .First(record => record.Kind == "CapitalShip");
-            XElement mount = project.AddHardpoint(ship, 0, null);
-            XElement other = project.AddHardpoint(ship, 0, null);
+            XElement mount = project.AddShipComponent(ship, nameof(Hardpoint));
+            XElement other = project.AddShipComponent(ship, nameof(Hardpoint));
             string before = ship.Catalog.Document.Text;
             XElement sibling = new XElement(other);
 
-            project.MoveHardpoint(ship, mount, new System.Numerics.Vector3(-1.2f, 0.4f, 2.6f));
+            project.MoveShipComponent(ship, mount, new System.Numerics.Vector3(-1.2f, 0.4f, 2.6f));
 
             XElement position = mount.Element("Position");
             Assert.AreEqual(-1.2f, (float)position.Attribute("X"));
@@ -73,7 +73,7 @@ namespace Rebellion.Tests.ContentEditor
                 .GetCatalogs()
                 .SelectMany(catalog => catalog.Records)
                 .First(record => record.Kind == "CapitalShip");
-            XElement mount = project.AddHardpoint(ship, 0, null);
+            XElement mount = project.AddShipComponent(ship, nameof(Hardpoint));
             XElement bank = mount.Element("Banks").Element("Bank");
             ContentPackEditorField FindCooldown(string name)
             {
@@ -82,7 +82,7 @@ namespace Rebellion.Tests.ContentEditor
                     .Single(entry => entry.Element == mount)
                     .Component;
                 return ContentEditorContentSections
-                    .HardpointFields(ship, mount, data)
+                    .WeaponBankFields(ship, mount, data)
                     .Single(field => field.MemberName == name);
             }
 
@@ -111,7 +111,7 @@ namespace Rebellion.Tests.ContentEditor
                 .GetCatalogs()
                 .SelectMany(catalog => catalog.Records)
                 .First(record => record.Kind == "CapitalShip");
-            XElement mount = project.AddHardpoint(ship, 0, null);
+            XElement mount = project.AddShipComponent(ship, nameof(Hardpoint));
             string before = ship.Catalog.Document.Text;
             List<FiringArcSector> sectors = new()
             {

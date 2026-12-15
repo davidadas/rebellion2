@@ -778,6 +778,51 @@ namespace Rebellion.Tests.Content
             }
         }
 
+        [TestCase("alpha", "bravo")]
+        [TestCase("FFFFFFFFFFFFFFFFFFFFFFFF", "000000000000000000000000")]
+        public void CreateModFolderResolver_IndependentOverrides_BreaksTiesByModID(
+            string alphaFolder,
+            string bravoFolder
+        )
+        {
+            WithEmptyInstallation(contentRoot =>
+            {
+                const string asset = "Pack/shared.txt";
+                const string release =
+                    "<Version>1.0.0</Version><BasePackID>base</BasePackID><BasePackVersion>1.0.0</BasePackVersion>";
+                WritePackDefinition(contentRoot, "Base", "base", null);
+                string modsRoot = ContentFileResolver.ResolveModsRootPath(contentRoot);
+                foreach (
+                    var (folder, id) in new[] { (alphaFolder, "alpha"), (bravoFolder, "bravo") }
+                )
+                {
+                    string root = Path.Combine(modsRoot, folder);
+                    WriteFile(
+                        root,
+                        "pack.xml",
+                        $"<ContentPackage Type='Mod'><ID>{id}</ID><DisplayName>{id}</DisplayName>{release}</ContentPackage>"
+                    );
+                    WriteFile(root, "Content/" + asset, id);
+                }
+
+                string projectRoot = Path.Combine(modsRoot, "working");
+                WriteFile(
+                    projectRoot,
+                    "pack.xml",
+                    "<ContentPackage Type='Mod'><ID>working</ID><DisplayName>Working</DisplayName>"
+                        + release
+                        + "<Requires><Mod><ID>bravo</ID></Mod><Mod><ID>alpha</ID></Mod></Requires></ContentPackage>"
+                );
+                ContentFileResolver resolver = ContentPackLoader.CreateModFolderResolver(
+                    contentRoot,
+                    projectRoot,
+                    ContentFileResolver.ReadValidatedMod(projectRoot)
+                );
+
+                Assert.That(File.ReadAllText(resolver.ResolveFile(asset)), Is.EqualTo("bravo"));
+            });
+        }
+
         [TestCase(null)]
         [TestCase("1.0.7")]
         public void CreatePackResolver_EmptyInstallation_ReportsRecoverableMissingPack(
@@ -1731,6 +1776,43 @@ namespace Rebellion.Tests.Content
                     Assert.That(local.CreateDefaultGameSummary().ModIDs, Is.Empty);
                 }
             );
+        }
+
+        [Test]
+        public void OpenExact_UnknownCapitalShipField_LoadsTheShip()
+        {
+            WithEmptyInstallation(contentRoot =>
+            {
+                const string shipID = "CSAL001";
+                ContentPack fixture = TestPackFixture.Install(contentRoot);
+                int shieldCapacity = fixture
+                    .GameData.CapitalShips.Single(ship => ship.TypeID == shipID)
+                    .MaxShieldStrength;
+                string shipPath = Path.Combine(
+                    fixture.PackRootPath,
+                    "Factions/Alliance/Data/capital-ships.xml"
+                );
+                XDocument catalog = XDocument.Load(shipPath);
+                catalog
+                    .Root.Elements(nameof(CapitalShip))
+                    .Single(ship => (string)ship.Element("TypeID") == shipID)
+                    .AddFirst(new XElement("MaxShieldStrength", 999));
+                catalog.Save(shipPath);
+
+                ContentPack pack = ContentPackLoader.OpenExact(
+                    contentRoot,
+                    fixture.Definition.ID,
+                    fixture.Scenario.ID,
+                    null
+                );
+
+                Assert.That(
+                    pack.GameData.CapitalShips.Single(ship =>
+                        ship.TypeID == shipID
+                    ).MaxShieldStrength,
+                    Is.EqualTo(shieldCapacity)
+                );
+            });
         }
 
         [Test]

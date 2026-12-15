@@ -75,6 +75,16 @@ public static class ContentPackageManifest
         || File.Exists(Path.Combine(folder, _legacyModFileName));
 
     /// <summary>
+    /// Identifies a supported manifest filename in an archive entry.
+    /// </summary>
+    /// <param name="name">The final component of the archive entry.</param>
+    /// <param name="comparison">The extraction filesystem's name comparison.</param>
+    /// <returns>Whether the entry can identify a native content root.</returns>
+    internal static bool IsManifestFileName(ReadOnlySpan<char> name, StringComparison comparison) =>
+        name.Equals(FileName.AsSpan(), comparison)
+        || name.Equals(_legacyModFileName.AsSpan(), comparison);
+
+    /// <summary>
     /// Finds the manifest owned by one package folder.
     /// </summary>
     /// <param name="folder">The direct package folder.</param>

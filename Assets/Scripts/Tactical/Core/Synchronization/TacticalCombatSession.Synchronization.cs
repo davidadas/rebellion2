@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Rebellion.Game.Combat;
 using Rebellion.Game.Results;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Tactical.Synchronization;
 using CueKind = Rebellion.Game.Combat.ActiveBattle.NotificationKind;
 
@@ -516,6 +517,37 @@ namespace Rebellion.Tactical
         /// <param name="effect">The detached presentation edge.</param>
         private void RecordSynchronizedEvent(TacticalCombatEvent effect) =>
             _synchronizedEvents.Add(effect);
+
+        /// <summary>
+        /// Projects the gun that supplied a hit effect so the replica can use the same authored asset.
+        /// </summary>
+        /// <param name="target">The participant hit by the projectile.</param>
+        /// <param name="weapon">The discharged weapon type.</param>
+        /// <param name="impact">The surface reached by the projectile, or None at firing.</param>
+        /// <param name="shot">The authoritative weapon discharge.</param>
+        /// <param name="mount">The index of the mount that supplied the presentation asset.</param>
+        /// <param name="bankID">The resolved bank that supplied the presentation asset.</param>
+        private void CaptureSynchronizedImpact(
+            CombatUnit target,
+            HardpointWeaponType weapon,
+            TacticalCombatImpactKind impact,
+            TacticalCombatShot shot,
+            int? mount,
+            string bankID
+        ) =>
+            RecordSynchronizedEvent(
+                new()
+                {
+                    Kind = TacticalCombatEventKind.Impact,
+                    TargetID = target.InstanceID,
+                    Weapon = weapon,
+                    Impact = impact,
+                    SourceID = mount.HasValue ? shot.Source.InstanceID : null,
+                    FiringArc = mount.HasValue ? shot.Arc : null,
+                    HardpointIndex = mount,
+                    BankID = mount.HasValue ? bankID : null,
+                }
+            );
 
         /// <summary>
         /// Projects the mount and surface supplying an authored set of sound clips.
