@@ -1507,11 +1507,13 @@ namespace Rebellion.Gameplay
                             "The withdrawing ships could not form a fleet."
                         );
                 Planet originalPlanet = fleet.GetParentOfType<Planet>();
+                // The plan contains ships with a validated withdrawal route or a completed escape.
                 if (
                     !_movement.TryRequestMoveWithImmediateBlockadeResults(
                         fleet,
                         assignment.Value,
-                        results
+                        results,
+                        forceInterplanetaryTravel: true
                     )
                 )
                     continue;

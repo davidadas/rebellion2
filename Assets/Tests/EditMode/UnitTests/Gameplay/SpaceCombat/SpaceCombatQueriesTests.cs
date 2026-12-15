@@ -3,8 +3,10 @@ using System.Linq;
 using NUnit.Framework;
 using Rebellion.Game;
 using Rebellion.Game.Galaxy;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
+using Rebellion.SceneGraph;
 
 namespace Rebellion.Tests.Gameplay
 {
@@ -174,6 +176,27 @@ namespace Rebellion.Tests.Gameplay
             );
 
             Assert.IsFalse(canRetreat);
+        }
+
+        [Test]
+        public void GetWithdrawalPlan_TacticallyWithdrawnShipWithDisabledDrive_PreservesDeparture()
+        {
+            (GameRoot game, Planet planet, Fleet fleet, SpaceCombatQueries queries) =
+                CreateScenario();
+            (Planet home, _) = CreatePlanet(game, "home", owner: "alliance");
+            CapitalShip ship = fleet.GetChildren<CapitalShip>().Single();
+            foreach (Hyperdrive drive in ship.Hyperdrives)
+                drive.CurrentHealth = 0;
+
+            SpaceCombatWithdrawalPlan plan = queries.GetWithdrawalPlan(
+                new[] { fleet },
+                planet,
+                "alliance",
+                new HashSet<ISceneNode> { ship }
+            );
+
+            Assert.IsTrue(plan.Contains(ship));
+            Assert.AreSame(home, plan.FleetDestinations[fleet]);
         }
 
         [Test]
