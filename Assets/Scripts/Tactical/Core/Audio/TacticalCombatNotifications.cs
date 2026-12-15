@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Rebellion.Content;
 using Rebellion.Game.Combat;
 using Rebellion.Util.Random;
@@ -40,6 +41,8 @@ namespace Rebellion.Tactical
         private ActiveBattle.NotificationQueue _loadedQueue;
 
         public bool Enabled { get; set; } = true;
+        internal IEnumerable<string> ClipPaths =>
+            _sounds.Values.Concat(_voices.Values).SelectMany(paths => paths);
 
         /// <summary>
         /// Captures the selected faction's authored message bank and live playback boundaries.
@@ -65,6 +68,20 @@ namespace Rebellion.Tactical
             _play = play ?? throw new ArgumentNullException(nameof(play));
             LoadCues(_sounds, sounds, allowSilence: false);
             LoadCues(_voices, voices, allowSilence: true);
+        }
+
+        /// <summary>
+        /// Uses the firing ship's authored variants for an existing battle sound.
+        /// </summary>
+        /// <param name="sound">The sound requested by the simulation.</param>
+        /// <param name="paths">The authored paths, or an empty list for silence.</param>
+        internal void SetSound(TacticalCombatSound sound, IReadOnlyList<string> paths)
+        {
+            string name = sound.ToString();
+            if (paths.Count == 0)
+                _sounds.Remove(name);
+            else
+                _sounds[name] = paths;
         }
 
         /// <summary>

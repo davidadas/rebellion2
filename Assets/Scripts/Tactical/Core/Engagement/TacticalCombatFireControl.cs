@@ -1067,6 +1067,17 @@ namespace Rebellion.Tactical
                 : 0;
 
         /// <summary>
+        /// Measures the time between timed shots, using one battle-clock millisecond when no delay is set.
+        /// </summary>
+        /// <param name="weapon">The firing bank.</param>
+        /// <returns>The time until the next shot in milliseconds.</returns>
+        internal static double GetTimedShotIntervalMilliseconds(WeaponBank weapon)
+        {
+            double interval = GetFireInterval(weapon);
+            return interval > 0 ? interval * 1000 : 1;
+        }
+
+        /// <summary>
         /// Clears the reusable battery scores and target slots.
         /// </summary>
         private void ClearScores()

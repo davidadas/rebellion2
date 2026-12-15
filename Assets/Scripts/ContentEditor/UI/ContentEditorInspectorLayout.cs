@@ -50,9 +50,9 @@ internal static class ContentEditorInspectorLayout
         if (record.Kind is nameof(CapitalShip) or nameof(Starfighter))
             fields.RemoveAll(field =>
                 !IsUsedShipField(field)
-                || ContentEditorContentSections.GetHardpoint(field) != null
-                || ContentEditorContentSections.GetShipModelSection(field)
-                    == ContentEditorContentSections.ModelSection
+                || ContentEditorContentSections.GetShipSection(field)
+                    is ContentEditorContentSections.ModelSection
+                        or ContentEditorContentSections.ComponentsSection
             );
         if (record.Kind == nameof(Officer))
         {
@@ -148,6 +148,23 @@ internal static class ContentEditorInspectorLayout
     }
 
     /// <summary>
+    /// Finds the fields displayed beside the ship model picker.
+    /// </summary>
+    /// <param name="ship">The ship record being edited.</param>
+    /// <returns>The model and geometry settings for the Model tab.</returns>
+    internal static IEnumerable<ContentPackEditorField> GetShipModelSettings(
+        ContentPackEditorRecord ship
+    ) =>
+        ship.GetFields()
+            .Where(field =>
+                ContentEditorContentSections.GetShipSection(field)
+                    == ContentEditorContentSections.ModelSection
+                && field.Group != nameof(CapitalShip.Bounds)
+                && IsUsedShipField(field)
+                && !ContentEditorContentSections.UsesShipModelPicker(field)
+            );
+
+    /// <summary>
     /// Limits ship controls to settings consumed by the game and its presentation.
     /// </summary>
     /// <param name="field">The authored ship field.</param>
@@ -173,91 +190,51 @@ internal static class ContentEditorInspectorLayout
                 .FirstOrDefault(node => node.Parent?.Name == nameof(CapitalShip.Model))
                 ?.Name.LocalName
                 is not (nameof(ShipModel.BurningEffect) or nameof(ShipModel.BreakupModelPaths)),
-            "Components" => IsUsedShipComponentField(field),
             _ => true,
         };
 
     /// <summary>
-    /// Identifies controls backed by the installed equipment used in combat.
+    /// Identifies the supported bank and projectile settings.
     /// </summary>
-    /// <param name="field">A field beneath the ship's components.</param>
-    /// <returns>Whether combat uses the setting.</returns>
-    private static bool IsUsedShipComponentField(ContentPackEditorField field)
-    {
-        XElement component = field
-            .XmlElement.AncestorsAndSelf()
-            .FirstOrDefault(node => node.Parent?.Name == "Components");
-        return component?.Name.LocalName switch
-        {
-            nameof(ShieldGenerator) => field.MemberName
-                is nameof(ShieldGenerator.Capacity)
-                    or nameof(ShieldGenerator.RechargeRate),
-            nameof(Hyperdrive) => field.MemberName == nameof(Hyperdrive.Rating),
-            nameof(StarfighterBay) => field.MemberName == nameof(StarfighterBay.Capacity),
-            nameof(TractorBeam) => field.MemberName
-                is nameof(TractorBeam.Power)
-                    or nameof(TractorBeam.Range),
-            "Hardpoints" => IsUsedHardpointField(field),
-            _ => false,
-        };
-    }
-
-    /// <summary>
-    /// Identifies the supported mounting, aiming, and bank settings.
-    /// </summary>
-    /// <param name="field">An authored field in the hardpoint layout.</param>
-    /// <returns>Whether the setting contributes to an active mount.</returns>
-    internal static bool IsUsedHardpointField(ContentPackEditorField field)
+    /// <param name="field">An authored field in the bank.</param>
+    /// <returns>Whether the setting contributes to the bank.</returns>
+    internal static bool IsUsedWeaponBankField(ContentPackEditorField field)
     {
         var ancestry = field.XmlElement.AncestorsAndSelf().ToArray();
         XElement bank = ancestry.FirstOrDefault(node => node.Name == "Bank");
-        if (bank != null)
-        {
-            XElement setting = ancestry.FirstOrDefault(node => node.Parent == bank);
-            if (
-                setting?.Name == nameof(WeaponBank.ShotsPerVolley)
-                && bank.Element(nameof(WeaponBank.FiringSequence)) != null
-            )
-                return false;
-            if (setting?.Name == nameof(WeaponBank.Projectile))
-                return ancestry.FirstOrDefault(node => node.Parent == setting)?.Name.LocalName
-                    is nameof(ProjectileData.Damage)
-                        or nameof(ProjectileData.DeliveryMode)
-                        or nameof(ProjectileData.Speed)
-                        or nameof(ProjectileData.LifetimeSeconds)
-                        or nameof(ProjectileData.Length)
-                        or nameof(ProjectileData.Width)
-                        or nameof(ProjectileData.EffectDurationSeconds)
-                        or nameof(ProjectileData.ColorHex)
-                        or nameof(ProjectileData.DamageMultiplierByTarget)
-                        or nameof(ProjectileData.ShieldImpactSoundPaths)
-                        or nameof(ProjectileData.HullImpactSoundPaths)
-                        or nameof(ProjectileData.ShieldImpactEffect)
-                        or nameof(ProjectileData.HullImpactEffect);
+        if (bank == null)
+            return false;
+        XElement setting = ancestry.FirstOrDefault(node => node.Parent == bank);
+        if (
+            setting?.Name == nameof(WeaponBank.ShotsPerVolley)
+            && bank.Element(nameof(WeaponBank.FiringSequence)) != null
+        )
+            return false;
+        if (setting?.Name == nameof(WeaponBank.Projectile))
+            return ancestry.FirstOrDefault(node => node.Parent == setting)?.Name.LocalName
+                is nameof(ProjectileData.Damage)
+                    or nameof(ProjectileData.DeliveryMode)
+                    or nameof(ProjectileData.Speed)
+                    or nameof(ProjectileData.LifetimeSeconds)
+                    or nameof(ProjectileData.Length)
+                    or nameof(ProjectileData.Width)
+                    or nameof(ProjectileData.EffectDurationSeconds)
+                    or nameof(ProjectileData.ColorHex)
+                    or nameof(ProjectileData.DamageMultiplierByTarget)
+                    or nameof(ProjectileData.ShieldImpactSoundPaths)
+                    or nameof(ProjectileData.HullImpactSoundPaths)
+                    or nameof(ProjectileData.ShieldImpactEffect)
+                    or nameof(ProjectileData.HullImpactEffect);
 
-            return setting?.Name.LocalName
-                is nameof(WeaponBank.WeaponType)
-                    or nameof(WeaponBank.Range)
-                    or nameof(WeaponBank.FiringSoundPaths)
-                    or nameof(WeaponBank.ShotsPerVolley)
-                    or nameof(WeaponBank.FireIntervalSeconds)
-                    or nameof(WeaponBank.RandomCooldownSeconds)
-                    or nameof(WeaponBank.Accuracy)
-                    or nameof(WeaponBank.AccuracyByTarget);
-        }
-
-        return ancestry
-            .FirstOrDefault(node => node.Parent?.Name == nameof(Hardpoint))
-            ?.Name.LocalName
-            is nameof(Hardpoint.Position)
-                or nameof(Hardpoint.FacingDegrees)
-                or nameof(Hardpoint.FiringArcs)
-                or nameof(Hardpoint.ModelPath)
-                or nameof(Hardpoint.ModelNodePath)
-                or nameof(Hardpoint.YawPivot)
-                or nameof(Hardpoint.PitchPivot)
-                or nameof(Hardpoint.Targeting)
-                or nameof(Hardpoint.Muzzles);
+        return setting?.Name.LocalName
+            is nameof(WeaponBank.WeaponType)
+                or nameof(WeaponBank.Range)
+                or nameof(WeaponBank.FiringSoundPaths)
+                or nameof(WeaponBank.ShotsPerVolley)
+                or nameof(WeaponBank.FireIntervalSeconds)
+                or nameof(WeaponBank.RandomCooldownSeconds)
+                or nameof(WeaponBank.Accuracy)
+                or nameof(WeaponBank.AccuracyByTarget);
     }
 
     /// <summary>

@@ -25,7 +25,7 @@ public sealed class ContentEditorWorkbenchLayout : UIBehaviour
     [SerializeField]
     private SplitterView splitter;
     private float split = 0.205f;
-    private bool readableHardpointScale;
+    private bool readableComponentScale;
     public float Zoom { get; private set; } = 1;
     public float Split => split;
     public event Action Changed;
@@ -69,14 +69,14 @@ public sealed class ContentEditorWorkbenchLayout : UIBehaviour
     }
 
     /// <summary>
-    /// Keeps the hardpoint workspace readable when the window shrinks.
+    /// Keeps the Components workspace readable when the window shrinks.
     /// </summary>
-    /// <param name="enabled">Whether the hardpoint workspace is active.</param>
-    internal void SetReadableHardpointScale(bool enabled)
+    /// <param name="enabled">Whether the Components workspace is active.</param>
+    internal void SetReadableComponentScale(bool enabled)
     {
-        if (readableHardpointScale == enabled)
+        if (readableComponentScale == enabled)
             return;
-        readableHardpointScale = enabled;
+        readableComponentScale = enabled;
         ApplyLayout();
     }
 
@@ -113,7 +113,7 @@ public sealed class ContentEditorWorkbenchLayout : UIBehaviour
             return;
         Rect bounds = ((RectTransform)transform).rect;
         float zoom = Zoom;
-        if (readableHardpointScale)
+        if (readableComponentScale)
         {
             Canvas canvas = GetComponentInParent<Canvas>();
             float screenScale =

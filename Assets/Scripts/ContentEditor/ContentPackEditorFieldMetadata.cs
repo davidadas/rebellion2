@@ -20,6 +20,117 @@ internal static class ContentPackEditorFieldMetadata
     private static readonly IReadOnlyDictionary<
         (Type Owner, string Member),
         string
+    > _shipDescriptions = new Dictionary<(Type, string), string>
+    {
+        [(typeof(ShipComponent), nameof(ShipComponent.Health))] =
+            "The part's health when fully repaired. A part at zero health is disabled.",
+        [(typeof(ShipComponent), nameof(ShipComponent.Targetable))] =
+            "Reserved for attacks that can target individual parts.",
+        [(typeof(ShipComponent), nameof(ShipComponent.ModelPath))] =
+            "An optional GLB to preview on this part. Combat currently uses nodes in the ship's hull model.",
+        [(typeof(ShieldGenerator), nameof(ShieldGenerator.Capacity))] =
+            "The shield strength this generator adds to the ship.",
+        [(typeof(ShieldGenerator), nameof(ShieldGenerator.RechargeRate))] =
+            "How quickly this generator restores shield strength during combat.",
+        [(typeof(Hyperdrive), nameof(Hyperdrive.Rating))] =
+            "The drive's hyperspace rating. Lower positive ratings are faster. Zero disables the drive.",
+        [(typeof(StarfighterBay), nameof(StarfighterBay.Capacity))] =
+            "How many fighter groups this bay can accommodate at once.",
+        [(typeof(StarfighterBay), nameof(StarfighterBay.LaunchDelaySeconds))] =
+            "The wait before this bay launches a fighter group, in seconds. Leave blank for the built-in randomized delay.",
+        [(typeof(TractorBeam), nameof(TractorBeam.Power))] =
+            "The strength of this beam when it restrains an enemy ship.",
+        [(typeof(TractorBeam), nameof(TractorBeam.Range))] =
+            "The farthest distance at which the beam can restrain a target, in combat units.",
+        [(typeof(Hardpoint), nameof(Hardpoint.FacingDegrees))] =
+            "The direction the mount faces, measured clockwise from the ship's nose. Forward is 0°, starboard is 90°, aft is 180°, and port is 270°.",
+        [(typeof(Hardpoint), nameof(Hardpoint.Muzzles))] =
+            "The named nodes on the mounted model where shots appear, in their authored order.",
+        [(typeof(TurretPivot), nameof(TurretPivot.ModelNodePath))] =
+            "The model node that turns when the turret aims.",
+        [(typeof(TurretPivot), nameof(TurretPivot.MinDegrees))] =
+            "The lowest allowed pivot angle, measured from its rest pose. Leave blank to use the default lower limit.",
+        [(typeof(TurretPivot), nameof(TurretPivot.MaxDegrees))] =
+            "The highest allowed pivot angle, measured from its rest pose. Leave blank to use the default upper limit.",
+        [(typeof(TurretPivot), nameof(TurretPivot.SpeedDegreesPerSecond))] =
+            "How fast the pivot turns, in degrees per second. At zero it stays in place.",
+        [(typeof(TurretTargeting), nameof(TurretTargeting.BaseFovDegrees))] =
+            "The turret base's total left-to-right aiming span.",
+        [(typeof(TurretTargeting), nameof(TurretTargeting.BarrelFovDegrees))] =
+            "The barrel's vertical aiming span, measured down from its maximum elevation.",
+        [(typeof(TurretTargeting), nameof(TurretTargeting.MaximumBarrelElevationDegrees))] =
+            "The highest angle the barrel can aim above its rest pose.",
+        [(typeof(TurretTargeting), nameof(TurretTargeting.IdleResetDelaySeconds))] =
+            "How long the turret waits without a target before returning to its rest pose.",
+        [(typeof(WeaponBank), nameof(WeaponBank.WeaponType))] =
+            "The kind of weapon this bank fires. It supplies the default shot appearance and combat behavior.",
+        [(typeof(WeaponBank), nameof(WeaponBank.Range))] =
+            "The farthest distance at which this bank can engage a target, in combat units.",
+        [(typeof(WeaponBank), nameof(WeaponBank.FiringSoundPaths))] =
+            "The sound clips this bank can play when it fires.",
+        [(typeof(WeaponBank), nameof(WeaponBank.ShotsPerVolley))] =
+            "How many shots this bank fires per volley. An empty value uses one shot.",
+        [(typeof(WeaponBank), nameof(WeaponBank.FireIntervalSeconds))] =
+            "The time between shots within a single volley, in seconds.",
+        [(typeof(WeaponBank), nameof(WeaponBank.Accuracy))] =
+            "The chance that a timed shot hits. Enter a value from 0 to 1. A target-specific value takes precedence.",
+        [(typeof(CooldownRange), nameof(CooldownRange.Min))] =
+            "The shortest wait after a volley, in seconds. Setting either cooldown bound enables independent firing for this bank.",
+        [(typeof(CooldownRange), nameof(CooldownRange.Max))] =
+            "The longest wait after a volley, in seconds. With one bound set, that value is the fixed delay. With both blank, the bank uses the ship's battery timing.",
+        [(typeof(ProjectileData), nameof(ProjectileData.Damage))] =
+            "The base damage from one successful shot, before target-specific multipliers.",
+        [(typeof(ProjectileData), nameof(ProjectileData.DeliveryMode))] =
+            "Automatic uses a traveling projectile. Hitscan draws an immediate beam and applies timed-fire hits as soon as the weapon fires.",
+        [(typeof(ProjectileData), nameof(ProjectileData.Speed))] =
+            "How far the projectile travels per second, in combat units. Zero uses the built-in travel timing.",
+        [(typeof(ProjectileData), nameof(ProjectileData.ColorHex))] =
+            "The projectile's visible color. Clear the value to use the weapon's default color.",
+        [(typeof(ProjectileData), nameof(ProjectileData.Length))] =
+            "The visible length of the bolt, in combat units. Zero uses the built-in length.",
+        [(typeof(ProjectileData), nameof(ProjectileData.Width))] =
+            "The visible width of the bolt, in combat units. Zero uses the built-in width.",
+        [(typeof(ProjectileData), nameof(ProjectileData.LifetimeSeconds))] =
+            "How long a traveling projectile with an authored speed remains visible.",
+        [(typeof(ProjectileData), nameof(ProjectileData.EffectDurationSeconds))] =
+            "How long the shot effect remains visible. A positive value takes precedence over its lifetime.",
+        [(typeof(ProjectileData), nameof(ProjectileData.ShieldImpactSoundPaths))] =
+            "The clips this projectile can play when it hits shields.",
+        [(typeof(ProjectileData), nameof(ProjectileData.HullImpactSoundPaths))] =
+            "The clips this projectile can play when it hits the hull.",
+        [(typeof(CombatEffect), nameof(CombatEffect.FramePaths))] =
+            "The images that make up the effect animation, in playback order.",
+        [(typeof(CombatEffect), nameof(CombatEffect.ModelPath))] =
+            "A GLB that supplies the 3D artwork for this effect.",
+        [(typeof(CombatEffect), nameof(CombatEffect.Size))] =
+            "The effect's scale multiplier. 1 uses the original size.",
+        [(typeof(CombatEffect), nameof(CombatEffect.DurationSeconds))] =
+            "How long the effect plays, in seconds. Leave blank for the built-in duration.",
+        [(typeof(CombatEffect), nameof(CombatEffect.OriginX))] =
+            "The horizontal anchor that aligns the animation with the impact point.",
+        [(typeof(CombatEffect), nameof(CombatEffect.OriginY))] =
+            "The vertical anchor that aligns the animation with the impact point.",
+        [(typeof(ProjectileImpactEffect), nameof(ProjectileImpactEffect.CapitalShipsOnly))] =
+            "Limits this effect to impacts on capital ships.",
+        [(typeof(ShipModel), nameof(ShipModel.Scale))] =
+            "The size of the ship model in combat. 1 uses the model's original scale.",
+        [(typeof(ShipModel), nameof(ShipModel.HyperspaceVariantOffset))] =
+            "Selects a variation of the model's arrival and departure animations.",
+        [(typeof(ShipModel), nameof(ShipModel.HighDetailSpritePaths))] =
+            "The squadron images used closest to the battle camera, in display order.",
+        [(typeof(ShipModel), nameof(ShipModel.MediumDetailSpritePaths))] =
+            "The squadron images used at medium distance, in display order.",
+        [(typeof(ShipModel), nameof(ShipModel.LowDetailSpritePaths))] =
+            "The squadron images used farthest from the camera, in display order.",
+        [(typeof(MovementCollisionCylinder), nameof(MovementCollisionCylinder.Diameter))] =
+            "The full horizontal width of the cylinder that keeps moving ships apart.",
+        [(typeof(MovementCollisionCylinder), nameof(MovementCollisionCylinder.Height))] =
+            "The full vertical height of the movement cylinder, centered on the ship's origin.",
+    };
+
+    private static readonly IReadOnlyDictionary<
+        (Type Owner, string Member),
+        string
     > _generationDescriptions = new Dictionary<(Type, string), string>
     {
         [(typeof(StartingOfficerRule), nameof(StartingOfficerRule.OfficerInstanceID))] =
@@ -380,6 +491,35 @@ internal static class ContentPackEditorFieldMetadata
             return "Leave empty to use the built-in video. Changes take effect at the next launch.";
         if (field.Record.Kind == "Regiment" && field.MemberName == "InTransitSmallImagePath")
             return "An optional effect drawn over this troop in the Defense window while it is in transit.";
+        if (field.Record.Kind is nameof(CapitalShip) or nameof(Starfighter))
+        {
+            Type owner = field.ContainerType;
+            if (_shipDescriptions.TryGetValue((owner, field.MemberName), out string shipText))
+                return shipText;
+            if (
+                typeof(ShipComponent).IsAssignableFrom(owner)
+                && _shipDescriptions.TryGetValue(
+                    (typeof(ShipComponent), field.MemberName),
+                    out shipText
+                )
+            )
+                return shipText;
+            if (
+                typeof(CombatEffect).IsAssignableFrom(owner)
+                && _shipDescriptions.TryGetValue(
+                    (typeof(CombatEffect), field.MemberName),
+                    out shipText
+                )
+            )
+                return shipText;
+            foreach (XElement parent in field.XmlElement.Ancestors())
+            {
+                if (parent.Name == nameof(WeaponBank.AccuracyByTarget))
+                    return "The hit chance for this target class, from 0 to 1. It overrides the bank's general accuracy.";
+                if (parent.Name == nameof(ProjectileData.DamageMultiplierByTarget))
+                    return "Multiplies the base damage against this target class. 1 leaves the damage at its base value.";
+            }
+        }
         if (_descriptions.TryGetValue(field.MemberName, out string text))
         {
             string expected = GetExpectedImageDimensions(field);
@@ -701,6 +841,13 @@ internal static class ContentPackEditorFieldMetadata
     internal static ContentPackEditorMediaType GetMediaType(ContentPackEditorField field)
     {
         if (
+            field.MemberName
+            is nameof(ShipComponent.ModelNodePath)
+                or nameof(ShipComponent.DestroyedModelNodePath)
+                or nameof(ShipComponent.ExplosionOriginNodePath)
+        )
+            return ContentPackEditorMediaType.None;
+        if (
             IsShipModelPath(field)
             || field.ContainerType == typeof(CombatEffect)
                 && field.MemberName == nameof(CombatEffect.ModelPath)
@@ -822,6 +969,14 @@ internal static class ContentPackEditorFieldMetadata
             if (owner == typeof(StarfighterBay))
                 return "Capacity";
             if (owner == typeof(WeaponBank) || owner == typeof(ProjectileData))
+                return "Weapons";
+            if (
+                member
+                is nameof(CapitalShip.DetectionRating)
+                    or nameof(CapitalShip.SectorSuppression)
+            )
+                return "Combat";
+            if (member == nameof(CapitalShip.CanDestroyPlanets))
                 return "Weapons";
         }
         if (field.Record.Kind == "Faction")

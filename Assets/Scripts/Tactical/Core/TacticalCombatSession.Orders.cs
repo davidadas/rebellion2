@@ -12,6 +12,10 @@ namespace Rebellion.Tactical
 {
     public sealed partial class TacticalCombatSession
     {
+        private const int _superlaserTravelTicks = 1;
+        internal const float SuperlaserTravelSeconds =
+            _superlaserTravelTicks * TacticalCombatScheduler.PeriodMilliseconds / 1000f;
+
         /// <summary>
         /// Gives selected formations a shared target and separate firing positions.
         /// </summary>
@@ -314,7 +318,10 @@ namespace Rebellion.Tactical
                 return false;
             BattleStation.Fire();
             QueueCommand(new Command(CommandKind.Superlaser, BattleStation.Unit, target));
-            QueueCommand(new Command(CommandKind.Destroy, target, BattleStation.Unit), 1);
+            QueueCommand(
+                new Command(CommandKind.Destroy, target, BattleStation.Unit),
+                _superlaserTravelTicks
+            );
             return true;
         }
 
