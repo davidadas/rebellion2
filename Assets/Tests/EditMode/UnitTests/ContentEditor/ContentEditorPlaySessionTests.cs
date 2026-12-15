@@ -185,21 +185,10 @@ namespace Rebellion.Tests.ContentEditor
         )
         {
             string install = Path.Combine(folder, "installation with spaces");
-            Directory.CreateDirectory(install);
-            File.WriteAllText(Path.Combine(install, executable), "fixture");
-            string managed = Path.Combine(
+            WritePlayer(install, executable);
+            string editorData = WritePlayer(
                 install,
-                Path.GetFileNameWithoutExtension(executable) + "_Data",
-                "Managed"
-            );
-            Directory.CreateDirectory(managed);
-            File.WriteAllText(Path.Combine(managed, "Rebellion.App.dll"), "fixture");
-            string editorManaged = Path.Combine(install, "rebellion2-editor_Data", "Managed");
-            Directory.CreateDirectory(editorManaged);
-            File.WriteAllText(Path.Combine(editorManaged, "Rebellion.App.dll"), "fixture");
-            File.WriteAllText(
-                Path.Combine(install, "rebellion2-editor" + Path.GetExtension(executable)),
-                "fixture"
+                "rebellion2-editor" + Path.GetExtension(executable)
             );
             File.WriteAllText(
                 Path.Combine(install, "uninstaller" + Path.GetExtension(executable)),
@@ -214,15 +203,65 @@ namespace Rebellion.Tests.ContentEditor
                     GameDifficulty.Easy
                 )
             );
-            var info = session.CreateStartInfo(
-                Path.Combine(install, "rebellion2-editor_Data"),
-                platform
-            );
+            var info = session.CreateStartInfo(editorData, platform);
             Assert.AreEqual(Path.Combine(install, executable), info.FileName);
             Assert.IsFalse(info.UseShellExecute);
             CollectionAssert.Contains(info.ArgumentList, session.RequestPath);
             CollectionAssert.Contains(info.ArgumentList, session.ProfilePath);
             CollectionAssert.Contains(info.ArgumentList, project.ContentRootPath);
+        }
+
+        [TestCase(0, "couldn't find Rebellion 2", "from the full game installation")]
+        [TestCase(
+            2,
+            "found more than one copy of Rebellion 2",
+            "from a folder with only one copy of the game"
+        )]
+        public async Task CreateStartInfo_InvalidGameCount_ExplainsHowToOpenTheEditorAsync(
+            int gameCount,
+            string problem,
+            string correction
+        )
+        {
+            string install = Path.Combine(folder, "installation");
+            string editorData = WritePlayer(install, "rebellion2-editor.exe");
+            for (int index = 0; index < gameCount; index++)
+                WritePlayer(install, $"rebellion2-{index}.exe");
+
+            using ContentEditorPlaySession session = await ContentEditorPlaySession.PrepareAsync(
+                project,
+                new ContentEditorPlayOptions(
+                    project.Definition.DefaultScenarioID,
+                    project.GetFactionOptions().Keys.First(),
+                    GameSize.Small,
+                    GameDifficulty.Easy
+                )
+            );
+
+            IOException error = Assert.Throws<IOException>(() =>
+                session.CreateStartInfo(editorData, RuntimePlatform.WindowsPlayer)
+            );
+            StringAssert.Contains(problem, error.Message);
+            StringAssert.Contains(correction, error.Message);
+        }
+
+        /// <summary>
+        /// Writes the files that identify a desktop player in the test installation.
+        /// </summary>
+        /// <param name="install">The fixture's installation directory.</param>
+        /// <param name="executable">The player executable's filename.</param>
+        /// <returns>The player's data directory.</returns>
+        private static string WritePlayer(string install, string executable)
+        {
+            string data = Path.Combine(
+                install,
+                Path.GetFileNameWithoutExtension(executable) + "_Data"
+            );
+            string managed = Path.Combine(data, "Managed");
+            Directory.CreateDirectory(managed);
+            File.WriteAllText(Path.Combine(managed, "Rebellion.App.dll"), "fixture");
+            File.WriteAllText(Path.Combine(install, executable), "fixture");
+            return data;
         }
     }
 }

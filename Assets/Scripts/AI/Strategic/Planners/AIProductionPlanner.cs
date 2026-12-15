@@ -7,6 +7,7 @@ using Rebellion.AI.Scorers;
 using Rebellion.Game;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Research;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 using Rebellion.SceneGraph;
@@ -2223,12 +2224,12 @@ namespace Rebellion.AI.Planners
         private static int GetMaximumPrimaryWeaponStrength(CapitalShip capitalShip)
         {
             int maximumStrength = 0;
-            foreach (PrimaryWeaponArc weaponArc in CapitalShip.PrimaryWeaponArcs)
+            foreach (TacticalWeaponArc weaponArc in CapitalShip.WeaponArcs)
             {
                 int strength =
-                    GetWeaponCount(capitalShip, PrimaryWeaponType.Turbolaser, weaponArc)
-                    + GetWeaponCount(capitalShip, PrimaryWeaponType.IonCannon, weaponArc)
-                    + GetWeaponCount(capitalShip, PrimaryWeaponType.LaserCannon, weaponArc);
+                    GetWeaponCount(capitalShip, HardpointWeaponType.Turbolaser, weaponArc)
+                    + GetWeaponCount(capitalShip, HardpointWeaponType.IonCannon, weaponArc)
+                    + GetWeaponCount(capitalShip, HardpointWeaponType.LaserCannon, weaponArc);
                 maximumStrength = Math.Max(maximumStrength, strength);
             }
 
@@ -2244,21 +2245,9 @@ namespace Rebellion.AI.Planners
         /// <returns>The weapon count, or zero when no value is defined.</returns>
         private static int GetWeaponCount(
             CapitalShip capitalShip,
-            PrimaryWeaponType weaponType,
-            PrimaryWeaponArc weaponArc
-        )
-        {
-            int weaponArcIndex = (int)weaponArc;
-            if (
-                capitalShip?.PrimaryWeapons == null
-                || !capitalShip.PrimaryWeapons.TryGetValue(weaponType, out int[] values)
-                || values == null
-                || weaponArcIndex >= values.Length
-            )
-                return 0;
-
-            return values[weaponArcIndex];
-        }
+            HardpointWeaponType weaponType,
+            TacticalWeaponArc weaponArc
+        ) => capitalShip?.GetWeaponStrength(weaponType, weaponArc) ?? 0;
 
         /// <summary>
         /// Returns the unlocked starfighter technology for a fleet demand.

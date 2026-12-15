@@ -903,13 +903,13 @@ namespace Rebellion.Tests.Game.Galaxy
         }
 
         [Test]
-        public void AddChild_OpposingStarfighterOwner_PreservesBothOwners()
+        public void AddChild_OpposingStarfighterOwner_RejectsStationing()
         {
             Starfighter starfighter = new Starfighter { OwnerInstanceID = "FNEMP1" };
 
-            _planet.AddChild(starfighter);
-
-            CollectionAssert.Contains(_planet.GetChildren<Starfighter>(), starfighter);
+            Assert.IsFalse(_planet.CanAcceptChild(starfighter));
+            Assert.Throws<SceneAccessException>(() => _planet.AddChild(starfighter));
+            CollectionAssert.DoesNotContain(_planet.GetChildren<Starfighter>(), starfighter);
             Assert.AreEqual("FNALL1", _planet.OwnerInstanceID);
             Assert.AreEqual("FNEMP1", starfighter.OwnerInstanceID);
         }

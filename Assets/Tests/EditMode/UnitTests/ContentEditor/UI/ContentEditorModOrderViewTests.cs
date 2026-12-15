@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using NUnit.Framework;
 using UnityEngine;
@@ -11,6 +12,56 @@ namespace Rebellion.Tests.ContentEditor.UI
     public sealed class ContentEditorModOrderViewTests : ContentEditorViewTestBase
     {
         private const float _rowPitch = SortableRowView.RowHeight + SortableRowView.Gap;
+
+        [Test]
+        public void Apply_SaveFails_ProvidesCorrectionAndPreservesProposedOrder()
+        {
+            var (dialog, _) = OpenLoadOrder();
+            Exception reported = null;
+            int corrections = 0;
+            var gamePack = new ContentPackDefinition { ID = "gamePack", Version = "1.0.0" };
+            dialog.Close();
+            dialog.Show(
+                "Test game pack",
+                new[] { "first", "second" }
+                    .Select(id => ContentModDefinition.Create(id, "1.0.0", id, gamePack))
+                    .ToArray(),
+                _ => throw new InvalidOperationException("The enabled mods changed."),
+                exception =>
+                {
+                    reported = exception;
+                    corrections++;
+                }
+            );
+            SortableRowView first = dialog
+                .GetComponentsInChildren<SortableRowView>()
+                .Single(row => row.ItemID == "first");
+            first.onClick.Invoke();
+            dialog
+                .GetComponentsInChildren<Button>()
+                .Single(button => button.name == "Move later")
+                .onClick.Invoke();
+            Button apply = dialog
+                .GetComponentsInChildren<Button>()
+                .Single(button => button.name == "Apply");
+            Assert.That(apply.interactable, Is.True);
+            apply.onClick.Invoke();
+
+            dialog
+                .GetComponentInChildren<ActionNoticeView>()
+                .GetComponent<Button>()
+                .onClick.Invoke();
+            Assert.That(corrections, Is.EqualTo(2));
+            Assert.That(reported?.Message, Is.EqualTo("The enabled mods changed."));
+            Assert.That(dialog.gameObject.activeSelf, Is.True);
+            Assert.That(
+                dialog
+                    .GetComponentsInChildren<SortableRowView>()
+                    .OrderByDescending(row => row.Rect.anchoredPosition.y)
+                    .Select(row => row.ItemID),
+                Is.EqualTo(new[] { "second", "first" })
+            );
+        }
 
         [Test]
         public void BeginDrag_ScaledList_KeepsTheBarsScreenHeight()

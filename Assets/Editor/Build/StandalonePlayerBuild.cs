@@ -64,13 +64,12 @@ public static class StandalonePlayerBuild
 
         try
         {
-            string builtPlayerPath = BuildPlayer(
+            string builtPlayerPath = BuildPlayerWithEditor(
                 target,
                 outputPath,
                 enableDiagnostics: false,
                 enableAnalytics: false
             );
-            ContentPackEditorBuild.BuildBesideGame(target, builtPlayerPath, false);
             LaunchPlayer(target, builtPlayerPath, contentPath);
         }
         finally
@@ -131,16 +130,11 @@ public static class StandalonePlayerBuild
 #if UNITY_STANDALONE_OSX
             ApplyBuildArchitecture(target);
 #endif
-            string builtPlayerPath = BuildPlayer(
+            BuildPlayerWithEditor(
                 target,
                 outputPath,
                 HasArgument(_enableDiagnosticsArgument),
                 HasArgument(_enableAnalyticsArgument)
-            );
-            ContentPackEditorBuild.BuildBesideGame(
-                target,
-                builtPlayerPath,
-                HasArgument(_enableDiagnosticsArgument)
             );
         }
         finally
@@ -153,6 +147,39 @@ public static class StandalonePlayerBuild
             }
 #endif
         }
+    }
+
+    /// <summary>
+    /// Builds the game and companion editor in the order required by each desktop package layout.
+    /// Windows and Linux build the game last so game-level post-processing owns their shared output
+    /// directory. macOS embeds and signs the editor only after the game application exists.
+    /// </summary>
+    /// <param name="target">The desktop platform to build.</param>
+    /// <param name="outputPath">The requested game player artifact path.</param>
+    /// <param name="enableDiagnostics">Whether the built players may report engine diagnostics.</param>
+    /// <param name="enableAnalytics">Whether the game player may send opted-in analytics.</param>
+    /// <returns>The platform-correct game player artifact path.</returns>
+    private static string BuildPlayerWithEditor(
+        BuildTarget target,
+        string outputPath,
+        bool enableDiagnostics,
+        bool enableAnalytics
+    )
+    {
+        Rebellion.Util.IO.EosBuildConfiguration.ValidateSource(target);
+
+        if (target != BuildTarget.StandaloneOSX)
+            ContentPackEditorBuild.BuildBesideGame(target, outputPath, enableDiagnostics);
+
+        string builtPlayerPath = BuildPlayer(
+            target,
+            outputPath,
+            enableDiagnostics,
+            enableAnalytics
+        );
+        if (target == BuildTarget.StandaloneOSX)
+            ContentPackEditorBuild.BuildBesideGame(target, builtPlayerPath, enableDiagnostics);
+        return builtPlayerPath;
     }
 
 #if UNITY_STANDALONE_OSX
@@ -203,7 +230,7 @@ public static class StandalonePlayerBuild
         outputPath = NormalizeOutputPath(target, outputPath);
         ContentPackEditorBuild.PrepareGameBuild(target, outputPath);
         UIBuilderMenu.BuildRuntimeUI();
-        return BuildGeneratedPlayer(
+        string builtPlayerPath = BuildGeneratedPlayer(
             target,
             outputPath,
             enableDiagnostics,
@@ -216,6 +243,8 @@ public static class StandalonePlayerBuild
                 )
                 .ToArray()
         );
+        Rebellion.Util.IO.EosBuildConfiguration.ValidateBuiltPlayer(target, builtPlayerPath);
+        return builtPlayerPath;
     }
 
     /// <summary>
@@ -398,17 +427,17 @@ public static class StandalonePlayerBuild
     /// </summary>
     /// <param name="target">The platform being packaged.</param>
     /// <param name="outputPath">The built player artifact path.</param>
-    internal static void CopyLegalDocuments(UnityEditor.BuildTarget target, string outputPath)
+    internal static void CopyLegalDocuments(BuildTarget target, string outputPath)
     {
         string root =
-            target == UnityEditor.BuildTarget.StandaloneOSX
+            target == BuildTarget.StandaloneOSX
                 ? Path.Combine(outputPath, "Contents", "Resources")
                 : Path.GetDirectoryName(outputPath);
         string destination = Path.Combine(root, "Legal");
         Directory.CreateDirectory(destination);
         foreach (string name in new[] { "EULA.txt", "Privacy.txt" })
             File.Copy(
-                Path.Combine(UnityEngine.Application.dataPath, "Legal", name),
+                Path.Combine(Application.dataPath, "Legal", name),
                 Path.Combine(destination, name),
                 true
             );

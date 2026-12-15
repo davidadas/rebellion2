@@ -36,11 +36,13 @@ namespace Rebellion.Gameplay
         /// <param name="fleets">The fleets on the withdrawing side.</param>
         /// <param name="planet">The combat planet.</param>
         /// <param name="ownerInstanceId">The withdrawing owner identifier.</param>
+        /// <param name="participatingFighters">The captured squadrons if the battle continued from interactive combat.</param>
         /// <returns>True when the side can withdraw.</returns>
         internal bool CanAutomaticallyWithdraw(
             IReadOnlyList<Fleet> fleets,
             Planet planet,
-            string ownerInstanceId
+            string ownerInstanceId,
+            IReadOnlyList<Starfighter> participatingFighters = null
         )
         {
             Faction faction =
@@ -55,7 +57,12 @@ namespace Rebellion.Gameplay
                     && planet.GetInstanceID() == faction.HQInstanceID
                 )
                 || !_spaceCombatQueries
-                    .GetWithdrawalPlan(fleets, planet, ownerInstanceId)
+                    .GetWithdrawalPlan(
+                        fleets,
+                        planet,
+                        ownerInstanceId,
+                        participatingFighters: participatingFighters
+                    )
                     .CanWithdraw
             )
                 return false;
@@ -117,6 +124,7 @@ namespace Rebellion.Gameplay
         /// <param name="attackerRetreated">Whether the withdrawing side initiated the encounter.</param>
         /// <param name="origin">The planet where withdrawal began.</param>
         /// <param name="tacticallyWithdrawnUnits">The units that escaped tactical combat.</param>
+        /// <param name="participatingFighters">The captured squadrons if the battle continued from interactive combat.</param>
         /// <returns>The reserved strategic withdrawal plan.</returns>
         internal SpaceCombatWithdrawalPlan ResolveAutomaticWithdrawal(
             SpaceCombatResult result,
@@ -124,7 +132,8 @@ namespace Rebellion.Gameplay
             string ownerInstanceId,
             bool attackerRetreated,
             Planet origin,
-            ISet<ISceneNode> tacticallyWithdrawnUnits
+            ISet<ISceneNode> tacticallyWithdrawnUnits,
+            IReadOnlyList<Starfighter> participatingFighters = null
         )
         {
             if (result == null)
@@ -134,7 +143,8 @@ namespace Rebellion.Gameplay
                 fleets,
                 origin,
                 ownerInstanceId,
-                tacticallyWithdrawnUnits
+                tacticallyWithdrawnUnits,
+                participatingFighters
             );
             RecordWithdrawalOutcomes(
                 result,
@@ -143,36 +153,10 @@ namespace Rebellion.Gameplay
                 ownerInstanceId,
                 attackerRetreated,
                 origin,
-                tacticallyWithdrawnUnits
+                tacticallyWithdrawnUnits,
+                participatingFighters
             );
             return plan;
-        }
-
-        /// <summary>
-        /// Places surviving fighters aboard reserved carriers after releasing reassigned bays.
-        /// </summary>
-        /// <param name="assignments">The reserved fighter-to-carrier assignments.</param>
-        internal void ApplyFighterRecovery(
-            IReadOnlyDictionary<Starfighter, CapitalShip> assignments
-        )
-        {
-            if (assignments == null)
-                return;
-
-            List<KeyValuePair<Starfighter, CapitalShip>> transfers = assignments
-                .Where(assignment =>
-                    !ReferenceEquals(
-                        assignment.Key.GetParentOfType<CapitalShip>(),
-                        assignment.Value
-                    )
-                )
-                .ToList();
-            foreach (KeyValuePair<Starfighter, CapitalShip> assignment in transfers)
-                _game.DetachNode(assignment.Key);
-            foreach (KeyValuePair<Starfighter, CapitalShip> assignment in transfers)
-            {
-                _game.AttachNode(assignment.Key, assignment.Value);
-            }
         }
 
         /// <summary>
@@ -185,6 +169,7 @@ namespace Rebellion.Gameplay
         /// <param name="attackerRetreated">Whether the withdrawing side initiated the encounter.</param>
         /// <param name="origin">The combat planet.</param>
         /// <param name="eligibleUnits">The tactical candidates, or null for a manual order.</param>
+        /// <param name="participatingFighters">The captured squadrons if the battle continued from interactive combat.</param>
         private static void RecordWithdrawalOutcomes(
             SpaceCombatResult result,
             SpaceCombatWithdrawalPlan plan,
@@ -192,15 +177,18 @@ namespace Rebellion.Gameplay
             string ownerInstanceId,
             bool attackerRetreated,
             Planet origin,
-            ISet<ISceneNode> eligibleUnits
+            ISet<ISceneNode> eligibleUnits,
+            IReadOnlyList<Starfighter> participatingFighters = null
         )
         {
             List<CapitalShip> ships = SpaceCombatWithdrawalPlanner.GetParticipatingShips(fleets);
-            List<Starfighter> fighters = SpaceCombatWithdrawalPlanner.GetParticipatingFighters(
-                ships,
-                origin,
-                ownerInstanceId
-            );
+            IReadOnlyList<Starfighter> fighters =
+                participatingFighters
+                ?? SpaceCombatWithdrawalPlanner.GetParticipatingFighters(
+                    ships,
+                    origin,
+                    ownerInstanceId
+                );
             List<CapitalShip> evaluatedShips = FilterEvaluated(ships, eligibleUnits);
             List<Starfighter> evaluatedFighters = FilterEvaluated(fighters, eligibleUnits);
             List<CapitalShip> lostShips = evaluatedShips
@@ -230,12 +218,12 @@ namespace Rebellion.Gameplay
 
             if (attackerRetreated)
                 result.AttackerOutcome = plan.CanWithdraw
-                    ? SpaceCombatSideOutcome.Withdrawn
-                    : SpaceCombatSideOutcome.Destroyed;
+                    ? SpaceCombatResult.SideOutcome.Withdrawn
+                    : SpaceCombatResult.SideOutcome.Destroyed;
             else
                 result.DefenderOutcome = plan.CanWithdraw
-                    ? SpaceCombatSideOutcome.Withdrawn
-                    : SpaceCombatSideOutcome.Destroyed;
+                    ? SpaceCombatResult.SideOutcome.Withdrawn
+                    : SpaceCombatResult.SideOutcome.Destroyed;
         }
 
         /// <summary>

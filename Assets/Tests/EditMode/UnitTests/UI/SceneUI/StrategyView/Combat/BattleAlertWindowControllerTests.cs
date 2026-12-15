@@ -11,6 +11,7 @@ using Rebellion.Game.Messages;
 using Rebellion.Game.Results;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
+using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -94,9 +95,9 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
                 DefenderFleet = opponentFleet,
                 AttackerOwnerInstanceID = _playerFactionId,
                 DefenderOwnerInstanceID = _opponentFactionId,
-                Winner = CombatSide.Defender,
-                AttackerOutcome = SpaceCombatSideOutcome.Withdrawn,
-                DefenderOutcome = SpaceCombatSideOutcome.Active,
+                Winner = SpaceCombatResult.BattleOutcome.Defender,
+                AttackerOutcome = SpaceCombatResult.SideOutcome.Withdrawn,
+                DefenderOutcome = SpaceCombatResult.SideOutcome.Active,
                 AttackerRetreatPlanetInstanceID = _retreatPlanet.InstanceID,
             };
             _rootObject = UIComponentTestHelper.InstantiatePrefab(_strategyViewPrefabPath);
@@ -376,6 +377,152 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
             Assert.IsFalse(_controller.SyncPendingCombatWindow());
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void RenderWindow_TacticalCommandAvailability_RendersAndGatesTakeCommand(
+            bool availability
+        )
+        {
+            BattleAlertWindowView requested = null;
+            _pipeline.ResultsResolved -= _controller.PresentResolvedResults;
+            _controller = CreateController(availability, view => requested = view);
+            _controller.Initialize(_actions);
+            _pipeline.ResultsResolved += _controller.PresentResolvedResults;
+            BattleAlertWindowView view = OpenWindow(out UIWindow window);
+            _controller.RenderWindow(view, window);
+
+            Button takeCommand = FindButton(view, "TakeCommandButtonImage");
+            Assert.IsTrue(takeCommand.gameObject.activeInHierarchy);
+            Assert.AreEqual(availability, takeCommand.IsInteractable());
+            WindowButtonImageTheme artwork = _uiContext
+                .GetPlayerFactionTheme()
+                .StrategyWindows.BattleAlert.TakeCommandButton;
+            Texture expectedTexture = _uiContext.GetTexture(
+                availability ? artwork.UpImagePath : artwork.DisabledImagePath
+            );
+            Assert.AreSame(expectedTexture, takeCommand.GetComponent<RawImage>().texture);
+            takeCommand.onClick.Invoke();
+            Assert.AreSame(availability ? view : null, requested);
+            Assert.IsFalse(_controller.HasCombatResult(view));
+
+            Button autoResolve = FindButton(view, "AutoResolveButtonImage");
+            Assert.IsTrue(autoResolve.gameObject.activeSelf);
+            Assert.IsTrue(autoResolve.interactable);
+            autoResolve.onClick.Invoke();
+            Assert.IsTrue(_controller.HasCombatResult(view));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void RenderWindow_MissingCommandArtwork_KeepsActionsVisible(bool canRespond)
+        {
+            BattleAlertWindowTheme theme = _uiContext
+                .GetPlayerFactionTheme()
+                .StrategyWindows.BattleAlert;
+            WindowButtonImageTheme simulationArtwork = theme.AutoResolveButton;
+            WindowButtonImageTheme tacticalArtwork = theme.TakeCommandButton;
+            try
+            {
+                theme.AutoResolveButton = null;
+                theme.TakeCommandButton = null;
+                _controller = CreateController(true, canSubmitResponse: () => canRespond);
+                _controller.Initialize(_actions);
+                BattleAlertWindowView view = OpenWindow(out UIWindow window);
+
+                _controller.RenderWindow(view, window);
+
+                foreach (
+                    (string name, string text) in new[]
+                    {
+                        ("AutoResolveButtonImage", "Run Simulation"),
+                        ("TakeCommandButtonImage", "Take Command"),
+                    }
+                )
+                {
+                    Button button = FindButton(view, name);
+                    TMP_Text label = button.GetComponentInChildren<TMP_Text>();
+                    Assert.IsTrue(button.gameObject.activeInHierarchy);
+                    Assert.AreEqual(canRespond, button.interactable);
+                    Assert.AreSame(Texture2D.whiteTexture, button.GetComponent<RawImage>().texture);
+                    Assert.AreEqual(text, label.text);
+                }
+            }
+            finally
+            {
+                theme.AutoResolveButton = simulationArtwork;
+                theme.TakeCommandButton = tacticalArtwork;
+            }
+        }
+
+        [Test]
+        public async Task RenderWindow_InFlightCombatResponse_ReenablesSimulationAfterSubmissionAsync()
+        {
+            BattleAlertWindowView view = OpenWindow(out UIWindow window);
+            _controller.RenderWindow(view, window);
+            Button autoResolve = FindButton(view, "AutoResolveButtonImage");
+            _resolutionCompletion = new TaskCompletionSource<SpaceCombatResult>();
+
+            autoResolve.onClick.Invoke();
+            _controller.RenderWindow(view, window);
+
+            Assert.IsTrue(autoResolve.gameObject.activeInHierarchy);
+            Assert.IsFalse(autoResolve.interactable);
+
+            _pending.RequiresBothResponses = true;
+            _pending.AttackerRetreatResponse = false;
+            _resolutionCompletion.SetResult(null);
+            await Task.Yield();
+            _controller.RenderWindow(view, window);
+
+            Assert.IsTrue(autoResolve.gameObject.activeInHierarchy);
+            Assert.IsTrue(autoResolve.interactable);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void ShowTacticalResult_SharedDeliveryInEitherOrder_PresentsOnce(bool sharedFirst)
+        {
+            BattleAlertWindowView view = OpenWindow(out UIWindow _);
+            _pending = null;
+            if (sharedFirst)
+                _pipeline.ProcessResults(new[] { _resolveResult }, processMessages: false);
+
+            _controller.ShowTacticalResult(view, _resolveResult);
+
+            if (!sharedFirst)
+                _pipeline.ProcessResults(new[] { _resolveResult }, processMessages: false);
+            Assert.AreSame(view, _controller.FindWindow());
+            Assert.IsTrue(_controller.HasCombatResult(view));
+            Assert.AreEqual(2, _playedTracks.Count);
+            Assert.AreEqual(1, _stopMusicCount);
+            Assert.AreEqual(1, _actions.RebuildCount);
+            Assert.AreEqual(2, _dirtyCount);
+            Assert.IsFalse(_controller.SyncPendingCombatWindow());
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ShowTacticalResult_RemoteEntryWithoutOrigin_UsesLocalResultWindowOnce(
+            bool existingWindow
+        )
+        {
+            BattleAlertWindowView existing = existingWindow ? OpenWindow(out UIWindow _) : null;
+            _pending = null;
+
+            _controller.ShowTacticalResult(null, _resolveResult);
+            BattleAlertWindowView presented = _controller.FindWindow();
+            _pipeline.ProcessResults(new[] { _resolveResult }, processMessages: false);
+
+            Assert.IsNotNull(presented);
+            if (existingWindow)
+                Assert.AreSame(existing, presented);
+            Assert.IsTrue(_controller.HasCombatResult(presented));
+            Assert.AreEqual(existingWindow ? 2 : 1, _playedTracks.Count);
+            Assert.AreEqual(1, _actions.RebuildCount);
+            Assert.AreSame(presented, _controller.FindWindow());
+            Assert.IsFalse(_controller.SyncPendingCombatWindow());
+        }
+
         [Test]
         public void PresentResolvedResults_DismissedDuplicate_DoesNotReopenOrReplayAudio()
         {
@@ -596,7 +743,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
                 DefenderFleet = opponentFleet,
                 AttackerOwnerInstanceID = _playerFactionId,
                 DefenderOwnerInstanceID = _opponentFactionId,
-                Winner = CombatSide.Defender,
+                Winner = SpaceCombatResult.BattleOutcome.Defender,
             };
 
             _pipeline.ProcessResults(new[] { result }, processMessages: false);
@@ -722,7 +869,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
                 PerspectiveOwnerInstanceID = _playerFactionId,
                 AttackerOwnerInstanceID = _playerFactionId,
                 DefenderOwnerInstanceID = _opponentFactionId,
-                Winner = CombatSide.Defender,
+                Winner = SpaceCombatResult.BattleOutcome.Defender,
                 Title = "Battle at Corellia",
                 Body = "The defending fleet was victorious.",
             };
@@ -881,8 +1028,15 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
         /// <summary>
         /// Creates controller.
         /// </summary>
+        /// <param name="takeCommandAvailability">Whether Take Command accepts input.</param>
+        /// <param name="takeCommand">Receives an admitted tactical request.</param>
+        /// <param name="canSubmitResponse">Gets whether the session can submit battle responses.</param>
         /// <returns>The created controller.</returns>
-        private BattleAlertWindowController CreateController()
+        private BattleAlertWindowController CreateController(
+            bool takeCommandAvailability = false,
+            Action<BattleAlertWindowView> takeCommand = null,
+            Func<bool> canSubmitResponse = null
+        )
         {
             return new BattleAlertWindowController(
                 () => _pending != null,
@@ -905,7 +1059,10 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
                 _windowManager,
                 () => new Vector2Int(141, 73),
                 window => _windowManager.DestroyWindow(window),
-                () => _dirtyCount++
+                () => _dirtyCount++,
+                () => takeCommandAvailability,
+                takeCommand,
+                canSubmitResponse
             );
         }
 

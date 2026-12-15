@@ -9,7 +9,7 @@ using UnityEngine;
 /// <summary>
 /// Manages the Options menu.
 /// </summary>
-public sealed class OptionsMenuController : ICancelable, IDisposable
+public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
 {
     private readonly OptionsMenuView _prefab;
     private readonly Transform _windowParent;
@@ -26,6 +26,8 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
     private readonly ContentPack _contentPack;
     private readonly IReadOnlyList<InstalledContentPack> _availablePacks;
     private readonly bool _showModsTab;
+    private readonly bool _allowSaveLoad;
+    private readonly bool _inTacticalCombat;
 
     private readonly OptionsSettingsSession _settingsSession;
     private readonly OptionsBindingSession _bindingSession;
@@ -45,6 +47,8 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
     private bool _persistencePending;
     private int _selectedPackIndex = -1;
     private ContentFileResolver _selectedModResolver;
+    private IReadOnlyList<ContentModDefinition> _orderedModChoices =
+        Array.Empty<ContentModDefinition>();
     private string[] _pendingModOrder;
     private IReadOnlyDictionary<string, IReadOnlyList<string>> _selectedModOverrides;
     private string _selectedPackError = string.Empty;
@@ -53,6 +57,7 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
     private readonly HashSet<string> _selectedDisabledModIDs = new HashSet<string>(
         StringComparer.Ordinal
     );
+    private readonly HashSet<string> _initialDisabledModIDs = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Returns whether the Options menu is open.
@@ -74,6 +79,8 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
     /// <param name="saveGameManager">The save-game persistence service.</param>
     /// <param name="showModsTab">Whether the owning scene exposes content management.</param>
     /// <param name="getSavedGames">Lists saves through the active persistence owner's role visibility policy.</param>
+    /// <param name="allowSaveLoad">Whether the owning interaction permits saved-game operations.</param>
+    /// <param name="inTacticalCombat">Whether this menu belongs to a space battle.</param>
     public OptionsMenuController(
         OptionsMenuView prefab,
         Transform windowParent,
@@ -86,7 +93,9 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
         Action markDirty,
         SaveGameManager saveGameManager,
         bool showModsTab = true,
-        Func<IReadOnlyList<SaveGameEntry>> getSavedGames = null
+        Func<IReadOnlyList<SaveGameEntry>> getSavedGames = null,
+        bool allowSaveLoad = true,
+        bool inTacticalCombat = false
     )
     {
         _prefab = prefab;
@@ -102,12 +111,31 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
         _saveGameManager =
             saveGameManager ?? throw new ArgumentNullException(nameof(saveGameManager));
         _showModsTab = showModsTab;
+        _allowSaveLoad = allowSaveLoad;
+        _inTacticalCombat = inTacticalCombat;
         _getSavedGames = getSavedGames ?? (() => _saveGameManager.GetSavedGames());
         _contentAssets = _bootstrap.GetContentAssets();
         ContentPack contentPack = _bootstrap.GetContentPack();
         _contentPack = contentPack;
+        UserContentSettings contentSelection = _bootstrap.GetUserSettingsManager().Settings.Content;
         _availablePacks = _showModsTab
-            ? ContentPackLoader.DiscoverInstalledPacks(contentPack.ContentRootPath)
+            ? ContentPackLoader.DiscoverInstalledPacks(
+                contentPack.ContentRootPath,
+                new[]
+                {
+                    new ContentPackDependency
+                    {
+                        ID = contentSelection.ActivePackID,
+                        Version = contentSelection.GetPackVersion(contentSelection.ActivePackID),
+                    },
+                    new ContentPackDependency
+                    {
+                        ID = contentPack.Definition.ID,
+                        Version = contentPack.Definition.Version,
+                    },
+                },
+                includeInstalledReleases: true
+            )
             : new[]
             {
                 new InstalledContentPack(
@@ -241,14 +269,27 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
         if (_window == null || _view == null)
             return;
 
-        bool finiteTorpedoesLocked =
-            _bootstrap.GetGameSessionManager()?.HasCoordinatedSession == true;
+        string recoveryMessage =
+            _activeTab == OptionsMenuTab.Mods && string.IsNullOrEmpty(_statusMessage)
+                ? _bootstrap.ContentRecoveryMessage
+                : null;
+        string statusMessage = recoveryMessage ?? _statusMessage;
+        OptionsModRow[] mods = BuildModRows().ToArray();
+        if (
+            _activeTab == OptionsMenuTab.Mods
+            && string.IsNullOrEmpty(statusMessage)
+            && (
+                IsContentSelectionDirty()
+                || mods.Any(mod => !mod.HasError && mod.Enabled != mod.Loaded)
+            )
+        )
+            statusMessage = "Pending Apply";
+        GameRoot activeGame = GetActiveGame();
         Dictionary<UserGameplayOption, bool> gameplayStates = _settingsSession.GetGameplayStates();
-        if (finiteTorpedoesLocked)
-            gameplayStates[UserGameplayOption.FiniteStarfighterTorpedoes] = _bootstrap
-                .GetGameSessionManager()
-                .GetActiveGame()
-                .Summary.FiniteStarfighterTorpedoes;
+        if (activeGame != null)
+            gameplayStates[UserGameplayOption.FiniteStarfighterTorpedoes] = activeGame
+                .Summary
+                .FiniteStarfighterTorpedoes;
         _view.Render(
             new OptionsMenuRenderData(
                 _window.X,
@@ -261,7 +302,7 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
                 _bindingSession.Rows,
                 _saveSlots,
                 _selectedSlot,
-                HasActiveGame(),
+                activeGame != null,
                 CanSaveGame(),
                 _bindingSession.ListeningRow,
                 _bindingSession.ListeningSecondary,
@@ -271,22 +312,17 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
                 _settingsSession.GetUserInterfaceStates(),
                 _settingsSession.UserInterface.IdleBarLocation,
                 _settingsSession.Gameplay.GameLaunchSpeed,
-                BuildModRows().ToArray(),
+                mods,
                 GetSelectedPack()?.DisplayName ?? _bootstrap.GetContentPack().Definition.ID,
                 _showModsTab,
                 _settingsSession.GetGraphicsValues(),
                 _settingsSession.Analytics.IsEnabled,
-                string.IsNullOrEmpty(_statusMessage) && _activeTab == OptionsMenuTab.Mods
-                    ? _bootstrap.ContentRecoveryMessage
-                    : _statusMessage,
-                _statusIsError
-                    || (
-                        string.IsNullOrEmpty(_statusMessage)
-                        && _activeTab == OptionsMenuTab.Mods
-                        && _bootstrap.ContentRecoveryMessage != null
-                    ),
-                chatSoundsEnabled: _settingsSession.Audio.ChatSoundsEnabled,
-                finiteTorpedoesLocked: finiteTorpedoesLocked
+                statusMessage,
+                _statusIsError || recoveryMessage != null,
+                canLoad: _allowSaveLoad,
+                inputSettings: _settingsSession.Input,
+                inTacticalCombat: _inTacticalCombat,
+                chatSoundsEnabled: _settingsSession.Audio.ChatSoundsEnabled
             )
         );
     }
@@ -308,10 +344,11 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
         ContentPack activePack = _bootstrap.GetContentPack();
         var loadedReleases =
             activePack.Definition.ID == GetSelectedPack()?.ID
+            && activePack.Definition.Version == GetSelectedPack()?.Definition?.Version
                 ? activePack.FileResolver.Mods.Select(mod => (mod.ID, mod.Version)).ToHashSet()
                 : new HashSet<(string, string)>();
-        var selectedOrder = resolver
-            .Mods.Select((mod, index) => (mod.ID, Index: index + 1))
+        var selectedOrder = _orderedModChoices
+            .Select((mod, index) => (mod.ID, Index: index + 1))
             .ToDictionary(entry => entry.ID, entry => entry.Index, StringComparer.Ordinal);
         var issues = resolver.ModIssues.ToLookup(issue => issue.ID, StringComparer.Ordinal);
         var overrides = _selectedModOverrides ??= resolver.DescribeModOverrides();
@@ -336,12 +373,12 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
                     .ModIssues.Where(issue => !available.Contains(issue.ID))
                     .Select(issue => new OptionsModRow(
                         issue.ID,
-                        string.Empty,
+                        issue.RequiredVersion ?? string.Empty,
                         issue.DisplayName,
-                        issue.IsDuplicate && !disabledIDs.Contains(issue.ID),
+                        (issue.IsDuplicate || issue.IsMissing) && !disabledIDs.Contains(issue.ID),
                         false,
                         issue.Message,
-                        canToggleWithoutVersion: issue.IsDuplicate
+                        canToggleWithoutVersion: issue.IsDuplicate || issue.IsMissing
                     ))
             );
     }
@@ -364,24 +401,24 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
     }
 
     /// <summary>
-    /// Moves an active mod to a new position within the pending order.
+    /// Moves a compatible mod while retaining the priority of unresolved entries.
     /// </summary>
     /// <param name="modID">The selected stable mod ID.</param>
     /// <param name="destination">The requested one-based load position after the move.</param>
     private void HandleModMove(string modID, int destination)
     {
-        IReadOnlyList<ContentModDefinition> mods = _selectedModResolver?.Mods;
         InstalledContentPack pack = GetSelectedPack();
-        if (mods == null || pack == null)
+        if (pack == null)
             return;
 
-        string[] ids = mods.Select(mod => mod.ID).ToArray();
+        IReadOnlyList<string> preferredOrder = GetPendingModOrder(pack.ID);
+        string[] ids = _orderedModChoices.Select(mod => mod.ID).ToArray();
         int from = Array.IndexOf(ids, modID);
         int to = destination - 1;
         if (from < 0 || to < 0 || to >= ids.Length || from == to)
             return;
 
-        string restriction = ContentModLoadOrder.GetMoveRestriction(mods, from, to);
+        string restriction = ContentModLoadOrder.GetMoveRestriction(_orderedModChoices, from, to);
         if (restriction.Length != 0)
         {
             SetStatus(restriction, true);
@@ -394,7 +431,7 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
         else
             Array.Copy(ids, to, ids, to + 1, from - to);
         ids[to] = moved;
-        _pendingModOrder = ids;
+        _pendingModOrder = ContentModLoadOrder.MergePriority(ids, preferredOrder);
         RefreshSelectedModResolver();
         MarkDirty();
     }
@@ -407,17 +444,24 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
     /// <returns>The blocking rule, or an empty string for a permitted move.</returns>
     private string GetModMoveRestriction(int origin, int destination)
     {
-        IReadOnlyList<ContentModDefinition> mods = _selectedModResolver?.Mods;
-        if (
-            mods == null
-            || origin <= 0
-            || origin > mods.Count
-            || destination <= 0
-            || destination > mods.Count
-        )
+        IReadOnlyList<ContentModDefinition> mods = _orderedModChoices;
+        if (origin <= 0 || origin > mods.Count || destination <= 0 || destination > mods.Count)
             return string.Empty;
         return ContentModLoadOrder.GetMoveRestriction(mods, origin - 1, destination - 1);
     }
+
+    /// <summary>
+    /// Resolves the displayed priority using the same ordering rules for every compatible mod.
+    /// </summary>
+    /// <param name="preferredOrder">The staged or saved priority.</param>
+    /// <returns>The compatible mod choices that can be ordered.</returns>
+    private IReadOnlyList<ContentModDefinition> GetModPriority(
+        IReadOnlyList<string> preferredOrder
+    ) =>
+        ContentModLoadOrder.OrderAvailable(
+            _selectedModResolver?.AvailableMods ?? Array.Empty<ContentModDefinition>(),
+            preferredOrder
+        );
 
     /// <summary>
     /// Gets the order to use when previewing or applying a selected pack.
@@ -427,7 +471,12 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
     private IReadOnlyList<string> GetPendingModOrder(string packID)
     {
         return _pendingModOrder
-            ?? _bootstrap.GetUserSettingsManager().Settings.Content.GetModLoadOrder(packID);
+            ?? _bootstrap
+                .GetUserSettingsManager()
+                .Settings.Content.GetPreferredModOrder(
+                    packID,
+                    GetSelectedPack()?.Definition?.Version
+                );
     }
 
     /// <summary>
@@ -456,9 +505,12 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
                 : 0;
         int nextIndex =
             (currentIndex + Math.Sign(delta) + _availablePacks.Count) % _availablePacks.Count;
-        if (IsModOrderDirty(_bootstrap.GetUserSettingsManager().Settings.Content))
+        if (
+            IsModOrderDirty(_bootstrap.GetUserSettingsManager().Settings.Content)
+            || !_selectedDisabledModIDs.SetEquals(_initialDisabledModIDs)
+        )
             RequestConfirm(
-                "Discard the unapplied mod order for this pack?",
+                "Discard the unapplied mod changes for this pack?",
                 () => SelectPack(nextIndex)
             );
         else
@@ -473,8 +525,45 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
     {
         _pendingModOrder = null;
         _selectedPackIndex = index;
+        _selectedDisabledModIDs.Clear();
+        _selectedDisabledModIDs.UnionWith(
+            _bootstrap.GetUserSettingsManager().Settings.Content.DisabledModIDs
+                ?? Array.Empty<string>()
+        );
         RefreshSelectedModResolver();
+        RestoreAppliedModSelection();
+        _initialDisabledModIDs.Clear();
+        _initialDisabledModIDs.UnionWith(_selectedDisabledModIDs);
         MarkDirty();
+    }
+
+    /// <summary>
+    /// Loads the selected release's pending choices from the shared content preferences.
+    /// </summary>
+    private void RestoreAppliedModSelection()
+    {
+        InstalledContentPack selected = GetSelectedPack();
+        if (selected?.Definition == null || _selectedModResolver == null)
+            return;
+        string[] available = _selectedModResolver
+            .AvailableMods.Select(mod => mod.ID)
+            .Concat(
+                _selectedModResolver
+                    .ModIssues.Where(issue => issue.IsDuplicate || issue.IsMissing)
+                    .Select(issue => issue.ID)
+            )
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        string[] disabled = _bootstrap
+            .GetUserSettingsManager()
+            .Settings.Content.GetDisabledModsForPack(
+                selected.ID,
+                selected.Definition.Version,
+                available
+            );
+        _selectedDisabledModIDs.ExceptWith(available);
+        _selectedDisabledModIDs.UnionWith(disabled);
+        RefreshSelectedModResolver();
     }
 
     /// <summary>
@@ -484,6 +573,7 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
     {
         ContentPack contentPack = _bootstrap.GetContentPack();
         _selectedModOverrides = null;
+        _orderedModChoices = Array.Empty<ContentModDefinition>();
         if (!_showModsTab)
         {
             _selectedPackError = string.Empty;
@@ -497,14 +587,22 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
         if (selectedPack == null || !string.IsNullOrWhiteSpace(_selectedPackError))
             return;
 
+        UserContentSettings content = _bootstrap.GetUserSettingsManager().Settings.Content;
+        string version = selectedPack.Definition?.Version;
+        IReadOnlyList<string> preferredOrder = GetPendingModOrder(selectedPack.ID);
         ContentPackLoader.TryDiscoverModResolver(
             contentPack.ContentRootPath,
             selectedPack.ID,
             _selectedDisabledModIDs,
             out _selectedModResolver,
             out _selectedPackError,
-            GetPendingModOrder(selectedPack.ID)
+            preferredOrder,
+            version,
+            content.GetModVersions(selectedPack.ID, version, preferredOrder),
+            reportedMissingModIDs: content.GetModLoadOrder(selectedPack.ID, version)
+                ?? Array.Empty<string>()
         );
+        _orderedModChoices = GetModPriority(preferredOrder);
     }
 
     /// <summary>
@@ -519,6 +617,9 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
         foreach (string disabledModID in content.DisabledModIDs ?? Array.Empty<string>())
             _selectedDisabledModIDs.Add(disabledModID);
         RefreshSelectedModResolver();
+        RestoreAppliedModSelection();
+        _initialDisabledModIDs.Clear();
+        _initialDisabledModIDs.UnionWith(_selectedDisabledModIDs);
     }
 
     /// <summary>
@@ -528,10 +629,16 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
     /// <returns>The selected installed-pack index.</returns>
     private int ResolveSavedPackIndex(UserContentSettings content)
     {
-        int savedPackIndex = ResolvePackIndex(content.ActivePackID);
+        int savedPackIndex = ResolvePackIndex(
+            content.ActivePackID,
+            content.GetPackVersion(content.ActivePackID)
+        );
         return savedPackIndex >= 0
             ? savedPackIndex
-            : ResolvePackIndex(_bootstrap.GetContentPack().Definition.ID);
+            : ResolvePackIndex(
+                _bootstrap.GetContentPack().Definition.ID,
+                _bootstrap.GetContentPack().Definition.Version
+            );
     }
 
     /// <summary>
@@ -539,14 +646,17 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
     /// an error entry that uses its directory name as a fallback ID.
     /// </summary>
     /// <param name="packID">The persisted or catalog-selected pack ID.</param>
+    /// <param name="packVersion">The selected release, when recorded.</param>
     /// <returns>The selected installed-pack index, or -1 when no installation matches.</returns>
-    private int ResolvePackIndex(string packID)
+    private int ResolvePackIndex(string packID, string packVersion = null)
     {
         int firstMatch = -1;
         for (int index = 0; index < _availablePacks.Count; index++)
         {
             InstalledContentPack pack = _availablePacks[index];
             if (!string.Equals(pack.ID, packID, StringComparison.Ordinal))
+                continue;
+            if (!string.IsNullOrEmpty(packVersion) && pack.Definition?.Version != packVersion)
                 continue;
 
             if (firstMatch < 0)
@@ -566,7 +676,7 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
     {
         UserContentSettings content = _bootstrap.GetUserSettingsManager().Settings.Content;
         return _selectedPackIndex != ResolveSavedPackIndex(content)
-            || !_selectedDisabledModIDs.SetEquals(content.DisabledModIDs ?? Array.Empty<string>())
+            || !_selectedDisabledModIDs.SetEquals(_initialDisabledModIDs)
             || IsModOrderDirty(content);
     }
 
@@ -575,10 +685,20 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
     /// </summary>
     /// <param name="content">The applied preferences.</param>
     /// <returns>True when the staged mod IDs differ from the applied order.</returns>
-    private bool IsModOrderDirty(UserContentSettings content) =>
-        _pendingModOrder?.SequenceEqual(
-            content.GetModLoadOrder(GetSelectedPack()?.ID) ?? Array.Empty<string>()
-        ) == false;
+    private bool IsModOrderDirty(UserContentSettings content)
+    {
+        if (_pendingModOrder == null)
+            return false;
+
+        InstalledContentPack pack = GetSelectedPack();
+        IReadOnlyList<string> savedOrder = content.GetPreferredModOrder(
+            pack?.ID,
+            pack?.Definition?.Version
+        );
+        return !_orderedModChoices
+            .Select(mod => mod.ID)
+            .SequenceEqual(GetModPriority(savedOrder).Select(mod => mod.ID));
+    }
 
     /// <summary>
     /// Reloads the pending content selection through the persistent loading presentation.
@@ -606,7 +726,8 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
             && _bootstrap.ReloadContent(
                 selectedPack.ID,
                 _selectedDisabledModIDs.ToArray(),
-                GetPendingModOrder(selectedPack.ID)
+                GetPendingModOrder(selectedPack.ID),
+                selectedPack.Definition?.Version
             )
         )
             Close();
@@ -636,7 +757,7 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
         if (_view.TryCancelLegalDocuments())
             return true;
 
-        if (_view.TryCancelModOrdering())
+        if (_view.TryCancelModDrag())
             return true;
 
         if (_bindingSession.ListeningRow >= 0)
@@ -673,8 +794,8 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
         target.DefaultsRequested += HandleDefaults;
         target.ConfirmAccepted += HandleConfirmAccepted;
         target.ConfirmDeclined += HandleConfirmDeclined;
-        target.RebindRequested += HandleRebindRequested;
-        target.BindingRestoreRequested += HandleBindingRestoreRequested;
+        target.Controls.RebindRequested += HandleRebindRequested;
+        target.Controls.BindingRestoreRequested += HandleBindingRestoreRequested;
         target.MainMenuRequested += HandleMainMenuRequested;
         target.QuitRequested += HandleQuitRequested;
         target.TacticalToggleRequested += HandleTacticalToggle;
@@ -694,6 +815,8 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
         target.FullScreenStepRequested += HandleFullScreenStep;
         target.GraphicsStepRequested += HandleGraphicsStep;
         target.VolumeChanged += HandleVolumeChanged;
+        target.Controls.CameraSpeedChanged += HandleTacticalCameraSpeedChanged;
+        target.Controls.CameraInversionRequested += HandleTacticalCameraInversionRequested;
         target.Destroyed += HandleViewDestroyed;
     }
 
@@ -759,6 +882,8 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
     /// <param name="slot">The clicked row index.</param>
     private void HandleSlotSelected(int slot)
     {
+        if (!_allowSaveLoad)
+            return;
         if (slot < 0 || slot >= _saveSlots.Count)
             return;
 
@@ -775,7 +900,8 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
     private async void HandleSlotRenamed(int slot, string newName, bool submitted)
     {
         if (
-            _persistencePending
+            !_allowSaveLoad
+            || _persistencePending
             || slot < 0
             || slot >= _saveSlots.Count
             || string.IsNullOrWhiteSpace(newName)
@@ -826,7 +952,8 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
     private void HandleSlotDeleteRequested(int slot)
     {
         if (
-            _persistencePending
+            !_allowSaveLoad
+            || _persistencePending
             || slot < 0
             || slot >= _saveSlots.Count
             || _saveSlots[slot].IsCreateNew
@@ -904,7 +1031,7 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
     /// </summary>
     private void HandleLoadRequested()
     {
-        if (_persistencePending || !IsSelectedExistingSave())
+        if (!_allowSaveLoad || _persistencePending || !IsSelectedExistingSave())
             return;
 
         string fileName = _saveSlots[_selectedSlot].FileName;
@@ -1096,7 +1223,20 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
                 RequestConfirm("Reset volume to defaults?", ApplyActiveDefaults);
                 break;
             case OptionsMenuTab.Controls:
-                RequestConfirm("Reset all key bindings to their defaults?", ApplyActiveDefaults);
+                string bindingMap = _view.Controls.ActiveMap;
+                bool spaceCombat = bindingMap == "Tactical";
+                RequestConfirm(
+                    spaceCombat
+                        ? "Reset space combat camera settings and shortcuts?"
+                        : "Reset the shortcuts on this page?",
+                    () =>
+                    {
+                        _bindingSession.RestoreMapDefaults(bindingMap);
+                        if (spaceCombat)
+                            _settingsSession.RestoreDefaults(OptionsMenuTab.Controls);
+                        MarkDirty();
+                    }
+                );
                 break;
             case OptionsMenuTab.Mods:
                 RequestConfirm(
@@ -1112,22 +1252,13 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
     /// </summary>
     private void ApplyActiveDefaults()
     {
-        if (_activeTab == OptionsMenuTab.Controls)
-        {
-            _bindingSession.RestoreAllDefaults();
-            return;
-        }
-
         if (_activeTab == OptionsMenuTab.Mods)
         {
             RestoreContentDefaults();
             return;
         }
 
-        _settingsSession.RestoreDefaults(
-            _activeTab,
-            _bootstrap.GetGameSessionManager()?.HasCoordinatedSession == true
-        );
+        _settingsSession.RestoreDefaults(_activeTab, HasActiveGame());
         MarkDirty();
     }
 
@@ -1331,10 +1462,7 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
     /// <param name="option">The option.</param>
     private void HandleGameplayToggle(UserGameplayOption option)
     {
-        if (
-            option == UserGameplayOption.FiniteStarfighterTorpedoes
-            && _bootstrap.GetGameSessionManager()?.HasCoordinatedSession == true
-        )
+        if (option == UserGameplayOption.FiniteStarfighterTorpedoes && HasActiveGame())
             return;
         _settingsSession.ToggleGameplay(option);
         MarkDirty();
@@ -1453,6 +1581,27 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
     }
 
     /// <summary>
+    /// Applies a staged camera sensitivity change to the shared input settings.
+    /// </summary>
+    /// <param name="setting">The camera speed control being adjusted.</param>
+    /// <param name="value">The normalized slider value.</param>
+    private void HandleTacticalCameraSpeedChanged(CameraSpeedSetting setting, float value)
+    {
+        _settingsSession.SetTacticalCameraSpeed(setting, value);
+        MarkDirty();
+    }
+
+    /// <summary>
+    /// Toggles one battle camera mouse direction.
+    /// </summary>
+    /// <param name="setting">The mouse axis to invert.</param>
+    private void HandleTacticalCameraInversionRequested(CameraInversionSetting setting)
+    {
+        _settingsSession.ToggleTacticalCameraInversion(setting);
+        MarkDirty();
+    }
+
+    /// <summary>
     /// Clears the destroyed Options menu view.
     /// </summary>
     /// <param name="destroyed">The destroyed view.</param>
@@ -1473,8 +1622,8 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
         destroyed.DefaultsRequested -= HandleDefaults;
         destroyed.ConfirmAccepted -= HandleConfirmAccepted;
         destroyed.ConfirmDeclined -= HandleConfirmDeclined;
-        destroyed.RebindRequested -= HandleRebindRequested;
-        destroyed.BindingRestoreRequested -= HandleBindingRestoreRequested;
+        destroyed.Controls.RebindRequested -= HandleRebindRequested;
+        destroyed.Controls.BindingRestoreRequested -= HandleBindingRestoreRequested;
         destroyed.MainMenuRequested -= HandleMainMenuRequested;
         destroyed.QuitRequested -= HandleQuitRequested;
         destroyed.TacticalToggleRequested -= HandleTacticalToggle;
@@ -1494,6 +1643,8 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
         destroyed.FullScreenStepRequested -= HandleFullScreenStep;
         destroyed.GraphicsStepRequested -= HandleGraphicsStep;
         destroyed.VolumeChanged -= HandleVolumeChanged;
+        destroyed.Controls.CameraSpeedChanged -= HandleTacticalCameraSpeedChanged;
+        destroyed.Controls.CameraInversionRequested -= HandleTacticalCameraInversionRequested;
         destroyed.Destroyed -= HandleViewDestroyed;
         if (ReferenceEquals(destroyed, _view))
         {
@@ -1529,7 +1680,7 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
     /// <returns>True when the runtime can accept a save request.</returns>
     private bool CanSaveGame()
     {
-        return _bootstrap.GetGameSessionManager()?.CanRequestSave == true;
+        return _allowSaveLoad && _bootstrap.GetGameSessionManager()?.CanRequestSave == true;
     }
 
     /// <summary>

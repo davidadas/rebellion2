@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Rebellion.Game.Units;
 
 /// <summary>
 /// Projects authored records into form choices and workspace navigation targets.
@@ -14,24 +15,43 @@ internal static class ContentPackEditorProjector
     /// <param name="page">Its logical navigation page.</param>
     /// <param name="sector">The map context to display.</param>
     /// <param name="section">The previously selected inspector tab.</param>
+    /// <param name="previousPage">The page that owned the previous tab selection.</param>
     /// <returns>The complete read-only selection presentation.</returns>
     internal static ContentPackEditorSelection BuildSelection(
         ContentPackEditorRecord record,
         ContentEditorTreeNode page,
         ContentPackEditorRecord sector,
-        string section
+        string section,
+        ContentEditorTreeNode previousPage = null
     )
     {
         ContentEditorTreeNode visiblePage =
             page != null && (page.Fields != null || page.Key != record?.Key) ? page : null;
-        if (
+        if (record?.Kind == "GameEvent")
+            section = "General";
+        else if (page?.MissionID != null)
+        {
+            bool hasRules = page.HasMissionRules;
+            bool keepSection =
+                previousPage?.MissionID != null
+                && (
+                    section switch
+                    {
+                        "Rules" => hasRules,
+                        "General" => page.MissionPresentations.Count > 0,
+                        "Advanced" => true,
+                        _ => false,
+                    }
+                );
+            if (!keepSection)
+                section = hasRules ? "Rules" : "General";
+        }
+        else if (
             section is "Advanced" or "Rules"
             || page?.Fields != null
             || section == "Encyclopedia" && !ContentEditorContentSections.HasEncyclopedia(record)
         )
             section = "General";
-        if (page?.MissionID != null && page.RelatedRecords.Count == 0)
-            section = "Rules";
         if (page?.Key == ContentEditorContentSections.NeutralThemePageKey)
             section = page.Fields.Any(field =>
                 ContentEditorContentSections.IsFactionInterfaceField(field, neutral: true)
@@ -73,6 +93,34 @@ internal static class ContentPackEditorProjector
                 roles[role] = ContentPackEditorField.FormatName(role);
             referenceLabels = roles;
         }
+        if (
+            referenceLabels == null
+            && field.Record.Kind == "Trait"
+            && field.XmlElement.Name.LocalName == "Modifier"
+            && field.MemberName == "Stat"
+        )
+            referenceLabels = field.Choices.ToDictionary(
+                choice => choice,
+                choice =>
+                    choice switch
+                    {
+                        "ShipResearch" => "Ship research success",
+                        "FacilityResearch" => "Facility research success",
+                        "TroopResearch" => "Troop research success",
+                        _ => ContentPackEditorField.FormatName(choice),
+                    }
+            );
+        if (
+            referenceLabels == null
+            && field.Record.Kind == "Trait"
+            && field.XmlElement.Name.LocalName == "Modifier"
+            && field.MemberName == "Scope"
+        )
+            referenceLabels = new Dictionary<string, string>
+            {
+                [nameof(OfficerTraitModifierScope.Self)] = "This officer",
+                [nameof(OfficerTraitModifierScope.Group)] = "Officer group",
+            };
         return new ContentPackEditorFieldRenderData(
             field,
             referenceLabels,

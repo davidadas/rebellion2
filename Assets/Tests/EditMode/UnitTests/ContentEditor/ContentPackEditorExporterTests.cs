@@ -15,6 +15,135 @@ namespace Rebellion.Tests.ContentEditor
     public sealed class ContentPackEditorExporterTests : ContentPackEditorTestBase
     {
         [Test]
+        public async Task ConvertToModAsync_AncestorChainWouldChange_RejectsConversionWithoutWritingTheDestinationAsync()
+        {
+            using var project = CreateLoadableProject();
+            foreach (string version in new[] { "1.0.0", "2.0.0" })
+            {
+                string root = Path.Combine(contentRoot, "Packs", "Ancestor" + version);
+                Directory.CreateDirectory(root);
+                ContentDefinitionSerializer.Serialize(
+                    Path.Combine(root, "pack.xml"),
+                    new ContentPackDefinition
+                    {
+                        ID = "ancestor",
+                        DisplayName = "Ancestor",
+                        Version = version,
+                    }
+                );
+            }
+            string manifest = Path.Combine(contentRoot, "Packs", "BasePack", "pack.xml");
+            var definition = ContentDefinitionSerializer.Deserialize<ContentPackDefinition>(
+                manifest
+            );
+            definition.BasePackID = "ancestor";
+            ContentDefinitionSerializer.Serialize(manifest, definition);
+            var document = project.Documents.Single(item => item.Address == "Pack/pack.xml");
+            var xml = XElement.Parse(document.Text);
+            xml.Add(
+                new XElement(
+                    "InheritedPacks",
+                    new XElement(
+                        "Pack",
+                        new XAttribute("ID", "base-pack"),
+                        new XAttribute("Version", "1.0.0")
+                    ),
+                    new XElement(
+                        "Pack",
+                        new XAttribute("ID", "ancestor"),
+                        new XAttribute("Version", "1.0.0")
+                    )
+                )
+            );
+            project.SetDocumentText(document, xml.ToString());
+            new ContentInstallationRegistry
+            {
+                PackBindings = new[]
+                {
+                    new ContentPackBinding
+                    {
+                        ID = "base-pack",
+                        Version = "1.0.0",
+                        Parents = new[]
+                        {
+                            new ContentPackDependency { ID = "ancestor", Version = "2.0.0" },
+                        },
+                    },
+                },
+            }.Write(contentRoot);
+            string destination = Path.Combine(contentRoot, "converted");
+
+            var error = await ExpectFailureAsync<InvalidDataException>(() =>
+                ContentPackEditorExporter.ConvertToModAsync(project, destination)
+            );
+
+            Assert.That(error.Message, Does.Contain("inherited releases differ"));
+            Assert.That(Directory.Exists(destination), Is.False);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task ConvertToModAsync_OlderBaseReleasePinned_KeepsManifestAndOverlayOnThatReleaseAsync(
+            bool recorded
+        )
+        {
+            using ContentPackEditorProject source = CreateLoadableProject();
+            var manifest = source.Documents.Single(document => document.Address == "Pack/pack.xml");
+            XElement authored = XElement.Parse(manifest.Text);
+            if (recorded)
+                new ContentInstallationRegistry
+                {
+                    PackBindings = new[]
+                    {
+                        new ContentPackBinding
+                        {
+                            ID = source.ID,
+                            Version = source.Version,
+                            Parents = new[]
+                            {
+                                new ContentPackDependency { ID = "base-pack", Version = "1.0.0" },
+                            },
+                        },
+                    },
+                }.Write(contentRoot);
+            else
+            {
+                authored.Add(
+                    new XElement(
+                        "InheritedPacks",
+                        new XElement(
+                            "Pack",
+                            new XAttribute("ID", "base-pack"),
+                            new XAttribute("Version", "1.0.0")
+                        )
+                    )
+                );
+                source.SetDocumentText(manifest, authored.ToString());
+            }
+            string installed = Path.Combine(contentRoot, "Packs", "BasePack");
+            string newer = Path.Combine(contentRoot, "Packs", "NewerBase");
+            foreach (
+                string file in Directory.EnumerateFiles(installed, "*", SearchOption.AllDirectories)
+            )
+            {
+                string target = Path.Combine(newer, Path.GetRelativePath(installed, file));
+                Directory.CreateDirectory(Path.GetDirectoryName(target));
+                File.Copy(file, target);
+            }
+            string path = Path.Combine(newer, "pack.xml");
+            var definition = ContentDefinitionSerializer.Deserialize<ContentPackDefinition>(path);
+            definition.Version = "2.0.0";
+            ContentDefinitionSerializer.Serialize(path, definition);
+            string destination = Path.Combine(contentRoot, "converted");
+
+            await ContentPackEditorExporter.ConvertToModAsync(source, destination);
+
+            using var converted = ContentPackEditorStorage.OpenFolder(contentRoot, destination);
+            Assert.That(converted.Mod.BasePackVersion, Is.EqualTo("1.0.0"));
+            Assert.That(converted.CreateResolver().PackRootPaths.Last(), Is.EqualTo(installed));
+        }
+
+        [Test]
         public async Task ConvertToModAsync_DerivedPack_CopiesAssetsAndCampaignEditsAsync()
         {
             using ContentPackEditorProject source = CreateLoadableProject();

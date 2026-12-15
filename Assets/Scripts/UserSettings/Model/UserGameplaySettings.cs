@@ -9,6 +9,7 @@ public enum UserGameplayOption
     PauseAfterEnemyBombardment,
     PauseWhenSpaceBattleBegins,
     AutosaveEnabled,
+    EnableTacticalCombat,
     FiniteStarfighterTorpedoes,
 }
 
@@ -43,6 +44,7 @@ public sealed class UserGameplaySettings
     public int AutosavesToKeep = DefaultAutosavesToKeep;
     public bool PauseAfterEnemyBombardment = true;
     public bool PauseWhenSpaceBattleBegins = true;
+    public bool EnableTacticalCombat;
     public bool ShowMissionOdds = true;
     public bool FiniteStarfighterTorpedoes;
     public GameLaunchSpeed GameLaunchSpeed = GameLaunchSpeed.Unchanged;
@@ -60,6 +62,7 @@ public sealed class UserGameplaySettings
             UserGameplayOption.PauseAfterEnemyBombardment => PauseAfterEnemyBombardment,
             UserGameplayOption.PauseWhenSpaceBattleBegins => PauseWhenSpaceBattleBegins,
             UserGameplayOption.AutosaveEnabled => AutosaveEnabled,
+            UserGameplayOption.EnableTacticalCombat => EnableTacticalCombat,
             UserGameplayOption.FiniteStarfighterTorpedoes => FiniteStarfighterTorpedoes,
             _ => throw new ArgumentOutOfRangeException(nameof(option), option, null),
         };
@@ -85,6 +88,9 @@ public sealed class UserGameplaySettings
                 break;
             case UserGameplayOption.AutosaveEnabled:
                 AutosaveEnabled = enabled;
+                break;
+            case UserGameplayOption.EnableTacticalCombat:
+                EnableTacticalCombat = enabled;
                 break;
             case UserGameplayOption.FiniteStarfighterTorpedoes:
                 FiniteStarfighterTorpedoes = enabled;
@@ -129,7 +135,7 @@ public sealed class UserGameplaySettings
     }
 
     /// <summary>
-    /// Restores gameplay options to their enabled defaults.
+    /// Restores gameplay options to their defaults.
     /// </summary>
     public void RestoreDefaults()
     {
@@ -139,6 +145,7 @@ public sealed class UserGameplaySettings
         AutosavesToKeep = DefaultAutosavesToKeep;
         PauseAfterEnemyBombardment = true;
         PauseWhenSpaceBattleBegins = true;
+        EnableTacticalCombat = false;
         ShowMissionOdds = true;
         FiniteStarfighterTorpedoes = false;
         GameLaunchSpeed = GameLaunchSpeed.Unchanged;

@@ -263,6 +263,37 @@ namespace Rebellion.Tests.Game.Missions
         }
 
         [Test]
+        public void ResolveObjective_ResearchTrait_UsesModifiedSuccessChance()
+        {
+            Officer officer = CreateOfficer(shipSkill: 40);
+            officer.BindTraitDefinitions(
+                new Dictionary<string, OfficerTraitDefinition>
+                {
+                    ["research"] = new()
+                    {
+                        ID = "research",
+                        Modifiers = new()
+                        {
+                            new()
+                            {
+                                Stat = OfficerTraitStat.ShipResearch,
+                                Amount = 20,
+                                Percent = 50,
+                            },
+                        },
+                    },
+                }
+            );
+            officer.GrantTrait("research", "event");
+            Mission mission = CreateMission(officer);
+
+            mission.ResolveObjective(_game, new FixedRNG(0.6));
+
+            Assert.Greater(_faction.GetResearchCapacityRemaining(ResearchDiscipline.ShipDesign), 0);
+            Assert.AreEqual(41, officer.ShipResearch);
+        }
+
+        [Test]
         public void ResolveObjective_AfterResearchFacilityDestroyed_ContinuesResearch()
         {
             Officer officer = CreateOfficer(shipSkill: 100);

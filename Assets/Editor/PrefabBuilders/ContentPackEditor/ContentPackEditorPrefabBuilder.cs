@@ -17,6 +17,15 @@ public static class ContentPackEditorPrefabBuilder
         "Assets/Content/Application/Strategy/UI/Windows/ui_strategyview_open_location_button.png";
     private const string _locationLinkIconAddress =
         "Application/Strategy/UI/Windows/ui_strategyview_open_location_button";
+    private const string _modelShaderDirectory = "Packages/com.unity.cloud.gltfast/Runtime/Shader/";
+    private const string _shipPreviewShaderFile = "glTF-unlit.shadergraph";
+    private static readonly string[] _modelShaderFiles =
+    {
+        _shipPreviewShaderFile,
+        "glTF-pbrMetallicRoughness.shadergraph",
+        "glTF-pbrSpecularGlossiness.shadergraph",
+        "URP/glTF-pbrMetallicRoughness-Clearcoat.shadergraph",
+    };
     internal const string ScenePath = "Assets/Scenes/ContentPackEditor.unity";
     internal const string PrefabPath =
         "Assets/Prefabs/UI/ContentPackEditor/ContentPackEditorRoot.prefab";
@@ -92,6 +101,12 @@ public static class ContentPackEditorPrefabBuilder
         Assign(controller, "view", view);
         SerializedObject controllerSettings = new(controller);
         controllerSettings.FindProperty("gameProductName").stringValue = PlayerSettings.productName;
+        SerializedProperty modelShaders = controllerSettings.FindProperty("modelShaders");
+        modelShaders.arraySize = _modelShaderFiles.Length;
+        for (int index = 0; index < _modelShaderFiles.Length; index++)
+            modelShaders.GetArrayElementAtIndex(index).objectReferenceValue = LoadModelShader(
+                _modelShaderFiles[index]
+            );
         controllerSettings.ApplyModifiedPropertiesWithoutUndo();
 
         AudioSource previewAudio = canvasRoot.gameObject.AddComponent<AudioSource>();
@@ -366,8 +381,10 @@ public static class ContentPackEditorPrefabBuilder
             "Encyclopedia",
             "Default backgrounds",
             "Colors",
-            "Mission presentation",
+            "Missions",
             "Cutscenes",
+            ContentEditorContentSections.ModelSection,
+            ContentEditorContentSections.ComponentsSection,
         };
         Button[] tabButtons = new Button[sections.Length];
         for (int i = 0; i < sections.Length; i++)
@@ -386,20 +403,7 @@ public static class ContentPackEditorPrefabBuilder
         }
         Assign(view, "propertiesTab", tabButtons[0]);
         Assign(view, "artworkTab", tabButtons[1]);
-        RawImage interfaceLink = Layer("InterfaceLinkIcon", tabButtons[1].transform)
-            .gameObject.AddComponent<RawImage>();
-        interfaceLink.texture =
-            AssetDatabase.LoadAssetAtPath<Texture2D>(_locationLinkIconPath)
-            ?? throw new FileNotFoundException("The location-link icon is missing.");
-        interfaceLink
-            .gameObject.AddComponent<ContentTextureBinding>()
-            .SetAddress(_locationLinkIconAddress);
-        interfaceLink.raycastTarget = false;
-        BindColor(interfaceLink, ContentEditorColorRole.TextButton, tabButtons[1]);
-        Rect(interfaceLink.rectTransform, 0, 0, 16, 16);
-        interfaceLink.rectTransform.anchorMin = interfaceLink.rectTransform.anchorMax = Vector2.one;
-        interfaceLink.rectTransform.pivot = Vector2.one;
-        interfaceLink.rectTransform.anchoredPosition = new Vector2(-6, -9);
+        RawImage interfaceLink = AddInspectorLink(tabButtons[1], "InterfaceLinkIcon");
         interfaceLink.gameObject.SetActive(false);
         Assign(view, "interfaceLinkIcon", interfaceLink);
         Assign(view, "audioTab", tabButtons[2]);
@@ -412,9 +416,17 @@ public static class ContentPackEditorPrefabBuilder
         Assign(view, "referenceTab", tabButtons[8]);
         Assign(view, "defaultBackgroundsTab", tabButtons[9]);
         Assign(view, "colorsTab", tabButtons[10]);
-        Assign(view, "missionPresentationTab", tabButtons[11]);
+        tabButtons[11].name = "MissionsTab";
+        AddInspectorLink(tabButtons[11], "MissionsLinkIcon");
+        Assign(view, "missionsTab", tabButtons[11]);
         tabButtons[12].name = "CutscenesTab";
         Assign(view, "cutscenesTab", tabButtons[12]);
+        tabButtons[13].name = "ModelTab";
+        Assign(view, "modelTab", tabButtons[13]);
+        tabButtons[13].gameObject.SetActive(false);
+        tabButtons[14].name = "ComponentsTab";
+        Assign(view, "componentsTab", tabButtons[14]);
+        tabButtons[14].gameObject.SetActive(false);
         Button[] generationTabs = ContentPackEditorView
             .GenerationSections.Select(
                 (caption, index) =>
@@ -443,6 +455,9 @@ public static class ContentPackEditorPrefabBuilder
         Assign(view, "form", form);
         Assign(form, "previewPane", preview.gameObject);
         Assign(form, "previewImage", image);
+        BuildModelWorkspace(form, fields.ScrollArea.ContentRoot, root.transform);
+        BuildFiringArcWorkspace(form, fields.ScrollArea.ContentRoot);
+        BuildComponentsWorkspace(form, fields);
         Stretch((RectTransform)fields.transform, 0, 136, 0, 0);
         preview.SetParent(fields.ScrollArea.ContentRoot, false);
         Rect(preview, 0, 0, 280, 160);
@@ -454,14 +469,10 @@ public static class ContentPackEditorPrefabBuilder
         );
         colorPickerTemplate.gameObject.SetActive(false);
         Assign(form, "colorPickerTemplate", colorPickerTemplate);
-        RawImage artworkPanelTemplate = Layer("ArtworkPanelTemplate", fields.ScrollArea.ContentRoot)
-            .gameObject.AddComponent<RawImage>();
-        artworkPanelTemplate.raycastTarget = false;
-        BindColor(artworkPanelTemplate, ContentEditorColorRole.Panel);
-        Outline artworkPanelOutline = artworkPanelTemplate.gameObject.AddComponent<Outline>();
-        artworkPanelOutline.effectColor = new Color32(88, 88, 90, 255);
-        artworkPanelOutline.effectDistance = new Vector2(1, -1);
-        artworkPanelTemplate.gameObject.AddComponent<ContentEditorCardView>();
+        RawImage artworkPanelTemplate = BuildInspectorCard(
+            "ArtworkPanelTemplate",
+            fields.ScrollArea.ContentRoot
+        );
         artworkPanelTemplate.gameObject.SetActive(false);
         Assign(form, "artworkPanelTemplate", artworkPanelTemplate);
         UICheckboxView outputBackgroundToggle = Checkbox(fields.ScrollArea.ContentRoot);
@@ -622,12 +633,29 @@ public static class ContentPackEditorPrefabBuilder
             artworkStateSizes[i] = size;
         }
         Assign(form, "artworkStateSizeButtons", artworkStateSizes);
-        TMP_Dropdown missionPresentation = Dropdown(
-            "MissionPresentationDropdown",
-            fields.ScrollArea.ContentRoot
+        RectTransform presentationScope = Layer("PresentationScope", fields.transform);
+        Rect(presentationScope, 4, 0, 332, 32);
+        TextMeshProUGUI editing = Label("Editing", presentationScope, "Editing", 14, true);
+        Rect(editing.rectTransform, 0, 0, 68, 32);
+        HelpTooltipView scopeHelp = HelpIcon(editing.transform);
+        scopeHelp.Configure("Choose a faction to edit its mission artwork and encyclopedia entry.");
+        scopeHelp.gameObject.SetActive(true);
+        scopeHelp.PositionBeside(editing);
+        TMP_Dropdown scope = Dropdown("PresentationScopeDropdown", presentationScope);
+        SetTopStretch((RectTransform)scope.transform, 104, 0, 0, 32);
+        TextMeshProUGUI scopePlaceholder = Label(
+            "ScopePlaceholder",
+            scope.transform,
+            "No faction selected",
+            15,
+            true
         );
-        missionPresentation.gameObject.SetActive(false);
-        Assign(form, "missionPresentationDropdown", missionPresentation);
+        Stretch(scopePlaceholder.rectTransform, 12, 0, 40, 0);
+        scopePlaceholder.raycastTarget = false;
+        scope.placeholder = scopePlaceholder;
+        presentationScope.gameObject.SetActive(false);
+        Assign(form, "presentationScopeRow", presentationScope.gameObject);
+        Assign(form, "presentationScopeDropdown", scope);
         Button missionReports = Button(
             "MissionReportsToggle",
             fields.ScrollArea.ContentRoot,
@@ -696,7 +724,7 @@ public static class ContentPackEditorPrefabBuilder
         ContentEditorXmlView xmlView = xmlRoot.gameObject.AddComponent<ContentEditorXmlView>();
         Assign(view, "xml", xmlView);
         TMP_InputField xml = Input("AdvancedXml", xmlRoot, "Document XML");
-        Stretch((RectTransform)xml.transform, 0, 136, 0, 50);
+        Stretch((RectTransform)xml.transform, 0, 136, 0, ContentEditorXmlView.DraftFooterHeight);
         xml.lineType = TMP_InputField.LineType.MultiLineNewline;
         xml.textComponent.alignment = TextAlignmentOptions.TopLeft;
         xml.textComponent.textWrappingMode = TextWrappingModes.Normal;
@@ -723,14 +751,24 @@ public static class ContentPackEditorPrefabBuilder
         Assign(xmlView, "scopeDropdown", xmlScope);
         Assign(xmlView, "applyButton", applyXml);
         Button discardXml = PlainButton("DiscardXml", xmlRoot, "Discard XML edits");
-        Rect((RectTransform)discardXml.transform, 132, 0, 172, 34);
+        Rect((RectTransform)discardXml.transform, 132, 0, ContentEditorXmlView.XmlDiscardWidth, 34);
         ((RectTransform)discardXml.transform).anchorMin = (
             (RectTransform)discardXml.transform
         ).anchorMax = Vector2.zero;
         ((RectTransform)discardXml.transform).anchoredPosition = new Vector2(132, 38);
         discardXml.gameObject.SetActive(false);
         Assign(xmlView, "discardButton", discardXml);
+        TextMeshProUGUI eventDraftStatus = Label("EventDraftState", xmlRoot, "", 14, muted: true);
+        eventDraftStatus.rectTransform.anchorMin = Vector2.zero;
+        eventDraftStatus.rectTransform.anchorMax = Vector2.right;
+        eventDraftStatus.rectTransform.offsetMin = new Vector2(228, 4);
+        eventDraftStatus.rectTransform.offsetMax = new Vector2(-144, 38);
+        eventDraftStatus.gameObject.SetActive(false);
+        Assign(xmlView, "eventDraftStatus", eventDraftStatus);
         xmlRoot.gameObject.SetActive(false);
+        ContentEventEditorView eventEditor = ContentEventEditorPanelBuilder.Build(editor, xmlView);
+        eventEditor.gameObject.SetActive(false);
+        Assign(view, "eventEditor", eventEditor);
         BuildMap(editor, view);
 
         Image transfers = Surface("Downloads", canvasRoot, ContentEditorColorRole.Background);
@@ -753,6 +791,7 @@ public static class ContentPackEditorPrefabBuilder
         );
         Rect(transferStatus.rectTransform, 20, 3, 430, 34);
         Assign(view, "packageStatus", transferStatus);
+        Assign(view, "packageNotice", ActionNotice(transferStatus));
         Image track = Surface("ProgressTrack", transferRect, ContentEditorColorRole.Divider);
         Stretch(track.rectTransform, 470, 18, 144, 18);
         Assign(view, "packageProgressTrack", track.gameObject);
@@ -791,6 +830,259 @@ public static class ContentPackEditorPrefabBuilder
         projectWorkspace.gameObject.SetActive(false);
         project.gameObject.SetActive(false);
         publish.gameObject.SetActive(false);
+    }
+
+    /// <summary>
+    /// Builds the model viewer toolbar, status line, and file editing controls.
+    /// </summary>
+    /// <param name="form">The inspector that binds the selected model.</param>
+    /// <param name="parent">The scroll content owning the model controls.</param>
+    /// <param name="root">The editor root owning the renderer.</param>
+    private static void BuildModelWorkspace(
+        ContentEditorFormView form,
+        Transform parent,
+        Transform root
+    )
+    {
+        RawImage panel = BuildInspectorCard("ModelCard", parent);
+        ContentEditorCardView card = panel.GetComponent<ContentEditorCardView>();
+        Assign(form, "modelCard", card);
+
+        TextMeshProUGUI fileName = Label("ModelFilename", card.transform, string.Empty, 18);
+        fileName.fontStyle = FontStyles.Bold;
+        fileName.textWrappingMode = TextWrappingModes.NoWrap;
+        fileName.raycastTarget = true;
+        fileName.gameObject.AddComponent<OverflowTextTooltip>().Configure(fileName);
+        Assign(form, "modelFileName", fileName);
+
+        Image viewport = Surface("ModelViewport", card.transform, ContentEditorColorRole.Input);
+        viewport.gameObject.AddComponent<RectMask2D>();
+        Assign(form, "modelViewport", viewport.rectTransform);
+        RawImage starfield = Layer("CombatStarfield", viewport.transform)
+            .gameObject.AddComponent<RawImage>();
+        starfield.raycastTarget = false;
+        Stretch(starfield.rectTransform);
+        starfield.gameObject.SetActive(false);
+
+        RawImage image = Layer("ModelImage", viewport.transform)
+            .gameObject.AddComponent<RawImage>();
+        Stretch(image.rectTransform);
+        image.raycastTarget = true;
+        ContentEditorShipModelPreview modelPreview =
+            image.gameObject.AddComponent<ContentEditorShipModelPreview>();
+        Camera previewCamera = BuildModelPreviewCamera(root);
+        Assign(modelPreview, "camera", previewCamera);
+        Assign(modelPreview, "combatMapBackground", starfield);
+        TextMeshProUGUI range = Label(
+            "PreviewRange",
+            viewport.transform,
+            string.Empty,
+            bindColor: false
+        );
+        range.color = new Color32(184, 247, 216, 255);
+        range.raycastTarget = false;
+        Rect(range.rectTransform, 12, 8, 278, 24);
+        range.gameObject.SetActive(false);
+        Assign(modelPreview, "rangeReadout", range);
+        Assign(modelPreview, "previewShader", LoadModelShader(_shipPreviewShaderFile));
+        Assign(modelPreview, "weaponPreviewShader", Shader.Find("Rebellion/Tactical fighter"));
+        Assign(form, "modelPreview", modelPreview);
+        Assign(form, "modelImage", image);
+
+        TextMeshProUGUI status = Label(
+            "ModelStatus",
+            viewport.transform,
+            string.Empty,
+            15,
+            muted: true
+        );
+        status.raycastTarget = false;
+        status.alignment = TextAlignmentOptions.Center;
+        Stretch(status.rectTransform, 12, 8, 12, 8);
+        Assign(form, "modelStatus", status);
+
+        TextMeshProUGUI help = Label(
+            "ModelHelp",
+            card.transform,
+            "Drag to rotate. Scroll to zoom.",
+            15,
+            muted: true
+        );
+        help.raycastTarget = false;
+        help.textWrappingMode = TextWrappingModes.NoWrap;
+        Assign(form, "modelHelp", help);
+
+        TextMeshProUGUI zoom = Label("ModelZoom", card.transform, string.Empty, 15, muted: true);
+        zoom.alignment = TextAlignmentOptions.MidlineRight;
+        zoom.raycastTarget = false;
+        Assign(form, "modelZoomLabel", zoom);
+
+        RectTransform actions = Layer("ModelActions", card.transform);
+        Assign(form, "modelActions", actions);
+        Button resetView = Button("ResetModelView", actions, "Reset view");
+        Assign(form, "resetModelViewButton", resetView);
+        Assign(form, "resetModelViewLabel", resetView.GetComponentInChildren<TMP_Text>());
+        Button change = Button("ChangeModel", actions, "Change model...");
+        Assign(form, "changeModelButton", change);
+        Assign(form, "changeModelLabel", change.GetComponentInChildren<TMP_Text>());
+        Button fitMap = Button("FitCombatMap", actions, "Range view");
+        Assign(form, "fitCombatMapButton", fitMap);
+        Assign(form, "fitCombatMapLabel", fitMap.GetComponentInChildren<TMP_Text>());
+
+        Button draw = Button("DrawArc", actions, "Draw arc");
+        Assign(form, "drawArcButton", draw);
+        Assign(form, "drawArcLabel", draw.GetComponentInChildren<TMP_Text>());
+        panel.gameObject.SetActive(false);
+    }
+
+    /// <summary>
+    /// Builds the region picker and exact angles beside the ship preview.
+    /// </summary>
+    /// <param name="form">The form receiving the arc editor.</param>
+    /// <param name="parent">The transform that owns the overlay.</param>
+    private static void BuildFiringArcWorkspace(ContentEditorFormView form, Transform parent)
+    {
+        RectTransform panel = Layer("FiringArcPanel", parent);
+        ContentEditorFiringArc editor = panel.gameObject.AddComponent<ContentEditorFiringArc>();
+        TextMeshProUGUI heading = Label("FiringArcHeading", panel, "Firing arcs", 17);
+        heading.fontStyle = FontStyles.Bold;
+        heading.alignment = TextAlignmentOptions.MidlineLeft;
+        AddArcHelp(
+            heading,
+            "The directions this mount can fire. Blocked arcs cut gaps out of its firing coverage.",
+            9
+        );
+        Button options = PlainButton("FiringArcOptions", panel, "Show angles");
+        TMP_Dropdown region = Dropdown("FiringArcRegion", panel);
+        TMP_Text summary = Label("FiringArcSummary", panel, string.Empty, 15);
+        summary.textWrappingMode = TextWrappingModes.Normal;
+        summary.alignment = TextAlignmentOptions.MidlineLeft;
+        RectTransform details = Layer("FiringArcOptionsContent", panel);
+        AddAngle(
+            "bearing",
+            "Direction",
+            "The center of the arc, measured sideways from the mount's facing."
+        );
+        AddAngle(
+            "width",
+            "Sweep",
+            "The arc's full left-to-right width. 360° covers all horizontal directions."
+        );
+        AddAngle(
+            "bottom",
+            "Bottom",
+            "The lowest elevation the arc covers. −90° points straight down."
+        );
+        AddAngle("top", "Top", "The highest elevation the arc covers. 90° points straight up.");
+
+        Assign(editor, "heading", heading);
+        Assign(editor, "options", options);
+        Assign(editor, "optionsLabel", options.GetComponentInChildren<TMP_Text>());
+        Assign(editor, "details", details);
+        Assign(editor, "summary", summary);
+        Assign(editor, "region", region);
+        Assign(editor, "addFire", Button("AddFireArc", panel, "Add firing arc"));
+        Assign(editor, "addBlock", Button("AddBlockedArc", panel, "Add blocked arc"));
+        Assign(editor, "remove", PlainButton("RemoveFiringArc", panel, "Remove arc"));
+        Assign(editor, "reset", PlainButton("ResetFiringArc", panel, "Reset arcs"));
+        Assign(editor, "fullElevation", PlainButton("FullElevation", panel, "Full elevation"));
+        Assign(form, "firingArcPanel", panel);
+        Assign(form, "firingArcEditor", editor);
+        panel.gameObject.SetActive(false);
+
+        void AddAngle(string field, string label, string guidance)
+        {
+            RectTransform cell = Layer(label, details);
+            TMP_Text caption = Label("Label", cell, label + " \u00b0", 14, muted: true);
+            Row(caption.rectTransform, 0, 18);
+            TMP_InputField input = Input("Angle", cell, string.Empty);
+            input.contentType = TMP_InputField.ContentType.DecimalNumber;
+            Row(input.GetComponent<RectTransform>(), 22, 32);
+            AddArcHelp(caption, guidance, 1, input);
+            Assign(editor, field, input);
+        }
+
+        static void AddArcHelp(
+            TMP_Text caption,
+            string guidance,
+            int top,
+            TMP_InputField input = null
+        )
+        {
+            HelpTooltipView info = HelpIcon(caption.transform.parent);
+            Rect(
+                (RectTransform)info.transform,
+                Mathf.CeilToInt(caption.GetPreferredValues().x) + 4,
+                top,
+                16,
+                16
+            );
+            info.Configure(guidance, input, caption.font);
+            info.gameObject.SetActive(true);
+        }
+
+        static void Row(RectTransform rect, int top, int height, int left = 0, int right = 0)
+        {
+            rect.anchorMin = Vector2.up;
+            rect.anchorMax = Vector2.one;
+            rect.offsetMin = new Vector2(left, -top - height);
+            rect.offsetMax = new Vector2(-right, -top);
+        }
+    }
+
+    /// <summary>
+    /// Builds the shared card surface for inspector media.
+    /// </summary>
+    /// <param name="name">The card object name.</param>
+    /// <param name="parent">The inspector content root.</param>
+    /// <returns>The authored card surface.</returns>
+    private static RawImage BuildInspectorCard(string name, Transform parent)
+    {
+        RawImage panel = Layer(name, parent).gameObject.AddComponent<RawImage>();
+        panel.raycastTarget = false;
+        BindColor(panel, ContentEditorColorRole.Panel);
+        Outline outline = panel.gameObject.AddComponent<Outline>();
+        outline.effectColor = new Color32(88, 88, 90, 255);
+        outline.effectDistance = new Vector2(1, -1);
+        panel.gameObject.AddComponent<ContentEditorCardView>();
+        return panel;
+    }
+
+    /// <summary>
+    /// Configures an isolated camera and lighting for the optional ship preview.
+    /// </summary>
+    /// <param name="parent">The standalone editor root.</param>
+    /// <returns>The inactive preview camera.</returns>
+    private static Camera BuildModelPreviewCamera(Transform parent)
+    {
+        GameObject rig = new GameObject("ModelPreview");
+        rig.transform.SetParent(parent, false);
+        rig.transform.localPosition = new Vector3(0, -2000, 0);
+        int layer = LayerMask.NameToLayer("LoadingPresentation");
+        GameObject cameraObject = new GameObject("ModelPreviewCamera");
+        cameraObject.layer = layer;
+        cameraObject.transform.SetParent(rig.transform, false);
+        Camera camera = cameraObject.AddComponent<Camera>();
+        camera.enabled = false;
+        camera.orthographic = true;
+        camera.cullingMask = 1 << layer;
+        camera.backgroundColor = Color.clear;
+        camera.clearFlags = CameraClearFlags.SolidColor;
+        camera.nearClipPlane = 0.01f;
+        UrpRenderTargetBuilder.ConfigureCamera(camera);
+        return camera;
+    }
+
+    /// <summary>
+    /// Loads a glTFast shader so the generated scene retains the actual asset reference.
+    /// </summary>
+    /// <param name="fileName">The shader path relative to glTFast's shader directory.</param>
+    /// <returns>The shader shipped with the editor.</returns>
+    private static Shader LoadModelShader(string fileName)
+    {
+        string path = _modelShaderDirectory + fileName;
+        return AssetDatabase.LoadAssetAtPath<Shader>(path)
+            ?? throw new FileNotFoundException("A required glTF shader is missing.", path);
     }
 
     /// <summary>
@@ -833,10 +1125,99 @@ public static class ContentPackEditorPrefabBuilder
     }
 
     /// <summary>
-    /// Authors the starting-message browser using shared search, scrolling, and selectable rows.
+    /// Marks an inspector action that opens a different editing page.
     /// </summary>
-    /// <param name="fields">The inspector's scroll layout.</param>
-    /// <param name="form">The owner of message selection and editing.</param>
+    /// <param name="button">The action displaying the shortcut.</param>
+    /// <param name="name">The authored icon name.</param>
+    /// <returns>The shortcut's artwork component.</returns>
+    private static RawImage AddInspectorLink(Button button, string name)
+    {
+        RawImage icon = Layer(name, button.transform).gameObject.AddComponent<RawImage>();
+        icon.texture =
+            AssetDatabase.LoadAssetAtPath<Texture2D>(_locationLinkIconPath)
+            ?? throw new FileNotFoundException("The location-link icon is missing.");
+        icon.gameObject.AddComponent<ContentTextureBinding>().SetAddress(_locationLinkIconAddress);
+        icon.raycastTarget = false;
+        BindColor(icon, ContentEditorColorRole.TextButton, button);
+        Rect(icon.rectTransform, 0, 0, 16, 16);
+        icon.rectTransform.anchorMin = icon.rectTransform.anchorMax = Vector2.one;
+        icon.rectTransform.pivot = Vector2.one;
+        icon.rectTransform.anchoredPosition = new Vector2(-6, -9);
+        RectTransform label = button.GetComponentInChildren<TMP_Text>().rectTransform;
+        label.offsetMax = new Vector2(-26, label.offsetMax.y);
+        return icon;
+    }
+
+    /// <summary>
+    /// Builds the equipment list and its actions alongside the ship preview.
+    /// </summary>
+    /// <param name="form">The owner of the selected ship.</param>
+    /// <param name="fields">The inspector's scrolling form.</param>
+    private static void BuildComponentsWorkspace(
+        ContentEditorFormView form,
+        ScrollAreaLayout fields
+    )
+    {
+        Transform parent = fields.ScrollArea.ContentRoot;
+        RawImage settingsFrame = BuildInspectorCard("ComponentSettingsFrame", fields.transform);
+        settingsFrame.transform.SetAsFirstSibling();
+        settingsFrame.gameObject.SetActive(false);
+        Assign(form, "componentSettingsFrame", settingsFrame.GetComponent<ContentEditorCardView>());
+
+        ScrollAreaLayout list = Scroll("InstalledComponents", parent);
+        RectTransform root = Layer("ComponentRowTemplate", list.ScrollArea.ContentRoot);
+        Rect(root, 0, 0, 248, 34);
+        RawImage hitArea = root.gameObject.AddComponent<RawImage>();
+        BindColor(hitArea, ContentEditorColorRole.Input);
+        TextMeshProUGUI caption = Label("PartName", root, "", 14);
+        Stretch(caption.rectTransform, 10, 0, 10, 0);
+        caption.alignment = TextAlignmentOptions.MidlineLeft;
+        caption.textWrappingMode = TextWrappingModes.NoWrap;
+        caption.overflowMode = TextOverflowModes.Ellipsis;
+        caption.raycastTarget = false;
+        ContentEditorComponentRowView row =
+            root.gameObject.AddComponent<ContentEditorComponentRowView>();
+        Assign(row, "hitArea", hitArea);
+        Assign(row, "caption", caption);
+        root.gameObject.SetActive(false);
+        list.gameObject.SetActive(false);
+
+        Button add = Button("AddShipComponent", parent, "Add component");
+        AddDropdownArrow(add.transform);
+        RectTransform addLabel = add.GetComponentInChildren<TMP_Text>().rectTransform;
+        addLabel.offsetMax = new Vector2(-23, addLabel.offsetMax.y);
+        add.gameObject.SetActive(false);
+        Button remove = PlainButton("RemoveShipComponent", parent, "Remove component");
+        remove.gameObject.SetActive(false);
+        Button preview = Button("PreviewWeapon", parent, "Test Fire");
+        preview.gameObject.SetActive(false);
+        Button place = Button("PlaceShipComponent", parent, "Place on hull");
+        place.gameObject.SetActive(false);
+        TMP_Dropdown filter = Dropdown("ComponentFilter", parent);
+        filter.gameObject.SetActive(false);
+        Assign(form, "componentListScroll", list);
+        Assign(form, "componentRowTemplate", row);
+        Assign(form, "addShipComponentButton", add);
+        Assign(form, "removeShipComponentButton", remove);
+        Assign(form, "previewWeaponButton", preview);
+        Assign(form, "placeShipComponentButton", place);
+        Assign(form, "componentFilterDropdown", filter);
+        Button[] panels =
+        {
+            Button("BankPanel", parent, "Banks"),
+            Button("ArcPanel", parent, "Arcs"),
+            Button("MountPanel", parent, "Mount"),
+        };
+        foreach (Button panel in panels)
+            panel.gameObject.SetActive(false);
+        Assign(form, "componentPanelButtons", panels);
+    }
+
+    /// <summary>
+    /// Builds the searchable message list and its inspector preview.
+    /// </summary>
+    /// <param name="fields">The inspector's scrolling form.</param>
+    /// <param name="form">The form that binds the message browser.</param>
     private static void BuildMessageBrowser(ScrollAreaLayout fields, ContentEditorFormView form)
     {
         RectTransform browser = Layer("MessageBrowser", fields.transform);
@@ -1121,6 +1502,7 @@ public static class ContentPackEditorPrefabBuilder
         outline.effectDistance = new Vector2(1, -1);
         ContentEditorColorPickerView picker =
             root.gameObject.AddComponent<ContentEditorColorPickerView>();
+        Assign(picker, "help", HelpIcon(root));
 
         TextMeshProUGUI title = Label("Title", root, "Selection frames", 17);
         title.fontStyle = FontStyles.Bold;
@@ -1333,6 +1715,7 @@ public static class ContentPackEditorPrefabBuilder
         Rect(root, 0, 0, 900, 120);
         CollectionEditorView view = root.gameObject.AddComponent<CollectionEditorView>();
         Assign(view, "heading", Label("Heading", root, "Starting units", 17));
+        Assign(view, "help", HelpIcon(root));
         Assign(view, "entries", Dropdown("Entries", root));
         Assign(view, "add", Button("Add", root, "Add entry"));
         Assign(view, "remove", PlainButton("Delete", root, "Delete entry"));
@@ -1639,6 +2022,7 @@ public static class ContentPackEditorPrefabBuilder
         Assign(dialog, "folderBrowseButton", browse);
         Assign(dialog, "packChoiceDropdown", pack);
         Assign(dialog, "dialogError", error);
+        Assign(dialog, "errorNotice", ActionNotice(error));
         Assign(dialog, "dialogConfirmButton", confirm);
         Assign(dialog, "dialogCancelButton", cancel);
         overlay.gameObject.SetActive(false);
@@ -2267,6 +2651,7 @@ public static class ContentPackEditorPrefabBuilder
         status.rectTransform.offsetMax = new Vector2(0, 48);
         status.gameObject.SetActive(false);
         Assign(view, "status", status);
+        Assign(view, "operationNotice", ActionNotice(status));
         BuildFilters(rect, view);
         BuildDetails(background.transform, view);
         BuildModLoadOrder(background.transform, view);
@@ -2348,7 +2733,7 @@ public static class ContentPackEditorPrefabBuilder
             ContentEditorColorRole.Muted
         );
         status.textWrappingMode = TextWrappingModes.Normal;
-        Assign(view, "status", status);
+        Assign(view, "statusNotice", ActionNotice(status));
         Button close = PlainButton("Cancel", footer, "Cancel");
         Rect((RectTransform)close.transform, 392, 47, 110, 36);
         Button apply = Button("Apply", footer, "Apply");
@@ -2850,6 +3235,7 @@ public static class ContentPackEditorPrefabBuilder
         status.richText = false;
         status.textWrappingMode = TextWrappingModes.Normal;
         Assign(view, "_status", status);
+        Assign(view, "_statusNotice", ActionNotice(status));
         Image progressTrack = Surface("UploadProgress", rect, ContentEditorColorRole.Divider);
         Rect(progressTrack.rectTransform, 28, 664, 984, 3);
         Image progress = Surface("Fill", progressTrack.transform, ContentEditorColorRole.Accent);
@@ -3050,6 +3436,7 @@ public static class ContentPackEditorPrefabBuilder
         status.textWrappingMode = TextWrappingModes.Normal;
         status.richText = false;
         Assign(view, "_connectionStatus", status);
+        Assign(view, "_statusNotice", ActionNotice(status));
         Button close = Button("CloseConnection", rect, "Close");
         Rect((RectTransform)close.transform, 744, 680, 120, 36);
         Assign(view, "_connectionCloseButton", close);
@@ -3372,6 +3759,7 @@ public static class ContentPackEditorPrefabBuilder
         );
         status.textWrappingMode = TextWrappingModes.Normal;
         Assign(view, "detailStatus", status);
+        Assign(view, "detailNotice", ActionNotice(status));
         overlay.gameObject.SetActive(false);
     }
 }

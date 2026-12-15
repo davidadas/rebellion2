@@ -13,9 +13,14 @@ with. A mod saved in the default location appears in **Options > Mods**. Select 
 activate it.
 Use **Export** to share a ZIP. Mods can add units, factions, or scenarios.
 **Open project** supports both mods and game packs.
+When the editor reopens a project at launch, it selects the first officer if one is available.
 
 The editor starts in **Full mode**, showing every category and tab. Choose **Simplified mode**
 above the sidebar search for the core faction, galaxy, and unit tools. Your choice is remembered.
+
+Valid field edits are applied to the open project. If leaving an inspector would lose pending
+input, choose **Discard** to continue or **Keep editing** to return to it. **Save** writes the
+project to disk.
 
 ### 1. Find the Mods directory
 
@@ -55,7 +60,7 @@ Create a new folder directly inside `Mods`. For this example, create `ModExample
   <Version>1.0.0</Version>
   <DisplayName>Mod Example</DisplayName>
   <BasePackID>classic-galactic-civil-war</BasePackID>
-  <BasePackVersion>1.0.0</BasePackVersion>
+  <BasePackVersion>1.1.0</BasePackVersion>
 </ContentPackage>
 ```
 
@@ -159,22 +164,22 @@ saves. Use a positive whole number; 1 evaluates new assignments every tick.
 
 ### Finite starfighter torpedoes
 
-The **Finite Starfighter Torpedoes** gameplay option is off by default. When enabled for
-automatic space combat, a squadron's `Torpedoes` rating is its number of salvos per battle.
-Each salvo fires one torpedo per surviving craft at an unshielded capital ship; fighters and
-shielded ships do not expend a salvo. Squadrons reload between battles. Planet-destroyer
-attack runs also require and consume one salvo on launch. When the option is off, the legacy
-unlimited torpedo calculation is unchanged. The host chooses the rule before starting or
-loading a multiplayer campaign; it is locked for both players during the session.
+Enable **Finite Starfighter Torpedoes** before starting a campaign to limit salvos in
+automatic space combat. Each squadron can fire as many salvos per battle as its `Torpedoes`
+rating. A salvo fires one torpedo per surviving craft at an unshielded capital ship. A
+planet-destroyer attack run spends one salvo from the squadron selected to fire. Squadrons
+reload between battles. The setting defaults to off and is saved with the campaign. In
+multiplayer, the host selects it when starting a new campaign.
 
-Pack authors can set **Game rules > Combat > Space Combat > Finite Torpedo Damage**
-(`AutoResolveFiniteTorpedoDamage`) to the nonnegative hull damage per torpedo. Older packs
-that omit it use 0.263. This initial value is a rough FotG-derived starting point, not a
-universal balance guarantee: it maps a 500-damage source torpedo through the provisional
-ISD-II calibration (`40 * 0.5727 / 11612`) and the illustrative legacy weapon damage factor
-`4 / 15`, treating a combat step as one source second. The converted `Torpedoes` rating is
-an abstract salvo count, not a physical missile count. Packs should tune the value through
-playtesting; it has no effect while the gameplay option is off.
+Set **Game rules > Combat > Space Combat > Finite Torpedo Damage**
+(`AutoResolveFiniteTorpedoDamage`) to the hull damage per torpedo in finite mode. The
+provisional playtest default is 0.263.
+
+### Installed versions
+
+Updates install required dependencies while keeping older versions and your current setup.
+Select a release to activate or uninstall it. Missing content can be installed, found in the
+catalog, or imported from a ZIP.
 
 ### 4. Enable the mod
 
@@ -184,20 +189,17 @@ Launch Rebellion 2 and open **Options > Mods**. A compatible definition appears 
 ![The Mods options page showing Mod Example enabled.](Images/mods-menu.png)
 
 Use the switch to enable or disable the mod, then select **Apply**. The game reloads the selected
-content and returns to the main menu without closing. If the mod does not appear, confirm that
-the manifest is directly inside the mod folder and that its `BasePackID` and `BasePackVersion` match the
-active game pack. Invalid definitions are skipped without preventing other mods from loading; the
-game log identifies the invalid file and reason.
+content and returns to the main menu. If the mod is missing from the list, confirm that the manifest
+is directly inside the mod folder and that its `BasePackID` and `BasePackVersion` match the active
+game pack.
 
-New compatible mods appear checked in the proposed selection. The game uses the last applied
-selection until you select **Apply**. Dependency and ordering rules determine where new mods fit.
+Drag a compatible mod card or its left grip to change its priority, even while the mod is off.
+Dependency and ordering rules limit where each card can go. **Pending Apply** appears at the bottom
+of the window while changes are staged. **Apply** validates the selected content before saving the
+selection and priority.
 
-Drag a mod card or its left grip to change its position. Click the grip or press Enter on it
-to open **Move earlier** and **Move later**. **Apply** checks the combined rules and campaign
-startup before saving the selection. The Mods page
-shows blocked mods and which mod wins when two mods replace the same file or write the same
-setting. The mod that loads later wins. Files fall back to the selected pack and then shared
-application content.
+Hover over a mod's information icon to see errors or file and setting conflicts. The mod that loads
+later wins a conflict. Files fall back to the selected pack and then shared application content.
 
 Each mod project needs its own ID. If multiple active folders declare the same ID, the Mods page
 lists the folders and blocks the copies from loading for new games. A save can still load a unique
@@ -376,3 +378,55 @@ when the active installation has a different version. For exported derived packs
 inherited releases available there or installed. Older derived packs without these version
 declarations continue to resolve their parents by ID.
 The mod manager retains intact replaced or removed releases for exact-version loading.
+
+## Officer trait modifiers
+
+`OfficerTraitsPath` in `pack.xml` selects the trait definitions. Assign them to an officer using
+`Traits` containing `TraitID` entries. A trait can adjust any of `Diplomacy`, `Espionage`, `Combat`,
+`Leadership`, `ShipResearch`, `TroopResearch`, `FacilityResearch`, and
+`PersonnelTravelTime`:
+
+```xml
+<OfficerTraits>
+  <Trait ID="veteran">
+    <Modifiers>
+      <Modifier Stat="Combat" Amount="10"/>
+      <Modifier Stat="Diplomacy" Amount="-10"/>
+      <Modifier Stat="Leadership" Percent="25"/>
+      <Modifier Stat="Espionage" Percent="-20"/>
+      <Modifier Stat="PersonnelTravelTime" Percent="-50" Scope="Group"/>
+    </Modifiers>
+  </Trait>
+</OfficerTraits>
+```
+
+For skills, `Amount` adds or subtracts points; `Percent` adds or subtracts a percentage of the stored rating.
+Choose Flat or Percentage for each modifier row. Flat writes `Amount`; Percentage writes `Percent`.
+To apply both, add two rows for the same stat. Across active traits,
+percentages are added together and applied to the stored rating before flat amounts are added.
+For example, a stored rating of 80 with one `Amount="10"` row and another `Percent="25"` row becomes 110. Fractional
+points are truncated toward zero after combining percentages. Force bonuses also use the stored
+rating, and combat injuries are subtracted after the bonuses. Stored ratings are never changed
+by traits. The same trait applies once even when granted by several events.
+
+Older modifier entries containing both attributes remain readable. The editor separates them
+into independent rows without changing their combined effect or marking the document edited.
+
+The deprecated `LeadershipBonusPercent` element remains readable and converts into
+`<Modifier Stat="Leadership" Percent="..."/>`. Serialization writes only the modifier form.
+Trait IDs and event-owned grants retain their existing save format.
+
+For `PersonnelTravelTime`, `Amount` changes the journey by ticks and `Percent` changes its duration
+by a percentage. For example, `Percent="-50"` halves the journey; `Amount="-2"` then removes two
+more ticks. Percentage changes across an officer's active traits combine before rounding the
+duration down and applying flat tick changes. Existing minimum travel times still apply.
+
+`Scope="Self"` affects only the officer who has the trait. `Scope="Group"` also lets that modifier
+affect an officer-only travel group. The group uses the fastest group-scoped result supplied by an
+officer in the group; mixed groups containing other unit types receive no personnel travel
+modifiers. `Self` is the default when `Scope` is omitted.
+
+The deprecated `PersonnelTravelTimePercent` element remains readable. A travel percentage of
+50 converts to `Stat="PersonnelTravelTime" Percent="-50"`. The deprecated
+`SharesPersonnelTravelTimeModifier` element selects `Group` when true and `Self` when false.
+Serialization writes only the modifier form.

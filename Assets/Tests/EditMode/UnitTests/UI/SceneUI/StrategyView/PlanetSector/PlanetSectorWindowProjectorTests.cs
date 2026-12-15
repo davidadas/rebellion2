@@ -285,8 +285,8 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.PlanetSector
             planet.AddTestChild(CreateBuilding(BuildingType.Defense));
             planet.AddTestChild(new GameFleet(_playerFactionId, "Player Fleet"));
             planet.AddTestChild(new GameFleet(_opposingFactionId, "Opposing Fleet"));
-            planet.AddTestChild(new TestMission(_playerFactionId));
-            planet.AddTestChild(new TestMission(_opposingFactionId));
+            planet.AddTestChild(CreateAssignedMission(_playerFactionId));
+            planet.AddTestChild(CreateAssignedMission(_opposingFactionId));
             string planetTexturePath = _uiContext
                 .GetPlayerFactionTheme()
                 .GalaxyBackground.ImagePath;
@@ -336,13 +336,13 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.PlanetSector
             );
             Assert.AreSame(
                 _uiContext.GetSmoothTexture(
-                    opposingTheme.PlanetOverlayTheme.PlanetOverlayIcons.Fleets.NormalImagePath
+                    playerTheme.PlanetOverlayTheme.PlanetOverlayIcons.Fleets.NormalImagePath
                 ),
                 presentation.FleetTexture
             );
             Assert.AreSame(
                 _uiContext.GetSmoothTexture(
-                    opposingTheme.PlanetOverlayTheme.PlanetOverlayIcons.Fleets.HoverImagePath
+                    playerTheme.PlanetOverlayTheme.PlanetOverlayIcons.Fleets.HoverImagePath
                 ),
                 presentation.FleetPressedTexture
             );
@@ -813,7 +813,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.PlanetSector
         {
             Planet planet = CreatePlanet("planet", _opposingFactionId, 10, 20);
             planet.IsInUprising = true;
-            planet.AddTestChild(new TestMission(_opposingFactionId));
+            planet.AddTestChild(CreateAssignedMission(_opposingFactionId));
             GalaxyMapSector sector = CreateSector(
                 new GalaxyMapPlanet(_planetSector, planet, string.Empty)
             );
@@ -1237,6 +1237,24 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.PlanetSector
         private GalaxyMapSector CreateSector(params GalaxyMapPlanet[] planets)
         {
             return new GalaxyMapSector(_planetSector, planets);
+        }
+
+        /// <summary>
+        /// Creates a mission with an officer assigned to it.
+        /// </summary>
+        /// <param name="factionId">The officer and mission faction.</param>
+        /// <returns>The populated mission.</returns>
+        private static TestMission CreateAssignedMission(string factionId)
+        {
+            TestMission mission = new(factionId) { InstanceID = factionId + "-mission" };
+            Officer officer = new()
+            {
+                InstanceID = factionId + "-officer",
+                OwnerInstanceID = factionId,
+            };
+            officer.SetParent(mission);
+            mission.AddChild(officer);
+            return mission;
         }
 
         private sealed class TestMission : Mission

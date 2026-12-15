@@ -94,7 +94,7 @@ internal sealed class OptionsBindingSession : IDisposable
     }
 
     /// <summary>
-    /// Rebuilds the controls rows from the authored Global and Strategy binding slots.
+    /// Rebuilds the controls rows from the authored application and game-mode binding slots.
     /// </summary>
     internal void Rebuild()
     {
@@ -108,29 +108,20 @@ internal sealed class OptionsBindingSession : IDisposable
             if (!IsBindableMap(map.name))
                 continue;
 
-            List<OptionsBindingRow> mapRows = new List<OptionsBindingRow>();
-            List<BindingTarget> mapTargets = new List<BindingTarget>();
             foreach (InputAction action in map.actions)
             {
                 (BindingSlot primary, BindingSlot secondary) = GetBindingSlots(action);
-                mapRows.Add(
+                _rows.Add(
                     new OptionsBindingRow(
+                        map.name,
                         GetActionLabel(action.name),
                         FormatSlot(action, primary),
                         FormatSlot(action, secondary),
                         primaryEditable: !HasReservedPrimary(action)
                     )
                 );
-                mapTargets.Add(new BindingTarget(action, primary, secondary));
+                _targets.Add(new BindingTarget(action, primary, secondary));
             }
-
-            if (mapRows.Count == 0)
-                continue;
-
-            _rows.Add(new OptionsBindingRow(Humanize(map.name), string.Empty, string.Empty, true));
-            _targets.Add(default);
-            _rows.AddRange(mapRows);
-            _targets.AddRange(mapTargets);
         }
     }
 
@@ -198,17 +189,18 @@ internal sealed class OptionsBindingSession : IDisposable
     }
 
     /// <summary>
-    /// Restores every bindable action to its authored defaults.
+    /// Restores the selected page's key bindings to their authored defaults.
     /// </summary>
-    internal void RestoreAllDefaults()
+    /// <param name="mapName">The binding page's action map.</param>
+    internal void RestoreMapDefaults(string mapName)
     {
-        if (!EnsureBindingsAvailable())
+        if (!EnsureBindingsAvailable() || !IsBindableMap(mapName))
             return;
 
         if (_operation != null || HasPendingConflict)
             return;
 
-        _inputManager.Asset.RemoveAllBindingOverrides();
+        _inputManager.Asset.FindActionMap(mapName, true).RemoveAllBindingOverrides();
         Changed?.Invoke();
         Rebuild();
         PresentationChanged?.Invoke();
@@ -396,6 +388,7 @@ internal sealed class OptionsBindingSession : IDisposable
                 action.ApplyBindingOverride(slot.ModifierIndex, modifierPath);
                 action.ApplyBindingOverride(slot.BindingIndex, path);
             }
+            DisableAliases(action, action.bindings[slot.PlainIndex].name);
             _rebindApplied = true;
         }
         catch (Exception exception)
@@ -583,6 +576,11 @@ internal sealed class OptionsBindingSession : IDisposable
         {
             if (!IsBindableMap(map.name))
                 continue;
+            if (
+                map != rebound.actionMap
+                && (map.name == "Tactical" || rebound.actionMap.name == "Tactical")
+            )
+                continue;
             foreach (InputAction action in map.actions)
             {
                 for (int index = 0; index < action.bindings.Count; index++)
@@ -655,6 +653,9 @@ internal sealed class OptionsBindingSession : IDisposable
             return;
 
         action.ApplyBindingOverride(index, string.Empty);
+        string name = action.bindings[index].name;
+        if (name is "Primary" or "Secondary")
+            DisableAliases(action, name);
         if (!action.bindings[index].isComposite)
             return;
         for (int partIndex = index + 1; partIndex < action.bindings.Count; partIndex++)
@@ -941,12 +942,32 @@ internal sealed class OptionsBindingSession : IDisposable
     {
         InputBinding plain = action.bindings[slot.PlainIndex];
         if (!string.IsNullOrEmpty(plain.effectivePath))
-            return ShortenPath(plain.effectivePath);
+        {
+            string caption = ShortenPath(plain.effectivePath);
+            string aliasName = plain.name + "Alias";
+            foreach (InputBinding binding in action.bindings)
+                if (binding.name == aliasName && !string.IsNullOrEmpty(binding.effectivePath))
+                    caption += " / " + ShortenPath(binding.effectivePath);
+            return caption;
+        }
 
         (string modifier, string key) = GetCompositePaths(action, slot.CompositeIndex);
         if (string.IsNullOrEmpty(modifier) || string.IsNullOrEmpty(key))
             return "UNBOUND";
         return $"{ShortenPath(modifier)}+{ShortenPath(key)}";
+    }
+
+    /// <summary>
+    /// Clears the default aliases associated with a replaced slot.
+    /// </summary>
+    /// <param name="action">The action being edited.</param>
+    /// <param name="slotName">The primary or secondary slot.</param>
+    private static void DisableAliases(InputAction action, string slotName)
+    {
+        string aliasName = slotName + "Alias";
+        for (int index = 0; index < action.bindings.Count; index++)
+            if (action.bindings[index].name == aliasName)
+                action.ApplyBindingOverride(index, string.Empty);
     }
 
     /// <summary>
@@ -998,7 +1019,7 @@ internal sealed class OptionsBindingSession : IDisposable
     /// <returns>True when the bindable map condition is met; otherwise false.</returns>
     private static bool IsBindableMap(string map)
     {
-        return map is "Global" or "Strategy";
+        return map is "Global" or "Strategy" or "Tactical";
     }
 
     /// <summary>
@@ -1019,7 +1040,7 @@ internal sealed class OptionsBindingSession : IDisposable
     /// <returns>True when the modifier action condition is met; otherwise false.</returns>
     private static bool IsModifierAction(string actionName)
     {
-        return actionName is "MultiSelectModifier" or "RangeSelectModifier";
+        return actionName is "MultiSelectModifier" or "RangeSelectModifier" or "PanBoost";
     }
 
     /// <summary>

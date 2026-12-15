@@ -126,14 +126,30 @@ namespace Rebellion.Tests.UI.Components
         }
 
         [Test]
+        public void Undo_TypingAfterARedo_LeavesTheCompanionEditApplied()
+        {
+            bool companionApplied = true;
+            history.Replace(
+                "Canvas edit",
+                () => companionApplied = false,
+                () => companionApplied = true
+            );
+            history.Undo();
+            history.Redo();
+            input.text = "Text typed after the canvas edit";
+
+            Assert.That(history.Undo(), Is.True);
+            Assert.That(companionApplied, Is.True);
+        }
+
+        [Test]
         public void Undo_NativePaste_ReversesTheWholeInsertionAndSupportsRedo()
         {
             string previousClipboard = GUIUtility.systemCopyBuffer;
             try
             {
-                const string pasted =
+                GUIUtility.systemCopyBuffer =
                     "<Officer><DisplayName>First pasted draft</DisplayName></Officer>";
-                SetClipboardForPaste(pasted);
                 input.ProcessEvent(
                     new Event
                     {
@@ -150,11 +166,11 @@ namespace Rebellion.Tests.UI.Components
                         modifiers = ShortcutModifier,
                     }
                 );
-                Assert.AreEqual(pasted, input.text);
+                Assert.AreEqual(GUIUtility.systemCopyBuffer, input.text);
                 Assert.IsTrue(history.Undo());
                 Assert.AreEqual("Original", input.text);
                 Assert.IsTrue(history.Redo());
-                Assert.AreEqual(pasted, input.text);
+                Assert.AreEqual(GUIUtility.systemCopyBuffer, input.text);
             }
             finally
             {
@@ -173,7 +189,7 @@ namespace Rebellion.Tests.UI.Components
                     .Length;
                 foreach (string text in new[] { " first paste", " second paste" })
                 {
-                    SetClipboardForPaste(text);
+                    GUIUtility.systemCopyBuffer = text;
                     input.ProcessEvent(
                         new Event
                         {
@@ -193,17 +209,6 @@ namespace Rebellion.Tests.UI.Components
             {
                 GUIUtility.systemCopyBuffer = previousClipboard;
             }
-        }
-
-        /// <summary>
-        /// Sets the clipboard or skips the native-paste test when it is unavailable.
-        /// </summary>
-        /// <param name="text">The content to paste.</param>
-        private static void SetClipboardForPaste(string text)
-        {
-            GUIUtility.systemCopyBuffer = text;
-            if (GUIUtility.systemCopyBuffer != text)
-                Assert.Ignore("The native clipboard is unavailable in this test environment.");
         }
     }
 }

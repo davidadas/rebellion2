@@ -395,13 +395,13 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
                 "Officer",
                 2
             );
-            Texture2D missionIcon = GetTexture(
-                assets,
-                theme.MissionIcons?.GetImagePath(MissionIconKeys.Diplomacy, true)
+            Texture2D missionIcon = content.GetMissionIconTexture(
+                MissionIconKeys.Diplomacy,
+                small: true
             );
-            Texture2D reconnaissanceIcon = GetTexture(
-                assets,
-                theme.MissionIcons?.GetImagePath(MissionIconKeys.Reconnaissance, true)
+            Texture2D reconnaissanceIcon = content.GetMissionIconTexture(
+                MissionIconKeys.Reconnaissance,
+                small: true
             );
             Texture2D selection = GetFactionMask(
                 assets,
@@ -456,7 +456,8 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
                             null,
                             officer.SmallTexture
                         ))
-                        .ToArray()
+                        .ToArray(),
+                    targetIsPlanet: targetPlanet != null
                 )
             );
             return;
@@ -471,8 +472,11 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
                 || selectedField?.MemberName
                     is nameof(MissionCreateWindowTheme.AgentsHeaderImagePath)
                         or nameof(MissionCreateWindowTheme.DecoysHeaderImagePath)
-                || selectedField?.XmlElement.Parent?.Name.LocalName
-                    == nameof(MissionCreateWindowTheme.PersonnelTab)
+                || selectedField?.Container?.Name.LocalName
+                    is nameof(MissionCreateWindowTheme.PersonnelTab)
+                        or nameof(MissionCreateWindowLayout.PersonnelTabArea)
+                        or nameof(MissionCreateWindowLayout.MoveToDecoysButtonArea)
+                        or nameof(MissionCreateWindowLayout.MoveToAgentsButtonArea)
                     ? MissionCreateWindowTab.Personnel
                     : MissionCreateWindowTab.Mission;
             ContentPackEditorRecord targetPlanet = content.GetFirstPlanet();
@@ -480,10 +484,11 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
                 "Officer",
                 2
             );
-            Texture2D missionIcon = GetTexture(
-                assets,
-                theme.MissionIcons?.GetImagePath(MissionIconKeys.Diplomacy, false)
+            Texture2D missionIcon = content.GetMissionIconTexture(
+                MissionIconKeys.Diplomacy,
+                small: false
             );
+            missionCreate.ApplyLayout(windowTheme?.Layout);
             missionCreate.Render(
                 new MissionCreateWindowRenderData(
                     0,

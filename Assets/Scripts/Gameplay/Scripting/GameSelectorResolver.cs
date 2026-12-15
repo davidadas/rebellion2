@@ -258,6 +258,74 @@ namespace Rebellion.Gameplay.Scripting
         ) => SelectLocated(definition, game, context);
 
         /// <summary>
+        /// Tests one actual mission participant against an authored participant selector without
+        /// scanning the scene graph.
+        /// </summary>
+        /// <param name="definition">The authored participant selector.</param>
+        /// <param name="participant">The mission participant being tested.</param>
+        /// <param name="location">The mission location captured by the triggering result.</param>
+        /// <returns>True when the participant satisfies the selector.</returns>
+        internal static bool MatchesMissionParticipant(
+            GameSelector definition,
+            IMissionParticipant participant,
+            Planet location
+        )
+        {
+            if (participant == null)
+                return false;
+
+            return definition switch
+            {
+                SelectOfficers value when participant is Officer officer => MatchesParticipant(
+                    value,
+                    officer,
+                    location
+                ) && (!value.IsCaptured.HasValue || officer.IsCaptured == value.IsCaptured.Value),
+                SelectSpecialForces value when participant is SpecialForces specialForces =>
+                    MatchesParticipant(value, specialForces, location),
+                SelectOfficers or SelectSpecialForces => false,
+                null => throw new NullReferenceException(),
+                _ => throw new InvalidOperationException(
+                    $"Mission participant selector '{definition.GetType().Name}' is not supported."
+                ),
+            };
+        }
+
+        /// <summary>
+        /// Tests one participant against common owned and located selector filters.
+        /// </summary>
+        /// <param name="definition">The authored selector.</param>
+        /// <param name="participant">The participant being tested.</param>
+        /// <param name="location">The mission location captured by the triggering result.</param>
+        /// <typeparam name="T">The selected participant type.</typeparam>
+        /// <returns>True when every common selector filter matches.</returns>
+        private static bool MatchesParticipant<T>(
+            LocatedSceneNodeSelector<T> definition,
+            T participant,
+            Planet location
+        )
+            where T : class, IMissionParticipant
+        {
+            if (!string.IsNullOrWhiteSpace(definition.PlanetBinding))
+                throw new InvalidOperationException(
+                    "Mission participant selectors cannot use a planet binding before trigger bindings are created."
+                );
+
+            return (
+                    string.IsNullOrWhiteSpace(definition.InstanceID)
+                    || participant.InstanceID == definition.InstanceID
+                )
+                && (
+                    string.IsNullOrWhiteSpace(definition.OwnerFactionInstanceID)
+                    || participant.GetOwnerInstanceID() == definition.OwnerFactionInstanceID
+                )
+                && (
+                    string.IsNullOrWhiteSpace(definition.PlanetInstanceID)
+                    || location?.InstanceID == definition.PlanetInstanceID
+                );
+        }
+
+        /// <summary>
         /// Returns fleets that match the authored location filters.
         /// </summary>
         /// <param name="definition">The authored selection and filters.</param>

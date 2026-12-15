@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using NUnit.Framework;
 using Rebellion.Game;
+using Rebellion.Game.Combat;
 using Rebellion.Game.Encyclopedia;
 using Rebellion.Game.Factions;
 using Rebellion.Game.FogOfWar;
@@ -16,6 +17,7 @@ using Rebellion.Game.Missions;
 using Rebellion.Game.Research;
 using Rebellion.Game.Results;
 using Rebellion.Game.Scripting;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 using Rebellion.Gameplay.GameEvents;
@@ -72,6 +74,60 @@ namespace Rebellion.Tests.Gameplay
         public void TearDown()
         {
             _session.Dispose();
+        }
+
+        [TestCase(1)]
+        [TestCase(0)]
+        public void ReplaceGame_SavedFighterAtHostilePlanet_ResolvesItsStationing(int hyperdrive)
+        {
+            (GameRoot restored, string planetId, string fighterId) =
+                CreateSavedGameWithDisplacedFighter(hyperdrive);
+
+            _session.ReplaceGame(restored);
+
+            Planet restoredHost = restored.GetSceneNodeByInstanceID<Planet>(planetId);
+            Assert.IsEmpty(restoredHost.GetAllStarfighters());
+            Starfighter repaired = restored.GetSceneNodeByInstanceID<Starfighter>(fighterId);
+            if (hyperdrive > 0)
+            {
+                Assert.AreEqual(_planet.InstanceID, repaired.GetParentOfType<Planet>().InstanceID);
+                Assert.IsNotNull(repaired.Movement);
+            }
+            else
+            {
+                Assert.IsNull(repaired);
+            }
+        }
+
+        [Test]
+        public void ReplaceGame_UnrecoverableSavedFighter_DeliversLossReportToOwner()
+        {
+            (GameRoot restored, string planetId, _) = CreateSavedGameWithDisplacedFighter(
+                hyperdrive: 0
+            );
+
+            _session.ReplaceGame(restored);
+
+            Faction restoredOwner = restored.GetFactionByOwnerInstanceID(_faction.InstanceID);
+            Message report = restoredOwner.Messages[MessageType.Fleet].Single();
+            Assert.AreEqual("Stranded squadrons lost", report.Title);
+            StringAssert.Contains("Displaced Squadron", report.Body);
+            Assert.AreEqual(planetId, report.NavigationTargetInstanceID);
+            Assert.IsEmpty(
+                restored.GetFactionByOwnerInstanceID("enemy").Messages[MessageType.Fleet]
+            );
+        }
+
+        [Test]
+        public void ReplaceGame_SavedFighterWithoutOwner_PreservesSquadron()
+        {
+            (GameRoot restored, string planetId, string fighterId) =
+                CreateSavedGameWithDisplacedFighter(hyperdrive: 0, ownerless: true);
+
+            _session.ReplaceGame(restored);
+
+            Starfighter fighter = restored.GetSceneNodeByInstanceID<Starfighter>(fighterId);
+            Assert.AreEqual(planetId, fighter.GetParentOfType<Planet>().InstanceID);
         }
 
         [Test]
@@ -455,6 +511,98 @@ namespace Rebellion.Tests.Gameplay
                 recovered.Game.GetSceneNodeByInstanceID<Fleet>(historicalParent.InstanceID),
                 Is.Null
             );
+        }
+
+        [Test]
+        public void Constructor_LoadedFleetAndActiveBattle_BindsShipModelsFromCatalog()
+        {
+            CapitalShip capitalTemplate = new()
+            {
+                TypeID = "carrier-type",
+                MaxHullStrength = 100,
+                Model = new ShipModel
+                {
+                    ModelPath = "Pack/Models/carrier",
+                    Scale = 3,
+                    HyperspaceVariantOffset = 4,
+                },
+            };
+            Starfighter fighterTemplate = new()
+            {
+                TypeID = "fighter-type",
+                Model = new ShipModel { HighDetailSpritePaths = new() { "Pack/Images/fighter" } },
+            };
+            GameDataCatalog gameData = TestGameData.Create(
+                _game.Config,
+                capitalShips: new[] { capitalTemplate },
+                starfighters: new[]
+                {
+                    fighterTemplate,
+                    new Starfighter { TypeID = fighterTemplate.TypeID },
+                }
+            );
+            Fleet fleet = CreateCombatFleet(_game, "fleet", _faction.InstanceID, _planet, 100, 0);
+            CapitalShip ship = fleet.GetChildren<CapitalShip>().Single();
+            ship.TypeID = capitalTemplate.TypeID;
+            ship.Model = capitalTemplate.Model.CreateCopy();
+            ship.CurrentHullStrength = 70;
+            Starfighter fighter = new()
+            {
+                InstanceID = "fighter",
+                OwnerInstanceID = _faction.InstanceID,
+                TypeID = fighterTemplate.TypeID,
+                Model = fighterTemplate.Model.CreateCopy(),
+                ManufacturingStatus = ManufacturingStatus.Complete,
+                MaxSquadronSize = 12,
+                CurrentSquadronSize = 9,
+            };
+            _game.AttachNode(fighter, _planet);
+            _game.ActiveBattle = new ActiveBattle
+            {
+                Kind = BattleKind.Space,
+                PlanetInstanceID = _planet.InstanceID,
+                AttackingFactionIDs = { _faction.InstanceID },
+            };
+            CapitalShip battleShip = (CapitalShip)_game.ActiveBattle.AddCombatant(ship).Unit;
+            battleShip.CurrentHullStrength = 51;
+            _game.ActiveBattle.AddCombatant(fighter);
+
+            using MemoryStream save = new();
+            new GameSerializer(typeof(GameRoot)).Serialize(save, _game);
+            save.Position = 0;
+            GameRoot loaded = SaveGameManager.DeserializeGame(save);
+            Assert.IsNull(
+                ((CapitalShip)loaded.ActiveBattle.GetCombatant(ship.InstanceID).Unit).Model
+            );
+            using GameSession session = new(loaded, gameData);
+
+            CapitalShip loadedShip = session.Game.GetSceneNodeByInstanceID<CapitalShip>(
+                ship.InstanceID
+            );
+            Starfighter loadedFighter = session.Game.GetSceneNodeByInstanceID<Starfighter>(
+                fighter.InstanceID
+            );
+            ActiveBattle loadedBattle = session.Game.ActiveBattle;
+            CapitalShip loadedBattleShip = (CapitalShip)
+                loadedBattle.GetCombatant(ship.InstanceID).Unit;
+            Starfighter loadedBattleFighter = (Starfighter)
+                loadedBattle.GetCombatant(fighter.InstanceID).Unit;
+
+            Assert.That(loadedShip.Model?.ModelPath, Is.EqualTo(capitalTemplate.Model.ModelPath));
+            Assert.That(loadedShip.Model?.Scale, Is.EqualTo(3f));
+            Assert.That(loadedBattleShip.Model?.HyperspaceVariantOffset, Is.EqualTo(4));
+            Assert.That(loadedBattleShip.Model, Is.Not.SameAs(loadedShip.Model));
+            Assert.That(loadedShip.CurrentHullStrength, Is.EqualTo(70));
+            Assert.That(loadedBattleShip.CurrentHullStrength, Is.EqualTo(51));
+            Assert.That(
+                loadedFighter.Model?.HighDetailSpritePaths,
+                Is.EqualTo(fighterTemplate.Model.HighDetailSpritePaths)
+            );
+            Assert.That(
+                loadedBattleFighter.Model?.HighDetailSpritePaths,
+                Is.EqualTo(fighterTemplate.Model.HighDetailSpritePaths)
+            );
+            Assert.That(loadedBattleFighter.CurrentSquadronSize, Is.EqualTo(9));
         }
 
         [Test]
@@ -1185,8 +1333,8 @@ namespace Rebellion.Tests.Gameplay
                 {
                     AttackerOwnerInstanceID = _faction.InstanceID,
                     DefenderOwnerInstanceID = opponent.InstanceID,
-                    AttackerOutcome = SpaceCombatSideOutcome.Active,
-                    DefenderOutcome = SpaceCombatSideOutcome.Destroyed,
+                    AttackerOutcome = SpaceCombatResult.SideOutcome.Active,
+                    DefenderOutcome = SpaceCombatResult.SideOutcome.Destroyed,
                     DefendingUnits = new List<CombatUnitSnapshot> { destroyedShip },
                 }
             );
@@ -1639,7 +1787,10 @@ namespace Rebellion.Tests.Gameplay
             OfficerTraitDefinition trait = new OfficerTraitDefinition
             {
                 ID = "leadership",
-                LeadershipBonusPercent = 50,
+                Modifiers = new()
+                {
+                    new() { Stat = OfficerTraitStat.Leadership, Percent = 50 },
+                },
             };
             Officer officer = EntityFactory.CreateOfficer("unrecruited", _faction.InstanceID);
             officer.SetBaseRating(SkillRating.Leadership, 40);
@@ -1882,12 +2033,18 @@ namespace Rebellion.Tests.Gameplay
                         new OfficerTraitDefinition
                         {
                             ID = authoredTraitID,
-                            LeadershipBonusPercent = 50,
+                            Modifiers = new()
+                            {
+                                new() { Stat = OfficerTraitStat.Leadership, Percent = 50 },
+                            },
                         },
                         new OfficerTraitDefinition
                         {
                             ID = grantedTraitID,
-                            LeadershipBonusPercent = 25,
+                            Modifiers = new()
+                            {
+                                new() { Stat = OfficerTraitStat.Leadership, Percent = 25 },
+                            },
                         },
                     }
                 );
@@ -4051,18 +4208,19 @@ namespace Rebellion.Tests.Gameplay
                 ShieldRechargeRate = 0,
                 WeaponRecharge = Math.Max(weaponPower, 0),
                 ManufacturingStatus = ManufacturingStatus.Complete,
+                Hyperdrive = 1,
             };
 
             if (weaponPower > 0)
             {
-                ship.PrimaryWeapons[PrimaryWeaponType.Turbolaser] = new int[]
-                {
+                ship.SetPrimaryWeapon(
+                    HardpointWeaponType.Turbolaser,
                     weaponPower,
                     weaponPower,
                     weaponPower,
                     weaponPower,
-                    100,
-                };
+                    100
+                );
             }
 
             game.AttachNode(fleet, planet);
@@ -4104,11 +4262,50 @@ namespace Rebellion.Tests.Gameplay
         }
 
         /// <summary>
-        /// Creates planet.
+        /// Restores a saved campaign with a squadron stationed at an enemy planet.
         /// </summary>
-        /// <param name="instanceId">The instance id.</param>
-        /// <param name="ownerId">The owner id.</param>
-        /// <param name="positionX">The position x.</param>
+        /// <param name="hyperdrive">The squadron's hyperdrive rating.</param>
+        /// <param name="ownerless">Whether to clear the squadron's faction before saving.</param>
+        /// <returns>The restored game and the identifiers of the squadron and its planet.</returns>
+        private (
+            GameRoot Game,
+            string PlanetId,
+            string FighterId
+        ) CreateSavedGameWithDisplacedFighter(int hyperdrive, bool ownerless = false)
+        {
+            Faction enemy = new() { InstanceID = "enemy" };
+            _game.GetFactions().Add(enemy);
+            Planet enemyPlanet = CreatePlanet("enemy-planet", _faction.InstanceID, 10);
+            _game.AttachNode(enemyPlanet, _planet.GetParent());
+            Starfighter fighter = new()
+            {
+                InstanceID = "displaced-squadron",
+                DisplayName = "Displaced Squadron",
+                OwnerInstanceID = _faction.InstanceID,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+                MaxSquadronSize = 3,
+                CurrentSquadronSize = 3,
+                Hyperdrive = hyperdrive,
+            };
+            _game.AttachNode(fighter, enemyPlanet);
+            _game.ChangeOwnership(enemyPlanet, enemy.InstanceID);
+            if (ownerless)
+                _game.ChangeOwnership(fighter, null);
+
+            MultiplayerSnapshot snapshot = MultiplayerSnapshotCodec.Capture(_game);
+            return (
+                MultiplayerSnapshotCodec.Restore(snapshot.Payload, snapshot.Hash),
+                enemyPlanet.InstanceID,
+                fighter.InstanceID
+            );
+        }
+
+        /// <summary>
+        /// Creates a colonized planet for a session test.
+        /// </summary>
+        /// <param name="instanceId">The planet identifier.</param>
+        /// <param name="ownerId">The owning faction's identifier.</param>
+        /// <param name="positionX">The planet's horizontal coordinate.</param>
         /// <returns>The created planet.</returns>
         private static Planet CreatePlanet(string instanceId, string ownerId, int positionX)
         {

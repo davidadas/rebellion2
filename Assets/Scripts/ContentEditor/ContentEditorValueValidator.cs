@@ -1,10 +1,11 @@
 using System;
 using System.Globalization;
 using Rebellion.Game;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 
 /// <summary>
-/// Checks authored integer values against the constraints used by their runtime consumers.
+/// Checks authored numeric values against the constraints used by their runtime consumers.
 /// </summary>
 internal static class ContentEditorValueValidator
 {
@@ -26,7 +27,7 @@ internal static class ContentEditorValueValidator
                 CultureInfo.InvariantCulture,
                 out double damage
             )
-            && (double.IsNaN(damage) || double.IsInfinity(damage) || damage < 0)
+            && (!double.IsFinite(damage) || damage < 0)
         )
             throw new ArgumentException(
                 "Finite torpedo damage must be a nonnegative finite number."
@@ -56,13 +57,17 @@ internal static class ContentEditorValueValidator
             )
             || (owner == typeof(Building) && member == "ProcessRate")
             || (
-                (owner == typeof(CapitalShip) || owner == typeof(Starfighter))
-                && member == nameof(CapitalShip.HyperdriveCount)
+                owner == typeof(TractorBeam)
+                && member is nameof(TractorBeam.Power) or nameof(TractorBeam.Range)
             )
             || (
-                owner == typeof(CapitalShip)
-                && member is "StarfighterCapacity" or "RegimentCapacity"
+                owner == typeof(ShieldGenerator)
+                && member
+                    is nameof(ShieldGenerator.Capacity)
+                        or nameof(ShieldGenerator.RechargeRate)
             )
+            || (owner == typeof(CapitalShip) && member == nameof(CapitalShip.RegimentCapacity))
+            || (owner == typeof(StarfighterBay) && member == nameof(StarfighterBay.Capacity))
         )
             RequireRange(field, number, 0, int.MaxValue);
         if (owner == typeof(Officer))

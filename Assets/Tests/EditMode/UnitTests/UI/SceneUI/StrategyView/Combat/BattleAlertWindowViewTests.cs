@@ -183,19 +183,22 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
             TextMeshProUGUI summary = FindText("ResultSummaryTextField");
             Assert.AreEqual("Battle at Corellia", title.text);
             Assert.AreEqual(
-                new RectInt(12, 13, 400, 24),
+                new RectInt(12, 13, 400, 28),
                 UILayout.GetSourceRect(title.rectTransform)
             );
             Assert.AreEqual(24f, title.fontSize);
+            Assert.LessOrEqual(
+                title.GetPreferredValues(title.text).y,
+                title.rectTransform.rect.height
+            );
             Assert.AreEqual(FontStyles.Normal, title.fontStyle);
             Assert.AreEqual(TextAlignmentOptions.Top, title.alignment);
             Assert.IsFalse(title.GetComponent<Shadow>().enabled);
             Assert.AreEqual("Victory", summary.text);
-            Assert.AreEqual(
-                new RectInt(25, 215, 350, 70),
-                UILayout.GetSourceRect(summary.rectTransform)
-            );
-            Assert.AreEqual(18f, summary.fontSize);
+            RectTransform summaryArea = (RectTransform)
+                FindObject("ResultSummaryScrollArea").transform;
+            Assert.AreEqual(new RectInt(25, 212, 374, 97), UILayout.GetSourceRect(summaryArea));
+            Assert.AreEqual(16f, summary.fontSize);
             Assert.AreEqual(FontStyles.Normal, summary.fontStyle);
             Assert.AreEqual(TextAlignmentOptions.TopLeft, summary.alignment);
             Assert.AreEqual(TextWrappingModes.Normal, summary.textWrappingMode);
@@ -209,6 +212,31 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
             Assert.IsFalse(FindObject("ResultRowsScrollArea").activeSelf);
             Assert.IsFalse(FindObject("ResultCapitalShipsButtonImage").activeSelf);
             Assert.IsFalse(FindObject("ResultDirectSectorButtonImage").activeSelf);
+        }
+
+        [Test]
+        public void Render_LongResultSummary_AllowsScrollingToTheEnd()
+        {
+            string summary = string.Join("\n", Enumerable.Repeat("A damaged ship withdrew.", 12));
+            _view.Render(
+                CreateWindowData(
+                    BattleAlertWindowMode.Result,
+                    null,
+                    CreateResult(BattleResultPanel.Summary, summary: summary)
+                )
+            );
+
+            ScrollAreaView area = FindComponent<ScrollAreaView>("ResultSummaryScrollArea");
+            TextMeshProUGUI text = FindText("ResultSummaryTextField");
+            float lastLineTop = text.rectTransform.rect.height - text.fontSize;
+            area.RevealContentRect(lastLineTop, text.fontSize);
+
+            Assert.AreEqual(summary, text.text);
+            Assert.Greater(area.ContentRoot.anchoredPosition.y, 0f);
+            Assert.GreaterOrEqual(
+                area.ContentRoot.anchoredPosition.y + area.ViewportHeight,
+                lastLineTop + text.fontSize
+            );
         }
 
         [Test]
@@ -243,37 +271,45 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
             TextMeshProUGUI destroyedHeader = FindText("ResultFleetDestroyedHeaderTextField");
             Assert.AreEqual("Battle at Corellia", title.text);
             Assert.AreEqual(
-                new RectInt(12, 13, 400, 24),
+                new RectInt(12, 17, 400, 28),
                 UILayout.GetSourceRect(title.rectTransform)
             );
             Assert.AreEqual("Alliance Forces", forceHeader.text);
             Assert.AreEqual(
-                new RectInt(12, 36, 347, 20),
+                new RectInt(12, 40, 400, 19),
                 UILayout.GetSourceRect(forceHeader.rectTransform)
             );
-            Assert.AreEqual(18f, forceHeader.fontSize);
+            Assert.AreEqual(16f, forceHeader.fontSize);
+            Assert.LessOrEqual(
+                title.GetPreferredValues(title.text).y,
+                title.rectTransform.rect.height
+            );
+            Assert.LessOrEqual(
+                forceHeader.GetPreferredValues(forceHeader.text).y,
+                forceHeader.rectTransform.rect.height
+            );
             Assert.AreEqual(FontStyles.Normal, forceHeader.fontStyle);
-            Assert.AreEqual(TextAlignmentOptions.Top, forceHeader.alignment);
+            Assert.AreEqual(TextAlignmentOptions.Center, forceHeader.alignment);
             Assert.IsFalse(forceHeader.GetComponent<Shadow>().enabled);
             Assert.AreEqual(
-                new RectInt(86, 70, 165, 18),
+                new RectInt(82, 69, 44, 18),
                 UILayout.GetSourceRect(filters.rectTransform)
             );
-            Assert.AreEqual(16f, filters.fontSize);
+            Assert.AreEqual(14f, filters.fontSize);
             Assert.AreEqual("Capital Ships", tableTitle.text);
             Assert.AreEqual(
-                new RectInt(38, 100, 400, 18),
+                new RectInt(39, 100, 343, 17),
                 UILayout.GetSourceRect(tableTitle.rectTransform)
             );
-            Assert.AreEqual(16f, tableTitle.fontSize);
+            Assert.AreEqual(14f, tableTitle.fontSize);
             Assert.AreEqual("Operational", operationalHeader.text);
             Assert.AreEqual(
-                new RectInt(38, 117, 165, 18),
+                new RectInt(37, 118, 165, 16),
                 UILayout.GetSourceRect(operationalHeader.rectTransform)
             );
             Assert.AreEqual("Destroyed", destroyedHeader.text);
             Assert.AreEqual(
-                new RectInt(204, 117, 165, 18),
+                new RectInt(202, 118, 165, 16),
                 UILayout.GetSourceRect(destroyedHeader.rectTransform)
             );
             Assert.IsTrue(FindObject("ResultStandardOperationalColumn").activeSelf);
@@ -319,24 +355,25 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
             Assert.IsFalse(FindObject("ResultFleetFiltersTextField").activeSelf);
             Assert.IsFalse(FindObject("ResultFleetForceHeaderTextField").activeSelf);
             Assert.AreEqual("Alliance Forces", forceHeader.text);
-            Assert.AreEqual(
-                new RectInt(12, 36, 347, 20),
-                UILayout.GetSourceRect(forceHeader.rectTransform)
+            RectInt headingBounds = UILayout.GetSourceRect(forceHeader.rectTransform);
+            RectInt titleBounds = UILayout.GetSourceRect(
+                FindText("ResultPlanetaryTitleTextField").rectTransform
             );
-            Assert.AreEqual(18f, forceHeader.fontSize);
+            Assert.AreEqual(titleBounds.center.x, headingBounds.center.x);
+            Assert.AreEqual(16f, forceHeader.fontSize);
             Assert.AreEqual(FontStyles.Normal, forceHeader.fontStyle);
             Assert.AreEqual("Capital Ships", tableTitle.text);
             Assert.AreEqual(
-                new RectInt(38, 100, 400, 18),
+                new RectInt(39, 100, 343, 17),
                 UILayout.GetSourceRect(tableTitle.rectTransform)
             );
-            Assert.AreEqual(16f, tableTitle.fontSize);
+            Assert.AreEqual(14f, tableTitle.fontSize);
             Assert.AreEqual(
-                new RectInt(38, 117, 165, 18),
+                new RectInt(37, 118, 165, 16),
                 UILayout.GetSourceRect(operationalHeader.rectTransform)
             );
             Assert.AreEqual(
-                new RectInt(204, 117, 165, 18),
+                new RectInt(202, 118, 165, 16),
                 UILayout.GetSourceRect(destroyedHeader.rectTransform)
             );
             Assert.AreEqual(
@@ -381,9 +418,40 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
             Assert.IsTrue(FindItemObject(emptyItem, "EmptyTextField").activeSelf);
             TextMeshProUGUI emptyText = FindItemText(emptyItem, "EmptyTextField");
             Assert.AreEqual("No Casualties", emptyText.text);
-            Assert.AreEqual(18f, emptyText.fontSize);
+            Assert.AreEqual(14f, emptyText.fontSize);
             Assert.AreEqual(FontStyles.Normal, emptyText.fontStyle);
             Assert.AreEqual(TextAlignmentOptions.Center, emptyText.alignment);
+        }
+
+        [TestCase(BattleResultCategory.CapitalShips, "ResultStandardOperationalColumn")]
+        [TestCase(BattleResultCategory.Personnel, "ResultPersonnelOperationalColumn")]
+        public void Render_ResultItem_KeepsArtworkAndNameInsideItsRow(
+            BattleResultCategory category,
+            string column
+        )
+        {
+            _texture.Reinitialize(720, 720);
+            BattleResultTableRenderData table = new BattleResultTableRenderData(
+                new[] { new BattleResultItemRenderData("Operational unit", _texture) },
+                Array.Empty<BattleResultItemRenderData>()
+            );
+            _view.Render(
+                CreateWindowData(
+                    BattleAlertWindowMode.Result,
+                    null,
+                    CreateResult(BattleResultPanel.FirstForces, category, table)
+                )
+            );
+
+            BattleResultItemView item = FindResultItems(column).Single();
+            RectInt artwork = UILayout.GetSourceRect(
+                FindItemImage(item, "BaseImage").rectTransform
+            );
+            RectInt name = UILayout.GetSourceRect(
+                FindItemText(item, "NameTextField").rectTransform
+            );
+            Assert.LessOrEqual(artwork.yMax, name.yMin);
+            Assert.LessOrEqual(name.yMax, item.Height);
         }
 
         [Test]
@@ -548,11 +616,11 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
             TextMeshProUGUI prompt = FindText("ResultDirectPromptTextField");
             Assert.AreEqual("Victory", prompt.text);
             Assert.AreEqual(
-                new RectInt(29, 141, 350, 36),
+                new RectInt(29, 128, 366, 48),
                 UILayout.GetSourceRect(prompt.rectTransform)
             );
-            Assert.AreEqual(18f, prompt.fontSize);
-            Assert.AreEqual(TextAlignmentOptions.TopLeft, prompt.alignment);
+            Assert.AreEqual(16f, prompt.fontSize);
+            Assert.AreEqual(TextAlignmentOptions.BottomLeft, prompt.alignment);
             Assert.IsFalse(FindObject("ResultSummaryTextField").activeSelf);
         }
 
@@ -829,13 +897,15 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
         /// <param name="table">The table.</param>
         /// <param name="planetary">Whether planetary.</param>
         /// <param name="categoryButtons">The category buttons.</param>
+        /// <param name="summary">The result summary.</param>
         /// <returns>The created result.</returns>
         private BattleAlertResultRenderData CreateResult(
             BattleResultPanel panel,
             BattleResultCategory category = BattleResultCategory.CapitalShips,
             BattleResultTableRenderData table = null,
             bool planetary = false,
-            BattleResultCategoryRenderData[] categoryButtons = null
+            BattleResultCategoryRenderData[] categoryButtons = null,
+            string summary = "Victory"
         )
         {
             string[] headers =
@@ -867,7 +937,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
                 panel,
                 category,
                 "Battle at Corellia",
-                "Victory",
+                summary,
                 CreateButton(true),
                 "Alliance Forces",
                 Color.green,

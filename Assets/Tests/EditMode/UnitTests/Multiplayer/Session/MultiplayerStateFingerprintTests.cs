@@ -1,13 +1,18 @@
+using System.Collections.Generic;
+using System.Numerics;
 using NUnit.Framework;
 using Rebellion.Game;
 using Rebellion.Game.Factions;
+using Rebellion.Game.Galaxy;
 using Rebellion.Game.GameEvents;
 using Rebellion.Game.Scripting;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 using Rebellion.Multiplayer;
 using Rebellion.Util.Random;
 using Rebellion.Util.Serialization;
+using InvalidOperationException = global::System.InvalidOperationException;
 
 namespace Rebellion.Tests.Multiplayer
 {
@@ -50,6 +55,36 @@ namespace Rebellion.Tests.Multiplayer
         public void ComputeSimulation_EquivalentRecovery_ReturnsSameFingerprint()
         {
             Assert.AreEqual(
+                MultiplayerStateFingerprint.ComputeSimulation(_source),
+                MultiplayerStateFingerprint.ComputeSimulation(_restored)
+            );
+        }
+
+        [TestCase(null, "owner")]
+        [TestCase("owner", "other")]
+        public void ComputeSimulation_OfficerRecruitmentFlagsDiffer_DetectsBattleAllegianceChange(
+            string first,
+            string second
+        )
+        {
+            _source
+                .ExecuteCommandAsync(() =>
+                {
+                    AttachOfficer(_source.Game, first);
+                    return true;
+                })
+                .GetAwaiter()
+                .GetResult();
+            _restored
+                .ExecuteCommandAsync(() =>
+                {
+                    AttachOfficer(_restored.Game, second);
+                    return true;
+                })
+                .GetAwaiter()
+                .GetResult();
+
+            Assert.AreNotEqual(
                 MultiplayerStateFingerprint.ComputeSimulation(_source),
                 MultiplayerStateFingerprint.ComputeSimulation(_restored)
             );
@@ -170,12 +205,55 @@ namespace Rebellion.Tests.Multiplayer
             );
         }
 
+        [TestCase(0.125f, 0f, 0f)]
+        [TestCase(0f, 0.125f, 0f)]
+        [TestCase(0f, 0f, 0.125f)]
+        public void VerifyLoadedGame_ShipComponentPosition_VerifiesEveryCoordinate(
+            float x,
+            float y,
+            float z
+        )
+        {
+            GameRoot game = _source.Game;
+            PlanetSector sector = new() { InstanceID = "sector" };
+            Planet planet = new() { InstanceID = "planet" };
+            Fleet fleet = new() { InstanceID = "fleet", OwnerInstanceID = "owner" };
+            CapitalShip ship = new() { InstanceID = "ship", OwnerInstanceID = "owner" };
+            ship.Components.Items.Add(
+                new SublightEngine
+                {
+                    ComponentID = "engine",
+                    Position = new Vector3(-0.125f, 0.25f, -0.5f),
+                }
+            );
+            game.AttachNode(sector, game.Galaxy);
+            game.AttachNode(planet, sector);
+            game.AttachNode(fleet, planet);
+            game.AttachNode(ship, fleet);
+
+            MultiplayerSnapshot snapshot = MultiplayerSnapshotCodec.Capture(_source);
+            _restored.ReplaceGame(
+                MultiplayerSnapshotCodec.Restore(snapshot.Payload, snapshot.Hash)
+            );
+            string expected = MultiplayerStateFingerprint.ComputeSimulation(_source);
+            Assert.AreEqual(
+                expected,
+                MultiplayerStateFingerprint.VerifyLoadedGame(_restored, expected)
+            );
+
+            CapitalShip restoredShip = _restored.Game.GetSceneNodeByInstanceID<CapitalShip>("ship");
+            restoredShip.Components.Items[0].Position += new Vector3(x, y, z);
+            Assert.Throws<System.InvalidOperationException>(() =>
+                MultiplayerStateFingerprint.VerifyLoadedGame(_restored, expected)
+            );
+        }
+
         [Test]
         public void VerifyLoadedGame_ChangedRestoredRule_RejectsBeforeGameplay()
         {
             string expected = MultiplayerStateFingerprint.ComputeSimulation(_source);
             _restored.Game.GetFactionByOwnerInstanceID("owner").Settings.BattleLossLoyaltyDivisor++;
-            Assert.Throws<System.InvalidOperationException>(() =>
+            Assert.Throws<InvalidOperationException>(() =>
                 MultiplayerStateFingerprint.VerifyLoadedGame(_restored, expected)
             );
         }
@@ -184,7 +262,7 @@ namespace Rebellion.Tests.Multiplayer
         [TestCase("")]
         public void VerifyLoadedGame_MissingSourceFingerprint_RejectsBeforeGameplay(string expected)
         {
-            Assert.Throws<System.InvalidOperationException>(() =>
+            Assert.Throws<InvalidOperationException>(() =>
                 MultiplayerStateFingerprint.VerifyLoadedGame(_restored, expected)
             );
         }
@@ -244,7 +322,7 @@ namespace Rebellion.Tests.Multiplayer
         {
             _restored.Game.Random = new SystemRandomProvider(456);
 
-            Assert.Throws<System.InvalidOperationException>(() =>
+            Assert.Throws<InvalidOperationException>(() =>
                 MultiplayerStateFingerprint.ComputeSimulation(_restored)
             );
         }
@@ -280,6 +358,38 @@ namespace Rebellion.Tests.Multiplayer
             state.Pending = after;
 
             Assert.AreNotEqual(fingerprint, MultiplayerStateFingerprint.Compute(state));
+        }
+
+        /// <summary>
+        /// Attaches one identified officer beneath an owned planet without changing the random stream.
+        /// </summary>
+        /// <param name="game">The authoritative graph receiving the officer.</param>
+        /// <param name="recruitingFactionID">The current authored allegiance, or null when unspecified.</param>
+        private static void AttachOfficer(GameRoot game, string recruitingFactionID)
+        {
+            PlanetSector sector = new() { InstanceID = "loyalty-sector" };
+            Planet planet = new()
+            {
+                InstanceID = "loyalty-planet",
+                OwnerInstanceID = "owner",
+                IsColonized = true,
+            };
+            planet.SetFullPopularSupport("owner");
+            game.AttachNode(sector, game.Galaxy);
+            game.AttachNode(planet, sector);
+            game.AttachNode(
+                new Officer
+                {
+                    InstanceID = "loyalty-officer",
+                    TypeID = "authored-officer",
+                    OwnerInstanceID = "owner",
+                    RecruitingFactionInstanceIDs =
+                        recruitingFactionID == null
+                            ? new List<string>()
+                            : new List<string> { recruitingFactionID },
+                },
+                planet
+            );
         }
 
         /// <summary>

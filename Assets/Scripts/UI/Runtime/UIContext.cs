@@ -95,6 +95,15 @@ public sealed class UIContext
     }
 
     /// <summary>
+    /// Resolves optional faction artwork without throwing for an unidentified faction.
+    /// </summary>
+    /// <param name="factionInstanceId">The faction identifier, or null for Neutral.</param>
+    /// <param name="theme">The theme bound to the identifier.</param>
+    /// <returns>Whether the theme is available.</returns>
+    internal bool TryGetTheme(string factionInstanceId, out FactionTheme theme) =>
+        themeLibrary.TryGetTheme(factionInstanceId, out theme);
+
+    /// <summary>
     /// Gets the current player faction's presentation theme.
     /// </summary>
     /// <returns>The current player faction theme.</returns>
@@ -104,22 +113,14 @@ public sealed class UIContext
     }
 
     /// <summary>
-    /// Gets mission artwork from the shared theme when available, with faction artwork as a fallback.
+    /// Loads the requested mission icon from the viewing faction's theme.
     /// </summary>
-    /// <param name="factionInstanceId">The faction displaying the mission.</param>
+    /// <param name="factionInstanceId">The faction displaying the mission, or null for Neutral.</param>
     /// <param name="key">The mission icon key.</param>
     /// <param name="small">Whether the compact icon is requested.</param>
-    /// <returns>The resolved mission texture, when available.</returns>
-    public Texture2D GetMissionIconTexture(string factionInstanceId, string key, bool small)
-    {
-        if (MissionIconKeys.UsesSharedArtwork(key))
-        {
-            Texture2D shared = GetTexture(GetTheme(null)?.MissionIcons?.GetImagePath(key, small));
-            if (shared != null)
-                return shared;
-        }
-        return GetTexture(GetTheme(factionInstanceId)?.MissionIcons?.GetImagePath(key, small));
-    }
+    /// <returns>The faction's configured mission texture, when available.</returns>
+    public Texture2D GetMissionIconTexture(string factionInstanceId, string key, bool small) =>
+        GetTexture(GetTheme(factionInstanceId).MissionIcons?.GetImagePath(key, small));
 
     /// <summary>
     /// Gets the current player faction identifier.

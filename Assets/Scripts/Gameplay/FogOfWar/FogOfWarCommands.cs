@@ -234,19 +234,15 @@ namespace Rebellion.Gameplay
             );
             foreach (Faction faction in _game.GetFactions())
             {
-                if (observerIds.Contains(faction.InstanceID))
-                {
-                    _recorder.RecordPlanetOwnershipSnapshot(
-                        faction,
-                        livePlanet,
-                        sector,
-                        observedAtTick ?? _game.CurrentTick
-                    );
-                }
-                else
-                {
-                    _recorder.UpdateKnownPlanetOwnershipSnapshot(faction, livePlanet, sector);
-                }
+                if (!observerIds.Contains(faction.InstanceID))
+                    continue;
+
+                _recorder.RecordPlanetOwnershipSnapshot(
+                    faction,
+                    livePlanet,
+                    sector,
+                    observedAtTick ?? _game.CurrentTick
+                );
             }
 
             return true;

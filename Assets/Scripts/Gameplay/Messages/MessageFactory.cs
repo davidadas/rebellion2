@@ -118,6 +118,11 @@ namespace Rebellion.Gameplay
                 game,
                 deliveries
             );
+            AddStrandedStarfighterLossMessages(
+                batch.OfType<StrandedStarfighterLostResult>(),
+                game,
+                deliveries
+            );
             AddSmugglingMessages(batch.OfType<SmugglingChangedResult>(), deliveries);
             AddMissionMessages(
                 missionResults,
@@ -296,19 +301,27 @@ namespace Rebellion.Gameplay
                 && killedOfficerIDs.Contains(GetMissionTargetOfficerInstanceID(result.Mission));
             string abductionResult = GetAbductionResultText(abductionTargetKilled, officerName);
             string assassinationResult = GetAssassinationResultText(result, killedOfficerIDs);
-            MessageDefinition definition = abductionTargetKilled
-                ? GetMissionDefinition(
-                    MessageResultType.MissionReport,
-                    MessageResultOutcome.TargetKilled,
-                    GetMissionTypeID(result),
-                    completionReason,
-                    faction?.InstanceID
-                )
-                : null;
+            MessageResultOutcome alternativeOutcome = MessageResultOutcome.None;
+            if (abductionTargetKilled)
+                alternativeOutcome = MessageResultOutcome.TargetKilled;
+            else if (result.ReducedEnemySupport)
+                alternativeOutcome = MessageResultOutcome.Progress;
+
+            string missionTypeID = GetMissionTypeID(result);
+            MessageDefinition definition =
+                alternativeOutcome != MessageResultOutcome.None
+                    ? GetMissionDefinition(
+                        MessageResultType.MissionReport,
+                        alternativeOutcome,
+                        missionTypeID,
+                        completionReason,
+                        faction?.InstanceID
+                    )
+                    : null;
             definition ??= GetMissionDefinition(
                 MessageResultType.MissionReport,
                 outcome,
-                GetMissionTypeID(result),
+                missionTypeID,
                 completionReason,
                 faction?.InstanceID
             );
@@ -324,6 +337,8 @@ namespace Rebellion.Gameplay
                 target?.GetOwnerInstanceID(),
                 targetOwnerName
             );
+            // Keep the voice selection roll in the game's random sequence.
+            string officerVoicePath = reporter?.GetVoicePath(voiceLineType, game?.Random);
 
             MessageDelivery message = WithEventLocation(
                 CreateMessage(
@@ -349,7 +364,9 @@ namespace Rebellion.Gameplay
                     overlayImagePath: reporter == null
                         ? GetMissionParticipantOverlayImagePath(result)
                         : GetMessageImagePath(reporter),
-                    officerVoicePath: reporter?.GetVoicePath(voiceLineType, game?.Random),
+                    officerVoicePath: definition?.Outcome == MessageResultOutcome.Progress
+                        ? null
+                        : officerVoicePath,
                     subjectTemplate: reporter == null ? definition?.UnattributedSubject : null,
                     bodyTemplate: reporter == null ? definition?.UnattributedBody : null
                 ),
@@ -2792,17 +2809,13 @@ namespace Rebellion.Gameplay
         /// <returns>The requested outcome.</returns>
         private static MessageResultOutcome GetOutcome(Faction faction, SpaceCombatResult result)
         {
-            if (result.Winner == CombatSide.Draw)
+            if (result.Winner == SpaceCombatResult.BattleOutcome.Draw)
                 return MessageResultOutcome.Stalemate;
-            if (faction?.InstanceID == GetOwnerID(result, CombatSide.Attacker))
-                return result.Winner == CombatSide.Attacker
-                    ? MessageResultOutcome.Victory
-                    : MessageResultOutcome.Defeat;
-            if (faction?.InstanceID == GetOwnerID(result, CombatSide.Defender))
-                return result.Winner == CombatSide.Defender
-                    ? MessageResultOutcome.Victory
-                    : MessageResultOutcome.Defeat;
-            return MessageResultOutcome.None;
+            if (GetSide(faction, result) is not CombatSide side)
+                return MessageResultOutcome.None;
+            return result.WinningSide == side
+                ? MessageResultOutcome.Victory
+                : MessageResultOutcome.Defeat;
         }
 
         /// <summary>
@@ -2811,13 +2824,13 @@ namespace Rebellion.Gameplay
         /// <param name="faction">The faction.</param>
         /// <param name="result">The result.</param>
         /// <returns>The requested side.</returns>
-        private static CombatSide GetSide(Faction faction, SpaceCombatResult result)
+        private static CombatSide? GetSide(Faction faction, SpaceCombatResult result)
         {
             if (faction?.InstanceID == GetOwnerID(result, CombatSide.Attacker))
                 return CombatSide.Attacker;
             if (faction?.InstanceID == GetOwnerID(result, CombatSide.Defender))
                 return CombatSide.Defender;
-            return CombatSide.Draw;
+            return null;
         }
 
         /// <summary>
@@ -2826,16 +2839,10 @@ namespace Rebellion.Gameplay
         /// <param name="faction">The faction.</param>
         /// <param name="result">The result.</param>
         /// <returns>The requested side outcome.</returns>
-        private static SpaceCombatSideOutcome GetSideOutcome(
+        private static SpaceCombatResult.SideOutcome GetSideOutcome(
             Faction faction,
             SpaceCombatResult result
-        ) =>
-            GetSide(faction, result) switch
-            {
-                CombatSide.Attacker => result.AttackerOutcome,
-                CombatSide.Defender => result.DefenderOutcome,
-                _ => SpaceCombatSideOutcome.Unknown,
-            };
+        ) => result.GetOutcome(GetSide(faction, result));
 
         /// <summary>
         /// Returns the recorded withdrawal destination for one battle perspective.
@@ -2870,14 +2877,13 @@ namespace Rebellion.Gameplay
         /// <param name="faction">The faction.</param>
         /// <param name="result">The result.</param>
         /// <returns>The requested fleet.</returns>
-        private static Fleet GetFleet(Faction faction, SpaceCombatResult result)
-        {
-            if (faction?.InstanceID == GetOwnerID(result, CombatSide.Attacker))
-                return result.AttackerFleet;
-            return faction?.InstanceID == GetOwnerID(result, CombatSide.Defender)
-                ? result.DefenderFleet
-                : null;
-        }
+        private static Fleet GetFleet(Faction faction, SpaceCombatResult result) =>
+            GetSide(faction, result) switch
+            {
+                CombatSide.Attacker => result.AttackerFleet,
+                CombatSide.Defender => result.DefenderFleet,
+                _ => null,
+            };
 
         /// <summary>
         /// Gets owner id.
@@ -2885,17 +2891,20 @@ namespace Rebellion.Gameplay
         /// <param name="result">The result.</param>
         /// <param name="side">The side.</param>
         /// <returns>The requested owner id.</returns>
-        private static string GetOwnerID(SpaceCombatResult result, CombatSide side) =>
-            side switch
+        private static string GetOwnerID(SpaceCombatResult result, CombatSide side)
+        {
+            string ownerID = result?.GetOwner(side);
+            if (!string.IsNullOrEmpty(ownerID))
+                return ownerID;
+
+            Fleet fleet = side switch
             {
-                CombatSide.Attacker => string.IsNullOrEmpty(result?.AttackerOwnerInstanceID)
-                    ? result?.AttackerFleet?.GetOwnerInstanceID()
-                    : result.AttackerOwnerInstanceID,
-                CombatSide.Defender => string.IsNullOrEmpty(result?.DefenderOwnerInstanceID)
-                    ? result?.DefenderFleet?.GetOwnerInstanceID()
-                    : result.DefenderOwnerInstanceID,
+                CombatSide.Attacker => result?.AttackerFleet,
+                CombatSide.Defender => result?.DefenderFleet,
                 _ => null,
             };
+            return fleet?.GetOwnerInstanceID();
+        }
 
         /// <summary>
         /// Gets bombardment outcome.
@@ -3158,6 +3167,46 @@ namespace Rebellion.Gameplay
                 );
                 SetDeploymentLocation(message, destination, destination);
                 AddDelivery(deliveries, faction, message);
+            }
+        }
+
+        /// <summary>
+        /// Reports squadrons lost during save restoration to their owning faction.
+        /// </summary>
+        /// <param name="results">The stranded squadrons that could not be recovered.</param>
+        /// <param name="game">The restored game used to resolve each recipient.</param>
+        /// <param name="deliveries">The delivery list to append messages to.</param>
+        private void AddStrandedStarfighterLossMessages(
+            IEnumerable<StrandedStarfighterLostResult> results,
+            GameRoot game,
+            ICollection<MessageDelivery> deliveries
+        )
+        {
+            foreach (
+                var losses in results.GroupBy(result =>
+                    (result.Fighter.OwnerInstanceID, result.Planet)
+                )
+            )
+            {
+                Planet planet = losses.Key.Planet;
+                string squadrons = string.Join(
+                    "\n",
+                    losses.Select(result => result.Fighter.GetDisplayName())
+                );
+                var message = new StatusMessage(
+                    MessageType.Fleet,
+                    "Stranded squadrons lost",
+                    $"The following squadrons were lost at {planet.GetDisplayName()} when this save was loaded. They had no reachable recovery destination.\n\n{squadrons}"
+                )
+                {
+                    EventLocationInstanceID = planet.InstanceID,
+                    NavigationTargetInstanceID = planet.InstanceID,
+                };
+                AddDelivery(
+                    deliveries,
+                    game.GetFactionByOwnerInstanceID(losses.Key.OwnerInstanceID),
+                    new MessageDelivery { Message = message }
+                );
             }
         }
 

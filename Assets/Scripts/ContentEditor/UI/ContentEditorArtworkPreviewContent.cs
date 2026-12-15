@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Xml.Linq;
 using Rebellion.Game.Factions;
+using Rebellion.Game.Units;
 using UnityEngine;
 
 /// <summary>
@@ -105,6 +106,15 @@ internal sealed class ContentEditorArtworkPreviewContent
     /// <returns>The neutral galaxy background, when configured.</returns>
     internal GalaxyBackground GetNeutralGalaxyBackground() =>
         ContentEditorPresentation.GetNeutralTheme(project)?.GalaxyBackground;
+
+    /// <summary>
+    /// Gets the artwork the gameplay mission window would show for this faction.
+    /// </summary>
+    /// <param name="key">The mission icon key.</param>
+    /// <param name="small">Whether to load the list icon.</param>
+    /// <returns>The resolved icon texture, when configured.</returns>
+    internal Texture2D GetMissionIconTexture(string key, bool small) =>
+        assets.GetTexture(theme.MissionIcons?.GetImagePath(key, small));
 
     /// <summary>
     /// Gets the Finder tabs in the order used by the gameplay view.
@@ -300,6 +310,10 @@ internal sealed class ContentEditorArtworkPreviewContent
         Texture2D display = Resolve(record, "DisplayImagePath");
         Texture2D small = Resolve(record, "SmallDisplayImagePath") ?? display;
         int.TryParse(record.Element.Element("MaintenanceCost")?.Value, out int maintenanceCost);
+        string descriptionMember =
+            record.Kind == nameof(CapitalShip)
+                ? ContentEditorContentSections.EncyclopediaDescriptionMember(record)
+                : "EncyclopediaDescription";
         return new ContentEditorArtworkPreviewEntity(
             record.Name,
             small,
@@ -307,7 +321,7 @@ internal sealed class ContentEditorArtworkPreviewContent
             Resolve(record, "MessageImagePath") ?? display ?? small,
             Resolve(record, "EncyclopediaImagePath") ?? display ?? small,
             ResolveEncyclopediaBackground(record),
-            record.Element.Element("EncyclopediaDescription")?.Value,
+            record.Element.Element(descriptionMember)?.Value,
             maintenanceCost
         );
     }

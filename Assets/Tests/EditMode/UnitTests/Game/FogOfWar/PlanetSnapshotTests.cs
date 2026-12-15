@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using System.Xml.Linq;
 using NUnit.Framework;
@@ -213,9 +214,6 @@ namespace Rebellion.Tests.Game.FogOfWar
             Assert.AreEqual(42, restored.FullyObservedAtTick);
         }
 
-        [TestCase("FullObservationTick", -1)]
-        [TestCase("FullObservationTick", 0)]
-        [TestCase("FullObservationTick", 10)]
         [TestCase(nameof(PlanetSnapshot.FullyObservedAtTick), -1)]
         [TestCase(nameof(PlanetSnapshot.FullyObservedAtTick), 0)]
         [TestCase(nameof(PlanetSnapshot.FullyObservedAtTick), 10)]
@@ -228,9 +226,6 @@ namespace Rebellion.Tests.Game.FogOfWar
             Assert.AreEqual(tick, snapshot.FullyObservedAtTick);
         }
 
-        [TestCase("OrbitalTickCaptured", -1)]
-        [TestCase("OrbitalTickCaptured", 0)]
-        [TestCase("OrbitalTickCaptured", 25)]
         [TestCase(nameof(PlanetSnapshot.FleetsObservedAtTick), -1)]
         [TestCase(nameof(PlanetSnapshot.FleetsObservedAtTick), 0)]
         [TestCase(nameof(PlanetSnapshot.FleetsObservedAtTick), 25)]
@@ -253,11 +248,22 @@ namespace Rebellion.Tests.Game.FogOfWar
             Assert.AreEqual(-1, snapshot.FleetsObservedAtTick);
         }
 
+        [TestCase("FullObservationTick")]
+        [TestCase("OrbitalTickCaptured")]
+        public void Deserialize_DeprecatedObservationName_RejectsTheSnapshot(string element)
+        {
+            Assert.Throws<InvalidOperationException>(() =>
+                SerializationHelper.Deserialize<PlanetSnapshot>(
+                    $"<PlanetSnapshot><{element}>1</{element}></PlanetSnapshot>"
+                )
+            );
+        }
+
         [Test]
-        public void PlanetSnapshot_DeprecatedObservationNames_WritesCanonicalNames()
+        public void Serialize_ObservationTicks_WritesCanonicalNames()
         {
             PlanetSnapshot snapshot = SerializationHelper.Deserialize<PlanetSnapshot>(
-                "<PlanetSnapshot><TickCaptured>100</TickCaptured><FullObservationTick>10</FullObservationTick><OrbitalTickCaptured>25</OrbitalTickCaptured></PlanetSnapshot>"
+                "<PlanetSnapshot><TickCaptured>100</TickCaptured><FullyObservedAtTick>10</FullyObservedAtTick><FleetsObservedAtTick>25</FleetsObservedAtTick></PlanetSnapshot>"
             );
 
             XDocument document = XDocument.Parse(SerializationHelper.Serialize(snapshot));

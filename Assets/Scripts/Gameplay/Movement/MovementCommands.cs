@@ -93,6 +93,171 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
+        /// Moves surviving squadrons to their recovery destinations after battle losses are applied.
+        /// </summary>
+        /// <param name="battlePlanet">The landing site for squadrons without a carrier.</param>
+        /// <param name="recoveries">The landing decisions from the battle result.</param>
+        /// <returns>The completed squadron placements.</returns>
+        internal List<GameResult> RecoverStarfighters(
+            Planet battlePlanet,
+            IReadOnlyList<FighterRecoveryResult> recoveries
+        ) => RecoverStarfighters(PlanStarfighterRecovery(battlePlanet, recoveries));
+
+        /// <summary>
+        /// Validates final hangar assignments against the campaign and the pending combat losses.
+        /// </summary>
+        /// <param name="battlePlanet">The landing site for squadrons without a carrier.</param>
+        /// <param name="recoveries">The landing decisions from the battle result.</param>
+        /// <param name="losses">Squadron changes that will be applied before landing.</param>
+        /// <param name="shipDamage">Ship damage that will be committed with these landings.</param>
+        /// <returns>The ordered parent changes for surviving squadrons.</returns>
+        internal IReadOnlyList<(ISceneNode Node, ContainerNode Parent)> PlanStarfighterRecovery(
+            Planet battlePlanet,
+            IReadOnlyList<FighterRecoveryResult> recoveries,
+            IReadOnlyList<FighterLossResult> losses = null,
+            IReadOnlyList<ShipDamageResult> shipDamage = null
+        )
+        {
+            if (recoveries == null)
+                throw new ArgumentNullException(nameof(recoveries));
+            if (recoveries.Count == 0)
+                return Array.Empty<(ISceneNode, ContainerNode)>();
+
+            Dictionary<Starfighter, int> remainingSquads =
+                losses
+                    ?.Where(loss => loss.Fighter != null)
+                    .ToDictionary(loss => loss.Fighter, loss => loss.SquadsAfter)
+                ?? new();
+            HashSet<CapitalShip> lostCarriers =
+                shipDamage
+                    ?.Where(damage => damage.HullAfter <= 0)
+                    .Select(damage => damage.Ship)
+                    .ToHashSet()
+                ?? new();
+            List<(ISceneNode Node, ContainerNode Parent)> moves = new(recoveries.Count);
+            HashSet<Starfighter> fighters = new();
+            Dictionary<CapitalShip, (int Arrivals, int Departures)> berthChanges = new();
+            foreach (var loss in remainingSquads)
+                if (loss.Value <= 0 && loss.Key.GetParent() is CapitalShip carrier)
+                {
+                    berthChanges.TryGetValue(carrier, out var counts);
+                    berthChanges[carrier] = (counts.Arrivals, counts.Departures + 1);
+                }
+
+            foreach (FighterRecoveryResult recovery in recoveries)
+            {
+                Starfighter fighter =
+                    recovery?.Fighter
+                    ?? throw new ArgumentException(
+                        "A recovery requires a squadron.",
+                        nameof(recoveries)
+                    );
+                if (remainingSquads.GetValueOrDefault(fighter, fighter.CurrentSquadronSize) <= 0)
+                    continue;
+
+                if (recovery.Carrier != null && lostCarriers.Contains(recovery.Carrier))
+                    throw new InvalidOperationException(
+                        "A destroyed ship cannot receive a squadron."
+                    );
+
+                ContainerNode destination = recovery.Carrier ?? (ContainerNode)battlePlanet;
+                if (destination == null || !fighters.Add(fighter))
+                    throw new ArgumentException(
+                        "Each surviving squadron requires one landing destination.",
+                        nameof(recoveries)
+                    );
+
+                ISceneNode origin = fighter.GetParent();
+                if (ReferenceEquals(origin, destination))
+                    continue;
+                if (
+                    origin is not (Planet or CapitalShip)
+                    || !origin.GetChildren<Starfighter>(includeDisabled: true).Contains(fighter)
+                )
+                    throw new InvalidOperationException(
+                        "The squadron must belong to its current host."
+                    );
+
+                if (origin is CapitalShip source)
+                {
+                    berthChanges.TryGetValue(source, out var counts);
+                    berthChanges[source] = (counts.Arrivals, counts.Departures + 1);
+                }
+
+                if (destination is CapitalShip carrier)
+                {
+                    berthChanges.TryGetValue(carrier, out var counts);
+                    berthChanges[carrier] = (counts.Arrivals + 1, counts.Departures);
+                }
+                else if (!destination.CanAcceptChild(fighter))
+                    throw new InvalidOperationException(
+                        "The landing planet cannot accept the squadron."
+                    );
+
+                moves.Add((fighter, destination));
+            }
+
+            foreach (var (carrier, counts) in berthChanges)
+                if (
+                    counts.Arrivals > 0
+                    && !carrier.CanAcceptStarfighters(counts.Arrivals, counts.Departures)
+                )
+                    throw new InvalidOperationException(
+                        "The carrier cannot accept the arriving squadrons."
+                    );
+
+            return moves;
+        }
+
+        /// <summary>
+        /// Applies the preflighted battle landings after losses have released their berths.
+        /// </summary>
+        /// <param name="moves">The validated parent changes.</param>
+        /// <returns>The placements after every squadron has reached its host.</returns>
+        internal List<GameResult> RecoverStarfighters(
+            IReadOnlyList<(ISceneNode Node, ContainerNode Parent)> moves
+        )
+        {
+            List<GameResult> placements = new(moves.Count);
+            foreach (var (node, _) in moves)
+                placements.Add(
+                    new UnitPlacedResult
+                    {
+                        Unit = (IMovable)node,
+                        PreviousPlanet = node.GetParentOfType<Planet>(),
+                        Tick = _game.CurrentTick,
+                    }
+                );
+            _game.ApplyNodeMoves(moves);
+            return placements;
+        }
+
+        /// <summary>
+        /// Places surviving fighters in reserved bays after releasing their previous berths.
+        /// </summary>
+        /// <param name="assignments">The reserved fighter-to-carrier assignments.</param>
+        internal void ApplyStarfighterCarrierAssignments(
+            IReadOnlyDictionary<Starfighter, CapitalShip> assignments
+        )
+        {
+            if (assignments == null)
+                return;
+
+            List<KeyValuePair<Starfighter, CapitalShip>> transfers = assignments
+                .Where(assignment =>
+                    !ReferenceEquals(
+                        assignment.Key.GetParentOfType<CapitalShip>(),
+                        assignment.Value
+                    )
+                )
+                .ToList();
+            foreach (KeyValuePair<Starfighter, CapitalShip> assignment in transfers)
+                _game.DetachNode(assignment.Key);
+            foreach (KeyValuePair<Starfighter, CapitalShip> assignment in transfers)
+                _game.AttachNode(assignment.Key, assignment.Value);
+        }
+
+        /// <summary>
         /// Sends a group of officers on a one-day leg to or from an off-map location.
         /// </summary>
         /// <param name="units">The officers traveling together.</param>
@@ -526,6 +691,13 @@ namespace Rebellion.Gameplay
             }
 
             Planet requestedPlanet = MovementQueries.RequireDestinationPlanet(destination);
+            if (!MovementQueries.CanStartTravel(unit, requestedPlanet))
+            {
+                rejectionReason =
+                    $"{unit.GetDisplayName()} requires working hyperdrives to travel between planets.";
+                return false;
+            }
+
             if (MovementQueries.IsBlockedFromDestinationByBlockade(unit, requestedPlanet, _game))
             {
                 rejectionReason =
@@ -1092,6 +1264,15 @@ namespace Rebellion.Gameplay
 
             if (liveDestination is Planet planet && liveItems.Any(item => item is CapitalShip))
             {
+                CapitalShip stranded = liveItems
+                    .OfType<CapitalShip>()
+                    .FirstOrDefault(ship => !MovementQueries.CanStartTravel(ship, planet));
+                if (stranded != null)
+                {
+                    rejectionReason = $"{stranded.GetDisplayName()} has no working hyperdrive.";
+                    return false;
+                }
+
                 createdDestinationFleet = _fleetSystem.CreateAtPlanet(planet, ownerInstanceId);
                 if (createdDestinationFleet == null)
                     return false;
@@ -1362,7 +1543,7 @@ namespace Rebellion.Gameplay
                 IMovable unit = units[index];
                 ContainerNode resolvedDestination = destinations[index];
                 if (MovementQueries.IsManufacturingDestinationChange(unit))
-                    ApplyManufacturingDestination(unit, resolvedDestination);
+                    ApplyManufacturingDestination(unit, destination, resolvedDestination);
                 else if (
                     !ExecuteAcceptedMove(
                         unit,
@@ -1395,9 +1576,6 @@ namespace Rebellion.Gameplay
             Planet scriptedDeparture = null
         )
         {
-            int personnelTravelTimePercent = MovementQueries.GetPersonnelGroupTravelTimePercent(
-                units
-            );
             int groupTransitTicks = 0;
             for (int index = 0; index < units.Count; index++)
             {
@@ -1429,7 +1607,7 @@ namespace Rebellion.Gameplay
                         originPosition,
                         originPlanet,
                         destinationPlanet,
-                        personnelTravelTimePercent
+                        units
                     )
                 );
             }
@@ -2489,6 +2667,57 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
+        /// Relocates active squadrons restored at planets that cannot station them.
+        /// </summary>
+        /// <returns>The relocation and loss results for the restored squadrons.</returns>
+        internal IReadOnlyList<GameResult> ReconcileStarfighterStationing()
+        {
+            IReadOnlyList<Planet> planets = _game.GetSceneNodesByType<Planet>().ToList();
+            List<(Planet Planet, Starfighter Fighter)> displaced = planets
+                .SelectMany(planet =>
+                    planet
+                        .DirectOrbitalStarfighters.Where(fighter =>
+                            fighter.IsEnabled
+                            && SpaceCombatQueries.IsActiveStarfighter(fighter)
+                            && !string.IsNullOrEmpty(fighter.OwnerInstanceID)
+                            && !planet.CanAcceptChild(fighter)
+                        )
+                        .Select(fighter => (planet, fighter))
+                )
+                .OrderBy(entry => entry.fighter.GetOperationalHyperdrive() > 0)
+                .ToList();
+            if (displaced.Count == 0)
+                return Array.Empty<GameResult>();
+
+            List<ContainerNode> destinations = planets
+                .Cast<ContainerNode>()
+                .Concat(
+                    _game
+                        .GetSceneNodesByType<CapitalShip>()
+                        .Where(ship => ship.CurrentHullStrength > 0)
+                )
+                .ToList();
+            List<GameResult> results = new();
+            foreach ((Planet planet, Starfighter fighter) in displaced)
+            {
+                if (
+                    TryEvacuateToNearestFriendlyPlanet(
+                        fighter,
+                        results,
+                        preferFriendlyPlanets: true,
+                        noDestinationLogLevel: GameLogger.LogLevel.Debug,
+                        receivingContainers: destinations
+                    )
+                )
+                    continue;
+
+                _game.DeleteNode(fighter);
+                results.Add(new StrandedStarfighterLostResult(fighter, planet, _game.CurrentTick));
+            }
+            return results;
+        }
+
+        /// <summary>
         /// Attempts to move a unit to the nearest friendly destination.
         /// </summary>
         /// <param name="unit">The unit to evacuate.</param>
@@ -2503,6 +2732,7 @@ namespace Rebellion.Gameplay
         /// Whether local carriers take precedence, followed by friendly planets and then remote carriers.
         /// </param>
         /// <param name="noDestinationLogLevel">The severity when no destination accepts the unit.</param>
+        /// <param name="receivingContainers">The registered destinations already collected for this operation, when available.</param>
         /// <returns>True when a safe destination accepts the unit.</returns>
         internal bool TryEvacuateToNearestFriendlyPlanet(
             IMovable unit,
@@ -2511,7 +2741,8 @@ namespace Rebellion.Gameplay
             bool? opposingBlockadeAtDeparture = null,
             bool leaveOriginPlanet = false,
             bool preferFriendlyPlanets = false,
-            GameLogger.LogLevel noDestinationLogLevel = GameLogger.LogLevel.Warning
+            GameLogger.LogLevel noDestinationLogLevel = GameLogger.LogLevel.Warning,
+            IEnumerable<ContainerNode> receivingContainers = null
         )
         {
             if (unit == null)
@@ -2563,7 +2794,8 @@ namespace Rebellion.Gameplay
                     currentPlanet,
                     forceInterplanetaryTravel: force,
                     leaveOriginPlanet: leaveOriginPlanet,
-                    preferFriendlyPlanets: preferFriendlyPlanets
+                    preferFriendlyPlanets: preferFriendlyPlanets,
+                    receivingContainers: receivingContainers
                 )
             )
             {
@@ -2587,7 +2819,8 @@ namespace Rebellion.Gameplay
                         fallback,
                         results,
                         out _,
-                        opposingBlockadeAtDeparture: opposingBlockadeAtDeparture
+                        opposingBlockadeAtDeparture: opposingBlockadeAtDeparture,
+                        forceInterplanetaryTravel: force
                     )
                 )
                     return true;
@@ -2800,7 +3033,11 @@ namespace Rebellion.Gameplay
             foreach (
                 IMovable unit in units
                     .Where(unit => unit != null)
-                    .OrderBy(unit => unit is Starfighter fighter && fighter.Hyperdrive <= 0 ? 0 : 1)
+                    .OrderBy(unit =>
+                        unit is Starfighter fighter && fighter.GetOperationalHyperdrive() <= 0
+                            ? 0
+                            : 1
+                    )
                     .ToList()
             )
             {
@@ -2824,7 +3061,7 @@ namespace Rebellion.Gameplay
                 if (
                     destination == null
                     && unit is Starfighter starfighter
-                    && starfighter.Hyperdrive <= 0
+                    && starfighter.GetOperationalHyperdrive() <= 0
                 )
                 {
                     foreach (CapitalShip availableShip in availableShips)
@@ -2834,7 +3071,7 @@ namespace Rebellion.Gameplay
                             .FirstOrDefault(fighter =>
                                 fighter.ManufacturingStatus == ManufacturingStatus.Complete
                                 && fighter.Movement == null
-                                && fighter.Hyperdrive > 0
+                                && fighter.GetOperationalHyperdrive() > 0
                                 && _queries.CanEvacuateToNearestFriendlyPlanet(fighter)
                             );
                         if (independentlyMobileOccupant == null)
@@ -2907,6 +3144,7 @@ namespace Rebellion.Gameplay
         /// Whether the unit faced an opposing blockade before a preceding state transition, or
         /// null to inspect the current planet state.
         /// </param>
+        /// <param name="forceInterplanetaryTravel">Whether this mechanic supplies transportation.</param>
         /// <returns>True when the movement order was accepted; otherwise false.</returns>
         private bool ExecuteMove(
             IMovable unit,
@@ -2916,7 +3154,8 @@ namespace Rebellion.Gameplay
             string movementGroupID = null,
             string sourceEventInstanceID = null,
             int? transitTicksOverride = null,
-            bool? opposingBlockadeAtDeparture = null
+            bool? opposingBlockadeAtDeparture = null,
+            bool forceInterplanetaryTravel = false
         )
         {
             movementGroupID ??= _game.GenerateRuntimeIdentifier();
@@ -2927,7 +3166,8 @@ namespace Rebellion.Gameplay
                     unit,
                     destination,
                     out ContainerNode resolvedDestination,
-                    out rejectionReason
+                    out rejectionReason,
+                    forceInterplanetaryTravel
                 )
             )
                 return false;
@@ -3289,7 +3529,7 @@ namespace Rebellion.Gameplay
             )
                 return false;
 
-            ApplyManufacturingDestination(unit, resolvedDestination);
+            ApplyManufacturingDestination(unit, destination, resolvedDestination);
             return true;
         }
 
@@ -3297,10 +3537,17 @@ namespace Rebellion.Gameplay
         /// Reparents an under-construction unit to its accepted delivery destination.
         /// </summary>
         /// <param name="unit">The unit being manufactured.</param>
+        /// <param name="destination">The selected delivery destination.</param>
         /// <param name="resolvedDestination">The accepted delivery destination.</param>
-        private void ApplyManufacturingDestination(IMovable unit, ContainerNode resolvedDestination)
+        private void ApplyManufacturingDestination(
+            IMovable unit,
+            ContainerNode destination,
+            ContainerNode resolvedDestination
+        )
         {
             MoveNode(unit, resolvedDestination, _pendingResults);
+            if (unit is IManufacturable item)
+                item.RecordManufacturingDestination(destination);
         }
 
         /// <summary>

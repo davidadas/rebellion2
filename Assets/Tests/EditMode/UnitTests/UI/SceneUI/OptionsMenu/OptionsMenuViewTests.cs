@@ -120,9 +120,7 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         [Test]
         public void TryCancelLegalDocuments_OpenReader_ClosesReaderWithoutClosingOptions()
         {
-            Button legal = _root
-                .transform.Find("ContentRoot/GameplayPage/LegalDocumentsButton")
-                .GetComponent<Button>();
+            Button legal = GetField<Button>("_legalDocumentsButton");
             LegalDocumentsView reader = _root.GetComponentInChildren<LegalDocumentsView>(true);
             legal.onClick.Invoke();
 
@@ -358,6 +356,45 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
             Assert.IsFalse(saveButton.interactable);
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void Render_LoadingPermission_ControlsExistingSaveActions(bool canLoad)
+        {
+            OptionsMenuRenderData data = new(
+                0,
+                0,
+                OptionsMenuTab.SaveLoad,
+                string.Empty,
+                string.Empty,
+                new Dictionary<UserTacticalOption, bool>(),
+                Array.Empty<float>(),
+                Array.Empty<OptionsBindingRow>(),
+                new[] { new OptionsSaveSlot("Save", "Today", null, false, "save") },
+                0,
+                true,
+                false,
+                -1,
+                false,
+                canLoad: canLoad
+            );
+
+            _view.Render(data);
+
+            Button[] buttons = _root.GetComponentsInChildren<Button>(true);
+            Assert.AreEqual(
+                canLoad,
+                buttons.Single(button => button.name == "LoadIcon").interactable
+            );
+            Assert.AreEqual(
+                canLoad,
+                buttons.Single(button => button.name == "SlotRow0").interactable
+            );
+            Assert.AreEqual(
+                canLoad,
+                buttons.Single(button => button.name == "SlotDelete0").interactable
+            );
+        }
+
         [Test]
         public void GameplayPage_AnalyticsSection_UsesSpecificHeading()
         {
@@ -369,7 +406,7 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         }
 
         [Test]
-        public void GameplayPage_FiniteTorpedoOption_DisablesInputWhenMultiplayerLocksIt()
+        public void GameplayPage_FiniteTorpedoOption_DisablesInputDuringACampaign()
         {
             OptionsMenuRenderData data = new OptionsMenuRenderData(
                 0,
@@ -389,8 +426,7 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
                 gameplayStates: new Dictionary<UserGameplayOption, bool>
                 {
                     [UserGameplayOption.FiniteStarfighterTorpedoes] = true,
-                },
-                finiteTorpedoesLocked: true
+                }
             );
             _view.Render(data);
             OptionsToggleRowView row = GetField<OptionsToggleRowView[]>("_gameplayRows")
@@ -628,35 +664,103 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
             );
         }
 
+        [TestCase(OptionsMenuTab.Gameplay, "GameplayPage")]
+        [TestCase(OptionsMenuTab.Graphics, "GraphicsPage")]
+        [TestCase(OptionsMenuTab.Audio, "AudioPage")]
+        [TestCase(OptionsMenuTab.UserInterface, "UserInterfacePage")]
+        [TestCase(OptionsMenuTab.Controls, "ControlsPage")]
+        [TestCase(OptionsMenuTab.Mods, "ModsPage")]
+        public void Render_SettingsPage_KeepsContentAndActionsFixed(OptionsMenuTab tab, string name)
+        {
+            _view.Render(CreateRenderDataForTab(tab));
+
+            RectTransform footer = (RectTransform)
+                GetField<GameObject>("_settingsActions").transform;
+            RectTransform pane = (RectTransform)footer.parent;
+            RectTransform apply = (RectTransform)GetField<Button>("_applyButton").transform;
+            RectTransform defaults = (RectTransform)GetField<Button>("_defaultsButton").transform;
+            RectInt applyBounds = UILayout.GetSourceRect(apply, pane);
+            RectInt defaultsBounds = UILayout.GetSourceRect(defaults, pane);
+            RectTransform content = (RectTransform)pane.Find("SettingsContent");
+            RectTransform currentPage = (RectTransform)content.Find(name);
+            RectInt contentBounds = UILayout.GetSourceRect(content, pane);
+            RectTransform status = GetField<TextMeshProUGUI>(
+                "_settingsStatusTextField"
+            ).rectTransform;
+            RectInt statusBounds = UILayout.GetSourceRect(status, pane);
+            Assert.AreEqual(339, applyBounds.y);
+            Assert.AreEqual(307, contentBounds.yMax);
+            Assert.AreEqual(4, statusBounds.y - contentBounds.yMax);
+            Assert.AreEqual(4, applyBounds.y - statusBounds.yMax);
+            Assert.IsNull(footer.Find("SettingsDivider"));
+
+            _view.Render(CreateRenderDataForTab(tab, statusMessage: "Settings applied."));
+
+            Assert.AreEqual(contentBounds, UILayout.GetSourceRect(content, pane));
+            Assert.AreEqual(statusBounds, UILayout.GetSourceRect(status, pane));
+            Assert.AreEqual(applyBounds, UILayout.GetSourceRect(apply, pane));
+            Assert.AreEqual(defaultsBounds, UILayout.GetSourceRect(defaults, pane));
+            Assert.AreEqual(content.rect.size, currentPage.rect.size);
+            foreach (ScrollAreaView scroll in currentPage.GetComponentsInChildren<ScrollAreaView>())
+                Assert.AreEqual(
+                    contentBounds.yMax,
+                    UILayout.GetSourceRect(scroll.ViewportRoot, pane).yMax
+                );
+            foreach (RectTransform child in currentPage)
+                if (child.gameObject.activeSelf)
+                    Assert.LessOrEqual(
+                        UILayout.GetSourceRect(child, pane).yMax,
+                        contentBounds.yMax
+                    );
+
+            _view.Render(CreateRenderDataForTab(tab));
+
+            Assert.AreEqual(contentBounds, UILayout.GetSourceRect(content, pane));
+            Assert.AreEqual(statusBounds, UILayout.GetSourceRect(status, pane));
+            Assert.AreEqual(applyBounds, UILayout.GetSourceRect(apply, pane));
+            Assert.AreEqual(defaultsBounds, UILayout.GetSourceRect(defaults, pane));
+        }
+
         [Test]
-        public void Render_ControlsStatusMessage_KeepsViewportAboveMessage()
+        public void Render_ControlsStatusMessage_FitsFixedFooterAndKeepsViewport()
         {
             OptionsBindingRow[] bindings = Enumerable
                 .Range(0, 24)
-                .Select(index => new OptionsBindingRow($"Action {index}", "A"))
+                .Select(index => new OptionsBindingRow("Strategy", $"Action {index}", "A"))
                 .ToArray();
+            _view.Render(CreateRenderDataForTab(OptionsMenuTab.Controls, bindings: bindings));
+            ScrollAreaView scroll = _view.Controls.GetComponentInChildren<ScrollAreaView>();
+            RectInt viewportBounds = UILayout.GetSourceRect(scroll.ViewportRoot, _view.transform);
+            scroll.VerticalNormalizedPosition = 0.5f;
+            float offset = scroll.ContentRoot.anchoredPosition.y;
+
             _view.Render(
                 CreateRenderDataForTab(
                     OptionsMenuTab.Controls,
                     bindings: bindings,
-                    statusMessage: "Couldn't change this shortcut. Your previous bindings were restored. Try again.",
+                    statusMessage: "Couldn't change this shortcut. Your previous bindings were restored.\nTry again.",
                     statusIsError: true
                 )
             );
-            RectTransform viewport = _root
-                .GetComponentsInChildren<ScrollAreaView>(true)
-                .Single(area => area.name == "ControlsScrollArea")
-                .ViewportRoot;
-            RectTransform status = _root
-                .GetComponentsInChildren<TextMeshProUGUI>(true)
-                .Single(field => field.name == "SettingsStatusTextField")
-                .rectTransform;
+            TextMeshProUGUI status = GetField<TextMeshProUGUI>("_settingsStatusTextField");
+            float width = status.rectTransform.rect.width;
+            float singleLineHeight = status
+                .GetPreferredValues("Settings applied.", width, Mathf.Infinity)
+                .y;
+            float messageHeight = status.GetPreferredValues(status.text, width, Mathf.Infinity).y;
             Vector3[] viewportCorners = new Vector3[4];
             Vector3[] statusCorners = new Vector3[4];
-            viewport.GetWorldCorners(viewportCorners);
-            status.GetWorldCorners(statusCorners);
+            scroll.ViewportRoot.GetWorldCorners(viewportCorners);
+            status.rectTransform.GetWorldCorners(statusCorners);
 
+            Assert.Greater(messageHeight, singleLineHeight);
+            Assert.GreaterOrEqual(status.rectTransform.rect.height, messageHeight);
             Assert.GreaterOrEqual(viewportCorners[0].y, statusCorners[1].y);
+            Assert.AreEqual(
+                viewportBounds,
+                UILayout.GetSourceRect(scroll.ViewportRoot, _view.transform)
+            );
+            Assert.AreEqual(offset, scroll.ContentRoot.anchoredPosition.y, 0.01f);
         }
 
         [Test]
@@ -664,10 +768,9 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         {
             OptionsBindingRow[] bindings = Enumerable
                 .Range(0, 24)
-                .Select(index => new OptionsBindingRow($"Action {index}", "A"))
+                .Select(index => new OptionsBindingRow("Strategy", $"Action {index}", "A"))
                 .ToArray();
-            ScrollRect scrollRect = GetField<ScrollAreaView>("_controlsScrollArea")
-                .GetComponentInChildren<ScrollRect>(true);
+            ScrollRect scrollRect = _view.Controls.GetComponentInChildren<ScrollRect>(true);
 
             _view.Render(CreateRenderDataForTab(OptionsMenuTab.Controls, bindings: bindings));
 
@@ -690,7 +793,7 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         {
             OptionsBindingRow[] bindings =
             {
-                new OptionsBindingRow("Zoom", "CTRL+WHEEL DOWN", "CTRL+WHEEL UP"),
+                new OptionsBindingRow("Strategy", "Zoom", "CTRL+WHEEL DOWN", "CTRL+WHEEL UP"),
             };
 
             _view.Render(CreateRenderDataForTab(OptionsMenuTab.Controls, bindings: bindings));
@@ -710,8 +813,8 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         [Test]
         public void Render_TruncatedModifiedBinding_HoverShowsFullText()
         {
-            const string binding = "CTRL+WHEEL DOWN";
-            OptionsBindingRow[] bindings = { new OptionsBindingRow("Zoom", binding) };
+            const string binding = "CTRL+VERY LONG KEY NAME";
+            OptionsBindingRow[] bindings = { new OptionsBindingRow("Strategy", "Zoom", binding) };
 
             _view.Render(CreateRenderDataForTab(OptionsMenuTab.Controls, bindings: bindings));
 
@@ -737,7 +840,13 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         {
             OptionsBindingRow[] bindings =
             {
-                new OptionsBindingRow("Open Game Menu", "ESC", "UNBOUND", primaryEditable: false),
+                new OptionsBindingRow(
+                    "Strategy",
+                    "Open Game Menu",
+                    "ESC",
+                    "UNBOUND",
+                    primaryEditable: false
+                ),
             };
 
             _view.Render(CreateRenderDataForTab(OptionsMenuTab.Controls, bindings: bindings));
@@ -755,7 +864,10 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         [Test]
         public void ControlsPage_InteractiveButtons_UseOptionsFeedbackStates()
         {
-            OptionsBindingRow[] bindings = { new OptionsBindingRow("Show Troopers", "T") };
+            OptionsBindingRow[] bindings =
+            {
+                new OptionsBindingRow("Strategy", "Show Troopers", "T"),
+            };
             _view.Render(CreateRenderDataForTab(OptionsMenuTab.Controls, bindings: bindings));
 
             string[] buttonNames =
@@ -792,8 +904,11 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         public void ControlsPage_RestoreButton_ClickRaisesBindingRowRequest()
         {
             int restoredRow = -1;
-            _view.BindingRestoreRequested += row => restoredRow = row;
-            OptionsBindingRow[] bindings = { new OptionsBindingRow("Show Troopers", "T") };
+            _view.Controls.BindingRestoreRequested += row => restoredRow = row;
+            OptionsBindingRow[] bindings =
+            {
+                new OptionsBindingRow("Strategy", "Show Troopers", "T"),
+            };
             _view.Render(CreateRenderDataForTab(OptionsMenuTab.Controls, bindings: bindings));
 
             _root
@@ -807,7 +922,7 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         [Test]
         public void ControlsPage_RestoreTemplate_UsesContentBoundResetIcon()
         {
-            Image template = GetField<Image>("_bindingRestoreTemplate");
+            Button template = FindControlsButton("Restore");
             RawImage icon = template.GetComponentInChildren<RawImage>(true);
 
             Assert.IsNotNull(icon);
@@ -936,11 +1051,12 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         }
 
         [Test]
-        public void Render_PendingMod_MarksThePendingCard()
+        public void Render_PendingMod_ShowsStatusInFooter()
         {
             _view.Render(
                 CreateRenderDataForTab(
                     OptionsMenuTab.Mods,
+                    statusMessage: "Pending Apply",
                     mods: new[]
                     {
                         new OptionsModRow("loaded", "1.0.0", "Already applied", loadOrder: 1),
@@ -955,25 +1071,18 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
                 )
             );
 
-            TextMeshProUGUI status = _view
-                .GetComponentsInChildren<SortableRowView>()
-                .Single(card => card.ItemID == "pending")
-                .Details;
+            TextMeshProUGUI status = GetField<TextMeshProUGUI>("_settingsStatusTextField");
+            Assert.That(status.gameObject.activeSelf, Is.True);
             Assert.That(status.text, Is.EqualTo("Pending Apply"));
-            Assert.That(
-                status
-                    .transform.parent.GetComponentsInChildren<TMP_Text>()
-                    .Any(label => label.text == "New installation"),
-                Is.True
-            );
+            SortableRowView row = _view
+                .GetComponentsInChildren<SortableRowView>()
+                .Single(card => card.ItemID == "pending");
+            Assert.That(row.Details.gameObject.activeSelf, Is.False);
         }
 
         [Test]
-        public void ModsPage_MoveLater_RequestsTheFirstDisplayedModByID()
+        public void ModsPage_ClickingAnOrderedMod_LeavesTheListWithoutMoveCommands()
         {
-            string movedID = null;
-            int destination = 0;
-            _view.ModMoveRequested += (id, order) => (movedID, destination) = (id, order);
             _view.Render(
                 CreateRenderDataForTab(
                     OptionsMenuTab.Mods,
@@ -985,17 +1094,15 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
                 )
             );
 
+            Button[] buttons = _view.GetComponentsInChildren<Button>();
             _view
                 .GetComponentsInChildren<SortableRowView>()
                 .Single(card => card.ItemID == "first")
-                .onClick.Invoke();
-            _view
-                .GetComponentsInChildren<Button>()
-                .Single(button => button.name == "Move later" && button.interactable)
-                .onClick.Invoke();
+                .OnPointerClick(
+                    new PointerEventData(null) { button = PointerEventData.InputButton.Left }
+                );
 
-            Assert.AreEqual("first", movedID);
-            Assert.AreEqual(2, destination);
+            Assert.That(_view.GetComponentsInChildren<Button>(), Is.EqualTo(buttons));
         }
 
         [Test]
@@ -1210,23 +1317,31 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
             );
             Assert.AreEqual("ERROR", GetPrivateField<TextMeshProUGUI>(row, "_stateTextField").text);
             Assert.IsFalse(GetPrivateField<Button>(row, "_button").interactable);
+            SortableRowView card = _view.GetComponentsInChildren<SortableRowView>().Single();
+            Assert.That(card.Details.gameObject.activeSelf, Is.False);
+            Assert.That(card.Trailing.GetComponentInChildren<HelpTooltipView>(), Is.Not.Null);
         }
 
         [Test]
-        public void Footer_StatusMessage_RendersActionResult()
+        public void Render_StatusMessage_ShowsFooterFeedbackWhileKeepingTheHeading()
         {
             _view.Render(
                 CreateRenderDataForTab(OptionsMenuTab.Gameplay, statusMessage: "Settings applied.")
             );
 
-            Assert.AreEqual(
-                "Settings applied.",
-                GetField<TextMeshProUGUI>("_settingsStatusTextField").text
-            );
-            Assert.AreEqual(
-                HorizontalAlignmentOptions.Center,
-                GetField<TextMeshProUGUI>("_settingsStatusTextField").horizontalAlignment
-            );
+            TextMeshProUGUI status = GetField<TextMeshProUGUI>("_settingsStatusTextField");
+            TextMeshProUGUI heading = GetField<TextMeshProUGUI>("_pageTitleTextField");
+            Assert.AreEqual("Settings applied.", status.text);
+            Assert.AreEqual(HorizontalAlignmentOptions.Center, status.horizontalAlignment);
+            Assert.IsTrue(status.gameObject.activeSelf);
+            Assert.IsTrue(heading.gameObject.activeSelf);
+            Assert.AreEqual("GAMEPLAY", heading.text);
+
+            _view.Render(CreateRenderDataForTab(OptionsMenuTab.Gameplay));
+
+            Assert.IsFalse(status.gameObject.activeSelf);
+            Assert.IsTrue(heading.gameObject.activeSelf);
+            Assert.AreEqual("GAMEPLAY", heading.text);
         }
 
         [Test]
@@ -1238,6 +1353,31 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
             Assert.DoesNotThrow(() => applyButton.onClick.Invoke());
 
             Assert.IsFalse(_root);
+        }
+
+        [TestCase("_contentPackPrevButton")]
+        [TestCase("_contentPackNextButton")]
+        public void Render_PackSelectorArrowHover_DoesNotRevealOverflow(string arrowField)
+        {
+            _view.Render(
+                CreateRenderDataForTab(OptionsMenuTab.Mods, contentPackLabel: new string('W', 64))
+            );
+            TextMeshProUGUI value = GetField<TextMeshProUGUI>("_contentPackValueField");
+            OverflowTextTooltip tooltip = value.GetComponent<OverflowTextTooltip>();
+            Button arrow = GetField<Button>(arrowField);
+            RectTransform glyph = (RectTransform)arrow.transform.Find("Glyph");
+            PointerEventData pointer = new PointerEventData(null)
+            {
+                position = RectTransformUtility.WorldToScreenPoint(
+                    null,
+                    glyph.TransformPoint(glyph.rect.center)
+                ),
+            };
+
+            arrow.GetComponent<OverflowTextTooltipTrigger>().OnPointerEnter(pointer);
+            tooltip.AdvanceHover(float.PositiveInfinity);
+
+            Assert.IsNull(value.transform.parent.Find("ContentPackValueTooltip"));
         }
 
         /// <summary>
@@ -1659,10 +1799,10 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         }
 
         [Test]
-        public void Controls_FirstActionAfterHeader_RaisesModelBindingIndex()
+        public void Controls_SwitchScopes_ReusesRowsForTheSelectedBindingMap()
         {
             int requestedRow = -1;
-            _view.RebindRequested += (row, _) => requestedRow = row;
+            _view.Controls.RebindRequested += (row, _) => requestedRow = row;
             OptionsMenuRenderData data = new OptionsMenuRenderData(
                 0,
                 0,
@@ -1673,8 +1813,9 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
                 Array.Empty<float>(),
                 new[]
                 {
-                    new OptionsBindingRow("Strategy", string.Empty, string.Empty, true),
-                    new OptionsBindingRow("Show Troopers", "N"),
+                    new OptionsBindingRow("Global", "Quick Save", "F4"),
+                    new OptionsBindingRow("Strategy", "Show Troopers", "N"),
+                    new OptionsBindingRow("Tactical", "Zoom In", "="),
                 },
                 Array.Empty<OptionsSaveSlot>(),
                 -1,
@@ -1685,10 +1826,66 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
             );
 
             _view.Render(data);
-            GetField<List<Image>>("_bindingBadgeImages")[0].GetComponent<Button>().onClick.Invoke();
-
+            Button badge = FindControlsButton("BindingPrimaryBadge0");
+            badge.onClick.Invoke();
             Assert.AreEqual(1, requestedRow);
+
+            FindControlsButton("SpaceCombatControlsTab").onClick.Invoke();
+            badge.onClick.Invoke();
+            Assert.AreEqual(2, requestedRow);
+            FindControlsButton("GeneralControlsTab").onClick.Invoke();
+            badge.onClick.Invoke();
+            Assert.AreEqual(0, requestedRow);
+
+            int restoreRow = -1;
+            _view.Controls.BindingRestoreRequested += row => restoreRow = row;
+            FindControlsButton("BindingRestore0").onClick.Invoke();
+            Assert.AreEqual(0, restoreRow);
         }
+
+        [Test]
+        public void Controls_OpenedInBattle_KeepsCameraAndBindingsInOneScrollArea()
+        {
+            OptionsBindingRow[] bindings = Enumerable
+                .Range(0, 14)
+                .Select(index => new OptionsBindingRow("Tactical", $"Action {index}", "A"))
+                .ToArray();
+            _view.Render(
+                CreateRenderDataForTab(
+                    OptionsMenuTab.Controls,
+                    bindings: bindings,
+                    inTacticalCombat: true
+                )
+            );
+            ScrollAreaView scroll = _view.Controls.GetComponentInChildren<ScrollAreaView>(true);
+            RectTransform camera = (RectTransform)scroll.ContentRoot.Find("CameraSettings");
+            Assert.IsTrue(camera.gameObject.activeInHierarchy);
+            Assert.AreEqual("Tactical", _view.Controls.ActiveMap);
+            Assert.AreSame(
+                GetField<Sprite>("_rowActiveSprite"),
+                FindControlsButton("SpaceCombatControlsTab").GetComponent<Image>().sprite
+            );
+
+            CameraInversionSetting? requested = null;
+            _view.Controls.CameraInversionRequested += setting => requested = setting;
+            camera.Find("CameraInversion1").GetComponentInChildren<Button>().onClick.Invoke();
+            Assert.AreEqual(CameraInversionSetting.OrbitY, requested);
+
+            FindControlsButton("JumpToBindings").onClick.Invoke();
+            Assert.AreEqual(camera.rect.height, scroll.ContentRoot.anchoredPosition.y, 0.01f);
+            FindControlsButton("JumpToCamera").onClick.Invoke();
+            Assert.AreEqual(0f, scroll.ContentRoot.anchoredPosition.y, 0.01f);
+        }
+
+        /// <summary>
+        /// Finds an authored or rendered Controls button.
+        /// </summary>
+        /// <param name="name">The button object's name.</param>
+        /// <returns>The matching button.</returns>
+        private Button FindControlsButton(string name) =>
+            _view
+                .Controls.GetComponentsInChildren<Button>(true)
+                .Single(button => button.name == name);
 
         private sealed class EditModeEventSystem : EventSystem
         {
@@ -1709,12 +1906,13 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         /// <param name="field">The rendered text field.</param>
         private static void AssertRenderedTextWithinRect(TextMeshProUGUI field)
         {
-            Assert.IsFalse(field.enableAutoSizing, field.name);
-            Assert.AreEqual(10f, field.fontSize, field.name);
+            Assert.IsTrue(field.enableAutoSizing, field.name);
             Assert.AreEqual(TextWrappingModes.NoWrap, field.textWrappingMode, field.name);
             Assert.AreEqual(TextOverflowModes.Truncate, field.overflowMode, field.name);
 
             field.ForceMeshUpdate();
+            Assert.IsFalse(field.isTextOverflowing, field.name);
+            Assert.That(field.fontSize, Is.InRange(8f, 10f), field.name);
             Rect bounds = field.rectTransform.rect;
             foreach (TMP_CharacterInfo character in field.textInfo.characterInfo)
             {
@@ -1804,6 +2002,7 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         /// <param name="gameLaunchSpeed">The selected galaxy-view launch speed.</param>
         /// <param name="statusMessage">The settings action result.</param>
         /// <param name="statusIsError">Whether the result represents an error.</param>
+        /// <param name="inTacticalCombat">Whether a battle owns the Options window.</param>
         /// <returns>The created render data for tab.</returns>
         private static OptionsMenuRenderData CreateRenderDataForTab(
             OptionsMenuTab activeTab,
@@ -1815,7 +2014,8 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
             IdleBarLocation idleBarLocation = IdleBarLocation.TopRight,
             GameLaunchSpeed gameLaunchSpeed = GameLaunchSpeed.Unchanged,
             string statusMessage = "",
-            bool statusIsError = false
+            bool statusIsError = false,
+            bool inTacticalCombat = false
         )
         {
             return new OptionsMenuRenderData(
@@ -1839,7 +2039,8 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
                 contentPackLabel: contentPackLabel,
                 showModsTab: showModsTab,
                 statusMessage: statusMessage,
-                statusIsError: statusIsError
+                statusIsError: statusIsError,
+                inTacticalCombat: inTacticalCombat
             );
         }
     }

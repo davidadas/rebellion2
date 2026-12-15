@@ -66,6 +66,46 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
+        public void Render_ShipsWithModels_KeepsTheirModelsOnTheUnitRecords()
+        {
+            ContentPackEditorCatalog ships = Catalog(
+                "CapitalShips",
+                "CapitalShip",
+                "Pack/Factions/SideA/Data/ships.xml",
+                "SHIP1",
+                "Named ship"
+            );
+            ContentPackEditorCatalog fighters = Catalog(
+                "Starfighters",
+                "Starfighter",
+                "Pack/Factions/SideA/Data/fighters.xml",
+                "FIGHTER1",
+                "Named fighter"
+            );
+            ships
+                .Records.Single()
+                .Element.Add(
+                    XElement.Parse("<Model><ModelPath>Pack/Assets/ship</ModelPath></Model>")
+                );
+            fighters
+                .Records.Single()
+                .Element.Add(
+                    XElement.Parse("<Model><ModelPath>Pack/Assets/fighter</ModelPath></Model>")
+                );
+            ContentEditorNavigation navigation = new();
+            navigation.Render(new[] { ships, fighters });
+            navigation.SetExpanded(true);
+            Assert.That(
+                navigation.GetRows(string.Empty).Any(node => node.Record == ships.Records.Single())
+            );
+            Assert.AreEqual("Pack/Assets/ship", ships.Records.Single().GetShipModelPath().Value);
+            Assert.AreEqual(
+                "Pack/Assets/fighter",
+                fighters.Records.Single().GetShipModelPath().Value
+            );
+        }
+
+        [Test]
         public void Reveal_Record_ExpandsOnlyItsUnitsCategoryAndFactionAncestors()
         {
             ContentPackEditorCatalog officers = Catalog(
@@ -242,13 +282,11 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
-        public void Render_MissionArtwork_KeepsDefaultAndFactionFieldsWithTheirMission()
+        public void Render_MissionArtwork_GroupsFactionOwnedFieldsByMission()
         {
             ContentPackEditorProject project = ContentEditorTestData.CreateProject(directory);
-            ContentPackEditorRecord[] themes = project
-                .GetCatalogs()
-                .SelectMany(catalog => catalog.Records)
-                .Where(record => record.Kind == nameof(FactionTheme))
+            ContentPackEditorRecord[] themes = ContentEditorPresentation
+                .GetPlayableThemeRecords(project.GetCatalogs())
                 .ToArray();
             ContentPackEditorRecord defaults = ContentEditorPresentation.GetNeutralThemeRecord(
                 project.GetCatalogs()
@@ -270,7 +308,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(research, Is.Not.Null);
             Assert.That(
                 research.Fields.Any(field => field.Value == "Pack/default-research"),
-                Is.True
+                Is.False
             );
             ContentEditorTreeNode diplomacy = navigation.Find("missions/Diplomacy");
             ContentPackEditorField[] artwork = diplomacy
@@ -278,11 +316,11 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .ToArray();
             Assert.That(
                 artwork.Select(field => field.Record).Distinct().Count(),
-                Is.EqualTo(themes.Count(theme => theme != defaults))
+                Is.EqualTo(themes.Length)
             );
             Assert.That(
                 artwork.Count(field => field.MemberName == nameof(MissionIconTheme.SmallImagePath)),
-                Is.EqualTo(themes.Count(theme => theme != defaults))
+                Is.EqualTo(themes.Length)
             );
             Assert.That(
                 navigation
@@ -295,7 +333,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             );
             Assert.That(
                 navigation.FindFieldPage(
-                    research.Fields.Single(field => field.Value == "Pack/default-research")
+                    research.Fields.First(ContentEditorContentSections.IsFactionMissionIcon)
                 ),
                 Is.SameAs(research)
             );
@@ -658,6 +696,62 @@ namespace Rebellion.Tests.ContentEditor.UI
                 articles.Records[0],
                 navigation.GetRows("Shared concept").Last().Record
             );
+        }
+
+        [TestCase("Path", "Pack/Art/direct", "Pack/Art/direct")]
+        [TestCase("Key", "event_report", "Pack/Art/faction-report")]
+        [TestCase("Binding", "runtime_image", null)]
+        public void Render_EventMessageBackground_ResolvesStaticArtwork(
+            string source,
+            string value,
+            string expected
+        )
+        {
+            ContentPackEditorCatalog events = Catalog(
+                "GameEvents",
+                "GameEvent",
+                "Pack/Shared/Data/events.xml",
+                "EVENT",
+                "Event"
+            );
+            ContentPackEditorRecord record = events.Records.Single();
+            record.Element.Add(
+                new XElement(
+                    "Actions",
+                    new XElement(
+                        "If",
+                        new XElement(
+                            "Actions",
+                            new XElement(
+                                "SendMessage",
+                                new XAttribute("RecipientFactionInstanceID", "FACTION"),
+                                new XElement("BackgroundImage", new XAttribute(source, value))
+                            )
+                        )
+                    )
+                )
+            );
+            const string themeXml =
+                "<FactionThemes><FactionTheme><FactionInstanceID>FACTION</FactionInstanceID>"
+                + "<StrategyWindows><Messages><DetailImages><MessageDetailImageTheme>"
+                + "<Key>event_report</Key><ImagePath>Pack/Art/faction-report</ImagePath>"
+                + "</MessageDetailImageTheme></DetailImages></Messages></StrategyWindows>"
+                + "</FactionTheme></FactionThemes>";
+            string themeFile = Path.Combine(directory, "theme.xml");
+            File.WriteAllText(themeFile, themeXml);
+            ContentPackEditorCatalog themes = new(
+                new ContentPackEditorDocument(
+                    "Pack/Shared/theme.xml",
+                    themeFile,
+                    themeFile,
+                    themeXml
+                )
+            );
+            ContentEditorNavigation navigation = new();
+
+            navigation.Render(new[] { events, themes });
+
+            Assert.That(navigation.Find(record.Key).ImageAddress, Is.EqualTo(expected));
         }
 
         [Test]

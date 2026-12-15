@@ -209,6 +209,9 @@ namespace Rebellion.Game.Scripting
     {
         [PersistableAttribute]
         public string OfficerInstanceID { get; set; }
+
+        [PersistableAttribute]
+        public string OfficerBinding { get; set; }
     }
 
     [PersistableObject(Name = "IsCaptured")]
@@ -227,6 +230,26 @@ namespace Rebellion.Game.Scripting
     [PersistableObject(Name = "IsForceEligible")]
     public sealed class IsForceEligibleConditional : OfficerBooleanConditional { }
 
+    [PersistableObject(Name = "IsForceSensitive")]
+    public sealed class IsForceSensitiveConditional : OfficerBooleanConditional { }
+
+    /// <summary>
+    /// Tests whether one explicitly named or bound officer currently has an authored or granted
+    /// trait.
+    /// </summary>
+    [PersistableObject(Name = "HasOfficerTrait")]
+    public sealed class HasOfficerTraitConditional : GameConditional
+    {
+        [PersistableAttribute]
+        public string OfficerInstanceID { get; set; }
+
+        [PersistableAttribute]
+        public string OfficerBinding { get; set; }
+
+        [PersistableAttribute]
+        public string TraitID { get; set; }
+    }
+
     /// <summary>
     /// Compares one officer's effective Force rank with an authored threshold.
     /// </summary>
@@ -235,6 +258,9 @@ namespace Rebellion.Game.Scripting
     {
         [PersistableAttribute]
         public string OfficerInstanceID { get; set; }
+
+        [PersistableAttribute]
+        public string OfficerBinding { get; set; }
 
         [PersistableAttribute]
         public ComparisonOperator Comparison { get; set; }
@@ -312,6 +338,9 @@ namespace Rebellion.Game.Scripting
     public sealed class ShareParentConditional : GameConditional
     {
         public List<GameUnitReference> Units { get; set; } = new List<GameUnitReference>();
+
+        [PersistableInlineCollection]
+        public List<GameSelector> Selectors { get; set; } = new List<GameSelector>();
     }
 
     [PersistableObject(Name = "ShareAncestor")]
@@ -321,6 +350,9 @@ namespace Rebellion.Game.Scripting
         public SceneAncestorType Type { get; set; }
 
         public List<GameUnitReference> Units { get; set; } = new List<GameUnitReference>();
+
+        [PersistableInlineCollection]
+        public List<GameSelector> Selectors { get; set; } = new List<GameSelector>();
     }
 
     /// <summary>
@@ -330,6 +362,9 @@ namespace Rebellion.Game.Scripting
     public sealed class AreOnOpposingFactionsConditional : GameConditional
     {
         public List<string> UnitInstanceIDs { get; set; } = new List<string>();
+
+        [PersistableInlineCollection]
+        public List<GameSelector> Selectors { get; set; } = new List<GameSelector>();
 
         /// <summary>
         /// Initializes a new instance of the AreOnOpposingFactionsConditional class.
@@ -346,6 +381,9 @@ namespace Rebellion.Game.Scripting
     {
         [PersistableAttribute]
         public string UnitInstanceID { get; set; }
+
+        [PersistableAttribute]
+        public string UnitBinding { get; set; }
     }
 
     /// <summary>
@@ -356,6 +394,9 @@ namespace Rebellion.Game.Scripting
     {
         [PersistableAttribute]
         public string NodeInstanceID { get; set; }
+
+        [PersistableAttribute]
+        public string NodeBinding { get; set; }
     }
 
     /// <summary>
@@ -366,6 +407,9 @@ namespace Rebellion.Game.Scripting
     {
         [PersistableAttribute]
         public string UnitInstanceID { get; set; }
+
+        [PersistableAttribute]
+        public string UnitBinding { get; set; }
     }
 
     /// <summary>
@@ -375,7 +419,9 @@ namespace Rebellion.Game.Scripting
     public sealed class IsAtLocationConditional : GameConditional
     {
         public string UnitInstanceID { get; set; }
+        public string UnitBinding { get; set; }
         public string LocationInstanceID { get; set; }
+        public string LocationBinding { get; set; }
     }
 
     /// <summary>
@@ -386,6 +432,9 @@ namespace Rebellion.Game.Scripting
     {
         [PersistableAttribute]
         public string UnitInstanceID { get; set; }
+
+        [PersistableAttribute]
+        public string UnitBinding { get; set; }
 
         [PersistableAttribute]
         public string ParentInstanceID { get; set; }

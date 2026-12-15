@@ -85,7 +85,7 @@ public sealed class GameSessionManager
         _sessionOwner != null ? !_operationsBlocked && _sessionOwner.CanRequestSave : CanSave;
 
     /// <summary>
-    /// Gets whether a complete settled snapshot can be captured immediately.
+    /// Gets whether this session can capture a complete save immediately.
     /// </summary>
     public bool CanSave =>
         !_operationsBlocked && _activeGameSession?.CanCaptureSettledState == true;
@@ -150,7 +150,7 @@ public sealed class GameSessionManager
     /// <returns>The created game session.</returns>
     public GameSession StartGame(GameRoot game, IGameSessionOwner owner = null)
     {
-        GameSession session = ReplaceSession(game, owner);
+        GameSession session = ReplaceSession(game, owner, isNewCampaign: true);
         StartCampaignAnalytics(session, true);
         return session;
     }
@@ -163,7 +163,7 @@ public sealed class GameSessionManager
     /// <returns>The created game session.</returns>
     public GameSession StartLoadedGame(GameRoot game, IGameSessionOwner owner = null)
     {
-        GameSession session = ReplaceSession(game, owner);
+        GameSession session = ReplaceSession(game, owner, isNewCampaign: false);
         ReconcileLoadedSession();
         StartCampaignAnalytics(session, false);
         return session;
@@ -183,8 +183,9 @@ public sealed class GameSessionManager
     /// </summary>
     /// <param name="game">The game instance to manage.</param>
     /// <param name="owner">The execution and persistence owner chosen before composition.</param>
+    /// <param name="isNewCampaign">Whether to capture local campaign rules from preferences.</param>
     /// <returns>The created game session.</returns>
-    private GameSession ReplaceSession(GameRoot game, IGameSessionOwner owner)
+    private GameSession ReplaceSession(GameRoot game, IGameSessionOwner owner, bool isNewCampaign)
     {
         ValidateSessionOwner(game, owner);
         if (_activeGameSession != null)
@@ -193,6 +194,8 @@ public sealed class GameSessionManager
         }
 
         owner?.PrepareGame(game);
+        if (isNewCampaign && owner == null && _getGameplaySettings?.Invoke() is { } settings)
+            game.Summary.FiniteStarfighterTorpedoes = settings.FiniteStarfighterTorpedoes;
         _contentBinding.Prepare(game);
         game.Metadata ??= new GameMetadata();
         if (string.IsNullOrEmpty(game.Metadata.CampaignID))
@@ -200,11 +203,7 @@ public sealed class GameSessionManager
         GameSession session = new GameSession(
             game,
             _contentPack.GameData,
-            () => _pendingAutosaveSettings == null && _pendingSaveCaptures == 0,
-            current =>
-                owner != null
-                    ? current.Summary.FiniteStarfighterTorpedoes
-                    : _getGameplaySettings?.Invoke()?.FiniteStarfighterTorpedoes == true
+            () => _pendingAutosaveSettings == null && _pendingSaveCaptures == 0
         );
         return BindSession(session, owner);
     }

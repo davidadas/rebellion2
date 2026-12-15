@@ -30,6 +30,8 @@ internal sealed class BattleAlertWindowProjector
     /// <param name="y">The source-space vertical window position.</param>
     /// <param name="uiContext">The current strategy UI context.</param>
     /// <param name="pendingPlanet">The pending encounter's faction-visible planet projection.</param>
+    /// <param name="takeCommandEnabled">Whether Take Command accepts input.</param>
+    /// <param name="responseEnabled">Whether the session can accept a new battle response.</param>
     /// <returns>The complete immutable window presentation.</returns>
     internal BattleAlertWindowRenderData Project(
         BattleAlertWindowMode mode,
@@ -42,7 +44,9 @@ internal sealed class BattleAlertWindowProjector
         int x,
         int y,
         UIContext uiContext,
-        Planet pendingPlanet
+        Planet pendingPlanet,
+        bool takeCommandEnabled = false,
+        bool responseEnabled = true
     )
     {
         BattleAlertWindowTheme theme = uiContext
@@ -77,7 +81,9 @@ internal sealed class BattleAlertWindowProjector
             y,
             uiContext,
             theme,
-            titleColor
+            titleColor,
+            takeCommandEnabled,
+            responseEnabled
         );
     }
 
@@ -146,15 +152,21 @@ internal sealed class BattleAlertWindowProjector
                 titleColor,
                 GetCategoryTitle(category),
                 GetColumnHeaders(category),
-                categories.Select(item => new BattleResultCategoryRenderData(
-                    item,
-                    CreatePreviewButton(
-                        GetCategoryButtonTheme(artwork, item),
-                        getTexture,
-                        item == category,
-                        planetary ? GetPlanetaryCategoryLayout(artwork, item) : null
-                    )
-                )),
+                categories.Select(
+                    (item, slot) =>
+                    {
+                        WindowButtonImageTheme buttonTheme = GetCategoryButtonTheme(artwork, item);
+                        return new BattleResultCategoryRenderData(
+                            item,
+                            CreatePreviewButton(
+                                buttonTheme,
+                                getTexture,
+                                item == category,
+                                GetCategoryButtonBounds(artwork, buttonTheme, planetary, item, slot)
+                            )
+                        );
+                    }
+                ),
                 planetary,
                 new[]
                 {
@@ -172,19 +184,19 @@ internal sealed class BattleAlertWindowProjector
     /// <param name="theme">The button artwork.</param>
     /// <param name="getTexture">Resolves artwork addresses.</param>
     /// <param name="selected">Whether the preview shows the button pressed.</param>
-    /// <param name="layout">The panel's alternative layout when configured.</param>
+    /// <param name="bounds">The optional panel-specific bounds.</param>
     /// <returns>The preview button presentation.</returns>
     private static BattleAlertButtonRenderData CreatePreviewButton(
         WindowButtonImageTheme theme,
         Func<string, Texture2D> getTexture,
         bool selected = false,
-        SourceRectLayout layout = null
+        RectInt? bounds = null
     ) =>
         new(
             true,
             getTexture(theme?.GetImagePath(selected)),
             getTexture(theme?.DownImagePath),
-            GetSourceBounds(layout ?? theme?.SourceLayout)
+            bounds ?? GetSourceBounds(theme?.SourceLayout)
         );
 
     /// <summary>
@@ -199,6 +211,8 @@ internal sealed class BattleAlertWindowProjector
     /// <param name="uiContext">The current strategy UI context.</param>
     /// <param name="theme">The active battle-alert theme.</param>
     /// <param name="titleColor">The faction-themed title color.</param>
+    /// <param name="takeCommandEnabled">Whether Take Command accepts input.</param>
+    /// <param name="responseEnabled">Whether the session can accept a new battle response.</param>
     /// <returns>The pending-combat window presentation.</returns>
     private static BattleAlertWindowRenderData ProjectPending(
         BattleAlertPanel panel,
@@ -209,7 +223,9 @@ internal sealed class BattleAlertWindowProjector
         int y,
         UIContext uiContext,
         BattleAlertWindowTheme theme,
-        Color titleColor
+        Color titleColor,
+        bool takeCommandEnabled,
+        bool responseEnabled
     )
     {
         IReadOnlyList<BattleAlertRowRenderData> rows =
@@ -224,7 +240,14 @@ internal sealed class BattleAlertWindowProjector
                 ? GetPendingSummary(uiContext, pending, pendingPlanet)
                 : string.Empty,
             rows,
-            CreatePendingCommandButtons(uiContext, theme, pending, playerFactionId),
+            CreatePendingCommandButtons(
+                uiContext,
+                theme,
+                pending,
+                playerFactionId,
+                takeCommandEnabled,
+                responseEnabled
+            ),
             GetResponseStatus(pending, playerFactionId)
         );
 
@@ -384,28 +407,49 @@ internal sealed class BattleAlertWindowProjector
     /// <param name="theme">The active battle-alert theme.</param>
     /// <param name="pending">The pending encounter.</param>
     /// <param name="playerFactionId">The current player faction identifier.</param>
+    /// <param name="takeCommandEnabled">Whether Take Command accepts input.</param>
+    /// <param name="responseEnabled">Whether the session can accept a new battle response.</param>
     /// <returns>The command buttons in source order.</returns>
     private static IReadOnlyList<BattleAlertButtonRenderData> CreatePendingCommandButtons(
         UIContext uiContext,
         BattleAlertWindowTheme theme,
         PendingCombatResult pending,
-        string playerFactionId
+        string playerFactionId,
+        bool takeCommandEnabled,
+        bool responseEnabled
     )
     {
+        bool attacker = pending.AttackerOwnerInstanceID == playerFactionId;
+        bool defender = pending.DefenderOwnerInstanceID == playerFactionId;
+        bool canRespond =
+            responseEnabled && !string.IsNullOrEmpty(playerFactionId) && (attacker || defender);
         bool? choice =
-            pending.AttackerOwnerInstanceID == playerFactionId
-                ? pending.AttackerRetreatResponse
-                : pending.DefenderRetreatResponse;
+            attacker ? pending.AttackerRetreatResponse
+            : defender ? pending.DefenderRetreatResponse
+            : null;
         return new[]
         {
             CreateButton(
                 uiContext,
                 theme?.RetreatButton,
-                CanPlayerRetreat(pending, playerFactionId),
-                choice == true
+                canRespond && CanPlayerRetreat(pending, playerFactionId),
+                choice == true,
+                useUpImageWhenDisabled: false
             ),
-            CreateButton(uiContext, theme?.AutoResolveButton, true, choice == false),
-            CreateButton(uiContext, theme?.TakeCommandButton, false, false),
+            CreateButton(
+                uiContext,
+                theme?.AutoResolveButton,
+                canRespond,
+                choice == false,
+                useUpImageWhenDisabled: false
+            ),
+            CreateButton(
+                uiContext,
+                theme?.TakeCommandButton,
+                canRespond && takeCommandEnabled,
+                false,
+                useUpImageWhenDisabled: false
+            ),
         };
     }
 
@@ -480,14 +524,21 @@ internal sealed class BattleAlertWindowProjector
         List<BattleResultCategoryRenderData> categories = new List<BattleResultCategoryRenderData>(
             resultCategories.Count
         );
-        foreach (BattleResultCategory category in resultCategories)
+        for (int slot = 0; slot < resultCategories.Count; slot++)
         {
+            BattleResultCategory category = resultCategories[slot];
             WindowButtonImageTheme buttonTheme = GetCategoryButtonTheme(theme, category);
-            SourceRectLayout layout = GetCategoryButtonLayout(theme, buttonTheme, result, category);
+            RectInt bounds = GetCategoryButtonBounds(
+                theme,
+                buttonTheme,
+                result.UsesPlanetaryLayout,
+                category,
+                slot
+            );
             categories.Add(
                 new BattleResultCategoryRenderData(
                     category,
-                    CreateButton(uiContext, buttonTheme, true, activeCategory == category, layout)
+                    CreateButton(uiContext, buttonTheme, true, activeCategory == category, bounds)
                 )
             );
         }
@@ -545,26 +596,28 @@ internal sealed class BattleAlertWindowProjector
     /// <param name="theme">The button theme.</param>
     /// <param name="enabled">Whether the button accepts input.</param>
     /// <param name="selected">Whether the selected-state texture is displayed.</param>
-    /// <param name="sourceLayout">The optional context-specific source layout.</param>
+    /// <param name="bounds">The optional panel-specific bounds.</param>
+    /// <param name="useUpImageWhenDisabled">Whether enabled artwork may stand in for unconfigured disabled artwork.</param>
     /// <returns>The immutable button presentation.</returns>
     private static BattleAlertButtonRenderData CreateButton(
         UIContext uiContext,
         WindowButtonImageTheme theme,
         bool enabled,
         bool selected,
-        SourceRectLayout sourceLayout = null
+        RectInt? bounds = null,
+        bool useUpImageWhenDisabled = true
     )
     {
         string normalPath = enabled
             ? selected
-                ? theme?.DownImagePath
+                ? theme?.DownImagePath ?? theme?.UpImagePath
                 : theme?.UpImagePath
-            : theme?.DisabledImagePath ?? theme?.UpImagePath;
+            : theme?.DisabledImagePath ?? (useUpImageWhenDisabled ? theme?.UpImagePath : null);
         return new BattleAlertButtonRenderData(
             enabled,
             GetTexture(uiContext, normalPath),
             enabled ? GetTexture(uiContext, theme?.DownImagePath) : null,
-            GetSourceBounds(sourceLayout ?? theme?.SourceLayout),
+            bounds ?? GetSourceBounds(theme?.SourceLayout),
             selected,
             uiContext?.GetPlayerFactionTheme()?.GetHighlightTextColor() ?? Color.white
         );
@@ -920,26 +973,19 @@ internal sealed class BattleAlertWindowProjector
         string playerFactionId
     )
     {
-        if (result == null || result.Winner == CombatSide.Draw)
+        if (result?.WinningSide is not CombatSide winner)
             return $"The battle at {GetPlanetName(result?.Planet)} is indecisive.\n\nThere has been no victor.";
 
         string planetName = GetPlanetName(result.Planet);
-        CombatSide? playerSide = BattleResultPresentation.GetSideForOwner(result, playerFactionId);
-        CombatSide? losingSide = BattleResultPresentation.GetOpposingSide(result.Winner);
-        string winnerName = GetSideLabel(uiContext, result, result.Winner, "Victorious");
-        string winnerOwnerInstanceId = result.Winner switch
-        {
-            CombatSide.Attacker => result.AttackerOwnerInstanceID,
-            CombatSide.Defender => result.DefenderOwnerInstanceID,
-            _ => null,
-        };
+        CombatSide? playerSide = result.GetSideForOwner(playerFactionId);
+        CombatSide? losingSide = SpaceCombatResult.OpposingSide(winner);
+        string winnerName = GetSideLabel(uiContext, result, winner, "Victorious");
+        string winnerOwnerInstanceId = result.GetOwner(winner);
 
-        if (playerSide.HasValue && result.Winner != playerSide.Value)
+        if (playerSide.HasValue && winner != playerSide.Value)
         {
             string playerName = GetSideLabel(uiContext, result, playerSide.Value, "Your");
-            return
-                BattleResultPresentation.GetOutcome(result, playerSide.Value)
-                == SpaceCombatSideOutcome.Destroyed
+            return result.GetOutcome(playerSide.Value) == SpaceCombatResult.SideOutcome.Destroyed
                 ? $"The {playerName} fleet was defeated at {planetName}. Your fleet has been destroyed."
                 : $"The {playerName} fleet was defeated at {planetName}. Your fleet has withdrawn.";
         }
@@ -949,8 +995,7 @@ internal sealed class BattleAlertWindowProjector
         {
             string loserName = GetSideLabel(uiContext, result, losingSide.Value, "opposing");
             losingFleetText =
-                BattleResultPresentation.GetOutcome(result, losingSide.Value)
-                == SpaceCombatSideOutcome.Destroyed
+                result.GetOutcome(losingSide.Value) == SpaceCombatResult.SideOutcome.Destroyed
                     ? $"The {loserName} fleet has been completely destroyed."
                     : $"The {loserName} fleet has withdrawn.";
         }
@@ -1269,23 +1314,27 @@ internal sealed class BattleAlertWindowProjector
     }
 
     /// <summary>
-    /// Returns the configured source-space layout for one result category button.
+    /// Resolves a result category button's bounds within its own strip.
     /// </summary>
     /// <param name="theme">The active battle-alert theme.</param>
     /// <param name="buttonTheme">The selected category button theme.</param>
-    /// <param name="result">The completed combat result.</param>
+    /// <param name="planetary">Whether the result uses the planetary strip.</param>
     /// <param name="category">The requested result category.</param>
-    /// <returns>The category button layout.</returns>
-    private static SourceRectLayout GetCategoryButtonLayout(
+    /// <param name="slot">The category's position in the selected strip.</param>
+    /// <returns>The category button bounds.</returns>
+    private static RectInt GetCategoryButtonBounds(
         BattleAlertWindowTheme theme,
         WindowButtonImageTheme buttonTheme,
-        BattleResultPresentation result,
-        BattleResultCategory category
+        bool planetary,
+        BattleResultCategory category,
+        int slot
     )
     {
-        return result.UsesPlanetaryLayout
+        SourceRectLayout layout = planetary
             ? GetPlanetaryCategoryLayout(theme, category)
             : buttonTheme?.SourceLayout;
+        return GetSourceBounds(layout)
+            ?? BattleResultCategoryCatalog.GetDefaultButtonBounds(planetary, slot);
     }
 
     /// <summary>
@@ -1378,13 +1427,7 @@ internal sealed class BattleAlertWindowProjector
         string fallback
     )
     {
-        string ownerInstanceId = side switch
-        {
-            CombatSide.Attacker => result?.AttackerOwnerInstanceID,
-            CombatSide.Defender => result?.DefenderOwnerInstanceID,
-            _ => null,
-        };
-        return GetOwnerLabel(uiContext, ownerInstanceId, fallback);
+        return GetOwnerLabel(uiContext, result?.GetOwner(side), fallback);
     }
 
     /// <summary>

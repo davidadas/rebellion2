@@ -369,7 +369,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TransferPlanet_HiddenOuterRimKnownFacility_UpdatesOwnershipWithoutObservingChange()
+        public void TransferPlanet_HiddenOuterRimKnownFacility_PreservesLastKnownOwnership()
         {
             Faction observer = AddFaction("observer");
             _targetPlanet.GetParentOfType<PlanetSector>().SectorType = PlanetSectorType.OuterRim;
@@ -384,9 +384,9 @@ namespace Rebellion.Tests.Gameplay
 
             PlanetSnapshot snapshot = GetPlanetSnapshot(observer, _targetPlanet);
             Assert.AreEqual(5, snapshot.TickCaptured);
-            Assert.AreEqual(_empire.InstanceID, snapshot.OwnerInstanceID);
+            Assert.IsNull(snapshot.OwnerInstanceID);
             Assert.AreEqual(knownBuilding.InstanceID, snapshot.Buildings.Single().InstanceID);
-            Assert.AreEqual(_empire.InstanceID, snapshot.Buildings.Single().OwnerInstanceID);
+            Assert.IsNull(snapshot.Buildings.Single().OwnerInstanceID);
             CollectionAssert.DoesNotContain(result.ObserverFactionInstanceIDs, observer.InstanceID);
         }
 
@@ -409,22 +409,39 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TransferPlanet_CoreObserver_UpdatesKnownBuildingOwnershipWithoutRevealingUnknown()
+        public void TransferPlanet_CoreObserver_RefreshesFacilitiesWithoutRevealingGarrison()
         {
             Faction observer = AddFaction("observer");
             _targetPlanet.EnergyCapacity = 2;
             Building knownBuilding = AddBuilding(_targetPlanet, "known-building", null);
             CapturePlanetSnapshot(observer, _targetPlanet, 5);
-            AddBuilding(_targetPlanet, "unknown-building", null);
+            Building newBuilding = AddBuilding(_targetPlanet, "unknown-building", null);
 
             _game.CurrentTick = 20;
-            PlanetOwnershipChangedResult result = TransferPlanet(_targetPlanet, _empire);
+            PlanetOwnershipChangedResult result = _commands.TransferPlanet(_targetPlanet, _empire);
+            Regiment regiment = new Regiment
+            {
+                InstanceID = "unknown-regiment",
+                OwnerInstanceID = _empire.InstanceID,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+            };
+            _game.AttachNode(regiment, _targetPlanet);
+
+            PublishResults(_commands, new[] { result });
 
             PlanetSnapshot snapshot = GetPlanetSnapshot(observer, _targetPlanet);
-            Assert.AreEqual(5, snapshot.TickCaptured);
+            Assert.AreEqual(20, snapshot.TickCaptured);
+            Assert.AreEqual(5, snapshot.FullyObservedAtTick);
             Assert.AreEqual(_empire.InstanceID, snapshot.OwnerInstanceID);
-            Assert.AreEqual(knownBuilding.InstanceID, snapshot.Buildings.Single().InstanceID);
-            Assert.AreEqual(_empire.InstanceID, snapshot.Buildings.Single().OwnerInstanceID);
+            CollectionAssert.AreEquivalent(
+                new[] { knownBuilding.InstanceID, newBuilding.InstanceID },
+                snapshot.Buildings.Select(building => building.InstanceID)
+            );
+            Assert.IsTrue(
+                snapshot.Buildings.All(building => building.OwnerInstanceID == _empire.InstanceID)
+            );
+            Assert.AreSame(_targetPlanet, regiment.GetParent());
+            Assert.IsEmpty(snapshot.Regiments);
             CollectionAssert.Contains(result.ObserverFactionInstanceIDs, observer.InstanceID);
         }
 
@@ -742,11 +759,9 @@ namespace Rebellion.Tests.Gameplay
             );
         }
 
-        [TestCase(true, false)]
-        [TestCase(false, false)]
-        [TestCase(true, true)]
+        [TestCase(false)]
+        [TestCase(true)]
         public void TransferPlanet_TravellingOfficers_PreservesSharedTravelOnlyForTheirParty(
-            bool sharesTravel,
             bool separateOrders
         )
         {
@@ -760,8 +775,15 @@ namespace Rebellion.Tests.Gameplay
             OfficerTraitDefinition trait = new OfficerTraitDefinition
             {
                 ID = "travel",
-                PersonnelTravelTimePercent = 50,
-                SharesPersonnelTravelTimeModifier = sharesTravel,
+                Modifiers = new()
+                {
+                    new()
+                    {
+                        Stat = OfficerTraitStat.PersonnelTravelTime,
+                        Percent = -50,
+                        Scope = OfficerTraitModifierScope.Group,
+                    },
+                },
             };
             smuggler.Traits.Add(trait.ID);
             smuggler.BindTraitDefinitions(
@@ -798,12 +820,9 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.AreSame(_empirePlanet, smuggler.GetParent());
             Assert.AreSame(_empirePlanet, companion.GetParent());
+            Assert.AreEqual(reducedTicks, smuggler.Movement.TransitTicks);
             Assert.AreEqual(
-                sharesTravel || separateOrders ? reducedTicks : normalTicks,
-                smuggler.Movement.TransitTicks
-            );
-            Assert.AreEqual(
-                sharesTravel && !separateOrders ? reducedTicks : normalTicks,
+                !separateOrders ? reducedTicks : normalTicks,
                 companion.Movement.TransitTicks
             );
             Assert.AreEqual(
@@ -832,8 +851,15 @@ namespace Rebellion.Tests.Gameplay
             OfficerTraitDefinition trait = new OfficerTraitDefinition
             {
                 ID = "travel",
-                PersonnelTravelTimePercent = 50,
-                SharesPersonnelTravelTimeModifier = true,
+                Modifiers = new()
+                {
+                    new()
+                    {
+                        Stat = OfficerTraitStat.PersonnelTravelTime,
+                        Percent = -50,
+                        Scope = OfficerTraitModifierScope.Group,
+                    },
+                },
             };
             smuggler.Traits.Add(trait.ID);
             smuggler.BindTraitDefinitions(
@@ -1037,7 +1063,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ProcessTick_ReleaseToNeutral_HiddenObserverSnapshot_UpdatesKnownOwnership()
+        public void ProcessTick_ReleaseToNeutral_HiddenObserverSnapshot_PreservesLastKnownOwnership()
         {
             Faction observer = AddFaction("observer");
             _targetPlanet.GetParentOfType<PlanetSector>().SectorType = PlanetSectorType.OuterRim;
@@ -1055,7 +1081,7 @@ namespace Rebellion.Tests.Gameplay
 
             PlanetSnapshot snapshot = GetPlanetSnapshot(observer, planet);
             Assert.AreEqual(5, snapshot.TickCaptured);
-            Assert.IsNull(snapshot.OwnerInstanceID);
+            Assert.AreEqual(_empire.InstanceID, snapshot.OwnerInstanceID);
         }
 
         [Test]

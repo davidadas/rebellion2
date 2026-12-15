@@ -4,7 +4,6 @@ using System.Linq;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Missions;
 using Rebellion.Game.Units;
-using Rebellion.Gameplay;
 using Rebellion.SceneGraph;
 
 namespace Rebellion.AI.Proposals
@@ -458,9 +457,7 @@ namespace Rebellion.AI.Proposals
                 )
             )
             {
-                int percent = MovementQueries.GetPersonnelGroupTravelTimePercent(
-                    group.Cast<IMovable>().ToArray()
-                );
+                IMovable[] movementGroup = group.Cast<IMovable>().ToArray();
                 foreach (IMissionParticipant participant in group)
                 {
                     Planet origin = participant.GetParentOfType<Planet>();
@@ -471,7 +468,7 @@ namespace Rebellion.AI.Proposals
                                 participant,
                                 origin,
                                 Destination,
-                                percent
+                                movementGroup
                             )
                         );
                 }

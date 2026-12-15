@@ -51,6 +51,9 @@ public sealed class BattleAlertWindowView : MonoBehaviour
     private TextMeshProUGUI resultFleetTitleTextField;
 
     [SerializeField]
+    private ScrollAreaView resultSummaryScrollArea;
+
+    [SerializeField]
     private TextMeshProUGUI resultSummaryTextField;
 
     [SerializeField]
@@ -130,6 +133,9 @@ public sealed class BattleAlertWindowView : MonoBehaviour
 
     [SerializeField]
     private Button[] commandButtons = Array.Empty<Button>();
+
+    [SerializeField]
+    private TextMeshProUGUI[] commandButtonFallbackLabels = Array.Empty<TextMeshProUGUI>();
 
     [Header("Result Controls")]
     [SerializeField]
@@ -631,7 +637,8 @@ public sealed class BattleAlertWindowView : MonoBehaviour
             commandButtonImages,
             commandButtonPressVisuals,
             commandButtons,
-            pending.CommandButtons
+            pending.CommandButtons,
+            commandButtonFallbackLabels
         );
 
         if (pending.Panel == BattleAlertPanel.Summary)
@@ -660,6 +667,7 @@ public sealed class BattleAlertWindowView : MonoBehaviour
     {
         BattleAlertResultRenderData result = data.Result;
         HidePendingPresentation();
+        resultSummaryScrollArea.gameObject.SetActive(result.Panel == BattleResultPanel.Summary);
         HideButtons(commandButtonImages, commandButtonPressVisuals, commandButtons);
         RenderButton(
             resultCloseButtonImage,
@@ -698,6 +706,14 @@ public sealed class BattleAlertWindowView : MonoBehaviour
         resultDirectPromptTextField.gameObject.SetActive(false);
         RenderResultTitle(titleColor, result);
         UILayout.SetTextContent(resultSummaryTextField, result.Summary, titleColor);
+        RectTransform summaryRect = resultSummaryTextField.rectTransform;
+        float textHeight = resultSummaryTextField
+            .GetPreferredValues(result.Summary, summaryRect.rect.width, 0f)
+            .y;
+        float contentHeight = Mathf.Ceil(textHeight) + 2f;
+        summaryRect.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, contentHeight);
+        resultSummaryScrollArea.SetContentHeight(contentHeight, 20f, resetRowsScroll);
+        resetRowsScroll = false;
     }
 
     /// <summary>
@@ -1032,17 +1048,25 @@ public sealed class BattleAlertWindowView : MonoBehaviour
     /// <param name="pressVisuals">The authored pressed-state visuals.</param>
     /// <param name="buttons">The authored button controls.</param>
     /// <param name="data">The button presentations.</param>
+    /// <param name="fallbackLabels">The optional labels used when authored artwork is unavailable.</param>
     private void RenderButtons(
         IReadOnlyList<RawImage> images,
         IReadOnlyList<RawImagePressVisual> pressVisuals,
         IReadOnlyList<Button> buttons,
-        IReadOnlyList<BattleAlertButtonRenderData> data
+        IReadOnlyList<BattleAlertButtonRenderData> data,
+        IReadOnlyList<TextMeshProUGUI> fallbackLabels = null
     )
     {
         int count = Math.Min(images.Count, Math.Min(pressVisuals.Count, buttons.Count));
         for (int i = 0; i < count; i++)
         {
-            RenderButton(images[i], pressVisuals[i], buttons[i], i < data.Count ? data[i] : null);
+            RenderButton(
+                images[i],
+                pressVisuals[i],
+                buttons[i],
+                i < data.Count ? data[i] : null,
+                fallbackLabels != null && i < fallbackLabels.Count ? fallbackLabels[i] : null
+            );
         }
     }
 
@@ -1053,24 +1077,36 @@ public sealed class BattleAlertWindowView : MonoBehaviour
     /// <param name="pressVisual">The authored pressed-state visual.</param>
     /// <param name="button">The authored button control.</param>
     /// <param name="data">The presentation to apply, or null to hide the control.</param>
+    /// <param name="fallbackLabel">The optional label used when the control has no artwork.</param>
     private void RenderButton(
         RawImage image,
         RawImagePressVisual pressVisual,
         Button button,
-        BattleAlertButtonRenderData data
+        BattleAlertButtonRenderData data,
+        TMP_Text fallbackLabel = null
     )
     {
-        bool visible = data != null;
         button
             .GetComponentInChildren<UISelectionFrameView>(true)
             ?.Render(data?.Selected == true, data?.SelectionColor ?? Color.white);
         button.interactable = data?.Interactable == true;
         UILayout.ApplyImageLayout(image, data?.Bounds, layoutDefaults);
 
-        pressVisual.SetInteractiveTextures(
-            visible ? data.Texture : null,
-            visible ? data.PressedTexture : null
-        );
+        if (fallbackLabel != null)
+        {
+            bool showFallback = data != null && data.Texture == null;
+            fallbackLabel.gameObject.SetActive(showFallback);
+            if (showFallback)
+            {
+                image.color = button.interactable
+                    ? new Color32(46, 78, 108, 255)
+                    : new Color32(50, 53, 58, 255);
+                pressVisual.SetInteractiveTextures(Texture2D.whiteTexture, null);
+                return;
+            }
+            image.color = Color.white;
+        }
+        pressVisual.SetInteractiveTextures(data?.Texture, data?.PressedTexture);
     }
 
     /// <summary>
@@ -1137,6 +1173,7 @@ public sealed class BattleAlertWindowView : MonoBehaviour
     {
         resultPlanetaryTitleTextField.gameObject.SetActive(false);
         resultFleetTitleTextField.gameObject.SetActive(false);
+        resultSummaryScrollArea.gameObject.SetActive(false);
         resultSummaryTextField.gameObject.SetActive(false);
         resultDirectPromptTextField.gameObject.SetActive(false);
         HideResultDetailLabels();
@@ -1255,7 +1292,11 @@ public sealed class BattleAlertWindowView : MonoBehaviour
             return false;
 
         return previous.Result?.Panel != next.Result?.Panel
-            || previous.Result?.Category != next.Result?.Category;
+            || previous.Result?.Category != next.Result?.Category
+            || (
+                next.Result?.Panel == BattleResultPanel.Summary
+                && previous.Result?.Summary != next.Result.Summary
+            );
     }
 
     /// <summary>
@@ -1272,6 +1313,7 @@ public sealed class BattleAlertWindowView : MonoBehaviour
         RequireReference(rowTemplate, nameof(rowTemplate));
         RequireReference(resultPlanetaryTitleTextField, nameof(resultPlanetaryTitleTextField));
         RequireReference(resultFleetTitleTextField, nameof(resultFleetTitleTextField));
+        RequireReference(resultSummaryScrollArea, nameof(resultSummaryScrollArea));
         RequireReference(resultSummaryTextField, nameof(resultSummaryTextField));
         RequireReference(resultDirectPromptTextField, nameof(resultDirectPromptTextField));
         RequireReference(

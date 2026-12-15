@@ -7,6 +7,7 @@ using UnityEditor;
 using UnityEngine;
 using UnityEngine.TestTools;
 using UnityEngine.UI;
+using StringComparison = global::System.StringComparison;
 
 namespace Rebellion.Tests.UI.SceneUI.LoadingScreen
 {
@@ -166,10 +167,11 @@ namespace Rebellion.Tests.UI.SceneUI.LoadingScreen
             TextMeshProUGUI status = _instance
                 .transform.Find("Canvas/Background/StatusTextField")
                 .GetComponent<TextMeshProUGUI>();
+            Vector2 loadingPosition = status.rectTransform.anchoredPosition;
 
             _instance.ShowLoadFailure("Required content is unavailable.");
 
-            Assert.AreEqual("LOAD FAILED\nRETURNING TO MENU...", status.text);
+            Assert.AreEqual("LOAD FAILED\nRESTORING MAIN MENU...", status.text);
             Assert.AreEqual(
                 "Required content is unavailable.",
                 _instance
@@ -181,6 +183,7 @@ namespace Rebellion.Tests.UI.SceneUI.LoadingScreen
             _instance.PrepareEntrance();
 
             Assert.AreEqual("LOADING, PLEASE WAIT...", status.text);
+            Assert.AreEqual(loadingPosition, status.rectTransform.anchoredPosition);
             Assert.IsFalse(
                 _instance
                     .transform.Find("Canvas/Background/FailureDetailTextField")
@@ -239,16 +242,55 @@ namespace Rebellion.Tests.UI.SceneUI.LoadingScreen
                 .transform.Find("Canvas/Background/ContinueButton")
                 .GetComponent<Button>();
 
-            _instance.ShowTerminalFailure("Replacement services could not be created.");
+            const string message = @"Invalid <b> element in C:\releases\new-pack\catalog.xml.";
+            _instance.ShowTerminalFailure(message);
+            detail.ForceMeshUpdate();
 
             Assert.AreEqual("APPLICATION RECOVERY FAILED", status.text);
-            Assert.AreEqual("Replacement services could not be created.", detail.text);
+            Assert.AreEqual(message, detail.GetParsedText());
+            RectInt headingBounds = UILayout.GetSourceRect(status.rectTransform);
+            RectInt detailBounds = UILayout.GetSourceRect(detail.rectTransform);
+            RectInt buttonBounds = UILayout.GetSourceRect((RectTransform)continueButton.transform);
+            Assert.That(headingBounds.yMax, Is.LessThanOrEqualTo(detailBounds.yMin));
+            Assert.That(detailBounds.yMax, Is.LessThan(buttonBounds.yMin));
             Assert.AreEqual(
                 "QUIT",
                 continueButton.transform.Find("Label").GetComponent<TextMeshProUGUI>().text
             );
             Assert.IsTrue(continueButton.gameObject.activeSelf);
             Assert.IsTrue(continueButton.interactable);
+        }
+
+        [Test]
+        public void ShowRecoveryReady_CompletedRecovery_KeepsFailureUntilAcknowledged()
+        {
+            LoadingScreenView prefab = Resources.Load<LoadingScreenView>("UI/LoadingScreen");
+            _instance = Object.Instantiate(prefab);
+            Transform background = _instance.transform.Find("Canvas/Background");
+            TMP_Text detail = background.Find("FailureDetailTextField").GetComponent<TMP_Text>();
+            Button button = background.Find("ContinueButton").GetComponent<Button>();
+            int requests = 0;
+            _instance.ContinueRequested += () => requests++;
+            const string message = "The selected pack could not load.\nA required file is missing.";
+
+            _instance.ShowLoadFailure(message);
+            Assert.That(button.gameObject.activeSelf, Is.False);
+
+            _instance.ShowRecoveryReady();
+
+            Assert.That(detail.gameObject.activeSelf, Is.True);
+            Assert.That(detail.text, Is.EqualTo(message));
+            Assert.That(button.gameObject.activeSelf, Is.True);
+            Assert.That(
+                button.transform.Find("Label").GetComponent<TMP_Text>().text,
+                Is.EqualTo("RETURN TO MENU")
+            );
+            Assert.That(requests, Is.Zero);
+
+            button.onClick.Invoke();
+            button.onClick.Invoke();
+
+            Assert.That(requests, Is.EqualTo(1));
         }
 
         [Test]
@@ -330,7 +372,7 @@ namespace Rebellion.Tests.UI.SceneUI.LoadingScreen
             {
                 if (child.name == "ion-engine_39")
                     engineRoot = child;
-                if (child.name.StartsWith("EnginePlume", System.StringComparison.Ordinal))
+                if (child.name.StartsWith("EnginePlume", StringComparison.Ordinal))
                 {
                     exhaustPlumeCount++;
                     Assert.AreEqual(engineRoot, child.parent);
@@ -448,7 +490,7 @@ namespace Rebellion.Tests.UI.SceneUI.LoadingScreen
             bool found = false;
             foreach (Renderer renderer in modelRoot.GetComponentsInChildren<Renderer>(true))
             {
-                if (renderer.name.StartsWith("EnginePlume", System.StringComparison.Ordinal))
+                if (renderer.name.StartsWith("EnginePlume", StringComparison.Ordinal))
                     continue;
                 if (found)
                     bounds.Encapsulate(renderer.bounds);
@@ -495,7 +537,7 @@ namespace Rebellion.Tests.UI.SceneUI.LoadingScreen
             return modelRoot
                     .GetComponentsInChildren<Renderer>(true)
                     .Count(renderer =>
-                        renderer.name.StartsWith("EnginePlume", System.StringComparison.Ordinal)
+                        renderer.name.StartsWith("EnginePlume", StringComparison.Ordinal)
                     ) == 4;
         }
     }

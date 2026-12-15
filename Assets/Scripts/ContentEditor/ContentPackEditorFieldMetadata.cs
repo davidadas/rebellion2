@@ -2,8 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Xml.Linq;
+using Rebellion.Content;
 using Rebellion.Game;
 using Rebellion.Game.Missions;
+using Rebellion.Game.ShipComponents;
+using Rebellion.Game.Units;
 using UnityEngine;
 
 /// <summary>
@@ -13,6 +16,117 @@ internal static class ContentPackEditorFieldMetadata
 {
     private const string _legacyFactionSettingHelp =
         "Gameplay ignores this setting. It is kept for save compatibility.";
+
+    private static readonly IReadOnlyDictionary<
+        (Type Owner, string Member),
+        string
+    > _shipDescriptions = new Dictionary<(Type, string), string>
+    {
+        [(typeof(ShipComponent), nameof(ShipComponent.Health))] =
+            "The part's health when fully repaired. A part at zero health is disabled.",
+        [(typeof(ShipComponent), nameof(ShipComponent.Targetable))] =
+            "Reserved for attacks that can target individual parts.",
+        [(typeof(ShipComponent), nameof(ShipComponent.ModelPath))] =
+            "An optional GLB to preview on this part. Combat currently uses nodes in the ship's hull model.",
+        [(typeof(ShieldGenerator), nameof(ShieldGenerator.Capacity))] =
+            "The shield strength this generator adds to the ship.",
+        [(typeof(ShieldGenerator), nameof(ShieldGenerator.RechargeRate))] =
+            "How quickly this generator restores shield strength during combat.",
+        [(typeof(Hyperdrive), nameof(Hyperdrive.Rating))] =
+            "The drive's hyperspace rating. Lower positive ratings are faster. Zero disables the drive.",
+        [(typeof(StarfighterBay), nameof(StarfighterBay.Capacity))] =
+            "How many fighter groups this bay can accommodate at once.",
+        [(typeof(StarfighterBay), nameof(StarfighterBay.LaunchDelaySeconds))] =
+            "The wait before this bay launches a fighter group, in seconds. Leave blank for the built-in randomized delay.",
+        [(typeof(TractorBeam), nameof(TractorBeam.Power))] =
+            "The strength of this beam when it restrains an enemy ship.",
+        [(typeof(TractorBeam), nameof(TractorBeam.Range))] =
+            "The farthest distance at which the beam can restrain a target, in combat units.",
+        [(typeof(Hardpoint), nameof(Hardpoint.FacingDegrees))] =
+            "The direction the mount faces, measured clockwise from the ship's nose. Forward is 0°, starboard is 90°, aft is 180°, and port is 270°.",
+        [(typeof(Hardpoint), nameof(Hardpoint.Muzzles))] =
+            "The named nodes on the mounted model where shots appear, in their authored order.",
+        [(typeof(TurretPivot), nameof(TurretPivot.ModelNodePath))] =
+            "The model node that turns when the turret aims.",
+        [(typeof(TurretPivot), nameof(TurretPivot.MinDegrees))] =
+            "The lowest allowed pivot angle, measured from its rest pose. Leave blank to use the default lower limit.",
+        [(typeof(TurretPivot), nameof(TurretPivot.MaxDegrees))] =
+            "The highest allowed pivot angle, measured from its rest pose. Leave blank to use the default upper limit.",
+        [(typeof(TurretPivot), nameof(TurretPivot.SpeedDegreesPerSecond))] =
+            "How fast the pivot turns, in degrees per second. At zero it stays in place.",
+        [(typeof(TurretTargeting), nameof(TurretTargeting.BaseFovDegrees))] =
+            "The turret base's total left-to-right aiming span.",
+        [(typeof(TurretTargeting), nameof(TurretTargeting.BarrelFovDegrees))] =
+            "The barrel's vertical aiming span, measured down from its maximum elevation.",
+        [(typeof(TurretTargeting), nameof(TurretTargeting.MaximumBarrelElevationDegrees))] =
+            "The highest angle the barrel can aim above its rest pose.",
+        [(typeof(TurretTargeting), nameof(TurretTargeting.IdleResetDelaySeconds))] =
+            "How long the turret waits without a target before returning to its rest pose.",
+        [(typeof(WeaponBank), nameof(WeaponBank.WeaponType))] =
+            "The kind of weapon this bank fires. It supplies the default shot appearance and combat behavior.",
+        [(typeof(WeaponBank), nameof(WeaponBank.Range))] =
+            "The farthest distance at which this bank can engage a target, in combat units.",
+        [(typeof(WeaponBank), nameof(WeaponBank.FiringSoundPaths))] =
+            "The sound clips this bank can play when it fires.",
+        [(typeof(WeaponBank), nameof(WeaponBank.ShotsPerVolley))] =
+            "How many shots this bank fires per volley. An empty value uses one shot.",
+        [(typeof(WeaponBank), nameof(WeaponBank.FireIntervalSeconds))] =
+            "The time between shots within a single volley, in seconds.",
+        [(typeof(WeaponBank), nameof(WeaponBank.Accuracy))] =
+            "The chance that a timed shot hits. Enter a value from 0 to 1. A target-specific value takes precedence.",
+        [(typeof(CooldownRange), nameof(CooldownRange.Min))] =
+            "The shortest wait after a volley, in seconds. Setting either cooldown bound enables independent firing for this bank.",
+        [(typeof(CooldownRange), nameof(CooldownRange.Max))] =
+            "The longest wait after a volley, in seconds. With one bound set, that value is the fixed delay. With both blank, the bank uses the ship's battery timing.",
+        [(typeof(ProjectileData), nameof(ProjectileData.Damage))] =
+            "The base damage from one successful shot, before target-specific multipliers.",
+        [(typeof(ProjectileData), nameof(ProjectileData.DeliveryMode))] =
+            "Automatic uses a traveling projectile. Hitscan draws an immediate beam and applies timed-fire hits as soon as the weapon fires.",
+        [(typeof(ProjectileData), nameof(ProjectileData.Speed))] =
+            "How far the projectile travels per second, in combat units. Zero uses the built-in travel timing.",
+        [(typeof(ProjectileData), nameof(ProjectileData.ColorHex))] =
+            "The projectile's visible color. Clear the value to use the weapon's default color.",
+        [(typeof(ProjectileData), nameof(ProjectileData.Length))] =
+            "The visible length of the bolt, in combat units. Zero uses the built-in length.",
+        [(typeof(ProjectileData), nameof(ProjectileData.Width))] =
+            "The visible width of the bolt, in combat units. Zero uses the built-in width.",
+        [(typeof(ProjectileData), nameof(ProjectileData.LifetimeSeconds))] =
+            "How long a traveling projectile with an authored speed remains visible.",
+        [(typeof(ProjectileData), nameof(ProjectileData.EffectDurationSeconds))] =
+            "How long the shot effect remains visible. A positive value takes precedence over its lifetime.",
+        [(typeof(ProjectileData), nameof(ProjectileData.ShieldImpactSoundPaths))] =
+            "The clips this projectile can play when it hits shields.",
+        [(typeof(ProjectileData), nameof(ProjectileData.HullImpactSoundPaths))] =
+            "The clips this projectile can play when it hits the hull.",
+        [(typeof(CombatEffect), nameof(CombatEffect.FramePaths))] =
+            "The images that make up the effect animation, in playback order.",
+        [(typeof(CombatEffect), nameof(CombatEffect.ModelPath))] =
+            "A GLB that supplies the 3D artwork for this effect.",
+        [(typeof(CombatEffect), nameof(CombatEffect.Size))] =
+            "The effect's scale multiplier. 1 uses the original size.",
+        [(typeof(CombatEffect), nameof(CombatEffect.DurationSeconds))] =
+            "How long the effect plays, in seconds. Leave blank for the built-in duration.",
+        [(typeof(CombatEffect), nameof(CombatEffect.OriginX))] =
+            "The horizontal anchor that aligns the animation with the impact point.",
+        [(typeof(CombatEffect), nameof(CombatEffect.OriginY))] =
+            "The vertical anchor that aligns the animation with the impact point.",
+        [(typeof(ProjectileImpactEffect), nameof(ProjectileImpactEffect.CapitalShipsOnly))] =
+            "Limits this effect to impacts on capital ships.",
+        [(typeof(ShipModel), nameof(ShipModel.Scale))] =
+            "The size of the ship model in combat. 1 uses the model's original scale.",
+        [(typeof(ShipModel), nameof(ShipModel.HyperspaceVariantOffset))] =
+            "Selects a variation of the model's arrival and departure animations.",
+        [(typeof(ShipModel), nameof(ShipModel.HighDetailSpritePaths))] =
+            "The squadron images used closest to the battle camera, in display order.",
+        [(typeof(ShipModel), nameof(ShipModel.MediumDetailSpritePaths))] =
+            "The squadron images used at medium distance, in display order.",
+        [(typeof(ShipModel), nameof(ShipModel.LowDetailSpritePaths))] =
+            "The squadron images used farthest from the camera, in display order.",
+        [(typeof(MovementCollisionCylinder), nameof(MovementCollisionCylinder.Diameter))] =
+            "The full horizontal width of the cylinder that keeps moving ships apart.",
+        [(typeof(MovementCollisionCylinder), nameof(MovementCollisionCylinder.Height))] =
+            "The full vertical height of the movement cylinder, centered on the ship's origin.",
+    };
 
     private static readonly IReadOnlyDictionary<
         (Type Owner, string Member),
@@ -274,12 +388,10 @@ internal static class ContentPackEditorFieldMetadata
             "The base value used by this unit's manufacturing-progress calculation.",
         ["Hyperdrive"] =
             "Controls hyperspace travel duration together with distance and movement rules.",
-        ["HyperdriveCount"] =
-            "The number of hyperdrive systems on each craft. Combat damage can disable them; losing all systems prevents independent retreat. This does not change travel speed.",
         ["Roles"] = "The combat tasks this unit design is intended to perform.",
         ["Role"] = "The combat role assigned to this starfighter design. Choose one role.",
-        ["FormationPriority"] =
-            "Sets a fixed place in the faction's formation order, including when this design is absent. Lower values come first. Leave blank to order present fighter types by role, then type ID.",
+        ["FormationOrder"] =
+            "Orders the design in the faction's initial formations even when it is absent. Lower numbers come first. Without a number, present designs are ordered by combat role and type ID.",
         ["DistanceDivisor"] =
             "Divides travel distance when calculating transit duration. Larger values shorten trips.",
         ["MinTransitTicks"] = "The minimum number of turns for a trip between different sectors.",
@@ -296,10 +408,6 @@ internal static class ContentPackEditorFieldMetadata
             "Percentage points added to the chance of missions being foiled for the affected difficulty.",
         ["MissionExecutionSpeedIncreasePercent"] =
             "The mission execution speed bonus for the affected difficulty.",
-        ["PersonnelTravelTimePercent"] =
-            "The percentage of normal personnel travel time used when this trait applies.",
-        ["SharesPersonnelTravelTimeModifier"] =
-            "Applies this trait's travel-time modifier to accompanying personnel.",
         ["LeadershipBonus"] = "Leadership points added while this trait is active.",
         ["BasePackID"] = "The installed pack that supplies files not overridden by this pack.",
         ["Version"] =
@@ -325,7 +433,7 @@ internal static class ContentPackEditorFieldMetadata
             && field.MemberName
                 == nameof(GameConfig.SpaceCombatConfig.AutoResolveFiniteTorpedoDamage)
         )
-            return "Hull damage per surviving fighter per torpedo salvo when finite starfighter torpedoes are enabled. Default: 0.263.";
+            return "Hull damage from each surviving fighter in a finite torpedo salvo.";
         if (
             field.Container?.Name == nameof(FactionTheme.GalacticInformationDisplay)
             && field.MemberName == nameof(GalacticInformationDisplayTheme.BackgroundImagePath)
@@ -359,10 +467,26 @@ internal static class ContentPackEditorFieldMetadata
             return "Adds an independent random amount from zero through this value, including both endpoints.";
         if (field.Record.Kind == "GameGenerationConfig" && field.MemberName == "Base")
             return "The starting amount before random additions and configured limits are applied.";
-        if (field.MemberName == "PersonnelTravelTimePercent")
-            return "Percentage of normal personnel travel time: 100 is unchanged; 50 halves the duration.";
-        if (field.MemberName == "LeadershipBonusPercent")
-            return "Percentage added to the officer's base leadership while the trait is active.";
+        if (field.Record.Kind == "Trait" && field.XmlElement.Name.LocalName == "Modifier")
+        {
+            bool travel =
+                (string)field.XmlElement.Attribute("Stat")
+                == nameof(OfficerTraitStat.PersonnelTravelTime);
+            return field.MemberName switch
+            {
+                "Stat" =>
+                    "The officer skill or journey duration adjusted while the trait is active.",
+                "Scope" =>
+                    "Whether the modifier affects only this officer or an officer-only travel group.",
+                "Amount" => travel
+                    ? "Ticks added to the journey after its percentage adjustment. Use a negative value for faster travel."
+                    : "Points added to the skill after its percentage adjustment. Use a negative value to reduce it.",
+                "Percent" => travel
+                    ? "Percentage change to the journey duration. For example, -50 halves travel time."
+                    : "Percentage of the stored skill added while the trait is active. Percentages combine before flat adjustments are added.",
+                _ => string.Empty,
+            };
+        }
         if (field.MemberName == nameof(FactionTheme.MainMenuMedallionModelPath))
             return "A GLB model displayed as this faction's rotating main-menu medallion. The model is centered and scaled to fit automatically.";
         if (
@@ -373,6 +497,35 @@ internal static class ContentPackEditorFieldMetadata
             return "Leave empty to use the built-in video. Changes take effect at the next launch.";
         if (field.Record.Kind == "Regiment" && field.MemberName == "InTransitSmallImagePath")
             return "An optional effect drawn over this troop in the Defense window while it is in transit.";
+        if (field.Record.Kind is nameof(CapitalShip) or nameof(Starfighter))
+        {
+            Type owner = field.ContainerType;
+            if (_shipDescriptions.TryGetValue((owner, field.MemberName), out string shipText))
+                return shipText;
+            if (
+                typeof(ShipComponent).IsAssignableFrom(owner)
+                && _shipDescriptions.TryGetValue(
+                    (typeof(ShipComponent), field.MemberName),
+                    out shipText
+                )
+            )
+                return shipText;
+            if (
+                typeof(CombatEffect).IsAssignableFrom(owner)
+                && _shipDescriptions.TryGetValue(
+                    (typeof(CombatEffect), field.MemberName),
+                    out shipText
+                )
+            )
+                return shipText;
+            foreach (XElement parent in field.XmlElement.Ancestors())
+            {
+                if (parent.Name == nameof(WeaponBank.AccuracyByTarget))
+                    return "The hit chance for this target class, from 0 to 1. It overrides the bank's general accuracy.";
+                if (parent.Name == nameof(ProjectileData.DamageMultiplierByTarget))
+                    return "Multiplies the base damage against this target class. 1 leaves the damage at its base value.";
+            }
+        }
         if (_descriptions.TryGetValue(field.MemberName, out string text))
         {
             string expected = GetExpectedImageDimensions(field);
@@ -426,9 +579,24 @@ internal static class ContentPackEditorFieldMetadata
         )
             return "Finite Torpedo Damage";
         if (ContentEditorPlanetArtwork.IsImageField(field))
-            return field.MemberName == "PlanetIconPath" ? "Map image" : "Encyclopedia image";
+            return field.MemberName switch
+            {
+                "PlanetIconPath" => "Map image",
+                "SpaceCombatImagePath" => "Space combat image",
+                _ => "Encyclopedia image",
+            };
         if (IsAIDecisionInterval(field))
             return "Decision interval (ticks)";
+        if (
+            field.Group == nameof(CapitalShip.MaximumVelocity)
+            && field.MemberName == nameof(System.Numerics.Vector3.Z)
+        )
+            return "Maximum forward speed";
+        if (
+            field.Group == nameof(CapitalShip.TurnTimeSeconds)
+            && field.MemberName == nameof(ShipTurnTime.Yaw)
+        )
+            return "Full turn time (s)";
 
         string caption = field.MemberName switch
         {
@@ -468,11 +636,16 @@ internal static class ContentPackEditorFieldMetadata
             "IsRecruitable" => "Recruitable",
             "IsKnownJedi" => "Known Force user",
             "IsJediTrainer" => "Can train Force users",
-            "SharesPersonnelTravelTimeModifier" => "Share travel modifier with companions",
             "Bombardment" when field.Record.Kind == "Building" => "Bombardment resistance",
-            "TractorBeamnRange" => "Tractor beam range",
-            "LeadershipBonusPercent" => "Leadership bonus (%)",
-            "PersonnelTravelTimePercent" => "Personnel travel time (%)",
+            "Amount"
+                when field.Record.Kind == "Trait"
+                    && field.XmlElement.Name.LocalName == "Modifier" => "Change (points)",
+            "Percent"
+                when field.Record.Kind == "Trait"
+                    && field.XmlElement.Name.LocalName == "Modifier" => "Change (%)",
+            "Scope"
+                when field.Record.Kind == "Trait"
+                    && field.XmlElement.Name.LocalName == "Modifier" => "Applies to",
             "NamePoolID" => "Pool ID",
             "FallbackNamePoolID" => "Fallback pool",
             "Names" when field.XmlElement.Parent?.Name.LocalName == "NamePool" => "Ship names",
@@ -667,9 +840,49 @@ internal static class ContentPackEditorFieldMetadata
     /// </summary>
     /// <param name="field">The authored member.</param>
     /// <returns>The supported media category.</returns>
+    internal static bool IsShipModelPath(ContentPackEditorField field) =>
+        field.Record.Kind is "CapitalShip" or "Starfighter"
+        && field.ContainerType == typeof(ShipModel)
+        && field.MemberName == nameof(ShipModel.ModelPath);
+
+    /// <summary>
+    /// Identifies the asset picker appropriate for an authored value.
+    /// </summary>
+    /// <param name="field">The authoring field.</param>
+    /// <returns>The editor media type, or None for ordinary values.</returns>
     internal static ContentPackEditorMediaType GetMediaType(ContentPackEditorField field)
     {
-        if (IsMapMarker(field))
+        if (
+            field.MemberName
+            is nameof(ShipComponent.ModelNodePath)
+                or nameof(ShipComponent.DestroyedModelNodePath)
+                or nameof(ShipComponent.ExplosionOriginNodePath)
+        )
+            return ContentPackEditorMediaType.None;
+        if (
+            IsShipModelPath(field)
+            || field.ContainerType == typeof(CombatEffect)
+                && field.MemberName == nameof(CombatEffect.ModelPath)
+        )
+            return ContentPackEditorMediaType.Model;
+        if (
+            field.MemberName
+            is nameof(WeaponBank.FiringSoundPaths)
+                or nameof(ProjectileData.ShieldImpactSoundPaths)
+                or nameof(ProjectileData.HullImpactSoundPaths)
+        )
+            return ContentPackEditorMediaType.Audio;
+        if (
+            field.ContainerType is { } type
+            && typeof(CombatEffect).IsAssignableFrom(type)
+            && field.MemberName == nameof(CombatEffect.FramePaths)
+        )
+            return ContentPackEditorMediaType.Image;
+        if (
+            IsMapMarker(field)
+            || field.ContainerType == typeof(ShipModel)
+                && ShipModelArtwork.SpriteDetailNames.Contains(field.MemberName)
+        )
             return ContentPackEditorMediaType.Image;
 
         string ancestry = string.Join(
@@ -752,6 +965,32 @@ internal static class ContentPackEditorFieldMetadata
         if (field.IsMedia)
             return "Artwork";
         string member = field.Group;
+        if (field.Record.Kind is nameof(CapitalShip) or nameof(Starfighter))
+        {
+            Type owner = field.ContainerType;
+            if (
+                owner == typeof(Hyperdrive)
+                || owner == typeof(SublightEngine)
+                || member
+                    is nameof(CapitalShip.MaximumVelocity)
+                        or nameof(CapitalShip.TurnTimeSeconds)
+            )
+                return "Movement";
+            if (owner == typeof(ShieldGenerator))
+                return "Durability";
+            if (owner == typeof(StarfighterBay))
+                return "Capacity";
+            if (owner == typeof(WeaponBank) || owner == typeof(ProjectileData))
+                return "Weapons";
+            if (
+                member
+                is nameof(CapitalShip.DetectionRating)
+                    or nameof(CapitalShip.SectorSuppression)
+            )
+                return "Combat";
+            if (member == nameof(CapitalShip.CanDestroyPlanets))
+                return "Weapons";
+        }
         if (field.Record.Kind == "Faction")
         {
             if (field.Container?.Name.LocalName == "Headquarters")
@@ -787,7 +1026,7 @@ internal static class ContentPackEditorFieldMetadata
             return "Command and missions";
         if (field.Record.Kind == "CapitalShip" && member is "Roles" or "ShipNamePoolID")
             return "Fleet assignment";
-        if (field.Record.Kind == "Starfighter" && member is "Role" or "FormationPriority")
+        if (field.Record.Kind == "Starfighter" && member is "Role" or "FormationOrder")
             return "Fleet assignment";
         if (field.Record.Kind == "Building" && member == "Upgrades")
             return "Production";
@@ -821,6 +1060,7 @@ internal static class ContentPackEditorFieldMetadata
                 or "IsMain"
                 or "IsRecruitable"
                 or "RecruitingFactionInstanceIDs"
+                or "ShipNamePoolID"
         )
             return "Identity";
         if (
@@ -864,20 +1104,13 @@ internal static class ContentPackEditorFieldMetadata
             member.Contains("Weapon", StringComparison.Ordinal)
             || member.Contains("Attack", StringComparison.Ordinal)
             || member.Contains("Bombard", StringComparison.Ordinal)
-            || member
-                is "LaserCannon"
-                    or "IonCannon"
-                    or "Torpedoes"
-                    or "LaserRange"
-                    or "IonRange"
-                    or "TorpedoRange"
-            || member.StartsWith("TractorBeam", StringComparison.Ordinal)
         )
             return "Weapons";
         if (
             member.Contains("Hull", StringComparison.Ordinal)
             || member.Contains("Shield", StringComparison.Ordinal)
             || member.Contains("Defense", StringComparison.Ordinal)
+            || member == "DamageControl"
         )
             return "Durability";
         if (

@@ -172,7 +172,7 @@ namespace Rebellion.Game
         }
 
         /// <summary>
-        /// Gets or sets the shared finite-ammunition rule for a multiplayer campaign.
+        /// Gets or sets whether automatic space battles use finite fighter torpedo ammunition.
         /// </summary>
         [PersistableIgnore]
         public bool FiniteStarfighterTorpedoes

@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Numerics;
 using System.Reflection;
 using System.Xml;
 
@@ -496,6 +497,15 @@ namespace Rebellion.Util.Serialization
             {
                 WritePoint((Point)obj, writer, name);
             }
+            else if (objType == typeof(Vector3))
+            {
+                Vector3 vector = (Vector3)obj;
+                writer.WriteStartElement(name ?? nameof(Vector3));
+                writer.WriteAttributeString(nameof(Vector3.X), XmlConvert.ToString(vector.X));
+                writer.WriteAttributeString(nameof(Vector3.Y), XmlConvert.ToString(vector.Y));
+                writer.WriteAttributeString(nameof(Vector3.Z), XmlConvert.ToString(vector.Z));
+                writer.WriteEndElement();
+            }
             else if (obj is IDictionary dictionary)
             {
                 WriteDictionary(dictionary, writer, settings, name);
@@ -891,10 +901,21 @@ namespace Rebellion.Util.Serialization
             {
                 return ReadScalar(objType, reader);
             }
+            objType = Nullable.GetUnderlyingType(objType) ?? objType;
             reader.MoveToContent();
             if (objType == typeof(Point))
             {
                 return ReadPoint(reader);
+            }
+            if (objType == typeof(Vector3))
+            {
+                Vector3 vector = new(
+                    XmlConvert.ToSingle(reader.GetAttribute(nameof(Vector3.X))),
+                    XmlConvert.ToSingle(reader.GetAttribute(nameof(Vector3.Y))),
+                    XmlConvert.ToSingle(reader.GetAttribute(nameof(Vector3.Z)))
+                );
+                reader.Skip();
+                return vector;
             }
             if (reader.NodeType == XmlNodeType.Element)
             {
@@ -1590,25 +1611,17 @@ namespace Rebellion.Util.Serialization
                     typeof(PersistableMemberAttribute),
                     true
                 );
-                bool hasIgnoreAttribute = member.IsDefined(
-                    typeof(PersistableIgnoreAttribute),
-                    true
-                );
+                var ignore = member.GetCustomAttribute<PersistableIgnoreAttribute>();
+                bool isIgnored =
+                    ignore != null && (operationType == OperationType.Write || ignore.OnRead);
                 bool hasAlternativePersistableAttribute = member.IsDefined(
                     typeof(PersistableAttributeAttribute),
                     true
                 );
 
-                if (operationType == OperationType.Write)
-                {
-                    return (isInstanceField || isInstanceProperty)
-                        && (isPublicField || isPublicProperty || hasPersistableAttribute)
-                        && !hasIgnoreAttribute
-                        && !hasAlternativePersistableAttribute;
-                }
-
                 return (isInstanceField || isInstanceProperty)
                     && (isPublicField || isPublicProperty || hasPersistableAttribute)
+                    && !isIgnored
                     && !hasAlternativePersistableAttribute;
             }
 
@@ -1757,19 +1770,13 @@ namespace Rebellion.Util.Serialization
                     typeof(PersistableAttributeAttribute),
                     true
                 );
-                bool hasIgnoreAttribute = member.IsDefined(
-                    typeof(PersistableIgnoreAttribute),
-                    true
-                );
+                var ignore = member.GetCustomAttribute<PersistableIgnoreAttribute>();
+                bool isIgnored =
+                    ignore != null && (operationType == OperationType.Write || ignore.OnRead);
 
-                if (operationType == OperationType.Write)
-                {
-                    return (isInstanceField || isInstanceProperty)
-                        && hasPersistableAttribute
-                        && !hasIgnoreAttribute;
-                }
-
-                return (isInstanceField || isInstanceProperty) && hasPersistableAttribute;
+                return (isInstanceField || isInstanceProperty)
+                    && hasPersistableAttribute
+                    && !isIgnored;
             }
 
             IEnumerable<MemberInfo> fields = classType

@@ -76,7 +76,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ProcessResults_DestroyedPlanet_TransfersFinalIntelOnlyToDefender()
+        public void ProcessResults_DestroyedPlanet_RevealsDestructionToEveryFaction()
         {
             FogOfWarRecorder recorder = new FogOfWarRecorder();
             recorder.RecordPlanetSnapshot(_empire, _coruscant, _coreSector, 10);
@@ -100,20 +100,101 @@ namespace Rebellion.Tests.Gameplay
                 }
             );
 
-            PlanetSnapshot defender = _empire.Fog.Snapshots[_coreSector.InstanceID].Planets[
+            foreach (Faction faction in _game.GetFactions())
+            {
+                PlanetSnapshot snapshot = faction.Fog.Snapshots[_coreSector.InstanceID].Planets[
+                    _coruscant.InstanceID
+                ];
+                Assert.IsTrue(snapshot.IsDestroyed);
+                Assert.IsFalse(snapshot.IsColonized);
+                Assert.IsNull(snapshot.OwnerInstanceID);
+                Assert.AreEqual(20, snapshot.TickCaptured);
+            }
+        }
+
+        [Test]
+        public void ReconcileKnowledge_DestroyedPlanetWithoutReport_RevealsDestruction()
+        {
+            FogOfWarRecorder recorder = new FogOfWarRecorder();
+            recorder.RecordPlanetSnapshot(_alliance, _coruscant, _coreSector, 10);
+            _game.AttachNode(CreateOfficer("UNSEEN", _empire), _coruscant);
+            _coruscant.IsDestroyed = true;
+            _game.NeutralizeDestroyedPlanet(_coruscant);
+            _game.CurrentTick = 20;
+
+            _observer.ReconcileKnowledge();
+
+            PlanetSnapshot snapshot = _alliance.Fog.Snapshots[_coreSector.InstanceID].Planets[
                 _coruscant.InstanceID
             ];
-            PlanetSnapshot other = _alliance.Fog.Snapshots[_coreSector.InstanceID].Planets[
+            Assert.IsTrue(snapshot.IsDestroyed);
+            Assert.IsNull(snapshot.OwnerInstanceID);
+            Assert.AreEqual(20, snapshot.TickCaptured);
+            Assert.IsEmpty(snapshot.Officers);
+        }
+
+        [Test]
+        public void ProcessResults_CoreTakeover_RecordsQueueAfterCancellation()
+        {
+            using ManufacturingObserver manufacturing = new(
+                _game,
+                new ManufacturingCommands(
+                    _game,
+                    new FleetCommands(_game),
+                    new ManufacturingQueries(_game)
+                )
+            );
+            manufacturing.Connect(_results);
+            _observer.Connect(_results);
+            FogOfWarQueries queries = new FogOfWarQueries(_game);
+            PlanetaryControlCommands control = new(
+                _game,
+                new PlanetaryControlQueries(_game),
+                queries
+            );
+            control.OwnershipChanged += _observer.ObserveOwnershipChange;
+
+            Building queued = AddQueuedBuilding(_coruscant, _empire, "QUEUED", progress: 1);
+            new FogOfWarRecorder().RecordEspionageSnapshot(_empire, _coruscant, _coreSector, 10);
+            _game.CurrentTick = 20;
+
+            _results.Publish(control.TransferPlanet(_coruscant, _alliance));
+
+            PlanetSnapshot snapshot = _empire.Fog.Snapshots[_coreSector.InstanceID].Planets[
                 _coruscant.InstanceID
             ];
-            Assert.IsTrue(defender.IsDestroyed);
-            Assert.IsFalse(defender.IsColonized);
-            Assert.IsNull(defender.OwnerInstanceID);
-            Assert.AreEqual(20, defender.TickCaptured);
-            Assert.IsFalse(other.IsDestroyed);
-            Assert.AreEqual(_empire.InstanceID, other.OwnerInstanceID);
-            Assert.AreEqual(10, other.TickCaptured);
-            Assert.IsEmpty(uninformed.Fog.Snapshots);
+            Assert.IsNull(queued.GetParent());
+            Assert.IsTrue(snapshot.HasManufacturingIntelligence);
+            Assert.IsEmpty(snapshot.ManufacturingQueueItems);
+            Assert.IsEmpty(snapshot.Buildings);
+            Assert.AreEqual(20, snapshot.TickCaptured);
+        }
+
+        [Test]
+        public void ProcessResults_UnlistedRimClaim_UpdatesOrbitingObserver()
+        {
+            new FogOfWarRecorder().RecordPlanetSnapshot(_alliance, _tatooine, _outerRim, 10);
+            Fleet fleet = CreateFleet("OBSERVER", _alliance);
+            _game.AttachNode(fleet, _tatooine);
+            AddCapitalShip(fleet, _alliance, "OBSERVER_SHIP");
+            _game.ChangeOwnership(_tatooine, _empire.InstanceID);
+
+            _observer.ProcessResults(
+                new[]
+                {
+                    new PlanetOwnershipChangedResult
+                    {
+                        Planet = _tatooine,
+                        NewOwner = _empire,
+                        Tick = 20,
+                    },
+                }
+            );
+
+            PlanetSnapshot snapshot = _alliance.Fog.Snapshots[_outerRim.InstanceID].Planets[
+                _tatooine.InstanceID
+            ];
+            Assert.AreEqual(_empire.InstanceID, snapshot.OwnerInstanceID);
         }
 
         [Test]

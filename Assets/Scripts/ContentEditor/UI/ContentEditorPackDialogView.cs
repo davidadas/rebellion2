@@ -54,6 +54,9 @@ public sealed class ContentEditorPackDialogView : MonoBehaviour, ICancelable
     private TextMeshProUGUI dialogError;
 
     [SerializeField]
+    private ActionNoticeView errorNotice;
+
+    [SerializeField]
     private Button dialogConfirmButton;
 
     [SerializeField]
@@ -168,7 +171,7 @@ public sealed class ContentEditorPackDialogView : MonoBehaviour, ICancelable
         newIDInput.SetTextWithoutNotify(string.Empty);
         newFolderInput.SetTextWithoutNotify(defaultLocation);
         newVersionInput.SetTextWithoutNotify("1.0.0");
-        dialogError.text = string.Empty;
+        errorNotice.Show(string.Empty);
         packChoiceDropdown.ClearOptions();
         packChoiceDropdown.AddOptions(packs.Select(pack => pack.DisplayName).ToList());
         packChoiceDropdown.SetValueWithoutNotify(
@@ -200,9 +203,11 @@ public sealed class ContentEditorPackDialogView : MonoBehaviour, ICancelable
     /// Displays an application error without discarding the entered creation values.
     /// </summary>
     /// <param name="message">The validation or file-operation failure.</param>
-    public void ShowError(string message)
+    /// <param name="correction">The action that corrects this error, when available.</param>
+    /// <param name="actionLabel">The accessible correction label.</param>
+    public void ShowError(string message, Action correction = null, string actionLabel = null)
     {
-        dialogError.text = message;
+        errorNotice.Show(message, actionLabel, correction);
         LayoutContent();
     }
 
@@ -337,7 +342,7 @@ public sealed class ContentEditorPackDialogView : MonoBehaviour, ICancelable
     {
         if (!dialogConfirmButton.interactable)
             return;
-        dialogError.text = string.Empty;
+        errorNotice.Show(string.Empty);
         CreateRequested?.Invoke(
             chosenPackID,
             newIDInput.text,

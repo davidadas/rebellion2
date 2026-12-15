@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Xml;
@@ -19,11 +20,30 @@ public enum ContentPackageType
 /// </summary>
 public static class ContentPackageManifest
 {
+    public static IComparer<string> VersionComparer { get; } =
+        Comparer<string>.Create(CompareVersions);
+
     public const string FileName = "pack.xml";
     public const string RootName = "ContentPackage";
     internal const string LegacyPackRoot = "ContentPack";
     private const string _legacyModFileName = "mod.xml";
     private const string _typeAttribute = "Type";
+
+    /// <summary>
+    /// Orders numeric releases above authored labels, comparing releases numerically and labels ordinally.
+    /// </summary>
+    /// <param name="left">The first version.</param>
+    /// <param name="right">The second version.</param>
+    /// <returns>The relative version order.</returns>
+    private static int CompareVersions(string left, string right)
+    {
+        bool leftNumeric = Version.TryParse(left, out Version first);
+        bool rightNumeric = Version.TryParse(right, out Version second);
+        if (leftNumeric != rightNumeric)
+            return leftNumeric ? 1 : -1;
+        int order = leftNumeric ? first.CompareTo(second) : 0;
+        return order != 0 ? order : StringComparer.Ordinal.Compare(left, right);
+    }
 
     /// <summary>
     /// Checks a native package identifier without changing its authored spelling or case.
@@ -53,6 +73,16 @@ public static class ContentPackageManifest
     public static bool Exists(string folder) =>
         File.Exists(Path.Combine(folder, FileName))
         || File.Exists(Path.Combine(folder, _legacyModFileName));
+
+    /// <summary>
+    /// Identifies a supported manifest filename in an archive entry.
+    /// </summary>
+    /// <param name="name">The final component of the archive entry.</param>
+    /// <param name="comparison">The extraction filesystem's name comparison.</param>
+    /// <returns>Whether the entry can identify a native content root.</returns>
+    internal static bool IsManifestFileName(ReadOnlySpan<char> name, StringComparison comparison) =>
+        name.Equals(FileName.AsSpan(), comparison)
+        || name.Equals(_legacyModFileName.AsSpan(), comparison);
 
     /// <summary>
     /// Finds the manifest owned by one package folder.

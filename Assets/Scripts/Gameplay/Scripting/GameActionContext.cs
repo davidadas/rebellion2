@@ -25,7 +25,8 @@ namespace Rebellion.Gameplay.Scripting
         internal List<(
             string Name,
             string SourceEventInstanceID,
-            Func<string, List<GameResult>> Execute
+            Func<string, List<GameResult>> Execute,
+            bool RequiresCommands
         )> DeferredOperations { get; } = new();
         internal List<GameResult> Results { get; } = new List<GameResult>();
 
@@ -83,11 +84,18 @@ namespace Rebellion.Gameplay.Scripting
         /// </summary>
         /// <param name="name">The authored operation name used in failure diagnostics.</param>
         /// <param name="execute">The command call and the resolved inputs it retains.</param>
-        internal void Defer(string name, Func<string, List<GameResult>> execute)
+        /// <param name="requiresCommands">Whether the operation depends on configured gameplay commands.</param>
+        internal void Defer(
+            string name,
+            Func<string, List<GameResult>> execute,
+            bool requiresCommands = true
+        )
         {
             if (execute == null)
                 return;
-            DeferredOperations.Add((name, Evaluation?.SourceEventInstanceID, execute));
+            DeferredOperations.Add(
+                (name, Evaluation?.SourceEventInstanceID, execute, requiresCommands)
+            );
         }
 
         /// <summary>

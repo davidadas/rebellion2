@@ -297,6 +297,7 @@ public static class ContentPackEditorStorage
     /// <param name="displayName">The new display name.</param>
     /// <param name="version">The initial version.</param>
     /// <param name="asMod">Whether to create a stackable mod.</param>
+    /// <param name="basePackVersion">The exact installed base release, or null to select the newest.</param>
     /// <returns>The newly opened project.</returns>
     public static ContentPackEditorProject CreateInFolder(
         string contentRootPath,
@@ -305,13 +306,15 @@ public static class ContentPackEditorStorage
         string packID,
         string displayName,
         string version,
-        bool asMod = false
+        bool asMod = false,
+        string basePackVersion = null
     )
     {
         ValidateIdentity(packID, displayName, version);
         ContentFileResolver baseResolver = ContentPackLoader.CreatePackResolver(
             contentRootPath,
-            basePackID
+            basePackID,
+            basePackVersion
         );
         ContentPackDefinition baseDefinition =
             ContentDefinitionSerializer.Deserialize<ContentPackDefinition>(

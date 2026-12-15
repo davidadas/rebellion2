@@ -35,6 +35,7 @@ namespace Rebellion.Gameplay.Scripting
                     or ReserveOfficersAction
                     or RevealToFactionAction
                     or SendMessageAction
+                    or PlayVideoAction
                     or CreateOffMapLocationAction
                     or SendUnitsAction
                     or EscortCaptivesAction
@@ -80,6 +81,9 @@ namespace Rebellion.Gameplay.Scripting
                 case ApplyOfficerInjuryAction definition:
                     Execute(definition, context);
                     break;
+                case HealOfficerAction definition:
+                    Execute(definition, context);
+                    break;
                 case SetOfficerImagesAction definition:
                     Execute(definition, context);
                     break;
@@ -87,6 +91,9 @@ namespace Rebellion.Gameplay.Scripting
                     Execute(definition, context);
                     break;
                 case TriggerDuelAction definition:
+                    Execute(definition, context);
+                    break;
+                case PlayVideoAction definition:
                     Execute(definition, context);
                     break;
                 case SetDisplayNameAction definition:
@@ -148,6 +155,30 @@ namespace Rebellion.Gameplay.Scripting
                         $"Unsupported game action '{action.GetType().Name}'."
                     );
             }
+        }
+
+        /// <summary>
+        /// Records an authored video request for presentation after the event result wave settles.
+        /// </summary>
+        /// <param name="action">The authored video path.</param>
+        /// <param name="context">The current event activation.</param>
+        private static void Execute(PlayVideoAction action, GameActionContext context)
+        {
+            if (string.IsNullOrWhiteSpace(action.Path))
+                throw new InvalidOperationException("PlayVideo requires a non-empty Path.");
+
+            context.Defer(
+                nameof(PlayVideoAction),
+                _ => new List<GameResult>
+                {
+                    new VideoPlaybackRequestedResult
+                    {
+                        Path = action.Path,
+                        Tick = context.Game.CurrentTick,
+                    },
+                },
+                requiresCommands: false
+            );
         }
 
         /// <summary>
@@ -1022,36 +1053,122 @@ namespace Rebellion.Gameplay.Scripting
         }
 
         /// <summary>
-        /// Rolls and applies an injury within the authored severity range.
+        /// Resolves and applies an authored injury amount to every selected officer.
         /// </summary>
         /// <param name="action">The authored action definition.</param>
         /// <param name="context">The context.</param>
         private static void Execute(ApplyOfficerInjuryAction action, GameActionContext context)
         {
             GameRoot game = context.Game;
-            Officer officer = game.GetSceneNodeByInstanceID<Officer>(
-                action.OfficerInstanceID,
-                includeDisabled: true
-            );
-            if (officer == null)
+            bool hasLegacyRange = action.MinimumInjury.HasValue || action.MaximumInjury.HasValue;
+            bool hasAmount =
+                action.Amount.HasValue
+                || !string.IsNullOrWhiteSpace(action.AmountBinding)
+                || action.RollInteger != null;
+            if (hasLegacyRange == hasAmount)
                 throw new InvalidOperationException(
-                    $"ApplyOfficerInjury could not resolve officer '{action.OfficerInstanceID}'."
+                    "ApplyOfficerInjury requires exactly one legacy injury range or amount source."
+                );
+            if (
+                hasLegacyRange
+                && (
+                    !action.MinimumInjury.HasValue
+                    || !action.MaximumInjury.HasValue
+                    || action.MinimumInjury.Value < 0
+                    || action.MaximumInjury.Value < action.MinimumInjury.Value
+                )
+            )
+                throw new InvalidOperationException(
+                    "ApplyOfficerInjury requires a valid non-negative inclusive injury range."
                 );
 
-            int injury = context.Random.NextInt(
-                action.MinimumInjury,
-                checked(action.MaximumInjury + 1)
-            );
-            officer.ApplyInjury(injury, game.Config.Recovery.MaxInjuryPoints);
-            context.Record(
-                new OfficerInjuredResult
+            List<GameResult> results = new List<GameResult>();
+            foreach (
+                Officer officer in ResolveOfficers(
+                    nameof(ApplyOfficerInjuryAction),
+                    action.OfficerInstanceID,
+                    action.Selectors,
+                    context
+                )
+            )
+            {
+                int injury = hasLegacyRange
+                    ? context.Random.NextInt(
+                        action.MinimumInjury.Value,
+                        checked(action.MaximumInjury.Value + 1)
+                    )
+                    : GameActionNumericValue.ResolveInteger(
+                        action.Amount,
+                        action.AmountBinding,
+                        action.RollInteger,
+                        context,
+                        "ApplyOfficerInjury",
+                        "Amount"
+                    );
+                if (!hasLegacyRange && injury <= 0)
+                    throw new InvalidOperationException(
+                        "ApplyOfficerInjury requires a positive amount."
+                    );
+
+                officer.ApplyInjury(injury, game.Config.Recovery.MaxInjuryPoints);
+                results.Add(
+                    new OfficerInjuredResult
+                    {
+                        Officer = officer,
+                        ParentAtInjury = officer.GetParent(),
+                        Severity = injury,
+                        Tick = game.CurrentTick,
+                    }
+                );
+            }
+            context.Record(results);
+        }
+
+        /// <summary>
+        /// Removes the authored amount of injury from every selected officer.
+        /// </summary>
+        /// <param name="action">The authored action definition.</param>
+        /// <param name="context">The current action execution context.</param>
+        private static void Execute(HealOfficerAction action, GameActionContext context)
+        {
+            GameRoot game = context.Game;
+            List<GameResult> results = new List<GameResult>();
+            foreach (
+                Officer officer in ResolveOfficers(
+                    nameof(HealOfficerAction),
+                    action.OfficerInstanceID,
+                    action.Selectors,
+                    context
+                )
+            )
+            {
+                int amount = GameActionNumericValue.ResolveInteger(
+                    action.Amount,
+                    action.AmountBinding,
+                    action.RollInteger,
+                    context,
+                    "HealOfficer",
+                    "Amount"
+                );
+                if (amount <= 0)
+                    throw new InvalidOperationException("HealOfficer requires a positive amount.");
+
+                int previousInjury = officer.InjuryPoints;
+                officer.Heal(amount);
+                if (previousInjury > 0 && officer.InjuryPoints == 0)
                 {
-                    Officer = officer,
-                    ParentAtInjury = officer.GetParent(),
-                    Severity = injury,
-                    Tick = game.CurrentTick,
+                    results.Add(
+                        new OfficerInjuredResult
+                        {
+                            Officer = officer,
+                            ParentAtInjury = officer.GetParent(),
+                            Severity = 0,
+                            Tick = game.CurrentTick,
+                        }
+                    );
                 }
-            );
+            }
+            context.Record(results);
         }
 
         /// <summary>
@@ -1121,12 +1238,18 @@ namespace Rebellion.Gameplay.Scripting
         }
 
         /// <summary>
-        /// Requests a duel between the two authored officers.
+        /// Requests duels among the selected mission participants.
         /// </summary>
         /// <param name="action">The authored action definition.</param>
         /// <param name="context">The context.</param>
         private void Execute(TriggerDuelAction action, GameActionContext context)
         {
+            if (action.Combatants?.Count > 0)
+            {
+                ExecuteSelectedDuels(action, context);
+                return;
+            }
+
             GameRoot game = context.Game;
             Officer first = game.GetSceneNodeByInstanceID<Officer>(action.FirstOfficerInstanceID);
             Officer second = game.GetSceneNodeByInstanceID<Officer>(action.SecondOfficerInstanceID);
@@ -1158,6 +1281,134 @@ namespace Rebellion.Gameplay.Scripting
                     ).Resolve(first, second, imagePath, audioPath, sourceEventInstanceID)
             );
         }
+
+        /// <summary>
+        /// Resolves selector-authored combatants and queues their encounter sequence.
+        /// </summary>
+        /// <param name="action">The selector-authored duel action.</param>
+        /// <param name="context">The current activation.</param>
+        private void ExecuteSelectedDuels(TriggerDuelAction action, GameActionContext context)
+        {
+            List<IMissionParticipant> combatants = new List<IMissionParticipant>();
+            foreach (GameSelector selector in action.Combatants)
+            {
+                foreach (
+                    ISceneNode selected in GameSelectorResolver.Select(
+                        selector,
+                        context.Game,
+                        context.Random,
+                        context.Evaluation
+                    )
+                )
+                {
+                    if (selected is not IMissionParticipant participant)
+                        throw new InvalidOperationException(
+                            $"TriggerDuel selector '{selector.GetType().Name}' selected unsupported '{selected.GetType().Name}'."
+                        );
+                    if (!combatants.Contains(participant))
+                        combatants.Add(participant);
+                }
+            }
+
+            IReadOnlyCollection<IMissionParticipant> triggeringParticipants =
+                GetTriggerParticipants(context.Evaluation?.TriggerResult);
+            if (triggeringParticipants.Count > 0)
+            {
+                combatants = combatants
+                    .Where(triggeringParticipants.Contains)
+                    .Concat(
+                        combatants.Where(participant =>
+                            !triggeringParticipants.Contains(participant)
+                        )
+                    )
+                    .ToList();
+            }
+
+            string imagePath = action.ImagePath;
+            string audioPath = action.AudioPath;
+            context.Defer(
+                nameof(TriggerDuelAction),
+                sourceEventInstanceID =>
+                    ResolveSelectedDuels(combatants, imagePath, audioPath, sourceEventInstanceID)
+            );
+        }
+
+        /// <summary>
+        /// Resolves enough pairings for every eligible selected participant to fight, reusing the
+        /// healthiest eligible opponent when one side has more combatants.
+        /// </summary>
+        /// <param name="combatants">The selected combatants in deterministic priority order.</param>
+        /// <param name="imagePath">The image accompanying each duel report.</param>
+        /// <param name="audioPath">The audio accompanying each duel report.</param>
+        /// <param name="sourceEventInstanceID">The event that initiated the encounter.</param>
+        /// <returns>The ordered encounter consequences.</returns>
+        private List<GameResult> ResolveSelectedDuels(
+            IReadOnlyList<IMissionParticipant> combatants,
+            string imagePath,
+            string audioPath,
+            string sourceEventInstanceID
+        )
+        {
+            DuelCommands commands =
+                _duelCommands
+                ?? throw new InvalidOperationException("Duel commands are not configured.");
+            List<GameResult> results = new List<GameResult>();
+            HashSet<IMissionParticipant> fought = new HashSet<IMissionParticipant>();
+
+            foreach (IMissionParticipant combatant in combatants)
+            {
+                if (fought.Contains(combatant) || !DuelResolver.IsEligible(combatant))
+                    continue;
+
+                IMissionParticipant opponent = combatants
+                    .Where(candidate => candidate != combatant)
+                    .Where(candidate => DuelResolver.CanResolveDuel(combatant, candidate))
+                    .OrderBy(candidate => fought.Contains(candidate) ? 1 : 0)
+                    .ThenByDescending(GetDuelHealth)
+                    .ThenByDescending(candidate => candidate.GetEffectiveRating(SkillRating.Combat))
+                    .ThenBy(candidate => candidate.GetInstanceID(), StringComparer.Ordinal)
+                    .FirstOrDefault();
+                if (opponent == null)
+                    continue;
+
+                results.AddRange(
+                    commands.Resolve(
+                        combatant,
+                        opponent,
+                        imagePath,
+                        audioPath,
+                        sourceEventInstanceID
+                    )
+                );
+                fought.Add(combatant);
+                fought.Add(opponent);
+            }
+
+            return results;
+        }
+
+        /// <summary>
+        /// Returns the actual participants carried by a mission lifecycle trigger.
+        /// </summary>
+        /// <param name="result">The triggering simulation result.</param>
+        /// <returns>The mission participants, or an empty collection for other triggers.</returns>
+        private static IReadOnlyCollection<IMissionParticipant> GetTriggerParticipants(
+            GameResult result
+        ) =>
+            result switch
+            {
+                MissionStartedResult started => started.Participants,
+                MissionCompletedResult completed => completed.Participants,
+                _ => Array.Empty<IMissionParticipant>(),
+            };
+
+        /// <summary>
+        /// Returns a stable health score used when an already-engaged opponent must fight again.
+        /// </summary>
+        /// <param name="participant">The eligible participant.</param>
+        /// <returns>A higher value for a healthier participant.</returns>
+        private static int GetDuelHealth(IMissionParticipant participant) =>
+            participant is Officer officer ? -officer.InjuryPoints : 0;
 
         /// <summary>
         /// Resolves all authored targets and applies the configured display name.
@@ -1976,14 +2227,7 @@ namespace Rebellion.Gameplay.Scripting
         {
             if (image == null)
                 return null;
-            int sourceCount =
-                (string.IsNullOrWhiteSpace(image.Key) ? 0 : 1)
-                + (string.IsNullOrWhiteSpace(image.Path) ? 0 : 1)
-                + (string.IsNullOrWhiteSpace(image.Binding) ? 0 : 1);
-            if (sourceCount != 1)
-                throw new InvalidOperationException(
-                    "BackgroundImage requires exactly one of Key, Path, or Binding."
-                );
+            ValidateSource(image);
             if (!string.IsNullOrWhiteSpace(image.Key))
                 return null;
             return ResolvePath(image.Path, image.Binding, context);
@@ -1999,6 +2243,45 @@ namespace Rebellion.Gameplay.Scripting
         {
             if (audio == null)
                 return null;
+            ValidateSource(audio);
+            return ResolvePath(audio.Path, audio.Binding, context);
+        }
+
+        /// <summary>
+        /// Validates the media choices before the event is saved or installed.
+        /// </summary>
+        /// <param name="message">The message and its optional media settings.</param>
+        internal static void ValidateSources(SendMessageAction message)
+        {
+            if (message.BackgroundImage != null)
+                ValidateSource(message.BackgroundImage);
+            if (message.BackgroundAudio != null)
+                ValidateSource(message.BackgroundAudio);
+            message.OfficerVoice?.ValidateSource();
+        }
+
+        /// <summary>
+        /// Requires one configured source for a background image.
+        /// </summary>
+        /// <param name="image">The configured background image.</param>
+        private static void ValidateSource(MessageBackgroundImage image)
+        {
+            int sourceCount =
+                (string.IsNullOrWhiteSpace(image.Key) ? 0 : 1)
+                + (string.IsNullOrWhiteSpace(image.Path) ? 0 : 1)
+                + (string.IsNullOrWhiteSpace(image.Binding) ? 0 : 1);
+            if (sourceCount != 1)
+                throw new InvalidOperationException(
+                    "BackgroundImage requires exactly one of Key, Path, or Binding."
+                );
+        }
+
+        /// <summary>
+        /// Requires one configured source for background audio.
+        /// </summary>
+        /// <param name="audio">The configured background audio.</param>
+        private static void ValidateSource(MessageAudio audio)
+        {
             int sourceCount =
                 (string.IsNullOrWhiteSpace(audio.Path) ? 0 : 1)
                 + (string.IsNullOrWhiteSpace(audio.Binding) ? 0 : 1);
@@ -2006,7 +2289,6 @@ namespace Rebellion.Gameplay.Scripting
                 throw new InvalidOperationException(
                     "BackgroundAudio requires exactly one of Path or Binding."
                 );
-            return ResolvePath(audio.Path, audio.Binding, context);
         }
 
         /// <summary>

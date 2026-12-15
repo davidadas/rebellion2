@@ -14,6 +14,7 @@ public sealed class CardReorderDrag
     private readonly List<SortableRowView> _cards = new();
     private readonly List<RectInt> _slots = new();
     private readonly Sprite _slotSprite;
+    private RectTransform _list;
     private RectTransform _held;
     private int _origin;
     private int _destination;
@@ -72,6 +73,7 @@ public sealed class CardReorderDrag
             _slots.Add(UILayout.GetSourceRect(card.Rect));
         _origin = _destination = origin;
         _held = _cards[origin].Rect;
+        _list = (RectTransform)_held.parent;
         _cards[origin].SetLifted(true);
         _siblingIndex = _held.GetSiblingIndex();
         _camera = input.pressEventCamera;
@@ -85,7 +87,7 @@ public sealed class CardReorderDrag
             out Vector2 press
         );
         _grabOffset = corner - press;
-        _placeholder ??= CreateMarker("Card pickup position");
+        _placeholder = PlaceMarker(_placeholder, "Card pickup position");
         _placeholder.sprite = _slotSprite;
         _placeholder.type = _slotSprite == null ? Image.Type.Simple : Image.Type.Sliced;
         _placeholder.color = new Color(1f, 1f, 1f, _slotSprite == null ? 0.12f : 0.26f);
@@ -164,6 +166,22 @@ public sealed class CardReorderDrag
         }
 
         float pointerTop = viewportTop + content.anchoredPosition.y;
+        if (_list != content)
+        {
+            if (
+                !RectTransformUtility.ScreenPointToLocalPointInRectangle(
+                    _list,
+                    _pointer,
+                    _camera,
+                    out Vector2 listPoint
+                ) || !_list.rect.Contains(listPoint)
+            )
+            {
+                PlacePreview(-1, elapsed);
+                return;
+            }
+            pointerTop = _list.rect.yMax - listPoint.y;
+        }
         PlacePreview(ResolveDestination(pointerTop), elapsed);
     }
 
@@ -192,7 +210,7 @@ public sealed class CardReorderDrag
             return;
 
         AnimateCards(_origin, 1f);
-        _held.SetParent(_scroll.ContentRoot, false);
+        _held.SetParent(_list, false);
         _held.SetSiblingIndex(_siblingIndex);
         RectInt slot = _slots[_origin];
         UILayout.SetSourceRect(_held, slot.x, slot.y, slot.width, slot.height);
@@ -202,11 +220,13 @@ public sealed class CardReorderDrag
         _shadow = null;
         _cards[_origin].SetLifted(false);
         _held = null;
+        _list = null;
         _camera = null;
         _cards.Clear();
         _slots.Clear();
         _placeholder.gameObject.SetActive(false);
-        _line?.gameObject.SetActive(false);
+        if (_line != null)
+            _line.gameObject.SetActive(false);
         ShowRestriction?.Invoke(null);
     }
 
@@ -308,14 +328,15 @@ public sealed class CardReorderDrag
         UILayout.SetSourcePosition(_placeholder.rectTransform, slot.x, top);
         if (preview == _origin)
         {
-            _line?.gameObject.SetActive(false);
+            if (_line != null)
+                _line.gameObject.SetActive(false);
             ShowRestriction?.Invoke(null);
             return;
         }
 
         string restriction = CheckMove?.Invoke(_origin, destination);
         ShowRestriction?.Invoke(restriction);
-        _line ??= CreateMarker("Card drop position");
+        _line = PlaceMarker(_line, "Card drop position");
         _line.color = string.IsNullOrEmpty(restriction) ? Accent : Error;
         UILayout.SetSourceRect(_line.rectTransform, slot.x, Mathf.Max(0, top - 2), slot.width, 2);
         _line.transform.SetAsLastSibling();
@@ -347,16 +368,21 @@ public sealed class CardReorderDrag
     }
 
     /// <summary>
-    /// Adds a visual marker to the scroll content.
+    /// Places a new or reused visual marker in the held card's list.
     /// </summary>
+    /// <param name="image">The existing marker, if the list still has it.</param>
     /// <param name="name">The marker's name in the hierarchy.</param>
     /// <returns>The marker image.</returns>
-    private Image CreateMarker(string name)
+    private Image PlaceMarker(Image image, string name)
     {
-        var marker = new GameObject(name, typeof(RectTransform), typeof(Image));
-        marker.transform.SetParent(_scroll.ContentRoot, false);
-        Image image = marker.GetComponent<Image>();
-        image.raycastTarget = false;
+        if (image == null)
+        {
+            var marker = new GameObject(name, typeof(RectTransform), typeof(Image));
+            image = marker.GetComponent<Image>();
+            image.raycastTarget = false;
+        }
+        if (image.transform.parent != _list)
+            image.transform.SetParent(_list, false);
         return image;
     }
 }

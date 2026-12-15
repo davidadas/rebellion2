@@ -161,6 +161,8 @@ public sealed class PlanetSectorWindowLayout
     public string BackgroundColorHex { get; set; }
     public string BackgroundImagePath { get; set; }
     public SourcePointLayout SwapButton { get; set; }
+    public string SwapButtonImagePath { get; set; }
+    public string SwapButtonPressedImagePath { get; set; }
     public SourcePointLayout CloseButton { get; set; }
 }
 
@@ -282,13 +284,28 @@ public sealed class MainMenuControlLayout
 /// <summary>
 /// Identifies an exact inherited content pack release.
 /// </summary>
+[System.Serializable]
 public sealed class ContentPackDependency
 {
-    [XmlAttribute]
-    public string ID { get; set; }
+    [UnityEngine.SerializeField]
+    private string _id;
+
+    [UnityEngine.SerializeField]
+    private string _version;
 
     [XmlAttribute]
-    public string Version { get; set; }
+    public string ID
+    {
+        get => _id;
+        set => _id = value;
+    }
+
+    [XmlAttribute]
+    public string Version
+    {
+        get => _version;
+        set => _version = value;
+    }
 }
 
 /// <summary>

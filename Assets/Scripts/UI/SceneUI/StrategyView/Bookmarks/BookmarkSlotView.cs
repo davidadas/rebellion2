@@ -35,7 +35,7 @@ public sealed class BookmarkSlotView : MonoBehaviour, IPointerClickHandler
     {
         VerifyReferences();
         Index = index;
-        RectInt slot = GetSlot(layout, index);
+        RectInt slot = layout.GetSlotBounds(index);
         UILayout.SetSourceRect(transform as RectTransform, slot.x, slot.y, slot.width, slot.height);
         UILayout.SetSourceRect(hitAreaImage.rectTransform, 0, 0, slot.width, slot.height);
         hitAreaImage.enabled = true;
@@ -135,22 +135,6 @@ public sealed class BookmarkSlotView : MonoBehaviour, IPointerClickHandler
             throw new MissingReferenceException($"{name}/IconImage is missing.");
         if (labelTextField == null)
             throw new MissingReferenceException($"{name}/LabelTextField is missing.");
-    }
-
-    /// <summary>
-    /// Gets one slot's source-space bounds from the current faction layout.
-    /// </summary>
-    /// <param name="layout">The current faction's bookmark layout.</param>
-    /// <param name="index">The zero-based slot index.</param>
-    /// <returns>The slot bounds.</returns>
-    private static RectInt GetSlot(StrategyBookmarkLayout layout, int index)
-    {
-        return new RectInt(
-            layout.StartX,
-            layout.StartY + index * layout.ItemHeight,
-            layout.Width,
-            layout.ItemHeight
-        );
     }
 
     /// <summary>

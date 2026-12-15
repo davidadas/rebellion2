@@ -7,8 +7,10 @@ using System.Xml;
 using System.Xml.Linq;
 using System.Xml.Schema;
 using Rebellion.Game;
+using Rebellion.Game.Factions;
 using Rebellion.Game.GameEvents;
 using Rebellion.Game.Messages;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay.GameEvents;
 using Rebellion.Util.Logging;
@@ -326,12 +328,39 @@ public sealed class ContentPackEditorProject : IDisposable
                 SetFactionColor(field, value);
             else
                 field.SetValue(value);
+            RemoveInapplicableTraitModifierScope(field, value);
             if (field.Document.IsModManifest)
                 Mod = ModManifest.ReadModDefinition();
             LinkRulesOverride(field.Document);
             if (field.Container?.AncestorsAndSelf(nameof(WindowBackgroundArtwork)).Any() == true)
                 RefreshDefinition();
         }
+    }
+
+    /// <summary>
+    /// Removes a travel-only scope when a modifier is changed to another officer stat.
+    /// </summary>
+    /// <param name="field">The edited modifier field.</param>
+    /// <param name="value">The committed serialized value.</param>
+    private static void RemoveInapplicableTraitModifierScope(
+        ContentPackEditorField field,
+        string value
+    )
+    {
+        if (
+            field.Record.Kind != "Trait"
+            || field.XmlElement.Name.LocalName != "Modifier"
+            || field.MemberName != nameof(OfficerTraitModifier.Stat)
+            || value == nameof(OfficerTraitStat.PersonnelTravelTime)
+        )
+            return;
+
+        XAttribute scope = field.XmlElement.Attribute(nameof(OfficerTraitModifier.Scope));
+        if (scope == null)
+            return;
+
+        scope.Remove();
+        field.Record.Catalog.Commit();
     }
 
     /// <summary>
@@ -670,11 +699,12 @@ public sealed class ContentPackEditorProject : IDisposable
         }
         if (field.IsTraitReference && nonempty.Any(value => !traits.ContainsKey(value)))
             throw new ArgumentException("Choose a listed trait.");
-        if (
-            field.MemberName is "DisallowedMissionTypeIDs" or "AllowedMissionTypeIDs"
-            && nonempty.Any(value => !ContentPackEditorFieldSchema.MissionIDs.Contains(value))
-        )
-            throw new ArgumentException("Choose a listed mission.");
+        if (field.MemberName is nameof(Faction.DisallowedMissionTypeIDs) or "AllowedMissionTypeIDs")
+        {
+            IEnumerable<string> missionIDs = GetReferenceOptions(field)?.Keys ?? field.Choices;
+            if (nonempty.Any(value => !missionIDs.Contains(value)))
+                throw new ArgumentException("Choose a listed mission.");
+        }
         if (
             field.IsIdentity
             && nonempty.Any(value => value != field.Value)
@@ -769,6 +799,35 @@ public sealed class ContentPackEditorProject : IDisposable
             );
 
     /// <summary>
+    /// Lists gameplay missions and authored mission articles that factions can disable.
+    /// </summary>
+    /// <returns>The mission restrictions keyed by their authored identifiers.</returns>
+    private IReadOnlyDictionary<string, string> GetFactionMissionOptions()
+    {
+        var options = ContentPackEditorFieldSchema.MissionIDs.ToDictionary(
+            id => id,
+            ContentPackEditorField.FormatName,
+            StringComparer.Ordinal
+        );
+        foreach (
+            ContentPackEditorRecord article in GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .Where(record =>
+                    record.Kind == "EncyclopediaEntry"
+                    && record.Element.Element("Category")?.Value == "Mission"
+                )
+        )
+        {
+            string id = ContentEditorContentSections.GetMissionTypeID(article.ID);
+            if (!string.IsNullOrWhiteSpace(id))
+                options.TryAdd(id, article.Name);
+        }
+        return options
+            .OrderBy(option => option.Value, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(option => option.Key, option => option.Value, StringComparer.Ordinal);
+    }
+
+    /// <summary>
     /// Resolves named choices for supported references while retaining editable definition IDs and ordered lists.
     /// </summary>
     /// <param name="field">The authored member to present.</param>
@@ -779,8 +838,24 @@ public sealed class ContentPackEditorProject : IDisposable
             return GetFactionOptions();
         if (field.IsTraitReference)
             return GetTraitOptions();
+        if (field.MemberName == nameof(Faction.DisallowedMissionTypeIDs))
+            return GetFactionMissionOptions();
         if (field.IsIdentity)
             return null;
+        if (
+            field.MemberName == nameof(ProjectileData.DeliveryMode)
+            && field.ContainerType == typeof(ProjectileData)
+        )
+            return field
+                .Choices.Prepend(string.Empty)
+                .ToDictionary(
+                    name => name,
+                    name =>
+                        name.Length == 0
+                            ? "Automatic (projectile)"
+                            : ContentPackEditorField.FormatName(name),
+                    StringComparer.Ordinal
+                );
         if (field.MemberName == "GalaxySize" && field.Record.Kind == "GameGenerationConfig")
             return Enum.GetValues(typeof(GameSize))
                 .Cast<GameSize>()
@@ -894,7 +969,7 @@ public sealed class ContentPackEditorProject : IDisposable
     }
 
     /// <summary>
-    /// Resolves a typed setup collection without creating an override until it is edited.
+    /// Resolves a typed collection without creating an override until it is edited.
     /// </summary>
     /// <param name="record">The owning setup definition.</param>
     /// <param name="owner">The attached containing object.</param>
@@ -913,19 +988,64 @@ public sealed class ContentPackEditorProject : IDisposable
     }
 
     /// <summary>
-    /// Adds a blank setup entry as one reversible authoring operation.
+    /// Changes one trait modifier between flat and percentage adjustments while retaining its value.
+    /// </summary>
+    /// <param name="record">The trait being edited.</param>
+    /// <param name="modifier">The attached modifier entry.</param>
+    /// <param name="percentage">Whether the entry should apply a percentage.</param>
+    internal void SetTraitModifierType(
+        ContentPackEditorRecord record,
+        XElement modifier,
+        bool percentage
+    )
+    {
+        RequireOwnedRecord(record);
+        if (
+            record.Kind != "Trait"
+            || modifier == null
+            || modifier.Name != "Modifier"
+            || modifier.Parent != record.Element.Element("Modifiers")
+        )
+            throw new ArgumentException("Choose a current trait modifier.", nameof(modifier));
+        string member = percentage ? "Percent" : "Amount";
+        string previous = percentage ? "Amount" : "Percent";
+        if (modifier.Attribute(member) != null && modifier.Attribute(previous) == null)
+            return;
+        string value =
+            (string)modifier.Attribute(previous) ?? (string)modifier.Attribute(member) ?? "0";
+        using (BeginEdit("Change modifier type"))
+        {
+            modifier.Attribute(previous)?.Remove();
+            modifier.SetAttributeValue(member, value);
+            record.Catalog.Commit();
+            LinkRulesOverride(record.Catalog.Document);
+        }
+    }
+
+    /// <summary>
+    /// Adds a collection entry as one reversible authoring operation.
     /// </summary>
     /// <param name="collection">The destination collection.</param>
-    internal void AddCollectionEntry(ContentPackEditorCollection collection)
+    /// <param name="entry">An optional initialized entry for the selected collection.</param>
+    internal void AddCollectionEntry(ContentPackEditorCollection collection, XElement entry = null)
     {
         RequireOwnedRecord(collection.Record);
         if (
             collection.Owner != collection.Record.Element
             && !collection.Owner.Ancestors().Contains(collection.Record.Element)
         )
-            throw new ArgumentException("Choose a current setup entry.", nameof(collection));
-        XElement entry = ContentEditorGenerationFactory.Create(collection.ItemType);
-        using (BeginEdit("Add starting setup entry"))
+            throw new ArgumentException(
+                "Choose a collection on the current record.",
+                nameof(collection)
+            );
+        if (entry != null && (entry.Parent != null || entry.Name != collection.ItemName))
+            throw new ArgumentException("Choose an entry for this collection.", nameof(entry));
+        bool weaponBank = collection.ItemType == typeof(WeaponBank);
+        entry ??= weaponBank
+            ? ContentEditorUnitFactory.CreateWeaponBank(collection, Mod?.ID)
+            : ContentEditorGenerationFactory.Create(collection.ItemType);
+        entry.Name = collection.ItemName;
+        using (BeginEdit(weaponBank ? "Add weapon bank" : "Add starting setup entry"))
         {
             collection.Attach();
             collection.Element.Add(entry);
@@ -934,7 +1054,208 @@ public sealed class ContentPackEditorProject : IDisposable
     }
 
     /// <summary>
-    /// Removes exactly one selected setup entry without affecting its siblings.
+    /// Stores a completed component move or change of attachment in the pack and its undo history.
+    /// </summary>
+    /// <param name="record">The record being edited.</param>
+    /// <param name="component">The component being edited.</param>
+    /// <param name="position">The component's position in authored ship coordinates.</param>
+    /// <param name="attachment">The new model node, an empty string for the hull, or null to keep the current attachment.</param>
+    internal void MoveShipComponent(
+        ContentPackEditorRecord record,
+        XElement component,
+        System.Numerics.Vector3? position,
+        string attachment = null
+    )
+    {
+        RequireShipComponent(record, component);
+        XElement authored = component.Element(nameof(ShipComponent.Position));
+        XElement placement = authored;
+        if (position is { } point)
+        {
+            if (!float.IsFinite(point.X) || !float.IsFinite(point.Y) || !float.IsFinite(point.Z))
+                throw new ArgumentException(
+                    "The component needs a finite position.",
+                    nameof(position)
+                );
+            placement =
+                authored == null
+                    ? new XElement(nameof(ShipComponent.Position))
+                    : new XElement(authored);
+            placement.SetAttributeValue("X", XmlConvert.ToString(point.X));
+            placement.SetAttributeValue("Y", XmlConvert.ToString(point.Y));
+            placement.SetAttributeValue("Z", XmlConvert.ToString(point.Z));
+        }
+        bool changeAttachment =
+            attachment != null
+            && (component.Element(nameof(ShipComponent.ModelNodePath))?.Value ?? "") != attachment;
+        if (XNode.DeepEquals(authored, placement) && !changeAttachment)
+            return;
+
+        using (BeginEdit(changeAttachment ? "Change component attachment" : "Move component"))
+        {
+            if (placement != authored)
+            {
+                if (authored == null)
+                    component.AddFirst(placement);
+                else
+                    authored.ReplaceWith(placement);
+            }
+            if (changeAttachment)
+                component.SetElementValue(
+                    nameof(ShipComponent.ModelNodePath),
+                    attachment.Length == 0 ? null : attachment
+                );
+            record.Catalog.Commit();
+        }
+    }
+
+    /// <summary>
+    /// Stores one hull or component box in the pack and its undo history.
+    /// </summary>
+    /// <param name="ship">The ship being edited.</param>
+    /// <param name="component">The installed part, or null for the capital ship hull.</param>
+    /// <param name="bounds">The authored box, or null to clear it.</param>
+    internal void SetShipBounds(
+        ContentPackEditorRecord ship,
+        XElement component,
+        ComponentBounds bounds
+    )
+    {
+        RequireOwnedRecord(ship);
+        if (component != null)
+            RequireShipComponent(ship, component);
+        else if (ship.Kind != nameof(CapitalShip))
+            throw new ArgumentException("Choose a capital ship hull.", nameof(ship));
+
+        XElement owner = component ?? ship.Element;
+        XElement previous = owner.Element(nameof(ShipComponent.Bounds));
+        XElement replacement = null;
+        if (bounds != null)
+        {
+            using StringWriter text = new(CultureInfo.InvariantCulture);
+            new GameSerializer(
+                typeof(ComponentBounds),
+                new GameSerializerSettings { RootName = nameof(ShipComponent.Bounds) }
+            ).Serialize(text, bounds);
+            replacement = XElement.Parse(text.ToString());
+        }
+        if (XNode.DeepEquals(previous, replacement))
+            return;
+        using (BeginEdit(bounds == null ? "Clear bounds" : "Edit bounds"))
+        {
+            if (previous == null)
+                owner.Add(replacement);
+            else
+                previous.ReplaceWith(replacement);
+            ship.Catalog.Commit();
+        }
+    }
+
+    /// <summary>
+    /// Commits the coverage painted by one complete gesture to the pack and undo history.
+    /// </summary>
+    /// <param name="record">The ship that owns the mount.</param>
+    /// <param name="mount">The hardpoint being edited.</param>
+    /// <param name="sectors">The new coverage, or null to use standard coverage.</param>
+    internal void SetHardpointFiringArc(
+        ContentPackEditorRecord record,
+        XElement mount,
+        IReadOnlyList<FiringArcSector> sectors
+    )
+    {
+        RequireShipComponent(record, mount);
+        if (mount.Name != nameof(Hardpoint))
+            throw new ArgumentException("Choose a hardpoint on this ship.", nameof(mount));
+        XElement previous = mount.Element(nameof(Hardpoint.FiringArcs));
+        XElement coverage = null;
+        if (sectors?.Count > 0)
+        {
+            using StringWriter text = new(CultureInfo.InvariantCulture);
+            new GameSerializer(typeof(Hardpoint)).Serialize(
+                text,
+                new Hardpoint { FiringArcs = sectors.ToList() }
+            );
+            coverage = XElement.Parse(text.ToString()).Element(nameof(Hardpoint.FiringArcs));
+        }
+        if (XNode.DeepEquals(previous, coverage))
+            return;
+        using (BeginEdit(coverage == null ? "Reset firing arc" : "Edit firing arc"))
+        {
+            if (coverage == null)
+                previous.Remove();
+            else if (previous != null)
+                previous.ReplaceWith(coverage);
+            else
+                mount.Add(coverage);
+            record.Catalog.Commit();
+        }
+    }
+
+    /// <summary>
+    /// Installs a component as one undoable edit.
+    /// </summary>
+    /// <param name="ship">The ship being edited.</param>
+    /// <param name="kind">The type of component to install.</param>
+    /// <param name="position">The component's position in authored ship coordinates.</param>
+    /// <param name="facing">The initial bearing for a hardpoint.</param>
+    /// <returns>The newly installed component.</returns>
+    internal XElement AddShipComponent(
+        ContentPackEditorRecord ship,
+        string kind,
+        System.Numerics.Vector3? position = null,
+        float facing = 0
+    )
+    {
+        RequireOwnedRecord(ship);
+        using (BeginEdit("Add component"))
+        {
+            XElement component = ContentEditorUnitFactory.AddShipComponent(
+                ship.Element,
+                kind,
+                Mod?.ID,
+                position,
+                facing
+            );
+            ship.Catalog.Commit();
+            return component;
+        }
+    }
+
+    /// <summary>
+    /// Removes exactly the selected component as one undoable edit.
+    /// </summary>
+    /// <param name="ship">The ship being edited.</param>
+    /// <param name="component">The installed component to remove.</param>
+    internal void RemoveShipComponent(ContentPackEditorRecord ship, XElement component)
+    {
+        RequireShipComponent(ship, component);
+        using (BeginEdit("Remove component"))
+        {
+            component.Remove();
+            ship.Catalog.Commit();
+        }
+    }
+
+    /// <summary>
+    /// Validates that the component still belongs to the selected ship.
+    /// </summary>
+    /// <param name="ship">The ship being edited.</param>
+    /// <param name="component">The component being edited.</param>
+    private void RequireShipComponent(ContentPackEditorRecord ship, XElement component)
+    {
+        RequireOwnedRecord(ship);
+        if (
+            ship.Kind is not (nameof(CapitalShip) or nameof(Starfighter))
+            || !ship.GetShipComponents().Contains(component)
+        )
+            throw new ArgumentException(
+                "Choose a component installed on this ship.",
+                nameof(component)
+            );
+    }
+
+    /// <summary>
+    /// Removes the selected collection entry.
     /// </summary>
     /// <param name="collection">The owning collection.</param>
     /// <param name="index">The selected entry index.</param>
@@ -945,9 +1266,18 @@ public sealed class ContentPackEditorProject : IDisposable
             collection.Owner != collection.Record.Element
             && !collection.Owner.Ancestors().Contains(collection.Record.Element)
         )
-            throw new ArgumentException("Choose a current setup entry.", nameof(collection));
+            throw new ArgumentException(
+                "Choose a collection on the current record.",
+                nameof(collection)
+            );
         XElement entry = collection.Entries.ElementAt(index);
-        using (BeginEdit("Delete starting setup entry"))
+        using (
+            BeginEdit(
+                collection.ItemType == typeof(WeaponBank)
+                    ? "Remove weapon bank"
+                    : "Delete starting setup entry"
+            )
+        )
         {
             entry.Remove();
             if (collection.Name is "Overrides" or "Bonuses" && collection.Entries.Count == 0)
@@ -1218,7 +1548,9 @@ public sealed class ContentPackEditorProject : IDisposable
         RequireOwnedDocument(document);
         if (document.IsModManifest)
             throw new InvalidOperationException("Edit the mod's name and version in Mod settings.");
-        XDocument.Parse(text);
+        XDocument candidate = XDocument.Parse(text);
+        if (ContentEditorUnitFactory.AssignCatalogComponentIDs(candidate.Root, Mod?.ID))
+            text = candidate.ToString();
         using (BeginEdit(document.DisplayName))
         {
             document.SetText(text);
@@ -1253,6 +1585,14 @@ public sealed class ContentPackEditorProject : IDisposable
         if (scope.IsAuthoredDocument)
         {
             ContentPackEditorDocument document = source.Catalog.Document;
+            if (
+                ContentEditorUnitFactory.AssignCatalogComponentIDs(
+                    replacement,
+                    Mod?.ID,
+                    document.LastValidText
+                )
+            )
+                text = replacement.ToString();
             using (BeginEdit(document.DisplayName))
             {
                 document.RestoreText(text);
@@ -1353,34 +1693,6 @@ public sealed class ContentPackEditorProject : IDisposable
         RequireOwnedRecord(faction);
         using (BeginEdit("Add ship name pool"))
             return faction.Catalog.AddFactionNamePool(faction);
-    }
-
-    /// <summary>
-    /// Creates one editable encyclopedia article for a faction's mission.
-    /// </summary>
-    /// <param name="catalog">The faction's linked encyclopedia catalog.</param>
-    /// <param name="theme">The faction theme represented by the mission page.</param>
-    /// <param name="missionID">The mission icon key also used by the encyclopedia.</param>
-    /// <returns>The field for editing the article title.</returns>
-    internal ContentPackEditorField AddMissionArticle(
-        ContentPackEditorCatalog catalog,
-        ContentPackEditorRecord theme,
-        string missionID
-    )
-    {
-        RequireOwnedCatalog(catalog);
-        RequireOwnedRecord(theme);
-        string factionID = theme.Element.Element(nameof(FactionTheme.FactionInstanceID))?.Value;
-        if (
-            theme.Kind != nameof(FactionTheme)
-            || catalog.Faction == "Shared"
-            || catalog.Faction != theme.Catalog.Faction
-            || string.IsNullOrWhiteSpace(factionID)
-            || !ContentEditorContentSections.FactionMissionIconKeys.Contains(missionID)
-        )
-            throw new ArgumentException("Choose a faction mission.");
-        using (BeginEdit("Add mission encyclopedia entry"))
-            return catalog.AddMissionArticle(missionID, factionID);
     }
 
     /// <summary>
@@ -1525,7 +1837,21 @@ public sealed class ContentPackEditorProject : IDisposable
     /// <param name="source">The event being edited.</param>
     /// <param name="text">The replacement GameEvent element.</param>
     /// <returns>The validated, attached replacement event.</returns>
-    public ContentPackEditorRecord SetEventXml(ContentPackEditorRecord source, string text)
+    public ContentPackEditorRecord SetEventXml(ContentPackEditorRecord source, string text) =>
+        SetEventXml(source, text, null);
+
+    /// <summary>
+    /// Accepts an event and prepares any local canvas state for the same accepted revision.
+    /// </summary>
+    /// <param name="source">The event owned by this project.</param>
+    /// <param name="text">The replacement event XML.</param>
+    /// <param name="prepareLayout">An optional action invoked after validating the replacement.</param>
+    /// <returns>The record that now owns the accepted definition.</returns>
+    internal ContentPackEditorRecord SetEventXml(
+        ContentPackEditorRecord source,
+        string text,
+        Action<XElement> prepareLayout
+    )
     {
         RequireOwnedRecord(source);
         if (!source.Catalog.CanAddEvent)
@@ -1533,10 +1859,7 @@ public sealed class ContentPackEditorProject : IDisposable
         XElement replacement = XElement.Parse(text);
         if (replacement.Name != "GameEvent")
             throw new InvalidDataException("Enter one GameEvent element.");
-        XmlSchemaSet schemas = new XmlSchemaSet();
-        string schema = Path.Combine(ContentRootPath, "Application", "Schemas", "game-events.xsd");
-        using (XmlReader reader = XmlReader.Create(schema))
-            schemas.Add(null, reader);
+        XmlSchemaSet schemas = EventScriptCatalog.LoadSchemas(ContentRootPath);
         using StringReader document = new StringReader("<GameEvents>\n" + text + "\n</GameEvents>");
         GameEvent[] definitions = (GameEvent[])
             new GameSerializer(
@@ -1553,6 +1876,7 @@ public sealed class ContentPackEditorProject : IDisposable
                 .Contains(identity, StringComparer.Ordinal)
         )
             throw new InvalidDataException("ID already in use.");
+        prepareLayout?.Invoke(replacement);
         using (BeginEdit("Edit event"))
             return source.Catalog.Replace(source, replacement);
     }

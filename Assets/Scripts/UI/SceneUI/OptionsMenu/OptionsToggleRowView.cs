@@ -39,6 +39,9 @@ public sealed class OptionsToggleRowView : MonoBehaviour, IContentInitializable
     [SerializeField]
     private TextMeshProUGUI _stateTextField;
 
+    [SerializeField]
+    private Image _detailsIcon;
+
     private bool _bound;
 
     public int OptionIndex => _optionIndex;
@@ -153,6 +156,20 @@ public sealed class OptionsToggleRowView : MonoBehaviour, IContentInitializable
     }
 
     /// <summary>
+    /// Shows optional details on the inline information icon.
+    /// </summary>
+    /// <param name="details">The text to show when the icon is hovered.</param>
+    /// <param name="color">The display color of the icon.</param>
+    internal void ShowDetails(string details, Color color)
+    {
+        _detailsIcon
+            .GetComponent<HelpTooltipView>()
+            .Configure(details, captionFont: _labelTextField.font);
+        _detailsIcon.color = color;
+        _detailsIcon.gameObject.SetActive(!string.IsNullOrEmpty(details));
+    }
+
+    /// <summary>
     /// Checks the toggle row references.
     /// </summary>
     public void VerifyReferences()
@@ -172,6 +189,21 @@ public sealed class OptionsToggleRowView : MonoBehaviour, IContentInitializable
             throw new MissingReferenceException("LabelTextField is missing.");
         if (_stateTextField == null)
             throw new MissingReferenceException("StateTextField is missing.");
+    }
+
+    /// <summary>
+    /// Checks the inline help required by the Mods row template.
+    /// </summary>
+    internal void VerifyDetailsIcon()
+    {
+        if (
+            _detailsIcon == null
+            || _detailsIcon.sprite == null
+            || !_detailsIcon.TryGetComponent<HelpTooltipView>(out _)
+        )
+            throw new MissingReferenceException(
+                "The mod details icon needs artwork and a tooltip."
+            );
     }
 
     /// <summary>

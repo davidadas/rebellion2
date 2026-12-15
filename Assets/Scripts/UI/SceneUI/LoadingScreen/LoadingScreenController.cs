@@ -17,7 +17,6 @@ internal sealed class LoadingScreenController : MonoBehaviour
     private const string _objectName = "Loading Screen Controller";
     private const float _fadeToBlackDuration = 0.55f;
     private const float _fadeFromBlackDuration = 0.26f;
-    private const float _failureDisplayDuration = 1.5f;
 
     private static LoadingScreenController _activeController;
 
@@ -110,11 +109,13 @@ internal sealed class LoadingScreenController : MonoBehaviour
     /// <param name="packID">The installed content pack to select.</param>
     /// <param name="disabledModIDs">The complete pending disabled-mod preferences.</param>
     /// <param name="preferredModOrder">The pending order for the selected pack.</param>
+    /// <param name="packVersion">The selected native pack release, if specified.</param>
     internal static void ReloadContent(
         AppBootstrap bootstrap,
         string packID,
         string[] disabledModIDs,
-        IReadOnlyList<string> preferredModOrder
+        IReadOnlyList<string> preferredModOrder,
+        string packVersion = null
     )
     {
         if (bootstrap == null)
@@ -125,7 +126,12 @@ internal sealed class LoadingScreenController : MonoBehaviour
         BeginLoad(
             bootstrap,
             operation,
-            operation.PrepareContentReloadAsync(packID, disabledModIDs, preferredModOrder)
+            operation.PrepareContentReloadAsync(
+                packID,
+                disabledModIDs,
+                preferredModOrder,
+                packVersion
+            )
         );
     }
 
@@ -321,7 +327,10 @@ internal sealed class LoadingScreenController : MonoBehaviour
 
         if (controller._operation.DestinationScene == "MainMenu")
         {
-            _activeController.BeginFinishTransition();
+            if (controller._operation.IsRecovering && controller._view != null)
+                controller._view.ShowRecoveryReady();
+            else
+                controller.BeginFinishTransition();
         }
         else if (_activeController._view != null)
         {
@@ -360,7 +369,7 @@ internal sealed class LoadingScreenController : MonoBehaviour
 
         controller.CancelPendingTransitionWork();
         controller._quitOnContinue = false;
-        controller._view?.ShowLoadFailure(exception?.Message);
+        controller._view?.ShowLoadFailure(exception?.GetBaseException().Message);
 
         try
         {
@@ -437,7 +446,7 @@ internal sealed class LoadingScreenController : MonoBehaviour
         _loadInProgress = true;
         EnsurePresentation();
         _view.SetVisible(true);
-        _view.ShowLoadFailure(interruption?.Message);
+        _view.ShowLoadFailure(interruption?.GetBaseException().Message);
         if (interruption != null)
             GameLogger.LogException(interruption);
         PrepareDestinationLaunch();
@@ -482,7 +491,7 @@ internal sealed class LoadingScreenController : MonoBehaviour
     /// <returns>The recovery-navigation coroutine.</returns>
     private IEnumerator ReturnToMainMenu(int version)
     {
-        yield return new WaitForSecondsRealtime(_failureDisplayDuration);
+        yield return null;
         if (!OwnsTransition(version))
             yield break;
 
@@ -556,12 +565,10 @@ internal sealed class LoadingScreenController : MonoBehaviour
         _operation.Fail();
         _quitOnContinue = true;
         _loadInProgress = true;
-        _view?.ShowTerminalFailure(
-            _operation.RequiresContentRestart
-                ? "Couldn't load the required content or restore your previous setup. "
-                    + "Please restart the game and try again."
-                : exception?.Message
-        );
+        string details = exception?.GetBaseException().Message;
+        if (_operation.RequiresContentRestart)
+            details = "Couldn't restore your previous setup. Please restart the game.\n" + details;
+        _view?.ShowTerminalFailure(details);
     }
 
     /// <summary>
@@ -772,9 +779,6 @@ internal sealed class LoadingScreenController : MonoBehaviour
             return;
         }
 
-        if (_operation.IsRecovering)
-            return;
-
         _continueAccepted?.Invoke();
         _continueAccepted = null;
         BeginFinishTransition();
@@ -799,17 +803,6 @@ internal sealed class LoadingScreenController : MonoBehaviour
     /// <returns>The exit-transition coroutine.</returns>
     private IEnumerator FinishTransition(int version)
     {
-        if (_operation.IsRecovering && _operation.RequiresContentRestart)
-        {
-            _view.ShowLoadFailure(
-                "Couldn't load the required content. Your previous setup has been restored. "
-                    + "Returning to the main menu."
-            );
-            yield return new WaitForSecondsRealtime(_failureDisplayDuration);
-            if (!OwnsTransition(version))
-                yield break;
-        }
-
         yield return FadeBlack(0f, 1f, _fadeToBlackDuration);
         if (!OwnsTransition(version))
             yield break;

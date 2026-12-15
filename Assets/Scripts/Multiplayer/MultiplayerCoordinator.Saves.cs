@@ -153,6 +153,8 @@ namespace Rebellion.Multiplayer
         {
             if (!IsTransferringScene || !ReferenceEquals(_sessionManager, runtime))
                 return;
+            ReleaseTacticalGameplay();
+            _pendingTacticalReady = null;
             _turnProtocol?.Dispose();
             _turnProtocol = null;
             _sessionManager?.GetActiveGameManager()?.UnbindSpeedRequests();
@@ -312,9 +314,6 @@ namespace Rebellion.Multiplayer
                         "The outgoing game no longer owns this load."
                     );
                 ValidateLoadedCheckpoint(content, game);
-                game.Summary.FiniteStarfighterTorpedoes = runtime
-                    .GetActiveGame()
-                    .Summary.FiniteStarfighterTorpedoes;
                 InitializeCampaignIdentity(game);
                 ConfigureGame(game);
                 game.SetGameSpeed(TickSpeed.Paused);
