@@ -346,40 +346,31 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
         Action continued
     )
     {
+        (ThunderstorePackage Package, ThunderstorePackageVersion Version) match = default;
         Run(
             async token =>
             {
                 catalog = store.GetAvailablePackages().ToArray();
-                if (
-                    !catalog.Any(package =>
-                        package.versions.Any(version =>
-                            package.full_name + "-" + version.version_number == missing.Reference
-                        )
-                    )
-                )
+                match = ContentEditorModCatalog.FindPackageRelease(catalog, missing.Reference);
+                if (match.Package != null)
+                    return;
+
+                try
                 {
-                    try
-                    {
-                        await store.Catalog.RefreshAsync(token);
-                        catalog = store.GetAvailablePackages().ToArray();
-                    }
-                    catch (Exception exception) when (exception is not OperationCanceledException)
-                    {
-                        GameLogger.Warning(exception.ToString());
-                    }
+                    await store.Catalog.RefreshAsync(token);
+                    catalog = store.GetAvailablePackages().ToArray();
                 }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    GameLogger.Warning(exception.ToString());
+                    return;
+                }
+
+                match = ContentEditorModCatalog.FindPackageRelease(catalog, missing.Reference);
             },
             false,
             succeeded: () =>
             {
-                var match = catalog
-                    .SelectMany(package =>
-                        package.versions.Select(version => (Package: package, Version: version))
-                    )
-                    .FirstOrDefault(item =>
-                        item.Package.full_name + "-" + item.Version.version_number
-                        == missing.Reference
-                    );
                 if (match.Package != null)
                     recoveryDialog(
                         missing.Message,

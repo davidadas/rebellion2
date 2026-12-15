@@ -571,21 +571,12 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
 
         ContentPack current = _appBootstrap.GetContentPack();
         UserContentSettings preferences = _appBootstrap.GetUserSettingsManager().Settings.Content;
-        ContentPack selected =
-            current.Definition.ID == definition.ID
-            && (
-                string.IsNullOrEmpty(preferences.GetPackVersion(definition.ID))
-                || current.Definition.Version == preferences.GetPackVersion(definition.ID)
-            )
-                ? ContentPackLoader.LoadPack(current.FileResolver, current.Definition, null)
-                : ContentPackLoader.OpenDefaultScenario(
-                    current.ContentRootPath,
-                    definition.ID,
-                    preferences.DisabledModIDs,
-                    preferences.GetModLoadOrder(definition.ID),
-                    appliedModVersions: preferences.GetModVersions(definition.ID),
-                    packVersion: preferences.GetPackVersion(definition.ID)
-                );
+        Func<ContentPack> loadPack = GameLaunchContext.PrepareDefaultScenarioLoad(
+            current,
+            definition.ID,
+            preferences
+        );
+        ContentPack selected = loadPack();
         _newGameSettingsView.Initialize(
             selected,
             GameLaunchContext.CreateDefaultSummary(selected),
