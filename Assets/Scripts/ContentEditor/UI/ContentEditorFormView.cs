@@ -3781,7 +3781,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 gameplayBackground.Texture
                 ?? GetArtworkBackground(new[] { baseField }, background, compactBackground);
             Texture2D stateEntity = baseTexture;
-            if (inTransit && selectedRecord.Kind is "Officer" or "Regiment")
+            if (inTransit && selectedRecord.Kind is "Officer" or "Regiment" or "SpecialForce")
                 stateBackground = travelBackground;
             if (officerTransit && largeOfficerCard)
                 stateBackground = officerTravelArtwork ?? travelBackground;
@@ -3795,11 +3795,6 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                         stateEntity = overlays[0];
                         overlays = Array.Empty<Texture2D>();
                     }
-                }
-                else if (selectedRecord.Kind == "SpecialForce")
-                {
-                    stateBackground = overlays.FirstOrDefault() ?? travelBackground;
-                    overlays = Array.Empty<Texture2D>();
                 }
                 else if (regiment)
                     stateBackground = defenseTravel;

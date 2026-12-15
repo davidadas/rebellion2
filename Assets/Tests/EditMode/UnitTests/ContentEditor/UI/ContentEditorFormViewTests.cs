@@ -9418,6 +9418,31 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.AreSame(combined, states.Last());
         }
 
+        [Test]
+        public void Render_SpecialForceTravelState_MatchesRuntimeLayering()
+        {
+            string backgroundAddress = SetOfficerSharedTravelBackground();
+            ContentPackEditorRecord unit = GetArtworkUnit("SpecialForce");
+            ContentPackEditorField travelField = unit.GetField("InTransitSmallImagePath");
+            string travel = unit.GetField("SmallDisplayImagePath").Value;
+            project.SetField(travelField, travel);
+            SelectRecord(unit);
+            RenderSection("Artwork");
+
+            const string prefix = "ArticleImageTemplate-State-Travel-";
+            RawImage[] images = view.GetComponentsInChildren<RawImage>();
+            RawImage background = images.Single(image => image.name == prefix + "Background");
+            RawImage entity = images.Single(image => image.name == prefix + "Entity");
+            RawImage travelOverlay = images.Single(image => image.name == prefix + "Overlay-0");
+
+            Assert.AreSame(assets.GetTexture(backgroundAddress), background.texture);
+            Assert.AreSame(assets.GetTexture(travel), travelOverlay.texture);
+            Assert.Less(
+                entity.transform.GetSiblingIndex(),
+                travelOverlay.transform.GetSiblingIndex()
+            );
+        }
+
         [TestCase("InjuredImagePath")]
         [TestCase("CapturedOverlayImagePath")]
         [TestCase("InTransitImagePath")]

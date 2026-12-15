@@ -6,6 +6,7 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Xml;
+using Rebellion.SceneGraph;
 using Rebellion.Util.Logging;
 using UnityEngine;
 
@@ -2152,15 +2153,28 @@ public sealed class ContentPackEditorController : MonoBehaviour
                 bool persist = !project.IsDirty;
                 IEnumerable<(ContentPackEditorField Field, IEnumerable<string> Values)> listValues =
                     null;
+                bool shipEffect =
+                    record.Kind is "CapitalShip" or "Starfighter"
+                    && effect
+                        is ContentEditorArtworkEffect.Damage
+                            or ContentEditorArtworkEffect.Travel;
+                GameplayArtworkLayer artworkLayer =
+                    effect == ContentEditorArtworkEffect.Travel
+                        ? GameplayArtworkLayer.Travel
+                        : GameplayArtworkLayer.Damage;
+                bool foreground = drafts.Any(draft =>
+                    draft != null
+                    && ContentEditorGameplayArtworkOrder.HasForegroundContent(draft.Layers)
+                );
                 if (
-                    effect == ContentEditorArtworkEffect.Damage
+                    shipEffect
                     && images.Count > 0
-                    && drafts.Any(draft =>
-                        draft != null
-                        && ContentEditorGameplayArtworkOrder.HasForegroundEffect(draft.Layers)
+                    && ContentEditorGameplayArtworkOrder.GetPlacementUpdate(
+                        record,
+                        artworkLayer,
+                        foreground
                     )
-                    && ContentEditorGameplayArtworkOrder.GetDamagePromotion(record)
-                        is { } promotedOrder
+                        is { } updatedOrder
                 )
                     listValues = new[]
                     {
@@ -2168,7 +2182,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
                             record.GetField(
                                 nameof(Rebellion.SceneGraph.BaseGameEntity.ArtworkLayerOrder)
                             ),
-                            (IEnumerable<string>)promotedOrder
+                            (IEnumerable<string>)updatedOrder
                         ),
                     };
                 ApplyGeneratedArtwork(

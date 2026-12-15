@@ -430,7 +430,7 @@ namespace Rebellion.Tests.ContentEditor
         {
             var templates = Members()
                 .Where(member => member.Contains("Damaged"))
-                .Select(ForegroundDamageTemplate)
+                .Select(ForegroundTemplate)
                 .ToArray();
 
             await ApplyAsync(templates);
@@ -470,6 +470,22 @@ namespace Rebellion.Tests.ContentEditor
         }
 
         [Test]
+        public async Task ApplyAsync_ForegroundTravel_PromotesTravelWithTheArtworkEditAsync()
+        {
+            var templates = Members()
+                .Where(member => member.Contains("InTransit"))
+                .Select(ForegroundTemplate)
+                .ToArray();
+
+            await ApplyAsync(templates);
+
+            CollectionAssert.AreEqual(
+                new[] { "Damage", "Captured", "Entity", "Travel" },
+                selected.GetField(nameof(BaseGameEntity.ArtworkLayerOrder)).Values
+            );
+        }
+
+        [Test]
         public async Task ApplyAsync_BackgroundAboveEffects_UsesEachRecipientsBackdropAsync()
         {
             Texture2D donor = new(4, 4);
@@ -505,6 +521,10 @@ namespace Rebellion.Tests.ContentEditor
                     new[] { template },
                     _ => normal,
                     _ => (recipient, new Rect(0, 0, 1, 1))
+                );
+                CollectionAssert.AreEqual(
+                    new[] { "Travel", "Captured", "Entity", "Damage" },
+                    selected.GetField(nameof(BaseGameEntity.ArtworkLayerOrder)).Values
                 );
                 Texture2D output = new(2, 2);
                 try
@@ -699,17 +719,19 @@ namespace Rebellion.Tests.ContentEditor
         }
 
         /// <summary>
-        /// Captures damage whose explosion is explicitly drawn in front of the ship.
+        /// Captures an effect explicitly drawn in front of the ship.
         /// </summary>
-        /// <param name="member">The damage artwork slot.</param>
-        /// <returns>The foreground-damage template.</returns>
-        private ContentEditorShipArtworkVariants ForegroundDamageTemplate(string member)
+        /// <param name="member">The effect artwork slot.</param>
+        /// <returns>The foreground-effect template.</returns>
+        private ContentEditorShipArtworkVariants ForegroundTemplate(string member)
         {
             ContentPackEditorField field = selected.GetField(member);
             using var frame = ContentEditorArtworkEffectGenerator.CreateEditableFrame(
                 normal,
                 new Vector2Int(297, 113),
-                ContentEditorArtworkEffectStyle.Damage,
+                member.Contains("InTransit")
+                    ? ContentEditorArtworkEffectStyle.ShipTravel
+                    : ContentEditorArtworkEffectStyle.Damage,
                 5,
                 false,
                 null,

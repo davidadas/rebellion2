@@ -9,11 +9,11 @@ using Rebellion.SceneGraph;
 internal static class ContentEditorGameplayArtworkOrder
 {
     /// <summary>
-    /// Determines whether a visible effect is drawn in front of the linked unit artwork.
+    /// Determines whether rendered status artwork is drawn in front of the linked unit artwork.
     /// </summary>
     /// <param name="layers">The effect recipe in back-to-front order.</param>
-    /// <returns>Whether any visible effect follows the unit artwork.</returns>
-    internal static bool HasForegroundEffect(IEnumerable<ContentEditorArtworkLayer> layers)
+    /// <returns>Whether any rendered status content follows the unit artwork.</returns>
+    internal static bool HasForegroundContent(IEnumerable<ContentEditorArtworkLayer> layers)
     {
         bool foundSubject = false;
         foreach (
@@ -25,8 +25,10 @@ internal static class ContentEditorGameplayArtworkOrder
                 foundSubject = true;
             else if (
                 foundSubject
-                && layer.Role == ContentEditorArtworkLayerRole.Effect
-                && !layer.Hidden
+                && (
+                    layer.Role == ContentEditorArtworkLayerRole.Background
+                    || (layer.Role == ContentEditorArtworkLayerRole.Effect && !layer.Hidden)
+                )
             )
                 return true;
         }
@@ -34,11 +36,34 @@ internal static class ContentEditorGameplayArtworkOrder
     }
 
     /// <summary>
-    /// Produces the minimal combined-order update needed to render damage in front of the unit.
+    /// Produces the minimal combined-order update needed to match one status layer's placement.
     /// </summary>
-    /// <param name="record">The ship definition receiving foreground damage artwork.</param>
-    /// <returns>The promoted order, or null when damage is already in front.</returns>
-    internal static IReadOnlyList<string> GetDamagePromotion(ContentPackEditorRecord record)
+    /// <param name="record">The ship definition receiving the status artwork.</param>
+    /// <param name="layer">The status layer whose placement changed.</param>
+    /// <param name="foreground">Whether the status layer contains content above the unit.</param>
+    /// <returns>The updated order, or null when the current order already matches.</returns>
+    internal static IReadOnlyList<string> GetPlacementUpdate(
+        ContentPackEditorRecord record,
+        GameplayArtworkLayer layer,
+        bool foreground
+    )
+    {
+        return GetPlacementUpdate(
+            record,
+            new[] { new KeyValuePair<GameplayArtworkLayer, bool>(layer, foreground) }
+        );
+    }
+
+    /// <summary>
+    /// Produces the combined-order update needed to match several status-layer placements.
+    /// </summary>
+    /// <param name="record">The ship definition receiving the status artwork.</param>
+    /// <param name="placements">The desired foreground state for each edited status layer.</param>
+    /// <returns>The updated order, or null when the current order already matches.</returns>
+    internal static IReadOnlyList<string> GetPlacementUpdate(
+        ContentPackEditorRecord record,
+        IEnumerable<KeyValuePair<GameplayArtworkLayer, bool>> placements
+    )
     {
         IReadOnlyList<string> values = record
             .GetField(nameof(BaseGameEntity.ArtworkLayerOrder))
@@ -51,14 +76,19 @@ internal static class ContentEditorGameplayArtworkOrder
                 GameplayArtworkOrder.ShipDefault
             )
             .ToList();
-        int damage = order.IndexOf(GameplayArtworkLayer.Damage);
-        int entity = order.IndexOf(GameplayArtworkLayer.Entity);
-        if (damage > entity)
-            return null;
+        bool changed = false;
+        foreach ((GameplayArtworkLayer layer, bool foreground) in placements)
+        {
+            int status = order.IndexOf(layer);
+            int entity = order.IndexOf(GameplayArtworkLayer.Entity);
+            if ((status > entity) == foreground)
+                continue;
 
-        order.RemoveAt(damage);
-        entity = order.IndexOf(GameplayArtworkLayer.Entity);
-        order.Insert(entity + 1, GameplayArtworkLayer.Damage);
-        return order.Select(layer => layer.ToString()).ToArray();
+            order.RemoveAt(status);
+            entity = order.IndexOf(GameplayArtworkLayer.Entity);
+            order.Insert(foreground ? entity + 1 : entity, layer);
+            changed = true;
+        }
+        return changed ? order.Select(layer => layer.ToString()).ToArray() : null;
     }
 }

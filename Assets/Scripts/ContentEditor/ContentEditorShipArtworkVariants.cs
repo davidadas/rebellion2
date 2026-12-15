@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Rebellion.SceneGraph;
 using UnityEngine;
 
 /// <summary>
@@ -14,7 +15,8 @@ internal sealed class ContentEditorShipArtworkVariants
     private readonly Vector2Int size;
     private readonly ContentEditorArtworkEffectStyle style;
     private readonly string recipe;
-    private readonly bool hasForegroundDamage;
+    private readonly GameplayArtworkLayer artworkLayer;
+    private readonly bool hasForegroundContent;
     private readonly Dictionary<string, byte[]> sources = new(StringComparer.Ordinal);
 
     /// <summary>
@@ -78,9 +80,13 @@ internal sealed class ContentEditorShipArtworkVariants
             }
             portable.Layers.Add(layer);
         }
-        hasForegroundDamage =
+        artworkLayer =
             style == ContentEditorArtworkEffectStyle.Damage
-            && ContentEditorGameplayArtworkOrder.HasForegroundEffect(portable.Layers);
+                ? GameplayArtworkLayer.Damage
+                : GameplayArtworkLayer.Travel;
+        hasForegroundContent = ContentEditorGameplayArtworkOrder.HasForegroundContent(
+            portable.Layers
+        );
         recipe = JsonUtility.ToJson(portable);
     }
 
@@ -156,18 +162,28 @@ internal sealed class ContentEditorShipArtworkVariants
             .SelectMany(template => template.sources)
             .GroupBy(pair => pair.Key)
             .Select(group => group.First());
-        IEnumerable<(ContentPackEditorField Field, IEnumerable<string> Values)> listValues = null;
-        if (
-            templates.Any(template => template.hasForegroundDamage)
-            && ContentEditorGameplayArtworkOrder.GetDamagePromotion(source) is { } promotedOrder
-        )
-            listValues = new[]
-            {
-                (
-                    source.GetField(nameof(Rebellion.SceneGraph.BaseGameEntity.ArtworkLayerOrder)),
-                    (IEnumerable<string>)promotedOrder
-                ),
-            };
+        var placements = templates
+            .GroupBy(template => template.artworkLayer)
+            .ToDictionary(
+                group => group.Key,
+                group => group.Any(template => template.hasForegroundContent)
+            );
+        IReadOnlyList<string> updatedOrder = ContentEditorGameplayArtworkOrder.GetPlacementUpdate(
+            source,
+            placements
+        );
+        IEnumerable<(ContentPackEditorField Field, IEnumerable<string> Values)> listValues =
+            updatedOrder == null
+                ? null
+                : new[]
+                {
+                    (
+                        source.GetField(
+                            nameof(Rebellion.SceneGraph.BaseGameEntity.ArtworkLayerOrder)
+                        ),
+                        (IEnumerable<string>)updatedOrder
+                    ),
+                };
         ContentPackEditorStorage.ApplyGeneratedArtwork(
             project,
             "Apply effects to all cards",
