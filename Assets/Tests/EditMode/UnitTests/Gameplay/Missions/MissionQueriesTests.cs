@@ -772,6 +772,48 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
+        public void GetMissionOdds_MixedPrimaryTeam_AveragesFractionalFoilTraitsAcrossOfficers()
+        {
+            (GameRoot game, Planet planet, Officer spy, Officer _) = BuildDetectionScene();
+            planet.AddVisitor("empire");
+            SetFoilTable(game, new Dictionary<int, int> { [int.MinValue] = 50 });
+            Officer second = EntityFactory.CreateOfficer("second", "empire");
+            SpecialForces agent = new()
+            {
+                InstanceID = "scout",
+                OwnerInstanceID = "empire",
+                ManufacturingStatus = ManufacturingStatus.Complete,
+                AllowedMissionTypeIDs = new List<string> { EspionageMission.MissionTypeID },
+            };
+            game.AttachNode(second, spy.GetParent());
+            game.AttachNode(agent, spy.GetParent());
+            OfficerTraitDefinition trait = new()
+            {
+                ID = "conspicuous",
+                Modifiers = new()
+                {
+                    new() { Stat = OfficerTraitStat.MissionFoilChance, Percent = 1 },
+                },
+            };
+            spy.BindTraitDefinitions(
+                new Dictionary<string, OfficerTraitDefinition> { [trait.ID] = trait }
+            );
+            spy.Traits.Add(trait.ID);
+            MissionQueries queries = new(game);
+
+            MissionOdds odds = queries.GetMissionOdds(
+                CreateContext(
+                    EspionageMission.MissionTypeID,
+                    new List<IMissionParticipant> { spy, second, agent },
+                    new List<IMissionParticipant>(),
+                    planet
+                )
+            );
+
+            Assert.AreEqual(50.25, odds.FoilProbability, 0.0001);
+        }
+
+        [Test]
         public void GetMissionOdds_HardAiDetector_AppliesFractionalDetectionRatingMultiplier()
         {
             (GameRoot game, Planet planet, Officer spy, Officer defender) = BuildDetectionScene();
@@ -860,7 +902,7 @@ namespace Rebellion.Tests.Gameplay
             defender.SetBaseRating(SkillRating.Espionage, 50);
             detector.DetectionRating = int.MaxValue;
 
-            int probability = queries.GetFoilProbability(
+            double probability = queries.GetFoilProbability(
                 mission,
                 detector,
                 (0, 0),

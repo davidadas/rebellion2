@@ -935,17 +935,13 @@ namespace Rebellion.Game.Units
         /// </summary>
         /// <param name="baseChance">The unmodified evasion chance in percent.</param>
         /// <returns>The adjusted evasion chance in percent.</returns>
-        internal int GetCaptureEvasionChance(int baseChance) =>
-            (int)
-                Math.Clamp(
-                    baseChance
-                        + GetTraitChanceAdjustment(
-                            OfficerTraitStat.CaptureEvasionChance,
-                            baseChance
-                        ),
-                    0,
-                    100
-                );
+        internal double GetCaptureEvasionChance(int baseChance) =>
+            Math.Clamp(
+                baseChance
+                    + GetTraitChanceAdjustment(OfficerTraitStat.CaptureEvasionChance, baseChance),
+                0,
+                100
+            );
 
         /// <summary>
         /// Collects one stat's flat and percentage values from the officer's active traits.

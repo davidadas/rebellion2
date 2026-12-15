@@ -1764,8 +1764,7 @@ namespace Rebellion.Game.Missions
         )
         {
             int forceRankGap = trainer.ForceRank - officer.ForceRank;
-            int roll = provider.NextInt(0, 100);
-            if (forceRankGap <= 0 || roll >= GetTrainingSuccessChance(officer, forceRankGap))
+            if (!provider.RollPercent(GetTrainingSuccessChance(officer, forceRankGap)))
                 return null;
 
             int catchUpRange = forceRankGap * game.Config.Jedi.TrainingCatchUpPercent / 100;
@@ -1791,13 +1790,13 @@ namespace Rebellion.Game.Missions
         }
 
         /// <summary>
-        /// Returns the chance of passing the student's integer training roll.
+        /// Returns the chance of passing the student's training roll.
         /// </summary>
         /// <param name="officer">The student attempting training.</param>
         /// <param name="forceRankGap">The trainer's Force rank advantage.</param>
-        /// <returns>The adjusted whole-percent chance.</returns>
-        private static int GetTrainingSuccessChance(Officer officer, int forceRankGap) =>
-            (int)GetAdjustedSuccessChance(officer, Math.Min(forceRankGap, 100));
+        /// <returns>The adjusted chance in percent.</returns>
+        private static double GetTrainingSuccessChance(Officer officer, int forceRankGap) =>
+            forceRankGap > 0 ? GetAdjustedSuccessChance(officer, Math.Min(forceRankGap, 100)) : 0;
 
         /// <summary>
         /// Returns whether Jedi training should repeat after completion.
@@ -2715,7 +2714,10 @@ namespace Rebellion.Game.Missions
         /// <param name="officer">The officer attempting research.</param>
         /// <returns>The adjusted chance in percent.</returns>
         private double GetResearchSuccessChance(Officer officer) =>
-            GetAdjustedSuccessChance(officer, officer.GetEffectiveRating(Discipline));
+            GetAdjustedSuccessChance(
+                officer,
+                Math.Clamp(officer.GetEffectiveRating(Discipline), 0, 100)
+            );
 
         /// <summary>
         /// Rolls one successful participant's reward.

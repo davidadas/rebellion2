@@ -226,10 +226,11 @@ namespace Rebellion.Gameplay
             out bool evadedCapture
         )
         {
-            int avoidanceChance = _captureAvoidance.Lookup(encounteredCombat - opposingCombat);
-            if (encountered is Officer officer)
-                avoidanceChance = officer.GetCaptureEvasionChance(avoidanceChance);
-            evadedCapture = RollPercent(avoidanceChance);
+            int baseChance = _captureAvoidance.Lookup(encounteredCombat - opposingCombat);
+            double avoidanceChance = encountered is Officer officer
+                ? officer.GetCaptureEvasionChance(baseChance)
+                : baseChance;
+            evadedCapture = _random.RollPercent(avoidanceChance);
             GameConfig.DuelResolutionConfig config = _game.Config.DuelResolution;
             int injury = TryRollInjury(
                 Math.Max(
@@ -307,23 +308,13 @@ namespace Rebellion.Gameplay
         /// <returns>The injury severity, or zero when avoided.</returns>
         private int TryRollInjury(int chance)
         {
-            if (!RollPercent(chance))
+            if (!_random.RollPercent(chance))
                 return 0;
 
             GameConfig.DuelResolutionConfig config = _game.Config.DuelResolution;
             return config.InjuryBase
                 + _random.NextInt(0, chance + 1)
                 + _random.NextInt(0, config.InjurySecondaryRollMaximum + 1);
-        }
-
-        /// <summary>
-        /// Rolls a clamped percentage against the deterministic simulation stream.
-        /// </summary>
-        /// <param name="chance">The percentage chance to test.</param>
-        /// <returns>True when the roll succeeds.</returns>
-        private bool RollPercent(int chance)
-        {
-            return _random.NextInt(0, 100) < Math.Min(100, Math.Max(0, chance));
         }
 
         /// <summary>
@@ -374,7 +365,10 @@ namespace Rebellion.Gameplay
                     sourceEventInstanceID
                 )
             );
-            if (!injuredOfficer.IsMain && RollPercent(_game.Config.Assassination.KillProbability))
+            if (
+                !injuredOfficer.IsMain
+                && _random.RollPercent(_game.Config.Assassination.KillProbability)
+            )
             {
                 OfficerKilledResult killed = Stamp(
                     new OfficerKilledResult

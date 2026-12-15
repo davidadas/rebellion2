@@ -20,10 +20,15 @@ public sealed class ContentPackEditorRecord
     private int fieldRevision;
     internal XElement Element { get; }
     public ContentPackEditorCatalog Catalog { get; }
-    public string Name =>
-        Element.Element("DisplayName")?.Value is { Length: > 0 } displayName
-            ? displayName
-            : Element.Element("Name")?.Value ?? ID;
+    internal string AuthoredDisplayName
+    {
+        get
+        {
+            string displayName = Element.Element("DisplayName")?.Value;
+            return string.IsNullOrWhiteSpace(displayName) ? null : displayName;
+        }
+    }
+    public string Name => AuthoredDisplayName ?? Element.Element("Name")?.Value ?? ID;
     public string ID =>
         Element.Element("TypeID")?.Value
         ?? Element.Element("InstanceID")?.Value

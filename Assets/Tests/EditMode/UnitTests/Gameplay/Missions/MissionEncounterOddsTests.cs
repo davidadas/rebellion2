@@ -22,7 +22,7 @@ namespace Rebellion.Tests.Gameplay
             var defender = new MissionEncounterOdds.DefenderProbabilities(
                 0.5,
                 new[] { 0.4 },
-                new[] { 60 }
+                new[] { 6_000 }
             );
             var cache = new MissionEncounterOdds.Cache(2);
             cache.Evaluate(
@@ -45,7 +45,7 @@ namespace Rebellion.Tests.Gameplay
             var defender = new MissionEncounterOdds.DefenderProbabilities(
                 0.5,
                 Array.Empty<double>(),
-                new[] { 60 }
+                new[] { 6_000 }
             );
             var result = new MissionEncounterOdds.Cache(2).Evaluate(
                 new[] { defender },
@@ -71,7 +71,7 @@ namespace Rebellion.Tests.Gameplay
                 new MissionEncounterOdds.DefenderProbabilities(
                     0.2,
                     Array.Empty<double>(),
-                    new[] { 60 }
+                    new[] { 6_000 }
                 ),
             };
             var b = new[]
@@ -79,7 +79,7 @@ namespace Rebellion.Tests.Gameplay
                 new MissionEncounterOdds.DefenderProbabilities(
                     0.4,
                     Array.Empty<double>(),
-                    new[] { 60 }
+                    new[] { 6_000 }
                 ),
             };
             var c = new[]
@@ -87,7 +87,7 @@ namespace Rebellion.Tests.Gameplay
                 new MissionEncounterOdds.DefenderProbabilities(
                     0.6,
                     Array.Empty<double>(),
-                    new[] { 60 }
+                    new[] { 6_000 }
                 ),
             };
             var firstA = cache.Evaluate(a, Array.Empty<int>(), survivors);
@@ -115,7 +115,7 @@ namespace Rebellion.Tests.Gameplay
                 new MissionEncounterOdds.DefenderProbabilities(
                     0.5,
                     Array.Empty<double>(),
-                    new[] { 60 }
+                    new[] { 6_000 }
                 ),
             };
             var survivors = new Dictionary<BigInteger, double> { { 0, 1 } };
@@ -138,17 +138,17 @@ namespace Rebellion.Tests.Gameplay
                 new MissionEncounterOdds.DefenderProbabilities(
                     0.8,
                     new[] { 0.4, 0.7 },
-                    new[] { 30, 60 }
+                    new[] { 3_041, 6_000 }
                 ),
                 new MissionEncounterOdds.DefenderProbabilities(
                     0.5,
                     new[] { 0.6, 0.2 },
-                    new[] { 30, 60 }
+                    new[] { 3_041, 6_000 }
                 ),
                 new MissionEncounterOdds.DefenderProbabilities(
                     0.9,
                     new[] { 0.3, 0.8 },
-                    new[] { 30, 60 }
+                    new[] { 3_041, 6_000 }
                 ),
             };
             var incoming = new Dictionary<BigInteger, double> { { 3, 1 } };
@@ -174,7 +174,7 @@ namespace Rebellion.Tests.Gameplay
                     new MissionEncounterOdds.DefenderProbabilities(
                         0.5,
                         new[] { 0.4 },
-                        new[] { 60 }
+                        new[] { 6_000 }
                     ),
                 },
                 new[] { 0 },
@@ -187,7 +187,7 @@ namespace Rebellion.Tests.Gameplay
                     new MissionEncounterOdds.DefenderProbabilities(
                         0.5,
                         new[] { 0.4 },
-                        new[] { 60 }
+                        new[] { 6_000 }
                     ),
                 },
                 new[] { 0 },
@@ -209,7 +209,7 @@ namespace Rebellion.Tests.Gameplay
                 new MissionEncounterOdds.DefenderProbabilities(
                     0.5,
                     Array.Empty<double>(),
-                    new[] { 60 }
+                    new[] { 6_000 }
                 ),
             };
             var survivors = new Dictionary<BigInteger, double> { { 0, 1 } };
@@ -237,7 +237,7 @@ namespace Rebellion.Tests.Gameplay
                 new MissionEncounterOdds.DefenderProbabilities(
                     0.5,
                     Array.Empty<double>(),
-                    new[] { 60 }
+                    new[] { 6_000 }
                 ),
             };
             var survivors = new Dictionary<BigInteger, double> { { 0, 1 } };
@@ -268,7 +268,7 @@ namespace Rebellion.Tests.Gameplay
                     new MissionEncounterOdds.DefenderProbabilities(
                         0.5,
                         Array.Empty<double>(),
-                        new[] { 60 }
+                        new[] { 6_000 }
                     ),
                 },
                 Array.Empty<int>(),
@@ -281,7 +281,7 @@ namespace Rebellion.Tests.Gameplay
                     new MissionEncounterOdds.DefenderProbabilities(
                         0.75,
                         Array.Empty<double>(),
-                        new[] { 60 }
+                        new[] { 6_000 }
                     ),
                 },
                 Array.Empty<int>(),
@@ -308,7 +308,7 @@ namespace Rebellion.Tests.Gameplay
             var detector = new MissionEncounterOdds.DefenderProbabilities(
                 noFoil,
                 new[] { 0.5 },
-                new[] { 50 },
+                new[] { 5_000 },
                 new[] { 0.25 },
                 new[] { 0.8 }
             );
@@ -331,7 +331,7 @@ namespace Rebellion.Tests.Gameplay
             var detector = new MissionEncounterOdds.DefenderProbabilities(
                 0.5,
                 new[] { 0.5 },
-                new[] { 50 },
+                new[] { 5_000 },
                 new[] { 0.25 },
                 new[] { 0.8 }
             );
@@ -397,7 +397,7 @@ namespace Rebellion.Tests.Gameplay
                                     .ToArray(),
                                 Enumerable
                                     .Range(0, officerCount)
-                                    .Select(_ => NextPercentage(random))
+                                    .Select(_ => random.Next(10_001))
                                     .ToArray()
                             )
                         );
@@ -450,7 +450,7 @@ namespace Rebellion.Tests.Gameplay
         [Test]
         public void Apply_ThirtyFivePrimaryOfficers_MatchesExactRisk()
         {
-            int[] evasion = Enumerable.Range(0, 35).Select(index => 50 + index).ToArray();
+            int[] evasion = Enumerable.Range(0, 35).Select(index => (50 + index) * 100).ToArray();
             List<MissionEncounterOdds.DefenderProbabilities> detectors =
                 new List<MissionEncounterOdds.DefenderProbabilities>
                 {
@@ -469,7 +469,7 @@ namespace Rebellion.Tests.Gameplay
                 Array.Empty<int>(),
                 survivors
             );
-            double noLoss = evasion.Aggregate(1d, (product, value) => product * value / 100d);
+            double noLoss = evasion.Aggregate(1d, (product, value) => product * value / 10_000d);
             Assert.That(result.FoilProbability, Is.EqualTo(0.5).Within(1e-12));
             Assert.That(
                 result.PersonnelLossProbability,
@@ -493,7 +493,11 @@ namespace Rebellion.Tests.Gameplay
             MissionEncounterOdds.Result result = MissionEncounterOdds.Apply(
                 new[]
                 {
-                    new MissionEncounterOdds.DefenderProbabilities(0.5, diversions, new[] { 60 }),
+                    new MissionEncounterOdds.DefenderProbabilities(
+                        0.5,
+                        diversions,
+                        new[] { 6_000 }
+                    ),
                 },
                 new[] { 70 },
                 survivors
@@ -518,7 +522,7 @@ namespace Rebellion.Tests.Gameplay
                 .Select(_ => new MissionEncounterOdds.DefenderProbabilities(
                     noFoil,
                     new[] { diversion },
-                    new[] { 96 }
+                    new[] { 9_600 }
                 ))
                 .ToArray();
             Dictionary<BigInteger, double> survivors = new Dictionary<BigInteger, double>
@@ -554,12 +558,12 @@ namespace Rebellion.Tests.Gameplay
                 new MissionEncounterOdds.DefenderProbabilities(
                     0,
                     Array.Empty<double>(),
-                    new[] { 0, 100 }
+                    new[] { 0, 10_000 }
                 ),
                 new MissionEncounterOdds.DefenderProbabilities(
                     0,
                     Array.Empty<double>(),
-                    new[] { 100, 0 }
+                    new[] { 10_000, 0 }
                 ),
             };
             Dictionary<BigInteger, double> survivors = new Dictionary<BigInteger, double>
@@ -663,14 +667,14 @@ namespace Rebellion.Tests.Gameplay
                 if (active.Count > 0)
                     for (
                         int officer = 0;
-                        officer < detectors[0].EvasionPercentages.Count;
+                        officer < detectors[0].EvasionBasisPoints.Count;
                         officer++
                     )
                     {
                         long total = active.Sum(index =>
-                            (long)detectors[index].EvasionPercentages[officer]
+                            (long)detectors[index].EvasionBasisPoints[officer]
                         );
-                        noLoss *= new Fraction(total, 100L * active.Count);
+                        noLoss *= new Fraction(total, 10_000L * active.Count);
                     }
                 foil += foiled;
                 loss += foiled * (Fraction.One - noLoss);

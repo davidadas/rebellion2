@@ -293,15 +293,20 @@ namespace Rebellion.Tests.Game.Missions
             Assert.AreEqual(41, officer.ShipResearch);
         }
 
-        [TestCase(20, MissionOutcome.Success)]
-        [TestCase(-20, MissionOutcome.Failed)]
+        [TestCase(40, 20, 0.5, 60, MissionOutcome.Success)]
+        [TestCase(40, -20, 0.5, 20, MissionOutcome.Failed)]
+        [TestCase(120, -20, 0.7, 80, MissionOutcome.Success)]
+        [TestCase(120, -20, 0.9, 80, MissionOutcome.Failed)]
         public void ResolveObjective_MissionSuccessTrait_MatchesTheResearchEstimate(
+            int skill,
             int points,
+            double roll,
+            double expectedProbability,
             MissionOutcome expectedOutcome
         )
         {
             _game.Config.Research.BaseResearchPoints = 1;
-            Officer officer = CreateOfficer(shipSkill: 40);
+            Officer officer = CreateOfficer(shipSkill: skill);
             OfficerTraitDefinition trait = new()
             {
                 ID = "mission-success",
@@ -317,9 +322,9 @@ namespace Rebellion.Tests.Game.Missions
             Mission mission = CreateMission(officer);
 
             double probability = mission.GetObjectiveSuccessProbability(new[] { officer }, _game);
-            List<GameResult> results = mission.ResolveObjective(_game, new FixedRNG(0.5));
+            List<GameResult> results = mission.ResolveObjective(_game, new FixedRNG(roll));
 
-            Assert.AreEqual(40 + points, probability, 0.001);
+            Assert.AreEqual(expectedProbability, probability, 0.001);
             Assert.AreEqual(
                 expectedOutcome,
                 results.OfType<MissionCompletedResult>().Single().Outcome

@@ -119,6 +119,27 @@ namespace Rebellion.Tests.ContentEditor
         }
 
         [Test]
+        public void SetXml_WhitespaceTraitDisplayName_UsesTheTraitID()
+        {
+            ContentPackEditorCatalog catalog = project
+                .GetCatalogs()
+                .Single(item => item.CanAddTrait);
+            ContentPackEditorRecord trait = project.AddTrait(catalog);
+            string id = trait.ID;
+            XElement xml = new XElement(trait.Element);
+            xml.Add(new XElement("DisplayName", "\u00a0"));
+
+            project.SetXml(ContentEditorXmlScope.Create(trait, null).Single(), xml.ToString());
+
+            trait = project
+                .GetCatalogs()
+                .Single(item => item.CanAddTrait)
+                .Records.Single(item => item.ID == id);
+            Assert.AreEqual(id, trait.Name);
+            Assert.AreEqual("New trait", project.GetTraitOptions()[id]);
+        }
+
+        [Test]
         public void AddCollectionEntry_TraitModifiers_AddsEditableSignedValuesAndSupportsUndo()
         {
             ContentPackEditorCatalog catalog = project

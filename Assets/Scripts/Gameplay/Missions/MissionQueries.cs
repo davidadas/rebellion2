@@ -1700,16 +1700,18 @@ namespace Rebellion.Gameplay
                     ).Commander;
                     defenderCombat = commander?.GetEffectiveRating(SkillRating.Combat) ?? 0;
                 }
-                int[] evasion = officers
-                    .Select(officer =>
-                        Math.Clamp(GetEvasionProbability(officer, defenderCombat), 0, 100)
-                    )
-                    .ToArray();
+                int[] evasionBasisPoints = new int[officers.Length];
+                for (int index = 0; index < officers.Length; index++)
+                {
+                    double chance = GetEvasionProbability(officers[index], defenderCombat);
+                    evasionBasisPoints[index] = (int)
+                        Math.Round(chance * MissionEncounterOdds.BasisPointsPerPercent);
+                }
                 probabilities.Add(
                     new MissionEncounterOdds.DefenderProbabilities(
                         noFoil,
                         diversions,
-                        evasion,
+                        evasionBasisPoints,
                         decoyLosses,
                         survivalModifiers
                     )
@@ -2007,7 +2009,7 @@ namespace Rebellion.Gameplay
         /// <param name="mission">The mission attempting to remain undetected.</param>
         /// <param name="detector">The hostile detector.</param>
         /// <returns>The foiling percentage.</returns>
-        internal int GetFoilProbability(Mission mission, ISceneNode detector)
+        internal double GetFoilProbability(Mission mission, ISceneNode detector)
         {
             if (mission == null)
                 return 0;
@@ -2115,7 +2117,7 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Combines difficulty with the average foil-chance adjustment of the primary team.
+        /// Combines difficulty with the average foil-chance adjustment of the primary officers.
         /// </summary>
         /// <param name="mission">The mission receiving the adjustments.</param>
         /// <param name="participants">The primary participants taking the foil check.</param>
@@ -2128,24 +2130,25 @@ namespace Rebellion.Gameplay
             int difficultyPoints = _game
                 .GetDifficultyModifier(mission.GetOwnerInstanceID())
                 .MissionFoilChancePoints;
-            if (participants.Count == 0)
-                return (difficultyPoints, 0);
-
+            int officerCount = 0;
             long points = 0;
             long percent = 0;
-            foreach (IMissionParticipant participant in participants)
+            for (int index = 0; index < participants.Count; index++)
             {
-                if (participant is not Officer officer)
+                if (participants[index] is not Officer officer)
                     continue;
                 (int officerPoints, int officerPercent) = officer.GetTraitModifiers(
                     OfficerTraitStat.MissionFoilChance
                 );
+                officerCount++;
                 points += officerPoints;
                 percent += officerPercent;
             }
+            if (officerCount == 0)
+                return (difficultyPoints, 0);
             return (
-                difficultyPoints + (double)points / participants.Count,
-                (double)percent / participants.Count
+                difficultyPoints + (double)points / officerCount,
+                (double)percent / officerCount
             );
         }
 
@@ -2158,7 +2161,7 @@ namespace Rebellion.Gameplay
         /// <param name="participants">The primary team present at this encounter.</param>
         /// <param name="encounterPlanet">The planet where the encounter occurs.</param>
         /// <returns>The adjusted foiling percentage.</returns>
-        internal int GetFoilProbability(
+        internal double GetFoilProbability(
             Mission mission,
             ISceneNode detector,
             (double Points, double Percent) foilChanceModifier,
@@ -2185,7 +2188,7 @@ namespace Rebellion.Gameplay
         /// <param name="participantScore">The main team's concealment contribution.</param>
         /// <param name="encounterPlanet">The observed encounter location.</param>
         /// <returns>The configured, adjusted foiling percentage.</returns>
-        private int GetFoilProbabilityForScore(
+        private double GetFoilProbabilityForScore(
             ISceneNode detector,
             (double Points, double Percent) foilChanceModifier,
             int participantScore,
@@ -2206,7 +2209,7 @@ namespace Rebellion.Gameplay
         /// <param name="foilChanceModifier">The flat and relative chance adjustments.</param>
         /// <param name="participantScore">The main team's concealment contribution.</param>
         /// <returns>The configured, adjusted foiling percentage.</returns>
-        private int GetFoilProbabilityForScore(
+        private double GetFoilProbabilityForScore(
             (Officer Commander, int Detection, bool Orbital) defender,
             (double Points, double Percent) foilChanceModifier,
             int participantScore
@@ -2216,14 +2219,13 @@ namespace Rebellion.Gameplay
                 (long)participantScore - GetMissionDetectorStrength(defender)
             );
             int probability = LookupProbability(GetMissionTables().Foil, score);
-            return (int)
-                Math.Clamp(
-                    probability
-                        + foilChanceModifier.Points
-                        + probability * foilChanceModifier.Percent / 100d,
-                    0,
-                    100
-                );
+            return Math.Clamp(
+                probability
+                    + foilChanceModifier.Points
+                    + probability * foilChanceModifier.Percent / 100d,
+                0,
+                100
+            );
         }
 
         /// <summary>
@@ -2514,7 +2516,7 @@ namespace Rebellion.Gameplay
         /// <param name="participant">The participant attempting to evade capture.</param>
         /// <param name="defenderCombat">The defending commander's effective Combat rating.</param>
         /// <returns>The configured evasion probability.</returns>
-        internal int GetEvasionProbability(IMissionParticipant participant, int defenderCombat)
+        internal double GetEvasionProbability(IMissionParticipant participant, int defenderCombat)
         {
             GameConfig.MissionProbabilityTablesConfig missionTables = GetMissionTables();
             int score = participant.GetEffectiveRating(SkillRating.Combat) - defenderCombat;

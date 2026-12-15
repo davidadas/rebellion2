@@ -953,11 +953,14 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(expected, estimated);
         }
 
-        [TestCase(0)]
-        [TestCase(20)]
-        [TestCase(-20)]
+        [TestCase(0, 0, 41)]
+        [TestCase(20, 0, 61)]
+        [TestCase(-20, 0, 21)]
+        [TestCase(0, 1, 41.41)]
         public void GetPersonnelEncounterOdds_HostileDetector_ReturnsCompleteProjection(
-            int evasionAdjustment
+            int evasionPoints,
+            int evasionPercent,
+            double expectedEvasion
         )
         {
             GameConfig config = TestConfig.Create();
@@ -975,7 +978,7 @@ namespace Rebellion.Tests.Gameplay
             detector.DetectionRating = 100;
             detector.ManufacturingStatus = ManufacturingStatus.Complete;
             game.AttachNode(detector, ship);
-            if (evasionAdjustment != 0)
+            if (evasionPoints != 0 || evasionPercent != 0)
             {
                 OfficerTraitDefinition trait = new()
                 {
@@ -985,7 +988,8 @@ namespace Rebellion.Tests.Gameplay
                         new()
                         {
                             Stat = OfficerTraitStat.CaptureEvasionChance,
-                            Amount = evasionAdjustment,
+                            Amount = evasionPoints,
+                            Percent = evasionPercent,
                         },
                     },
                 };
@@ -1009,7 +1013,7 @@ namespace Rebellion.Tests.Gameplay
             );
             Assert.AreSame(detector, detectorOdds.Detector);
             Assert.AreEqual(73, detectorOdds.DetectionProbability);
-            Assert.AreEqual(41 + evasionAdjustment, detectorOdds.GetEvasionProbability(officer));
+            Assert.AreEqual(expectedEvasion, detectorOdds.GetEvasionProbability(officer), 0.0001);
         }
 
         [Test]

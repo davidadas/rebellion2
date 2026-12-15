@@ -10,9 +10,9 @@ namespace Rebellion.Gameplay
     /// Combines exact encounter probabilities using sufficient statistics instead of defender histories.
     /// </summary>
     /// <remarks>
-    /// A history has weight p, no-foil factor q, k active defenders, and evasion-percentage
-    /// sums s[o]. Its foil contribution is p*(1-q), and its officer-loss contribution is
-    /// p*(1-q)*(1-product(s[o]/(100*k))). Future decoy choices depend only on the remaining
+    /// A history has weight p, no-foil factor q, k active defenders, and evasion
+    /// sums s[o] in basis points. Its foil contribution is p*(1-q), and its officer-loss contribution is
+    /// p*(1-q)*(1-product(s[o]/(10000*k))). Future decoy choices depend only on the remaining
     /// decoy pool. Histories with the same pool, k, and s can therefore be merged by adding
     /// their unfoiled and foiled weights. An active defender with no-foil chance r transforms
     /// (u,f) into (u*r, f+u*(1-r)); a diverted defender leaves both weights unchanged.
@@ -23,6 +23,9 @@ namespace Rebellion.Gameplay
     /// </remarks>
     internal static class MissionEncounterOdds
     {
+        internal const int BasisPointsPerPercent = 100;
+        private const int _guaranteedEvasionBasisPoints = 100 * BasisPointsPerPercent;
+
         /// <summary>
         /// Reuses exact numerical encounters in a bounded, caller-owned least-recently-used cache.
         /// </summary>
@@ -129,7 +132,7 @@ namespace Rebellion.Gameplay
                 {
                     hash.Add(detector.NoFoilProbability);
                     AddValues(ref hash, detector.DiversionProbabilities);
-                    AddValues(ref hash, detector.EvasionPercentages);
+                    AddValues(ref hash, detector.EvasionBasisPoints);
                     AddValues(ref hash, detector.DecoyLossProbabilities);
                     AddValues(ref hash, detector.OfficerSurvivalModifiers);
                 }
@@ -159,7 +162,7 @@ namespace Rebellion.Gameplay
                     if (
                         !a.NoFoilProbability.Equals(b.NoFoilProbability)
                         || !SameValues(a.DiversionProbabilities, b.DiversionProbabilities)
-                        || !SameValues(a.EvasionPercentages, b.EvasionPercentages)
+                        || !SameValues(a.EvasionBasisPoints, b.EvasionBasisPoints)
                         || !SameValues(a.DecoyLossProbabilities, b.DecoyLossProbabilities)
                         || !SameValues(a.OfficerSurvivalModifiers, b.OfficerSurvivalModifiers)
                     )
@@ -241,7 +244,7 @@ namespace Rebellion.Gameplay
                     noLossSurvivors
                 );
 
-            int officerCount = detectors[0].EvasionPercentages.Count;
+            int officerCount = detectors[0].EvasionBasisPoints.Count;
             foreach (DefenderProbabilities detector in detectors)
             {
                 detector.ValidateDimensions(decoyIndexes, officerCount);
@@ -256,10 +259,10 @@ namespace Rebellion.Gameplay
             }
 
             bool uniformEvasion = detectors.All(detector =>
-                detector.EvasionPercentages.SequenceEqual(detectors[0].EvasionPercentages)
+                detector.EvasionBasisPoints.SequenceEqual(detectors[0].EvasionBasisPoints)
             );
             EvasionTotals initialEvasion = uniformEvasion
-                ? EvasionTotals.Create(detectors[0].EvasionPercentages)
+                ? EvasionTotals.Create(detectors[0].EvasionBasisPoints)
                 : EvasionTotals.Create(officerCount);
             Dictionary<State, Mass> states = new Dictionary<State, Mass>();
             foreach ((BigInteger pool, double probability) in survivors)
@@ -402,7 +405,7 @@ namespace Rebellion.Gameplay
         {
             internal double NoFoilProbability { get; }
             internal IReadOnlyList<double> DiversionProbabilities { get; }
-            internal IReadOnlyList<int> EvasionPercentages { get; }
+            internal IReadOnlyList<int> EvasionBasisPoints { get; }
             internal IReadOnlyList<double> DecoyLossProbabilities { get; }
             internal IReadOnlyList<double> OfficerSurvivalModifiers { get; }
 
@@ -411,13 +414,13 @@ namespace Rebellion.Gameplay
             /// </summary>
             /// <param name="noFoilProbability">The chance this defender does not foil the team.</param>
             /// <param name="diversionProbabilities">Diversion chances indexed by mission decoy.</param>
-            /// <param name="evasionPercentages">Each primary officer's integer evasion percentage.</param>
+            /// <param name="evasionBasisPoints">Each primary officer's evasion chance in basis points.</param>
             /// <param name="decoyLossProbabilities">The officer-loss chance after each decoy fails diversion, or null for no decoy losses.</param>
             /// <param name="officerSurvivalModifiers">Each primary officer's survival factor after injury checks, or null for guaranteed survival.</param>
             internal DefenderProbabilities(
                 double noFoilProbability,
                 IReadOnlyList<double> diversionProbabilities,
-                IReadOnlyList<int> evasionPercentages,
+                IReadOnlyList<int> evasionBasisPoints,
                 IReadOnlyList<double> decoyLossProbabilities = null,
                 IReadOnlyList<double> officerSurvivalModifiers = null
             )
@@ -429,16 +432,16 @@ namespace Rebellion.Gameplay
                     diversionProbabilities?.ToArray()
                         ?? throw new ArgumentNullException(nameof(diversionProbabilities))
                 );
-                EvasionPercentages = Array.AsReadOnly(
-                    evasionPercentages?.ToArray()
-                        ?? throw new ArgumentNullException(nameof(evasionPercentages))
+                EvasionBasisPoints = Array.AsReadOnly(
+                    evasionBasisPoints?.ToArray()
+                        ?? throw new ArgumentNullException(nameof(evasionBasisPoints))
                 );
                 DecoyLossProbabilities = Array.AsReadOnly(
                     decoyLossProbabilities?.ToArray() ?? new double[DiversionProbabilities.Count]
                 );
                 OfficerSurvivalModifiers = Array.AsReadOnly(
                     officerSurvivalModifiers?.ToArray()
-                        ?? Enumerable.Repeat(1d, EvasionPercentages.Count).ToArray()
+                        ?? Enumerable.Repeat(1d, EvasionBasisPoints.Count).ToArray()
                 );
                 if (
                     DecoyLossProbabilities.Count != DiversionProbabilities.Count
@@ -446,14 +449,18 @@ namespace Rebellion.Gameplay
                 )
                     throw new ArgumentOutOfRangeException(nameof(decoyLossProbabilities));
                 if (
-                    OfficerSurvivalModifiers.Count != EvasionPercentages.Count
+                    OfficerSurvivalModifiers.Count != EvasionBasisPoints.Count
                     || OfficerSurvivalModifiers.Any(value => value < 0 || value > 1)
                 )
                     throw new ArgumentOutOfRangeException(nameof(officerSurvivalModifiers));
                 if (DiversionProbabilities.Any(value => value < 0 || value > 1))
                     throw new ArgumentOutOfRangeException(nameof(diversionProbabilities));
-                if (EvasionPercentages.Any(value => value < 0 || value > 100))
-                    throw new ArgumentOutOfRangeException(nameof(evasionPercentages));
+                if (
+                    EvasionBasisPoints.Any(value =>
+                        value < 0 || value > _guaranteedEvasionBasisPoints
+                    )
+                )
+                    throw new ArgumentOutOfRangeException(nameof(evasionBasisPoints));
             }
 
             /// <summary>
@@ -463,7 +470,7 @@ namespace Rebellion.Gameplay
             /// <param name="officerCount">The expected number of primary officers.</param>
             internal void ValidateDimensions(IReadOnlyList<int> decoyIndexes, int officerCount)
             {
-                if (EvasionPercentages.Count != officerCount)
+                if (EvasionBasisPoints.Count != officerCount)
                     throw new ArgumentException("Defender officer probabilities must align.");
                 foreach (int index in decoyIndexes)
                     if (index < 0 || index >= DiversionProbabilities.Count)
@@ -580,27 +587,27 @@ namespace Rebellion.Gameplay
             /// <summary>
             /// Copies a shared per-officer evasion vector.
             /// </summary>
-            /// <param name="percentages">The evasion percentage against every defender.</param>
+            /// <param name="basisPoints">The per-officer evasion chances in basis points.</param>
             /// <returns>The immutable evasion vector.</returns>
-            internal static EvasionTotals Create(IReadOnlyList<int> percentages) =>
-                new EvasionTotals(percentages.Select(value => (long)value).ToArray());
+            internal static EvasionTotals Create(IReadOnlyList<int> basisPoints) =>
+                new EvasionTotals(basisPoints.Select(value => (long)value).ToArray());
 
             /// <summary>
             /// Adds one defender's officer-evasion values.
             /// </summary>
-            /// <param name="percentages">The defender's indexed evasion percentages.</param>
+            /// <param name="basisPoints">The defender's indexed evasion chances in basis points.</param>
             /// <returns>A new immutable total vector.</returns>
-            internal EvasionTotals Add(IReadOnlyList<int> percentages)
+            internal EvasionTotals Add(IReadOnlyList<int> basisPoints)
             {
-                if (percentages == null || percentages.Count != _values.Length)
+                if (basisPoints == null || basisPoints.Count != _values.Length)
                     throw new ArgumentException(
                         "Officer probabilities must align.",
-                        nameof(percentages)
+                        nameof(basisPoints)
                     );
 
                 long[] totals = new long[_values.Length];
                 for (int index = 0; index < totals.Length; index++)
-                    totals[index] = _values[index] + percentages[index];
+                    totals[index] = _values[index] + basisPoints[index];
                 return new EvasionTotals(totals);
             }
 
@@ -650,7 +657,7 @@ namespace Rebellion.Gameplay
             /// </summary>
             /// <param name="decoys">The available-decoy bit set.</param>
             /// <param name="detectorCount">The number of active defenders.</param>
-            /// <param name="evasionTotals">Immutable sums of integer evasion percentages.</param>
+            /// <param name="evasionTotals">Immutable sums of evasion chances in basis points.</param>
             /// <param name="uniformEvasion">Whether one fixed evasion vector represents every active-defender subset.</param>
             internal State(
                 BigInteger decoys,
@@ -703,7 +710,7 @@ namespace Rebellion.Gameplay
                 return new State(
                     Decoys,
                     _detectorCount + 1,
-                    _evasionTotals.Add(detector.EvasionPercentages),
+                    _evasionTotals.Add(detector.EvasionBasisPoints),
                     false
                 );
             }
@@ -720,7 +727,10 @@ namespace Rebellion.Gameplay
                 double noLoss = 1;
                 int officer = 0;
                 foreach (long total in _evasionTotals.Values)
-                    noLoss *= total / (100d * _detectorCount) * survivalModifiers[officer++];
+                    noLoss *=
+                        total
+                        / ((double)_guaranteedEvasionBasisPoints * _detectorCount)
+                        * survivalModifiers[officer++];
                 return 1d - noLoss;
             }
 

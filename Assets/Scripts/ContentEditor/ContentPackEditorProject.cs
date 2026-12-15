@@ -795,10 +795,8 @@ public sealed class ContentPackEditorProject : IDisposable
             .ToDictionary(
                 record => record.ID,
                 record =>
-                    record.Element.Element(nameof(OfficerTraitDefinition.DisplayName))?.Value
-                        is { Length: > 0 } displayName
-                        ? displayName
-                        : ContentPackEditorField.FormatName(record.Name.Replace('-', ' ')),
+                    record.AuthoredDisplayName
+                    ?? ContentPackEditorField.FormatName(record.Name.Replace('-', ' ')),
                 StringComparer.Ordinal
             );
 
