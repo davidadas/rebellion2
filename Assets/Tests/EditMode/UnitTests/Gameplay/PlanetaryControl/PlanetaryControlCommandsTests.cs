@@ -355,6 +355,7 @@ namespace Rebellion.Tests.Gameplay
                 result.ObserverFactionInstanceIDs.Contains(spectator.InstanceID)
             );
             Assert.AreEqual(explored, spectator.Fog.Snapshots.Count > 0);
+            Assert.AreEqual(explored, _targetPlanet.WasVisitedBy(spectator.InstanceID));
         }
 
         [Test]
