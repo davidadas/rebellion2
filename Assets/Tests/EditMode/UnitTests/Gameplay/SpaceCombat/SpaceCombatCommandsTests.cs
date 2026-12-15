@@ -5366,6 +5366,35 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
+        public void CompleteTacticalCombat_ConfirmedWithdrawalWithDisabledDrive_MovesTheFleet()
+        {
+            (GameRoot game, SpaceCombatCommands commands, CapitalShip ship) =
+                CreateTacticalEncounter();
+            (Planet destination, _) = CreatePlanet(game, "withdrawal-home", "FNEMP1");
+            Fleet fleet = ship.GetParentOfType<Fleet>();
+            ship.ClearPrimaryWeaponDamage();
+            TacticalCombatSession battle = commands.BeginTacticalCombat();
+            Assert.IsTrue(battle.BeginWithdrawal(battle.PlayerSide));
+            for (int frame = 0; frame < 6000 && !battle.IsComplete; frame++)
+                battle.Advance(50);
+            Assert.IsTrue(battle.IsComplete);
+            CombatUnit escaped = battle.GetUnit(ship.InstanceID);
+            Assert.IsTrue(battle.HasDeparted(escaped));
+            foreach (Hyperdrive drive in ((CapitalShip)escaped.Unit).Hyperdrives)
+                drive.CurrentHealth = 0;
+
+            SpaceCombatResult result = commands
+                .CompleteTacticalCombat(battle)
+                .OfType<SpaceCombatResult>()
+                .Single();
+
+            Assert.Zero(ship.GetOperationalHyperdrive());
+            Assert.That(result.WithdrawnUnits, Does.Contain(ship));
+            Assert.AreSame(destination, fleet.GetParentOfType<Planet>());
+            Assert.IsNotNull(fleet.Movement);
+        }
+
+        [Test]
         public void CompleteTacticalCombat_WithdrawalWithImmobileShip_MovesOnlyEscapedSurvivor()
         {
             (GameRoot game, SpaceCombatCommands commands, CapitalShip attacker) =

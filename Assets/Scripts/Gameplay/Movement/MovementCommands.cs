@@ -579,10 +579,20 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="unit">The unit to move.</param>
         /// <param name="destination">The requested destination.</param>
+        /// <param name="forceInterplanetaryTravel">Whether the caller has already established interplanetary travel.</param>
         /// <returns>True when the movement request was accepted.</returns>
-        internal bool TryRequestMove(IMovable unit, ContainerNode destination)
+        internal bool TryRequestMove(
+            IMovable unit,
+            ContainerNode destination,
+            bool forceInterplanetaryTravel = false
+        )
         {
-            bool accepted = TryRequestMove(unit, destination, out string rejectionReason);
+            bool accepted = TryRequestMove(
+                unit,
+                destination,
+                out string rejectionReason,
+                forceInterplanetaryTravel
+            );
             if (!accepted && rejectionReason != null)
                 GameLogger.Warning($"RequestMove rejected: {rejectionReason}");
             return accepted;
@@ -619,18 +629,20 @@ namespace Rebellion.Gameplay
         /// <param name="unit">The unit to move.</param>
         /// <param name="destination">The requested destination.</param>
         /// <param name="blockadeResults">The enclosing result collection receiving blockade transitions.</param>
+        /// <param name="forceInterplanetaryTravel">Whether the caller has already established interplanetary travel.</param>
         /// <returns>True when the movement request was accepted.</returns>
         internal bool TryRequestMoveWithImmediateBlockadeResults(
             IMovable unit,
             ContainerNode destination,
-            ICollection<GameResult> blockadeResults
+            ICollection<GameResult> blockadeResults,
+            bool forceInterplanetaryTravel = false
         )
         {
             if (blockadeResults == null)
                 throw new ArgumentNullException(nameof(blockadeResults));
 
             int firstPendingResult = _pendingResults.Count;
-            bool moved = TryRequestMove(unit, destination);
+            bool moved = TryRequestMove(unit, destination, forceInterplanetaryTravel);
             if (!moved)
                 return false;
 
@@ -655,11 +667,13 @@ namespace Rebellion.Gameplay
         /// <param name="unit">The unit to move.</param>
         /// <param name="destination">The movement destination.</param>
         /// <param name="rejectionReason">The validation failure, or null when the request is accepted.</param>
+        /// <param name="forceInterplanetaryTravel">Whether the caller has already established interplanetary travel.</param>
         /// <returns>True when the operation succeeds; otherwise false.</returns>
         private bool TryRequestMove(
             IMovable unit,
             ContainerNode destination,
-            out string rejectionReason
+            out string rejectionReason,
+            bool forceInterplanetaryTravel = false
         )
         {
             if (unit == null)
@@ -691,7 +705,9 @@ namespace Rebellion.Gameplay
             }
 
             Planet requestedPlanet = MovementQueries.RequireDestinationPlanet(destination);
-            if (!MovementQueries.CanStartTravel(unit, requestedPlanet))
+            if (
+                !forceInterplanetaryTravel && !MovementQueries.CanStartTravel(unit, requestedPlanet)
+            )
             {
                 rejectionReason =
                     $"{unit.GetDisplayName()} requires working hyperdrives to travel between planets.";
@@ -705,7 +721,13 @@ namespace Rebellion.Gameplay
                 return false;
             }
 
-            bool moved = ExecuteMove(unit, destination, _pendingResults, out rejectionReason);
+            bool moved = ExecuteMove(
+                unit,
+                destination,
+                _pendingResults,
+                out rejectionReason,
+                forceInterplanetaryTravel: forceInterplanetaryTravel
+            );
             if (moved && unit is Fleet fleet)
                 fleet.Waypoints.Clear();
             return moved;
