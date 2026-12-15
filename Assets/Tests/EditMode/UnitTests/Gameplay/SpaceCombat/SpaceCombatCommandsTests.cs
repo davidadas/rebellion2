@@ -66,15 +66,8 @@ namespace Rebellion.Tests.Gameplay
                 if (damage.HullAfter > 0)
                 {
                     Assert.Greater(damage.Ship.NextRepairTick, game.CurrentTick);
-                    foreach (
-                        var change in damage.ComponentDamage ?? Array.Empty<ComponentDamageResult>()
-                    )
-                    {
-                        ShipComponent part = damage
-                            .Ship.GetInstalledComponents()
-                            .Single(component => component.ComponentID == change.ComponentID);
-                        Assert.AreEqual(change.CurrentHealth, part.CurrentHealth ?? part.Health);
-                    }
+                    Assert.IsNull(damage.ComponentDamage);
+                    Assert.IsFalse(damage.Ship.HasDamagedComponents);
                 }
             }
             CombatUnitSnapshot empireShipSnapshot = combatResult.AttackingUnits.Single(unit =>
@@ -5044,8 +5037,14 @@ namespace Rebellion.Tests.Gameplay
                 CreateTacticalEncounter();
             Fleet fleet = attacker.GetParentOfType<Fleet>();
             TacticalCombatSession battle = commands.BeginTacticalCombat();
-            battle.GetUnit(attacker.InstanceID).ApplyHullLoss(100);
+            CombatUnit combatant = battle.GetUnit(attacker.InstanceID);
+            combatant.ApplyHullLoss(100);
+            TacticalCombatDamage.ApplyComponentEvent(combatant, TacticalShipSystem.Weapons, false);
             Assert.AreEqual(1000, attacker.CurrentHullStrength);
+            Assert.AreEqual(
+                1,
+                TacticalTestData.ComponentDamage(attacker, TacticalShipSystem.Weapons)
+            );
             Assert.IsTrue(battle.RequestImmediateResult());
             battle.Advance(0);
 
@@ -5059,7 +5058,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(900, damage.HullAfter);
             Assert.AreEqual(900, attacker.CurrentHullStrength);
             Assert.AreEqual(
-                1,
+                2,
                 TacticalTestData.ComponentDamage(attacker, TacticalShipSystem.Weapons)
             );
             Assert.AreEqual(

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
 using Rebellion.Game;
+using Rebellion.Game.Combat;
 using Rebellion.Game.Messages;
 using Rebellion.Game.Results;
 using Rebellion.Game.ShipComponents;
@@ -28,7 +29,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void Resolve_ExistingWeaponDamage_ReducesFireAndExportsChangedComponentHealth()
+        public void Resolve_ExistingWeaponDamage_ReducesFireAndKeepsNewDamageLocal()
         {
             CapitalShip attacker = CreateShip("attacker", 100, 100);
             CapitalShip target = CreatePassiveTarget("target", 1000);
@@ -52,76 +53,9 @@ namespace Rebellion.Tests.Gameplay
 
             ShipDamageResult damage = result.ShipDamage.Single(item => item.Ship == target);
             Assert.That(damage.HullAfter, Is.GreaterThan(980).And.LessThan(1000));
-            ComponentDamageResult change = damage.ComponentDamage.Single(part =>
-                part.ComponentID == "turret"
-            );
-            Assert.That(
-                damage.ComponentDamage.Any(part => part.ComponentID == "tractor"),
-                Is.False
-            );
-            Assert.AreEqual(75, change.CurrentHealth);
+            Assert.IsNull(damage.ComponentDamage);
             Assert.IsNull(mountUnderFire.CurrentHealth);
             Assert.AreEqual(75, tractor.CurrentHealth);
-        }
-
-        [TestCase(0)]
-        [TestCase(1)]
-        [TestCase(2)]
-        public void Resolve_TractorBeamHit_SharesDeliveredDamageAcrossWorkingBeams(
-            double multiplier
-        )
-        {
-            CapitalShip attacker = CreateShip("attacker", 100, 10);
-            foreach (var (_, bank) in attacker.Components.EnumerateWeaponBanks())
-                bank.Projectile.DamageFactors = new ProjectileDamageFactors
-                {
-                    Subsystem = multiplier,
-                };
-
-            CapitalShip target = CreatePassiveTarget("target", 1000);
-            var firstBeam = new TractorBeam { ComponentID = "tractor-a", Power = 10 };
-            var secondBeam = new TractorBeam
-            {
-                ComponentID = "tractor-b",
-                Power = 10,
-                Health = 200,
-            };
-            target.Components.Items.Add(firstBeam);
-            target.Components.Items.Add(secondBeam);
-
-            SpaceCombatResult result = ResolveSingleStep(
-                CreateConfig(),
-                new[] { attacker },
-                Array.Empty<Starfighter>(),
-                new[] { target },
-                Array.Empty<Starfighter>(),
-                random: new FixedCombatRNG(85)
-            );
-
-            ShipDamageResult damage = result.ShipDamage.Single(item => item.Ship == target);
-            Assert.AreEqual(990, damage.HullAfter);
-            if (multiplier == 0)
-            {
-                Assert.IsNull(damage.ComponentDamage);
-                return;
-            }
-
-            Assert.That(damage.ComponentDamage, Has.Length.EqualTo(2));
-            double damagePerBeam = 10 * multiplier / 2;
-            Assert.AreEqual(
-                firstBeam.Health - damagePerBeam,
-                damage
-                    .ComponentDamage.Single(part => part.ComponentID == firstBeam.ComponentID)
-                    .CurrentHealth
-            );
-            Assert.AreEqual(
-                secondBeam.Health - damagePerBeam,
-                damage
-                    .ComponentDamage.Single(part => part.ComponentID == secondBeam.ComponentID)
-                    .CurrentHealth
-            );
-            Assert.IsNull(firstBeam.CurrentHealth);
-            Assert.IsNull(secondBeam.CurrentHealth);
         }
 
         [TestCase(0.0, 1000)]
@@ -158,79 +92,80 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsNull(damage?.ComponentDamage);
         }
 
-        [TestCase(0, 100)]
-        [TestCase(60, 0)]
-        [TestCase(75, 0)]
-        [TestCase(94, 0)]
-        public void Resolve_ZeroSubsystemFactor_LeavesShieldsWeaponsAndEnginesUndamaged(
-            int roll,
-            int shields
-        )
-        {
-            CapitalShip attacker = CreateShip("attacker", 100, 10);
-            foreach (var (_, bank) in attacker.Components.EnumerateWeaponBanks())
-                bank.Projectile.DamageFactors = new ProjectileDamageFactors { Subsystem = 0 };
-            CapitalShip target = CreatePassiveTarget("target", 1000);
-            target.MaxShieldStrength = shields;
-            target.SublightEngine = new SublightEngine();
-            target.Components.Hardpoints.Add(new Hardpoint());
-
-            SpaceCombatResult result = ResolveSingleStep(
-                CreateConfig(),
-                new[] { attacker },
-                Array.Empty<Starfighter>(),
-                new[] { target },
-                Array.Empty<Starfighter>(),
-                random: new FixedCombatRNG(roll)
-            );
-
-            if (shields == 0)
-                Assert.AreEqual(
-                    990,
-                    result.ShipDamage.Single(item => item.Ship == target).HullAfter
-                );
-            Assert.IsFalse(result.ShipDamage.Any(item => item.ComponentDamage is { Length: > 0 }));
-        }
-
         [Test]
-        public void Resolve_HyperdriveHit_DamagesPrimaryBeforeBackup()
+        public void ApplyHyperdriveHit_TwoWorkingDrives_DamagesPrimaryBeforeBackup()
         {
-            CapitalShip attacker = CreateShip("attacker", 100, 10);
-            CapitalShip target = CreatePassiveTarget("target", 1000);
-            var primary = new Hyperdrive
-            {
-                ComponentID = "primary",
-                Rating = 80,
-                Health = 20,
-            };
-            var backup = new Hyperdrive
-            {
-                ComponentID = "backup",
-                Rating = 140,
-                Health = 20,
-            };
-            target.Hyperdrives = new[] { primary, backup };
+            var primary = new Hyperdrive { Rating = 80, Health = 20 };
+            var backup = new Hyperdrive { Rating = 140, Health = 20 };
+            var components = new ShipComponentCollection();
+            components.Items.AddRange(new[] { primary, backup });
+            var damage = new SpaceCombatComponentDamage(components, detached: true);
 
-            SpaceCombatResult result = ResolveSingleStep(
-                CreateConfig(),
-                new[] { attacker },
-                Array.Empty<Starfighter>(),
-                new[] { target },
-                Array.Empty<Starfighter>(),
-                random: new FixedCombatRNG(99)
-            );
+            damage.ApplyHyperdriveHit(10);
+            Assert.IsTrue(damage.IsOperational(primary));
 
-            ShipDamageResult damage = result.ShipDamage.Single(item => item.Ship == target);
-            Assert.AreEqual(990, damage.HullAfter);
-            ComponentDamageResult change = damage.ComponentDamage.Single();
-            Assert.AreEqual(primary.ComponentID, change.ComponentID);
-            Assert.AreEqual(10, change.CurrentHealth);
+            damage.ApplyHyperdriveHit(10);
+            Assert.IsFalse(damage.IsOperational(primary));
+            Assert.IsTrue(damage.HasWorkingDrive);
+
+            damage.ApplyHyperdriveHit(20);
+            Assert.IsFalse(damage.HasWorkingDrive);
+
             Assert.IsNull(primary.CurrentHealth);
             Assert.IsNull(backup.CurrentHealth);
         }
 
+        [TestCase(99, 1, false, false)]
+        [TestCase(99, 0, false, true)]
+        [TestCase(99, 0.05, false, true)]
+        [TestCase(99, 0.15, false, false)]
+        [TestCase(99, 1, true, true)]
+        [TestCase(85, 1, false, true)]
+        public void Resolve_SubsystemHit_WithdrawalRequiresAWorkingHyperdrive(
+            int damageRoll,
+            double subsystemFactor,
+            bool backupDrive,
+            bool escapes
+        )
+        {
+            CapitalShip attacker = CreateShip("attacker", 10000, 20);
+            foreach (var (_, bank) in attacker.Components.EnumerateWeaponBanks())
+                bank.Projectile.DamageFactors = new ProjectileDamageFactors
+                {
+                    Subsystem = subsystemFactor,
+                };
+            CapitalShip target = CreateShip("target", 1000, 2);
+            attacker.SublightSpeed = target.SublightSpeed = 4;
+            var primary = new Hyperdrive { Rating = 80, Health = 2 };
+            target.Hyperdrives = backupDrive
+                ? new[]
+                {
+                    primary,
+                    new Hyperdrive { Rating = 140, Health = 2 },
+                }
+                : new[] { primary };
+            GameConfig.SpaceCombatConfig config = CreateConfig();
+            config.AutoResolveStagnationIterations = 3;
+            config.AutoResolveRetreatStrengthRatio = 0.25;
+
+            SpaceCombatResult result = Resolve(
+                config,
+                new[] { attacker },
+                Array.Empty<Starfighter>(),
+                new[] { target },
+                Array.Empty<Starfighter>(),
+                defenderCanWithdraw: true,
+                random: new FixedCombatRNG(damageRoll),
+                attackerHasInitiative: true
+            );
+
+            (int hullAfter, bool withdrew) = GetShipOutcome(result, target);
+            Assert.AreEqual(escapes, withdrew);
+            Assert.AreEqual(escapes ? 980 : 0, hullAfter);
+        }
+
         [Test]
-        public void Resolve_ShieldGeneratorDamageWithFullHull_MarksReportUnitDamaged()
+        public void Resolve_TemporaryShieldGeneratorDamage_LeavesCampaignReportUndamaged()
         {
             CapitalShip attacker = CreateShip("attacker", 100, 100);
             attacker.WeaponRecharge = 20;
@@ -246,11 +181,10 @@ namespace Rebellion.Tests.Gameplay
                 random: new FixedCombatRNG(0)
             );
 
-            ShipDamageResult damage = result.ShipDamage.Single(item => item.Ship == target);
-            Assert.AreEqual(damage.HullBefore, damage.HullAfter);
-            Assert.IsNotEmpty(damage.ComponentDamage);
+            Assert.IsEmpty(result.ShipDamage);
+            Assert.IsNull(target.ShieldGenerator.CurrentHealth);
             CombatReport report = CombatReport.Capture(result, null, null, null);
-            Assert.IsTrue(report.DefendingUnits.Single().Damaged);
+            Assert.IsFalse(report.DefendingUnits.Single().Damaged);
         }
 
         [TestCase(10, 100)]
@@ -1101,16 +1035,24 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(90, GetShipOutcome(result, target).HullAfter);
         }
 
-        [TestCase(100, 6)]
-        [TestCase(0, 3)]
+        [TestCase(100, 1, 6, SpaceCombatResult.SideOutcome.Withdrawn)]
+        [TestCase(0, 1, 3, SpaceCombatResult.SideOutcome.Withdrawn)]
+        [TestCase(0, 0, 4, SpaceCombatResult.SideOutcome.Active)]
         public void Resolve_ShieldSystemHits_ReduceRechargeUntilStrengthIsSuppressed(
             int roll,
-            int expectedIterations
+            double subsystemFactor,
+            int expectedIterations,
+            SpaceCombatResult.SideOutcome expectedOutcome
         )
         {
             CapitalShip attacker = CreateShip("attacker", 100, 10);
             attacker.MaxShieldStrength = 1000;
             attacker.ShieldRechargeRate = 1000;
+            foreach (var (_, bank) in attacker.Components.EnumerateWeaponBanks())
+                bank.Projectile.DamageFactors = new ProjectileDamageFactors
+                {
+                    Subsystem = subsystemFactor,
+                };
             CapitalShip target = CreateShip("target", 100, 10);
             target.MaxShieldStrength = 100;
             target.ShieldRechargeRate = 20;
@@ -1130,7 +1072,7 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.AreEqual(expectedIterations, result.IterationsCompleted);
             Assert.AreEqual(100, GetShipOutcome(result, target).HullAfter);
-            Assert.AreEqual(SpaceCombatResult.SideOutcome.Withdrawn, result.DefenderOutcome);
+            Assert.AreEqual(expectedOutcome, result.DefenderOutcome);
         }
 
         [Test]
