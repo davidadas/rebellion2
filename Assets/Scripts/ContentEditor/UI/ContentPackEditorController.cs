@@ -2150,6 +2150,27 @@ public sealed class ContentPackEditorController : MonoBehaviour
                 }
 
                 bool persist = !project.IsDirty;
+                IEnumerable<(ContentPackEditorField Field, IEnumerable<string> Values)> listValues =
+                    null;
+                if (
+                    effect == ContentEditorArtworkEffect.Damage
+                    && images.Count > 0
+                    && drafts.Any(draft =>
+                        draft != null
+                        && ContentEditorGameplayArtworkOrder.HasForegroundEffect(draft.Layers)
+                    )
+                    && ContentEditorGameplayArtworkOrder.GetDamagePromotion(record)
+                        is { } promotedOrder
+                )
+                    listValues = new[]
+                    {
+                        (
+                            record.GetField(
+                                nameof(Rebellion.SceneGraph.BaseGameEntity.ArtworkLayerOrder)
+                            ),
+                            (IEnumerable<string>)promotedOrder
+                        ),
+                    };
                 ApplyGeneratedArtwork(
                     $"Save {effect.ToString().ToLowerInvariant()} artwork",
                     images,
@@ -2157,7 +2178,8 @@ public sealed class ContentPackEditorController : MonoBehaviour
                     layerSourcesToSave.ToDictionary(
                         address => address,
                         address => pendingLayerSources[address]
-                    )
+                    ),
+                    listValues
                 );
                 string saved = generate
                     ? $"Generated {images.Count} travel {(images.Count == 1 ? "image" : "images")}."
@@ -2406,11 +2428,13 @@ public sealed class ContentPackEditorController : MonoBehaviour
     /// <param name="images">The previewed images and their destination fields.</param>
     /// <param name="persist">Whether the current project can be saved with this change.</param>
     /// <param name="layerSources">New source images owned by the same artwork edit.</param>
+    /// <param name="listValues">Ordered definition values changed by the same artwork edit.</param>
     private void ApplyGeneratedArtwork(
         string description,
         IReadOnlyList<(ContentPackEditorField Field, byte[] Png, string Layers)> images,
         bool persist,
-        IReadOnlyDictionary<string, byte[]> layerSources = null
+        IReadOnlyDictionary<string, byte[]> layerSources = null,
+        IEnumerable<(ContentPackEditorField Field, IEnumerable<string> Values)> listValues = null
     )
     {
         IReadOnlyList<ContentPackEditorCatalog> catalogs = project.GetCatalogs();
@@ -2420,7 +2444,8 @@ public sealed class ContentPackEditorController : MonoBehaviour
                 project,
                 description,
                 images,
-                layerSources
+                layerSources,
+                listValues
             );
         }
         catch

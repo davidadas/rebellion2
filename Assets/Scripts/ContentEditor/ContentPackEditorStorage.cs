@@ -1127,11 +1127,13 @@ public static class ContentPackEditorStorage
     /// <param name="description">The operation shown in the edit menu.</param>
     /// <param name="images">The generated images and their destination fields.</param>
     /// <param name="layerSources">New source images to keep with the same edit.</param>
+    /// <param name="listValues">Ordered definition values changed by the same artwork edit.</param>
     internal static void ApplyGeneratedArtwork(
         ContentPackEditorProject project,
         string description,
         IReadOnlyList<(ContentPackEditorField Field, byte[] Png, string Layers)> images,
-        IEnumerable<KeyValuePair<string, byte[]>> layerSources
+        IEnumerable<KeyValuePair<string, byte[]>> layerSources,
+        IEnumerable<(ContentPackEditorField Field, IEnumerable<string> Values)> listValues = null
     )
     {
         project.ApplyEdit(
@@ -1141,6 +1143,9 @@ public static class ContentPackEditorStorage
                 if (layerSources != null)
                     foreach (var source in layerSources)
                         StoreArtworkLayerSource(project, source.Key, source.Value);
+                if (listValues != null)
+                    foreach (var update in listValues)
+                        project.SetFieldValues(update.Field, update.Values);
                 foreach (var image in images)
                 {
                     string address = WriteGeneratedPng(

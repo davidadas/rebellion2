@@ -14,6 +14,7 @@ internal sealed class ContentEditorShipArtworkVariants
     private readonly Vector2Int size;
     private readonly ContentEditorArtworkEffectStyle style;
     private readonly string recipe;
+    private readonly bool hasForegroundDamage;
     private readonly Dictionary<string, byte[]> sources = new(StringComparer.Ordinal);
 
     /// <summary>
@@ -77,6 +78,9 @@ internal sealed class ContentEditorShipArtworkVariants
             }
             portable.Layers.Add(layer);
         }
+        hasForegroundDamage =
+            style == ContentEditorArtworkEffectStyle.Damage
+            && ContentEditorGameplayArtworkOrder.HasForegroundEffect(portable.Layers);
         recipe = JsonUtility.ToJson(portable);
     }
 
@@ -152,11 +156,24 @@ internal sealed class ContentEditorShipArtworkVariants
             .SelectMany(template => template.sources)
             .GroupBy(pair => pair.Key)
             .Select(group => group.First());
+        IEnumerable<(ContentPackEditorField Field, IEnumerable<string> Values)> listValues = null;
+        if (
+            templates.Any(template => template.hasForegroundDamage)
+            && ContentEditorGameplayArtworkOrder.GetDamagePromotion(source) is { } promotedOrder
+        )
+            listValues = new[]
+            {
+                (
+                    source.GetField(nameof(Rebellion.SceneGraph.BaseGameEntity.ArtworkLayerOrder)),
+                    (IEnumerable<string>)promotedOrder
+                ),
+            };
         ContentPackEditorStorage.ApplyGeneratedArtwork(
             project,
             "Apply effects to all cards",
             images,
-            layerSources
+            layerSources,
+            listValues
         );
         return images.Count;
     }

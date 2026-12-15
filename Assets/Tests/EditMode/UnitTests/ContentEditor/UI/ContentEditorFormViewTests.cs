@@ -8314,6 +8314,51 @@ namespace Rebellion.Tests.ContentEditor.UI
                 Assert.AreSame(assets.GetTexture(address), background.texture, background.name);
         }
 
+        [TestCase("CapitalShip")]
+        [TestCase("Starfighter")]
+        public void Render_ShipLargeTravel_UsesTheAuthoredTravelFrame(string kind)
+        {
+            SetGameplayWindowBackgrounds();
+            ContentPackEditorRecord unit = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .First(record => record.Kind == kind && record.Catalog.Faction == "Alliance");
+            SelectRecord(unit);
+            RenderSection("Artwork");
+            view.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "UnitArtworkSize1")
+                .onClick.Invoke();
+
+            const string prefix = "ArticleImageTemplate-State-Travel-";
+            RawImage[] images = view.GetComponentsInChildren<RawImage>();
+            RawImage backing = images.Single(image => image.name == prefix + "Backing");
+            RawImage entity = images.Single(image => image.name == prefix + "Entity");
+            RawImage travel = images.Single(image => image.name == prefix + "Overlay-0");
+            RectInt bounds = UILayout.GetSourceRect(backing.rectTransform);
+            ContentPackEditorFieldMetadata.TryGetExpectedImageDimensions(
+                unit.GetField("InTransitImagePath"),
+                out Vector2Int expected
+            );
+
+            Assert.That(
+                bounds.width / (float)bounds.height,
+                Is.EqualTo(expected.x / (float)expected.y).Within(0.02f)
+            );
+            Assert.AreEqual(new Rect(0, 0, 1, 1), entity.uvRect);
+            Assert.AreEqual(new Rect(0, 0, 1, 1), travel.uvRect);
+            RectInt entityBounds = UILayout.GetSourceRect(entity.rectTransform);
+            RectInt travelBounds = UILayout.GetSourceRect(travel.rectTransform);
+            Assert.AreEqual(bounds, travelBounds);
+            if (kind == "CapitalShip")
+                Assert.AreEqual(bounds, entityBounds);
+            else
+            {
+                Assert.Less(entityBounds.height, bounds.height);
+                Assert.That(entityBounds.center.x, Is.EqualTo(bounds.center.x).Within(0.5f));
+                Assert.That(entityBounds.center.y, Is.EqualTo(bounds.center.y).Within(0.5f));
+            }
+        }
+
         [TestCase("FleetWindow", "DetailItemsScrollArea", 0)]
         [TestCase("BattleAlertWindow", "ResultRowsScrollArea", 2)]
         public void Render_ShipGameplayStates_AfterWindowPreviewScroll_PreservesBackgroundCrop(
