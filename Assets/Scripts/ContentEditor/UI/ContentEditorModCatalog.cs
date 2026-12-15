@@ -244,6 +244,24 @@ internal static class ContentEditorModCatalog
             .FirstOrDefault();
 
     /// <summary>
+    /// Finds the package and release identified by an exact distribution dependency.
+    /// </summary>
+    /// <param name="catalog">The available package listings.</param>
+    /// <param name="reference">The package identity and distribution version.</param>
+    /// <returns>The matching listing and release, or a pair of null values when absent.</returns>
+    internal static (
+        ThunderstorePackage Package,
+        ThunderstorePackageVersion Version
+    ) FindPackageRelease(IReadOnlyList<ThunderstorePackage> catalog, string reference) =>
+        catalog
+            .SelectMany(package =>
+                package.versions.Select(version => (Package: package, Version: version))
+            )
+            .FirstOrDefault(item =>
+                item.Package.full_name + "-" + item.Version.version_number == reference
+            );
+
+    /// <summary>
     /// Evaluates a package's recorded installation and publication state.
     /// </summary>
     /// <param name="entry">The combined catalog entry.</param>
