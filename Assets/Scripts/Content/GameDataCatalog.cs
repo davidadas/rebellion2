@@ -527,13 +527,6 @@ public sealed class GameDataCatalog
             }
         }
 
-        foreach (OfficerTraitDefinition trait in traits)
-        foreach (string legacyID in trait.LegacyIDs ?? Enumerable.Empty<string>())
-            if (string.IsNullOrWhiteSpace(legacyID) || !traitsByID.TryAdd(legacyID, trait))
-                throw new InvalidDataException(
-                    $"Officer trait '{trait.ID}' declares an invalid or duplicate legacy ID '{legacyID}'."
-                );
-
         foreach (Officer officer in officers)
         {
             if (officer == null)
@@ -541,14 +534,11 @@ public sealed class GameDataCatalog
             HashSet<string> discoveredTraits = new HashSet<string>(StringComparer.Ordinal);
             foreach (string traitID in officer.Traits ?? new List<string>())
             {
-                if (
-                    traitID == null
-                    || !traitsByID.TryGetValue(traitID, out OfficerTraitDefinition definition)
-                )
+                if (!traitsByID.ContainsKey(traitID))
                     throw new InvalidDataException(
                         $"Officer '{officer.InstanceID}' references missing trait '{traitID}'."
                     );
-                if (!discoveredTraits.Add(definition.ID))
+                if (!discoveredTraits.Add(traitID))
                     throw new InvalidDataException(
                         $"Officer '{officer.InstanceID}' contains duplicate trait '{traitID}'."
                     );
@@ -577,13 +567,7 @@ public sealed class GameDataCatalog
                 OfficerTraitGrant grant in officer.TraitGrants ?? new List<OfficerTraitGrant>()
             )
             {
-                if (
-                    grant?.TraitID == null
-                    || !_officerTraitsByID.TryGetValue(
-                        grant.TraitID,
-                        out OfficerTraitDefinition definition
-                    )
-                )
+                if (grant == null || !_officerTraitsByID.ContainsKey(grant.TraitID))
                     throw new InvalidDataException(
                         $"Officer '{officer.InstanceID}' contains an invalid trait grant."
                     );
@@ -591,7 +575,7 @@ public sealed class GameDataCatalog
                     throw new InvalidDataException(
                         $"Officer '{officer.InstanceID}' contains a trait grant without a source."
                     );
-                if (!discoveredGrants.Add((definition.ID, grant.SourceID)))
+                if (!discoveredGrants.Add((grant.TraitID, grant.SourceID)))
                     throw new InvalidDataException(
                         $"Officer '{officer.InstanceID}' contains a duplicate trait grant."
                     );

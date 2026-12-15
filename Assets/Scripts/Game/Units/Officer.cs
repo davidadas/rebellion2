@@ -670,27 +670,6 @@ namespace Rebellion.Game.Units
         {
             _traitDefinitions =
                 traitDefinitions ?? throw new ArgumentNullException(nameof(traitDefinitions));
-            if (Traits != null)
-                for (int index = 0; index < Traits.Count; index++)
-                    if (
-                        Traits[index] is string traitID
-                        && _traitDefinitions.TryGetValue(
-                            traitID,
-                            out OfficerTraitDefinition definition
-                        )
-                    )
-                        Traits[index] = definition.ID;
-            foreach (
-                OfficerTraitGrant grant in TraitGrants ?? Enumerable.Empty<OfficerTraitGrant>()
-            )
-                if (
-                    grant?.TraitID != null
-                    && _traitDefinitions.TryGetValue(
-                        grant.TraitID,
-                        out OfficerTraitDefinition definition
-                    )
-                )
-                    grant.TraitID = definition.ID;
         }
 
         /// <summary>
@@ -738,7 +717,7 @@ namespace Rebellion.Game.Units
         /// <returns>True when a new grant was recorded; otherwise false.</returns>
         internal bool GrantTrait(string traitID, string sourceID)
         {
-            traitID = RequireTraitDefinition(traitID).ID;
+            RequireTraitDefinition(traitID);
             if (string.IsNullOrWhiteSpace(sourceID))
                 throw new ArgumentException(
                     "A trait grant requires a source ID.",
@@ -764,7 +743,7 @@ namespace Rebellion.Game.Units
         /// <returns>True when an existing grant was removed; otherwise false.</returns>
         internal bool RevokeTrait(string traitID, string sourceID)
         {
-            traitID = RequireTraitDefinition(traitID).ID;
+            RequireTraitDefinition(traitID);
             if (string.IsNullOrWhiteSpace(sourceID))
                 throw new ArgumentException(
                     "A trait grant requires a source ID.",

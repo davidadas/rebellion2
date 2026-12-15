@@ -24,12 +24,6 @@ namespace Rebellion.Game.Units
 
         public string DisplayImagePath { get; set; }
 
-        /// <summary>
-        /// Former identifiers resolved to this trait when loading existing references.
-        /// </summary>
-        [PersistableCollectionItem(Name = "ID")]
-        public List<string> LegacyIDs { get; set; } = new();
-
         public List<OfficerTraitModifier> Modifiers
         {
             get => _modifiers;
