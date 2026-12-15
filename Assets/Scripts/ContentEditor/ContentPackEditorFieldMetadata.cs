@@ -481,7 +481,7 @@ internal static class ContentPackEditorFieldMetadata
                 is nameof(OfficerTraitStat.EscapeChance)
                     or nameof(OfficerTraitStat.CaptureEvasionChance)
                     or nameof(OfficerTraitStat.OfficerMissionSuccessChance)
-                    or nameof(OfficerTraitStat.TeamFoilChance);
+                    or nameof(OfficerTraitStat.MissionFoilChance);
             return field.MemberName switch
             {
                 "Stat" => "The value adjusted while the trait is active.",

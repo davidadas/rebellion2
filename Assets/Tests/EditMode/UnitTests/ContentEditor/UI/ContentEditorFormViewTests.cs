@@ -3812,7 +3812,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         [TestCase("Escape chance", "EscapeChance")]
         [TestCase("Capture evasion chance", "CaptureEvasionChance")]
         [TestCase("Officer mission success chance", "OfficerMissionSuccessChance")]
-        [TestCase("Team foil chance", "TeamFoilChance")]
+        [TestCase("Mission foil chance", "MissionFoilChance")]
         public void Render_TraitChanceStat_WritesTheSelectedStatID(string label, string statID)
         {
             ContentPackEditorRecord trait = project.AddTrait(

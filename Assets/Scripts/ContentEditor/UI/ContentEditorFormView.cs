@@ -6846,7 +6846,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             "Escape chance affects the officer while held prisoner.\n"
                 + "Capture evasion chance affects the officer when intercepted.\n"
                 + "Officer mission success chance affects the officer's own objective roll.\n"
-                + "Team foil chance affects each defender's check against the main mission team. "
+                + "Mission foil chance affects each defender's check against the main mission team. "
                 + "The team's officer modifiers are averaged. Lower is better."
         );
         if (hasScopeColumn)

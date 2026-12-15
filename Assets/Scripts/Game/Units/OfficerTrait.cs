@@ -133,7 +133,7 @@ namespace Rebellion.Game.Units
         EscapeChance,
         CaptureEvasionChance,
         OfficerMissionSuccessChance,
-        TeamFoilChance,
+        MissionFoilChance,
     }
 
     /// <summary>
