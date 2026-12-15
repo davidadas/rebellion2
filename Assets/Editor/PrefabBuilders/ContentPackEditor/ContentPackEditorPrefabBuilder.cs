@@ -2876,15 +2876,9 @@ public static class ContentPackEditorPrefabBuilder
         likeRect.sizeDelta = new Vector2(55, 32);
         TMP_Text likeCaption = like.GetComponentInChildren<TMP_Text>();
         likeCaption.fontSize = 13;
-        likeCaption.alignment = TextAlignmentOptions.MidlineRight;
+        likeCaption.alignment = TextAlignmentOptions.Center;
         likeCaption.textWrappingMode = TextWrappingModes.NoWrap;
         likeCaption.overflowMode = TextOverflowModes.Ellipsis;
-        likeCaption.rectTransform.offsetMin = new Vector2(28, 0);
-        likeCaption.rectTransform.offsetMax = Vector2.zero;
-        Image thumb = Surface("Thumb", like.transform, ContentEditorColorRole.Text);
-        thumb.sprite = LoadIcon("ThumbsUp");
-        thumb.preserveAspect = true;
-        Rect(thumb.rectTransform, 8, 8, 16, 16);
         like.gameObject.AddComponent<HelpTooltipView>()
             .Configure("Open Thunderstore to like this package.");
         Assign(card, "likeAction", like);
