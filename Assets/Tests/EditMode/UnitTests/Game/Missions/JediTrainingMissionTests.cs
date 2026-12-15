@@ -73,7 +73,7 @@ namespace Rebellion.Tests.Game.Missions
                 ID = "training",
                 Modifiers = new()
                 {
-                    new() { Stat = OfficerTraitStat.MissionSuccessChance, Percent = 25 },
+                    new() { Stat = OfficerTraitStat.OfficerMissionSuccessChance, Percent = 25 },
                 },
             };
             _student.BindTraitDefinitions(

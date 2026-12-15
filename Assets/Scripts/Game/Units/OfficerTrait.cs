@@ -116,7 +116,7 @@ namespace Rebellion.Game.Units
     }
 
     /// <summary>
-    /// Identifies an officer value that a trait can adjust.
+    /// Identifies a value an officer trait can adjust.
     /// </summary>
     public enum OfficerTraitStat
     {
@@ -130,10 +130,10 @@ namespace Rebellion.Game.Units
         FacilityResearch,
         PersonnelTravelTime,
         HealingRate,
-        PrisonerEscapeChance,
+        EscapeChance,
         CaptureEvasionChance,
-        MissionSuccessChance,
-        MissionFoilChance,
+        OfficerMissionSuccessChance,
+        TeamFoilChance,
     }
 
     /// <summary>
@@ -146,7 +146,7 @@ namespace Rebellion.Game.Units
     }
 
     /// <summary>
-    /// Defines a signed flat or percentage adjustment to an officer value.
+    /// Defines a signed flat or percentage adjustment from an officer trait.
     /// </summary>
     [PersistableObject(Name = "Modifier")]
     public sealed class OfficerTraitModifier

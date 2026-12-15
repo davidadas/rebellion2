@@ -2138,7 +2138,7 @@ namespace Rebellion.Gameplay
                 if (participants[index] is not Officer officer)
                     continue;
                 (int officerPoints, int officerPercent) = officer.GetTraitModifiers(
-                    OfficerTraitStat.MissionFoilChance
+                    OfficerTraitStat.TeamFoilChance
                 );
                 officerCount++;
                 points += officerPoints;

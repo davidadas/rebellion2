@@ -181,7 +181,7 @@ namespace Rebellion.Gameplay
             int delta = ComputeEscapeDelta(officer, custodyContext);
             double probability = _escapeTable.Lookup(delta);
             double adjustment = officer.GetTraitChanceAdjustment(
-                OfficerTraitStat.PrisonerEscapeChance,
+                OfficerTraitStat.EscapeChance,
                 probability
             );
             double roll = _provider.NextDouble() * 100;

@@ -748,8 +748,8 @@ namespace Rebellion.Tests.Gameplay
                 ID = "covert",
                 Modifiers = new()
                 {
-                    new() { Stat = OfficerTraitStat.MissionSuccessChance, Amount = 20 },
-                    new() { Stat = OfficerTraitStat.MissionFoilChance, Percent = -40 },
+                    new() { Stat = OfficerTraitStat.OfficerMissionSuccessChance, Amount = 20 },
+                    new() { Stat = OfficerTraitStat.TeamFoilChance, Percent = -40 },
                 },
             };
             spy.BindTraitDefinitions(
@@ -792,7 +792,7 @@ namespace Rebellion.Tests.Gameplay
                 ID = "conspicuous",
                 Modifiers = new()
                 {
-                    new() { Stat = OfficerTraitStat.MissionFoilChance, Percent = 1 },
+                    new() { Stat = OfficerTraitStat.TeamFoilChance, Percent = 1 },
                 },
             };
             spy.BindTraitDefinitions(

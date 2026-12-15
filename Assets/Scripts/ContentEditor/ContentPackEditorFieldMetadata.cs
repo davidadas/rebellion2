@@ -367,13 +367,13 @@ internal static class ContentPackEditorFieldMetadata
             bool healing = stat == nameof(OfficerTraitStat.HealingRate);
             bool chance =
                 stat
-                is nameof(OfficerTraitStat.PrisonerEscapeChance)
+                is nameof(OfficerTraitStat.EscapeChance)
                     or nameof(OfficerTraitStat.CaptureEvasionChance)
-                    or nameof(OfficerTraitStat.MissionSuccessChance)
-                    or nameof(OfficerTraitStat.MissionFoilChance);
+                    or nameof(OfficerTraitStat.OfficerMissionSuccessChance)
+                    or nameof(OfficerTraitStat.TeamFoilChance);
             return field.MemberName switch
             {
-                "Stat" => "The officer value adjusted while the trait is active.",
+                "Stat" => "The value adjusted while the trait is active.",
                 "Scope" =>
                     "Whether the modifier affects only this officer or an officer-only travel group.",
                 "Amount" when travel =>

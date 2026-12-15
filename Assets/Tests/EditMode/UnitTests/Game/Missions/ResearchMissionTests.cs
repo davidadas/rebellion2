@@ -312,7 +312,7 @@ namespace Rebellion.Tests.Game.Missions
                 ID = "mission-success",
                 Modifiers = new()
                 {
-                    new() { Stat = OfficerTraitStat.MissionSuccessChance, Amount = points },
+                    new() { Stat = OfficerTraitStat.OfficerMissionSuccessChance, Amount = points },
                 },
             };
             officer.BindTraitDefinitions(

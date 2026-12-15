@@ -681,7 +681,7 @@ namespace Rebellion.Game.Missions
         {
             double traitModifier = participant is Officer officer
                 ? officer.GetTraitChanceAdjustment(
-                    OfficerTraitStat.MissionSuccessChance,
+                    OfficerTraitStat.OfficerMissionSuccessChance,
                     probability
                 )
                 : 0;

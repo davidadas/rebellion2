@@ -243,7 +243,7 @@ namespace Rebellion.Tests.Gameplay
 
         [TestCase(30, false)]
         [TestCase(-30, true)]
-        public void ProcessTick_PrisonerEscapeChanceTrait_AdjustsTheEscapeRoll(
+        public void ProcessTick_EscapeChanceTrait_AdjustsTheEscapeRoll(
             int points,
             bool remainsCaptured
         )
@@ -255,7 +255,7 @@ namespace Rebellion.Tests.Gameplay
                 ID = "escape",
                 Modifiers = new()
                 {
-                    new() { Stat = OfficerTraitStat.PrisonerEscapeChance, Amount = points },
+                    new() { Stat = OfficerTraitStat.EscapeChance, Amount = points },
                 },
             };
             captive.BindTraitDefinitions(

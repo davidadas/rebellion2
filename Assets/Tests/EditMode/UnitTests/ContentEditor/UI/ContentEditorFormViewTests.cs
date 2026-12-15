@@ -3517,6 +3517,30 @@ namespace Rebellion.Tests.ContentEditor.UI
             );
         }
 
+        [TestCase("Escape chance", "EscapeChance")]
+        [TestCase("Capture evasion chance", "CaptureEvasionChance")]
+        [TestCase("Officer mission success chance", "OfficerMissionSuccessChance")]
+        [TestCase("Team foil chance", "TeamFoilChance")]
+        public void Render_TraitChanceStat_WritesTheSelectedStatID(string label, string statID)
+        {
+            ContentPackEditorRecord trait = project.AddTrait(
+                project.GetCatalogs().Single(catalog => catalog.CanAddTrait)
+            );
+            SelectRecord(trait);
+            TMP_Dropdown picker = view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Single(field => field.Field.MemberName == "Stat")
+                .GetComponentInChildren<TMP_Dropdown>();
+            int index = picker.options.FindIndex(option => option.text == label);
+            Assert.That(index, Is.GreaterThanOrEqualTo(0));
+
+            picker.value = index;
+
+            Assert.AreEqual(
+                statID,
+                (string)trait.Element.Element("Modifiers").Element("Modifier").Attribute("Stat")
+            );
+        }
+
         [TestCase("0")]
         [TestCase("-10")]
         public void Render_TraitModifierType_PreservesValueAndSupportsUndo(string value)
