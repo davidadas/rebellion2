@@ -3,11 +3,14 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Xml;
 using System.Xml.Linq;
 using Rebellion.Game;
 using Rebellion.Game.Units;
+using Rebellion.Util.Serialization;
 
 /// <summary>
 /// Checks that a loaded authored scenario can construct and initialize a playable campaign.
@@ -272,7 +275,7 @@ internal static class ContentEditorPackValidator
                 .SelectMany(catalog => catalog.Records)
                 .SelectMany(record => new[] { record }.Concat(record.Planets))
         )
-        foreach (ContentPackEditorField field in record.GetFields())
+        foreach (ContentPackEditorField field in GetValidatedFields(record))
         {
             try
             {
@@ -292,6 +295,118 @@ internal static class ContentEditorPackValidator
         }
         issues.AddRange(GetStartingPlanetErrors(catalogs, factions));
         return issues;
+    }
+
+    /// <summary>
+    /// Finds deprecated read aliases in authored XML before the form can project them into current fields.
+    /// </summary>
+    /// <param name="project">The working project.</param>
+    /// <param name="document">The edited source, or null to check all authored documents.</param>
+    /// <returns>Warnings linking to the exact deprecated elements or attributes.</returns>
+    internal static IReadOnlyList<ContentEditorValidationIssue> GetDeprecatedFieldWarnings(
+        ContentPackEditorProject project,
+        ContentPackEditorDocument document = null
+    )
+    {
+        var aliases = new Dictionary<Type, HashSet<string>>();
+        var warnings = new List<ContentEditorValidationIssue>();
+        foreach (
+            ContentPackEditorDocument source in document == null
+                ? project.Documents
+                : new[] { document }
+        )
+        {
+            if (string.IsNullOrEmpty(source.AuthoredText))
+                continue;
+            XElement root;
+            try
+            {
+                root = XElement.Parse(
+                    XElement.Parse(source.AuthoredText).ToString(),
+                    LoadOptions.SetLineInfo
+                );
+            }
+            catch (XmlException)
+            {
+                continue;
+            }
+            foreach (XElement owner in root.DescendantsAndSelf())
+            {
+                Type type = ContentPackEditorFieldSchema.GetRecordType(owner);
+                if (type == null)
+                    continue;
+                if (!aliases.TryGetValue(type, out HashSet<string> names))
+                {
+                    names = type.GetMembers(
+                            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic
+                        )
+                        .SelectMany(member =>
+                            member.GetCustomAttributes<PersistableReadAliasAttribute>()
+                        )
+                        .Where(alias => alias.Deprecated)
+                        .Select(alias => alias.Name)
+                        .ToHashSet(StringComparer.Ordinal);
+                    aliases.Add(type, names);
+                }
+                foreach (
+                    XElement element in owner
+                        .Elements()
+                        .Where(item => names.Contains(item.Name.LocalName))
+                )
+                    warnings.Add(
+                        CreateDeprecatedFieldWarning(source, element.Name.LocalName, element)
+                    );
+                foreach (
+                    XAttribute attribute in owner
+                        .Attributes()
+                        .Where(item => names.Contains(item.Name.LocalName))
+                )
+                    warnings.Add(
+                        CreateDeprecatedFieldWarning(source, attribute.Name.LocalName, attribute)
+                    );
+            }
+        }
+        return warnings;
+    }
+
+    /// <summary>
+    /// Links a deprecated name to its authored XML position.
+    /// </summary>
+    /// <param name="source">The document containing the deprecated member.</param>
+    /// <param name="name">The deprecated XML name.</param>
+    /// <param name="location">The authored XML node with its line information.</param>
+    /// <returns>The navigable authoring warning.</returns>
+    private static ContentEditorValidationIssue CreateDeprecatedFieldWarning(
+        ContentPackEditorDocument source,
+        string name,
+        IXmlLineInfo location
+    ) =>
+        new(
+            new InvalidDataException(
+                $"{source.DisplayName} · Line {location.LineNumber} · {name} is deprecated."
+            ),
+            source.Address,
+            xmlLocation: (location.LineNumber, location.LinePosition)
+        );
+
+    /// <summary>
+    /// Includes required ship classifications even when the document omits them.
+    /// </summary>
+    /// <param name="record">The authored definition to validate.</param>
+    /// <returns>The fields to validate, including an absent classification for a ship.</returns>
+    private static IEnumerable<ContentPackEditorField> GetValidatedFields(
+        ContentPackEditorRecord record
+    )
+    {
+        IReadOnlyList<ContentPackEditorField> fields = record.GetFields();
+        if (fields.Any(field => field.IsRequiredShipRole))
+            return fields;
+        return record.Kind switch
+        {
+            nameof(Starfighter) => fields.Append(record.GetField(nameof(Starfighter.Role))),
+            nameof(CapitalShip) => fields.Append(record.GetField(nameof(CapitalShip.Roles))),
+            _ => fields,
+        };
     }
 
     /// <summary>

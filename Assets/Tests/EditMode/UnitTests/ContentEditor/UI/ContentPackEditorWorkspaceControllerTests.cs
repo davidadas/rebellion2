@@ -726,21 +726,19 @@ namespace Rebellion.Tests.ContentEditor.UI
             eventSystem.AddComponent<EditModeEventSystem>();
             try
             {
-                ContentPackEditorRecord officer = project
+                ContentPackEditorRecord fighter = project
                     .GetCatalogs()
-                    .First(catalog => catalog.Name == "Officers")
+                    .First(catalog => catalog.Name == "Starfighters")
                     .Records.Last();
                 ContentPackEditorRecord snapshot = new ContentPackEditorRecord(
-                    officer.Catalog,
-                    new XElement(officer.Element)
+                    fighter.Catalog,
+                    new XElement(fighter.Element)
                 );
-                ContentPackEditorField rank = snapshot.GetField("CurrentRank");
+                ContentPackEditorField role = snapshot.GetField("Role");
                 view.RenderValidationIssue(
                     new ContentEditorValidationIssue(
-                        new ArgumentException(
-                            "Officers/OFAL005/Current rank: Choose a listed value."
-                        ),
-                        rank,
+                        new ArgumentException("Starfighter role: Choose a listed value."),
+                        role,
                         "Choose a listed value."
                     )
                 );
@@ -758,7 +756,7 @@ namespace Rebellion.Tests.ContentEditor.UI
 
                 ContentEditorFieldView field =
                     view.GetComponentsInChildren<ContentEditorFieldView>()
-                        .Single(item => item.Field?.MemberName == "CurrentRank");
+                        .Single(item => item.Field?.MemberName == "Role");
                 TMP_Dropdown dropdown = field.GetComponentInChildren<TMP_Dropdown>();
                 Assert.AreSame(dropdown.gameObject, EventSystem.current.currentSelectedGameObject);
                 Assert.IsTrue(field.HasError);

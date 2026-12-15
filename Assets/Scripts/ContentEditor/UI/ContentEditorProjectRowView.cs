@@ -26,10 +26,14 @@ public sealed class ContentEditorProjectRowView : MonoBehaviour
     [SerializeField]
     private Button secondary;
 
+    [SerializeField]
+    private Button extra;
+
     private TMP_Text primaryCaption;
     private TMP_Text secondaryCaption;
     private Action primaryAction;
     private Action secondaryAction;
+    private Action extraAction;
     private bool bound;
 
     /// <summary>
@@ -42,6 +46,8 @@ public sealed class ContentEditorProjectRowView : MonoBehaviour
     /// <param name="onPrimary">The primary action, or null when unavailable.</param>
     /// <param name="secondaryLabel">The optional second action label.</param>
     /// <param name="onSecondary">The optional second action.</param>
+    /// <param name="extraLabel">The optional action label next to the project location.</param>
+    /// <param name="onExtra">The optional action next to the project location.</param>
     internal void Render(
         string name,
         string status,
@@ -49,7 +55,9 @@ public sealed class ContentEditorProjectRowView : MonoBehaviour
         string primaryLabel,
         Action onPrimary,
         string secondaryLabel = null,
-        Action onSecondary = null
+        Action onSecondary = null,
+        string extraLabel = null,
+        Action onExtra = null
     )
     {
         if (!bound)
@@ -58,6 +66,7 @@ public sealed class ContentEditorProjectRowView : MonoBehaviour
             secondaryCaption = secondary.GetComponentInChildren<TMP_Text>(true);
             primary.onClick.AddListener(InvokePrimary);
             secondary.onClick.AddListener(InvokeSecondary);
+            extra.onClick.AddListener(InvokeExtra);
             bound = true;
         }
         title.text = name;
@@ -67,6 +76,9 @@ public sealed class ContentEditorProjectRowView : MonoBehaviour
         secondaryCaption.text = secondaryLabel ?? string.Empty;
         primaryAction = onPrimary;
         secondaryAction = onSecondary;
+        extraAction = onExtra;
+        extra.GetComponentInChildren<TMP_Text>(true).text = extraLabel ?? string.Empty;
+        extra.gameObject.SetActive(onExtra != null);
         primary.interactable = onPrimary != null;
         secondary.interactable = onSecondary != null;
         secondary.gameObject.SetActive(onSecondary != null);
@@ -88,7 +100,14 @@ public sealed class ContentEditorProjectRowView : MonoBehaviour
         );
         UILayout.SetSourceRect(title.rectTransform, 16, 16, textWidth, 24);
         UILayout.SetSourceRect(summary.rectTransform, 16, 44, textWidth, 20);
-        UILayout.SetSourceRect(detail.rectTransform, 16, 76, width - 32, 20);
+        UILayout.SetSourceRect(
+            detail.rectTransform,
+            16,
+            76,
+            Mathf.Max(1, width - (extraAction == null ? 32 : 178)),
+            20
+        );
+        UILayout.SetSourceRect((RectTransform)extra.transform, width - 156, 68, 140, 34);
         UILayout.SetSourceRect(
             (RectTransform)primary.transform,
             width - 16 - actionWidth,
@@ -116,6 +135,11 @@ public sealed class ContentEditorProjectRowView : MonoBehaviour
     private void InvokeSecondary() => secondaryAction?.Invoke();
 
     /// <summary>
+    /// Invokes the action beside the working folder or distribution link.
+    /// </summary>
+    private void InvokeExtra() => extraAction?.Invoke();
+
+    /// <summary>
     /// Releases the row's owned subscriptions.
     /// </summary>
     private void OnDestroy()
@@ -124,5 +148,6 @@ public sealed class ContentEditorProjectRowView : MonoBehaviour
             return;
         primary.onClick.RemoveListener(InvokePrimary);
         secondary.onClick.RemoveListener(InvokeSecondary);
+        extra.onClick.RemoveListener(InvokeExtra);
     }
 }

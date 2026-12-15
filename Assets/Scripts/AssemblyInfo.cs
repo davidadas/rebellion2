@@ -4,10 +4,6 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo("UnitTests")]
 [assembly: InternalsVisibleTo("PlayModeTests")]
 
-#if UNITY_EDITOR || REBELLION_CONTENT_PACK_EDITOR
-[assembly: InternalsVisibleTo("ContentPackEditorAssembly")]
-#endif
-
 #if UNITY_EDITOR || REBELLION_EOS_TACTICAL_TEST
 // Allows opt-in runtime integration checks to compose the internal session owners.
 [assembly: InternalsVisibleTo("EosTacticalIntegration")]

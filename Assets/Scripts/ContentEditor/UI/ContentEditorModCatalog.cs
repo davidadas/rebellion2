@@ -13,13 +13,21 @@ internal sealed class ContentEditorModEntry
     internal InstalledModPackage Installation { get; }
     internal ContentPackDefinition IncludedPack { get; }
     internal bool IsActivePack { get; }
+    internal bool? IsModEnabled { get; }
     internal bool IsInstalled => Installation != null || IncludedPack != null;
     internal bool IsGamePack =>
         IncludedPack != null || Installation?.Content.Any(content => content.IsPack) == true;
     internal string CompatibilityIssue { get; }
     private string LatestInstalledVersion { get; }
     internal string ID => Listing?.full_name ?? Installation?.PackageID ?? IncludedPack.ID;
-    internal string Name => Listing?.name ?? Installation?.Name ?? IncludedPack.DisplayName;
+    internal string Name =>
+        Listing?.DisplayName
+        ?? (
+            Installation is { Local: false }
+                ? Installation.Name?.Replace('_', ' ')
+                : Installation?.Name
+        )
+        ?? IncludedPack.DisplayName;
     internal string Author => Listing?.owner ?? Installation?.Author ?? string.Empty;
     internal string Description =>
         Listing?.Latest.description
@@ -48,16 +56,33 @@ internal sealed class ContentEditorModEntry
         && System.Version.TryParse(Listing.Latest.version_number, out System.Version latest)
         && System.Version.TryParse(LatestInstalledVersion, out System.Version installed)
         && latest > installed;
-    internal string State =>
-        !string.IsNullOrEmpty(CompatibilityIssue) ? "Needs attention"
-        : IsActivePack ? "Default game pack"
-        : IncludedPack != null ? "Installed"
-        : HasUpdate ? "Update available"
-        : Installation != null
-            ? Installation.Local ? "Local"
-                : "Installed"
-        : IsDeprecated ? "Deprecated"
-        : "Available";
+
+    /// <summary>
+    /// Describes the status that remains meaningful alongside the card's available actions.
+    /// </summary>
+    /// <param name="showEnablement">Whether the card lacks the direct enablement action.</param>
+    /// <returns>The installation, enablement, or attention message to display.</returns>
+    internal string GetState(bool showEnablement)
+    {
+        bool needsAttention = !string.IsNullOrEmpty(CompatibilityIssue);
+        string state =
+            needsAttention ? "Needs attention"
+            : IsActivePack ? "Default game pack"
+            : IncludedPack != null ? "Installed"
+            : HasUpdate ? "Update available"
+            : Installation != null
+                ? Installation.Local ? "Local"
+                    : "Installed"
+            : IsDeprecated ? "Deprecated"
+            : "Available";
+        if (IsModEnabled is not bool enabled)
+            return state;
+        bool showNotice = needsAttention || HasUpdate;
+        if (!showEnablement)
+            return showNotice ? state : string.Empty;
+        string enablement = enabled ? "Enabled" : "Disabled";
+        return showNotice ? enablement + " · " + state : enablement;
+    }
 
     /// <summary>
     /// Associates a public listing with its exact installation record without changing either.
@@ -68,13 +93,15 @@ internal sealed class ContentEditorModEntry
     /// <param name="includedPack">A pack supplied by the game outside managed mod folders.</param>
     /// <param name="isActivePack">Whether this package contains the selected default pack.</param>
     /// <param name="latestInstalledVersion">The newest installed release when displaying an older active release.</param>
+    /// <param name="isModEnabled">Whether an installed add-on release is enabled, when applicable.</param>
     internal ContentEditorModEntry(
         ThunderstorePackage listing,
         InstalledModPackage installation,
         string compatibilityIssue = null,
         ContentPackDefinition includedPack = null,
         bool isActivePack = false,
-        string latestInstalledVersion = null
+        string latestInstalledVersion = null,
+        bool? isModEnabled = null
     )
     {
         Listing = listing;
@@ -82,6 +109,7 @@ internal sealed class ContentEditorModEntry
         CompatibilityIssue = compatibilityIssue;
         IncludedPack = includedPack;
         IsActivePack = isActivePack;
+        IsModEnabled = isModEnabled;
         LatestInstalledVersion = latestInstalledVersion ?? installation?.Version;
     }
 
@@ -214,6 +242,24 @@ internal static class ContentEditorModCatalog
             )
             .OrderByDescending(pack => pack.Version, ContentPackageManifest.VersionComparer)
             .FirstOrDefault();
+
+    /// <summary>
+    /// Finds the package and release identified by an exact distribution dependency.
+    /// </summary>
+    /// <param name="catalog">The available package listings.</param>
+    /// <param name="reference">The package identity and distribution version.</param>
+    /// <returns>The matching listing and release, or a pair of null values when absent.</returns>
+    internal static (
+        ThunderstorePackage Package,
+        ThunderstorePackageVersion Version
+    ) FindPackageRelease(IReadOnlyList<ThunderstorePackage> catalog, string reference) =>
+        catalog
+            .SelectMany(package =>
+                package.versions.Select(version => (Package: package, Version: version))
+            )
+            .FirstOrDefault(item =>
+                item.Package.full_name + "-" + item.Version.version_number == reference
+            );
 
     /// <summary>
     /// Evaluates a package's recorded installation and publication state.

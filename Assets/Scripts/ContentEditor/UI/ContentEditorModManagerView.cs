@@ -193,8 +193,10 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
     internal event Action InstallRequested;
     internal event Action<string> QuickInstallRequested;
     internal event Action ActivateRequested;
+    internal event Action<ContentEditorModEntry> CardActivationRequested;
     internal event Action UninstallRequested;
     internal event Action ListingRequested;
+    internal event Action<string> CardListingRequested;
     internal event Action FolderRequested;
     internal event Action<string> SearchChanged;
     internal event Action<string> SelectionChanged;
@@ -499,6 +501,8 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
                     !busy,
                     SelectPackage,
                     InstallPackage,
+                    url => CardListingRequested?.Invoke(url),
+                    installed ? item => CardActivationRequested?.Invoke(item) : null,
                     FindIcon(entry.IconUrl)
                 ),
             installed ? null : (entry, _) => entry.ID == selectedPackageID
@@ -810,6 +814,8 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
         activateButton.GetComponentInChildren<TMP_Text>(true).text = activateLabel;
         activateButton.gameObject.SetActive(entry?.IsInstalled == true);
         uninstallButton.gameObject.SetActive(canRemove);
+        listingButton.GetComponentInChildren<TMP_Text>(true).text =
+            entry?.Listing != null ? "Open on Thunderstore" : "Project website";
         listingButton.gameObject.SetActive(hasListing);
         folderButton.gameObject.SetActive(canRemove);
         LayoutDetails();
@@ -993,7 +999,8 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
     /// </summary>
     /// <param name="value">Whether an operation is running.</param>
     /// <param name="lockBrowsing">Whether the operation must also pause search and navigation.</param>
-    internal void SetBusy(bool value, bool lockBrowsing = true)
+    /// <param name="showRefresh">Whether to label the refresh button while work is running.</param>
+    internal void SetBusy(bool value, bool lockBrowsing = true, bool showRefresh = true)
     {
         busy = value;
         operationNotice.SetInteractable(!value);
@@ -1026,7 +1033,7 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
         closeButton.gameObject.SetActive(browseLocked);
         importButton.gameObject.SetActive(!browseLocked);
         refreshButton.GetComponentInChildren<TMP_Text>(true).text =
-            value && !browseLocked ? "Refreshing…" : "Refresh";
+            value && !browseLocked && showRefresh ? "Refreshing…" : "Refresh";
         detailCloseButton.GetComponentInChildren<TMP_Text>(true).text = browseLocked
             ? "Cancel"
             : "Close";

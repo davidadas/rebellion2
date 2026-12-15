@@ -320,14 +320,12 @@ public sealed class FacilityWindowController
 
         FacilityWindowSession session = GetSession(view);
 
-        view.ApplyLayout(
-            getUIContext()
-                ?.GetTheme(session.Planet?.OwnerFactionId)
-                ?.StrategyWindows?.Facility?.Layout
-        );
+        FactionTheme factionTheme = getUIContext()?.GetTheme(session.Planet?.OwnerFactionId);
+        view.ApplyLayout(factionTheme?.StrategyWindows?.Facility?.Layout);
         view.Render(
             projector.CreateRenderData(window, session, GetManufacturingDestinationNames(session))
         );
+        windowManager.ApplyInterfaceLayers(view.gameObject, factionTheme?.InterfaceLayers);
     }
 
     /// <summary>

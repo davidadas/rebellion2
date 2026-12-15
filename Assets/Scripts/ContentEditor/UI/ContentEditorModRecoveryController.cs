@@ -280,7 +280,7 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
             },
             direct
                 ? "Downloading "
-                    + listing.name
+                    + listing.DisplayName
                     + " "
                     + sourceVersion
                     + ". We will verify the required content before installing. Other installed versions will be kept."
@@ -337,6 +337,50 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
     }
 
     /// <summary>
+    /// Saves content preferences under the manager's existing operation guard.
+    /// </summary>
+    /// <param name="save">Validates and saves the requested selection.</param>
+    /// <param name="updated">Refreshes the settings shown after a successful save.</param>
+    /// <param name="retry">Repeats the same selection after a required repair.</param>
+    internal async void SaveSelection(
+        Func<CancellationToken, Task> save,
+        Action updated,
+        Action retry
+    )
+    {
+        if (IsBusy || disposed)
+            return;
+        bool saved = false;
+        Exception failure = null;
+        await operation.RunAsync(
+            async token =>
+            {
+                await save(token);
+                saved = true;
+            },
+            value => view.SetBusy(value, lockBrowsing: false, showRefresh: false),
+            exception => failure = exception,
+            () => view.SetStatus("Mod selection canceled."),
+            lifetime: lifetime.Token
+        );
+        if (disposed)
+            return;
+        if (failure != null)
+            ShowSelectionError(failure, retry);
+        else if (saved)
+        {
+            try
+            {
+                updated();
+            }
+            catch (Exception exception)
+            {
+                ShowError(exception);
+            }
+        }
+    }
+
+    /// <summary>
     /// Locates an exact distribution requirement before offering its installation or focused search.
     /// </summary>
     /// <param name="missing">The unavailable distribution release.</param>
@@ -346,40 +390,31 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
         Action continued
     )
     {
+        (ThunderstorePackage Package, ThunderstorePackageVersion Version) match = default;
         Run(
             async token =>
             {
                 catalog = store.GetAvailablePackages().ToArray();
-                if (
-                    !catalog.Any(package =>
-                        package.versions.Any(version =>
-                            package.full_name + "-" + version.version_number == missing.Reference
-                        )
-                    )
-                )
+                match = ContentEditorModCatalog.FindPackageRelease(catalog, missing.Reference);
+                if (match.Package != null)
+                    return;
+
+                try
                 {
-                    try
-                    {
-                        await store.Catalog.RefreshAsync(token);
-                        catalog = store.GetAvailablePackages().ToArray();
-                    }
-                    catch (Exception exception) when (exception is not OperationCanceledException)
-                    {
-                        GameLogger.Warning(exception.ToString());
-                    }
+                    await store.Catalog.RefreshAsync(token);
+                    catalog = store.GetAvailablePackages().ToArray();
                 }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    GameLogger.Warning(exception.ToString());
+                    return;
+                }
+
+                match = ContentEditorModCatalog.FindPackageRelease(catalog, missing.Reference);
             },
             false,
             succeeded: () =>
             {
-                var match = catalog
-                    .SelectMany(package =>
-                        package.versions.Select(version => (Package: package, Version: version))
-                    )
-                    .FirstOrDefault(item =>
-                        item.Package.full_name + "-" + item.Version.version_number
-                        == missing.Reference
-                    );
                 if (match.Package != null)
                     recoveryDialog(
                         missing.Message,

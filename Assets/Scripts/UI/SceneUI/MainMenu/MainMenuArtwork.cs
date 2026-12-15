@@ -9,8 +9,16 @@ using UnityEngine.UI;
 /// </summary>
 public sealed class MainMenuArtwork : UIBehaviour
 {
+    internal const string CreditsPressedAddress =
+        "Application/MainMenu/UI/ui_mainmenu_credits_icon_pressed";
+    internal const string MultiplayerPressedAddress =
+        "Application/MainMenu/UI/ui_mainmenu_multiplayer_icon_pressed";
+
     [SerializeField]
     private Control[] controls;
+
+    [SerializeField]
+    private RectTransform[] launchControls;
 
     [SerializeField]
     private Image cockpit;
@@ -21,14 +29,33 @@ public sealed class MainMenuArtwork : UIBehaviour
     public IReadOnlyList<Control> Controls => controls;
 
     /// <summary>
+    /// Gets the stock pressed sprite for a menu button with a separate pressed image.
+    /// </summary>
+    /// <param name="id">The menu control identifier.</param>
+    /// <returns>The sprite address, or null if the button has no separate sprite.</returns>
+    public static string GetDefaultPressedAddress(string id) =>
+        id switch
+        {
+            "CreditsButton" => CreditsPressedAddress,
+            "MultiplayerButton" => MultiplayerPressedAddress,
+            _ => null,
+        };
+
+    /// <summary>
     /// Records the editable targets shared by the game and its preview.
     /// </summary>
     /// <param name="targets">The authored menu controls in drawing order.</param>
     /// <param name="background">The cockpit texture containing the default galaxy artwork.</param>
-    public void Configure(Control[] targets, Image background)
+    /// <param name="factionButtons">The two launch buttons sharing the viewport.</param>
+    public void Configure(
+        Control[] targets,
+        Image background,
+        RectTransform[] factionButtons = null
+    )
     {
         controls = targets;
         cockpit = background;
+        launchControls = factionButtons;
     }
 
     /// <summary>
@@ -84,6 +111,17 @@ public sealed class MainMenuArtwork : UIBehaviour
                     assets,
                     entry.SelectionImagePath
                 );
+            if (
+                GetDefaultPressedAddress(control.ID) is string defaultPressed
+                && control.Target.TryGetComponent(out Button button)
+            )
+            {
+                SpriteState state = button.spriteState;
+                state.pressedSprite = string.IsNullOrWhiteSpace(entry?.PressedImagePath)
+                    ? assets.GetSprite(defaultPressed)
+                    : ContentBindings.RequireSprite(assets, entry.PressedImagePath);
+                button.spriteState = state;
+            }
         }
     }
 
@@ -111,6 +149,13 @@ public sealed class MainMenuArtwork : UIBehaviour
         foreach (Control control in controls)
         {
             MainMenuControlLayout entry = layout.FindControl(control.ID);
+            control.Resize(entry?.Size?.Width * scale.x, entry?.Size?.Height * scale.y);
+            if (control.Selection != null)
+                UILayout.ApplySize(
+                    control.Selection.rectTransform,
+                    entry?.SelectionSize?.Width * scale.x,
+                    entry?.SelectionSize?.Height * scale.y
+                );
             if (entry == null)
                 continue;
             control.Move(new Vector2(entry.X * scale.x, -entry.Y * scale.y));
@@ -119,6 +164,12 @@ public sealed class MainMenuArtwork : UIBehaviour
                     new Vector2(entry.SelectionX * scale.x, -entry.SelectionY * scale.y)
                 );
         }
+        if (launchControls != null)
+            foreach (RectTransform launch in launchControls)
+            {
+                MainMenuControlSize bounds = layout.FindControl(launch.name)?.Size;
+                UILayout.ApplySize(launch, bounds?.Width * scale.x, bounds?.Height * scale.y);
+            }
     }
 
     /// <summary>
@@ -155,6 +206,7 @@ public sealed class MainMenuArtwork : UIBehaviour
         private Vector2? authoredSelectionPosition;
         private Vector2 positionOffset;
         private bool replacesBakedImage;
+        private bool resized;
 
         public string ID => target.name;
         public RectTransform Target => target;
@@ -225,6 +277,18 @@ public sealed class MainMenuArtwork : UIBehaviour
         }
 
         /// <summary>
+        /// Applies an optional size and exposes the independent artwork when the baked size changes.
+        /// </summary>
+        /// <param name="width">The optional width in current viewport units.</param>
+        /// <param name="height">The optional height in current viewport units.</param>
+        public void Resize(float? width, float? height)
+        {
+            UILayout.ApplySize(target, width, height);
+            resized = width is > 0 || height is > 0;
+            UpdateBakedVisibility();
+        }
+
+        /// <summary>
         /// Shows the replacement layer even when the monitor retains its original position.
         /// </summary>
         /// <param name="replaced">Whether the pack supplied its own galaxy image.</param>
@@ -241,7 +305,7 @@ public sealed class MainMenuArtwork : UIBehaviour
         {
             if (bakedBacking == null)
                 return;
-            bool showArtwork = replacesBakedImage || positionOffset != Vector2.zero;
+            bool showArtwork = replacesBakedImage || resized || positionOffset != Vector2.zero;
             bakedBacking.enabled = showArtwork;
             graphic.enabled = showArtwork;
         }

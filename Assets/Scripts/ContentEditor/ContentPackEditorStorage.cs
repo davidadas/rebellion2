@@ -10,16 +10,6 @@ using Rebellion.Util.IO;
 using Rebellion.Util.Serialization;
 
 /// <summary>
-/// Identifies a mod's authored dependency or relative placement rule.
-/// </summary>
-internal enum ContentEditorModRule
-{
-    Requires,
-    LoadBefore,
-    LoadAfter,
-}
-
-/// <summary>
 /// Persists authored pack documents and imported files without owning editing or presentation state.
 /// </summary>
 public static class ContentPackEditorStorage
@@ -28,22 +18,75 @@ public static class ContentPackEditorStorage
     private const string _packDefinitionAddress = "Pack/pack.xml";
 
     /// <summary>
-    /// Lists the IDs already selected for one rule on the working mod.
+    /// Deletes a confirmed working project after verifying the folder and its ownership.
     /// </summary>
-    /// <param name="mod">The authored mod manifest.</param>
-    /// <param name="rule">The rule being edited.</param>
-    /// <returns>The mod IDs recorded under the rule.</returns>
-    internal static IReadOnlyList<string> GetModRuleIDs(
-        ContentModDefinition mod,
-        ContentEditorModRule rule
-    ) =>
-        rule switch
+    /// <param name="contentRoot">The editor's installed content root.</param>
+    /// <param name="folder">The exact local project selected for deletion.</param>
+    /// <param name="store">The inventory of files owned by downloaded packages.</param>
+    /// <param name="protectedContentIDs">Content currently in use by the editor.</param>
+    /// <returns>The native content definition removed with the project.</returns>
+    internal static InstalledModContent DeleteLocalProject(
+        string contentRoot,
+        string folder,
+        ModPackageStore store,
+        IReadOnlyCollection<string> protectedContentIDs
+    )
+    {
+        string fullPath = Path.GetFullPath(folder);
+        string target = ContentEditorPaths.Resolve(fullPath);
+        string modsRoot = ContentFileResolver.ResolveModsRootPath(contentRoot);
+        StringComparison comparison =
+            Path.DirectorySeparatorChar == '\\'
+                ? StringComparison.OrdinalIgnoreCase
+                : StringComparison.Ordinal;
+        ContentEditorPaths.VerifyWritableLocation(contentRoot, target);
+        if (
+            !string.Equals(
+                fullPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+                target.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+                comparison
+            )
+            || ContentEditorPaths.Contains(target, contentRoot)
+            || ContentEditorPaths.Contains(target, modsRoot)
+        )
+            throw new IOException("Choose a local project folder without a filesystem link.");
+
+        _ = ContentPackageManifest.Find(target, ContentPackageType.GamePack);
+        if (
+            store
+                .GetManagedDirectories()
+                .Any(directory =>
+                    ContentEditorPaths.Contains(directory, target)
+                    || ContentEditorPaths.Contains(target, directory)
+                )
+        )
+            throw new IOException(
+                "This folder is owned by an installed package. Remove it from the package manager."
+            );
+
+        InstalledModContent removed = store.ValidateLocalProjectRemoval(
+            target,
+            protectedContentIDs
+        );
+
+        Stack<string> pending = new();
+        pending.Push(target);
+        while (pending.TryPop(out string directory))
         {
-            ContentEditorModRule.Requires => mod.Requires.Select(item => item.ID).ToArray(),
-            ContentEditorModRule.LoadBefore => mod.LoadBefore,
-            ContentEditorModRule.LoadAfter => mod.LoadAfter,
-            _ => throw new ArgumentOutOfRangeException(nameof(rule)),
-        };
+            foreach (string entry in Directory.EnumerateFileSystemEntries(directory))
+            {
+                FileAttributes attributes = File.GetAttributes(entry);
+                if ((attributes & FileAttributes.ReparsePoint) != 0)
+                    throw new IOException(
+                        "This project contains a filesystem link. Remove the link before deleting the project."
+                    );
+                if ((attributes & FileAttributes.Directory) != 0)
+                    pending.Push(entry);
+            }
+        }
+        Directory.Delete(target, recursive: true);
+        return removed;
+    }
 
     /// <summary>
     /// Updates one mod rule and prepares the reloaded project against its proposed dependencies.
@@ -63,7 +106,9 @@ public static class ContentPackEditorStorage
         if (!ContentEditorPaths.Contains(project.ProjectRootPath, path))
             throw new IOException("The package manifest resolves outside its project folder.");
 
-        var baseline = GetModRuleIDs(project.Mod, rule).ToHashSet(StringComparer.Ordinal);
+        var baseline = ContentEditorModRules
+            .GetIDs(project.Mod, rule)
+            .ToHashSet(StringComparer.Ordinal);
         ContentPackEditorProject replacement = null;
         try
         {
@@ -80,7 +125,7 @@ public static class ContentPackEditorStorage
                         || current.Version != project.Version
                         || current.BasePackID != project.Mod.BasePackID
                         || current.BasePackVersion != project.Mod.BasePackVersion
-                        || !baseline.SetEquals(GetModRuleIDs(current, rule))
+                        || !baseline.SetEquals(ContentEditorModRules.GetIDs(current, rule))
                     )
                         throw new IOException(
                             "The mod manifest changed on disk. Reopen the project before editing its load rules."
@@ -763,6 +808,8 @@ public static class ContentPackEditorStorage
             PlanetWindowHeaderLayout = source.PlanetWindowHeaderLayout,
             EncyclopediaWindowLayout = source.EncyclopediaWindowLayout,
             WindowBackgrounds = source.WindowBackgrounds,
+            ButtonArtwork = source.ButtonArtwork,
+            InterfaceLayers = source.InterfaceLayers,
             ConfirmationMessageArea = source.ConfirmationMessageArea,
             ConfirmationWindowArtwork = source.ConfirmationWindowArtwork,
             GameConfigPath = source.GameConfigPath,

@@ -2,9 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
+using System.Text.RegularExpressions;
 using NUnit.Framework;
+using Rebellion.Util.Logging;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.TestTools;
 using UnityEngine.UI;
 
 public sealed class ContentBindingsTests
@@ -81,6 +84,82 @@ public sealed class ContentBindingsTests
             assets.GetTexture(replacementAvailable ? replacementAddress : _textureAddress),
             image.texture
         );
+    }
+
+    [Test]
+    public void RequireTexture_PackOverridesButtonArtwork_UsesReplacementWhileRetainingBuiltInTexture()
+    {
+        const string replacementAddress = "Pack/button";
+        ContentPackDefinition pack = new()
+        {
+            ButtonArtwork = new List<ButtonArtworkOverride>
+            {
+                new() { ID = _textureAddress, ImagePath = replacementAddress },
+            },
+        };
+        using ContentAssets assets = CreateContentAssets(pack);
+        Texture2D stock = assets.GetTexture(_textureAddress);
+        File.WriteAllBytes(
+            Path.Combine(assets.PackRootPath, "button.png"),
+            CreateTexture().EncodeToPNG()
+        );
+
+        Assert.That(
+            ContentBindings.RequireTexture(assets, _textureAddress),
+            Is.SameAs(assets.GetTexture(replacementAddress))
+        );
+        Assert.That(assets.GetTexture(_textureAddress), Is.SameAs(stock));
+    }
+
+    [Test]
+    public void RequireTexture_InvalidButtonOverride_UsesBuiltInArtwork()
+    {
+        var pack = new ContentPackDefinition
+        {
+            ButtonArtwork = new()
+            {
+                new() { ID = _textureAddress, ImagePath = "/invalid.png" },
+            },
+        };
+        using ContentAssets assets = CreateContentAssets(pack);
+
+        Assert.That(
+            ContentBindings.RequireTexture(assets, _textureAddress),
+            Is.SameAs(assets.GetTexture(_textureAddress))
+        );
+    }
+
+    [Test]
+    public void RequireTexture_InvalidButtonOverride_LogsRejectedAddress()
+    {
+        const string invalidAddress = "/invalid.png";
+        var pack = new ContentPackDefinition
+        {
+            ButtonArtwork = new()
+            {
+                new() { ID = _textureAddress, ImagePath = invalidAddress },
+            },
+        };
+        using ContentAssets assets = CreateContentAssets(pack);
+        GameLogger.LogLevel originalLevel = GameLogger.MinimumLevel;
+        try
+        {
+            GameLogger.SetMinimumLevel(GameLogger.LogLevel.Warning);
+            LogAssert.Expect(
+                LogType.Warning,
+                new Regex(
+                    Regex.Escape(
+                        $"Invalid button artwork '{invalidAddress}' for {_textureAddress}:"
+                    )
+                )
+            );
+
+            ContentBindings.RequireTexture(assets, _textureAddress);
+        }
+        finally
+        {
+            GameLogger.SetMinimumLevel(originalLevel);
+        }
     }
 
     [Test]

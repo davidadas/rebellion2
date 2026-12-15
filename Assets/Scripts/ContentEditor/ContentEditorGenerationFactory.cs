@@ -41,6 +41,7 @@ internal static class ContentEditorGenerationFactory
                 PlanetTypeID = null,
                 VisibleToFactionIDs = null,
             },
+            nameof(StartingIntelligenceProfile) => new StartingIntelligenceProfile(),
             nameof(FactionBucketConfig) => new FactionBucketConfig
             {
                 FactionID = string.Empty,
@@ -102,7 +103,13 @@ internal static class ContentEditorGenerationFactory
             type,
             new GameSerializerSettings { RootName = SerializationMetadata.GetElementName(type) }
         ).Serialize(writer, value);
-        return XElement.Parse(writer.ToString());
+        XElement entry = XElement.Parse(writer.ToString());
+        foreach (XElement member in entry.Elements())
+        {
+            if (SerializationMetadata.GetElementType(type, member.Name.LocalName) == typeof(bool))
+                member.SetValue(bool.Parse(member.Value));
+        }
+        return entry;
     }
 
     /// <summary>

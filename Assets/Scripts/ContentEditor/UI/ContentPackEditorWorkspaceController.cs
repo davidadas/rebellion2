@@ -382,7 +382,7 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
         }
         if (catalog != null && source == null)
         {
-            view.ShowValidationDocument(catalog, issue.Section);
+            view.ShowValidationDocument(catalog, issue.Section, issue.XmlLocation);
             return;
         }
         ContentPackEditorRecord record = catalog
@@ -508,6 +508,9 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
                 )
                 : Project.SetXml(scope, text);
         view.ShowAppliedXml(updated, scopeIndex, scope.IsAuthoredDocument);
+        view.RenderDeprecatedFieldWarnings(
+            ContentEditorPackValidator.GetDeprecatedFieldWarnings(Project, updated.Catalog.Document)
+        );
     }
 
     /// <summary>

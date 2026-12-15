@@ -244,12 +244,11 @@ public sealed class FleetWindowController
 
         FleetWindowSession session = GetSession(view);
         session.Reconcile();
-        view.ApplyLayout(
-            getUIContext()
-                ?.GetTheme(session.SelectedFleet?.OwnerInstanceID ?? session.Planet.OwnerFactionId)
-                ?.StrategyWindows?.Fleet?.Layout
-        );
+        FactionTheme factionTheme = getUIContext()
+            ?.GetTheme(session.SelectedFleet?.OwnerInstanceID ?? session.Planet.OwnerFactionId);
+        view.ApplyLayout(factionTheme?.StrategyWindows?.Fleet?.Layout);
         view.Render(projector.Build(session, window, active));
+        windowManager.ApplyInterfaceLayers(view.gameObject, factionTheme?.InterfaceLayers);
     }
 
     /// <summary>

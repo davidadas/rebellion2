@@ -41,6 +41,87 @@ namespace Rebellion.Tests.Content
         }
 
         [Test]
+        public void Merge_InterfaceLayers_UpdatesByControlIdAndPreservesUnrelatedLayers()
+        {
+            const string baseline =
+                "<ContentPack><InterfaceLayers>"
+                + "<InterfaceLayer ID='Info'><Order>1</Order></InterfaceLayer>"
+                + "<InterfaceLayer ID='Close'><Order>2</Order></InterfaceLayer>"
+                + "</InterfaceLayers></ContentPack>";
+            const string overlay =
+                "<ContentPack Inherit='true'><InterfaceLayers>"
+                + "<InterfaceLayer ID='Close'><Order>4</Order></InterfaceLayer>"
+                + "</InterfaceLayers></ContentPack>";
+
+            var order = XElement
+                .Parse(ContentXmlOverrides.Merge(baseline, overlay))
+                .Descendants("InterfaceLayer")
+                .Select(layer => ((string)layer.Attribute("ID"), (int)layer.Element("Order")));
+
+            Assert.That(order, Is.EquivalentTo(new[] { ("Info", 1), ("Close", 4) }));
+        }
+
+        /// <summary>
+        /// Preserves the control identity when saving and reloading a single size edit.
+        /// </summary>
+        [Test]
+        public void Update_MainMenuControlSize_RoundTripsOnlyTheEditedControl()
+        {
+            const string baseline =
+                "<ContentPack><MainMenuLayout>"
+                + "<Control ID='LeftFactionLaunchButton'><Size><Width>211</Width></Size></Control>"
+                + "<Control ID='RightFactionLaunchButton'><Size><Height>120</Height></Size></Control>"
+                + "</MainMenuLayout></ContentPack>";
+            string edited = baseline.Replace("<Height>120</Height>", "<Height>137</Height>");
+            string overlay = ContentXmlOverrides.Update(
+                baseline,
+                edited,
+                ContentXmlOverrides.Create(baseline)
+            );
+
+            XElement authoredControl = XElement.Parse(overlay).Descendants("Control").Single();
+            Assert.AreEqual("RightFactionLaunchButton", (string)authoredControl.Attribute("ID"));
+            MainMenuLayout layout = ContentDefinitionSerializer
+                .DeserializeText<ContentPackDefinition>(
+                    ContentXmlOverrides.Merge(baseline, overlay)
+                )
+                .MainMenuLayout;
+            Assert.AreEqual(2, layout.Controls.Count);
+            Assert.AreEqual(211, layout.FindControl("LeftFactionLaunchButton").Size.Width);
+            Assert.AreEqual(137, layout.FindControl("RightFactionLaunchButton").Size.Height);
+        }
+
+        /// <summary>
+        /// Keeps independently authored control sizes when loading two mods in either order.
+        /// </summary>
+        /// <param name="leftFirst">Whether to apply the left button mod first.</param>
+        [TestCase(true)]
+        [TestCase(false)]
+        public void Merge_IndependentMainMenuControlSizes_KeepsBothControls(bool leftFirst)
+        {
+            const string baseline = "<ContentPack />";
+            const string left =
+                "<ContentPack Inherit='true'><MainMenuLayout>"
+                + "<Control ID='LeftFactionLaunchButton'><Size><Width>211</Width></Size></Control>"
+                + "</MainMenuLayout></ContentPack>";
+            const string right =
+                "<ContentPack Inherit='true'><MainMenuLayout>"
+                + "<Control ID='RightFactionLaunchButton'><Size><Height>137</Height></Size></Control>"
+                + "</MainMenuLayout></ContentPack>";
+
+            string merged = leftFirst
+                ? ContentXmlOverrides.Merge(ContentXmlOverrides.Merge(baseline, left), right)
+                : ContentXmlOverrides.Merge(ContentXmlOverrides.Merge(baseline, right), left);
+            MainMenuLayout layout = ContentDefinitionSerializer
+                .DeserializeText<ContentPackDefinition>(merged)
+                .MainMenuLayout;
+
+            Assert.AreEqual(2, layout.Controls.Count);
+            Assert.AreEqual(211, layout.FindControl("LeftFactionLaunchButton").Size.Width);
+            Assert.AreEqual(137, layout.FindControl("RightFactionLaunchButton").Size.Height);
+        }
+
+        [Test]
         public void Merge_HardpointOverride_MatchesComponentID()
         {
             const string baseline =

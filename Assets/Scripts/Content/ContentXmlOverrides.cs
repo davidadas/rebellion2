@@ -639,7 +639,7 @@ public static class ContentXmlOverrides
         WithElementRemovals(edited, previous, result);
         if (KeepsEquipmentInsertionOrder(type))
             AddInsertionAnchors(baseline, edited, result, inheritAnchors: true);
-        if (HasOnlyIdentity(result))
+        if (HasOnlyIdentity(result, IdentityName(edited)))
             return null;
         if (inheritedHardpoint)
             result.SetAttributeValue(_inherit, true);
@@ -838,6 +838,9 @@ public static class ContentXmlOverrides
         element.Name.LocalName switch
         {
             "Preload" when element.Parent?.Parent?.Name == "ContentPack" => "ID",
+            "Control" when element.Parent?.Name == nameof(MainMenuLayout) => nameof(
+                MainMenuControlLayout.ID
+            ),
             _ => IdentityMemberName(element.Name.LocalName),
         };
 
@@ -859,7 +862,10 @@ public static class ContentXmlOverrides
             or "Unit" => "TypeID",
             "Planet" or "GameEvent" or "Faction" or "MessageDefinition" => "InstanceID",
             "FactionTheme" => "FactionInstanceID",
-            "Trait" or nameof(WindowBackgroundArtwork) => "ID",
+            "Trait"
+            or nameof(WindowBackgroundArtwork)
+            or nameof(ButtonArtworkOverride)
+            or nameof(InterfaceLayer) => "ID",
             "TacticalCombatHudImage" => "Key",
             "Cue" => nameof(TacticalCombatCue.Name),
             "Effect" => "EffectID",
@@ -999,13 +1005,17 @@ public static class ContentXmlOverrides
     /// Checks whether a sparse branch carries only structural identity.
     /// </summary>
     /// <param name="element">The branch to inspect.</param>
+    /// <param name="identity">The selector from the source record when the branch is detached.</param>
     /// <returns>True when no setting or removal remains.</returns>
-    private static bool HasOnlyIdentity(XElement element) =>
-        !element
-            .Attributes()
-            .Any(attribute => attribute.Name != _inherit && attribute.Name != IdentityName(element))
-        && element.Elements().All(IsIdentity)
-        && (element.HasElements || string.IsNullOrWhiteSpace(element.Value));
+    private static bool HasOnlyIdentity(XElement element, XName identity = null)
+    {
+        identity ??= IdentityName(element);
+        return !element
+                .Attributes()
+                .Any(attribute => attribute.Name != _inherit && attribute.Name != identity)
+            && element.Elements().All(child => child.Name == identity)
+            && (element.HasElements || string.IsNullOrWhiteSpace(element.Value));
+    }
 
     /// <summary>
     /// Preserves explicit ordered-list replacement semantics, including empty lists.

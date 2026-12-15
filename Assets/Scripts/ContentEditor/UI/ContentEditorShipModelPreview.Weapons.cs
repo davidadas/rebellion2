@@ -16,7 +16,7 @@ public sealed partial class ContentEditorShipModelPreview
     private Transform previewBillboard;
     private Mesh billboardMesh;
     private Material billboardMaterial;
-    private TacticalCombatEffects weaponPreview;
+    private TacticalWeaponPreview weaponPreview;
     private CancellationTokenSource pendingWeaponPreview;
 
     internal bool HasModel => instance != null;
@@ -39,7 +39,7 @@ public sealed partial class ContentEditorShipModelPreview
         previewBillboard = modelMount.transform;
         previewBillboard.SetParent(camera.transform.parent, false);
         previewBillboard.localScale = Vector3.one * scale;
-        billboardMesh = TacticalCombatEffectAnimation.CreateSpriteQuad("Preview billboard");
+        billboardMesh = TacticalWeaponPreview.CreateBillboardMesh();
         billboardMaterial = new Material(weaponPreviewShader) { mainTexture = image };
         modelMount.GetComponent<MeshFilter>().sharedMesh = billboardMesh;
         modelMount.GetComponent<MeshRenderer>().sharedMaterial = billboardMaterial;
@@ -94,7 +94,7 @@ public sealed partial class ContentEditorShipModelPreview
     )
     {
         CancellationTokenSource request = null;
-        TacticalCombatEffects effects = null;
+        TacticalWeaponPreview effects = null;
         try
         {
             WeaponBank bank = SelectedMount?.Banks?.ElementAtOrDefault(selectedWeaponBank);
@@ -107,8 +107,7 @@ public sealed partial class ContentEditorShipModelPreview
             request = new CancellationTokenSource();
             pendingWeaponPreview = request;
             ContentAssets assets = source;
-            Transform rig = camera.transform.parent;
-            effects = new TacticalCombatEffects(rig, weaponPreviewShader, camera.gameObject.layer);
+            effects = new TacticalWeaponPreview(camera, weaponPreviewShader);
             IReadOnlyList<string> sounds = superlaser?.FiringSoundPaths ?? bank?.FiringSoundPaths;
             string sound = sounds?.FirstOrDefault(path => !string.IsNullOrWhiteSpace(path));
             AudioClip clip = sound == null ? null : await assets.LoadAudioAsync(sound);
@@ -123,14 +122,15 @@ public sealed partial class ContentEditorShipModelPreview
             Hardpoint mount = SelectedMount;
             Transform[] muzzles =
                 superlaser == null && previewBillboard == null
-                    ? TacticalCombatTurret.ResolveMuzzles(mount, instance?.ModelRoot)
+                    ? TacticalWeaponPreview.ResolveMuzzles(mount, instance?.ModelRoot)
                     : Array.Empty<Transform>();
+            float billboardWidth = previewBillboard != null ? previewBillboard.localScale.x : 1;
             Vector3 origin =
                 superlaser == null
                     ? GetWeaponMuzzle(mount, muzzles, 0)
-                    : TacticalCombatEffects.GetSuperlaserMuzzle(
+                    : TacticalWeaponPreview.GetSuperlaserMuzzle(
                         modelCenter,
-                        previewBillboard != null ? previewBillboard.localScale.x : 1,
+                        billboardWidth,
                         superlaser
                     );
             Vector3 muzzle = camera.WorldToViewportPoint(origin);
@@ -138,18 +138,12 @@ public sealed partial class ContentEditorShipModelPreview
             if (superlaser == null)
                 effects.ShowVolley(
                     bank,
-                    shot => rig.InverseTransformPoint(GetWeaponMuzzle(mount, muzzles, shot)),
-                    rig.InverseTransformPoint(destination),
+                    shot => GetWeaponMuzzle(mount, muzzles, shot),
+                    destination,
                     factionIndex
                 );
             else
-                effects.ShowBeam(
-                    rig.InverseTransformPoint(origin),
-                    rig.InverseTransformPoint(destination),
-                    superlaser.Beam,
-                    camera,
-                    previewBillboard != null ? previewBillboard.localScale.x : 1
-                );
+                effects.ShowBeam(origin, destination, superlaser.Beam, billboardWidth);
             weaponPreview = effects;
             effects = null;
             if (clip != null)

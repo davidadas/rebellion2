@@ -49,11 +49,11 @@ namespace Rebellion.Gameplay
         internal bool CanWithdraw => _withdrawnUnits.Count > 0;
 
         /// <summary>
-        /// Adds a fleet and its independently mobile ships to the plan.
+        /// Adds a fleet and the ships departing with it to the plan.
         /// </summary>
         /// <param name="fleet">The fleet receiving the destination.</param>
         /// <param name="destination">The planet receiving the fleet.</param>
-        /// <param name="ships">The ships capable of leaving with the fleet.</param>
+        /// <param name="ships">The ships leaving with the fleet.</param>
         internal void AddFleet(Fleet fleet, Planet destination, IEnumerable<CapitalShip> ships)
         {
             if (fleet == null || destination == null)
@@ -171,12 +171,16 @@ namespace Rebellion.Gameplay
                 participatingFighters,
                 eligibleUnits
             );
+            List<CapitalShip> withdrawingShips =
+                eligibleUnits == null
+                    ? eligibleShips.Where(MovementQueries.CanTravelBetweenPlanets).ToList()
+                    : eligibleShips;
 
-            AddFleetDestinations(plan, fleets, planet, eligibleShips);
+            AddFleetDestinations(plan, fleets, planet, withdrawingShips);
             AddFighterDestinations(
                 plan,
                 planet,
-                eligibleShips,
+                withdrawingShips,
                 participatingFighters,
                 eligibleFighters
             );
@@ -231,35 +235,31 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Reserves a shared safe planet for every fleet with a mobile ship.
+        /// Reserves a shared safe planet for every fleet with a departing ship.
         /// </summary>
         /// <param name="plan">The plan receiving fleet destinations.</param>
         /// <param name="fleets">The participating fleets in stable encounter order.</param>
         /// <param name="planet">The combat planet.</param>
-        /// <param name="eligibleShips">The ships eligible to complete withdrawal.</param>
+        /// <param name="withdrawingShips">The ships eligible to depart or already withdrawn in combat.</param>
         private void AddFleetDestinations(
             SpaceCombatWithdrawalPlan plan,
             IReadOnlyList<Fleet> fleets,
             Planet planet,
-            IReadOnlyList<CapitalShip> eligibleShips
+            IReadOnlyList<CapitalShip> withdrawingShips
         )
         {
-            List<CapitalShip> mobileShips = (eligibleShips ?? Array.Empty<CapitalShip>())
-                .Where(ship => MovementQueries.CanTravelBetweenPlanets(ship))
-                .ToList();
-            List<Fleet> mobileFleets = (fleets ?? Array.Empty<Fleet>())
+            List<Fleet> withdrawingFleets = (fleets ?? Array.Empty<Fleet>())
                 .Where(fleet =>
                     fleet != null
-                    && mobileShips.Any(ship =>
+                    && withdrawingShips.Any(ship =>
                         ReferenceEquals(ship.GetParentOfType<Fleet>(), fleet)
                     )
                 )
                 .ToList();
-            Fleet representativeFleet = mobileFleets.FirstOrDefault();
+            Fleet representativeFleet = withdrawingFleets.FirstOrDefault();
             if (representativeFleet == null)
                 return;
 
-            // Each ship in the retreating group has already passed its drive check.
             Planet destination = _movement
                 .FindSafeRelocationDestinations(
                     representativeFleet,
@@ -271,12 +271,14 @@ namespace Rebellion.Gameplay
             if (destination == null)
                 return;
 
-            foreach (Fleet fleet in mobileFleets)
+            foreach (Fleet fleet in withdrawingFleets)
             {
                 plan.AddFleet(
                     fleet,
                     destination,
-                    mobileShips.Where(ship => ReferenceEquals(ship.GetParentOfType<Fleet>(), fleet))
+                    withdrawingShips.Where(ship =>
+                        ReferenceEquals(ship.GetParentOfType<Fleet>(), fleet)
+                    )
                 );
             }
         }

@@ -13,6 +13,68 @@ namespace Rebellion.Tests.ContentEditor
     [TestFixture]
     public sealed class ContentEditorPackValidatorTests : ContentPackEditorTestBase
     {
+        [Test]
+        public void GetDeprecatedFieldWarnings_AuthoredReadAlias_LinksToItsPositionWithoutBlockingSave()
+        {
+            using ContentPackEditorProject project = CreateLoadableProject();
+            ContentPackEditorCatalog catalog = project
+                .GetCatalogs()
+                .Single(item => item.Document.Address == "Pack/Shared/Data/officer-traits.xml");
+            XElement raw = XElement.Parse(catalog.Document.AuthoredText);
+            raw.Add(
+                new XElement(
+                    "Trait",
+                    new XAttribute("ID", "legacy"),
+                    new XElement("LeadershipBonusPercent", 15)
+                )
+            );
+            project.SetXml(
+                new ContentEditorXmlScope(
+                    catalog.DocumentRecord,
+                    XElement.Parse(catalog.Document.AuthoredText),
+                    "Officer traits",
+                    isAuthoredDocument: true
+                ),
+                raw.ToString()
+            );
+
+            ContentEditorValidationIssue warning = ContentEditorPackValidator
+                .GetDeprecatedFieldWarnings(project)
+                .Single();
+
+            Assert.That(warning.Message, Does.Contain("LeadershipBonusPercent is deprecated"));
+            Assert.That(warning.DocumentAddress, Is.EqualTo(catalog.Document.Address));
+            Assert.That(warning.XmlLocation.HasValue, Is.True);
+            Assert.That(
+                XElement.Parse(catalog.Document.AuthoredText).ToString().Split('\n')[
+                    warning.XmlLocation.Value.Line - 1
+                ],
+                Does.Contain("LeadershipBonusPercent")
+            );
+            Assert.That(warning.BlocksSave, Is.False);
+        }
+
+        [Test]
+        public void GetFieldErrors_CapitalShipWithoutRoles_PointsToTheRequiredClassification()
+        {
+            using ContentPackEditorProject project = CreateLoadableProject();
+            ContentPackEditorRecord ship = Records(project)
+                .First(record => record.Kind == "CapitalShip");
+            XElement replacement = new(ship.Element);
+            replacement.Element("Roles").Remove();
+            project.SetXml(
+                new ContentEditorXmlScope(ship, ship.Element, ship.Name),
+                replacement.ToString()
+            );
+
+            ContentEditorValidationIssue issue = ContentEditorPackValidator
+                .GetFieldErrors(project)
+                .Single(item => item.Field.MemberName == "Roles");
+
+            Assert.That(issue.Field.Record.Key, Is.EqualTo(ship.Key));
+            Assert.That(issue.FieldError, Is.EqualTo("Choose at least one role."));
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void ValidateFields_DuplicateAuthoredTypeID_ReportsIdentifierAndFile(

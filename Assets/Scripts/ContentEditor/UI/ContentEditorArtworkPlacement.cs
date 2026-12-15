@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Xml.Linq;
 using UnityEngine;
 
@@ -11,18 +12,23 @@ internal sealed class ContentEditorArtworkPlacement
 
     internal ContentPackEditorField YField { get; }
 
+    internal ContentEditorArtworkPlacement Size { get; }
+
     /// <summary>
     /// Creates one source-coordinate placement binding.
     /// </summary>
     /// <param name="xField">The authored horizontal source coordinate.</param>
     /// <param name="yField">The authored vertical source coordinate.</param>
+    /// <param name="size">The optional width and height associated with the position.</param>
     internal ContentEditorArtworkPlacement(
         ContentPackEditorField xField,
-        ContentPackEditorField yField
+        ContentPackEditorField yField,
+        ContentEditorArtworkPlacement size = null
     )
     {
         XField = xField ?? throw new ArgumentNullException(nameof(xField));
         YField = yField ?? throw new ArgumentNullException(nameof(yField));
+        Size = size;
     }
 
     /// <summary>
@@ -33,13 +39,15 @@ internal sealed class ContentEditorArtworkPlacement
     /// <param name="member">The point property name.</param>
     /// <param name="origin">The authored value when the position is absent.</param>
     /// <param name="attachOwner">Attaches the parent setting before saving the point.</param>
+    /// <param name="size">The current source size for a control with a size override.</param>
     /// <returns>The horizontal and vertical position fields.</returns>
     internal static ContentEditorArtworkPlacement CreatePoint(
         ContentPackEditorRecord record,
         XElement owner,
         string member,
         Vector2Int origin = default,
-        Action attachOwner = null
+        Action attachOwner = null,
+        Vector2Int? size = null
     )
     {
         XElement point =
@@ -71,7 +79,29 @@ internal sealed class ContentEditorArtworkPlacement
                 typeof(int),
                 attachOwner: attach,
                 containerTypeOverride: typeof(SourcePointLayout)
-            )
+            ),
+            size is Vector2Int sourceSize
+                ? new ContentEditorArtworkPlacement(
+                    ContentPackEditorField.CreateOptional(
+                        record,
+                        point,
+                        nameof(SourcePointLayout.Width),
+                        typeof(int),
+                        attachOwner: attach,
+                        containerTypeOverride: typeof(SourcePointLayout),
+                        defaultValue: sourceSize.x.ToString(CultureInfo.InvariantCulture)
+                    ),
+                    ContentPackEditorField.CreateOptional(
+                        record,
+                        point,
+                        nameof(SourcePointLayout.Height),
+                        typeof(int),
+                        attachOwner: attach,
+                        containerTypeOverride: typeof(SourcePointLayout),
+                        defaultValue: sourceSize.y.ToString(CultureInfo.InvariantCulture)
+                    )
+                )
+                : null
         );
     }
 

@@ -8,10 +8,8 @@ using Rebellion.Game.Galaxy;
 namespace Rebellion.Generation
 {
     /// <summary>
-    /// Seeds initial fog-of-war visibility snapshots for every faction. Each faction
-    /// receives a starting snapshot of any planet sitting in a core sector it does not
-    /// own, plus any planet explicitly granted to it by a
-    /// <see cref="StartingPlanet.VisibleToFactionIDs"/> override.
+    /// Seeds starting intelligence using the selected difficulty's exploration and category rules.
+    /// Explicit <see cref="StartingPlanet.VisibleToFactionIDs"/> grants take precedence.
     /// </summary>
     public sealed class FogOfWarSeeder : IGameSeeder
     {
@@ -22,7 +20,11 @@ namespace Rebellion.Generation
         /// <param name="ctx">The generation context.</param>
         public void Seed(GenerationContext ctx)
         {
-            SeedVisibility(ctx.Game, ctx.Config);
+            SeedVisibility(
+                ctx.Game,
+                ctx.Config,
+                ctx.Config.GetStartingIntelligence(ctx.Summary.Difficulty)
+            );
         }
 
         /// <summary>
@@ -30,11 +32,28 @@ namespace Rebellion.Generation
         /// </summary>
         /// <param name="game">The game whose visibility is seeded.</param>
         /// <param name="config">The generation config (read for visibility overrides).</param>
-        private void SeedVisibility(GameRoot game, GameGenerationConfig config)
+        /// <param name="profile">The selected difficulty's starting visibility rules.</param>
+        private void SeedVisibility(
+            GameRoot game,
+            GameGenerationConfig config,
+            StartingIntelligenceProfile profile
+        )
         {
+            const int startingTick = 0;
             FogOfWarRecorder fog = new FogOfWarRecorder();
             HashSet<(string PlanetID, string ViewerFactionID)> visibilityOverrides =
                 CollectStartingVisibilityOverrides(game, config);
+            PlanetIntelligenceCategory categories =
+                PlanetIntelligenceCategory.Planet
+                | PlanetIntelligenceCategory.Regiments
+                | PlanetIntelligenceCategory.Starfighters;
+            if (profile.RevealAgents)
+                categories |=
+                    PlanetIntelligenceCategory.Officers | PlanetIntelligenceCategory.SpecialForces;
+            if (profile.RevealFleets)
+                categories |= PlanetIntelligenceCategory.CapitalShips;
+            if (profile.RevealBuildings)
+                categories |= PlanetIntelligenceCategory.Buildings;
 
             foreach (PlanetSector sector in game.Galaxy.GetChildren<PlanetSector>())
             {
@@ -42,14 +61,32 @@ namespace Rebellion.Generation
                 {
                     foreach (Planet planet in sector.GetChildren<Planet>())
                     {
-                        if (IsForeignCorePlanet(sector, planet, faction))
-                        {
-                            fog.RecordPlanetSnapshot(faction, planet, sector, currentTick: 0);
-                        }
-
                         if (visibilityOverrides.Contains((planet.InstanceID, faction.InstanceID)))
                         {
-                            fog.RecordPlanetSnapshot(faction, planet, sector, currentTick: 0);
+                            fog.RecordPlanetSnapshot(faction, planet, sector, startingTick);
+                            continue;
+                        }
+
+                        if (
+                            profile.StartWithUnexploredPlanets
+                            || !IsForeignCorePlanet(sector, planet, faction)
+                        )
+                            continue;
+
+                        if (profile.RevealAgents && profile.RevealFleets && profile.RevealBuildings)
+                        {
+                            fog.RecordPlanetSnapshot(faction, planet, sector, startingTick);
+                        }
+                        else
+                        {
+                            fog.RecordIntelligenceSnapshot(
+                                faction,
+                                planet,
+                                sector,
+                                startingTick,
+                                categories,
+                                includeDescendants: false
+                            );
                         }
                     }
                 }

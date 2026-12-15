@@ -88,10 +88,10 @@ internal static class ContentPackEditorProjector
             && field.MemberName == "Role"
         )
         {
-            Dictionary<string, string> roles = new() { [string.Empty] = "Unclassified" };
-            foreach (string role in field.Choices)
-                roles[role] = ContentPackEditorField.FormatName(role);
-            referenceLabels = roles;
+            referenceLabels = field.Choices.ToDictionary(
+                role => role,
+                ContentPackEditorField.FormatName
+            );
         }
         if (
             referenceLabels == null

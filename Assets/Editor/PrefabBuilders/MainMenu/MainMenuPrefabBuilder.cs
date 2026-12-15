@@ -346,8 +346,10 @@ public static class MainMenuPrefabBuilder
                     );
                 })
                 .ToArray(),
-            FindDeep(viewport, "Cockpit").GetComponent<Image>()
+            FindDeep(viewport, "Cockpit").GetComponent<Image>(),
+            _faces.Select(face => (RectTransform)FindDeep(viewport, face.ButtonName)).ToArray()
         );
+        InterfaceLayerPrefabBuilder.BindChildren(viewport, "MainMenu");
     }
 
     /// <summary>

@@ -4,6 +4,7 @@
     <TypeID>SFAL01</TypeID>
     <UprisingDefense>0</UprisingDefense>
     <DisplayName>Y-Wing Squadron</DisplayName>
+    <Role>Bomber</Role>
     <DisplayImagePath>Pack/Factions/Alliance/Units/Starfighters/SFAL01/display</DisplayImagePath>
     <BattleResultImagePath>Pack/Factions/Alliance/Units/Starfighters/SFAL01/battle-result</BattleResultImagePath>
     <BattleResultInTransitImagePath>Pack/Factions/Alliance/Units/Starfighters/SFAL01/battle-result-in-transit</BattleResultInTransitImagePath>
@@ -106,6 +107,7 @@
     <TypeID>SFAL02</TypeID>
     <UprisingDefense>0</UprisingDefense>
     <DisplayName>X-Wing Squadron</DisplayName>
+    <Role>Multirole</Role>
     <DisplayImagePath>Pack/Factions/Alliance/Units/Starfighters/SFAL02/display</DisplayImagePath>
     <BattleResultImagePath>Pack/Factions/Alliance/Units/Starfighters/SFAL02/battle-result</BattleResultImagePath>
     <BattleResultInTransitImagePath>Pack/Factions/Alliance/Units/Starfighters/SFAL02/battle-result-in-transit</BattleResultInTransitImagePath>

@@ -28,6 +28,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Status
         {
             _viewObject = UIComponentTestHelper.InstantiatePrefab(_prefabPath);
             _view = _viewObject.GetComponent<StatusWindowView>();
+            _view.InitializeContent(TestContent.Assets);
             _backgroundTexture = new Texture2D(420, 260);
             _firstTexture = new Texture2D(120, 60);
             _secondTexture = new Texture2D(40, 100);

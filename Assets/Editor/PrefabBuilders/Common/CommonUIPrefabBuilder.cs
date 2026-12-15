@@ -677,6 +677,7 @@ public static class CommonUIPrefabBuilder
         );
         AssignReference(view, "messageTextField", message);
         root.SetActive(false);
+        InterfaceLayerPrefabBuilder.BindChildren(root.transform, "ConfirmationDialog");
         return SavePrefab(root, _confirmationDialogPrefabPath);
     }
 

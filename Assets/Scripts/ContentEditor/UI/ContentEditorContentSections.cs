@@ -1579,7 +1579,7 @@ internal static class ContentEditorContentSections
             FacilitiesCategory =>
                 "Facilities tabs, manufacturing queues, inventory, and resource nodes.",
             ConstructionCategory => "Control placement in the build selection dialog.",
-            "Status window" => "Status backgrounds, fleet states, and shipyard presentation.",
+            "Status window" => "Status window layout and background.",
             "Messages" => "Message-window categories, controls, and state artwork.",
             "Combat" => "The alert, force lists, and choices shown before a battle.",
             CombatResultsCategory =>
@@ -1669,7 +1669,7 @@ internal static class ContentEditorContentSections
             .GetFields()
             .Where(field => standalone || IsEncyclopediaField(field))
             .ToList();
-        if (record.Kind == nameof(CapitalShip))
+        if (HasEncyclopedia(record))
             fields.RemoveAll(field =>
                 (field.Group is "Description" or "EncyclopediaDescription")
                 && field.Group != descriptionMember
@@ -1694,8 +1694,7 @@ internal static class ContentEditorContentSections
         if (record.Kind == "EncyclopediaEntry")
             return "Description";
         if (
-            record.Kind == nameof(CapitalShip)
-            && HasEmbeddedEncyclopediaEntry(record)
+            HasEmbeddedEncyclopediaEntry(record)
             && string.IsNullOrEmpty(record.Element.Element("EncyclopediaDescription")?.Value)
             && !string.IsNullOrEmpty(record.Element.Element("Description")?.Value)
         )
@@ -1750,6 +1749,6 @@ internal static class ContentEditorContentSections
     internal static bool IsEncyclopediaField(ContentPackEditorField field)
     {
         return field.Group.StartsWith("Encyclopedia", StringComparison.Ordinal)
-            || field.Record.Kind == nameof(CapitalShip) && field.Group == "Description";
+            || HasEncyclopedia(field.Record) && field.Group == "Description";
     }
 }
