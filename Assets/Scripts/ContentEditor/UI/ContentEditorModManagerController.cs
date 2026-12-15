@@ -1460,7 +1460,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
     /// Removes stale selections and reloads available project baselines after deleting installed content.
     /// </summary>
     /// <param name="removed">The native definitions removed from the library.</param>
-    private void RefreshAfterRemoval(InstalledModContent[] removed)
+    internal void RefreshAfterRemoval(InstalledModContent[] removed)
     {
         var remaining = store.GetInstalled().SelectMany(package => package.Content).ToArray();
         removed = removed

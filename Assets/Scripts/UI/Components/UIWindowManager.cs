@@ -92,6 +92,23 @@ public sealed class UIWindowManager : MonoBehaviour, ICancelable
     }
 
     /// <summary>
+    /// Applies the represented faction's draw order after a window has created its dynamic controls.
+    /// </summary>
+    /// <param name="root">The rendered window hierarchy.</param>
+    /// <param name="factionLayers">The represented faction's interface layers.</param>
+    public void ApplyInterfaceLayers(GameObject root, IReadOnlyList<InterfaceLayer> factionLayers)
+    {
+        if (root == null)
+            throw new ArgumentNullException(nameof(root));
+        InterfaceLayerBinding.Apply(
+            root,
+            (contentAssets as ContentAssets)?.PackDefinition?.InterfaceLayers,
+            factionLayers,
+            restoreDefaults: true
+        );
+    }
+
+    /// <summary>
     /// Instantiates, configures, and registers one authored window view.
     /// </summary>
     /// <typeparam name="TView">The authored feature-view type.</typeparam>

@@ -234,6 +234,45 @@ namespace Rebellion.Tests.ContentEditor.UI
             );
         }
 
+        [Test]
+        public void RefreshAfterRemoval_DeletedLocalActivePack_ClearsItsSelection()
+        {
+            string root = Path.Combine(folder, "local-project-removal", "Content");
+            TestPackFixture.Install(root);
+            string project = Path.Combine(
+                ContentFileResolver.ResolveModsRootPath(root),
+                "local-project"
+            );
+            Directory.CreateDirectory(project);
+            File.WriteAllText(
+                Path.Combine(project, "pack.xml"),
+                "<ContentPackage Type=\"GamePack\"><ID>local-project</ID>"
+                    + "<DisplayName>Local project</DisplayName><Version>1.0.0</Version>"
+                    + "</ContentPackage>"
+            );
+            var store = new ModPackageStore(root, new ThunderstoreClient());
+            InstalledModContent removed = store
+                .GetInstalled()
+                .SelectMany(package => package.Content)
+                .Single(content => content.ID == "local-project");
+            UserSettingsManager.UpdateContentSelection(
+                root,
+                removed.ID,
+                string.Empty,
+                Array.Empty<InstalledModContent>(),
+                false,
+                removed.Version
+            );
+            OpenSelectionLibrary(root, store);
+            Directory.Delete(project, recursive: true);
+
+            controller.RefreshAfterRemoval(new[] { removed });
+
+            UserContentSettings saved = UserSettingsManager.ReadContentSelection();
+            Assert.That(saved.ActivePackID, Is.Not.EqualTo(removed.ID));
+            Assert.That(saved.GetPackVersion(removed.ID), Is.Empty);
+        }
+
         [TestCase("healthy")]
         [TestCase("missing-base")]
         [TestCase("missing-mod")]

@@ -1731,11 +1731,12 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(rows.Length, Is.GreaterThan(1));
             Assert.That(
                 rows.All(row =>
-                    row.Field.IsMedia
-                    && UILayout.GetSourceRect((RectTransform)row.transform).y >= menuRect.yMax
+                    UILayout.GetSourceRect((RectTransform)row.transform).y >= menuRect.yMax
                 ),
                 Is.True
             );
+            Assert.That(rows.Any(row => row.Field.IsMedia), Is.True);
+            Assert.That(rows.Any(row => row.Field.Caption == "Draw order"), Is.True);
         }
 
         [Test]
@@ -2177,6 +2178,83 @@ namespace Rebellion.Tests.ContentEditor.UI
 
             Assert.AreEqual(original + new Vector2(40, -30), target.anchoredPosition);
             Assert.AreEqual(selectionOrigin, control.Selection.rectTransform.anchoredPosition);
+        }
+
+        [Test]
+        public void Render_MainMenuSelectedLaunchButtonDraggedFromEdge_ResizesInsteadOfMoving()
+        {
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(navigation.Find(ContentEditorMainMenuSettings.PageKey));
+            Canvas.ForceUpdateCanvases();
+            ContentEditorMainMenuPreview preview =
+                view.GetComponentInChildren<ContentEditorMainMenuPreview>();
+            RectTransform target = preview.LaunchControls[0];
+            ContentEditorArtworkEditTarget hotspot =
+                target.GetComponentInChildren<ContentEditorArtworkEditTarget>();
+            RectTransform hitArea = (RectTransform)hotspot.transform;
+            Vector3 edge = hitArea.TransformPoint(
+                new Vector3(hitArea.rect.xMax - 1, hitArea.rect.center.y)
+            );
+            Vector2 selection = RectTransformUtility.WorldToScreenPoint(
+                null,
+                hitArea.TransformPoint(hitArea.rect.center)
+            );
+            Vector2 start = RectTransformUtility.WorldToScreenPoint(null, edge);
+            List<IReadOnlyList<ContentEditorArtworkPlacementChange>> submissions = new();
+            view.ArtworkPlacementSubmitted += submitted => submissions.Add(submitted);
+            EventSystem previous = EventSystem.current;
+            GameObject eventObject = new("Main menu events", typeof(EventSystem));
+            EventSystem events = eventObject.GetComponent<EventSystem>();
+            UIComponentTestHelper.InvokeLifecycle(events, "OnEnable");
+            EventSystem.current = events;
+            try
+            {
+                preview.OnPointerClick(
+                    new PointerEventData(events)
+                    {
+                        button = PointerEventData.InputButton.Left,
+                        position = selection,
+                    }
+                );
+                events.SetSelectedGameObject(null);
+                PointerEventData drag = new(events)
+                {
+                    button = PointerEventData.InputButton.Left,
+                    pressPosition = start,
+                    position = start,
+                };
+
+                preview.OnBeginDrag(drag);
+                drag.position = RectTransformUtility.WorldToScreenPoint(
+                    null,
+                    edge + target.TransformVector(new Vector3(8, 0, 0))
+                );
+                preview.OnDrag(drag);
+                Assert.That(hotspot.ActiveResizeEdges, Is.EqualTo(Vector2Int.right));
+                preview.OnEndDrag(drag);
+            }
+            finally
+            {
+                UIComponentTestHelper.InvokeLifecycle(events, "OnDisable");
+                UnityEngine.Object.DestroyImmediate(eventObject);
+                if (previous != null)
+                    EventSystem.current = previous;
+            }
+
+            Assert.That(
+                submissions.Select(submission =>
+                    string.Join(",", submission.Select(change => change.Field.MemberName))
+                ),
+                Is.EqualTo(
+                    new[]
+                    {
+                        nameof(MainMenuLayout.LeftLaunchX)
+                            + ","
+                            + nameof(MainMenuControlSize.Width),
+                    }
+                )
+            );
         }
 
         [Test]
@@ -4906,6 +4984,40 @@ namespace Rebellion.Tests.ContentEditor.UI
                 Is.EqualTo(-100)
             );
             Assert.That(header.GetSiblingIndex(), Is.Zero);
+        }
+
+        [Test]
+        public void Render_StatusImageAreaDrawOrder_AppliesToTheVisibleImageContainer()
+        {
+            SelectPage(
+                ConfigureInterfaceWindow(
+                    "Status window",
+                    new XElement(
+                        "Status",
+                        new XElement(
+                            "BackgroundImagePath",
+                            "Pack/Factions/Alliance/Strategy/Messages/Images/advice"
+                        )
+                    )
+                )
+            );
+            TMP_Dropdown elements = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceElement");
+            elements.value = elements.options.FindIndex(option => option.text == "Image area");
+            ContentEditorFieldView row = view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Single(control => control.Field.Caption == "Draw order");
+            TMP_InputField order = row.GetComponentInChildren<TMP_InputField>();
+
+            order.text = "-100";
+            order.onEndEdit.Invoke(order.text);
+
+            StatusWindowView status = view.GetComponentInChildren<StatusWindowView>();
+            Transform images = status.transform.Find("Images");
+            Assert.That(
+                images.GetComponent<InterfaceLayerBinding>().AppliedOrder,
+                Is.EqualTo(-100)
+            );
+            Assert.That(images.GetSiblingIndex(), Is.Zero);
         }
 
         [Test]

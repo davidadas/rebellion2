@@ -291,7 +291,8 @@ public sealed class StatusWindowController
         if (info == null)
             return;
 
-        StatusWindowTheme theme = uiContext.GetTheme(info.OwnerFactionId)?.StrategyWindows?.Status;
+        FactionTheme factionTheme = uiContext.GetTheme(info.OwnerFactionId);
+        StatusWindowTheme theme = factionTheme?.StrategyWindows?.Status;
         view.ApplyLayout(
             theme?.Layout,
             theme?.InfoButton?.SourceLayout,
@@ -312,6 +313,7 @@ public sealed class StatusWindowController
             theme,
             uiContext.GetTexture
         );
+        windowManager.ApplyInterfaceLayers(view.gameObject, factionTheme?.InterfaceLayers);
     }
 
     /// <summary>

@@ -23,10 +23,13 @@ public static class ContentPackEditorStorage
     /// <param name="contentRoot">The editor's installed content root.</param>
     /// <param name="folder">The exact local project selected for deletion.</param>
     /// <param name="store">The inventory of files owned by downloaded packages.</param>
-    internal static void DeleteLocalProject(
+    /// <param name="protectedContentIDs">Content currently in use by the editor.</param>
+    /// <returns>The native content definition removed with the project.</returns>
+    internal static InstalledModContent DeleteLocalProject(
         string contentRoot,
         string folder,
-        ModPackageStore store
+        ModPackageStore store,
+        IReadOnlyCollection<string> protectedContentIDs
     )
     {
         string fullPath = Path.GetFullPath(folder);
@@ -61,6 +64,11 @@ public static class ContentPackEditorStorage
                 "This folder is owned by an installed package. Remove it from the package manager."
             );
 
+        InstalledModContent removed = store.ValidateLocalProjectRemoval(
+            target,
+            protectedContentIDs
+        );
+
         Stack<string> pending = new();
         pending.Push(target);
         while (pending.TryPop(out string directory))
@@ -77,6 +85,7 @@ public static class ContentPackEditorStorage
             }
         }
         Directory.Delete(target, recursive: true);
+        return removed;
     }
 
     /// <summary>

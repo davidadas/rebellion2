@@ -314,6 +314,46 @@ public sealed class ModPackageStore
     }
 
     /// <summary>
+    /// Verifies that an unmanaged local project can be removed without breaking installed content.
+    /// </summary>
+    /// <param name="folder">The exact local project folder selected for deletion.</param>
+    /// <param name="protectedContentIDs">Content currently in use by the caller.</param>
+    /// <returns>The native content definition that will be removed.</returns>
+    public InstalledModContent ValidateLocalProjectRemoval(
+        string folder,
+        IReadOnlyCollection<string> protectedContentIDs
+    )
+    {
+        using FileStream lease = AcquireLease();
+        string target = Path.GetFullPath(folder)
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        InstalledModContent content = ReadContent(target);
+        string parent = Path.GetDirectoryName(target);
+        StringComparison pathComparison =
+            Path.DirectorySeparatorChar == '\\'
+                ? StringComparison.OrdinalIgnoreCase
+                : StringComparison.Ordinal;
+        if (!string.Equals(parent, _modsRoot, pathComparison))
+            return content;
+
+        string name = Path.GetFileName(target);
+        IReadOnlyList<InstalledModPackage> installed = GetInstalled();
+        InstalledModPackage current = installed.SingleOrDefault(package =>
+            package.Content.Any(item =>
+                string.Equals(item.Folder, name, StringComparison.OrdinalIgnoreCase)
+            )
+        );
+        if (current == null)
+            throw new InvalidOperationException(
+                "This project is no longer installed. Refresh the project list."
+            );
+        EnsurePackageCanBeRemoved(current, installed, ReadPackCopies(), protectedContentIDs);
+        return current.Content.Single(item =>
+            string.Equals(item.Folder, name, StringComparison.OrdinalIgnoreCase)
+        );
+    }
+
+    /// <summary>
     /// Returns missing or incompatible base-pack requirements without hiding installed content.
     /// </summary>
     /// <param name="package">The installed package.</param>

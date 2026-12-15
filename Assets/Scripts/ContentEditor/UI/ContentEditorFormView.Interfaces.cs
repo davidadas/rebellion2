@@ -1406,7 +1406,11 @@ public sealed partial class ContentEditorFormView
             .Concat(artworkSectorPreview.GetComponentsInChildren<ContentEditorArtworkEditTarget>())
             .FirstOrDefault(target => RepresentsInterfaceElement(target, fields));
         InterfaceLayerBinding layerTarget =
-            selectedRegion.Control?.GetComponent<InterfaceLayerBinding>()
+            (
+                statusWindow && selectedRegion.Member == nameof(StatusWindowLayout.ImageArea)
+                    ? selectedRegion.Control?.parent
+                    : selectedRegion.Control
+            )?.GetComponent<InterfaceLayerBinding>()
             ?? selectedTarget?.GetComponent<InterfaceLayerBinding>()
             ?? sharedControl?.Image?.GetComponent<InterfaceLayerBinding>();
         ContentPackEditorField drawOrder =

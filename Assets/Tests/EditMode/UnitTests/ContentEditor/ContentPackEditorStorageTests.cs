@@ -23,7 +23,8 @@ namespace Rebellion.Tests.ContentEditor
             ContentPackEditorStorage.DeleteLocalProject(
                 contentRoot,
                 folder,
-                new ModPackageStore(contentRoot, new ThunderstoreClient())
+                new ModPackageStore(contentRoot, new ThunderstoreClient()),
+                Array.Empty<string>()
             );
 
             Assert.That(Directory.Exists(folder), Is.False);
@@ -61,9 +62,44 @@ namespace Rebellion.Tests.ContentEditor
             var store = new ModPackageStore(contentRoot, new ThunderstoreClient());
 
             Assert.Throws<IOException>(() =>
-                ContentPackEditorStorage.DeleteLocalProject(contentRoot, folder, store)
+                ContentPackEditorStorage.DeleteLocalProject(
+                    contentRoot,
+                    folder,
+                    store,
+                    Array.Empty<string>()
+                )
             );
             Assert.That(File.Exists(manifest), Is.True);
+        }
+
+        [Test]
+        public void DeleteLocalProject_InheritedByAnotherProject_PreservesBothProjects()
+        {
+            ContentPackEditorProject basis = CreateWorkingProject();
+            ContentPackEditorProject dependent = ContentPackEditorStorage.Create(
+                contentRoot,
+                basis.ID,
+                "dependent-pack",
+                "Dependent pack",
+                "1.0.0"
+            );
+            string basisFolder = basis.ProjectRootPath;
+            string dependentFolder = dependent.ProjectRootPath;
+            basis.Dispose();
+            dependent.Dispose();
+            var store = new ModPackageStore(contentRoot, new ThunderstoreClient());
+
+            Assert.Throws<ModPackageStore.DependencyConflict>(() =>
+                ContentPackEditorStorage.DeleteLocalProject(
+                    contentRoot,
+                    basisFolder,
+                    store,
+                    Array.Empty<string>()
+                )
+            );
+
+            Assert.That(File.Exists(Path.Combine(basisFolder, "pack.xml")), Is.True);
+            Assert.That(File.Exists(Path.Combine(dependentFolder, "pack.xml")), Is.True);
         }
 
         [Test]

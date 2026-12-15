@@ -661,8 +661,14 @@ public sealed class ContentPackEditorController : MonoBehaviour
     private void DeleteLocalProject(ContentEditorLocalProject item) =>
         RunOperation(() =>
         {
-            ContentPackEditorStorage.DeleteLocalProject(contentRootPath, item.Folder, packageStore);
+            InstalledModContent removed = ContentPackEditorStorage.DeleteLocalProject(
+                contentRootPath,
+                item.Folder,
+                packageStore,
+                GetProtectedContentIDs()
+            );
             settingsManager.ForgetProject(item.Folder);
+            modManager.RefreshAfterRemoval(new[] { removed });
             projects.RefreshLocal();
             view.Projects.ShowLocalStatus($"Deleted {item.Name}.");
         });

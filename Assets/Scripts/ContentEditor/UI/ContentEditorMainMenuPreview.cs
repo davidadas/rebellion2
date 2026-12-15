@@ -45,6 +45,7 @@ public sealed class ContentEditorMainMenuPreview
     private Texture2D[] selectionTextures;
     private ContentEditorArtworkEditTarget[] hotspots;
     private int hoveredSlot = -1;
+    private int selectedSlot = -1;
     private ContentModelCache modelCache;
     private Camera[] renderCameras;
     private AutoRotate[] animations;
@@ -351,9 +352,22 @@ public sealed class ContentEditorMainMenuPreview
         )
             return;
         int slot = FindHotspot(eventData.position, eventData.pressEventCamera);
-        ContentEditorArtworkEditTarget.Select(slot < 0 ? null : hotspots[slot]);
+        SetSelectedSlot(slot);
         if (slot >= 0 && hotspots[slot].Field.MediaType != ContentPackEditorMediaType.None)
             hotspots[slot].TryOpen(eventData);
+    }
+
+    /// <summary>
+    /// Preserves the selected placement independently of transient event-system focus.
+    /// </summary>
+    /// <param name="slot">The selected hotspot index, or -1 to clear the selection.</param>
+    private void SetSelectedSlot(int slot)
+    {
+        selectedSlot = slot;
+        if (hotspots != null)
+            for (int index = 0; index < hotspots.Length; index++)
+                hotspots[index]?.SetEditorSelection(index == selectedSlot);
+        ContentEditorArtworkEditTarget.Select(slot < 0 ? null : hotspots[slot]);
     }
 
     /// <summary>
@@ -561,7 +575,7 @@ public sealed class ContentEditorMainMenuPreview
         draggingSlot = slot;
         ContentEditorArtworkEditTarget.SetPreviewDragging(this, true);
         SetHoveredSlot(-1);
-        ContentEditorArtworkEditTarget.Select(hotspots[slot]);
+        SetSelectedSlot(slot);
         dragOffset = ContentEditorMainMenuSettings.GetOffset(placements[slot]);
         dragBounds = GetMovementBounds(slot);
         if (resizing)
