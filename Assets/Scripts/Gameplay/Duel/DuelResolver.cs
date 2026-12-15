@@ -227,6 +227,8 @@ namespace Rebellion.Gameplay
         )
         {
             int avoidanceChance = _captureAvoidance.Lookup(encounteredCombat - opposingCombat);
+            if (encountered is Officer officer)
+                avoidanceChance = officer.GetCaptureEvasionChance(avoidanceChance);
             evadedCapture = RollPercent(avoidanceChance);
             GameConfig.DuelResolutionConfig config = _game.Config.DuelResolution;
             int injury = TryRollInjury(

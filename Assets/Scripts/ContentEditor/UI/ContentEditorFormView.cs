@@ -6482,11 +6482,18 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             selectedRecord.Element
         );
         y = PlaceInspectorFields(
-            fields.Where(field => field.MemberName == "ID"),
+            fields.Where(field =>
+                field.MemberName
+                    is nameof(OfficerTraitDefinition.ID)
+                        or nameof(OfficerTraitDefinition.DisplayName)
+                        or nameof(OfficerTraitDefinition.Description)
+                        or nameof(OfficerTraitDefinition.DisplayImagePath)
+            ),
             width,
             y,
             ref fieldIndex,
-            ref labelIndex
+            ref labelIndex,
+            identityArtworkWidth: 96
         );
         int modifiersTop = y;
         y += _inspectorPadding;
@@ -6557,9 +6564,9 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 is string authoredScope
                 && authoredScope != nameof(OfficerTraitModifierScope.Self)
         );
-        float valueWidth = Mathf.Min(132, availableWidth * 0.2f);
+        float valueWidth = Mathf.Min(112, availableWidth * 0.16f);
         float typeWidth = Mathf.Min(144, availableWidth * 0.22f);
-        float scopeWidth = hasScopeColumn ? Mathf.Min(136, availableWidth * 0.2f) : 0;
+        float scopeWidth = hasScopeColumn ? Mathf.Min(184, availableWidth * 0.3f) : 0;
         float statWidth = availableWidth - valueWidth - typeWidth - scopeWidth;
         float scopeLeft = x + statWidth;
         float typeLeft = scopeLeft + scopeWidth;
@@ -7478,7 +7485,13 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             int contentTop = y;
             float artworkWidth = Mathf.Min(identityArtworkWidth, width - 2 * x);
             int artworkHeight =
-                identity && artworkWidth > 8 ? PlaceInspectorIdentityArtwork(artworkWidth, y) : 0;
+                identity && artworkWidth > 8
+                    ? PlaceInspectorIdentityArtwork(
+                        artworkWidth,
+                        y,
+                        group.Any(ContentEditorContentSections.IsIdentityArtworkField)
+                    )
+                    : 0;
             if (artworkHeight > 0)
             {
                 if (width >= 720)
@@ -7511,9 +7524,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                     innerWidth,
                     ref fieldIndex,
                     ref labelIndex,
-                    identity && selectedRecord.Kind == "Trait" ? 40
-                        : identity ? 136
-                        : 200
+                    identity ? 136 : 200
                 );
 
             float contentBottom = Mathf.Max(fieldsBottom, contentTop + artworkHeight);
@@ -7564,12 +7575,13 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     }
 
     /// <summary>
-    /// Places the selected faction or unit artwork below its identity heading.
+    /// Places the selected record's artwork below its identity heading.
     /// </summary>
     /// <param name="width">The space reserved for the artwork.</param>
     /// <param name="top">The top of the panel body.</param>
+    /// <param name="smooth">Whether the identity image uses filtered artwork.</param>
     /// <returns>The occupied artwork height.</returns>
-    private int PlaceInspectorIdentityArtwork(float width, int top)
+    private int PlaceInspectorIdentityArtwork(float width, int top, bool smooth)
     {
         if (!ContentEditorUnitArtworkLayout.IsHeadquartersIcon(selectedRecord))
             return Mathf.Max(
@@ -7580,8 +7592,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                     112,
                     top,
                     _inspectorPadding,
-                    smooth: selectedPage?.Key.StartsWith("factions/", StringComparison.Ordinal)
-                        == true
+                    smooth: smooth
                 ) - _previewMargin
             );
 

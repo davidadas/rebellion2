@@ -51,6 +51,39 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(9, officer.InjuryPoints, "Officer should heal 1 point per tick");
         }
 
+        [TestCase(50, 7)]
+        [TestCase(-50, 9)]
+        public void ProcessTick_HealingRateTrait_KeepsFractionalProgressThroughSave(
+            int percent,
+            int expectedInjury
+        )
+        {
+            (GameRoot game, Planet planet) = BuildScene();
+            Officer officer = EntityFactory.CreateOfficer("officer", "empire");
+            officer.InjuryPoints = 10;
+            OfficerTraitDefinition trait = new()
+            {
+                ID = "recovery",
+                Modifiers = new()
+                {
+                    new() { Stat = OfficerTraitStat.HealingRate, Percent = percent },
+                },
+            };
+            Dictionary<string, OfficerTraitDefinition> traits = new() { [trait.ID] = trait };
+            officer.Traits.Add(trait.ID);
+            game.AttachNode(officer, planet);
+            officer.BindTraitDefinitions(traits);
+
+            new RecoveryTickProcessor().ProcessTick(game);
+            Officer restored = SerializationHelper.Deserialize<Officer>(
+                SerializationHelper.Serialize(officer)
+            );
+            restored.BindTraitDefinitions(traits);
+            restored.RecoverInjury(game.Config.Recovery.NormalHealAmount);
+
+            Assert.AreEqual(expectedInjury, restored.InjuryPoints);
+        }
+
         [Test]
         public void ProcessTick_InjuredHighRankForceSensitiveOfficer_HealsMorePerTick()
         {

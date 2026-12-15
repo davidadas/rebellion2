@@ -153,6 +153,33 @@ namespace Rebellion.Tests.Content
             );
         }
 
+        [Test]
+        public void BindOfficerDefinitions_LegacyTraitGrant_UsesTheCurrentTraitID()
+        {
+            Officer officer = EntityFactory.CreateOfficer("runtime", "owner");
+            officer.TraitGrants.Add(
+                new OfficerTraitGrant { TraitID = "old-trait", SourceID = "event" }
+            );
+            OfficerTraitDefinition trait = new()
+            {
+                ID = "current-trait",
+                LegacyIDs = new() { "old-trait" },
+                Modifiers = new()
+                {
+                    new OfficerTraitModifier { Stat = OfficerTraitStat.Leadership, Percent = 50 },
+                },
+            };
+            GameDataCatalog catalog = TestGameData.Create(officerTraits: new[] { trait });
+
+            catalog.BindOfficerDefinitions(new[] { officer });
+
+            Assert.AreEqual("current-trait", officer.TraitGrants.Single().TraitID);
+            Assert.AreEqual((0, 50), officer.GetTraitModifiers(OfficerTraitStat.Leadership));
+            Assert.IsFalse(officer.GrantTrait(trait.ID, "event"));
+            Assert.IsTrue(officer.RevokeTrait("old-trait", "event"));
+            Assert.IsEmpty(officer.TraitGrants);
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void BindOfficerDefinitions_MatchingTemplate_RestoresAuthoredProtection(

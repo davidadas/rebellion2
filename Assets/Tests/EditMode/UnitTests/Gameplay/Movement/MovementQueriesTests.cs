@@ -953,8 +953,12 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(expected, estimated);
         }
 
-        [Test]
-        public void GetPersonnelEncounterOdds_HostileDetector_ReturnsCompleteProjection()
+        [TestCase(0)]
+        [TestCase(20)]
+        [TestCase(-20)]
+        public void GetPersonnelEncounterOdds_HostileDetector_ReturnsCompleteProjection(
+            int evasionAdjustment
+        )
         {
             GameConfig config = TestConfig.Create();
             config.ProbabilityTables.Mission.Foil = new Dictionary<int, int> { { -1000, 73 } };
@@ -971,6 +975,25 @@ namespace Rebellion.Tests.Gameplay
             detector.DetectionRating = 100;
             detector.ManufacturingStatus = ManufacturingStatus.Complete;
             game.AttachNode(detector, ship);
+            if (evasionAdjustment != 0)
+            {
+                OfficerTraitDefinition trait = new()
+                {
+                    ID = "evasion",
+                    Modifiers = new()
+                    {
+                        new()
+                        {
+                            Stat = OfficerTraitStat.CaptureEvasionChance,
+                            Amount = evasionAdjustment,
+                        },
+                    },
+                };
+                officer.BindTraitDefinitions(
+                    new Dictionary<string, OfficerTraitDefinition> { [trait.ID] = trait }
+                );
+                officer.Traits.Add(trait.ID);
+            }
 
             PersonnelMovementEncounterOdds odds = movement.GetPersonnelEncounterOdds(
                 new IMissionParticipant[] { officer },
@@ -986,7 +1009,7 @@ namespace Rebellion.Tests.Gameplay
             );
             Assert.AreSame(detector, detectorOdds.Detector);
             Assert.AreEqual(73, detectorOdds.DetectionProbability);
-            Assert.AreEqual(41, detectorOdds.GetEvasionProbability(officer));
+            Assert.AreEqual(41 + evasionAdjustment, detectorOdds.GetEvasionProbability(officer));
         }
 
         [Test]

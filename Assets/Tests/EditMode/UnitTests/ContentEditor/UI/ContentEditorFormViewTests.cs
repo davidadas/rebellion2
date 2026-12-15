@@ -3406,6 +3406,13 @@ namespace Rebellion.Tests.ContentEditor.UI
 
             ContentEditorFieldView[] fields =
                 view.GetComponentsInChildren<ContentEditorFieldView>();
+            Assert.IsTrue(fields.Any(field => field.Field?.MemberName == "DisplayName"));
+            Assert.IsTrue(fields.Any(field => field.Field?.MemberName == "Description"));
+            ContentPackEditorField icon = fields
+                .Single(field => field.Field?.MemberName == "DisplayImagePath")
+                .Field;
+            Assert.AreEqual("Identity", ContentPackEditorFieldMetadata.GetInspectorGroup(icon));
+            Assert.AreEqual(ContentPackEditorMediaType.Image, icon.MediaType);
             Assert.AreEqual(
                 "Leadership",
                 fields.Single(field => field.Field.MemberName == "Stat").Field.Value
@@ -3420,6 +3427,46 @@ namespace Rebellion.Tests.ContentEditor.UI
                 view.GetComponentsInChildren<TMP_Dropdown>()
                     .Single(dropdown => dropdown.name == "ModifierType")
                     .value
+            );
+        }
+
+        [Test]
+        public void Render_TraitIdentity_ShowsTheAuthoredNameAndImage()
+        {
+            project = ContentEditorTestData.CreateLoadableProject(Path.Combine(folder, "Content"));
+            ContentPackEditorRecord trait = project.AddTrait(
+                project.GetCatalogs().Single(catalog => catalog.CanAddTrait)
+            );
+            const string address = "Pack/Shared/Artwork/trait.png";
+            string artwork = Path.Combine(project.PackRootPath, "Shared", "Artwork");
+            Directory.CreateDirectory(artwork);
+            Texture2D icon = new(2, 2, TextureFormat.RGBA32, false);
+            icon.SetPixels32(new Color32[] { Color.white, Color.clear, Color.white, Color.white });
+            icon.Apply();
+            File.WriteAllBytes(Path.Combine(artwork, "trait.png"), icon.EncodeToPNG());
+            UnityEngine.Object.DestroyImmediate(icon);
+            project.SetField(trait.GetField("DisplayName"), "Seat Of Power");
+            project.SetField(trait.GetField("DisplayImagePath"), address);
+            assets = ownedAssets = new ContentAssets(project.CreateResolver());
+
+            SelectRecord(trait);
+
+            Assert.AreEqual("Seat Of Power", selectedRecord.Name);
+            Assert.AreEqual("Seat Of Power", project.GetTraitOptions()[trait.ID]);
+            ContentEditorFieldView name = view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Single(control => control.Field.MemberName == "DisplayName");
+            TMP_Text label = name.transform.Find("Label").GetComponent<TMP_Text>();
+            Canvas.ForceUpdateCanvases();
+            Assert.That(
+                label.rectTransform.rect.width,
+                Is.GreaterThanOrEqualTo(label.GetPreferredValues(label.text).x)
+            );
+            Texture2D texture = assets.GetSmoothTexture(address);
+            Assert.IsNotNull(texture);
+            Assert.That(
+                view.GetComponentsInChildren<RawImage>()
+                    .Count(image => image.enabled && image.texture == texture),
+                Is.EqualTo(1)
             );
         }
 
@@ -3448,7 +3495,9 @@ namespace Rebellion.Tests.ContentEditor.UI
             ContentEditorFieldView stat = controls.Single(control =>
                 control.Field.MemberName == "Stat"
             );
-            Assert.IsNotNull(stat.GetComponentInChildren<TMP_Dropdown>());
+            TMP_Dropdown statPicker = stat.GetComponentInChildren<TMP_Dropdown>();
+            Assert.IsNotNull(statPicker);
+            Assert.IsFalse(statPicker.options.Any(option => option.text == "None"));
             Assert.AreEqual(
                 "-25",
                 controls.Single(control => control.Field.MemberName == "Percent").Field.Value
@@ -3630,6 +3679,31 @@ namespace Rebellion.Tests.ContentEditor.UI
                 view.GetComponentsInChildren<ContentEditorFieldView>();
 
             Assert.IsFalse(fields.Any(field => field.Field.MemberName == "Scope"));
+        }
+
+        [TestCase(800)]
+        [TestCase(650)]
+        public void Render_TravelTraitModifier_FitsTheScopeOptions(int width)
+        {
+            ContentPackEditorRecord trait = CreateTraitWithTwoModifiers();
+            XElement modifier = trait.Element.Element("Modifiers").Elements("Modifier").First();
+            modifier.SetAttributeValue("Stat", nameof(OfficerTraitStat.PersonnelTravelTime));
+            modifier.SetAttributeValue("Scope", nameof(OfficerTraitModifierScope.Group));
+            ((RectTransform)view.transform).sizeDelta = new Vector2(width, 900);
+            Canvas.ForceUpdateCanvases();
+
+            SelectRecord(trait);
+            Canvas.ForceUpdateCanvases();
+
+            TMP_Dropdown scope = view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Single(field => field.Field.MemberName == "Scope")
+                .GetComponentInChildren<TMP_Dropdown>();
+            Assert.That(
+                scope.captionText.rectTransform.rect.width,
+                Is.GreaterThanOrEqualTo(
+                    scope.options.Max(option => scope.captionText.GetPreferredValues(option.text).x)
+                )
+            );
         }
 
         [Test]

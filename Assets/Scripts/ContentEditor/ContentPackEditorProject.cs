@@ -794,7 +794,11 @@ public sealed class ContentPackEditorProject : IDisposable
             .Where(record => record.Kind == "Trait" && !string.IsNullOrWhiteSpace(record.ID))
             .ToDictionary(
                 record => record.ID,
-                record => ContentPackEditorField.FormatName(record.Name.Replace('-', ' ')),
+                record =>
+                    record.Element.Element(nameof(OfficerTraitDefinition.DisplayName))?.Value
+                        is { Length: > 0 } displayName
+                        ? displayName
+                        : ContentPackEditorField.FormatName(record.Name.Replace('-', ' ')),
                 StringComparer.Ordinal
             );
 

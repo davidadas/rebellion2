@@ -118,7 +118,7 @@ internal static class ContentPackEditorFieldSchema
         try
         {
             object parsed = TypeHelper.ConvertToScalar(value, type);
-            if (type.IsEnum && !IsDefinedEnumValue(type, parsed))
+            if (type.IsEnum && !IsDefinedEnumValue(type, parsed) || parsed is OfficerTraitStat.None)
                 throw new ArgumentException("Choose a listed value.");
         }
         catch (Exception exception)

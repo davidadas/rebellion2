@@ -99,17 +99,19 @@ internal static class ContentPackEditorProjector
             && field.XmlElement.Name.LocalName == "Modifier"
             && field.MemberName == "Stat"
         )
-            referenceLabels = field.Choices.ToDictionary(
-                choice => choice,
-                choice =>
-                    choice switch
-                    {
-                        "ShipResearch" => "Ship research success",
-                        "FacilityResearch" => "Facility research success",
-                        "TroopResearch" => "Troop research success",
-                        _ => ContentPackEditorField.FormatName(choice),
-                    }
-            );
+            referenceLabels = field
+                .Choices.Where(choice => choice != nameof(OfficerTraitStat.None))
+                .ToDictionary(
+                    choice => choice,
+                    choice =>
+                        choice switch
+                        {
+                            "ShipResearch" => "Ship research success",
+                            "FacilityResearch" => "Facility research success",
+                            "TroopResearch" => "Troop research success",
+                            _ => ContentPackEditorField.FormatName(choice),
+                        }
+                );
         if (
             referenceLabels == null
             && field.Record.Kind == "Trait"

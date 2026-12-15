@@ -350,23 +350,43 @@ internal static class ContentPackEditorFieldMetadata
             return "Adds an independent random amount from zero through this value, including both endpoints.";
         if (field.Record.Kind == "GameGenerationConfig" && field.MemberName == "Base")
             return "The starting amount before random additions and configured limits are applied.";
+        if (
+            field.Record.Kind == "Trait"
+            && field.MemberName == nameof(OfficerTraitDefinition.Description)
+        )
+            return "Optional description of what this officer trait does.";
+        if (
+            field.Record.Kind == "Trait"
+            && field.MemberName == nameof(OfficerTraitDefinition.DisplayImagePath)
+        )
+            return "Optional image representing this officer trait.";
         if (field.Record.Kind == "Trait" && field.XmlElement.Name.LocalName == "Modifier")
         {
-            bool travel =
-                (string)field.XmlElement.Attribute("Stat")
-                == nameof(OfficerTraitStat.PersonnelTravelTime);
+            string stat = (string)field.XmlElement.Attribute("Stat");
+            bool travel = stat == nameof(OfficerTraitStat.PersonnelTravelTime);
+            bool healing = stat == nameof(OfficerTraitStat.HealingRate);
+            bool chance =
+                stat
+                is nameof(OfficerTraitStat.PrisonerEscapeChance)
+                    or nameof(OfficerTraitStat.CaptureEvasionChance)
+                    or nameof(OfficerTraitStat.MissionSuccessChance)
+                    or nameof(OfficerTraitStat.MissionFoilChance);
             return field.MemberName switch
             {
-                "Stat" =>
-                    "The officer skill or journey duration adjusted while the trait is active.",
+                "Stat" => "The officer value adjusted while the trait is active.",
                 "Scope" =>
                     "Whether the modifier affects only this officer or an officer-only travel group.",
-                "Amount" => travel
-                    ? "Ticks added to the journey after its percentage adjustment. Use a negative value for faster travel."
-                    : "Points added to the skill after its percentage adjustment. Use a negative value to reduce it.",
-                "Percent" => travel
-                    ? "Percentage change to the journey duration. For example, -50 halves travel time."
-                    : "Percentage of the stored skill added while the trait is active. Percentages combine before flat adjustments are added.",
+                "Amount" when travel =>
+                    "Ticks added to the journey after its percentage adjustment. Use a negative value for faster travel.",
+                "Amount" when healing => "Injury points added to the amount healed each day.",
+                "Amount" when chance => "Percentage points added to the chance.",
+                "Amount" => "Points added to the skill after its percentage adjustment.",
+                "Percent" when travel =>
+                    "Percentage change to the journey duration. For example, -50 halves travel time.",
+                "Percent" when healing =>
+                    "Percentage change to the officer's natural healing rate.",
+                "Percent" when chance => "Percentage change relative to the unmodified chance.",
+                "Percent" => "Percentage change relative to the stored skill.",
                 _ => string.Empty,
             };
         }
@@ -799,7 +819,7 @@ internal static class ContentPackEditorFieldMetadata
     /// <returns>The group heading.</returns>
     internal static string GetInspectorGroup(ContentPackEditorField field)
     {
-        if (field.MemberName == nameof(ContentFactionDefinition.EditorIconImagePath))
+        if (ContentEditorContentSections.IsIdentityArtworkField(field))
             return "Identity";
         if (field.MediaType == ContentPackEditorMediaType.Audio)
             return "Audio";

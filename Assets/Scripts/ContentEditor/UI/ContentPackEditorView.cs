@@ -3142,6 +3142,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                         || field.MediaType != ContentPackEditorMediaType.Video
                     )
                     && !ContentEditorContentSections.IsEncyclopediaField(field)
+                    && !ContentEditorContentSections.IsIdentityArtworkField(field)
                     && !ContentEditorPlanetArtwork.IsImageField(field)
                 )
         );
@@ -4708,6 +4709,8 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         if (page?.Key == ContentEditorContentSections.MapMarkersPageKey)
             return "General";
         if (page?.Key == ContentEditorContentSections.PlanetSectorWindowPageKey)
+            return "General";
+        if (ContentEditorContentSections.IsIdentityArtworkField(field))
             return "General";
         if (ContentEditorPlanetArtwork.IsImageField(field))
             return ContentEditorPlanetArtwork.GetSection(field);

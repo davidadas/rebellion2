@@ -21,7 +21,9 @@ public sealed class ContentPackEditorRecord
     internal XElement Element { get; }
     public ContentPackEditorCatalog Catalog { get; }
     public string Name =>
-        Element.Element("DisplayName")?.Value ?? Element.Element("Name")?.Value ?? ID;
+        Element.Element("DisplayName")?.Value is { Length: > 0 } displayName
+            ? displayName
+            : Element.Element("Name")?.Value ?? ID;
     public string ID =>
         Element.Element("TypeID")?.Value
         ?? Element.Element("InstanceID")?.Value
@@ -263,6 +265,12 @@ public sealed class ContentPackEditorRecord
             "WeightedFacilityEntry" => new[] { "TypeID" },
             "FixedFleet" => new[] { "PlanetTypeID", "TargetPlanets" },
             "HQFacilityLoadout" => new[] { "FactionID", "FacilityTypeIDs" },
+            "Trait" => new[]
+            {
+                nameof(OfficerTraitDefinition.DisplayName),
+                nameof(OfficerTraitDefinition.Description),
+                nameof(OfficerTraitDefinition.DisplayImagePath),
+            },
             _ => Array.Empty<string>(),
         };
         foreach (string member in optional)
@@ -294,8 +302,9 @@ public sealed class ContentPackEditorRecord
                     groupOverride: owner
                         .AncestorsAndSelf()
                         .TakeWhile(element => element != Element)
-                        .Last()
-                        .Name.LocalName,
+                        .LastOrDefault()
+                        ?.Name.LocalName
+                        ?? member,
                     detach: () =>
                     {
                         if (element.Parent != null)

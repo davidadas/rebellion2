@@ -18,6 +18,18 @@ namespace Rebellion.Game.Units
         [PersistableAttribute]
         public string ID { get; set; }
 
+        public string DisplayName { get; set; }
+
+        public string Description { get; set; }
+
+        public string DisplayImagePath { get; set; }
+
+        /// <summary>
+        /// Former identifiers resolved to this trait when loading existing references.
+        /// </summary>
+        [PersistableCollectionItem(Name = "ID")]
+        public List<string> LegacyIDs { get; set; } = new();
+
         public List<OfficerTraitModifier> Modifiers
         {
             get => _modifiers;
@@ -123,6 +135,11 @@ namespace Rebellion.Game.Units
         TroopResearch,
         FacilityResearch,
         PersonnelTravelTime,
+        HealingRate,
+        PrisonerEscapeChance,
+        CaptureEvasionChance,
+        MissionSuccessChance,
+        MissionFoilChance,
     }
 
     /// <summary>

@@ -293,6 +293,39 @@ namespace Rebellion.Tests.Game.Missions
             Assert.AreEqual(41, officer.ShipResearch);
         }
 
+        [TestCase(20, MissionOutcome.Success)]
+        [TestCase(-20, MissionOutcome.Failed)]
+        public void ResolveObjective_MissionSuccessTrait_MatchesTheResearchEstimate(
+            int points,
+            MissionOutcome expectedOutcome
+        )
+        {
+            _game.Config.Research.BaseResearchPoints = 1;
+            Officer officer = CreateOfficer(shipSkill: 40);
+            OfficerTraitDefinition trait = new()
+            {
+                ID = "mission-success",
+                Modifiers = new()
+                {
+                    new() { Stat = OfficerTraitStat.MissionSuccessChance, Amount = points },
+                },
+            };
+            officer.BindTraitDefinitions(
+                new Dictionary<string, OfficerTraitDefinition> { [trait.ID] = trait }
+            );
+            officer.Traits.Add(trait.ID);
+            Mission mission = CreateMission(officer);
+
+            double probability = mission.GetObjectiveSuccessProbability(new[] { officer }, _game);
+            List<GameResult> results = mission.ResolveObjective(_game, new FixedRNG(0.5));
+
+            Assert.AreEqual(40 + points, probability, 0.001);
+            Assert.AreEqual(
+                expectedOutcome,
+                results.OfType<MissionCompletedResult>().Single().Outcome
+            );
+        }
+
         [Test]
         public void ResolveObjective_AfterResearchFacilityDestroyed_ContinuesResearch()
         {

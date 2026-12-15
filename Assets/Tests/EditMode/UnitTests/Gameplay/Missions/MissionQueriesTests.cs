@@ -735,6 +735,43 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
+        public void GetMissionOdds_PrimaryOfficerTraits_AdjustSuccessAndAverageFoilChance()
+        {
+            (GameRoot game, Planet planet, Officer spy, Officer _) = BuildDetectionScene();
+            planet.AddVisitor("empire");
+            SetFoilTable(game, new Dictionary<int, int> { [int.MinValue] = 50 });
+            game.Config.ProbabilityTables.Mission.Espionage = new() { [int.MinValue] = 50 };
+            Officer second = EntityFactory.CreateOfficer("second", "empire");
+            game.AttachNode(second, spy.GetParent());
+            OfficerTraitDefinition trait = new()
+            {
+                ID = "covert",
+                Modifiers = new()
+                {
+                    new() { Stat = OfficerTraitStat.MissionSuccessChance, Amount = 20 },
+                    new() { Stat = OfficerTraitStat.MissionFoilChance, Percent = -40 },
+                },
+            };
+            spy.BindTraitDefinitions(
+                new Dictionary<string, OfficerTraitDefinition> { [trait.ID] = trait }
+            );
+            spy.Traits.Add(trait.ID);
+            MissionQueries queries = new(game);
+
+            MissionOdds odds = queries.GetMissionOdds(
+                CreateContext(
+                    EspionageMission.MissionTypeID,
+                    new List<IMissionParticipant> { spy, second },
+                    new List<IMissionParticipant>(),
+                    planet
+                )
+            );
+
+            Assert.AreEqual(85, odds.ObjectiveSuccessProbability, 0.001);
+            Assert.AreEqual(40, odds.FoilProbability, 0.001);
+        }
+
+        [Test]
         public void GetMissionOdds_HardAiDetector_AppliesFractionalDetectionRatingMultiplier()
         {
             (GameRoot game, Planet planet, Officer spy, Officer defender) = BuildDetectionScene();
@@ -826,7 +863,7 @@ namespace Rebellion.Tests.Gameplay
             int probability = queries.GetFoilProbability(
                 mission,
                 detector,
-                0,
+                (0, 0),
                 new[] { spy },
                 planet
             );
@@ -2384,13 +2421,11 @@ namespace Rebellion.Tests.Gameplay
             double expectedEvasion = detectors.Average(detector =>
                 Math.Clamp(
                     queries.GetEvasionProbability(
-                        spy.GetEffectiveRating(SkillRating.Combat)
-                            - (
-                                mission
-                                    .FindDetectorCommander(detector)
-                                    ?.GetEffectiveRating(SkillRating.Combat)
-                                ?? 0
-                            )
+                        spy,
+                        mission
+                            .FindDetectorCommander(detector)
+                            ?.GetEffectiveRating(SkillRating.Combat)
+                            ?? 0
                     ) / 100d,
                     0,
                     1

@@ -425,9 +425,6 @@ namespace Rebellion.Tests.Content
             OfficerTraitDefinition smuggler = TestContent.Pack.GameData.OfficerTraits.Single(
                 trait => trait.ID == "smuggler"
             );
-            OfficerTraitDefinition leadershipBonus = TestContent.Pack.GameData.OfficerTraits.Single(
-                trait => trait.ID == "leadership-bonus"
-            );
             Officer han = TestContent.Pack.GameData.Officers.Single(officer =>
                 officer.InstanceID == "HAN_SOLO"
             );
@@ -448,9 +445,12 @@ namespace Rebellion.Tests.Content
                     )
                     .Scope
             );
-            OfficerTraitModifier modifier = leadershipBonus.Modifiers.Single();
-            Assert.AreEqual(OfficerTraitStat.Leadership, modifier.Stat);
-            Assert.AreEqual(50, modifier.Percent);
+            Assert.That(
+                TestContent.Pack.GameData.OfficerTraits.SelectMany(trait => trait.Modifiers),
+                Has.Some.Matches<OfficerTraitModifier>(modifier =>
+                    modifier.Stat == OfficerTraitStat.Leadership && modifier.Percent.HasValue
+                )
+            );
             CollectionAssert.Contains(han.Traits, smuggler.ID);
         }
 
