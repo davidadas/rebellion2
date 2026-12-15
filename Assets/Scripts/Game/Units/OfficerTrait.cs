@@ -18,6 +18,12 @@ namespace Rebellion.Game.Units
         [PersistableAttribute]
         public string ID { get; set; }
 
+        public string DisplayName { get; set; }
+
+        public string Description { get; set; }
+
+        public string DisplayImagePath { get; set; }
+
         public List<OfficerTraitModifier> Modifiers
         {
             get => _modifiers;
@@ -110,7 +116,7 @@ namespace Rebellion.Game.Units
     }
 
     /// <summary>
-    /// Identifies an officer value that a trait can adjust.
+    /// Identifies a value an officer trait can adjust.
     /// </summary>
     public enum OfficerTraitStat
     {
@@ -123,6 +129,11 @@ namespace Rebellion.Game.Units
         TroopResearch,
         FacilityResearch,
         PersonnelTravelTime,
+        HealingRate,
+        EscapeChance,
+        CaptureEvasionChance,
+        OfficerMissionSuccessChance,
+        MissionFoilChance,
     }
 
     /// <summary>
@@ -135,7 +146,7 @@ namespace Rebellion.Game.Units
     }
 
     /// <summary>
-    /// Defines a signed flat or percentage adjustment to an officer value.
+    /// Defines a signed flat or percentage adjustment from an officer trait.
     /// </summary>
     [PersistableObject(Name = "Modifier")]
     public sealed class OfficerTraitModifier

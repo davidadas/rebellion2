@@ -591,7 +591,7 @@ namespace Rebellion.Gameplay
                             or MissionEncounterPhase.DepartureComplete,
                     results
                 );
-                int modifier = _queries.GetFoilChanceModifier(mission);
+                var modifier = _queries.GetFoilChanceModifier(mission, mainParticipants);
                 ISceneNode detector = detectors.FirstOrDefault(candidate =>
                     DoesDetectorFoilMission(mission, candidate, modifier, mainParticipants, planet)
                 );
@@ -1064,14 +1064,14 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="mission">The mission attempting to remain undetected.</param>
         /// <param name="detector">The hostile unit making the detection attempt.</param>
-        /// <param name="foilChanceModifier">The resolved difficulty adjustment.</param>
+        /// <param name="foilChanceModifier">The combined difficulty and officer trait adjustment.</param>
         /// <param name="mainParticipants">The primary team present at the encounter.</param>
         /// <param name="planet">The planet where detection occurs.</param>
         /// <returns>True when the detector foils the mission.</returns>
         private bool DoesDetectorFoilMission(
             Mission mission,
             ISceneNode detector,
-            int foilChanceModifier,
+            (double Points, double Percent) foilChanceModifier,
             IReadOnlyList<IMissionParticipant> mainParticipants,
             Planet planet
         )
@@ -1095,7 +1095,7 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="probability">The percentage chance of success.</param>
         /// <returns>True when the random roll succeeds.</returns>
-        private bool RollProbability(int probability)
+        private bool RollProbability(double probability)
         {
             return probability > 0 && _provider.NextDouble() * 100 < probability;
         }
@@ -1188,8 +1188,8 @@ namespace Rebellion.Gameplay
         {
             Officer commander = mission.FindDetectorCommander(detector, planet);
             int defenderCombat = commander?.GetEffectiveRating(SkillRating.Combat) ?? 0;
-            int score = participant.GetEffectiveRating(SkillRating.Combat) - defenderCombat;
-            bool evaded = _provider.NextDouble() * 100 < _queries.GetEvasionProbability(score);
+            double evasionChance = _queries.GetEvasionProbability(participant, defenderCombat);
+            bool evaded = _provider.NextDouble() * 100 < evasionChance;
             if (participant is SpecialForces specialForces)
             {
                 if (!evaded)

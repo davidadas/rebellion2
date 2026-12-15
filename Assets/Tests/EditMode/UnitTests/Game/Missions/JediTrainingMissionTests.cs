@@ -59,6 +59,42 @@ namespace Rebellion.Tests.Game.Missions
             Assert.AreEqual(expectedProbability, probability, 0.0001);
         }
 
+        [TestCase(0.0225, MissionOutcome.Success)]
+        [TestCase(0.0275, MissionOutcome.Failed)]
+        public void ResolveObjective_FractionalTrainingChance_MatchesTheEstimate(
+            double roll,
+            MissionOutcome expected
+        )
+        {
+            _student.ForceValue = _trainer.ForceRank - 2;
+            _game.Config.Jedi.TrainingCatchUpPercent = 100;
+            OfficerTraitDefinition trait = new()
+            {
+                ID = "training",
+                Modifiers = new()
+                {
+                    new() { Stat = OfficerTraitStat.OfficerMissionSuccessChance, Percent = 25 },
+                },
+            };
+            _student.BindTraitDefinitions(
+                new Dictionary<string, OfficerTraitDefinition> { [trait.ID] = trait }
+            );
+            _student.Traits.Add(trait.ID);
+            JediTrainingMission mission = CreateMission();
+
+            double chance = mission.GetObjectiveSuccessProbability(
+                new IMissionParticipant[] { _trainer, _student },
+                _game
+            );
+            var results = mission.ResolveObjective(
+                _game,
+                new SequenceRNG(intValues: new[] { 0, 1 }, doubleValues: new[] { roll })
+            );
+
+            Assert.AreEqual(2.5 * 2 / 3, chance, 0.0001);
+            Assert.AreEqual(expected, results.OfType<MissionCompletedResult>().Single().Outcome);
+        }
+
         [Test]
         public void TryCreate_EnemyPlanet_ReturnsNull()
         {

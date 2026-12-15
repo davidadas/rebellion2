@@ -254,7 +254,7 @@ namespace Rebellion.Game.Units
     /// </summary>
     public class Officer : LeafNode, IMissionParticipant, IMovable, IEncyclopediaSource
     {
-        private const int _ratingPercentScale = 100;
+        private const int _percentageScale = 100;
 
         [PersistableIgnore]
         private IReadOnlyDictionary<string, OfficerTraitDefinition> _traitDefinitions;
@@ -270,6 +270,9 @@ namespace Rebellion.Game.Units
 
         [PersistableMember(Name = nameof(ForceTrainingAdjustment))]
         private int _forceTrainingAdjustment;
+
+        [PersistableMember(Name = "HealingProgress")]
+        private int? _healingProgress;
 
         [PersistableIgnore]
         private GameConfig.JediConfig _forceRules;
@@ -612,6 +615,7 @@ namespace Rebellion.Game.Units
             copy._canBetray = _canBetray;
             copy._loyalty = _loyalty;
             copy.InjuryPoints = InjuryPoints;
+            copy._healingProgress = _healingProgress;
             copy.JediProbability = JediProbability;
             copy.JediLevel = JediLevel;
             copy.JediLevelVariance = JediLevelVariance;
@@ -886,14 +890,79 @@ namespace Rebellion.Game.Units
             OfficerTraitModifierScope? scope = null
         )
         {
-            if (stat == OfficerTraitStat.None)
-            {
-                adjustment = 0;
-                return false;
-            }
+            bool applies = TryGetTraitModifiers(stat, scope, out int amount, out int percent);
+            adjustment =
+                stat == OfficerTraitStat.PersonnelTravelTime
+                    ? checked(
+                        IntegerMath.ScaleByPercent(baseValue, checked(100 + percent))
+                        + amount
+                        - baseValue
+                    )
+                    : checked(amount + IntegerMath.ScaleByPercent(baseValue, percent));
+            return applies;
+        }
 
-            int amount = 0;
-            int percent = 0;
+        /// <summary>
+        /// Returns the flat and relative modifiers that apply to this officer.
+        /// </summary>
+        /// <param name="stat">The value to adjust.</param>
+        /// <returns>The combined flat amount and percentage.</returns>
+        internal (int Amount, int Percent) GetTraitModifiers(OfficerTraitStat stat)
+        {
+            TryGetTraitModifiers(
+                stat,
+                OfficerTraitModifierScope.Self,
+                out int amount,
+                out int percent
+            );
+            return (amount, percent);
+        }
+
+        /// <summary>
+        /// Returns the percentage points added to an officer's unmodified chance.
+        /// </summary>
+        /// <param name="stat">The chance being adjusted.</param>
+        /// <param name="baseChance">The unmodified chance in percent.</param>
+        /// <returns>The signed adjustment in percentage points.</returns>
+        internal double GetTraitChanceAdjustment(OfficerTraitStat stat, double baseChance)
+        {
+            (int amount, int percent) = GetTraitModifiers(stat);
+            return amount + baseChance * percent / _percentageScale;
+        }
+
+        /// <summary>
+        /// Returns this officer's chance of evading capture when intercepted.
+        /// </summary>
+        /// <param name="baseChance">The unmodified evasion chance in percent.</param>
+        /// <returns>The adjusted evasion chance in percent.</returns>
+        internal double GetCaptureEvasionChance(int baseChance) =>
+            Math.Clamp(
+                baseChance
+                    + GetTraitChanceAdjustment(OfficerTraitStat.CaptureEvasionChance, baseChance),
+                0,
+                100
+            );
+
+        /// <summary>
+        /// Collects one stat's flat and percentage values from the officer's active traits.
+        /// </summary>
+        /// <param name="stat">The value being adjusted.</param>
+        /// <param name="scope">The required recipient scope, or null for any scope.</param>
+        /// <param name="amount">The combined flat adjustment.</param>
+        /// <param name="percent">The combined relative adjustment.</param>
+        /// <returns>Whether a matching modifier applies.</returns>
+        private bool TryGetTraitModifiers(
+            OfficerTraitStat stat,
+            OfficerTraitModifierScope? scope,
+            out int amount,
+            out int percent
+        )
+        {
+            amount = 0;
+            percent = 0;
+            if (stat == OfficerTraitStat.None)
+                return false;
+
             bool applies = false;
             List<string> traits = Traits;
             if (traits != null)
@@ -937,14 +1006,6 @@ namespace Rebellion.Game.Units
                     );
                 }
             }
-            adjustment =
-                stat == OfficerTraitStat.PersonnelTravelTime
-                    ? checked(
-                        IntegerMath.ScaleByPercent(baseValue, checked(100 + percent))
-                        + amount
-                        - baseValue
-                    )
-                    : checked(amount + IntegerMath.ScaleByPercent(baseValue, percent));
             return applies;
         }
 
@@ -1289,7 +1350,26 @@ namespace Rebellion.Game.Units
         /// <param name="maxInjury">Upper bound for injury points.</param>
         public void ApplyInjury(int amount, int maxInjury)
         {
+            if (InjuryPoints == 0)
+                _healingProgress = null;
             InjuryPoints = Math.Min(maxInjury, Math.Max(0, InjuryPoints + amount));
+        }
+
+        /// <summary>
+        /// Applies a day of natural healing and retains any fractional injury point.
+        /// </summary>
+        /// <param name="baseAmount">The configured injury points recovered per day.</param>
+        internal void RecoverInjury(int baseAmount)
+        {
+            (int amount, int percent) = GetTraitModifiers(OfficerTraitStat.HealingRate);
+            long rate = Math.Max(
+                0L,
+                baseAmount * ((long)_percentageScale + percent) + (long)amount * _percentageScale
+            );
+            long progress = rate + (_healingProgress ?? 0);
+            int remainder = (int)(progress % _percentageScale);
+            _healingProgress = remainder == 0 ? null : remainder;
+            Heal((int)Math.Min(InjuryPoints, progress / _percentageScale));
         }
 
         /// <summary>
@@ -1299,6 +1379,8 @@ namespace Rebellion.Game.Units
         public void Heal(int amount)
         {
             InjuryPoints = Math.Max(0, InjuryPoints - amount);
+            if (InjuryPoints == 0)
+                _healingProgress = null;
         }
 
         /// <summary>
@@ -1324,7 +1406,7 @@ namespace Rebellion.Game.Units
         /// <returns>The Force-adjusted rating value.</returns>
         private int ApplyForceRatingBonus(int baseRating)
         {
-            return baseRating + (baseRating * ForceRank) / _ratingPercentScale;
+            return baseRating + (baseRating * ForceRank) / _percentageScale;
         }
 
         /// <summary>

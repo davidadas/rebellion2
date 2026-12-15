@@ -1703,7 +1703,7 @@ namespace Rebellion.Game.Missions
             if (forceRankGap <= 0 || catchUpRange <= 0)
                 return 0;
 
-            double rankRollProbability = Math.Min(100, forceRankGap) / 100.0;
+            double rankRollProbability = GetTrainingSuccessChance(officer, forceRankGap) / 100.0;
             double positiveBonusProbability = (double)catchUpRange / (catchUpRange + 1);
             return rankRollProbability * positiveBonusProbability * 100;
         }
@@ -1764,7 +1764,7 @@ namespace Rebellion.Game.Missions
         )
         {
             int forceRankGap = trainer.ForceRank - officer.ForceRank;
-            if (provider.NextInt(0, 100) >= forceRankGap)
+            if (!provider.RollPercent(GetTrainingSuccessChance(officer, forceRankGap)))
                 return null;
 
             int catchUpRange = forceRankGap * game.Config.Jedi.TrainingCatchUpPercent / 100;
@@ -1788,6 +1788,15 @@ namespace Rebellion.Game.Missions
                 Tick = game.CurrentTick,
             };
         }
+
+        /// <summary>
+        /// Returns the chance of passing the student's training roll.
+        /// </summary>
+        /// <param name="officer">The student attempting training.</param>
+        /// <param name="forceRankGap">The trainer's Force rank advantage.</param>
+        /// <returns>The adjusted chance in percent.</returns>
+        private static double GetTrainingSuccessChance(Officer officer, int forceRankGap) =>
+            forceRankGap > 0 ? GetAdjustedSuccessChance(officer, Math.Min(forceRankGap, 100)) : 0;
 
         /// <summary>
         /// Returns whether Jedi training should repeat after completion.
@@ -2594,7 +2603,7 @@ namespace Rebellion.Game.Missions
                 participants ?? Enumerable.Empty<IMissionParticipant>()
             )
                 .OfType<Officer>()
-                .Select(officer => officer.GetEffectiveRating(Discipline) * rewardProbability);
+                .Select(officer => GetResearchSuccessChance(officer) * rewardProbability);
             return CombineSuccessProbabilities(probabilities);
         }
 
@@ -2695,9 +2704,20 @@ namespace Rebellion.Game.Missions
         /// <returns>True if the participant succeeded this attempt.</returns>
         private bool RollSuccess(Officer officer, IRandomNumberProvider provider)
         {
-            int chance = officer.GetEffectiveRating(Discipline);
+            double chance = GetResearchSuccessChance(officer);
             return provider.NextDouble() * 100 < chance;
         }
+
+        /// <summary>
+        /// Returns the chance that the officer's research roll passes.
+        /// </summary>
+        /// <param name="officer">The officer attempting research.</param>
+        /// <returns>The adjusted chance in percent.</returns>
+        private double GetResearchSuccessChance(Officer officer) =>
+            GetAdjustedSuccessChance(
+                officer,
+                Math.Clamp(officer.GetEffectiveRating(Discipline), 0, 100)
+            );
 
         /// <summary>
         /// Rolls one successful participant's reward.

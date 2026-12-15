@@ -2448,7 +2448,14 @@ namespace Rebellion.Gameplay
             int defenderCombat = commander?.GetEffectiveRating(SkillRating.Combat) ?? 0;
             int score = participant.GetEffectiveRating(SkillRating.Combat) - defenderCombat;
             GameConfig.MissionProbabilityTablesConfig config = GetMissionProbabilityTables();
-            return LookupProbability(config.Evasion, score, config.DefaultEvasionProbability);
+            int probability = LookupProbability(
+                config.Evasion,
+                score,
+                config.DefaultEvasionProbability
+            );
+            return participant is Officer officer
+                ? officer.GetCaptureEvasionChance(probability)
+                : probability;
         }
 
         /// <summary>

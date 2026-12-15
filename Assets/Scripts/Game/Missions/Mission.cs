@@ -663,7 +663,29 @@ namespace Rebellion.Game.Missions
             int modifier = context
                 .Game.GetDifficultyModifier(OwnerInstanceID)
                 .MissionSuccessChancePoints;
-            return Math.Clamp(probability + modifier, 0, 100);
+            return GetAdjustedSuccessChance(agent, probability, modifier);
+        }
+
+        /// <summary>
+        /// Applies the participant's mission success trait and the mission's difficulty adjustment.
+        /// </summary>
+        /// <param name="participant">The participant making the objective roll.</param>
+        /// <param name="probability">The unmodified objective probability.</param>
+        /// <param name="difficultyModifier">The signed difficulty modifier in percentage points.</param>
+        /// <returns>The adjusted success chance in percent.</returns>
+        protected static double GetAdjustedSuccessChance(
+            IMissionParticipant participant,
+            double probability,
+            int difficultyModifier = 0
+        )
+        {
+            double traitModifier = participant is Officer officer
+                ? officer.GetTraitChanceAdjustment(
+                    OfficerTraitStat.OfficerMissionSuccessChance,
+                    probability
+                )
+                : 0;
+            return Math.Clamp(probability + difficultyModifier + traitModifier, 0, 100);
         }
 
         /// <summary>

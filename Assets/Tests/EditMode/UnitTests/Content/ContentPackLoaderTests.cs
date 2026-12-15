@@ -7,6 +7,7 @@ using NUnit.Framework;
 using Rebellion.Content;
 using Rebellion.Game;
 using Rebellion.Game.Galaxy;
+using Rebellion.Game.Scripting;
 using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Util.Serialization;
@@ -422,14 +423,19 @@ namespace Rebellion.Tests.Content
         [Category("RequiresMedia")]
         public void OpenActive_OfficerTraits_LoadDefinitionsAndAuthoredAssignments()
         {
-            OfficerTraitDefinition smuggler = TestContent.Pack.GameData.OfficerTraits.Single(
-                trait => trait.ID == "smuggler"
+            GameDataCatalog data = TestContent.Pack.GameData;
+            OfficerTraitDefinition smuggler = data.OfficerTraits.Single(trait =>
+                trait.ID == "smuggler"
             );
-            OfficerTraitDefinition leadershipBonus = TestContent.Pack.GameData.OfficerTraits.Single(
-                trait => trait.ID == "leadership-bonus"
-            );
-            Officer han = TestContent.Pack.GameData.Officers.Single(officer =>
-                officer.InstanceID == "HAN_SOLO"
+            Officer han = data.Officers.Single(officer => officer.InstanceID == "HAN_SOLO");
+            ApplyOfficerTraitAction seatOfPowerGrant = data
+                .GameEvents.Single(gameEvent => gameEvent.InstanceID == "EMPEROR_LEADERSHIP_BONUS")
+                .Actions.OfType<IfAction>()
+                .Single()
+                .Actions.OfType<ApplyOfficerTraitAction>()
+                .Single();
+            OfficerTraitDefinition seatOfPower = data.OfficerTraits.Single(trait =>
+                trait.ID == seatOfPowerGrant.TraitID
             );
 
             Assert.AreEqual(
@@ -448,9 +454,12 @@ namespace Rebellion.Tests.Content
                     )
                     .Scope
             );
-            OfficerTraitModifier modifier = leadershipBonus.Modifiers.Single();
-            Assert.AreEqual(OfficerTraitStat.Leadership, modifier.Stat);
-            Assert.AreEqual(50, modifier.Percent);
+            Assert.AreEqual(
+                50,
+                seatOfPower
+                    .Modifiers.Single(modifier => modifier.Stat == OfficerTraitStat.Leadership)
+                    .Percent
+            );
             CollectionAssert.Contains(han.Traits, smuggler.ID);
         }
 

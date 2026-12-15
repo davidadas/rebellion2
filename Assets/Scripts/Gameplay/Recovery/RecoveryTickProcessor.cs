@@ -406,7 +406,7 @@ namespace Rebellion.Gameplay
                     continue;
 
                 int amount = officer.HealsFast() ? config.FastHealAmount : config.NormalHealAmount;
-                officer.Heal(amount);
+                officer.RecoverInjury(amount);
 
                 if (officer.InjuryPoints == 0)
                 {

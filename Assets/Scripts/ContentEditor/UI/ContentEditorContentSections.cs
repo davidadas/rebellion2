@@ -737,7 +737,7 @@ internal static class ContentEditorContentSections
         : IsFactionArtworkField(field) ? "Interfaces"
         : field.IsMediaDirectory ? "Advanced"
         : field.Record.Element.Element(nameof(ContentFactionDefinition.FactionDataPath)) != null
-            ? field.MemberName == nameof(ContentFactionDefinition.EditorIconImagePath) ? "General"
+            ? IsIdentityArtworkField(field) ? "General"
                 : "Advanced"
         : field.Group switch
         {
@@ -745,6 +745,16 @@ internal static class ContentEditorContentSections
             "Messages" => "Messages",
             _ => "General",
         };
+
+    /// <summary>
+    /// Identifies artwork edited alongside the record's name in Identity.
+    /// </summary>
+    /// <param name="field">The authored property.</param>
+    /// <returns>Whether the property's picker belongs to Identity.</returns>
+    internal static bool IsIdentityArtworkField(ContentPackEditorField field) =>
+        field.MemberName == nameof(ContentFactionDefinition.EditorIconImagePath)
+        || field.Record.Kind == "Trait"
+            && field.MemberName == nameof(OfficerTraitDefinition.DisplayImagePath);
 
     /// <summary>
     /// Identifies discrete image artwork authored by a faction theme.

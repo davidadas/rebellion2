@@ -119,6 +119,27 @@ namespace Rebellion.Tests.ContentEditor
         }
 
         [Test]
+        public void SetXml_WhitespaceTraitDisplayName_UsesTheTraitID()
+        {
+            ContentPackEditorCatalog catalog = project
+                .GetCatalogs()
+                .Single(item => item.CanAddTrait);
+            ContentPackEditorRecord trait = project.AddTrait(catalog);
+            string id = trait.ID;
+            XElement xml = new XElement(trait.Element);
+            xml.Add(new XElement("DisplayName", "\u00a0"));
+
+            project.SetXml(ContentEditorXmlScope.Create(trait, null).Single(), xml.ToString());
+
+            trait = project
+                .GetCatalogs()
+                .Single(item => item.CanAddTrait)
+                .Records.Single(item => item.ID == id);
+            Assert.AreEqual(id, trait.Name);
+            Assert.AreEqual("New trait", project.GetTraitOptions()[id]);
+        }
+
+        [Test]
         public void AddCollectionEntry_TraitModifiers_AddsEditableSignedValuesAndSupportsUndo()
         {
             ContentPackEditorCatalog catalog = project
@@ -220,6 +241,7 @@ namespace Rebellion.Tests.ContentEditor
                 .Single(field => field.MemberName == "Stat");
 
             Assert.AreEqual("None", stat.Value);
+            Assert.Throws<ArgumentException>(() => stat.ValidateValues(new[] { "None" }));
             Assert.IsNull(modifier.Attribute("Stat"));
         }
 
@@ -242,6 +264,41 @@ namespace Rebellion.Tests.ContentEditor
             Assert.AreEqual(
                 count,
                 project.GetCatalogs().Single(item => item.CanAddTrait).Records.Count
+            );
+        }
+
+        [Test]
+        public void SetField_TraitMetadata_AttachesOptionalDescriptionAndImage()
+        {
+            using ContentPackEditorProject installedProject =
+                ContentEditorTestData.CreateLoadableProject(Path.Combine(folder, "Installation"));
+            ContentPackEditorRecord trait = installedProject.AddTrait(
+                installedProject.GetCatalogs().Single(item => item.CanAddTrait)
+            );
+            var fields = trait.GetFields(trait.Element);
+            ContentPackEditorField description = fields.Single(field =>
+                field.MemberName == "Description"
+            );
+            ContentPackEditorField image = fields.Single(field =>
+                field.MemberName == "DisplayImagePath"
+            );
+            Assert.AreEqual(ContentPackEditorMediaType.Image, image.MediaType);
+            Assert.IsNull(trait.Element.Element("Description"));
+            Assert.IsNull(trait.Element.Element("DisplayImagePath"));
+
+            string artwork = Path.Combine(installedProject.PackRootPath, "Shared", "Artwork");
+            Directory.CreateDirectory(artwork);
+            File.WriteAllBytes(Path.Combine(artwork, "trait.png"), Array.Empty<byte>());
+            installedProject.SetField(description, "Recovers quickly from injuries.");
+            installedProject.SetField(image, "Pack/Shared/Artwork/trait.png");
+
+            Assert.AreEqual(
+                "Recovers quickly from injuries.",
+                trait.Element.Element("Description")?.Value
+            );
+            Assert.AreEqual(
+                "Pack/Shared/Artwork/trait.png",
+                trait.Element.Element("DisplayImagePath")?.Value
             );
         }
     }

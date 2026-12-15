@@ -149,6 +149,8 @@ namespace Rebellion.Tests.Game.Units
             OfficerTraitDefinition trait = new()
             {
                 ID = "veteran",
+                Description = "An experienced officer.",
+                DisplayImagePath = "Pack/Shared/Artwork/veteran.png",
                 Modifiers = new()
                 {
                     new()
@@ -167,6 +169,8 @@ namespace Rebellion.Tests.Game.Units
                 );
 
             Assert.AreEqual("veteran", restored.ID);
+            Assert.AreEqual(trait.Description, restored.Description);
+            Assert.AreEqual(trait.DisplayImagePath, restored.DisplayImagePath);
             Assert.AreEqual(2, restored.Modifiers.Count);
             Assert.AreEqual(10, restored.Modifiers[0].Amount);
             Assert.AreEqual(-25, restored.Modifiers[0].Percent);

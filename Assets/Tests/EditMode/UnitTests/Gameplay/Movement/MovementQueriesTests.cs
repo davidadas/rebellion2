@@ -953,8 +953,15 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(expected, estimated);
         }
 
-        [Test]
-        public void GetPersonnelEncounterOdds_HostileDetector_ReturnsCompleteProjection()
+        [TestCase(0, 0, 41)]
+        [TestCase(20, 0, 61)]
+        [TestCase(-20, 0, 21)]
+        [TestCase(0, 1, 41.41)]
+        public void GetPersonnelEncounterOdds_HostileDetector_ReturnsCompleteProjection(
+            int evasionPoints,
+            int evasionPercent,
+            double expectedEvasion
+        )
         {
             GameConfig config = TestConfig.Create();
             config.ProbabilityTables.Mission.Foil = new Dictionary<int, int> { { -1000, 73 } };
@@ -971,6 +978,26 @@ namespace Rebellion.Tests.Gameplay
             detector.DetectionRating = 100;
             detector.ManufacturingStatus = ManufacturingStatus.Complete;
             game.AttachNode(detector, ship);
+            if (evasionPoints != 0 || evasionPercent != 0)
+            {
+                OfficerTraitDefinition trait = new()
+                {
+                    ID = "evasion",
+                    Modifiers = new()
+                    {
+                        new()
+                        {
+                            Stat = OfficerTraitStat.CaptureEvasionChance,
+                            Amount = evasionPoints,
+                            Percent = evasionPercent,
+                        },
+                    },
+                };
+                officer.BindTraitDefinitions(
+                    new Dictionary<string, OfficerTraitDefinition> { [trait.ID] = trait }
+                );
+                officer.Traits.Add(trait.ID);
+            }
 
             PersonnelMovementEncounterOdds odds = movement.GetPersonnelEncounterOdds(
                 new IMissionParticipant[] { officer },
@@ -986,7 +1013,7 @@ namespace Rebellion.Tests.Gameplay
             );
             Assert.AreSame(detector, detectorOdds.Detector);
             Assert.AreEqual(73, detectorOdds.DetectionProbability);
-            Assert.AreEqual(41, detectorOdds.GetEvasionProbability(officer));
+            Assert.AreEqual(expectedEvasion, detectorOdds.GetEvasionProbability(officer), 0.0001);
         }
 
         [Test]

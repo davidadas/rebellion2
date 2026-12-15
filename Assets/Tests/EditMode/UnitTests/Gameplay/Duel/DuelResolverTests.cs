@@ -324,6 +324,36 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsTrue(results.OfType<DuelResult>().Single().EncounteredOfficerCaptured);
         }
 
+        [TestCase(0.5025, false)]
+        [TestCase(0.5075, true)]
+        public void Resolve_FractionalCaptureEvasionChance_UsesTheFullChance(
+            double roll,
+            bool captured
+        )
+        {
+            (GameRoot game, Officer encountered, Officer opposing) = BuildEncounter();
+            OfficerTraitDefinition trait = new()
+            {
+                ID = "evasion",
+                Modifiers = new()
+                {
+                    new() { Stat = OfficerTraitStat.CaptureEvasionChance, Percent = 1 },
+                },
+            };
+            encountered.BindTraitDefinitions(
+                new Dictionary<string, OfficerTraitDefinition> { [trait.ID] = trait }
+            );
+            encountered.Traits.Add(trait.ID);
+            DuelResolver resolver = new(
+                game,
+                new SequenceRNG(intValues: new[] { 99, 99, 99, 99 }, doubleValues: new[] { roll })
+            );
+
+            resolver.Resolve(encountered, opposing);
+
+            Assert.AreEqual(captured, encountered.IsCaptured);
+        }
+
         [Test]
         public void Resolve_Injuries_RewardTheOtherOfficersCombat()
         {

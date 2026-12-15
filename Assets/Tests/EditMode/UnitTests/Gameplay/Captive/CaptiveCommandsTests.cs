@@ -241,6 +241,35 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(101, captive.NextEscapeAttemptTick);
         }
 
+        [TestCase(30, false)]
+        [TestCase(-30, true)]
+        public void ProcessTick_EscapeChanceTrait_AdjustsTheEscapeRoll(
+            int points,
+            bool remainsCaptured
+        )
+        {
+            (GameRoot game, Planet _, Officer captive, MovementCommands movement) = BuildScene();
+            game.Config.Captive.EscapeTable = new() { [int.MinValue] = 50 };
+            OfficerTraitDefinition trait = new()
+            {
+                ID = "escape",
+                Modifiers = new()
+                {
+                    new() { Stat = OfficerTraitStat.EscapeChance, Amount = points },
+                },
+            };
+            captive.BindTraitDefinitions(
+                new Dictionary<string, OfficerTraitDefinition> { [trait.ID] = trait }
+            );
+            captive.Traits.Add(trait.ID);
+            captive.NextEscapeAttemptTick = game.CurrentTick;
+            CaptiveCommands system = CreateCommands(game, new FixedRNG(0.6), movement);
+
+            new CaptiveTickProcessor(system).ProcessTick(game);
+
+            Assert.AreEqual(remainsCaptured, captive.IsCaptured);
+        }
+
         [Test]
         public void ProcessTick_FailedEscape_RollsEscapeBeforeNextInterval()
         {
