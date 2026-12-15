@@ -637,7 +637,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
         var (package, version) = ContentEditorModCatalog.FindPackageRelease(catalog, reference);
         if (package == null)
             return reference + " · Checking availability during installation";
-        return package.name
+        return package.DisplayName
             + " "
             + version.version_number
             + (
