@@ -134,6 +134,9 @@ public sealed class BattleAlertWindowView : MonoBehaviour
     [SerializeField]
     private Button[] commandButtons = Array.Empty<Button>();
 
+    [SerializeField]
+    private TextMeshProUGUI[] commandButtonFallbackLabels = Array.Empty<TextMeshProUGUI>();
+
     [Header("Result Controls")]
     [SerializeField]
     private RawImage resultCloseButtonImage;
@@ -634,7 +637,8 @@ public sealed class BattleAlertWindowView : MonoBehaviour
             commandButtonImages,
             commandButtonPressVisuals,
             commandButtons,
-            pending.CommandButtons
+            pending.CommandButtons,
+            commandButtonFallbackLabels
         );
 
         if (pending.Panel == BattleAlertPanel.Summary)
@@ -1044,17 +1048,25 @@ public sealed class BattleAlertWindowView : MonoBehaviour
     /// <param name="pressVisuals">The authored pressed-state visuals.</param>
     /// <param name="buttons">The authored button controls.</param>
     /// <param name="data">The button presentations.</param>
+    /// <param name="fallbackLabels">The optional labels used when authored artwork is unavailable.</param>
     private void RenderButtons(
         IReadOnlyList<RawImage> images,
         IReadOnlyList<RawImagePressVisual> pressVisuals,
         IReadOnlyList<Button> buttons,
-        IReadOnlyList<BattleAlertButtonRenderData> data
+        IReadOnlyList<BattleAlertButtonRenderData> data,
+        IReadOnlyList<TextMeshProUGUI> fallbackLabels = null
     )
     {
         int count = Math.Min(images.Count, Math.Min(pressVisuals.Count, buttons.Count));
         for (int i = 0; i < count; i++)
         {
-            RenderButton(images[i], pressVisuals[i], buttons[i], i < data.Count ? data[i] : null);
+            RenderButton(
+                images[i],
+                pressVisuals[i],
+                buttons[i],
+                i < data.Count ? data[i] : null,
+                fallbackLabels != null && i < fallbackLabels.Count ? fallbackLabels[i] : null
+            );
         }
     }
 
@@ -1065,24 +1077,36 @@ public sealed class BattleAlertWindowView : MonoBehaviour
     /// <param name="pressVisual">The authored pressed-state visual.</param>
     /// <param name="button">The authored button control.</param>
     /// <param name="data">The presentation to apply, or null to hide the control.</param>
+    /// <param name="fallbackLabel">The optional label used when the control has no artwork.</param>
     private void RenderButton(
         RawImage image,
         RawImagePressVisual pressVisual,
         Button button,
-        BattleAlertButtonRenderData data
+        BattleAlertButtonRenderData data,
+        TMP_Text fallbackLabel = null
     )
     {
-        bool visible = data != null;
         button
             .GetComponentInChildren<UISelectionFrameView>(true)
             ?.Render(data?.Selected == true, data?.SelectionColor ?? Color.white);
         button.interactable = data?.Interactable == true;
         UILayout.ApplyImageLayout(image, data?.Bounds, layoutDefaults);
 
-        pressVisual.SetInteractiveTextures(
-            visible ? data.Texture : null,
-            visible ? data.PressedTexture : null
-        );
+        if (fallbackLabel != null)
+        {
+            bool showFallback = data != null && data.Texture == null;
+            fallbackLabel.gameObject.SetActive(showFallback);
+            if (showFallback)
+            {
+                image.color = button.interactable
+                    ? new Color32(46, 78, 108, 255)
+                    : new Color32(50, 53, 58, 255);
+                pressVisual.SetInteractiveTextures(Texture2D.whiteTexture, null);
+                return;
+            }
+            image.color = Color.white;
+        }
+        pressVisual.SetInteractiveTextures(data?.Texture, data?.PressedTexture);
     }
 
     /// <summary>

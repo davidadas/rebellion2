@@ -1344,6 +1344,90 @@ namespace Rebellion.Tests.Tactical.Rendering
         }
 
         [UnityTest]
+        public IEnumerator ShowSuperlaser_UsesTheAuthoredMuzzleAndFiringEffect()
+        {
+            TacticalCombatSession encounter = CreateEncounter(_pack.GameData);
+            CombatUnit source = encounter.BattleStation.Unit;
+            var ship = (CapitalShip)source.Unit;
+            Superlaser settings = ship.Superlaser = new Superlaser
+            {
+                MuzzleOffset = new(0, 0.22f, -0.18f),
+                FiringEffect = new CombatEffect
+                {
+                    FramePaths = new() { ship.Model.BillboardImagePath },
+                    DurationSeconds = 1,
+                },
+                Beam = new BeamEffect { ColorHex = "#00FF00", Width = 0.025f },
+            };
+            yield return PrepareRenderer(encounter);
+            CombatUnit target = encounter.Units.First(unit =>
+                unit.Side != source.Side && !unit.IsFighter
+            );
+            view.Renderer.RenderUnits();
+            view.Renderer.ShowSuperlaser(source, target);
+            view.Renderer.AdvanceEffects(0.5f);
+
+            Transform[] objects = view.Renderer.GetComponentsInChildren<Transform>();
+            Transform billboard = objects
+                .Single(item => item.name == source.InstanceID)
+                .Find("Billboard");
+            Transform beam = objects.Single(item => item.name == "Weapon beam");
+            Vector3 muzzle =
+                billboard.position + new Vector3(0, 0.22f, -0.18f) * billboard.localScale.x;
+            Assert.That(Vector3.Distance(beam.position, muzzle), Is.LessThan(0.001f));
+            view.Renderer.Camera.transform.rotation = Quaternion.Euler(20, 45, 0);
+            view.Renderer.RenderUnits();
+            view.Renderer.AdvanceEffects(0.1f);
+            Assert.That(Vector3.Distance(beam.position, muzzle), Is.LessThan(0.001f));
+
+            Transform flash = objects.Single(item => item.name == "Muzzle flash");
+            Assert.That(flash.IsChildOf(beam), Is.True);
+            Assert.That(
+                flash.GetComponent<MeshRenderer>().sharedMaterial.mainTexture,
+                Is.SameAs(assets.GetTexture(ship.Model.BillboardImagePath))
+            );
+            Assert.That(beam.GetChild(0).localScale.x, Is.EqualTo(settings.Beam.Width));
+            Assert.That(
+                beam.GetChild(0).GetComponent<MeshRenderer>().sharedMaterial.color,
+                Is.EqualTo(Color.green)
+            );
+        }
+
+        [UnityTest]
+        public IEnumerator ShowSuperlaser_NoAuthoredSettings_UsesTheStockDishAndGreenBeam()
+        {
+            TacticalCombatSession encounter = CreateEncounter(_pack.GameData);
+            CombatUnit station = encounter.BattleStation.Unit;
+            ((CapitalShip)station.Unit).Superlaser = null;
+            CombatUnit target = encounter.Units.First(unit =>
+                unit.Side != station.Side && !unit.IsFighter
+            );
+            yield return PrepareRenderer(encounter);
+            view.Renderer.RenderUnits();
+
+            view.Renderer.ShowSuperlaser(station, target);
+            view.Renderer.AdvanceEffects(0.5f);
+
+            Transform[] objects = view.Renderer.GetComponentsInChildren<Transform>();
+            Transform stationRoot = objects.Single(item => item.name == station.InstanceID);
+            Transform beam = objects.Single(item => item.name == "Weapon beam");
+            Transform emitter = beam.Find("Focusing emitter");
+            float depth = encounter.BattleDepth;
+            Vector3 muzzle =
+                stationRoot.localPosition + new Vector3(0, depth * 0.11f, -depth * 0.09f);
+            Assert.That(Vector3.Distance(beam.localPosition, muzzle), Is.LessThan(0.0001f));
+            Assert.That(
+                beam.GetChild(0).GetComponent<MeshRenderer>().sharedMaterial.color,
+                Is.EqualTo(Color.green)
+            );
+            Assert.That(emitter.gameObject.activeInHierarchy, Is.True);
+            Assert.That(
+                emitter.GetComponent<MeshRenderer>().sharedMaterial.color,
+                Is.EqualTo(Color.green)
+            );
+        }
+
+        [UnityTest]
         public IEnumerator Focus_StationFrame_AimsAtBattleOriginWithoutMovingItsBillboard()
         {
             TacticalCombatSession encounter = CreateEncounter(_pack.GameData);

@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
+using System.Xml;
 using System.Xml.Linq;
 using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
@@ -62,7 +64,9 @@ public sealed class ContentPackEditorRecord
             .Select(element => new ContentPackEditorRecord(Catalog, element))
             .ToArray();
 
-    internal XElement ShipHardpoints => Element.Element("Components")?.Element("Hardpoints");
+    internal XElement ShipComponents => Element.Element("Components");
+    internal XElement ShipHardpoints => ShipComponents?.Element("Hardpoints");
+    internal XElement SuperlaserSettings => Element.Element(nameof(CapitalShip.Superlaser));
 
     /// <summary>
     /// Wraps an existing record in its owning working catalog.
@@ -81,6 +85,32 @@ public sealed class ContentPackEditorRecord
     /// <returns>The ship's hardpoints in authored order.</returns>
     internal IEnumerable<XElement> GetShipHardpoints() =>
         ShipHardpoints?.Elements(nameof(Hardpoint)) ?? Enumerable.Empty<XElement>();
+
+    /// <summary>
+    /// Lists the installed hardpoints and systems in their respective authored orders.
+    /// </summary>
+    /// <returns>The installed parts as editable XML elements.</returns>
+    internal IEnumerable<XElement> GetShipComponents() =>
+        GetShipHardpoints()
+            .Concat(
+                ShipComponents
+                    ?.Elements()
+                    .Where(part =>
+                        typeof(ShipComponent).IsAssignableFrom(
+                            ContentPackEditorFieldSchema.GetValueType(Element, part)
+                        )
+                    )
+                    ?? Enumerable.Empty<XElement>()
+            );
+
+    /// <summary>
+    /// Lists the physical parts and the station's separately commanded weapon.
+    /// </summary>
+    /// <returns>The rows shown in the Components tab.</returns>
+    internal IEnumerable<XElement> GetShipInspectorParts() =>
+        SuperlaserSettings is { } weapon
+            ? GetShipComponents().Prepend(weapon)
+            : GetShipComponents();
 
     /// <summary>
     /// Gets the ship's GLB address and creates its XML parent when edited.
@@ -142,18 +172,55 @@ public sealed class ContentPackEditorRecord
     /// <summary>
     /// Reads the ship model settings used to preview the current record.
     /// </summary>
-    /// <returns>The authored model, or null when the record has no artwork.</returns>
-    internal ShipModel ReadShipModel()
+    /// <returns>The authored model, or null when unavailable for preview.</returns>
+    internal ShipModel ReadShipModel() =>
+        (ShipModel)ReadPreviewValue(
+            Element.Element(nameof(CapitalShip.Model)),
+            typeof(ShipModel),
+            out _
+        );
+
+    /// <summary>
+    /// Reads the working record's superlaser settings for playback.
+    /// </summary>
+    /// <param name="error">The validation message when the settings cannot be read.</param>
+    /// <returns>The authored settings, or null when unavailable for playback.</returns>
+    internal Superlaser ReadShipSuperlaser(out string error) =>
+        (Superlaser)ReadPreviewValue(SuperlaserSettings, typeof(Superlaser), out error);
+
+    /// <summary>
+    /// Reads an authored fragment for preview while leaving the working XML available to edit.
+    /// </summary>
+    /// <param name="element">The authored fragment, when present.</param>
+    /// <param name="type">The serialized type represented by the fragment.</param>
+    /// <param name="error">The serializer's validation message if reading fails.</param>
+    /// <returns>The decoded value, or null when unavailable for preview.</returns>
+    internal static object ReadPreviewValue(XElement element, Type type, out string error)
     {
-        XElement model = Element.Element(nameof(CapitalShip.Model));
-        if (model == null)
+        error = null;
+        if (element == null)
             return null;
-        using var reader = model.CreateReader();
-        return (ShipModel)
-            new GameSerializer(
-                typeof(ShipModel),
-                new GameSerializerSettings { RootName = nameof(CapitalShip.Model) }
+        try
+        {
+            using var reader = element.CreateReader();
+            return new GameSerializer(
+                type,
+                new GameSerializerSettings { RootName = element.Name.LocalName }
             ).Deserialize(reader);
+        }
+        catch (Exception exception)
+            when (exception
+                    is FormatException
+                        or OverflowException
+                        or ArgumentException
+                        or InvalidOperationException
+                        or InvalidDataException
+                        or XmlException
+            )
+        {
+            error = exception.Message;
+            return null;
+        }
     }
 
     /// <summary>
@@ -206,16 +273,26 @@ public sealed class ContentPackEditorRecord
     /// Projects a nested object's authored and optional fields without attaching absent members.
     /// </summary>
     /// <param name="owner">The attached object within this record.</param>
+    /// <param name="sections">Optional section headings for fields displayed inside this object.</param>
     /// <returns>The typed fields in their declared member order.</returns>
-    internal IReadOnlyList<ContentPackEditorField> GetFields(XElement owner)
+    internal IReadOnlyList<ContentPackEditorField> GetFields(
+        XElement owner,
+        IReadOnlyList<string> sections = null
+    )
     {
         if (owner == null)
             throw new ArgumentNullException(nameof(owner));
         if (owner != Element && !owner.Ancestors().Contains(Element))
             throw new ArgumentException("Choose an object in this record.", nameof(owner));
-        var fields = GetFields()
-            .Where(field => field.XmlElement.AncestorsAndSelf().Contains(owner))
-            .ToList();
+        var fields =
+            sections == null
+                ? GetFields()
+                    .Where(field => field.XmlElement.AncestorsAndSelf().Contains(owner))
+                    .ToList()
+                : owner
+                    .Elements()
+                    .SelectMany(element => CreateFields(element, string.Empty, sections))
+                    .ToList();
         Type ownerType =
             owner == Element
                 ? ContentPackEditorFieldSchema.GetRecordType(owner)

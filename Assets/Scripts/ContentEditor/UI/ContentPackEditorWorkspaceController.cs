@@ -33,7 +33,6 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
         this.view = view ?? throw new ArgumentNullException(nameof(view));
         view.DuplicateRequested += DuplicateRecord;
         view.AddUnitRequested += AddUnit;
-        view.ShipEquipmentChangeRequested += ChangeShipEquipment;
         view.AddTraitRequested += AddTrait;
         view.AddEventRequested += AddEvent;
         view.AddFactionRequested += AddFaction;
@@ -52,9 +51,10 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
         view.FieldValidationRequested += ValidateField;
         view.SectionInheritanceResetRequested += ResetSectionInheritance;
         view.CollectionAddRequested += AddCollectionEntry;
-        view.HardpointAddRequested += AddHardpoint;
-        view.HardpointRemoveRequested += RemoveHardpoint;
-        view.HardpointMoved += MoveHardpoint;
+        view.ShipComponentAddRequested += AddShipComponent;
+        view.ShipComponentRemoveRequested += RemoveShipComponent;
+        view.ShipComponentMoved += MoveShipComponent;
+        view.ShipBoundsSubmitted += SetShipBounds;
         view.HardpointArcSubmitted += SetHardpointFiringArc;
         view.CollectionRemoveRequested += RemoveCollectionEntry;
         view.TraitModifierTypeRequested += SetTraitModifierType;
@@ -240,39 +240,59 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
     }
 
     /// <summary>
-    /// Adds a mount through project history before the form selects it.
+    /// Adds a component through project history before the form selects it.
     /// </summary>
     /// <param name="record">The ship being edited.</param>
-    /// <param name="facing">The mount's ship-relative bearing.</param>
+    /// <param name="kind">The selected component type.</param>
     /// <param name="position">The selected position on the hull, when available.</param>
-    /// <returns>The installed mount.</returns>
-    private XElement AddHardpoint(
+    /// <param name="facing">The initial bearing for a hardpoint.</param>
+    /// <returns>The installed component.</returns>
+    private XElement AddShipComponent(
         ContentPackEditorRecord record,
-        float facing,
-        System.Numerics.Vector3? position
-    ) => Project.AddHardpoint(record, facing, position);
+        string kind,
+        System.Numerics.Vector3? position,
+        float facing
+    ) => Project.AddShipComponent(record, kind, position, facing);
 
     /// <summary>
-    /// Removes a mount through project history.
+    /// Removes a component through project history.
     /// </summary>
     /// <param name="record">The ship being edited.</param>
-    /// <param name="mount">The mount to remove.</param>
-    private void RemoveHardpoint(ContentPackEditorRecord record, XElement mount) =>
-        Project.RemoveHardpoint(record, mount);
+    /// <param name="component">The component to remove.</param>
+    private void RemoveShipComponent(ContentPackEditorRecord record, XElement component) =>
+        Project.RemoveShipComponent(record, component);
 
     /// <summary>
-    /// Commits the authored hardpoint position through project history.
+    /// Commits the authored component placement through project history.
     /// </summary>
     /// <param name="record">The record being edited.</param>
-    /// <param name="mount">The hardpoint being edited.</param>
-    /// <param name="position">The mount's position in authored ship coordinates.</param>
-    private void MoveHardpoint(
+    /// <param name="component">The component being edited.</param>
+    /// <param name="position">The placement in authored ship coordinates.</param>
+    /// <param name="attachment">The new model node when changing attachment.</param>
+    private void MoveShipComponent(
         ContentPackEditorRecord record,
-        XElement mount,
-        System.Numerics.Vector3 position
+        XElement component,
+        System.Numerics.Vector3? position,
+        string attachment
     )
     {
-        Project.MoveHardpoint(record, mount, position);
+        Project.MoveShipComponent(record, component, position, attachment);
+        view.RefreshInspector();
+    }
+
+    /// <summary>
+    /// Saves the box and refreshes the inspector after the completed edit.
+    /// </summary>
+    /// <param name="record">The ship being edited.</param>
+    /// <param name="component">The installed part, or null for hull bounds.</param>
+    /// <param name="bounds">The authored box, or null to clear it.</param>
+    private void SetShipBounds(
+        ContentPackEditorRecord record,
+        XElement component,
+        ComponentBounds bounds
+    )
+    {
+        Project.SetShipBounds(record, component, bounds);
         view.RefreshInspector();
     }
 
@@ -506,30 +526,6 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
         RevealCreatedRecord(Project.AddUnit(catalog, factionInstanceID));
 
     /// <summary>
-    /// Changes equipment and rebinds the existing ship form.
-    /// </summary>
-    /// <param name="ship">The ship being edited.</param>
-    /// <param name="kind">The component selected from the equipment menu.</param>
-    /// <param name="install">Whether to install or remove the component.</param>
-    private void ChangeShipEquipment(ContentPackEditorRecord ship, string kind, bool install)
-    {
-        ContentPackEditorRecord edited = Project.ChangeShipEquipment(ship, kind, install);
-        view.RenderProject(Project, assets);
-        if (install && kind == nameof(Hardpoint) && edited.Kind == nameof(CapitalShip))
-        {
-            XElement mount = edited.GetShipHardpoints().Last();
-            ContentPackEditorField damage = edited
-                .GetFields()
-                .FirstOrDefault(field =>
-                    field.MemberName == nameof(ProjectileData.Damage)
-                    && ContentEditorContentSections.GetHardpoint(field) == mount
-                );
-            if (damage != null)
-                view.ShowField(damage, null);
-        }
-    }
-
-    /// <summary>
     /// Creates a new trait without using another definition as a template.
     /// </summary>
     /// <param name="catalog">The destination trait catalog.</param>
@@ -674,7 +670,6 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
     {
         view.DuplicateRequested -= DuplicateRecord;
         view.AddUnitRequested -= AddUnit;
-        view.ShipEquipmentChangeRequested -= ChangeShipEquipment;
         view.AddTraitRequested -= AddTrait;
         view.AddEventRequested -= AddEvent;
         view.AddFactionRequested -= AddFaction;
@@ -693,9 +688,10 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
         view.FieldValidationRequested -= ValidateField;
         view.SectionInheritanceResetRequested -= ResetSectionInheritance;
         view.CollectionAddRequested -= AddCollectionEntry;
-        view.HardpointAddRequested -= AddHardpoint;
-        view.HardpointRemoveRequested -= RemoveHardpoint;
-        view.HardpointMoved -= MoveHardpoint;
+        view.ShipComponentAddRequested -= AddShipComponent;
+        view.ShipComponentRemoveRequested -= RemoveShipComponent;
+        view.ShipComponentMoved -= MoveShipComponent;
+        view.ShipBoundsSubmitted -= SetShipBounds;
         view.HardpointArcSubmitted -= SetHardpointFiringArc;
         view.CollectionRemoveRequested -= RemoveCollectionEntry;
         view.TraitModifierTypeRequested -= SetTraitModifierType;

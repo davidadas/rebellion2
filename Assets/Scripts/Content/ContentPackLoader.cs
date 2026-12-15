@@ -1348,7 +1348,7 @@ public static class ContentPackLoader
     }
 
     /// <summary>
-    /// Deserializes one typed game-data file with optional schema validation.
+    /// Deserializes game data, skipping unknown fields in files without a required schema.
     /// </summary>
     /// <typeparam name="T">The expected data type.</typeparam>
     /// <param name="fileResolver">The layered content file resolver.</param>
@@ -1365,8 +1365,13 @@ public static class ContentPackLoader
         where T : class
     {
         string xml = ContentXmlOverrides.Load(fileResolver, _packAddressPrefix + relativePath);
-        GameSerializerSettings settings = new GameSerializerSettings { RootName = rootName };
-        if (!string.IsNullOrWhiteSpace(schemaFilePath))
+        bool validateSchema = !string.IsNullOrWhiteSpace(schemaFilePath);
+        GameSerializerSettings settings = new GameSerializerSettings
+        {
+            RootName = rootName,
+            IgnoreUnknownElements = !validateSchema,
+        };
+        if (validateSchema)
         {
             XmlSchemaSet schemas = new XmlSchemaSet();
             using XmlReader schemaReader = XmlReader.Create(schemaFilePath);

@@ -6511,9 +6511,11 @@ public static class StrategyViewPrefabBuilder
             "TakeCommandButtonImage",
         };
         int[] commandButtonFallbackXs = { 12, 146, 280 };
+        string[] commandButtonLabels = { "Retreat", "Run Simulation", "Take Command" };
         List<RawImage> commandButtonImages = new List<RawImage>();
         List<RawImagePressVisual> commandButtonPressVisuals = new List<RawImagePressVisual>();
         List<Button> commandButtons = new List<Button>();
+        List<TextMeshProUGUI> commandButtonFallbackLabels = new List<TextMeshProUGUI>();
         for (int i = 0; i < commandButtonThemes.Length; i++)
         {
             RawImage image = CreateBattleAlertButtonImage(
@@ -6530,6 +6532,14 @@ public static class StrategyViewPrefabBuilder
             CommonUIPrefabBuilder.CreateSelectionFrame(image.rectTransform);
             commandButtons.Add(commandButton);
             commandButtonPressVisuals.Add(image.GetComponent<RawImagePressVisual>());
+            TextMeshProUGUI fallbackLabel = CreateTextLabel("FallbackLabel", image.transform);
+            fallbackLabel.text = commandButtonLabels[i];
+            fallbackLabel.fontSize = 14;
+            fallbackLabel.alignment = TextAlignmentOptions.Center;
+            fallbackLabel.raycastTarget = false;
+            UILayout.SetStretch(fallbackLabel.rectTransform);
+            fallbackLabel.gameObject.SetActive(false);
+            commandButtonFallbackLabels.Add(fallbackLabel);
         }
 
         RawImage resultCloseButtonImage = CreateBattleAlertButtonImage(
@@ -6682,6 +6692,7 @@ public static class StrategyViewPrefabBuilder
         AssignReferenceArray(view, "commandButtonImages", commandButtonImages);
         AssignReferenceArray(view, "commandButtonPressVisuals", commandButtonPressVisuals);
         AssignReferenceArray(view, "commandButtons", commandButtons);
+        AssignReferenceArray(view, "commandButtonFallbackLabels", commandButtonFallbackLabels);
         AssignReference(view, "resultCloseButtonImage", resultCloseButtonImage);
         AssignReference(view, "resultCloseButtonPressVisual", resultCloseButtonPressVisual);
         AssignReference(view, "resultCloseButton", resultCloseButton);

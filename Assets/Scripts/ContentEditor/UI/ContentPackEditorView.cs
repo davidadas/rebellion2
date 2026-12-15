@@ -169,7 +169,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     private Button modelTab;
 
     [SerializeField]
-    private Button hardpointsTab;
+    private Button componentsTab;
 
     [SerializeField]
     private RawImage interfaceLinkIcon;
@@ -275,16 +275,19 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     internal event Action<ContentPackEditorRecord, XElement, bool> TraitModifierTypeRequested;
     internal event Func<
         ContentPackEditorRecord,
-        float,
+        string,
         System.Numerics.Vector3?,
+        float,
         XElement
-    > HardpointAddRequested;
-    internal event Action<ContentPackEditorRecord, XElement> HardpointRemoveRequested;
+    > ShipComponentAddRequested;
+    internal event Action<ContentPackEditorRecord, XElement> ShipComponentRemoveRequested;
     internal event Action<
         ContentPackEditorRecord,
         XElement,
-        System.Numerics.Vector3
-    > HardpointMoved;
+        System.Numerics.Vector3?,
+        string
+    > ShipComponentMoved;
+    internal event Action<ContentPackEditorRecord, XElement, ComponentBounds> ShipBoundsSubmitted;
     internal event Action<
         ContentPackEditorRecord,
         XElement,
@@ -377,7 +380,6 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     public event Action PreviewCancelled;
     internal event Action<ContentPackEditorRecord> DuplicateRequested;
     internal event Action<ContentPackEditorCatalog, string> AddUnitRequested;
-    internal event Action<ContentPackEditorRecord, string, bool> ShipEquipmentChangeRequested;
     internal event Action<ContentPackEditorCatalog> AddTraitRequested;
     internal event Action<ContentPackEditorCatalog> AddEventRequested;
     internal event Action AddFactionRequested;
@@ -417,10 +419,10 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     public static IReadOnlyList<string> GenerationSections =>
         ContentEditorContentSections.GenerationSections;
 
-    private bool IsEditingHardpoints =>
-        selectedRecord?.Kind == nameof(CapitalShip)
+    private bool IsEditingComponents =>
+        selectedRecord?.Kind is nameof(CapitalShip) or nameof(Starfighter)
         && selectedPage?.Fields == null
-        && section == ContentEditorContentSections.HardpointsSection;
+        && section == ContentEditorContentSections.ComponentsSection;
 
     public bool HasTextFocus => FocusedTextInput() != null;
     public bool CanUndoText =>
@@ -578,7 +580,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             || interfaceLinkIcon == null
             || cutscenesTab == null
             || modelTab == null
-            || hardpointsTab == null
+            || componentsTab == null
             || defaultBackgroundsTab == null
             || colorsTab == null
             || audioTab == null
@@ -645,9 +647,9 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         cutscenesTab.onClick.AddListener(() =>
             ShowSection(ContentEditorContentSections.CutscenesSection)
         );
-        modelTab.onClick.AddListener(() => ShowSection(ContentEditorContentSections.ModelSection));
-        hardpointsTab.onClick.AddListener(() =>
-            ShowSection(ContentEditorContentSections.HardpointsSection)
+        modelTab.onClick.AddListener(ShowModelSection);
+        componentsTab.onClick.AddListener(() =>
+            ShowSection(ContentEditorContentSections.ComponentsSection)
         );
         advancedTab.onClick.AddListener(() => ShowSection("Advanced"));
         encyclopediaTab.onClick.AddListener(() => ShowSection("Encyclopedia"));
@@ -662,7 +664,9 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             generationTabs[index].onClick.AddListener(() => ShowSection(caption));
         }
         form.AddMessageRequested += ShowAddMessageMenu;
-        form.AddShipEquipmentRequested += ShowAddShipEquipmentMenu;
+        form.AddShipComponentMenuRequested += ShowAddShipComponentMenu;
+        form.WeaponPreviewSoundRequested += PlayWeaponPreviewAudio;
+        form.ModelSectionRequested += ShowModelSection;
         form.MissionReportOverrideRequested += ForwardMissionReportOverride;
         form.AddNamePoolRequested += RequestNamePool;
         form.RemoveMessageRequested += ConfirmRemoveMessage;
@@ -674,9 +678,10 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         form.SelectionRequested += ShowFieldSelection;
         form.UnitSelectionRequested += ShowUnitSelection;
         form.CollectionAddRequested += ForwardCollectionAdd;
-        form.HardpointAddRequested += ForwardHardpointAdd;
-        form.HardpointRemoveRequested += ForwardHardpointRemove;
-        form.HardpointMoved += SubmitHardpointMove;
+        form.ShipComponentAddRequested += ForwardShipComponentAdd;
+        form.ShipComponentRemoveRequested += ConfirmShipComponentRemoval;
+        form.ShipComponentMoved += ForwardShipComponentMove;
+        form.ShipBoundsSubmitted += ForwardShipBounds;
         form.HardpointArcSubmitted += SubmitHardpointArc;
         form.CollectionRemoveRequested += ConfirmCollectionRemove;
         form.TraitModifierTypeRequested += ForwardTraitModifierType;
@@ -765,7 +770,9 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             xml.DraftChanged -= DismissXmlDraftError;
             form.LayoutChanged -= HandleFieldAreaResize;
             form.AddMessageRequested -= ShowAddMessageMenu;
-            form.AddShipEquipmentRequested -= ShowAddShipEquipmentMenu;
+            form.AddShipComponentMenuRequested -= ShowAddShipComponentMenu;
+            form.WeaponPreviewSoundRequested -= PlayWeaponPreviewAudio;
+            form.ModelSectionRequested -= ShowModelSection;
             form.MissionReportOverrideRequested -= ForwardMissionReportOverride;
             form.AddNamePoolRequested -= RequestNamePool;
             form.RemoveMessageRequested -= ConfirmRemoveMessage;
@@ -777,9 +784,10 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             form.SelectionRequested -= ShowFieldSelection;
             form.UnitSelectionRequested -= ShowUnitSelection;
             form.CollectionAddRequested -= ForwardCollectionAdd;
-            form.HardpointAddRequested -= ForwardHardpointAdd;
-            form.HardpointRemoveRequested -= ForwardHardpointRemove;
-            form.HardpointMoved -= SubmitHardpointMove;
+            form.ShipComponentAddRequested -= ForwardShipComponentAdd;
+            form.ShipComponentRemoveRequested -= ConfirmShipComponentRemoval;
+            form.ShipComponentMoved -= ForwardShipComponentMove;
+            form.ShipBoundsSubmitted -= ForwardShipBounds;
             form.HardpointArcSubmitted -= SubmitHardpointArc;
             form.CollectionRemoveRequested -= ConfirmCollectionRemove;
             form.TraitModifierTypeRequested -= ForwardTraitModifierType;
@@ -1007,7 +1015,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                 : null;
         string sectorKey = project == value ? mapSector?.Key : null;
         string restoredSection = project == value ? section : "General";
-        var hardpointSelection = form.HardpointSelection;
+        var componentSelection = form.ComponentSelection;
         interfaceThumbnails.Clear();
         if (project != value)
         {
@@ -1090,7 +1098,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         }
         else
         {
-            workbenchLayout.SetReadableHardpointScale(false);
+            workbenchLayout.SetReadableComponentScale(false);
             form.HidePreview();
             map.gameObject.SetActive(false);
             form.gameObject.SetActive(false);
@@ -1108,8 +1116,8 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         {
             if (restoredSection == "General")
                 return;
-            if (restoredSection == ContentEditorContentSections.HardpointsSection)
-                form.RestoreHardpointSelection(hardpointSelection);
+            if (restoredSection == ContentEditorContentSections.ComponentsSection)
+                form.RestoreComponentSelection(componentSelection);
             ShowSection(restoredSection);
         }
     }
@@ -1791,7 +1799,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         textRedoTarget = null;
         project = null;
         projectWorkspace.SetActive(false);
-        workbenchLayout.SetReadableHardpointScale(false);
+        workbenchLayout.SetReadableComponentScale(false);
         welcomePane.SetActive(!modManager.IsOpen);
         editingProject = false;
         projectLabel.gameObject.SetActive(false);
@@ -2813,7 +2821,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         selectedRecord = record;
         selectedPage = page;
         section = data.Section;
-        workbenchLayout.SetReadableHardpointScale(IsEditingHardpoints);
+        workbenchLayout.SetReadableComponentScale(IsEditingComponents);
         if (
             !navigatingValidationIssue
             && section == "Interfaces"
@@ -2908,13 +2916,18 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     }
 
     /// <summary>
+    /// Opens the ship's Model tab from the tab or the component preview.
+    /// </summary>
+    private void ShowModelSection() => ShowSection(ContentEditorContentSections.ModelSection);
+
+    /// <summary>
     /// Displays the inspector tab selected by the workspace session.
     /// </summary>
     /// <param name="name">The inspector tab to present.</param>
     internal void RenderSection(string name)
     {
         section = name;
-        workbenchLayout.SetReadableHardpointScale(IsEditingHardpoints);
+        workbenchLayout.SetReadableComponentScale(IsEditingComponents);
         RenderTabSelection();
         bool advanced = section == "Advanced";
         if (selectedRecord?.Kind == nameof(GameEvent))
@@ -3154,9 +3167,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             selectedPage?.Fields == null
                 && selectedRecord.Kind is nameof(CapitalShip) or nameof(Starfighter)
         );
-        hardpointsTab.gameObject.SetActive(
-            selectedPage?.Fields == null && selectedRecord.Kind == nameof(CapitalShip)
-        );
+        componentsTab.gameObject.SetActive(modelTab.gameObject.activeSelf);
         if (selectedPage?.Fields != null)
         {
             encyclopediaTab.gameObject.SetActive(false);
@@ -3234,80 +3245,42 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         );
         foreach (Button tab in generationTabs)
             tab.gameObject.SetActive(generation);
-        Button[] tabs =
-            generation ? generationTabs.Concat(new[] { advancedTab }).ToArray()
-            : neutral ? new[] { colorsTab, defaultBackgroundsTab, artworkTab, advancedTab }
-            : mission ? new[] { rulesTab, propertiesTab, advancedTab }
-            : faction
-                ? new[]
-                {
-                    propertiesTab,
-                    colorsTab,
-                    shipNamesTab,
-                    cutscenesTab,
-                    defaultBackgroundsTab,
-                    factionMessagesTab,
-                    artworkTab,
-                    missionsTab,
-                    referenceTab,
-                    advancedTab,
-                }
-            : new[]
-            {
-                propertiesTab,
-                modelTab,
-                hardpointsTab,
-                encyclopediaTab,
-                artworkTab,
-                audioTab,
-                cutscenesTab,
-                advancedTab,
-            };
-        string[] names =
-            generation
-                ? ContentEditorContentSections
-                    .GenerationSections.Concat(new[] { "Advanced" })
-                    .ToArray()
-            : neutral ? new[] { "Colors", "Default backgrounds", "Interfaces", "Advanced" }
-            : mission ? new[] { "Rules", "General", "Advanced" }
-            : faction
-                ? new[]
-                {
-                    "General",
-                    "Colors",
-                    "Ship names",
-                    ContentEditorContentSections.CutscenesSection,
-                    "Default backgrounds",
-                    "Messages",
-                    "Interfaces",
-                    "Missions",
-                    "Encyclopedia",
-                    "Advanced",
-                }
-            : new[]
-            {
-                "General",
-                ContentEditorContentSections.ModelSection,
-                ContentEditorContentSections.HardpointsSection,
-                "Encyclopedia",
-                "Artwork",
-                "Audio",
-                ContentEditorContentSections.CutscenesSection,
-                "Advanced",
-            };
-        if (!advancedEditing)
-            for (int i = 0; i < tabs.Length; i++)
-                if (!IsNormalSection(names[i]))
-                    tabs[i].gameObject.SetActive(false);
-        if (
-            !Enumerable
-                .Range(0, tabs.Length)
-                .Any(index => tabs[index].gameObject.activeSelf && names[index] == section)
-        )
-            SectionRequested?.Invoke(
-                names[Array.FindIndex(tabs, tab => tab.gameObject.activeSelf)]
-            );
-        ArrangeInspectorTabs(tabs, names, faction);
+        (Button Tab, string Section)[] orderedTabs =
+        {
+            (rulesTab, "Rules"),
+            (propertiesTab, "General"),
+            (artworkTab, faction ? "Interfaces" : "Artwork"),
+            (modelTab, ContentEditorContentSections.ModelSection),
+            (componentsTab, ContentEditorContentSections.ComponentsSection),
+            (colorsTab, "Colors"),
+            (defaultBackgroundsTab, "Default backgrounds"),
+            (shipNamesTab, "Ship names"),
+            (factionMessagesTab, "Messages"),
+            (audioTab, "Audio"),
+            (cutscenesTab, ContentEditorContentSections.CutscenesSection),
+            (missionsTab, "Missions"),
+            (faction ? referenceTab : encyclopediaTab, "Encyclopedia"),
+        };
+        var tabs = orderedTabs
+            .Concat(
+                generationTabs.Zip(
+                    GenerationSections,
+                    (tab, caption) => (Tab: tab, Section: caption)
+                )
+            )
+            .Append((Tab: advancedTab, Section: "Advanced"))
+            .ToArray();
+        foreach (var tab in tabs)
+            if (!advancedEditing && !IsNormalSection(tab.Section))
+                tab.Tab.gameObject.SetActive(false);
+        var visible = tabs.Where(tab => tab.Tab.gameObject.activeSelf).ToArray();
+        if (visible.Length > 0 && !visible.Any(tab => tab.Section == section))
+            SectionRequested?.Invoke(visible[0].Section);
+        ArrangeInspectorTabs(
+            visible.Select(tab => tab.Tab).ToArray(),
+            visible.Select(tab => tab.Section).ToArray(),
+            faction
+        );
     }
 
     /// <summary>
@@ -3354,6 +3327,8 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         name
             is null
                 or "General"
+                or ContentEditorContentSections.ModelSection
+                or ContentEditorContentSections.ComponentsSection
                 or "Encyclopedia"
                 or "Artwork"
                 or "Audio"
@@ -3912,6 +3887,16 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     }
 
     /// <summary>
+    /// Replaces the current audio preview with the weapon's sound.
+    /// </summary>
+    /// <param name="clip">The weapon's loaded firing sound.</param>
+    private void PlayWeaponPreviewAudio(AudioClip clip)
+    {
+        StopAudioPreview();
+        PlayPreviewAudio(clip);
+    }
+
+    /// <summary>
     /// Cancels pending playback before changing the selected record or project.
     /// </summary>
     public void StopAudioPreview()
@@ -4195,32 +4180,22 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <summary>
     /// Offers the components that can be authored for the selected ship.
     /// </summary>
-    /// <param name="anchor">The ship form's equipment button.</param>
-    private void ShowAddShipEquipmentMenu(Button anchor)
+    /// <param name="anchor">The Components tab's add button.</param>
+    private void ShowAddShipComponentMenu(Button anchor)
     {
-        if (!CommitFields())
+        if (!TryLeaveInspector(() => ShowAddShipComponentMenu(anchor)))
             return;
         ContentPackEditorRecord ship = selectedRecord;
-        List<ContentEditorMenuCommand> commands = ContentEditorUnitFactory
-            .GetShipEquipmentTypes(ship.Kind)
-            .Select(kind => new ContentEditorMenuCommand(
-                ContentPackEditorField.FormatName(kind),
-                () => ShipEquipmentChangeRequested?.Invoke(ship, kind, true)
-            ))
-            .ToList();
-        if (ship.Element.Element("Components")?.Element(nameof(GravityWellGenerator)) != null)
-            commands.Add(
-                new ContentEditorMenuCommand(
-                    "Remove gravity well generator",
-                    () =>
-                        ShipEquipmentChangeRequested?.Invoke(
-                            ship,
-                            nameof(GravityWellGenerator),
-                            false
-                        )
-                )
-            );
-        ShowMenu(anchor, commands.ToArray());
+        ShowMenu(
+            anchor,
+            ContentEditorUnitFactory
+                .GetShipComponentTypes(ship.Kind)
+                .Select(kind => new ContentEditorMenuCommand(
+                    ContentPackEditorField.FormatName(kind),
+                    () => form.BeginAddShipComponent(ship, kind)
+                ))
+                .ToArray()
+        );
     }
 
     /// <summary>
@@ -4714,10 +4689,8 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             return "General";
         if (ContentEditorPlanetArtwork.IsImageField(field))
             return ContentEditorPlanetArtwork.GetSection(field);
-        if (ContentEditorContentSections.GetHardpoint(field) != null)
-            return ContentEditorContentSections.HardpointsSection;
-        if (ContentEditorContentSections.GetShipModelSection(field) is { } modelSection)
-            return modelSection;
+        if (ContentEditorContentSections.GetShipSection(field) is { } shipSection)
+            return shipSection;
         if (
             record.Element != field.Record.Element
             || ContentEditorContentSections.HasEncyclopedia(record)
@@ -4803,38 +4776,68 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         CollectionAddRequested?.Invoke(collection, entry);
 
     /// <summary>
-    /// Requests an installed mount and returns it for selection.
+    /// Requests a new component and returns it for selection.
     /// </summary>
     /// <param name="record">The ship being edited.</param>
-    /// <param name="group">The destination group, when selected.</param>
-    /// <param name="facing">The mount's ship-relative bearing.</param>
+    /// <param name="kind">The component to add.</param>
     /// <param name="position">The selected position on the hull, when available.</param>
-    /// <returns>The added mount.</returns>
-    private XElement ForwardHardpointAdd(
+    /// <param name="facing">The bearing of a new hardpoint.</param>
+    /// <returns>The installed component.</returns>
+    private XElement ForwardShipComponentAdd(
         ContentPackEditorRecord record,
-        float facing,
-        System.Numerics.Vector3? position
-    ) => HardpointAddRequested?.Invoke(record, facing, position);
+        string kind,
+        System.Numerics.Vector3? position,
+        float facing
+    ) => ShipComponentAddRequested?.Invoke(record, kind, position, facing);
 
     /// <summary>
-    /// Requests removal of the selected mount.
+    /// Confirms removal of the selected component before changing the document.
     /// </summary>
     /// <param name="record">The ship being edited.</param>
-    /// <param name="mount">The mount to remove.</param>
-    private void ForwardHardpointRemove(ContentPackEditorRecord record, XElement mount) =>
-        HardpointRemoveRequested?.Invoke(record, mount);
+    /// <param name="component">The component to remove.</param>
+    /// <param name="removed">Refreshes the selection after the document changes.</param>
+    private void ConfirmShipComponentRemoval(
+        ContentPackEditorRecord record,
+        XElement component,
+        Action removed
+    ) =>
+        confirmation.Show(
+            "Remove this component?",
+            "Remove component",
+            () =>
+            {
+                if (record != selectedRecord || !record.GetShipComponents().Contains(component))
+                    return;
+                ShipComponentRemoveRequested?.Invoke(record, component);
+                removed();
+            }
+        );
 
     /// <summary>
-    /// Forwards the selected mount's new position to the workspace.
+    /// Forwards the selected component's placement to the workspace.
     /// </summary>
     /// <param name="record">The record being edited.</param>
-    /// <param name="mount">The hardpoint being edited.</param>
-    /// <param name="position">The mount's position in authored ship coordinates.</param>
-    private void SubmitHardpointMove(
+    /// <param name="component">The component being edited.</param>
+    /// <param name="position">The placement in authored ship coordinates.</param>
+    /// <param name="attachment">The model node selected by the author, if changing the attachment.</param>
+    private void ForwardShipComponentMove(
         ContentPackEditorRecord record,
-        XElement mount,
-        System.Numerics.Vector3 position
-    ) => HardpointMoved?.Invoke(record, mount, position);
+        XElement component,
+        System.Numerics.Vector3? position,
+        string attachment
+    ) => ShipComponentMoved?.Invoke(record, component, position, attachment);
+
+    /// <summary>
+    /// Passes the completed bounds edit to the workspace that owns the pack.
+    /// </summary>
+    /// <param name="record">The ship being edited.</param>
+    /// <param name="component">The installed part, or null for hull bounds.</param>
+    /// <param name="bounds">The authored box, or null to clear it.</param>
+    private void ForwardShipBounds(
+        ContentPackEditorRecord record,
+        XElement component,
+        ComponentBounds bounds
+    ) => ShipBoundsSubmitted?.Invoke(record, component, bounds);
 
     /// <summary>
     /// Publishes the selection's completed arc edit.
@@ -4867,10 +4870,12 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <param name="index">The selected entry.</param>
     private void ConfirmCollectionRemove(ContentPackEditorCollection collection, int index) =>
         confirmation.Show(
-            collection.Name == "Modifiers" ? "Delete this modifier?"
+            collection.ItemType == typeof(WeaponBank) ? "Remove this weapon bank?"
+                : collection.Name == "Modifiers" ? "Delete this modifier?"
                 : collection.ItemType == typeof(Hardpoint) ? "Delete this hardpoint?"
                 : "Delete this starting setup entry?",
-            collection.Name == "Modifiers" ? "Delete modifier"
+            collection.ItemType == typeof(WeaponBank) ? "Remove bank"
+                : collection.Name == "Modifiers" ? "Delete modifier"
                 : collection.ItemType == typeof(Hardpoint) ? "Delete hardpoint"
                 : "Delete entry",
             () => CollectionRemoveRequested?.Invoke(collection, index)

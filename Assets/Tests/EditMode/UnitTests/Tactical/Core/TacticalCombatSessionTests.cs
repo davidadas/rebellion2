@@ -2642,15 +2642,21 @@ namespace Rebellion.Tests.Tactical
             Assert.IsFalse(session.Audio.Notifications.Enabled);
         }
 
-        [TestCase(CombatSide.Attacker, true)]
-        [TestCase(CombatSide.Defender, false)]
+        [TestCase(CombatSide.Attacker, true, false)]
+        [TestCase(CombatSide.Defender, false, false)]
+        [TestCase(CombatSide.Attacker, true, true)]
+        [TestCase(CombatSide.Defender, false, true)]
         public void FireSuperlaser_LiveTarget_ReportsSoundAndPlayerAdvisorBeforeVisual(
             CombatSide player,
-            bool allianceAdvisor
+            bool allianceAdvisor,
+            bool authoredSound
         )
         {
             CapitalShip station = CreateShip("station", 1000, 0);
             station.CanDestroyPlanets = true;
+            const string clipPath = "Pack/Effects/station-fire";
+            if (authoredSound)
+                station.Superlaser = new Superlaser { FiringSoundPaths = new() { clipPath } };
             TacticalCombatSession session = CreateSession(
                 CreateShip("target", 1000, 0),
                 station,
@@ -2666,10 +2672,15 @@ namespace Rebellion.Tests.Tactical
             session.SuperlaserFired += (_, _) => output.Add("visual");
             Assert.IsTrue(session.FireSuperlaser(session.GetUnit("target")));
             AdvanceSeconds(session, 5);
+            string expected = authoredSound ? clipPath : "Superlaser";
+            CollectionAssert.Contains(
+                session.Audio.GetClipPaths(session.InstalledWeapons),
+                expected
+            );
             CollectionAssert.AreEqual(
                 allianceAdvisor
-                    ? new[] { "Superlaser", "DeathStarFiringAtFleet", "visual" }
-                    : new[] { "Superlaser", "visual" },
+                    ? new[] { expected, "DeathStarFiringAtFleet", "visual" }
+                    : new[] { expected, "visual" },
                 output
             );
         }
@@ -2698,11 +2709,19 @@ namespace Rebellion.Tests.Tactical
             CollectionAssert.AreEqual(new[] { "visual" }, output);
         }
 
-        [Test]
-        public void FireSuperlaser_AdmittedTarget_RequestsExplosionThenEffectBeforeDeactivation()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void FireSuperlaser_AdmittedTarget_RequestsExplosionThenEffectBeforeDeactivation(
+            bool authoredEffect
+        )
         {
             CapitalShip station = CreateShip("station", 1000, 0);
             station.CanDestroyPlanets = true;
+            if (authoredEffect)
+                station.Superlaser = new Superlaser
+                {
+                    FiringEffect = new CombatEffect { DurationSeconds = 0.2f },
+                };
             TacticalCombatSession session = CreateSession(
                 CreateShip("target", 1000, 0),
                 station,
@@ -2715,6 +2734,9 @@ namespace Rebellion.Tests.Tactical
             );
             CombatUnit target = session.GetUnit("target");
             List<string> output = new();
+            int firedAt = -1;
+            int hitAt = -1;
+            session.SuperlaserFired += (_, _) => firedAt = session.SystemTime;
             session.Audio.Playback = (clip, _) =>
             {
                 Assert.AreEqual(1000, target.Hull);
@@ -2736,6 +2758,7 @@ namespace Rebellion.Tests.Tactical
                 Assert.AreEqual(0, unit.Hull);
                 Assert.AreEqual(CombatUnitStatus.Destroyed, unit.Status);
                 Assert.IsNull(session.GetGroup(unit));
+                hitAt = session.SystemTime;
                 output.Add("destroyed");
             };
             session.ImpactApplied += (_, _, _, _) =>
@@ -2746,6 +2769,7 @@ namespace Rebellion.Tests.Tactical
                 session.Advance(1000f / 60);
 
             CollectionAssert.AreEqual(new[] { "SmallExplosion", "effect", "destroyed" }, output);
+            Assert.That(hitAt - firedAt, Is.EqualTo(1));
         }
 
         [Test]

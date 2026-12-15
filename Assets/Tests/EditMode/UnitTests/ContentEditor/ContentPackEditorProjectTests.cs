@@ -2711,7 +2711,7 @@ namespace Rebellion.Tests.ContentEditor
                 .Records.First();
             var mount = ContentEditorContentSections.ReadShipHardpoints(ship).First();
             ContentPackEditorField field = ContentEditorContentSections
-                .HardpointFields(ship, mount.Element, mount.Component)
+                .WeaponBankFields(ship, mount.Element, mount.Component)
                 .Single(item => item.MemberName == member);
 
             Assert.That(project.GetReferenceOptions(field), Is.Null);
@@ -2740,7 +2740,7 @@ namespace Rebellion.Tests.ContentEditor
                 .First(catalog => catalog.Name == "Capital ships")
                 .Records.First();
             var mount = ContentEditorContentSections.ReadShipHardpoints(ship).First();
-            var fields = ContentEditorContentSections.HardpointFields(
+            var fields = ContentEditorContentSections.WeaponBankFields(
                 ship,
                 mount.Element,
                 mount.Component

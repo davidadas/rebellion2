@@ -1779,6 +1779,43 @@ namespace Rebellion.Tests.Content
         }
 
         [Test]
+        public void OpenExact_UnknownCapitalShipField_LoadsTheShip()
+        {
+            WithEmptyInstallation(contentRoot =>
+            {
+                const string shipID = "CSAL001";
+                ContentPack fixture = TestPackFixture.Install(contentRoot);
+                int shieldCapacity = fixture
+                    .GameData.CapitalShips.Single(ship => ship.TypeID == shipID)
+                    .MaxShieldStrength;
+                string shipPath = Path.Combine(
+                    fixture.PackRootPath,
+                    "Factions/Alliance/Data/capital-ships.xml"
+                );
+                XDocument catalog = XDocument.Load(shipPath);
+                catalog
+                    .Root.Elements(nameof(CapitalShip))
+                    .Single(ship => (string)ship.Element("TypeID") == shipID)
+                    .AddFirst(new XElement("MaxShieldStrength", 999));
+                catalog.Save(shipPath);
+
+                ContentPack pack = ContentPackLoader.OpenExact(
+                    contentRoot,
+                    fixture.Definition.ID,
+                    fixture.Scenario.ID,
+                    null
+                );
+
+                Assert.That(
+                    pack.GameData.CapitalShips.Single(ship =>
+                        ship.TypeID == shipID
+                    ).MaxShieldStrength,
+                    Is.EqualTo(shieldCapacity)
+                );
+            });
+        }
+
+        [Test]
         public void OpenExact_ThemeWithRetiredLegendSettings_PreservesFilterArtwork()
         {
             string contentRoot = Path.Combine(Path.GetTempPath(), "legacy-theme-" + Guid.NewGuid());

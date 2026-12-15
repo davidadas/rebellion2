@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using System.Xml.Linq;
 using NUnit.Framework;
 using Rebellion.Game;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.SceneGraph;
 
@@ -484,7 +485,7 @@ namespace Rebellion.Tests.ContentEditor.Integration
                     .GetCatalogs()
                     .Single(catalog => catalog.Name == "Capital ships")
                     .Records.Single();
-                project.AddHardpoint(ship, 0, null);
+                project.AddShipComponent(ship, nameof(Hardpoint));
                 ContentPackEditorStorage.Save(project);
             }
 
@@ -502,6 +503,124 @@ namespace Rebellion.Tests.ContentEditor.Integration
                     .Select(mount => (string)mount.Attribute("ComponentID")),
                 Is.EquivalentTo(new[] { "upper-turret-hardpoint-1", "lower-turret-hardpoint-1" })
             );
+        }
+
+        [Test]
+        public void Save_ShieldGeneratorEdits_OnInheritedShip_LoadsOnlyTheInstalledGenerator()
+        {
+            const string relativePath = "Factions/Fixture/Data/capital-ships.xml";
+            UpdateBaseFactionDefinition(faction => faction.CapitalShipsPath = relativePath);
+            WriteFixtureFile(
+                relativePath,
+                "<CapitalShips><CapitalShip><TypeID>test-ship</TypeID><DisplayName>Test ship</DisplayName>"
+                    + "<Components><ShieldGenerator ComponentID='first'><Capacity>1</Capacity></ShieldGenerator>"
+                    + "<ShieldGenerator ComponentID='second'><Capacity>2</Capacity></ShieldGenerator></Components>"
+                    + "</CapitalShip></CapitalShips>"
+            );
+
+            string modFolder = Path.Combine(
+                ContentFileResolver.ResolveModsRootPath(contentRoot),
+                "shields"
+            );
+            using ContentPackEditorProject project = ContentPackEditorStorage.CreateInFolder(
+                contentRoot,
+                "base-pack",
+                modFolder,
+                "shields",
+                "Shields",
+                "1.0.0",
+                asMod: true
+            );
+            ContentPackEditorRecord ship = GetShip(project);
+            XElement first = ship.GetShipComponents().First();
+            project.RemoveShipComponent(ship, first);
+            XElement added = project.AddShipComponent(ship, nameof(ShieldGenerator));
+            var location = new System.Numerics.Vector3(2, 1, -3);
+            project.MoveShipComponent(ship, added, location, "Bridge/Generator");
+            ContentPackEditorField capacity = ContentEditorContentSections
+                .ShipComponentFields(ship, added, new ShieldGenerator())
+                .Single(field => field.MemberName == nameof(ShieldGenerator.Capacity));
+            project.SetField(capacity, "100");
+            ContentPackEditorStorage.Save(project);
+
+            using ContentPackEditorProject reopened = ContentPackEditorStorage.OpenFolder(
+                contentRoot,
+                modFolder
+            );
+            var parts = ContentEditorContentSections.ReadShipComponents(GetShip(reopened));
+            Assert.That(
+                parts.Select(part => part.Component.ComponentID),
+                Is.EqualTo(new[] { "second", "shields-component-1" })
+            );
+            var generator = (ShieldGenerator)parts[1].Component;
+            Assert.That(generator.Capacity, Is.EqualTo(100));
+            Assert.That(generator.Position, Is.EqualTo(location));
+            Assert.That(generator.ModelNodePath, Is.EqualTo("Bridge/Generator"));
+
+            static ContentPackEditorRecord GetShip(ContentPackEditorProject editor) =>
+                editor
+                    .GetCatalogs()
+                    .Single(catalog => catalog.Name == "Capital ships")
+                    .Records.Single();
+        }
+
+        [Test]
+        public void Save_WeaponBankEdits_OnInheritedHardpoint_ReloadsTheSelectedBanks()
+        {
+            const string relativePath = "Factions/Fixture/Data/capital-ships.xml";
+            UpdateBaseFactionDefinition(faction => faction.CapitalShipsPath = relativePath);
+            WriteFixtureFile(
+                relativePath,
+                "<CapitalShips><CapitalShip><TypeID>test-ship</TypeID><DisplayName>Test ship</DisplayName>"
+                    + "<Components><Hardpoints><Hardpoint ComponentID='turret'><Banks>"
+                    + "<Bank BankID='original'><WeaponType>LaserCannon</WeaponType><Range>50</Range></Bank>"
+                    + "</Banks></Hardpoint></Hardpoints></Components></CapitalShip></CapitalShips>"
+            );
+            string modFolder = Path.Combine(
+                ContentFileResolver.ResolveModsRootPath(contentRoot),
+                "armament"
+            );
+            using ContentPackEditorProject project = ContentPackEditorStorage.CreateInFolder(
+                contentRoot,
+                "base-pack",
+                modFolder,
+                "armament",
+                "Armament",
+                "1.0.0",
+                asMod: true
+            );
+            ContentPackEditorRecord ship = GetShip(project);
+            XElement mount = ship.GetShipHardpoints().Single();
+            var collection = new ContentPackEditorCollection(ship, mount, nameof(Hardpoint.Banks));
+            project.AddCollectionEntry(collection);
+            project.AddCollectionEntry(collection);
+            project.RemoveCollectionEntry(collection, 0);
+            var edited = ContentEditorContentSections.ReadShipHardpoints(ship).Single();
+            ContentPackEditorField range = ContentEditorContentSections
+                .WeaponBankFields(ship, mount, edited.Component, 1)
+                .Single(field => field.MemberName == nameof(WeaponBank.Range));
+            project.SetField(range, "120");
+            ContentPackEditorStorage.Save(project);
+
+            using ContentPackEditorProject reopened = ContentPackEditorStorage.OpenFolder(
+                contentRoot,
+                modFolder
+            );
+            var banks = ContentEditorContentSections
+                .ReadShipHardpoints(GetShip(reopened))
+                .Single()
+                .Component.Banks;
+            Assert.That(
+                banks.Select(bank => bank.BankID),
+                Is.EqualTo(new[] { "armament-bank-1", "armament-bank-2" })
+            );
+            Assert.That(banks.Select(bank => bank.Range), Is.EqualTo(new[] { 1d, 120d }));
+
+            static ContentPackEditorRecord GetShip(ContentPackEditorProject editor) =>
+                editor
+                    .GetCatalogs()
+                    .Single(catalog => catalog.Name == "Capital ships")
+                    .Records.Single();
         }
 
         [Test]

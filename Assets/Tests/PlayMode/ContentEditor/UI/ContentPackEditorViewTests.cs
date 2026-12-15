@@ -4,6 +4,7 @@ using System.Linq;
 using System.Xml.Linq;
 using NUnit.Framework;
 using TMPro;
+using UnityEditor;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.Rendering;
@@ -19,7 +20,108 @@ namespace Rebellion.Tests.ContentEditor.UI
         private const string _officerFinder = "Finder window (officers)";
 
         [UnityTest]
-        public IEnumerator Hardpoints_PointerControlsRemainUsableAcrossFrames()
+        public IEnumerator Components_PreviewUsesTheAuthoredSuperlaserAndReportsInvalidSettings()
+        {
+            RequireGraphics();
+            ContentEditorShipModelPreview shipPreview =
+                view.GetComponentInChildren<ContentEditorShipModelPreview>(true);
+            using (SerializedObject serialized = new(shipPreview))
+            {
+                SerializedProperty camera = serialized.FindProperty("camera");
+                camera.objectReferenceValue = Object.Instantiate(
+                    (Camera)camera.objectReferenceValue,
+                    view.transform,
+                    false
+                );
+                serialized.ApplyModifiedPropertiesWithoutUndo();
+            }
+            ContentPackEditorRecord station = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .First(record => record.Kind == "CapitalShip");
+            ContentPackEditorDocument roster = station.Catalog.Document;
+            XDocument document = XDocument.Parse(roster.Text);
+            XElement ship = document
+                .Root.Elements("CapitalShip")
+                .Single(record => (string)record.Element("TypeID") == station.ID);
+            ship.Element("Model")?.Remove();
+            ship.Add(
+                new XElement(
+                    "Model",
+                    new XElement(
+                        "BillboardImagePath",
+                        "Pack/Factions/Empire/Units/CapitalShips/CSEM015/tactical-billboard"
+                    )
+                )
+            );
+            ship.Element("Superlaser")?.Remove();
+            ship.Add(
+                XElement.Parse(
+                    "<Superlaser><MuzzleOffset X='0' Y='0.22' Z='-0.18'/><Beam><ColorHex>#00FF00</ColorHex></Beam></Superlaser>"
+                )
+            );
+            project.SetDocumentText(roster, document.ToString());
+            string authored = roster.Text;
+            Button preview = OpenComponents();
+            for (int frame = 0; frame < 60 && !preview.gameObject.activeInHierarchy; frame++)
+                yield return null;
+            Assert.IsTrue(preview.gameObject.activeInHierarchy && preview.interactable);
+            Assert.That(
+                view.GetComponentsInChildren<ContentEditorComponentRowView>()
+                    .Any(row => row.GetComponentInChildren<TMP_Text>().text == "Superlaser"),
+                Is.True
+            );
+            Assert.That(preview.GetComponentInChildren<TMP_Text>().text, Is.EqualTo("Test Fire"));
+            MeshRenderer billboard = view.GetComponentsInChildren<MeshRenderer>()
+                .Single(renderer => renderer.name == "Preview billboard");
+
+            preview.onClick.Invoke();
+
+            MeshRenderer beam = view.GetComponentsInChildren<MeshRenderer>()
+                .Single(renderer => renderer.name == "Beam geometry");
+            Assert.That(beam.sharedMaterial.color, Is.EqualTo(Color.green));
+            Assert.That(beam.gameObject.layer, Is.EqualTo(billboard.gameObject.layer));
+            Vector3 muzzle =
+                (beam.transform.position - billboard.transform.position)
+                / billboard.transform.localScale.x;
+            Assert.That(muzzle.x, Is.Zero.Within(0.001f));
+            Assert.That(muzzle.y, Is.EqualTo(0.22f).Within(0.001f));
+            Assert.That(muzzle.z, Is.EqualTo(-0.18f).Within(0.001f));
+            Assert.That(roster.Text, Is.EqualTo(authored));
+
+            ship.Element("Superlaser").Add(new XElement("UnknownSetting"));
+            project.SetDocumentText(roster, document.ToString());
+            preview = OpenComponents();
+            for (int frame = 0; frame < 60 && !preview.gameObject.activeInHierarchy; frame++)
+                yield return null;
+            Assert.IsTrue(preview.gameObject.activeInHierarchy && preview.interactable);
+            string validationError = null;
+            view.GetComponentInChildren<ContentEditorFormView>().ValidationFailed += message =>
+                validationError = message;
+
+            preview.onClick.Invoke();
+
+            Assert.That(validationError, Does.Contain("Unknown element 'UnknownSetting'"));
+
+            Button OpenComponents()
+            {
+                workspace.RenderProject(project, assets);
+                SelectRecord(
+                    project
+                        .GetCatalogs()
+                        .Single(catalog => catalog.Document == roster)
+                        .Records.Single(record => record.ID == station.ID)
+                );
+                view.GetComponentsInChildren<Button>()
+                    .Single(button => button.name == "ComponentsTab")
+                    .onClick.Invoke();
+                return view.GetComponentsInChildren<Button>(true)
+                    .Single(button => button.name == "PreviewWeapon");
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator Components_PointerControlsRemainUsableAcrossFrames()
         {
             ContentPackEditorCatalog roster = project
                 .GetCatalogs()
@@ -44,36 +146,64 @@ namespace Rebellion.Tests.ContentEditor.UI
                     .Records.First()
             );
             view.GetComponentsInChildren<Button>()
-                .Single(button => button.name == "HardpointsTab")
+                .Single(button => button.name == "ComponentsTab")
                 .onClick.Invoke();
             yield return null;
 
             GameObject testEvents =
                 EventSystem.current == null
-                    ? new GameObject("Hardpoint events", typeof(EventSystem))
+                    ? new GameObject("Component events", typeof(EventSystem))
                     : null;
             try
             {
-                CollectionEditorView mounts = view.GetComponentsInChildren<CollectionEditorView>()
-                    .Single();
-                TMP_Dropdown picker = mounts.GetComponentInChildren<TMP_Dropdown>();
+                TMP_Dropdown filter = view.GetComponentsInChildren<TMP_Dropdown>()
+                    .Single(dropdown => dropdown.name == "ComponentFilter");
                 PointerEventData pointer = new(EventSystem.current)
                 {
                     button = PointerEventData.InputButton.Left,
                 };
-                picker.OnPointerClick(pointer);
-                Assert.IsTrue(picker.IsExpanded);
+                filter.OnPointerClick(pointer);
+                Assert.IsTrue(filter.IsExpanded);
                 yield return null;
-                Assert.IsTrue(picker.IsExpanded, "The open picker must survive an idle frame.");
+                Assert.IsTrue(
+                    filter.IsExpanded,
+                    "The component filter must survive an idle frame."
+                );
+                filter.Hide();
+                filter.value = 1;
+                view.GetComponentsInChildren<ContentEditorComponentRowView>()
+                    .Single(row => row.Index == 1)
+                    .OnPointerDown(pointer);
+                view.GetComponentsInChildren<Button>()
+                    .Single(button => button.name == "MountPanel")
+                    .onClick.Invoke();
+                yield return null;
 
-                picker.value = 1;
-                Button add = mounts
-                    .GetComponentsInChildren<Button>()
-                    .Single(button => button.name == "Add");
+                TMP_Dropdown attachment = view.GetComponentsInChildren<CollectionEditorView>()
+                    .Single(control => control.name == "ComponentAttachment")
+                    .GetComponentInChildren<TMP_Dropdown>();
+                Assert.That(attachment.options, Has.Count.EqualTo(1));
+                attachment.OnPointerClick(pointer);
+                Assert.IsTrue(attachment.IsExpanded);
+                yield return null;
+                Assert.IsTrue(
+                    attachment.IsExpanded,
+                    "The attachment picker must survive an idle frame."
+                );
+                attachment.Hide();
+
+                Button add = view.GetComponentsInChildren<Button>()
+                    .Single(button => button.name == "AddShipComponent");
                 add.OnPointerDown(pointer);
                 yield return null;
                 add.OnPointerUp(pointer);
                 add.OnPointerClick(pointer);
+                yield return null;
+                view.GetComponentsInChildren<ContextMenuCommandView>()
+                    .Single(command =>
+                        command.GetComponentInChildren<TMP_Text>().text == "Hardpoint"
+                    )
+                    .OnPointerClick(pointer);
                 XElement[] hardpoints = XElement
                     .Parse(roster.Document.Text)
                     .Elements("CapitalShip")
@@ -82,6 +212,27 @@ namespace Rebellion.Tests.ContentEditor.UI
                     .ToArray();
                 Assert.That(hardpoints, Has.Length.EqualTo(3));
                 Assert.That((float)hardpoints.Last().Element("FacingDegrees"), Is.EqualTo(270f));
+
+                Button addBank = view.GetComponentsInChildren<Button>()
+                    .Single(button =>
+                        button.GetComponentInChildren<TMP_Text>()?.text == "Add bank"
+                    );
+                addBank.OnPointerDown(pointer);
+                yield return null;
+                addBank.OnPointerUp(pointer);
+                addBank.OnPointerClick(pointer);
+                Assert.That(
+                    XElement
+                        .Parse(roster.Document.Text)
+                        .Elements("CapitalShip")
+                        .First()
+                        .Descendants("Hardpoint")
+                        .Last()
+                        .Element("Banks")
+                        .Elements("Bank")
+                        .Count(),
+                    Is.EqualTo(2)
+                );
             }
             finally
             {

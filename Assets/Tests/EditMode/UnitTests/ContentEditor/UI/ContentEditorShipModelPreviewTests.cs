@@ -106,6 +106,50 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
+        public async Task PreviewWeapon_WhenCameraIsUnavailable_ReportsTheSetupFailure()
+        {
+            string folder = Path.Combine(Path.GetTempPath(), "model-preview-" + Guid.NewGuid());
+            Directory.CreateDirectory(folder);
+            GameObject rig = new("Preview rig");
+            try
+            {
+                WriteTriangle(Path.Combine(folder, "ship.glb"));
+                using ContentAssets assets = new(new ContentFileResolver(folder, folder));
+                Camera camera = new GameObject(
+                    "Preview camera",
+                    typeof(Camera)
+                ).GetComponent<Camera>();
+                camera.transform.SetParent(rig.transform, false);
+                GameObject viewport = new("Viewport", typeof(RawImage));
+                viewport.transform.SetParent(rig.transform, false);
+                var preview = viewport.AddComponent<ContentEditorShipModelPreview>();
+                using SerializedObject serialized = new(preview);
+                SerializedProperty cameraProperty = serialized.FindProperty("camera");
+                cameraProperty.objectReferenceValue = camera;
+                serialized.ApplyModifiedPropertiesWithoutUndo();
+                await ShowAsync(preview, assets, "Pack/ship");
+
+                cameraProperty.objectReferenceValue = null;
+                serialized.ApplyModifiedPropertiesWithoutUndo();
+                string error = null;
+
+                await preview.PreviewWeaponAsync(
+                    new Superlaser(),
+                    0,
+                    _ => { },
+                    message => error = message
+                );
+
+                Assert.That(error, Does.StartWith("Weapon preview could not play."));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rig);
+                Directory.Delete(folder, true);
+            }
+        }
+
+        [Test]
         public async Task Show_SingleRootModels_TiltKeepsCameraFixedAcrossFileSwitchesAsync()
         {
             string folder = Path.Combine(Path.GetTempPath(), "model-preview-" + Guid.NewGuid());
@@ -731,6 +775,94 @@ namespace Rebellion.Tests.ContentEditor.UI
 
         [TestCase(false)]
         [TestCase(true)]
+        public async Task Bounds_DragWidthGrip_UpdatesOnlyWidthOnReleaseAsync(bool component)
+        {
+            string folder = Path.Combine(Path.GetTempPath(), "model-bounds-" + Guid.NewGuid());
+            Directory.CreateDirectory(folder);
+            GameObject rig = new("Preview rig", typeof(Canvas));
+            try
+            {
+                WriteTriangle(Path.Combine(folder, "ship.glb"), withAttachment: component);
+                using ContentAssets assets = new(new ContentFileResolver(folder, folder));
+                Camera camera = new GameObject(
+                    "Preview camera",
+                    typeof(Camera)
+                ).GetComponent<Camera>();
+                camera.orthographic = true;
+                camera.transform.SetParent(rig.transform, false);
+                var image = new GameObject("Viewport", typeof(RawImage)).GetComponent<RawImage>();
+                image.transform.SetParent(rig.transform, false);
+                image.rectTransform.sizeDelta = new Vector2(800, 500);
+                var preview = image.gameObject.AddComponent<ContentEditorShipModelPreview>();
+                using SerializedObject serialized = new(preview);
+                serialized.FindProperty("camera").objectReferenceValue = camera;
+                serialized.ApplyModifiedPropertiesWithoutUndo();
+                preview.ResizeViewport(800, 500);
+                const float scale = 2f;
+                await ShowAsync(preview, assets, "Pack/ship", scale);
+
+                ComponentBounds hull = preview.FitBounds(component: false);
+                Assert.That(hull.Size.X, Is.EqualTo(scale).Within(0.0001f));
+                Assert.That(hull.Size.Y, Is.EqualTo(scale).Within(0.0001f));
+                if (component)
+                    preview.ShowComponents(
+                        new[]
+                        {
+                            new ShieldGenerator
+                            {
+                                Position = hull.Center / scale,
+                                ModelNodePath = "MountAnchor",
+                            },
+                        },
+                        0,
+                        null,
+                        null
+                    );
+                var box = new ComponentBounds
+                {
+                    Center = component ? ShipPosition.Zero : hull.Center,
+                    Size = new ShipPosition(0.6f, 0.35f, 0.4f),
+                };
+                var saved = new List<ComponentBounds>();
+                preview.ShowBounds(box, component, saved.Add);
+                Canvas.ForceUpdateCanvases();
+                var overlay = image.GetComponentInChildren<ContentEditorHardpointMarkers>();
+                Mesh mesh = overlay.canvasRenderer.GetMesh();
+                int red = Array.FindIndex(
+                    mesh.colors32,
+                    color => color.Equals(new Color32(255, 137, 118, 255))
+                );
+                Assert.That(red, Is.GreaterThanOrEqualTo(0));
+                Vector2 start = RectTransformUtility.WorldToScreenPoint(
+                    null,
+                    overlay.transform.TransformPoint(mesh.vertices[red])
+                );
+                var pointer = new PointerEventData(null)
+                {
+                    button = PointerEventData.InputButton.Left,
+                    position = start,
+                };
+                preview.OnPointerDown(pointer);
+                pointer.position += Vector2.right * 24;
+                preview.OnDrag(pointer);
+                Assert.That(saved, Is.Empty);
+                preview.OnPointerUp(pointer);
+
+                ComponentBounds accepted = saved.Single();
+                Assert.That(accepted.Size.X, Is.Not.EqualTo(box.Size.X));
+                Assert.That(accepted.Size.Y, Is.EqualTo(box.Size.Y));
+                Assert.That(accepted.Size.Z, Is.EqualTo(box.Size.Z));
+                Assert.That(accepted.Center, Is.EqualTo(box.Center));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rig);
+                Directory.Delete(folder, true);
+            }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
         public async Task MoveHardpoint_FromModelPreview_KeepsTheProjectedPointAndCommitsOnReleaseAsync(
             bool attached
         )
@@ -773,6 +905,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 }
                 ShipPosition position = new(0.25f, 0.3f, 0f);
                 var changes = new System.Collections.Generic.List<ShipPosition>();
+                var placedOnHull = new List<bool>();
                 preview.ShowComponents(
                     new[]
                     {
@@ -784,7 +917,11 @@ namespace Rebellion.Tests.ContentEditor.UI
                     },
                     0,
                     _ => Assert.Fail("Expected a drag"),
-                    (_, moved) => changes.Add(moved)
+                    (_, moved, onHull) =>
+                    {
+                        changes.Add(moved);
+                        placedOnHull.Add(onHull);
+                    }
                 );
                 Vector3 start = camera.WorldToViewportPoint(ToWorld(position));
                 var pointer = new PointerEventData(null)
@@ -863,6 +1000,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 preview.OnPointerDown(pointer);
                 preview.OnPointerUp(pointer);
                 Assert.AreEqual(2, changes.Count);
+                Assert.That(placedOnHull, Is.EqualTo(new[] { false, true }));
                 Vector3 placed = ToWorld(changes[1]);
                 Assert.That(Vector3.Distance(placed, hull), Is.LessThan(0.0001f));
                 Assert.IsFalse(preview.PlacingOnHull);
