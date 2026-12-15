@@ -141,5 +141,25 @@ namespace Rebellion.Tests.UI.SceneUI
             Assert.AreEqual("pending-campaign", GameLaunchContext.SaveFileName);
             Assert.IsTrue(GameLaunchContext.IsLoadGame);
         }
+
+        [Test]
+        public void PrepareDefaultScenarioLoad_PackVersionChangesAfterPreparation_UsesCapturedRelease()
+        {
+            ContentPack activePack = TestContent.Pack;
+            string packID = activePack.Definition.ID;
+            const string requestedVersion = "999.0.0";
+            UserContentSettings preferences = new();
+            preferences.SetPackVersion(packID, requestedVersion);
+            Func<ContentPack> loadPack = GameLaunchContext.PrepareDefaultScenarioLoad(
+                activePack,
+                packID,
+                preferences
+            );
+            preferences.SetPackVersion(packID, activePack.Definition.Version);
+
+            var missing = Assert.Throws<ContentPackNotFoundException>(() => loadPack());
+
+            Assert.That(missing.RequiredVersion, Is.EqualTo(requestedVersion));
+        }
     }
 }

@@ -171,6 +171,25 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
+        public void ProcessResults_CoreTakeover_LeavesUnexploredWorldHiddenFromBystanders()
+        {
+            Faction bystander = new() { InstanceID = "bystander" };
+            _game.GetFactions().Add(bystander);
+            _observer.Connect(_results);
+            PlanetaryControlCommands control = new(
+                _game,
+                new PlanetaryControlQueries(_game),
+                new FogOfWarQueries(_game)
+            );
+            control.OwnershipChanged += _observer.ObserveOwnershipChange;
+
+            _results.Publish(control.TransferPlanet(_coruscant, _alliance));
+
+            Assert.IsFalse(_coruscant.WasVisitedBy(bystander.InstanceID));
+            Assert.IsFalse(bystander.Fog.PlanetToSector.ContainsKey(_coruscant.InstanceID));
+        }
+
+        [Test]
         public void ProcessResults_UnlistedRimClaim_UpdatesOrbitingObserver()
         {
             new FogOfWarRecorder().RecordPlanetSnapshot(_alliance, _tatooine, _outerRim, 10);

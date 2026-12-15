@@ -693,25 +693,12 @@ namespace Rebellion.UI.SceneUI.MainMenu.Multiplayer
             AppBootstrap bootstrap = AppBootstrap.EnsureExists();
             ContentPack active = bootstrap.GetContentPack();
             UserContentSettings preferences = bootstrap.GetUserSettingsManager().Settings.Content;
-            string[] disabled = preferences.DisabledModIDs;
-            IReadOnlyList<string> order = preferences.GetModLoadOrder(definition.ID);
-            IReadOnlyList<string> versions = preferences.GetModVersions(definition.ID);
-            ContentPack selected = await Task.Run(() =>
-                active.Definition.ID == definition.ID
-                && (
-                    string.IsNullOrEmpty(preferences.GetPackVersion(definition.ID))
-                    || active.Definition.Version == preferences.GetPackVersion(definition.ID)
-                )
-                    ? ContentPackLoader.LoadPack(active.FileResolver, active.Definition, null)
-                    : ContentPackLoader.OpenDefaultScenario(
-                        active.ContentRootPath,
-                        definition.ID,
-                        disabled,
-                        order,
-                        appliedModVersions: versions,
-                        packVersion: preferences.GetPackVersion(definition.ID)
-                    )
+            Func<ContentPack> loadPack = GameLaunchContext.PrepareDefaultScenarioLoad(
+                active,
+                definition.ID,
+                preferences
             );
+            ContentPack selected = await Task.Run(loadPack);
             token.ThrowIfCancellationRequested();
             if (this == null)
                 return;

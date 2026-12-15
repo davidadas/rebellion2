@@ -1296,29 +1296,17 @@ namespace Rebellion.Gameplay
             List<Fleet> defenderFleets = _queries.GetFleets(decision.DefenderFleetInstanceIDs);
             List<Starfighter> attackerFighters = GetLiveFighters(result.AttackingUnits);
             List<Starfighter> defenderFighters = GetLiveFighters(result.DefendingUnits);
-            result.AttackerOutcome = GetCombatSideOutcome(
+            (result.AttackerOutcome, result.AttackerRetreatPlanetInstanceID) = GetCombatSideOutcome(
                 attackerFleets,
                 attackerFighters,
                 result.AttackerOwnerInstanceID,
                 result.Planet,
                 result.AttackerOutcome
             );
-            result.DefenderOutcome = GetCombatSideOutcome(
+            (result.DefenderOutcome, result.DefenderRetreatPlanetInstanceID) = GetCombatSideOutcome(
                 defenderFleets,
                 defenderFighters,
                 result.DefenderOwnerInstanceID,
-                result.Planet,
-                result.DefenderOutcome
-            );
-            result.AttackerRetreatPlanetInstanceID = GetRetreatPlanetInstanceID(
-                attackerFleets,
-                attackerFighters,
-                result.Planet,
-                result.AttackerOutcome
-            );
-            result.DefenderRetreatPlanetInstanceID = GetRetreatPlanetInstanceID(
-                defenderFleets,
-                defenderFighters,
                 result.Planet,
                 result.DefenderOutcome
             );
@@ -1358,43 +1346,18 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Returns the destination recorded for a withdrawn combat side.
-        /// </summary>
-        /// <param name="fleets">The side's surviving participating fleets.</param>
-        /// <param name="fighters">The side's surviving participating fighter squadrons.</param>
-        /// <param name="battlePlanet">The planet where combat occurred.</param>
-        /// <param name="outcome">The side's final combat outcome.</param>
-        /// <returns>The retreat planet identifier, or null when the side did not withdraw.</returns>
-        private static string GetRetreatPlanetInstanceID(
-            IReadOnlyList<Fleet> fleets,
-            IReadOnlyList<Starfighter> fighters,
-            Planet battlePlanet,
-            SpaceCombatResult.SideOutcome outcome
-        )
-        {
-            if (outcome != SpaceCombatResult.SideOutcome.Withdrawn)
-                return null;
-            Planet destination = (fleets ?? Array.Empty<Fleet>())
-                .Select(fleet => fleet?.GetParentOfType<Planet>())
-                .Concat(
-                    (fighters ?? Array.Empty<Starfighter>()).Select(fighter =>
-                        fighter?.GetParentOfType<Planet>()
-                    )
-                )
-                .FirstOrDefault(planet => planet != null && planet != battlePlanet);
-            return destination?.InstanceID;
-        }
-
-        /// <summary>
-        /// Resolves a combat side's final encounter outcome.
+        /// Resolves a combat side's final outcome and retreat destination from its live units.
         /// </summary>
         /// <param name="fleets">The participating fleets.</param>
         /// <param name="fighters">The surviving participating fighter squadrons.</param>
         /// <param name="ownerInstanceId">The participating owner's identifier.</param>
         /// <param name="battlePlanet">The encounter location.</param>
         /// <param name="resolvedOutcome">The outcome recorded by the tactical resolver.</param>
-        /// <returns>The final encounter outcome.</returns>
-        private static SpaceCombatResult.SideOutcome GetCombatSideOutcome(
+        /// <returns>The outcome and the first retreat planet identifier when known.</returns>
+        private static (
+            SpaceCombatResult.SideOutcome Outcome,
+            string RetreatPlanetInstanceID
+        ) GetCombatSideOutcome(
             IReadOnlyList<Fleet> fleets,
             IReadOnlyList<Starfighter> fighters,
             string ownerInstanceId,
@@ -1403,33 +1366,34 @@ namespace Rebellion.Gameplay
         )
         {
             if (resolvedOutcome == SpaceCombatResult.SideOutcome.Destroyed)
-                return SpaceCombatResult.SideOutcome.Destroyed;
+                return (SpaceCombatResult.SideOutcome.Destroyed, null);
 
             if (SpaceCombatQueries.HasActiveSpaceUnits(fleets, battlePlanet, ownerInstanceId))
-                return SpaceCombatResult.SideOutcome.Active;
+                return (SpaceCombatResult.SideOutcome.Active, null);
 
-            if (
-                fleets?.Any(fleet => fleet?.Movement != null) == true
-                || fighters?.Any(fighter => fighter?.Movement != null) == true
-            )
-                return SpaceCombatResult.SideOutcome.Withdrawn;
+            bool inTransit = false;
+            bool hasPlanet = false;
+            Planet retreatPlanet = null;
+            foreach (IMovable participant in fleets.Concat<IMovable>(fighters))
+            {
+                inTransit |= participant.Movement != null;
+                Planet planet = participant.GetParentOfType<Planet>();
+                hasPlanet |= planet != null;
+                if (planet != battlePlanet)
+                    retreatPlanet ??= planet;
 
-            List<Planet> currentPlanets = (fleets ?? Array.Empty<Fleet>())
-                .Select(fleet => fleet?.GetParentOfType<Planet>())
-                .Concat(
-                    (fighters ?? Array.Empty<Starfighter>()).Select(fighter =>
-                        fighter?.GetParentOfType<Planet>()
-                    )
-                )
-                .Where(planet => planet != null)
-                .ToList();
-            if (currentPlanets.Count == 0)
-                return SpaceCombatResult.SideOutcome.Destroyed;
+                if (retreatPlanet != null && (battlePlanet != null || inTransit))
+                    return (SpaceCombatResult.SideOutcome.Withdrawn, retreatPlanet.InstanceID);
+            }
 
-            if (battlePlanet != null && currentPlanets.Any(planet => planet != battlePlanet))
-                return SpaceCombatResult.SideOutcome.Withdrawn;
-
-            return SpaceCombatResult.SideOutcome.Active;
+            if (inTransit)
+                return (SpaceCombatResult.SideOutcome.Withdrawn, null);
+            return (
+                hasPlanet
+                    ? SpaceCombatResult.SideOutcome.Active
+                    : SpaceCombatResult.SideOutcome.Destroyed,
+                null
+            );
         }
 
         /// <summary>
@@ -1543,11 +1507,13 @@ namespace Rebellion.Gameplay
                             "The withdrawing ships could not form a fleet."
                         );
                 Planet originalPlanet = fleet.GetParentOfType<Planet>();
+                // The plan contains ships with a validated withdrawal route or a completed escape.
                 if (
                     !_movement.TryRequestMoveWithImmediateBlockadeResults(
                         fleet,
                         assignment.Value,
-                        results
+                        results,
+                        forceInterplanetaryTravel: true
                     )
                 )
                     continue;

@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Xml.Linq;
 using NUnit.Framework;
+using Rebellion.Game;
 using Rebellion.Game.ShipComponents;
 using Rebellion.Util.Serialization;
 
@@ -188,6 +189,44 @@ namespace Rebellion.Tests.ContentEditor
             Assert.AreEqual(
                 count + 1,
                 project.GetCollection(Setup, Setup.Element, group, member).Entries.Count
+            );
+        }
+
+        [Test]
+        public void AddCollectionEntry_OmittedStartingIntelligence_CreatesDifficultyProfile()
+        {
+            var record = Setup;
+            var collection = project.GetCollection(
+                record,
+                record.Element,
+                nameof(GameGenerationConfig.StartingIntelligence)
+            );
+            Assert.IsEmpty(collection.Entries);
+
+            project.AddCollectionEntry(collection);
+
+            XElement profile = collection.Entries.Single();
+            Assert.AreEqual(nameof(StartingIntelligenceProfile), profile.Name.LocalName);
+            Assert.AreEqual(
+                GameDifficulty.Easy.ToString(),
+                (string)profile.Element(nameof(StartingIntelligenceProfile.Difficulty))
+            );
+            Assert.AreEqual(
+                "true",
+                (string)profile.Element(nameof(StartingIntelligenceProfile.RevealAgents))
+            );
+            Assert.AreEqual(
+                "true",
+                (string)profile.Element(nameof(StartingIntelligenceProfile.RevealFleets))
+            );
+            Assert.AreEqual(
+                "true",
+                (string)profile.Element(nameof(StartingIntelligenceProfile.RevealBuildings))
+            );
+            Assert.AreEqual(
+                "false",
+                (string)
+                    profile.Element(nameof(StartingIntelligenceProfile.StartWithUnexploredPlanets))
             );
         }
 
