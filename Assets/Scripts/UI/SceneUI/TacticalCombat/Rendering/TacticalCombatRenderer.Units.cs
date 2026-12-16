@@ -29,7 +29,7 @@ namespace Rebellion.Tactical.Rendering
                 return;
             ReleaseTarget();
             RenderTextureFormat format =
-                _usesAuthoredShipMaterials
+                _needsHdrTarget
                 && SystemInfo.SupportsRenderTextureFormat(RenderTextureFormat.ARGBHalf)
                     ? RenderTextureFormat.ARGBHalf
                     : RenderTextureFormat.ARGB32;

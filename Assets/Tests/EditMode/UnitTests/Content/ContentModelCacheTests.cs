@@ -58,6 +58,7 @@ namespace Rebellion.Tests.Content
                 Material material = model
                     .ModelRoot.GetComponentInChildren<Renderer>()
                     .sharedMaterial;
+                Assert.That(model.NeedsHdrTarget, Is.False);
                 Assert.IsTrue(material.GetShaderPassEnabled("MotionVectors"));
                 Assert.IsTrue(material.GetShaderPassEnabled("MOTIONVECTORS"));
             }
@@ -100,6 +101,7 @@ namespace Rebellion.Tests.Content
                 Material material = model
                     .ModelRoot.GetComponentInChildren<Renderer>()
                     .sharedMaterial;
+                Assert.That(model.NeedsHdrTarget, Is.True);
                 Assert.That(material.GetColor("emissiveFactor").r, Is.GreaterThan(1f));
             }
             finally

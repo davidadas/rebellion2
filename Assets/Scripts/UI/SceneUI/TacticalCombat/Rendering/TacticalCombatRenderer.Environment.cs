@@ -233,7 +233,7 @@ namespace Rebellion.Tactical.Rendering
                     sceneIndex
                 );
                 _instances.Add(instance);
-                _usesAuthoredShipMaterials |= instance.UsesAuthoredMaterials;
+                _needsHdrTarget |= instance.NeedsHdrTarget;
                 if (instance.UsesTransmission)
                     _battleCamera.GetUniversalAdditionalCameraData().requiresColorOption =
                         CameraOverrideOption.On;
@@ -271,7 +271,7 @@ namespace Rebellion.Tactical.Rendering
         /// <returns>Whether the battle camera owns the background.</returns>
         public bool TrySetShipBackdrop(Texture2D texture)
         {
-            if (!_usesAuthoredShipMaterials)
+            if (!_needsHdrTarget)
                 return false;
 
             _battleCamera.clearFlags = CameraClearFlags.SolidColor;

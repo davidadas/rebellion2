@@ -390,9 +390,8 @@ public sealed class RenderPipelineConfigurationTests
     /// Verifies that runtime glTF materials remain included in player builds.
     /// </summary>
     /// <param name="shaderName">The glTF shader name to resolve.</param>
-    [TestCase("Shader Graphs/glTF-pbrMetallicRoughness")]
-    [TestCase("Shader Graphs/glTF-pbrSpecularGlossiness")]
-    [TestCase("Shader Graphs/glTF-unlit")]
+    [TestCase("UnityGLTF/PBRGraph")]
+    [TestCase("UnityGLTF/UnlitGraph")]
     public void RuntimeGltfShader_ExternalModelMaterial_IsAlwaysIncluded(string shaderName)
     {
         Shader shader = Shader.Find(shaderName);

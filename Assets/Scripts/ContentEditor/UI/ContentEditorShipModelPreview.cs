@@ -45,10 +45,6 @@ public sealed partial class ContentEditorShipModelPreview
     [SerializeField]
     private TMP_Text rangeReadout;
 
-    [SerializeField]
-    private Shader previewShader;
-
-    private readonly Dictionary<Material, Material> previewMaterials = new();
     private Vector3 modelCenter;
     private Vector3 modelCenterInMount;
     private float modelRadius;
@@ -428,7 +424,7 @@ public sealed partial class ContentEditorShipModelPreview
         viewport = next;
         if (modelMount != null)
         {
-            CreateTexture(instance?.UsesAuthoredMaterials == true);
+            CreateTexture(instance?.NeedsHdrTarget == true);
             UpdateMarkers();
         }
     }
@@ -439,7 +435,7 @@ public sealed partial class ContentEditorShipModelPreview
     /// <param name="color">The inspector's viewport surface color.</param>
     internal void SetViewportBackground(Color color)
     {
-        if (camera != null && instance?.UsesAuthoredMaterials == true)
+        if (camera != null && instance?.NeedsHdrTarget == true)
             camera.backgroundColor = color;
     }
 
@@ -627,14 +623,6 @@ public sealed partial class ContentEditorShipModelPreview
         modelNodePaths = Array.Empty<string>();
         DestroyMount(modelMount);
         modelMount = null;
-        foreach (Material material in previewMaterials.Values)
-        {
-            if (Application.isPlaying)
-                Object.Destroy(material);
-            else
-                Object.DestroyImmediate(material);
-        }
-        previewMaterials.Clear();
         cache?.Dispose();
         cache = null;
         source = null;
@@ -702,7 +690,7 @@ public sealed partial class ContentEditorShipModelPreview
 
             mount = new GameObject("Preview model");
             mount.transform.SetParent(camera.transform.parent, false);
-            // Keep the preview pivot separate from a scene root reused by glTFast.
+            // Rotate the preview mount independently of the authored scene root.
             Transform geometry = new GameObject("Geometry").transform;
             geometry.SetParent(mount.transform, false);
             loaded = await loading.InstantiateAsync(
@@ -714,20 +702,14 @@ public sealed partial class ContentEditorShipModelPreview
             cancellation.ThrowIfCancellationRequested();
             if (scale is float authoredScale)
                 loaded.ModelRoot.localScale = Vector3.one * authoredScale;
-            if (
-                !Frame(
-                    loaded.ModelRoot,
-                    mount.transform,
-                    loaded.UsesAuthoredMaterials || loaded.MaterialVariants.Count > 0
-                )
-            )
+            if (!Frame(loaded.ModelRoot, mount.transform))
                 throw new InvalidOperationException("The GLB has no renderable model.");
 
             camera.orthographic = true;
             camera.GetUniversalAdditionalCameraData().requiresColorOption = loaded.UsesTransmission
                 ? CameraOverrideOption.On
                 : CameraOverrideOption.Off;
-            CreateTexture(loaded.UsesAuthoredMaterials);
+            CreateTexture(loaded.NeedsHdrTarget);
             camera.enabled = true;
             GetComponent<RawImage>().raycastTarget = true;
             instance = loaded;
@@ -949,8 +931,6 @@ public sealed partial class ContentEditorShipModelPreview
             cancellation.ThrowIfCancellationRequested();
             foreach (Transform node in loaded.ModelRoot.GetComponentsInChildren<Transform>(true))
                 node.gameObject.layer = camera.gameObject.layer;
-            foreach (Renderer renderer in loaded.ModelRoot.GetComponentsInChildren<Renderer>(true))
-                UsePreviewMaterials(renderer);
             UpdateComponentModelPose(index, mount.transform);
             componentModels.Add(index, (mount.transform, loaded));
             loaded = null;
@@ -2192,9 +2172,8 @@ public sealed partial class ContentEditorShipModelPreview
     /// </summary>
     /// <param name="model">The instantiated GLB hierarchy.</param>
     /// <param name="mount">The model's scene parent used for rotation.</param>
-    /// <param name="keepMaterials">Whether to preview the imported shaders without substitution.</param>
     /// <returns>True when there is an enabled renderer to preview.</returns>
-    private bool Frame(Transform model, Transform mount, bool keepMaterials = false)
+    private bool Frame(Transform model, Transform mount)
     {
         foreach (Transform node in model.GetComponentsInChildren<Transform>(true))
             node.gameObject.layer = camera.gameObject.layer;
@@ -2206,8 +2185,6 @@ public sealed partial class ContentEditorShipModelPreview
         Bounds? combinedBounds = null;
         foreach (Renderer renderer in renderers)
         {
-            if (!keepMaterials)
-                UsePreviewMaterials(renderer);
             Bounds bounds = combinedBounds ?? renderer.bounds;
             bounds.Encapsulate(renderer.bounds);
             combinedBounds = bounds;
@@ -2239,55 +2216,6 @@ public sealed partial class ContentEditorShipModelPreview
                 );
             }
         return true;
-    }
-
-    /// <summary>
-    /// Displays the imported base color with consistent visibility from every angle.
-    /// </summary>
-    /// <param name="renderer">The renderer owned by this preview's model cache.</param>
-    private void UsePreviewMaterials(Renderer renderer)
-    {
-        if (previewShader == null)
-            return;
-
-        Material[] materials = renderer.sharedMaterials;
-        for (int i = 0; i < materials.Length; i++)
-        {
-            Material sourceMaterial = materials[i];
-            if (sourceMaterial == null || sourceMaterial.shader == previewShader)
-                continue;
-            if (!previewMaterials.TryGetValue(sourceMaterial, out Material material))
-            {
-                material = new Material(sourceMaterial);
-                previewMaterials.Add(sourceMaterial, material);
-                material.shader = previewShader;
-                if (sourceMaterial.HasProperty("diffuseFactor"))
-                {
-                    material.SetVector(
-                        "baseColorFactor",
-                        sourceMaterial.GetVector("diffuseFactor")
-                    );
-                    material.SetTexture(
-                        "baseColorTexture",
-                        sourceMaterial.GetTexture("diffuseTexture")
-                    );
-                    material.SetVector(
-                        "baseColorTexture_ST",
-                        sourceMaterial.GetVector("diffuseTexture_ST")
-                    );
-                    material.SetFloat(
-                        "baseColorTexture_Rotation",
-                        sourceMaterial.GetFloat("diffuseTexture_Rotation")
-                    );
-                    material.SetFloat(
-                        "baseColorTexture_texCoord",
-                        sourceMaterial.GetFloat("diffuseTexture_texCoord")
-                    );
-                }
-            }
-            materials[i] = material;
-        }
-        renderer.sharedMaterials = materials;
     }
 
     /// <summary>

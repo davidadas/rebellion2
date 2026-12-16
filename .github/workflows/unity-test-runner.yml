@@ -378,7 +378,7 @@ jobs:
             -p:UnityCompiledAssembliesPath="$PWD/Library/ScriptAssemblies"
           architecture_output="Tools/Rebellion.Architecture.Tests/bin/Debug/net8.0"
           cp "$architecture_runtime"/*.dll "$architecture_output/"
-          for package in Library/ScriptAssemblies/Unity*.dll Library/ScriptAssemblies/glTFast*.dll; do
+          for package in Library/ScriptAssemblies/Unity*.dll Library/ScriptAssemblies/GLTFSerialization.dll; do
             if [ -f "$package" ]; then
               cp "$package" "$architecture_output/"
             fi

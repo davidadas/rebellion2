@@ -34,7 +34,7 @@ namespace Rebellion.Tactical.Rendering
         private Skybox _backdrop;
 
         private Material _backdropMaterial;
-        private bool _usesAuthoredShipMaterials;
+        private bool _needsHdrTarget;
         private readonly List<Visual> _visuals = new();
         private readonly Dictionary<int, Visual> _visualsByIndex = new();
         private readonly HashSet<CombatUnit> _yellowBoxes = new();

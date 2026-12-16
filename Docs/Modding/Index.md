@@ -295,9 +295,10 @@ Message and encyclopedia images can also supply gameplay cuts.
 
 ### Tactical ship models
 
-Use the ship's **Model** tab to preview its GLB. When the file includes material variants,
-animations, or cameras, the preview offers those choices above the model. Animations start
-disabled, and authored camera views reuse the preview camera. Use **Material variant** and
+The ship's **Model** tab previews the GLB with the same imported materials used in battle.
+When the file includes material variants, animations, or cameras, the preview offers those choices
+next to the model controls. Animations start disabled, and authored camera views reuse the preview
+camera. Use **Material variant** and
 **Animation clip** in the ship's model settings to choose by name what plays in battle.
 Leave the fields empty to use the GLB's default materials and resting pose.
 

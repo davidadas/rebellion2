@@ -2,13 +2,11 @@
     "name": "Rebellion.Content",
     "rootNamespace": "Rebellion.Content",
     "references": [
-        "glTFast",
         "GLTFSerialization",
         "UnityGLTFScripts",
         "Rebellion.Game",
         "Rebellion.SceneGraph",
-        "Rebellion.Util",
-        "Unity.RenderPipelines.Universal.Runtime"
+        "Rebellion.Util"
     ],
     "autoReferenced": true,
     "noEngineReferences": false

@@ -30,14 +30,11 @@ public sealed partial class ContentEditorShipModelPreview
     }
 
     /// <summary>
-    /// Arranges controls for the features present in the selected GLB.
+    /// Returns the controls available for the current model card.
     /// </summary>
-    /// <param name="card">The existing ship model card.</param>
-    /// <param name="row">The first available row in the card.</param>
-    /// <param name="gap">The standard control spacing.</param>
-    /// <param name="visible">Whether the current page displays native controls.</param>
-    /// <returns>The additional height needed for the controls.</returns>
-    internal int LayoutNativeControls(ContentEditorCardView card, Rect row, int gap, bool visible)
+    /// <param name="visible">Whether the current page displays native model controls.</param>
+    /// <returns>The visible dropdowns in display order.</returns>
+    internal IEnumerable<TMP_Dropdown> ShowNativeControls(bool visible)
     {
         if (!visible)
         {
@@ -53,40 +50,15 @@ public sealed partial class ContentEditorShipModelPreview
             }
         }
 
-        TMP_Dropdown[] controls = { variantDropdown, clipDropdown, cameraDropdown };
-        List<TMP_Dropdown> shown = new(controls.Length);
-        foreach (TMP_Dropdown control in controls)
+        foreach (TMP_Dropdown control in new[] { variantDropdown, clipDropdown, cameraDropdown })
         {
             if (control == null)
                 continue;
             bool show = visible && control.options.Count > 1;
             control.gameObject.SetActive(show);
             if (show)
-                shown.Add(control);
+                yield return control;
         }
-        if (shown.Count == 0)
-            return 0;
-
-        const int minimumControlWidth = 146;
-        int columns = Mathf.Clamp(
-            Mathf.FloorToInt((row.width + gap) / (minimumControlWidth + gap)),
-            1,
-            shown.Count
-        );
-        float width = (row.width - (columns - 1) * gap) / columns;
-        for (int index = 0; index < shown.Count; index++)
-            card.SetChildRect(
-                (RectTransform)shown[index].transform,
-                new Rect(
-                    row.x + index % columns * (width + gap),
-                    row.y + index / columns * (row.height + gap),
-                    width,
-                    row.height
-                )
-            );
-        return Mathf.CeilToInt(
-            (Mathf.CeilToInt((float)shown.Count / columns)) * (row.height + gap)
-        );
     }
 
     /// <summary>
