@@ -127,12 +127,17 @@ public static class UIBuilderMenu
     }
 
     /// <summary>
-    /// Rebuilds the standalone content-pack editor UI.
+    /// Rebuilds the standalone content-pack editor UI and its strategy artwork sources.
     /// </summary>
     [MenuItem("Rebellion/Build/Build Content Pack Editor UI", false, 24)]
     public static void BuildContentPackEditor()
     {
-        RunInAuthoringScene(ContentPackEditorPrefabBuilder.Rebuild);
+        RunInAuthoringScene(() =>
+        {
+            RebuildOptionsMenuAndDependencies();
+            StrategyViewPrefabBuilder.RebuildAllStrategyViewPrefabs();
+            ContentPackEditorPrefabBuilder.Rebuild();
+        });
         SaveAndRefresh();
     }
 

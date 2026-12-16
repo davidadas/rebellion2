@@ -320,6 +320,8 @@ public sealed class BattleAlertPendingRenderData
 
     public string ResponseStatus { get; }
 
+    internal string TakeCommandUnavailableReason { get; }
+
     public IReadOnlyList<BattleAlertRowRenderData> Rows { get; }
 
     public IReadOnlyList<BattleAlertButtonRenderData> CommandButtons { get; }
@@ -334,6 +336,7 @@ public sealed class BattleAlertPendingRenderData
     /// <param name="rows">The pending-list rows.</param>
     /// <param name="commandButtons">The pending-combat command buttons.</param>
     /// <param name="responseStatus">The response receipt status without either player's choice.</param>
+    /// <param name="takeCommandUnavailableReason">The reason the player cannot take command, if relevant.</param>
     public BattleAlertPendingRenderData(
         BattleAlertPanel panel,
         string title,
@@ -341,7 +344,8 @@ public sealed class BattleAlertPendingRenderData
         string summary,
         IEnumerable<BattleAlertRowRenderData> rows,
         IEnumerable<BattleAlertButtonRenderData> commandButtons,
-        string responseStatus = null
+        string responseStatus = null,
+        string takeCommandUnavailableReason = null
     )
     {
         Panel = panel;
@@ -349,6 +353,7 @@ public sealed class BattleAlertPendingRenderData
         Header = header ?? string.Empty;
         Summary = summary ?? string.Empty;
         ResponseStatus = responseStatus ?? string.Empty;
+        TakeCommandUnavailableReason = takeCommandUnavailableReason;
         Rows = (rows ?? Enumerable.Empty<BattleAlertRowRenderData>()).ToList().AsReadOnly();
         CommandButtons = (commandButtons ?? Enumerable.Empty<BattleAlertButtonRenderData>())
             .ToList()

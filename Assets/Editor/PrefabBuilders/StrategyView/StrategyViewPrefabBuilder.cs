@@ -932,6 +932,11 @@ public static class StrategyViewPrefabBuilder
         noticeRoot.gameObject.SetActive(false);
         AssignReference(hudView, "sessionNotice", notice);
         RectTransform modalWindowLayer = CreateChildLayer(_modalWindowLayerName, windows.transform);
+        AssignReference(
+            windowsView,
+            "tacticalLaunchDialogPrefab",
+            CreateTacticalLaunchDialog(modalWindowLayer)
+        );
         RectTransform sessionNoticeLayer = CreateChildLayer("SessionNotices", windows.transform);
         noticeRoot.SetParent(sessionNoticeLayer, false);
         resourceBreakdownPanels.Add(
@@ -6542,6 +6547,25 @@ public static class StrategyViewPrefabBuilder
             commandButtonFallbackLabels.Add(fallbackLabel);
         }
 
+        RawImage unavailableBackground = CreatePanelImage(
+            "TakeCommandUnavailable",
+            window.transform,
+            new Color(0f, 0f, 0f, 0.82f)
+        );
+        SetSourceRect(unavailableBackground.rectTransform, 144, 276, 268, 17);
+        TextMeshProUGUI unavailableText = CreateTextLabel(
+            "TakeCommandUnavailableText",
+            unavailableBackground.transform
+        );
+        unavailableText.fontSize = 11;
+        unavailableText.color = Color.white;
+        unavailableText.richText = false;
+        unavailableText.alignment = TextAlignmentOptions.MidlineRight;
+        unavailableText.textWrappingMode = TextWrappingModes.NoWrap;
+        unavailableText.overflowMode = TextOverflowModes.Ellipsis;
+        SetSourceRect(unavailableText.rectTransform, 6, 0, 256, 17);
+        unavailableBackground.gameObject.SetActive(false);
+
         RawImage resultCloseButtonImage = CreateBattleAlertButtonImage(
             "ResultCloseButtonImage",
             window.transform,
@@ -6693,6 +6717,7 @@ public static class StrategyViewPrefabBuilder
         AssignReferenceArray(view, "commandButtonPressVisuals", commandButtonPressVisuals);
         AssignReferenceArray(view, "commandButtons", commandButtons);
         AssignReferenceArray(view, "commandButtonFallbackLabels", commandButtonFallbackLabels);
+        AssignReference(view, "takeCommandUnavailableTextField", unavailableText);
         AssignReference(view, "resultCloseButtonImage", resultCloseButtonImage);
         AssignReference(view, "resultCloseButtonPressVisual", resultCloseButtonPressVisual);
         AssignReference(view, "resultCloseButton", resultCloseButton);
@@ -6717,6 +6742,62 @@ public static class StrategyViewPrefabBuilder
         AssetDatabase.SaveAssets();
         AssetDatabase.Refresh();
         return saved.GetComponent<BattleAlertWindowView>();
+    }
+
+    /// <summary>
+    /// Authors the shared action prompt used when tactical artwork cannot load.
+    /// </summary>
+    /// <param name="parent">The strategy modal window layer.</param>
+    /// <returns>The hidden window template for battle entry recovery.</returns>
+    private static ActionDialogView CreateTacticalLaunchDialog(Transform parent)
+    {
+        GameObject root = new GameObject(
+            "TacticalLaunchDialogTemplate",
+            typeof(RectTransform),
+            typeof(UIWindow)
+        );
+        root.SetActive(false);
+        root.transform.SetParent(parent, false);
+        SetSourceRect((RectTransform)root.transform, 0, 0, 392, 150);
+        ConfigureWindowRoot(root.GetComponent<UIWindow>());
+        ActionDialogView view = EnableRuntimeComponent(root.AddComponent<ActionDialogView>());
+        RawImage panel = CreatePanelImage("Panel", root.transform, new Color32(25, 30, 42, 255));
+        RectTransform rect = panel.rectTransform;
+        rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(0.5f, 0.5f);
+        rect.sizeDelta = new Vector2(392, 150);
+        panel.raycastTarget = true;
+        TextMeshProUGUI message = CreateTextLabel("Message", panel.transform);
+        message.fontSize = 15;
+        message.alignment = TextAlignmentOptions.TopLeft;
+        message.textWrappingMode = TextWrappingModes.Normal;
+        AssignReference(view, "message", message);
+        AssignReference(
+            view,
+            "primaryButton",
+            CreateChoice("Primary", new Color32(54, 81, 112, 255))
+        );
+        AssignReference(
+            view,
+            "secondaryButton",
+            CreateChoice("Secondary", new Color32(52, 58, 71, 255))
+        );
+        AssignReference(view, "cancelButton", CreateChoice("Cancel", new Color32(52, 58, 71, 255)));
+        return view;
+
+        Button CreateChoice(string name, Color32 color)
+        {
+            RawImage image = CreatePanelImage(name, panel.transform, color);
+            SetSourceRect(image.rectTransform, 0, 0, 120, 32);
+            image.raycastTarget = true;
+            Button button = image.gameObject.AddComponent<Button>();
+            button.targetGraphic = image;
+            TextMeshProUGUI label = CreateTextLabel("Label", image.transform);
+            label.fontSize = 13;
+            label.alignment = TextAlignmentOptions.Center;
+            UILayout.SetStretch(label.rectTransform);
+            CommonUIPrefabBuilder.CreateSelectionFrame(image.rectTransform);
+            return button;
+        }
     }
 
     /// <summary>

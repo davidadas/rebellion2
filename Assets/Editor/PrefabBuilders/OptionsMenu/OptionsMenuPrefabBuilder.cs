@@ -426,14 +426,8 @@ public static class OptionsMenuPrefabBuilder
         {
             UserGameplayOption.PauseAfterEnemyBombardment,
             UserGameplayOption.PauseWhenSpaceBattleBegins,
-            UserGameplayOption.EnableTacticalCombat,
         };
-        string[] labels =
-        {
-            "Pause After Enemy Bombardment",
-            "Pause on Space Battles",
-            "Enable Original 3D Combat",
-        };
+        string[] labels = { "Pause After Enemy Bombardment", "Pause on Space Battles" };
         const int firstToggleY = 214;
         const int toggleSpacing = 26;
         OptionsToggleRowView[] rows = new OptionsToggleRowView[options.Length + 2];

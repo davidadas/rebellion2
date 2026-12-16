@@ -46,17 +46,16 @@ public sealed class BattleAlertWindowController
     private readonly Func<string, Planet> findVisiblePlanet;
     private readonly Func<Task<SpaceCombatResult>> resolveRetreat;
     private readonly Func<Task<SpaceCombatResult>> autoResolve;
-    private readonly HashSet<BattleAlertWindowView> pendingChoices =
-        new HashSet<BattleAlertWindowView>();
+    private readonly Dictionary<BattleAlertWindowView, BattleAlertChoice> pendingChoices = new();
     private readonly Queue<SpaceCombatResult> completedCombats = new Queue<SpaceCombatResult>();
     private readonly ConditionalWeakTable<SpaceCombatResult, object> observedCombats =
         new ConditionalWeakTable<SpaceCombatResult, object>();
     private readonly Func<UIContext> getUIContext;
     private readonly Func<Vector2Int> getWindowPosition;
     private readonly Action markDirty;
-    private readonly Func<bool> getTakeCommandAvailability;
+    private readonly Func<(bool Enabled, string UnavailableReason)> getTakeCommandAvailability;
     private readonly Func<bool> canSubmitResponse;
-    private readonly Action<BattleAlertWindowView> takeCommand;
+    private readonly Func<BattleAlertWindowView, Task> takeCommand;
     private readonly Action<string> playSfx;
     private readonly Action<string> playTrack;
     private readonly Action stopMusic;
@@ -85,7 +84,7 @@ public sealed class BattleAlertWindowController
     /// <param name="getWindowPosition">Returns the authored battle-alert placement.</param>
     /// <param name="closeWindow">Closes a registered strategy window.</param>
     /// <param name="markDirty">Invalidates strategy presentation after window changes.</param>
-    /// <param name="getTakeCommandAvailability">Gets whether Take Command accepts input.</param>
+    /// <param name="getTakeCommandAvailability">Gets whether Take Command accepts input and why artwork may prevent it.</param>
     /// <param name="takeCommand">Opens the interactive encounter.</param>
     /// <param name="canSubmitResponse">Gets whether the current session can submit a battle response.</param>
     internal BattleAlertWindowController(
@@ -103,8 +102,8 @@ public sealed class BattleAlertWindowController
         Func<Vector2Int> getWindowPosition,
         Action<UIWindow> closeWindow,
         Action markDirty,
-        Func<bool> getTakeCommandAvailability = null,
-        Action<BattleAlertWindowView> takeCommand = null,
+        Func<(bool Enabled, string UnavailableReason)> getTakeCommandAvailability = null,
+        Func<BattleAlertWindowView, Task> takeCommand = null,
         Func<bool> canSubmitResponse = null
     )
     {
@@ -128,7 +127,7 @@ public sealed class BattleAlertWindowController
             getWindowPosition ?? throw new ArgumentNullException(nameof(getWindowPosition));
         this.closeWindow = closeWindow ?? throw new ArgumentNullException(nameof(closeWindow));
         this.markDirty = markDirty ?? throw new ArgumentNullException(nameof(markDirty));
-        this.getTakeCommandAvailability = getTakeCommandAvailability ?? (() => false);
+        this.getTakeCommandAvailability = getTakeCommandAvailability ?? (() => (false, null));
         this.takeCommand = takeCommand;
         this.canSubmitResponse = canSubmitResponse ?? (() => true);
     }
@@ -227,7 +226,7 @@ public sealed class BattleAlertWindowController
                 return false;
 
             BattleAlertWindowSession session = GetSession(existing);
-            if (session.Result != null || pendingChoices.Contains(existing))
+            if (session.Result != null || pendingChoices.ContainsKey(existing))
                 return false;
 
             CloseWindow(existing);
@@ -437,6 +436,10 @@ public sealed class BattleAlertWindowController
 
         PendingCombatResult pending = getPendingCombat();
         Planet pendingPlanet = pending == null ? null : findVisiblePlanet(pending.PlanetInstanceID);
+        var (takeCommandEnabled, unavailableReason) =
+            pending != null && session.Result == null
+                ? getTakeCommandAvailability()
+                : (false, null);
 
         return projector.Project(
             session.Mode,
@@ -450,8 +453,9 @@ public sealed class BattleAlertWindowController
             y,
             getUIContext(),
             pendingPlanet,
-            pending != null && session.Result == null && getTakeCommandAvailability(),
-            !pendingChoices.Contains(view) && canSubmitResponse()
+            takeCommandEnabled,
+            !pendingChoices.ContainsKey(view) && canSubmitResponse(),
+            unavailableReason
         );
     }
 
@@ -464,38 +468,96 @@ public sealed class BattleAlertWindowController
     {
         if (
             !sessions.TryGetValue(view, out BattleAlertWindowSession session)
-            || session.Result != null
+            || session.Mode != BattleAlertWindowMode.Pending
             || !canSubmitResponse()
-            || !pendingChoices.Add(view)
+            || !pendingChoices.TryAdd(view, choice)
         )
             return;
 
         bool awaitingResponse = false;
         try
         {
-            switch (choice)
+            Task response = choice switch
             {
-                case BattleAlertChoice.TakeCommand:
-                    if (getTakeCommandAvailability())
-                        takeCommand?.Invoke(view);
-                    break;
-                case BattleAlertChoice.Retreat:
-                case BattleAlertChoice.AutoResolve:
-                    Task<SpaceCombatResult> response =
-                        choice == BattleAlertChoice.Retreat ? resolveRetreat() : autoResolve();
-                    awaitingResponse = !response.IsCompleted;
-                    if (awaitingResponse)
-                        markDirty();
-                    await response;
-                    break;
+                BattleAlertChoice.TakeCommand when getTakeCommandAvailability().Enabled =>
+                    takeCommand?.Invoke(view) ?? Task.CompletedTask,
+                BattleAlertChoice.Retreat => resolveRetreat(),
+                BattleAlertChoice.AutoResolve => autoResolve(),
+                _ => Task.CompletedTask,
+            };
+            awaitingResponse = !response.IsCompleted;
+            if (awaitingResponse)
+            {
+                RenderWindow(view, session.Window);
+                markDirty();
             }
+            await response;
         }
         finally
         {
             bool removed = pendingChoices.Remove(view);
             if (awaitingResponse && removed && session.Result == null)
+            {
+                if (view != null && sessions.ContainsKey(view))
+                    RenderWindow(view, session.Window);
                 markDirty();
+            }
         }
+    }
+
+    /// <summary>
+    /// Offers a recovery choice while the same battle is pending.
+    /// </summary>
+    /// <param name="view">The alert that opened the battle.</param>
+    /// <param name="message">The player-facing failure reason.</param>
+    internal void ShowTacticalLaunchFailure(BattleAlertWindowView view, string message)
+    {
+        if (
+            view == null
+            || !sessions.TryGetValue(view, out BattleAlertWindowSession session)
+            || session.Mode != BattleAlertWindowMode.Pending
+            || session.TacticalLaunchDialog != null
+            || !hasPendingCombat()
+        )
+            return;
+
+        ActionDialogView prefab = windowLayer.TacticalLaunchDialogPrefab;
+        Vector2Int size = windowLayer.GetWindowSize(prefab);
+        session.TacticalLaunchDialog = windowManager.CreateWindow(
+            prefab,
+            windowLayer.GetWindowParent(true),
+            "TacticalLaunchDialog",
+            session.Window.X + (session.Window.Width - size.x) / 2,
+            session.Window.Y + (session.Window.Height - size.y) / 2,
+            size,
+            modal: true,
+            canFocus: true,
+            canMove: false,
+            behind: false,
+            out ActionDialogView dialog
+        );
+        dialog.Dismissed += () => CloseTacticalLaunchDialog(session);
+        dialog.Show(
+            message + " You can still simulate this battle.",
+            "Run Simulation",
+            () => HandleChoiceRequested(view, BattleAlertChoice.AutoResolve),
+            cancelText: "Back to Battle",
+            focusCancel: true,
+            plainText: true
+        );
+        markDirty();
+    }
+
+    /// <summary>
+    /// Releases the recovery dialog with the battle alert that owns it.
+    /// </summary>
+    /// <param name="session">The pending battle's view session.</param>
+    private void CloseTacticalLaunchDialog(BattleAlertWindowSession session)
+    {
+        UIWindow dialog = session.TacticalLaunchDialog;
+        session.TacticalLaunchDialog = null;
+        if (dialog != null)
+            closeWindow(dialog);
     }
 
     /// <summary>
@@ -521,9 +583,17 @@ public sealed class BattleAlertWindowController
     /// <param name="view">The requesting battle-alert view.</param>
     private void HandleCloseRequested(BattleAlertWindowView view)
     {
-        Action closeContinuation = sessions.TryGetValue(view, out BattleAlertWindowSession session)
-            ? session.TakeCloseContinuation()
-            : null;
+        if (!sessions.TryGetValue(view, out BattleAlertWindowSession session))
+            return;
+
+        if (
+            session.Mode == BattleAlertWindowMode.Pending
+            && pendingChoices.TryGetValue(view, out BattleAlertChoice pendingChoice)
+            && pendingChoice == BattleAlertChoice.TakeCommand
+        )
+            return;
+
+        Action closeContinuation = session.TakeCloseContinuation();
         CloseWindow(view);
         closeContinuation?.Invoke();
     }
@@ -535,7 +605,10 @@ public sealed class BattleAlertWindowController
     private void CloseWindow(BattleAlertWindowView view)
     {
         if (view != null && sessions.TryGetValue(view, out BattleAlertWindowSession session))
+        {
+            CloseTacticalLaunchDialog(session);
             closeWindow(session.Window);
+        }
     }
 
     /// <summary>
@@ -665,7 +738,9 @@ public sealed class BattleAlertWindowController
         Action closeContinuation = null
     )
     {
-        sessions[view].Complete(result, closeContinuation);
+        BattleAlertWindowSession session = sessions[view];
+        CloseTacticalLaunchDialog(session);
+        session.Complete(result, closeContinuation);
     }
 
     /// <summary>
@@ -829,6 +904,8 @@ public sealed class BattleAlertWindowController
         internal BattleResultPanel ResultPanel { get; private set; } = BattleResultPanel.Summary;
 
         internal BattleResultPresentation Result { get; private set; }
+
+        internal UIWindow TacticalLaunchDialog { get; set; }
 
         internal UIWindow Window { get; }
 

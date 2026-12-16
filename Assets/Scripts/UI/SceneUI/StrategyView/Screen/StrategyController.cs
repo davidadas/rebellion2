@@ -111,7 +111,7 @@ public sealed class StrategyController
     private ITacticalCombatPresentationDriver activeTacticalDriver;
     private bool tacticalCombatStarting;
     private TacticalCombatFactory.EncounterRoster tacticalArtworkRoster;
-    private Task<bool> tacticalArtworkCheck;
+    private string tacticalUnavailableReason;
     private TacticalCombatSession attemptedRestoredBattle;
     private IDisposable tacticalShortcutSuppression;
     private CancelStack cancelStack;
@@ -1216,7 +1216,7 @@ public sealed class StrategyController
             if (battle?.WasRestored == true && !ReferenceEquals(battle, attemptedRestoredBattle))
             {
                 attemptedRestoredBattle = battle;
-                BeginTacticalCombatAsync(battleAlertWindowController.FindWindow());
+                _ = BeginTacticalCombatAsync(battleAlertWindowController.FindWindow());
             }
         }
         if (tacticalCombatController != null)
@@ -2355,7 +2355,6 @@ public sealed class StrategyController
         strategyHudController.ResetSession();
         battleAlertWindowController.ResetSession();
         tacticalArtworkRoster = null;
-        tacticalArtworkCheck = null;
         targetingController?.Cancel();
         contextMenuController?.Cancel();
         strategyContextMenu?.Reset();
@@ -3496,7 +3495,6 @@ public sealed class StrategyController
     private void HandleCombatDecisionRequired()
     {
         tacticalArtworkRoster = null;
-        tacticalArtworkCheck = null;
         RefreshStrategyState();
     }
 
@@ -4246,23 +4244,21 @@ public sealed class StrategyController
     /// <summary>
     /// Determines the Take Command button state from the pending battle and its artwork.
     /// </summary>
-    /// <returns>Whether the button accepts input.</returns>
-    private bool GetTacticalCommandAvailability()
+    /// <returns>Whether the button accepts input and any artwork-related reason it cannot.</returns>
+    private (bool Enabled, string UnavailableReason) GetTacticalCommandAvailability()
     {
         if (
-            !IsGameplayOptionEnabled(UserGameplayOption.EnableTacticalCombat)
-            || !CanSubmitBattleResponse()
+            !CanSubmitBattleResponse()
             || tacticalCoordinator?.IsMultiplayerGame == true
                 && tacticalCoordinator.ActiveTacticalCombatDriver?.CompletionReady == false
         )
-            return false;
+            return (false, null);
 
         SpaceCombatCommands commands = session.GetService<SpaceCombatCommands>();
         if (!commands.TryGetPendingTacticalRoster(out var roster))
         {
             tacticalArtworkRoster = null;
-            tacticalArtworkCheck = null;
-            return false;
+            return (false, "3D combat is unavailable for these forces.");
         }
 
         if (
@@ -4271,70 +4267,57 @@ public sealed class StrategyController
             || !tacticalArtworkRoster.Units.SequenceEqual(roster.Units)
         )
         {
-            tacticalArtworkRoster = roster;
-            tacticalArtworkCheck = CheckTacticalArtworkAsync(roster);
-        }
-
-        if (!tacticalArtworkCheck.IsCompleted)
-            return false;
-
-        return tacticalArtworkCheck.IsCompletedSuccessfully && tacticalArtworkCheck.Result;
-    }
-
-    /// <summary>
-    /// Checks the encounter's artwork before making manual control available.
-    /// </summary>
-    /// <param name="roster">The participants that will enter the battle.</param>
-    /// <returns>Whether all participants have drawable artwork. A failed check disables Take Command.</returns>
-    private async Task<bool> CheckTacticalArtworkAsync(TacticalCombatFactory.EncounterRoster roster)
-    {
-        CancellationToken cancellation = presentationCancellationToken;
-        try
-        {
-            return await TacticalCombatRenderer.HasParticipantArtworkAsync(
+            var missing = TacticalCombatRenderer.FindMissingParticipantArtwork(
                 roster.Units.Select(unit => unit.Source),
                 _appBootstrap.GetContentModelCache(),
-                _appBootstrap.GetContentAssets(),
-                cancellation
+                _appBootstrap.GetContentAssets()
             );
+            tacticalUnavailableReason = missing is { } artwork
+                ? $"3D artwork missing for {artwork.Participant.GetDisplayName()}."
+                : null;
+            if (missing is { Path: { Length: > 0 } } missingFile)
+                Debug.LogWarning(
+                    $"{tacticalUnavailableReason} Could not find '{missingFile.Path}'."
+                );
+            tacticalArtworkRoster = roster;
         }
-        catch (OperationCanceledException)
-        {
-            return false;
-        }
-        catch (Exception exception)
-        {
-            Debug.LogException(exception);
-            return false;
-        }
-        finally
-        {
-            if (
-                this != null
-                && !cancellation.IsCancellationRequested
-                && ReferenceEquals(tacticalArtworkRoster, roster)
-            )
-                MarkDirty();
-        }
+
+        return (tacticalUnavailableReason == null, tacticalUnavailableReason);
     }
 
     /// <summary>
     /// Prepares an interactive encounter while preserving its pending campaign decision.
     /// </summary>
     /// <param name="origin">The report window that will display the completed result.</param>
-    private async void BeginTacticalCombatAsync(BattleAlertWindowView origin)
+    /// <returns>The preparation and entry operation.</returns>
+    private async Task BeginTacticalCombatAsync(BattleAlertWindowView origin)
     {
         if (tacticalCombatController != null || tacticalCombatStarting)
             return;
 
         SpaceCombatCommands commands = session.GetService<SpaceCombatCommands>();
         TacticalCombatSession battle = commands.ActiveTacticalCombat;
-        if (battle?.WasRestored != true && !GetTacticalCommandAvailability())
+        if (battle?.WasRestored != true && !GetTacticalCommandAvailability().Enabled)
             return;
 
+        TacticalCombatFactory.EncounterRoster entryRoster = tacticalArtworkRoster;
+        CancellationToken cancellationToken = presentationCancellationToken;
         tacticalCombatStarting = true;
         try
         {
+            if (battle?.WasRestored != true)
+            {
+                await TacticalCombatRenderer.PreloadParticipantArtworkAsync(
+                    entryRoster.Units.Select(unit => unit.Source),
+                    _appBootstrap.GetContentModelCache(),
+                    _appBootstrap.GetContentAssets(),
+                    cancellationToken
+                );
+                cancellationToken.ThrowIfCancellationRequested();
+                if (this == null || !ReferenceEquals(tacticalArtworkRoster, entryRoster))
+                    return;
+            }
+
             if (tacticalCoordinator?.IsMultiplayerGame == true)
             {
                 if (!commands.TryGetPendingCombat(out PendingCombatResult pending))
@@ -4362,10 +4345,37 @@ public sealed class StrategyController
         }
         catch (Exception exception)
         {
-            if (battle is { WasRestored: false })
+            if (
+                battle is { WasRestored: false }
+                && ReferenceEquals(commands.ActiveTacticalCombat, battle)
+            )
                 commands.CancelTacticalPreparation(battle);
-            if (exception is not OperationCanceledException)
+
+            if (exception is OperationCanceledException)
+                return;
+
+            string message = "Couldn’t start 3D combat.";
+            string reason = "3D combat couldn’t start.";
+            if (exception is TacticalCombatRenderer.ParticipantArtworkLoadException artworkFailure)
+            {
+                string ship = artworkFailure.Participant.GetDisplayName();
+                message = $"Couldn’t load the 3D artwork for {ship}.";
+                reason = $"3D artwork couldn’t load for {ship}.";
+                Debug.LogWarning(exception);
+            }
+            else
                 Debug.LogException(exception);
+
+            if (
+                this != null
+                && !cancellationToken.IsCancellationRequested
+                && entryRoster != null
+                && ReferenceEquals(tacticalArtworkRoster, entryRoster)
+            )
+            {
+                tacticalUnavailableReason = reason;
+                battleAlertWindowController.ShowTacticalLaunchFailure(origin, message);
+            }
         }
         finally
         {
