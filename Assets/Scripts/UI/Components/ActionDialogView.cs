@@ -29,6 +29,11 @@ public sealed class ActionDialogView : MonoBehaviour, ICancelable
     private bool bound;
 
     /// <summary>
+    /// Occurs when an action or cancellation dismisses the dialog.
+    /// </summary>
+    internal event Action Dismissed;
+
+    /// <summary>
     /// Binds cancel without retaining operation callbacks after dismissal.
     /// </summary>
     private void Awake() => BindControls();
@@ -42,7 +47,6 @@ public sealed class ActionDialogView : MonoBehaviour, ICancelable
             return;
         if (
             message == null
-            || heading == null
             || primaryButton == null
             || secondaryButton == null
             || cancelButton == null
@@ -84,9 +88,13 @@ public sealed class ActionDialogView : MonoBehaviour, ICancelable
         message.richText = !plainText;
         message.overflowMode = plainText ? TextOverflowModes.Truncate : TextOverflowModes.Overflow;
         message.text = text;
-        heading.text = title ?? string.Empty;
-        heading.transform.parent.gameObject.SetActive(!string.IsNullOrEmpty(title));
-        float headerHeight = string.IsNullOrEmpty(title) ? 0 : 64;
+        bool showHeading = heading != null && !string.IsNullOrEmpty(title);
+        if (heading != null)
+        {
+            heading.text = title ?? string.Empty;
+            heading.transform.parent.gameObject.SetActive(showHeading);
+        }
+        float headerHeight = showHeading ? 64 : 0;
         canCancel = allowCancel;
         cancelButton.gameObject.SetActive(allowCancel);
         cancelButton.GetComponentInChildren<TextMeshProUGUI>(true).text = cancelText;
@@ -168,6 +176,7 @@ public sealed class ActionDialogView : MonoBehaviour, ICancelable
         primaryButton.onClick.RemoveAllListeners();
         secondaryButton.onClick.RemoveAllListeners();
         gameObject.SetActive(false);
+        Dismissed?.Invoke();
     }
 
     /// <summary>

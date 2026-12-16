@@ -32,6 +32,7 @@ internal sealed class BattleAlertWindowProjector
     /// <param name="pendingPlanet">The pending encounter's faction-visible planet projection.</param>
     /// <param name="takeCommandEnabled">Whether Take Command accepts input.</param>
     /// <param name="responseEnabled">Whether the session can accept a new battle response.</param>
+    /// <param name="takeCommandUnavailableReason">The reason Take Command is unavailable, if relevant.</param>
     /// <returns>The complete immutable window presentation.</returns>
     internal BattleAlertWindowRenderData Project(
         BattleAlertWindowMode mode,
@@ -46,7 +47,8 @@ internal sealed class BattleAlertWindowProjector
         UIContext uiContext,
         Planet pendingPlanet,
         bool takeCommandEnabled = false,
-        bool responseEnabled = true
+        bool responseEnabled = true,
+        string takeCommandUnavailableReason = null
     )
     {
         BattleAlertWindowTheme theme = uiContext
@@ -83,7 +85,8 @@ internal sealed class BattleAlertWindowProjector
             theme,
             titleColor,
             takeCommandEnabled,
-            responseEnabled
+            responseEnabled,
+            takeCommandUnavailableReason
         );
     }
 
@@ -213,6 +216,7 @@ internal sealed class BattleAlertWindowProjector
     /// <param name="titleColor">The faction-themed title color.</param>
     /// <param name="takeCommandEnabled">Whether Take Command accepts input.</param>
     /// <param name="responseEnabled">Whether the session can accept a new battle response.</param>
+    /// <param name="takeCommandUnavailableReason">The reason Take Command is unavailable, if relevant.</param>
     /// <returns>The pending-combat window presentation.</returns>
     private static BattleAlertWindowRenderData ProjectPending(
         BattleAlertPanel panel,
@@ -225,7 +229,8 @@ internal sealed class BattleAlertWindowProjector
         BattleAlertWindowTheme theme,
         Color titleColor,
         bool takeCommandEnabled,
-        bool responseEnabled
+        bool responseEnabled,
+        string takeCommandUnavailableReason
     )
     {
         IReadOnlyList<BattleAlertRowRenderData> rows =
@@ -248,7 +253,8 @@ internal sealed class BattleAlertWindowProjector
                 takeCommandEnabled,
                 responseEnabled
             ),
-            GetResponseStatus(pending, playerFactionId)
+            GetResponseStatus(pending, playerFactionId),
+            takeCommandUnavailableReason
         );
 
         return new BattleAlertWindowRenderData(

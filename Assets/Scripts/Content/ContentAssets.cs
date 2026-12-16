@@ -170,6 +170,17 @@ public sealed class ContentAssets : IContentAssetSource, IDisposable
     }
 
     /// <summary>
+    /// Checks whether a texture address resolves in the installed content.
+    /// </summary>
+    /// <param name="path">The application or pack content address.</param>
+    /// <returns>Whether the addressed image file exists.</returns>
+    internal bool HasTextureFile(string path)
+    {
+        ThrowIfDisposed();
+        return ResolveOptionalAssetFile(path, _textureExtensions) != null;
+    }
+
+    /// <summary>
     /// Resolves an addressed texture without decoding it during a UI update.
     /// </summary>
     /// <param name="path">The relative content address.</param>

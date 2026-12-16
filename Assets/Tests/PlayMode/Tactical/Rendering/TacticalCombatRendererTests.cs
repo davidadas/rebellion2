@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -107,11 +108,10 @@ namespace Rebellion.Tests.Tactical.Rendering
             _audioVolumeCaptured = false;
         }
 
-        [UnityTest]
-        public IEnumerator HasParticipantArtworkAsync_RequiresBothSidesAndAcceptsFighterSprites()
+        [Test]
+        public void FindMissingParticipantArtwork_MixedModelsAndSprites_IdentifiesMissingArtwork()
         {
             assets = new ContentAssets(_pack.FileResolver);
-            models = new ContentModelCache(assets);
             CapitalShip attacker = (CapitalShip)
                 _pack.GameData.CapitalShips.Single(ship => ship.TypeID == "CSEM006").CreateCopy();
             CapitalShip defender = (CapitalShip)
@@ -128,37 +128,90 @@ namespace Rebellion.Tests.Tactical.Rendering
             );
             BaseSceneNode[] participants = { attacker, defender, fighter, station };
 
-            Task<bool> available = TacticalCombatRenderer.HasParticipantArtworkAsync(
-                participants,
-                models,
-                assets,
-                CancellationToken.None
+            Assert.IsNull(
+                TacticalCombatRenderer.FindMissingParticipantArtwork(participants, assets)
             );
-            while (!available.IsCompleted)
-                yield return null;
-            Assert.IsTrue(available.GetAwaiter().GetResult());
 
-            defender.Model.ModelPath = "Pack/missing-combat-model";
-            Task<bool> missing = TacticalCombatRenderer.HasParticipantArtworkAsync(
-                participants,
-                models,
-                assets,
-                CancellationToken.None
+            string fighterSprite = fighter.Model.HighDetailSpritePaths[0];
+            fighter.Model.HighDetailSpritePaths[0] = "Pack/missing-fighter-sprite";
+            Assert.That(
+                TacticalCombatRenderer.FindMissingParticipantArtwork(participants, assets),
+                Is.EqualTo(((BaseSceneNode)fighter, "Pack/missing-fighter-sprite"))
             );
-            while (!missing.IsCompleted)
-                yield return null;
-            Assert.IsFalse(missing.GetAwaiter().GetResult());
+            fighter.Model.HighDetailSpritePaths[0] = fighterSprite;
+            defender.Model.ModelPath = "Pack/missing-combat-model";
+            Assert.That(
+                TacticalCombatRenderer.FindMissingParticipantArtwork(participants, assets),
+                Is.EqualTo(((BaseSceneNode)defender, "Pack/missing-combat-model"))
+            );
+
+            defender.Model.ModelPath = "unscoped-combat-model";
+            Assert.That(
+                TacticalCombatRenderer.FindMissingParticipantArtwork(participants, assets),
+                Is.EqualTo(((BaseSceneNode)defender, "unscoped-combat-model"))
+            );
+
+            defender.Model.ModelPath = " ";
+            Assert.That(
+                TacticalCombatRenderer
+                    .FindMissingParticipantArtwork(participants, assets)
+                    ?.Participant,
+                Is.SameAs(defender)
+            );
 
             defender.Model = null;
-            Task<bool> undefined = TacticalCombatRenderer.HasParticipantArtworkAsync(
-                participants,
-                models,
-                assets,
-                CancellationToken.None
+            Assert.That(
+                TacticalCombatRenderer
+                    .FindMissingParticipantArtwork(participants, assets)
+                    ?.Participant,
+                Is.SameAs(defender)
             );
-            while (!undefined.IsCompleted)
-                yield return null;
-            Assert.IsFalse(undefined.GetAwaiter().GetResult());
+        }
+
+        [UnityTest]
+        public IEnumerator PreloadParticipantArtwork_BadModel_IdentifiesShipAfterFileCheck(
+            [Values(false, true)] bool removeAfterCheck
+        )
+        {
+            string root = Path.Combine(Path.GetTempPath(), $"combat-artwork-{Guid.NewGuid():N}");
+            Directory.CreateDirectory(root);
+            string file = Path.Combine(root, "ship.glb");
+            try
+            {
+                File.WriteAllBytes(file, Array.Empty<byte>());
+                using ContentAssets fixtureAssets = new(new ContentFileResolver(root, root));
+                using ContentModelCache fixtureModels = new(fixtureAssets);
+                CapitalShip ship = new() { Model = new ShipModel { ModelPath = "Pack/ship" } };
+
+                Assert.IsNull(
+                    TacticalCombatRenderer.FindMissingParticipantArtwork(
+                        new[] { ship },
+                        fixtureAssets
+                    )
+                );
+                if (removeAfterCheck)
+                    File.Delete(file);
+                Task preload = TacticalCombatRenderer.PreloadParticipantArtworkAsync(
+                    new[] { ship },
+                    fixtureModels,
+                    fixtureAssets,
+                    CancellationToken.None
+                );
+                yield return new WaitUntil(() => preload.IsCompleted);
+
+                Assert.That(preload.IsFaulted, Is.True);
+                var failure =
+                    preload.Exception.GetBaseException()
+                    as TacticalCombatRenderer.ParticipantArtworkLoadException;
+                Assert.That(failure, Is.Not.Null);
+                Assert.That(failure.Participant, Is.SameAs(ship));
+                Assert.That(failure.Message, Does.Contain("Pack/ship"));
+            }
+            finally
+            {
+                File.Delete(file);
+                Directory.Delete(root);
+            }
         }
 
         [UnityTest]

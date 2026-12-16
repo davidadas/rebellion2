@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Rebellion.Content;
@@ -20,36 +21,106 @@ namespace Rebellion.Tactical.Rendering
         private const int _opposingFighterColor = 4;
 
         /// <summary>
-        /// Checks the same installed models and sprites that the tactical view will use.
+        /// Checks whether the files needed to draw the encounter are installed.
         /// </summary>
         /// <param name="participants">The units admitted by the pending encounter.</param>
-        /// <param name="models">The application's shared model cache.</param>
         /// <param name="assets">The currently installed pack and mod assets.</param>
-        /// <param name="cancellationToken">Cancels checking when strategy closes.</param>
-        /// <returns>Whether all participants have usable tactical artwork.</returns>
-        internal static async Task<bool> HasParticipantArtworkAsync(
+        /// <returns>The first participant with missing artwork and its address, if authored.</returns>
+        internal static (BaseSceneNode Participant, string Path)? FindMissingParticipantArtwork(
+            IEnumerable<BaseSceneNode> participants,
+            ContentAssets assets
+        )
+        {
+            HashSet<string> checkedModels = new(StringComparer.Ordinal);
+            HashSet<string> checkedTextures = new(StringComparer.Ordinal);
+            foreach (BaseSceneNode participant in participants)
+            {
+                ShipModel model = GetShipModel(participant);
+                string path = model?.ModelPath;
+                try
+                {
+                    if (participant is CapitalShip { CanDestroyPlanets: true } station)
+                    {
+                        path = GetStationImagePath(
+                            model,
+                            station.ManufacturingStatus != ManufacturingStatus.Complete
+                        );
+                        if (checkedTextures.Add(path) && !assets.HasTextureFile(path))
+                            return (participant, path);
+                        continue;
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(path))
+                    {
+                        if (checkedModels.Add(path) && assets.ResolveFile(path, ".glb") == null)
+                            return (participant, path);
+                        continue;
+                    }
+
+                    if (participant is not Starfighter)
+                        return (participant, null);
+
+                    var details = ShipModelArtwork.SelectDetails(model, allowSprites: true);
+                    foreach (var detail in details)
+                    {
+                        if (detail.Sprites == null)
+                            return (participant, null);
+                        foreach (string sprite in detail.Sprites.Take(_opposingFighterColor + 1))
+                        {
+                            path = sprite;
+                            if (checkedTextures.Add(path) && !assets.HasTextureFile(path))
+                                return (participant, path);
+                        }
+                    }
+                }
+                catch (Exception exception)
+                    when (exception
+                            is ArgumentException
+                                or IOException
+                                or InvalidDataException
+                                or UnauthorizedAccessException
+                    )
+                {
+                    return (participant, path);
+                }
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// Loads and validates each participant's artwork before the player commits to manual combat.
+        /// </summary>
+        /// <param name="participants">The units admitted by the pending encounter.</param>
+        /// <param name="models">The shared cache used by the combat renderer.</param>
+        /// <param name="assets">The installed pack and mod assets.</param>
+        /// <param name="cancellationToken">Cancels entry when the strategy screen closes.</param>
+        /// <returns>The preparation of the required artwork.</returns>
+        internal static Task PreloadParticipantArtworkAsync(
             IEnumerable<BaseSceneNode> participants,
             ContentModelCache models,
             ContentAssets assets,
             CancellationToken cancellationToken
         )
         {
-            HashSet<(string Path, int Index)> checkedScenes = new();
-            try
+            HashSet<(string Path, int Scene)> checkedScenes = new();
+            HashSet<string> checkedTextures = new(StringComparer.Ordinal);
+            return Task.WhenAll(participants.Select(LoadArtworkAsync));
+
+            async Task LoadArtworkAsync(BaseSceneNode participant)
             {
-                foreach (BaseSceneNode participant in participants)
+                cancellationToken.ThrowIfCancellationRequested();
+                ShipModel model = GetShipModel(participant);
+                string path = model?.ModelPath;
+                try
                 {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    ShipModel model = GetShipModel(participant);
                     if (participant is CapitalShip { CanDestroyPlanets: true } station)
                     {
-                        string path = GetStationImagePath(
+                        path = GetStationImagePath(
                             model,
                             station.ManufacturingStatus != ManufacturingStatus.Complete
                         );
-                        if (assets.GetTexture(path) == null)
-                            return false;
-                        continue;
+                        CheckTexture(path);
+                        return;
                     }
 
                     var details = await ShipModelArtwork.ResolveAsync(
@@ -62,33 +133,36 @@ namespace Rebellion.Tactical.Rendering
                     {
                         if (detail.SceneIndex is int scene)
                         {
+                            path = model.ModelPath;
                             if (
-                                checkedScenes.Add((model.ModelPath, scene))
-                                && !await models.HasGeometryAsync(
-                                    model.ModelPath,
-                                    scene,
-                                    cancellationToken
-                                )
+                                checkedScenes.Add((path, scene))
+                                && !await models.HasGeometryAsync(path, scene, cancellationToken)
                             )
-                                return false;
+                                throw new InvalidDataException(
+                                    $"Scene {scene} has no mesh geometry."
+                                );
                             continue;
                         }
 
                         if (detail.Sprites == null)
-                            return false;
-                        int spriteCount = Math.Min(detail.Sprites.Count, _opposingFighterColor + 1);
-                        for (int color = 0; color < spriteCount; color++)
-                            if (assets.GetTexture(detail.Sprites[color]) == null)
-                                return false;
+                            throw new InvalidDataException("The unit has no tactical artwork.");
+                        foreach (string sprite in detail.Sprites.Take(_opposingFighterColor + 1))
+                        {
+                            path = sprite;
+                            CheckTexture(path);
+                        }
                     }
                 }
-
-                return true;
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    throw new ParticipantArtworkLoadException(participant, path, exception);
+                }
             }
-            catch (Exception exception)
-                when (exception is InvalidOperationException or IOException or InvalidDataException)
+
+            void CheckTexture(string path)
             {
-                return false;
+                if (checkedTextures.Add(path) && assets.GetTexture(path) == null)
+                    throw new InvalidDataException("The image is missing or unreadable.");
             }
         }
 
@@ -225,12 +299,24 @@ namespace Rebellion.Tactical.Rendering
 
                 GameObject root = new GameObject("Detail " + level);
                 root.transform.SetParent(visual.Root.transform, false);
-                ContentModelInstance instance = await models.InstantiateAsync(
-                    model.ModelPath,
-                    root.transform,
-                    cancellationToken,
-                    sceneIndex
-                );
+                ContentModelInstance instance;
+                try
+                {
+                    instance = await models.InstantiateAsync(
+                        model.ModelPath,
+                        root.transform,
+                        cancellationToken,
+                        sceneIndex
+                    );
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    throw new ParticipantArtworkLoadException(
+                        visual.Unit.Unit,
+                        model.ModelPath,
+                        exception
+                    );
+                }
                 _instances.Add(instance);
                 instance.ModelRoot.localScale = Vector3.one * model.Scale;
                 visual.ModelDetails[level] = root.transform;
@@ -425,6 +511,33 @@ namespace Rebellion.Tactical.Rendering
             );
             billboard.GetComponent<MeshFilter>().sharedMesh = _billboardMesh;
             return billboard;
+        }
+
+        /// <summary>
+        /// Reports the participant whose required artwork failed during entry.
+        /// </summary>
+        internal sealed class ParticipantArtworkLoadException : InvalidOperationException
+        {
+            internal BaseSceneNode Participant { get; }
+
+            /// <summary>
+            /// Associates the failed asset and its diagnostic with the affected unit.
+            /// </summary>
+            /// <param name="participant">The affected unit.</param>
+            /// <param name="path">The asset's content address.</param>
+            /// <param name="innerException">The underlying load error.</param>
+            internal ParticipantArtworkLoadException(
+                BaseSceneNode participant,
+                string path,
+                Exception innerException
+            )
+                : base(
+                    $"Could not load artwork '{path}' for {participant.GetDisplayName()}.",
+                    innerException
+                )
+            {
+                Participant = participant;
+            }
         }
     }
 }

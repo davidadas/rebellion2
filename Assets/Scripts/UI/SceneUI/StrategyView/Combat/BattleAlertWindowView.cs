@@ -137,6 +137,9 @@ public sealed class BattleAlertWindowView : MonoBehaviour
     [SerializeField]
     private TextMeshProUGUI[] commandButtonFallbackLabels = Array.Empty<TextMeshProUGUI>();
 
+    [SerializeField]
+    private TextMeshProUGUI takeCommandUnavailableTextField;
+
     [Header("Result Controls")]
     [SerializeField]
     private RawImage resultCloseButtonImage;
@@ -640,6 +643,15 @@ public sealed class BattleAlertWindowView : MonoBehaviour
             pending.CommandButtons,
             commandButtonFallbackLabels
         );
+        bool showUnavailableReason = !string.IsNullOrEmpty(pending.TakeCommandUnavailableReason);
+        takeCommandUnavailableTextField.transform.parent.gameObject.SetActive(
+            showUnavailableReason
+        );
+        if (showUnavailableReason)
+            UILayout.SetTextContent(
+                takeCommandUnavailableTextField,
+                pending.TakeCommandUnavailableReason
+            );
 
         if (pending.Panel == BattleAlertPanel.Summary)
         {
@@ -1163,6 +1175,7 @@ public sealed class BattleAlertWindowView : MonoBehaviour
         headerTextField.gameObject.SetActive(false);
         summaryTextField.gameObject.SetActive(false);
         rowsScrollArea.gameObject.SetActive(false);
+        takeCommandUnavailableTextField.transform.parent.gameObject.SetActive(false);
         HideRows();
     }
 
@@ -1309,6 +1322,7 @@ public sealed class BattleAlertWindowView : MonoBehaviour
         RequireReference(titleTextField, nameof(titleTextField));
         RequireReference(headerTextField, nameof(headerTextField));
         RequireReference(summaryTextField, nameof(summaryTextField));
+        RequireReference(takeCommandUnavailableTextField, nameof(takeCommandUnavailableTextField));
         RequireReference(rowsScrollArea, nameof(rowsScrollArea));
         RequireReference(rowTemplate, nameof(rowTemplate));
         RequireReference(resultPlanetaryTitleTextField, nameof(resultPlanetaryTitleTextField));

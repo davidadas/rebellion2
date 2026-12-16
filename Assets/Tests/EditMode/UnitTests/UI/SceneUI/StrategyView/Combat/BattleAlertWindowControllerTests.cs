@@ -385,7 +385,16 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
         {
             BattleAlertWindowView requested = null;
             _pipeline.ResultsResolved -= _controller.PresentResolvedResults;
-            _controller = CreateController(availability, view => requested = view);
+            const string missingArtwork = "3D model missing for the Assault Frigate.";
+            _controller = CreateController(
+                availability,
+                view =>
+                {
+                    requested = view;
+                    return Task.CompletedTask;
+                },
+                unavailableReason: availability ? null : missingArtwork
+            );
             _controller.Initialize(_actions);
             _pipeline.ResultsResolved += _controller.PresentResolvedResults;
             BattleAlertWindowView view = OpenWindow(out UIWindow window);
@@ -401,6 +410,11 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
                 availability ? artwork.UpImagePath : artwork.DisabledImagePath
             );
             Assert.AreSame(expectedTexture, takeCommand.GetComponent<RawImage>().texture);
+            TMP_Text reason = view.GetComponentsInChildren<TMP_Text>(true)
+                .Single(label => label.name == "TakeCommandUnavailableText");
+            Assert.That(reason.gameObject.activeInHierarchy, Is.EqualTo(!availability));
+            if (!availability)
+                Assert.That(reason.text, Is.EqualTo(missingArtwork));
             takeCommand.onClick.Invoke();
             Assert.AreSame(availability ? view : null, requested);
             Assert.IsFalse(_controller.HasCombatResult(view));
@@ -410,6 +424,50 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
             Assert.IsTrue(autoResolve.interactable);
             autoResolve.onClick.Invoke();
             Assert.IsTrue(_controller.HasCombatResult(view));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void ShowTacticalLaunchFailure_PendingBattle_ResolvesOnlyOnExplicitRequest(
+            bool runSimulation
+        )
+        {
+            const string reason = "3D model couldn’t load for the Assault Frigate.";
+            _pipeline.ResultsResolved -= _controller.PresentResolvedResults;
+            _controller = CreateController(unavailableReason: reason);
+            _controller.Initialize(_actions);
+            _pipeline.ResultsResolved += _controller.PresentResolvedResults;
+            BattleAlertWindowView view = OpenWindow(out UIWindow window);
+            view.RequestPrimaryPanel(BattleAlertPanel.SystemAssets);
+
+            _controller.ShowTacticalLaunchFailure(view, "Couldn’t load the Assault Frigate model.");
+            _controller.RenderWindow(view, window);
+
+            UIWindow modal = _windowManager.FindWindow<ActionDialogView>();
+            Assert.That(modal, Is.Not.Null);
+            Assert.That(_windowManager.CanInteractWithWindow(window), Is.False);
+            Assert.That(_controller.HasCombatResult(view), Is.False);
+            Assert.That(FindButton(view, "TakeCommandButtonImage").interactable, Is.False);
+            Button choice = modal
+                .GetComponentsInChildren<Button>()
+                .Single(button => button.name == (runSimulation ? "Primary" : "Cancel"));
+            Assert.That(
+                choice.GetComponentInChildren<TMP_Text>().text,
+                Is.EqualTo(runSimulation ? "Run Simulation" : "Back to Battle")
+            );
+            choice.onClick.Invoke();
+
+            Assert.That(_windowManager.FindWindow<ActionDialogView>(), Is.Null);
+            Assert.That(_controller.HasCombatResult(view), Is.EqualTo(runSimulation));
+            if (!runSimulation)
+            {
+                Assert.That(_windowManager.CanInteractWithWindow(window), Is.True);
+                Assert.That(FindButton(view, "AutoResolveButtonImage").IsInteractable(), Is.True);
+                Assert.That(
+                    _controller.CreateRenderData(view, _playerFactionId, 0, 0).Pending.Panel,
+                    Is.EqualTo(BattleAlertPanel.SystemAssets)
+                );
+            }
         }
 
         [TestCase(true)]
@@ -1031,11 +1089,13 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
         /// <param name="takeCommandAvailability">Whether Take Command accepts input.</param>
         /// <param name="takeCommand">Receives an admitted tactical request.</param>
         /// <param name="canSubmitResponse">Gets whether the session can submit battle responses.</param>
+        /// <param name="unavailableReason">The reason Take Command is unavailable.</param>
         /// <returns>The created controller.</returns>
         private BattleAlertWindowController CreateController(
             bool takeCommandAvailability = false,
-            Action<BattleAlertWindowView> takeCommand = null,
-            Func<bool> canSubmitResponse = null
+            Func<BattleAlertWindowView, Task> takeCommand = null,
+            Func<bool> canSubmitResponse = null,
+            string unavailableReason = null
         )
         {
             return new BattleAlertWindowController(
@@ -1060,7 +1120,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
                 () => new Vector2Int(141, 73),
                 window => _windowManager.DestroyWindow(window),
                 () => _dirtyCount++,
-                () => takeCommandAvailability,
+                () => (takeCommandAvailability, unavailableReason),
                 takeCommand,
                 canSubmitResponse
             );
