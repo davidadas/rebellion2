@@ -298,6 +298,8 @@ public sealed class StatusWindowController
             theme?.InfoButton?.SourceLayout,
             theme?.CloseButton?.SourceLayout
         );
+        (IReadOnlyList<Texture2D> imageTextures, Vector2Int? sharedImagePixelSize) =
+            ResolveImageTextures(uiContext, theme, info);
         view.Render(
             new StatusWindowRenderData(
                 window.X,
@@ -306,9 +308,10 @@ public sealed class StatusWindowController
                 info.CenterImage,
                 session.InfoDisabled,
                 info.Header,
-                ResolveImageTextures(uiContext, theme, info),
+                imageTextures,
                 info.Label,
-                CreateRows(info.Rows)
+                CreateRows(info.Rows),
+                sharedImagePixelSize
             ),
             theme,
             uiContext.GetTexture
@@ -343,19 +346,71 @@ public sealed class StatusWindowController
     /// <param name="uiContext">The current presentation context.</param>
     /// <param name="theme">The applicable status-window theme.</param>
     /// <param name="info">The projected status information.</param>
-    /// <returns>The resolved image stack.</returns>
-    private static IReadOnlyList<Texture2D> ResolveImageTextures(
-        UIContext uiContext,
-        StatusWindowTheme theme,
-        StrategyStatusInfo info
-    )
+    /// <returns>The resolved images and their shared pixel size when they form a ship image.</returns>
+    private static (
+        IReadOnlyList<Texture2D> Textures,
+        Vector2Int? SharedPixelSize
+    ) ResolveImageTextures(UIContext uiContext, StatusWindowTheme theme, StrategyStatusInfo info)
     {
+        if (
+            info.Images.Count == 0
+            && info.ImageItems.Count == 1
+            && info.ImageItems[0] is IMovable ship
+            && ship is CapitalShip or Starfighter
+        )
+            return ResolveShipArtwork(uiContext, ship);
+
         List<Texture2D> textures = new List<Texture2D>();
         foreach (StatusWindowImage image in info.Images)
             textures.Add(uiContext.GetTexture(GetImageThemePath(theme, image)));
         foreach (ISceneNode item in info.ImageItems)
             textures.Add(GetPrimaryImageTexture(uiContext, item));
-        return textures.AsReadOnly();
+        return (textures.AsReadOnly(), null);
+    }
+
+    /// <summary>
+    /// Resolves the hull and active status effects for an individual ship.
+    /// </summary>
+    /// <param name="uiContext">The current strategy presentation context.</param>
+    /// <param name="ship">The ship represented by the status window.</param>
+    /// <returns>The configured drawing order and the hull dimensions used by all layers.</returns>
+    private static (
+        IReadOnlyList<Texture2D> Textures,
+        Vector2Int? SharedPixelSize
+    ) ResolveShipArtwork(UIContext uiContext, IMovable ship)
+    {
+        Texture2D hull = uiContext.GetEntityTexture(ship, false);
+        if (hull == null)
+            return (Array.Empty<Texture2D>(), null);
+        if (ship is IManufacturable { ManufacturingStatus: ManufacturingStatus.Building })
+            return (new[] { hull }, null);
+
+        Texture2D travel =
+            ship.GetTransitMovement() != null
+                ? uiContext.GetTexture(ship.InTransitImagePath)
+                : null;
+        bool isDamaged = ship switch
+        {
+            CapitalShip capitalShip => capitalShip.IsDamaged(),
+            Starfighter starfighter => starfighter.HasLosses(),
+            _ => false,
+        };
+        Texture2D damage = isDamaged ? uiContext.GetTexture(ship.DamagedImagePath) : null;
+        List<Texture2D> textures = new List<Texture2D>(3);
+        foreach (GameplayArtworkLayer layer in GameplayArtworkLayout.GetUnitOrder(ship))
+        {
+            Texture2D texture = layer switch
+            {
+                GameplayArtworkLayer.Entity => hull,
+                GameplayArtworkLayer.Travel => travel,
+                GameplayArtworkLayer.Damage => damage,
+                _ => null,
+            };
+            if (texture != null)
+                textures.Add(texture);
+        }
+
+        return (textures.AsReadOnly(), new Vector2Int(hull.width, hull.height));
     }
 
     /// <summary>
