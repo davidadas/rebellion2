@@ -65,6 +65,35 @@ namespace Rebellion.Tests.ContentEditor
             Assert.IsTrue(ContentEditorGameplayArtworkOrder.HasForegroundPlacement(layers));
         }
 
+        [Test]
+        public void GetEffectInsertionIndex_BackgroundPlacement_InsertsBeforeSubject()
+        {
+            var layers = Layers();
+            ContentEditorGameplayArtworkOrder.AlignWithPlacement(layers, false);
+
+            int insertion = ContentEditorGameplayArtworkOrder.GetEffectInsertionIndex(
+                layers,
+                false
+            );
+            layers.Insert(insertion, new ContentEditorArtworkLayer());
+
+            Assert.IsFalse(ContentEditorGameplayArtworkOrder.HasForegroundPlacement(layers));
+            Assert.AreEqual(2, insertion);
+        }
+
+        [Test]
+        public void GetEffectInsertionIndex_ForegroundPlacement_InsertsAfterExistingEffects()
+        {
+            var layers = Layers();
+            ContentEditorGameplayArtworkOrder.AlignWithPlacement(layers, true);
+
+            int insertion = ContentEditorGameplayArtworkOrder.GetEffectInsertionIndex(layers, true);
+            layers.Insert(insertion, new ContentEditorArtworkLayer());
+
+            Assert.IsTrue(ContentEditorGameplayArtworkOrder.HasForegroundPlacement(layers));
+            Assert.AreEqual(3, insertion);
+        }
+
         /// <summary>
         /// Creates one background, effect, and subject stack.
         /// </summary>

@@ -1495,8 +1495,15 @@ public sealed class ContentPackEditorController : MonoBehaviour
                         upgradedComposition = true;
                     }
                     if (shipEffects)
+                    {
+                        ContentEditorGameplayArtworkOrder.AlignWithSharedPlacement(
+                            record,
+                            artworkLayer,
+                            draft.Layers
+                        );
                         initialPlacement[index] =
                             ContentEditorGameplayArtworkOrder.HasForegroundPlacement(draft.Layers);
+                    }
                     if (output.Existing != null || index != initialFrame)
                         savedRecipes[index] = upgradedComposition
                             ? null
@@ -1763,12 +1770,6 @@ public sealed class ContentPackEditorController : MonoBehaviour
             void CreateDefaultLayers(int index)
             {
                 drafts[index].Layers = frames[index].CreateDefaultLayers();
-                if (shipEffects)
-                    ContentEditorGameplayArtworkOrder.AlignWithSharedPlacement(
-                        record,
-                        artworkLayer,
-                        drafts[index].Layers
-                    );
                 drafts[index].UpgradeCompositionLayerVersion();
             }
 
@@ -1793,12 +1794,6 @@ public sealed class ContentPackEditorController : MonoBehaviour
                         : recipe.Layers.Count;
                     recipe.Layers.Insert(Mathf.Max(0, insertion), layer);
                 }
-                if (shipEffects)
-                    ContentEditorGameplayArtworkOrder.AlignWithSharedPlacement(
-                        record,
-                        artworkLayer,
-                        recipe.Layers
-                    );
                 recipe.UpgradeCompositionLayerVersion();
             }
 
@@ -1927,6 +1922,14 @@ public sealed class ContentPackEditorController : MonoBehaviour
 
             int LayerInsertionIndex(ContentEditorArtworkRecipe recipe)
             {
+                if (shipEffects)
+                    return ContentEditorGameplayArtworkOrder.GetEffectInsertionIndex(
+                        recipe.Layers,
+                        initialPlacement[activeOutput]
+                            ?? ContentEditorGameplayArtworkOrder.HasForegroundPlacement(
+                                recipe.Layers
+                            )
+                    );
                 int facility = frames[activeOutput].FacilityLayerIndex;
                 int foreground =
                     facility < 0 ? -1 : recipe.Layers.FindIndex(item => item.Source == facility);

@@ -63,6 +63,40 @@ internal static class ContentEditorGameplayArtworkOrder
     }
 
     /// <summary>
+    /// Finds the insertion point that keeps a new effect on the shared side of the unit artwork.
+    /// </summary>
+    /// <param name="layers">The editable composition in back-to-front order.</param>
+    /// <param name="foreground">Whether effect layers belong above the unit.</param>
+    /// <returns>The index at which a new effect retains the shared placement.</returns>
+    internal static int GetEffectInsertionIndex(
+        IReadOnlyList<ContentEditorArtworkLayer> layers,
+        bool foreground
+    )
+    {
+        if (layers == null)
+            return 0;
+        int subject = -1;
+        for (int index = 0; index < layers.Count; index++)
+            if (layers[index].Role == ContentEditorArtworkLayerRole.Subject)
+            {
+                subject = index;
+                break;
+            }
+        if (subject < 0)
+            return layers.Count;
+        if (!foreground)
+            return subject;
+
+        int insertion = subject + 1;
+        while (
+            insertion < layers.Count
+            && layers[insertion].Role == ContentEditorArtworkLayerRole.Effect
+        )
+            insertion++;
+        return insertion;
+    }
+
+    /// <summary>
     /// Determines whether rendered status artwork is drawn in front of the linked unit artwork.
     /// </summary>
     /// <param name="layers">The effect recipe in back-to-front order.</param>
