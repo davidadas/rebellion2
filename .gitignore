@@ -116,3 +116,4 @@ Assets/Art/Models/MainMenu/
 
 # Local mod downloads and installation records.
 .mod-manager/
+.combat-lab/
