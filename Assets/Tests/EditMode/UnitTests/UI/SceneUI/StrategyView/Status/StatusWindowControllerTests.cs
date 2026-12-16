@@ -10,6 +10,7 @@ using Rebellion.Game.Units;
 using Rebellion.SceneGraph;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.UI;
 
 namespace Rebellion.Tests.UI.SceneUI.StrategyView.Status
 {
@@ -206,6 +207,97 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Status
 
             CollectionAssert.AreEqual(new[] { StrategyUISoundPaths.ControlPress }, _playedSfx);
             Assert.AreEqual(0, _closeCount);
+        }
+
+        [TestCase(false, false, true)]
+        [TestCase(true, true, true)]
+        [TestCase(true, false, false)]
+        public void RenderWindow_DamagedShipInTransit_DrawsConfiguredArtworkInOneFrame(
+            bool isStarfighter,
+            bool useCustomOrder,
+            bool hasDamageArtwork
+        )
+        {
+            Texture2D hull = new Texture2D(270, 81);
+            Texture2D travel = new Texture2D(90, 50);
+            Texture2D damage = new Texture2D(50, 80);
+            try
+            {
+                _uiContext = new UIContext(
+                    _uiContext.Game,
+                    TestContent.CreateThemeLibrary(),
+                    _uiContext.EncyclopediaCatalog,
+                    path =>
+                        path switch
+                        {
+                            "ship-hull" => hull,
+                            "ship-travel" => travel,
+                            "ship-damage" => hasDamageArtwork ? damage : null,
+                            _ => TestContent.Assets.GetTexture(path),
+                        }
+                );
+                IMovable ship = isStarfighter
+                    ? new Starfighter
+                    {
+                        MaxSquadronSize = 12,
+                        CurrentSquadronSize = 8,
+                        ManufacturingStatus = ManufacturingStatus.Complete,
+                    }
+                    : new CapitalShip
+                    {
+                        MaxHullStrength = 100,
+                        CurrentHullStrength = 50,
+                        ManufacturingStatus = ManufacturingStatus.Complete,
+                    };
+                ship.OwnerInstanceID = _playerFactionId;
+                ship.DisplayImagePath = "ship-hull";
+                ship.InTransitImagePath = "ship-travel";
+                ship.DamagedImagePath = "ship-damage";
+                ship.Movement = new MovementState(
+                    new MovementLeg(10, System.Drawing.Point.Empty, "destination"),
+                    "origin",
+                    "group"
+                );
+                if (useCustomOrder)
+                    ship.ArtworkLayerOrder = new List<GameplayArtworkLayer>
+                    {
+                        GameplayArtworkLayer.Entity,
+                        GameplayArtworkLayer.Travel,
+                        GameplayArtworkLayer.Damage,
+                    };
+
+                _controller.Open(new StrategyStatusTarget(null, ship));
+                UIWindow window = _windowManager.Windows.Single();
+                _windowManager.TryGetWindowView(window, out StatusWindowView view);
+                UIComponentTestHelper.InvokeLifecycle(view, "Awake");
+                _controller.RenderWindow(view, window);
+
+                RawImage[] layers = view.GetComponentsInChildren<RawImage>()
+                    .Where(image =>
+                        image.name.StartsWith("StatusImage", StringComparison.Ordinal)
+                        && image.name != "StatusImageTemplate"
+                    )
+                    .ToArray();
+                Texture2D[] expected =
+                    useCustomOrder ? new[] { hull, travel, damage }
+                    : hasDamageArtwork ? new[] { travel, damage, hull }
+                    : new[] { travel, hull };
+                CollectionAssert.AreEqual(expected, layers.Select(layer => layer.texture));
+                RectInt bounds = UILayout.GetFittedImageRect(
+                    new Vector2Int(hull.width, hull.height),
+                    view.LayoutRegions[nameof(StatusWindowLayout.ImageArea)].Bounds
+                );
+                Assert.That(
+                    layers.Select(layer => UILayout.GetSourceRect(layer.rectTransform)),
+                    Is.All.EqualTo(bounds)
+                );
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(damage);
+                UnityEngine.Object.DestroyImmediate(travel);
+                UnityEngine.Object.DestroyImmediate(hull);
+            }
         }
 
         [Test]
