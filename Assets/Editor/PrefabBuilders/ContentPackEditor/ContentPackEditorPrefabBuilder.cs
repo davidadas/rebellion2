@@ -17,15 +17,6 @@ public static class ContentPackEditorPrefabBuilder
         "Assets/Content/Application/Strategy/UI/Windows/ui_strategyview_open_location_button.png";
     private const string _locationLinkIconAddress =
         "Application/Strategy/UI/Windows/ui_strategyview_open_location_button";
-    private const string _modelShaderDirectory = "Packages/com.unity.cloud.gltfast/Runtime/Shader/";
-    private const string _shipPreviewShaderFile = "glTF-unlit.shadergraph";
-    private static readonly string[] _modelShaderFiles =
-    {
-        _shipPreviewShaderFile,
-        "glTF-pbrMetallicRoughness.shadergraph",
-        "glTF-pbrSpecularGlossiness.shadergraph",
-        "URP/glTF-pbrMetallicRoughness-Clearcoat.shadergraph",
-    };
     internal const string ScenePath = "Assets/Scenes/ContentPackEditor.unity";
     internal const string PrefabPath =
         "Assets/Prefabs/UI/ContentPackEditor/ContentPackEditorRoot.prefab";
@@ -99,12 +90,6 @@ public static class ContentPackEditorPrefabBuilder
         Assign(controller, "view", view);
         SerializedObject controllerSettings = new(controller);
         controllerSettings.FindProperty("gameProductName").stringValue = PlayerSettings.productName;
-        SerializedProperty modelShaders = controllerSettings.FindProperty("modelShaders");
-        modelShaders.arraySize = _modelShaderFiles.Length;
-        for (int index = 0; index < _modelShaderFiles.Length; index++)
-            modelShaders.GetArrayElementAtIndex(index).objectReferenceValue = LoadModelShader(
-                _modelShaderFiles[index]
-            );
         controllerSettings.ApplyModifiedPropertiesWithoutUndo();
 
         AudioSource previewAudio = canvasRoot.gameObject.AddComponent<AudioSource>();
@@ -882,7 +867,6 @@ public static class ContentPackEditorPrefabBuilder
         Rect(range.rectTransform, 12, 8, 278, 24);
         range.gameObject.SetActive(false);
         Assign(modelPreview, "rangeReadout", range);
-        Assign(modelPreview, "previewShader", LoadModelShader(_shipPreviewShaderFile));
         Assign(modelPreview, "weaponPreviewShader", Shader.Find("Rebellion/Tactical fighter"));
         Assign(form, "modelPreview", modelPreview);
         Assign(form, "modelImage", image);
@@ -917,6 +901,15 @@ public static class ContentPackEditorPrefabBuilder
 
         RectTransform actions = Layer("ModelActions", card.transform);
         Assign(form, "modelActions", actions);
+        TMP_Dropdown variants = Dropdown("MaterialVariant", actions);
+        TMP_Dropdown clips = Dropdown("ModelAnimation", actions);
+        TMP_Dropdown cameras = Dropdown("ModelCamera", actions);
+        Assign(modelPreview, "variantDropdown", variants);
+        Assign(modelPreview, "clipDropdown", clips);
+        Assign(modelPreview, "cameraDropdown", cameras);
+        variants.gameObject.SetActive(false);
+        clips.gameObject.SetActive(false);
+        cameras.gameObject.SetActive(false);
         Button resetView = Button("ResetModelView", actions, "Reset view");
         Assign(form, "resetModelViewButton", resetView);
         Assign(form, "resetModelViewLabel", resetView.GetComponentInChildren<TMP_Text>());
@@ -1067,20 +1060,8 @@ public static class ContentPackEditorPrefabBuilder
         camera.backgroundColor = Color.clear;
         camera.clearFlags = CameraClearFlags.SolidColor;
         camera.nearClipPlane = 0.01f;
-        UrpRenderTargetBuilder.ConfigureCamera(camera);
+        UrpRenderTargetBuilder.ConfigureShipPreviewCamera(camera);
         return camera;
-    }
-
-    /// <summary>
-    /// Loads a glTFast shader so the generated scene retains the actual asset reference.
-    /// </summary>
-    /// <param name="fileName">The shader path relative to glTFast's shader directory.</param>
-    /// <returns>The shader shipped with the editor.</returns>
-    private static Shader LoadModelShader(string fileName)
-    {
-        string path = _modelShaderDirectory + fileName;
-        return AssetDatabase.LoadAssetAtPath<Shader>(path)
-            ?? throw new FileNotFoundException("A required glTF shader is missing.", path);
     }
 
     /// <summary>

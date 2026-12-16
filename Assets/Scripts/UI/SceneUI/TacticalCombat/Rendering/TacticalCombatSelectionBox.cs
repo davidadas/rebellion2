@@ -55,6 +55,31 @@ namespace Rebellion.Tactical.Rendering
                     populated = true;
                 }
             }
+            foreach (
+                SkinnedMeshRenderer renderer in model.GetComponentsInChildren<SkinnedMeshRenderer>(
+                    true
+                )
+            )
+            {
+                if (renderer.sharedMesh == null)
+                    continue;
+                Bounds local = renderer.localBounds;
+                Matrix4x4 transform =
+                    parent.worldToLocalMatrix * renderer.transform.localToWorldMatrix;
+                for (int corner = 0; corner < 8; corner++)
+                {
+                    Vector3 point = transform.MultiplyPoint3x4(
+                        new Vector3(
+                            (corner & 4) == 0 ? local.min.x : local.max.x,
+                            (corner & 2) == 0 ? local.min.y : local.max.y,
+                            (corner & 1) == 0 ? local.min.z : local.max.z
+                        )
+                    );
+                    minimum = Vector3.Min(minimum, point);
+                    maximum = Vector3.Max(maximum, point);
+                }
+                populated = true;
+            }
             if (!populated)
                 throw new ArgumentException(
                     "A selection box requires model geometry.",
@@ -81,10 +106,10 @@ namespace Rebellion.Tactical.Rendering
             _root.layer = PresentationLayers.TacticalCombat;
             _root.transform.SetParent(parent, false);
             _root.GetComponent<MeshFilter>().sharedMesh = _mesh;
-            MeshRenderer renderer = _root.GetComponent<MeshRenderer>();
-            renderer.sharedMaterial = _material;
-            renderer.shadowCastingMode = ShadowCastingMode.Off;
-            renderer.receiveShadows = false;
+            MeshRenderer boxRenderer = _root.GetComponent<MeshRenderer>();
+            boxRenderer.sharedMaterial = _material;
+            boxRenderer.shadowCastingMode = ShadowCastingMode.Off;
+            boxRenderer.receiveShadows = false;
             _root.SetActive(false);
         }
 

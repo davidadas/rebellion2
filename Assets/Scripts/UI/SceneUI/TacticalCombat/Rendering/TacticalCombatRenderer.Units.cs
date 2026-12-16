@@ -28,7 +28,12 @@ namespace Rebellion.Tactical.Rendering
             )
                 return;
             ReleaseTarget();
-            _renderTarget = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32)
+            RenderTextureFormat format =
+                _needsHdrTarget
+                && SystemInfo.SupportsRenderTextureFormat(RenderTextureFormat.ARGBHalf)
+                    ? RenderTextureFormat.ARGBHalf
+                    : RenderTextureFormat.ARGB32;
+            _renderTarget = new RenderTexture(width, height, 24, format)
             {
                 name = "Tactical combat",
                 antiAliasing = 1,
@@ -49,9 +54,15 @@ namespace Rebellion.Tactical.Rendering
             RefreshSelectionBoxes();
             if (_planet != null)
                 _planet.rotation = _battleCamera.transform.rotation;
-            float turretSeconds = _session.IsPaused || IsPresentingArrival ? 0 : elapsedSeconds;
+            bool animating = !_session.IsPaused && !IsPresentingArrival;
+            float turretSeconds = animating ? elapsedSeconds : 0;
             foreach (Visual visual in _visuals)
+            {
                 RefreshVisual(visual);
+                if (visual.ModelAnimations != null)
+                    foreach (AnimationState state in visual.ModelAnimations)
+                        state.speed = animating ? 1f : 0f;
+            }
             if (turretSeconds > 0)
                 foreach (Visual visual in _visuals)
                     if (visual.Root.activeSelf && visual.Turrets != null)

@@ -116,22 +116,35 @@ public sealed class ContentPackEditorRecord
     /// Gets the ship's GLB address and creates its XML parent when edited.
     /// </summary>
     /// <returns>The editable model path.</returns>
-    internal ContentPackEditorField GetShipModelPath()
+    internal ContentPackEditorField GetShipModelPath() =>
+        GetShipModelTextField(nameof(ShipModel.ModelPath), "Ship model");
+
+    /// <summary>
+    /// Provides an editable model setting that attaches to the record on its first edit.
+    /// </summary>
+    /// <param name="member">The serialized model member.</param>
+    /// <param name="label">The field label.</param>
+    /// <returns>The editable model setting.</returns>
+    internal ContentPackEditorField GetShipModelTextField(string member, string label)
     {
         XElement model =
             Element.Element(nameof(CapitalShip.Model)) ?? new XElement(nameof(CapitalShip.Model));
-        XElement path =
-            model.Element(nameof(ShipModel.ModelPath)) ?? new XElement(nameof(ShipModel.ModelPath));
+        XElement field = model.Element(member) ?? new XElement(member);
         return new ContentPackEditorField(
             this,
-            path,
-            "Ship model",
+            field,
+            label,
             attach: () =>
             {
                 if (model.Parent == null)
-                    Element.Add(model);
-                if (path.Parent == null)
-                    model.AddFirst(path);
+                {
+                    if (Element.Element(nameof(CapitalShip.Model)) is { } current)
+                        model = current;
+                    else
+                        Element.Add(model);
+                }
+                if (field.Parent == null)
+                    model.AddFirst(field);
             },
             valueTypeOverride: typeof(string),
             groupOverride: nameof(CapitalShip.Model),

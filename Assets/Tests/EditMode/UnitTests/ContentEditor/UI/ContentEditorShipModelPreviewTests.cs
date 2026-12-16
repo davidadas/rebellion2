@@ -1059,14 +1059,18 @@ namespace Rebellion.Tests.ContentEditor.UI
         /// <param name="assets">The fixture's resolved content.</param>
         /// <param name="address">The model to load.</param>
         /// <param name="scale">The optional model scale to preview.</param>
+        /// <param name="viewport">The optional viewport dimensions.</param>
         /// <returns>A task that completes once the preview is ready.</returns>
-        private static async Task ShowAsync(
+        public static async Task ShowAsync(
             ContentEditorShipModelPreview preview,
             ContentAssets assets,
             string address,
-            float? scale = null
+            float? scale = null,
+            Vector2Int? viewport = null
         )
         {
+            if (viewport is { } size)
+                preview.ResizeViewport(size.x, size.y);
             TaskCompletionSource<bool> ready = new();
             using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(8));
             using CancellationTokenRegistration registration = timeout.Token.Register(() =>

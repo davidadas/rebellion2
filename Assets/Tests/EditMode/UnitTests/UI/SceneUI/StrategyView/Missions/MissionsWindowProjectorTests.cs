@@ -187,6 +187,10 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Missions
                 _uiContext.GetTexture(_entityImagePath),
                 data.Participants[0].StatusOverlayTexture
             );
+            CollectionAssert.AreEqual(
+                GameplayArtworkOrder.OfficerDefault,
+                data.Participants[0].ArtworkLayerOrder
+            );
         }
 
         [Test]

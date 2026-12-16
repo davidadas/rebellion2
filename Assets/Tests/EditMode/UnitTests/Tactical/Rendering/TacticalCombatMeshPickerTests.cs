@@ -44,8 +44,39 @@ namespace Rebellion.Tests.Tactical.Rendering
         [TearDown]
         public void TearDown()
         {
+            picker.Dispose();
             Object.DestroyImmediate(root);
             Object.DestroyImmediate(mesh);
+        }
+
+        [Test]
+        public void Pick_MorphedSurface_UsesTheDisplayedVertices()
+        {
+            CombatUnit expected = AddUnit("morph", 5);
+            GameObject model = root.transform.GetChild(0).gameObject;
+            Object.DestroyImmediate(model.GetComponent<MeshFilter>());
+            Object.DestroyImmediate(model.GetComponent<MeshRenderer>());
+            mesh.AddBlendShapeFrame(
+                "Shift",
+                100f,
+                new[] { Vector3.right * 3, Vector3.right * 3, Vector3.right * 3 },
+                new Vector3[3],
+                new Vector3[3]
+            );
+            var renderer = model.AddComponent<SkinnedMeshRenderer>();
+            renderer.sharedMesh = mesh;
+            renderer.localBounds = new Bounds(new Vector3(1.5f, 0, 0), new Vector3(5, 2, 1));
+            renderer.SetBlendShapeWeight(0, 100);
+            picker = new TacticalCombatMeshPicker();
+            picker.Register(model, expected);
+            float distance = 100;
+
+            CombatUnit selected = picker.Pick(
+                new Ray(Vector3.right * 3, Vector3.forward),
+                ref distance
+            );
+
+            Assert.That(selected, Is.SameAs(expected));
         }
 
         [Test]
@@ -86,6 +117,55 @@ namespace Rebellion.Tests.Tactical.Rendering
             CombatUnit actual = picker.Pick(new Ray(Vector3.zero, Vector3.forward), ref distance);
 
             Assert.AreSame(expected, actual);
+        }
+
+        [TestCase(0.05f, true)]
+        [TestCase(0.95f, false)]
+        public void Pick_NativeDetail_TestOnlyTheCameraSelectedMeshes(
+            float transitionHeight,
+            bool hitsNear
+        )
+        {
+            CombatUnit unit = AddUnit("ship", 5);
+            Transform near = root.transform.GetChild(0);
+            var far = new GameObject("Far", typeof(MeshFilter), typeof(MeshRenderer));
+            far.transform.SetParent(root.transform, false);
+            far.transform.localPosition = new Vector3(5, 0, 5);
+            far.GetComponent<MeshFilter>().sharedMesh = mesh;
+            LODGroup group = root.AddComponent<LODGroup>();
+            group.SetLODs(
+                new[]
+                {
+                    new LOD(transitionHeight, new[] { near.GetComponent<MeshRenderer>() }),
+                    new LOD(0f, new[] { far.GetComponent<MeshRenderer>() }),
+                }
+            );
+            group.size = 1f;
+            group.localReferencePoint = near.localPosition;
+            Camera camera = new GameObject("Picker camera", typeof(Camera)).GetComponent<Camera>();
+            camera.transform.SetParent(root.transform, false);
+            float bias = QualitySettings.lodBias;
+            int maximum = QualitySettings.maximumLODLevel;
+            try
+            {
+                QualitySettings.lodBias = 1f;
+                QualitySettings.maximumLODLevel = 0;
+                picker = new TacticalCombatMeshPicker();
+                picker.Register(root, unit);
+                float distance = 100f;
+                CombatUnit picked = picker.Pick(
+                    new Ray(Vector3.zero, Vector3.forward),
+                    ref distance,
+                    camera
+                );
+
+                Assert.That(picked, Is.SameAs(hitsNear ? unit : null));
+            }
+            finally
+            {
+                QualitySettings.lodBias = bias;
+                QualitySettings.maximumLODLevel = maximum;
+            }
         }
 
         [TestCase(CombatUnitStatus.PreparingHyperspace)]

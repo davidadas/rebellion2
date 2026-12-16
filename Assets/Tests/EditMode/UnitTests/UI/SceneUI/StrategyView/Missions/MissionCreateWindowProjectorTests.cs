@@ -8,6 +8,7 @@ using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Missions;
 using Rebellion.Game.Units;
+using Rebellion.SceneGraph;
 using UnityEngine;
 using GalaxyPlanetSector = Rebellion.Game.Galaxy.PlanetSector;
 using GameFleet = Rebellion.Game.Units.Fleet;
@@ -385,6 +386,10 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Missions
             Assert.AreSame(
                 _uiContext.GetTexture(_entityImagePath),
                 data.AgentRows[1].StatusOverlayTexture
+            );
+            CollectionAssert.AreEqual(
+                GameplayArtworkOrder.OfficerDefault,
+                data.AgentRows[1].ArtworkLayerOrder
             );
             Assert.IsEmpty(data.DecoyRows);
         }

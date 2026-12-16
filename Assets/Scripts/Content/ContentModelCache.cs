@@ -12,9 +12,9 @@ using UnityEngine;
 public sealed class ContentModelCache : IDisposable
 {
     private readonly ContentAssets contentAssets;
-    private readonly Dictionary<string, Task<ContentModelResource>> loads = new Dictionary<
+    private readonly Dictionary<string, Task<ContentModelLoader>> loads = new Dictionary<
         string,
-        Task<ContentModelResource>
+        Task<ContentModelLoader>
     >(StringComparer.Ordinal);
     private readonly CancellationTokenSource shutdown = new CancellationTokenSource();
     private bool disposed;
@@ -54,7 +54,7 @@ public sealed class ContentModelCache : IDisposable
     )
     {
         ThrowIfDisposed();
-        ContentModelResource resource = await GetOrLoadAsync(address);
+        ContentModelLoader resource = await GetOrLoadAsync(address);
         cancellationToken.ThrowIfCancellationRequested();
         return (resource.SceneNames, resource.DefaultSceneIndex);
     }
@@ -68,7 +68,7 @@ public sealed class ContentModelCache : IDisposable
     {
         ThrowIfDisposed();
         if (
-            loads.TryGetValue(address, out Task<ContentModelResource> load)
+            loads.TryGetValue(address, out Task<ContentModelLoader> load)
             && load.IsCompletedSuccessfully
         )
             return (load.Result.SceneNames, load.Result.DefaultSceneIndex);
@@ -78,22 +78,26 @@ public sealed class ContentModelCache : IDisposable
     }
 
     /// <summary>
-    /// Checks whether the selected scene has imported mesh geometry.
+    /// Checks the selected scene for geometry and loads its assets into the cache.
     /// </summary>
     /// <param name="address">The model's content address.</param>
     /// <param name="sceneIndex">The scene to inspect.</param>
     /// <param name="cancellationToken">Cancels access to the model.</param>
-    /// <returns>Whether the scene contains a mesh with vertices.</returns>
-    internal async Task<bool> HasGeometryAsync(
+    /// <returns>Whether the scene has geometry and was prepared.</returns>
+    internal async Task<bool> PreloadSceneAsync(
         string address,
         int sceneIndex,
         CancellationToken cancellationToken
     )
     {
         ThrowIfDisposed();
-        ContentModelResource resource = await GetOrLoadAsync(address);
+        ContentModelLoader resource = await GetOrLoadAsync(address);
         cancellationToken.ThrowIfCancellationRequested();
-        return resource.HasGeometry(sceneIndex);
+        if (!resource.HasGeometry(sceneIndex))
+            return false;
+        await resource.PreloadSceneAsync(sceneIndex);
+        cancellationToken.ThrowIfCancellationRequested();
+        return true;
     }
 
     /// <summary>
@@ -112,7 +116,7 @@ public sealed class ContentModelCache : IDisposable
     )
     {
         ThrowIfDisposed();
-        ContentModelResource resource = await GetOrLoadAsync(address);
+        ContentModelLoader resource = await GetOrLoadAsync(address);
         cancellationToken.ThrowIfCancellationRequested();
         return await resource.InstantiateAsync(parent, cancellationToken, sceneIndex);
     }
@@ -127,7 +131,7 @@ public sealed class ContentModelCache : IDisposable
 
         disposed = true;
         shutdown.Cancel();
-        foreach (Task<ContentModelResource> load in loads.Values)
+        foreach (Task<ContentModelLoader> load in loads.Values)
         {
             if (load.Status == TaskStatus.RanToCompletion)
                 load.Result.Dispose();
@@ -142,11 +146,11 @@ public sealed class ContentModelCache : IDisposable
     /// </summary>
     /// <param name="address">The address.</param>
     /// <returns>A task representing the asynchronous operation.</returns>
-    private Task<ContentModelResource> GetOrLoadAsync(string address)
+    private Task<ContentModelLoader> GetOrLoadAsync(string address)
     {
         if (string.IsNullOrWhiteSpace(address))
             throw new ArgumentException("A model content address is required.", nameof(address));
-        if (loads.TryGetValue(address, out Task<ContentModelResource> load))
+        if (loads.TryGetValue(address, out Task<ContentModelLoader> load))
             return load;
 
         string filePath =
@@ -162,12 +166,9 @@ public sealed class ContentModelCache : IDisposable
     /// </summary>
     /// <param name="filePath">The file path.</param>
     /// <returns>A task representing the asynchronous operation.</returns>
-    private async Task<ContentModelResource> LoadOwnedResourceAsync(string filePath)
+    private async Task<ContentModelLoader> LoadOwnedResourceAsync(string filePath)
     {
-        ContentModelResource resource = await ContentModelLoader.LoadResourceAsync(
-            filePath,
-            shutdown.Token
-        );
+        ContentModelLoader resource = await ContentModelLoader.LoadAsync(filePath, shutdown.Token);
         if (!disposed)
             return resource;
 

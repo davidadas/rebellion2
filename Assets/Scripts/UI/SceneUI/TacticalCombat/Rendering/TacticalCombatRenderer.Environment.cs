@@ -10,6 +10,7 @@ using Rebellion.Game.Units;
 using Rebellion.SceneGraph;
 using Rebellion.UI;
 using UnityEngine;
+using UnityEngine.Rendering.Universal;
 using ShadowCastingMode = global::UnityEngine.Rendering.ShadowCastingMode;
 
 namespace Rebellion.Tactical.Rendering
@@ -168,7 +169,7 @@ namespace Rebellion.Tactical.Rendering
                             path = model.ModelPath;
                             if (
                                 checkedScenes.Add((path, scene))
-                                && !await models.HasGeometryAsync(path, scene, cancellationToken)
+                                && !await models.PreloadSceneAsync(path, scene, cancellationToken)
                             )
                                 throw new InvalidDataException(
                                     $"Scene {scene} has no mesh geometry."
@@ -347,6 +348,7 @@ namespace Rebellion.Tactical.Rendering
 
                 GameObject root = new GameObject("Detail " + level);
                 root.transform.SetParent(visual.Root.transform, false);
+                root.transform.localScale = Vector3.one * model.Scale;
                 ContentModelInstance instance;
                 try
                 {
@@ -366,10 +368,77 @@ namespace Rebellion.Tactical.Rendering
                     );
                 }
                 _instances.Add(instance);
-                instance.ModelRoot.localScale = Vector3.one * model.Scale;
+                if (!_highDetail)
+                    LimitNativeDetail(instance);
+                _needsHdrTarget |= instance.NeedsHdrTarget;
+                if (instance.UsesTransmission)
+                    _battleCamera.GetUniversalAdditionalCameraData().requiresColorOption =
+                        CameraOverrideOption.On;
+                if (!string.IsNullOrWhiteSpace(model.MaterialVariant))
+                    for (int index = 0; index < instance.MaterialVariants.Count; index++)
+                        if (instance.MaterialVariants[index] == model.MaterialVariant)
+                        {
+                            instance.ApplyMaterialVariant(index);
+                            break;
+                        }
+                if (!string.IsNullOrWhiteSpace(model.AnimationClip))
+                    foreach (Animation player in instance.GetAnimations())
+                        if (player[model.AnimationClip] is { } state)
+                        {
+                            player.clip = state.clip;
+                            player.playAutomatically = true;
+                            state.wrapMode = WrapMode.Loop;
+                            state.speed = 0f;
+                            player.Play(model.AnimationClip);
+                            visual.ModelAnimations ??= new List<AnimationState>();
+                            visual.ModelAnimations.Add(state);
+                        }
                 visual.ModelDetails[level] = root.transform;
                 modelRoots[level] = instance.ModelRoot;
                 BindTurrets(visual, level, instance.ModelRoot);
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// Excludes the highest native LOD while retaining the remaining screen-size transitions.
+        /// </summary>
+        /// <param name="model">The loaded battle model.</param>
+        private static void LimitNativeDetail(ContentModelInstance model)
+        {
+            foreach (LODGroup group in model.GetDetailGroups())
+            {
+                LOD[] levels = group.GetLODs();
+                if (levels.Length < 2)
+                    continue;
+                LOD[] reduced = levels[1..];
+                HashSet<Renderer> retained = new(reduced.SelectMany(level => level.renderers));
+                group.SetLODs(reduced);
+                foreach (Renderer renderer in levels[0].renderers)
+                    if (!retained.Contains(renderer))
+                        renderer.forceRenderingOff = true;
+            }
+        }
+
+        /// <summary>
+        /// Draws the background inside the HDR battle target for transmissive and emissive artwork.
+        /// </summary>
+        /// <param name="texture">The selected battle starfield, if enabled.</param>
+        /// <returns>Whether the battle camera owns the background.</returns>
+        public bool TrySetShipBackdrop(Texture2D texture)
+        {
+            if (!_needsHdrTarget)
+                return false;
+
+            _battleCamera.clearFlags = CameraClearFlags.SolidColor;
+            _battleCamera.backgroundColor = Color.black;
+            if (texture != null)
+            {
+                _backdropMaterial ??= new Material(_backdrop.material);
+                _backdropMaterial.mainTexture = texture;
+                _backdrop.material = _backdropMaterial;
+                _backdrop.enabled = true;
+                _battleCamera.clearFlags = CameraClearFlags.Skybox;
             }
             return true;
         }

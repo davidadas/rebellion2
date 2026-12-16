@@ -29,6 +29,12 @@ namespace Rebellion.Tactical.Rendering
 
         [SerializeField]
         private Shader _fighterShader;
+
+        [SerializeField]
+        private Skybox _backdrop;
+
+        private Material _backdropMaterial;
+        private bool _needsHdrTarget;
         private readonly List<Visual> _visuals = new();
         private readonly Dictionary<int, Visual> _visualsByIndex = new();
         private readonly HashSet<CombatUnit> _yellowBoxes = new();
@@ -267,6 +273,7 @@ namespace Rebellion.Tactical.Rendering
             _impacts?.Dispose();
             _navigation?.Dispose();
             _holocube?.Dispose();
+            _picker.Dispose();
             foreach (Visual visual in _visuals)
                 visual.SelectionBox?.Dispose();
             foreach (ContentModelInstance instance in _instances)
@@ -276,6 +283,8 @@ namespace Rebellion.Tactical.Rendering
                 Destroy(material);
             _fighterMaterials.Clear();
             ReleaseTarget();
+            if (_backdropMaterial != null)
+                Destroy(_backdropMaterial);
             if (_billboardMesh != null)
                 Destroy(_billboardMesh);
             if (_contactMesh != null)
@@ -352,6 +361,7 @@ namespace Rebellion.Tactical.Rendering
             public MeshRenderer FighterRenderer { get; set; }
             public Texture2D[] FighterTextures { get; set; }
             public Transform[] ModelDetails { get; set; }
+            public List<AnimationState> ModelAnimations { get; set; }
             public Dictionary<Hardpoint, TacticalCombatTurret> Turrets { get; set; }
             public int DetailLevel { get; set; } = 1;
             public TacticalCombatSelectionBox SelectionBox { get; set; }
