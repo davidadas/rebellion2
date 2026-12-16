@@ -26,6 +26,20 @@ namespace Rebellion.Tests.ContentEditor
         }
 
         [Test]
+        public void AlignWithPlacement_MixedForegroundEffects_RetainsLayersOnBothSides()
+        {
+            var layers = Layers();
+            layers.Add(
+                new ContentEditorArtworkLayer { Role = ContentEditorArtworkLayerRole.Effect }
+            );
+            var authored = layers.ToArray();
+
+            ContentEditorGameplayArtworkOrder.AlignWithPlacement(layers, true);
+
+            CollectionAssert.AreEqual(authored, layers);
+        }
+
+        [Test]
         public void AlignWithPlacement_BackgroundEffect_PlacesSubjectAfterEveryEffect()
         {
             var layers = Layers();

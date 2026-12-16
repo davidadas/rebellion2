@@ -37,7 +37,7 @@ internal static class ContentEditorGameplayArtworkOrder
         bool foreground
     )
     {
-        if (layers == null)
+        if (layers == null || HasForegroundPlacement(layers) == foreground)
             return;
         int subject = -1;
         for (int index = 0; index < layers.Count; index++)

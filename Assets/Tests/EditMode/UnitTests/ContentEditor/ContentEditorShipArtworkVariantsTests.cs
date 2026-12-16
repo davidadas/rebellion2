@@ -310,6 +310,87 @@ namespace Rebellion.Tests.ContentEditor
         }
 
         [Test]
+        public async Task ApplyAsync_ReopenedMixedTravelLayers_PreservesRearMaskAfterMoveAsync()
+        {
+            const string member = "InTransitSmallImagePath";
+            var size = new Vector2Int(297, 113);
+            var field = selected.GetField(member);
+            using var source = ContentEditorArtworkEffectGenerator.CreateEditableFrame(
+                normal,
+                size,
+                ContentEditorArtworkEffectStyle.ShipTravel,
+                5,
+                false,
+                null,
+                effect
+            );
+            var layers = source.CreateDefaultLayers();
+            var front = layers.First(layer => layer.Role == ContentEditorArtworkLayerRole.Effect);
+            front.Offset = new Vector2(.75f, 0);
+            layers.Add(front);
+            await ApplyAsync(
+                new[]
+                {
+                    new ContentEditorShipArtworkVariants(
+                        field,
+                        source,
+                        new ContentEditorArtworkRecipe { Layers = layers }
+                    ),
+                }
+            );
+            ContentPackEditorStorage.Save(project);
+
+            using var reopened = ContentPackEditorStorage.OpenFolder(
+                contentRoot,
+                project.PackRootPath
+            );
+            var ship = reopened
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .Single(record => record.Kind == selected.Kind && record.ID == selected.ID);
+            var recipe = ContentEditorArtworkRecipe.ReadForOutput(
+                ContentPackEditorStorage.ReadGeneratedLayers(reopened, ship.GetField(member)),
+                member,
+                0,
+                3,
+                true
+            );
+            ContentEditorGameplayArtworkOrder.AlignWithSharedPlacement(
+                ship,
+                GameplayArtworkLayer.Travel,
+                recipe.Layers
+            );
+            int frontIndex = recipe.Layers.FindLastIndex(layer =>
+                layer.Role == ContentEditorArtworkLayerRole.Effect
+            );
+            front = recipe.Layers[frontIndex];
+            front.Offset += new Vector2(1f / size.x, 0);
+            recipe.Layers[frontIndex] = front;
+
+            using var frame = ContentEditorArtworkEffectGenerator.CreateEditableFrame(
+                normal,
+                size,
+                ContentEditorArtworkEffectStyle.ShipTravel,
+                0,
+                false,
+                null,
+                loadLayerSource: address =>
+                    File.ReadAllBytes(Path.Combine(reopened.PackRootPath, address.Substring(5)))
+            );
+            Texture2D image = new(2, 2);
+            try
+            {
+                Assert.IsTrue(ImageConversion.LoadImage(image, frame.Bake(recipe.Layers)));
+                Assert.That(image.GetPixel(size.x / 5, size.y / 2).a, Is.LessThan(.01f));
+                Assert.That(image.GetPixel(size.x * 4 / 5, size.y / 2).b, Is.GreaterThan(.9f));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(image);
+            }
+        }
+
+        [Test]
         public async Task ApplyAsync_ActiveSmallCardLayers_ScalesPositionsAndSizesAcrossCardVariantsAsync()
         {
             WriteImage(

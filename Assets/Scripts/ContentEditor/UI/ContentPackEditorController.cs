@@ -1496,11 +1496,12 @@ public sealed class ContentPackEditorController : MonoBehaviour
                     }
                     if (shipEffects)
                     {
-                        ContentEditorGameplayArtworkOrder.AlignWithSharedPlacement(
-                            record,
-                            artworkLayer,
-                            draft.Layers
-                        );
+                        if (!initialize)
+                            ContentEditorGameplayArtworkOrder.AlignWithSharedPlacement(
+                                record,
+                                artworkLayer,
+                                draft.Layers
+                            );
                         initialPlacement[index] =
                             ContentEditorGameplayArtworkOrder.HasForegroundPlacement(draft.Layers);
                     }
@@ -1769,8 +1770,15 @@ public sealed class ContentPackEditorController : MonoBehaviour
 
             void CreateDefaultLayers(int index)
             {
-                drafts[index].Layers = frames[index].CreateDefaultLayers();
-                drafts[index].UpgradeCompositionLayerVersion();
+                var draft = drafts[index];
+                draft.Layers = frames[index].CreateDefaultLayers();
+                if (shipEffects)
+                    ContentEditorGameplayArtworkOrder.AlignWithSharedPlacement(
+                        record,
+                        artworkLayer,
+                        draft.Layers
+                    );
+                draft.UpgradeCompositionLayerVersion();
             }
 
             void UpgradeCompositionLayers(int index)
