@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using GLTF;
@@ -16,6 +17,9 @@ using UnityGLTF.Plugins;
 /// </summary>
 internal sealed class ContentModelLoader : IDisposable
 {
+    private const uint _glbMagic = 0x46546c67;
+    private const uint _glbJsonChunk = 0x4e4f534a;
+
     private readonly string filePath;
     private readonly GLTFRoot source;
     private readonly bool needsHdrTarget;
@@ -42,6 +46,52 @@ internal sealed class ContentModelLoader : IDisposable
         needsHdrTarget =
             usesTransmission
             || root.ExtensionsUsed?.Contains("KHR_materials_emissive_strength") == true;
+    }
+
+    /// <summary>
+    /// Reads scene names from the GLB's JSON chunk without importing its geometry or textures.
+    /// </summary>
+    /// <param name="path">The local GLB file.</param>
+    /// <returns>The scene names and default index, or null when the metadata is invalid.</returns>
+    internal static (IReadOnlyList<string> Names, int? DefaultIndex)? ReadSceneMetadata(string path)
+    {
+        using FileStream stream = File.OpenRead(path);
+        using BinaryReader reader = new(stream);
+        if (
+            stream.Length < 20
+            || reader.ReadUInt32() != _glbMagic
+            || reader.ReadUInt32() != 2
+            || reader.ReadUInt32() != stream.Length
+        )
+            return null;
+
+        uint length = reader.ReadUInt32();
+        if (
+            reader.ReadUInt32() != _glbJsonChunk
+            || length > int.MaxValue
+            || length > stream.Length - stream.Position
+        )
+            return null;
+
+        SceneDirectory directory = new();
+        try
+        {
+            JsonUtility.FromJsonOverwrite(
+                Encoding.UTF8.GetString(reader.ReadBytes((int)length)),
+                directory
+            );
+        }
+        catch (ArgumentException)
+        {
+            return null;
+        }
+
+        if (directory.scenes is not { Length: > 0 } scenes)
+            return null;
+        return (
+            Array.ConvertAll(scenes, scene => scene?.name),
+            directory.scene >= 0 ? directory.scene : null
+        );
     }
 
     /// <summary>
@@ -245,6 +295,19 @@ internal sealed class ContentModelLoader : IDisposable
                 ContentModelInstance.DestroyHierarchy(template.Result.Model.transform);
         templates.Clear();
         shutdown.Dispose();
+    }
+
+    [Serializable]
+    private sealed class SceneDirectory
+    {
+        public int scene = -1;
+        public SceneName[] scenes;
+    }
+
+    [Serializable]
+    private sealed class SceneName
+    {
+        public string name;
     }
 
     private sealed class SceneTemplate

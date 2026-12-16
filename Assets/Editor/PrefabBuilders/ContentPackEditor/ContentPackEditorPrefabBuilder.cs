@@ -26,8 +26,6 @@ public static class ContentPackEditorPrefabBuilder
     /// </summary>
     public static void Rebuild()
     {
-        CommonUIPrefabBuilder.RebuildSharedControlPrefabs();
-        MenuControlPrefabBuilder.RebuildDropdown();
         GameObject root = new GameObject("ContentPackEditorRoot");
         try
         {

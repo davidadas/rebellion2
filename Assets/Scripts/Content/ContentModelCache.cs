@@ -60,6 +60,24 @@ public sealed class ContentModelCache : IDisposable
     }
 
     /// <summary>
+    /// Gets scene metadata without starting a model import.
+    /// </summary>
+    /// <param name="address">The model's content address.</param>
+    /// <returns>The available scene metadata, or null when it could not be read.</returns>
+    internal (IReadOnlyList<string> Names, int? DefaultIndex)? ReadSceneMetadata(string address)
+    {
+        ThrowIfDisposed();
+        if (
+            loads.TryGetValue(address, out Task<ContentModelLoader> load)
+            && load.IsCompletedSuccessfully
+        )
+            return (load.Result.SceneNames, load.Result.DefaultSceneIndex);
+
+        string filePath = contentAssets.ResolveFile(address, ".glb");
+        return filePath == null ? null : ContentModelLoader.ReadSceneMetadata(filePath);
+    }
+
+    /// <summary>
     /// Checks whether the selected scene has imported mesh geometry.
     /// </summary>
     /// <param name="address">The model's content address.</param>

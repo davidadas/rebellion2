@@ -39,13 +39,35 @@ namespace Rebellion.Content
             CancellationToken cancellationToken
         )
         {
-            int?[] scenes = new int?[_detailLevels.Length];
+            IReadOnlyList<string> names = null;
+            int? defaultIndex = null;
             if (!string.IsNullOrWhiteSpace(model?.ModelPath))
-            {
-                var (names, defaultIndex) = await models.GetScenesAsync(
+                (names, defaultIndex) = await models.GetScenesAsync(
                     model.ModelPath,
                     cancellationToken
                 );
+
+            return SelectDetails(model, allowSprites, names, defaultIndex);
+        }
+
+        /// <summary>
+        /// Applies the detail fallbacks for a model or a set of fighter sprites.
+        /// </summary>
+        /// <param name="model">The ship artwork definition.</param>
+        /// <param name="allowSprites">Whether the ship can use fighter sprites.</param>
+        /// <param name="names">The optional model's scene names in index order.</param>
+        /// <param name="defaultIndex">The model's default scene index, if declared.</param>
+        /// <returns>The chosen artwork in near-to-far order.</returns>
+        internal static (int? SceneIndex, IReadOnlyList<string> Sprites)[] SelectDetails(
+            ShipModel model,
+            bool allowSprites,
+            IReadOnlyList<string> names = null,
+            int? defaultIndex = null
+        )
+        {
+            int?[] scenes = new int?[_detailLevels.Length];
+            if (names != null)
+            {
                 if (names.Count == 0)
                     throw new InvalidOperationException(
                         $"The ship model has no scenes: {model.ModelPath}"

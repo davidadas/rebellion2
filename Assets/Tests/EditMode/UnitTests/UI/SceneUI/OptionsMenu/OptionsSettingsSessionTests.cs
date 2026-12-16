@@ -391,7 +391,7 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         }
 
         [TestCase(UserGameplayOption.PauseAfterEnemyBombardment)]
-        [TestCase(UserGameplayOption.EnableTacticalCombat)]
+        [TestCase(UserGameplayOption.PauseWhenSpaceBattleBegins)]
         public void GameplayChanges_ReturnedToSnapshot_ClearDirtyState(UserGameplayOption option)
         {
             _session.ToggleGameplay(option);
@@ -420,13 +420,13 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         {
             _session.ToggleUserInterface(UserInterfaceOption.ShowUnitCardStats);
             _session.SetGameLaunchSpeed(GameLaunchSpeed.Fast);
-            _session.ToggleGameplay(UserGameplayOption.EnableTacticalCombat);
+            _session.ToggleGameplay(UserGameplayOption.PauseWhenSpaceBattleBegins);
 
             _session.RestoreDefaults(OptionsMenuTab.Gameplay);
 
             Assert.IsTrue(_session.UserInterface.ShowUnitCardStats);
             Assert.AreEqual(GameLaunchSpeed.Unchanged, _session.Gameplay.GameLaunchSpeed);
-            Assert.IsFalse(_session.Gameplay.EnableTacticalCombat);
+            Assert.IsTrue(_session.Gameplay.PauseWhenSpaceBattleBegins);
         }
 
         [Test]

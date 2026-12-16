@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using Rebellion.Game.ShipComponents;
@@ -20,6 +21,7 @@ namespace Rebellion.Tactical.Rendering
         public Material[] Frames { get; } = Array.Empty<Material>();
         public float? DurationSeconds { get; private set; }
         public bool HasModel => _template != null;
+        internal bool IsDrawable => HasModel || Frames.Length != 0;
 
         /// <summary>
         /// Captures one shared animation's frames and image-anchored quad.
@@ -41,24 +43,44 @@ namespace Rebellion.Tactical.Rendering
             if (_modelPath != null)
                 return;
 
+            if (definition.FramePaths is not { Count: > 0 } framePaths)
+                return;
+
+            Texture2D[] textures = new Texture2D[framePaths.Count];
+            for (int index = 0; index < textures.Length; index++)
+            {
+                string path = framePaths[index];
+                try
+                {
+                    textures[index] = assets.GetTexture(path);
+                }
+                catch (Exception exception)
+                    when (exception is ArgumentException or InvalidDataException)
+                {
+                    Debug.LogWarning(
+                        $"Could not load tactical effect frame '{path}'. {exception.Message}"
+                    );
+                    return;
+                }
+
+                if (textures[index] == null)
+                {
+                    Debug.LogWarning($"Could not load tactical effect frame '{path}'.");
+                    return;
+                }
+            }
+
             Mesh = CreateSpriteQuad(
                 "Tactical effect",
                 definition.OriginX,
                 definition.OriginY,
                 definition.Size
             );
-            Frames = new Material[definition.FramePaths?.Count ?? 0];
+            Frames = new Material[textures.Length];
             try
             {
                 for (int index = 0; index < Frames.Length; index++)
-                {
-                    Texture texture =
-                        assets.GetTexture(definition.FramePaths[index])
-                        ?? throw new InvalidOperationException(
-                            $"Tactical effect frame is missing: {definition.FramePaths[index]}"
-                        );
-                    Frames[index] = new Material(shader) { mainTexture = texture };
-                }
+                    Frames[index] = new Material(shader) { mainTexture = textures[index] };
             }
             catch
             {
@@ -120,11 +142,32 @@ namespace Rebellion.Tactical.Rendering
             _template.transform.SetParent(parent, false);
             _template.SetActive(false);
             _template.transform.localScale = Vector3.one * (_size > 0 ? _size : 1);
-            _model = await models.InstantiateAsync(
-                _modelPath,
-                _template.transform,
-                cancellationToken
-            );
+            try
+            {
+                _model = await models.InstantiateAsync(
+                    _modelPath,
+                    _template.transform,
+                    cancellationToken
+                );
+            }
+            catch (Exception exception)
+                when (exception
+                        is IOException
+                            or InvalidDataException
+                            or UnauthorizedAccessException
+                            or ArgumentException
+                            or InvalidOperationException
+                            and not ObjectDisposedException
+                )
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                Debug.LogWarning(
+                    $"Could not load tactical effect model '{_modelPath}'. {exception.Message}"
+                );
+                UnityEngine.Object.Destroy(_template);
+                _template = null;
+                return;
+            }
             float longestClip = 0;
             foreach (Transform node in _template.GetComponentsInChildren<Transform>(true))
                 node.gameObject.layer = layer;
