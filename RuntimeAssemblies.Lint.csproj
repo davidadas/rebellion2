@@ -7,6 +7,7 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <EnableDefaultItems>false</EnableDefaultItems>
     <UnityVersion>6000.4.12f1</UnityVersion>
+    <UnityGltfAssemblyPath Condition="'$(UnityGltfAssemblyPath)' == ''">Library/ScriptAssemblies</UnityGltfAssemblyPath>
     <NoWarn>0169;0649;1701;1702;1591</NoWarn>
     <WarningsAsErrors>CS1573;CS1587;CS8019</WarningsAsErrors>
   </PropertyGroup>
@@ -275,12 +276,12 @@
     >
       <Private>false</Private>
     </Reference>
-    <Reference Include="GLTFSerialization" Condition="Exists('Library/ScriptAssemblies/GLTFSerialization.dll')">
-      <HintPath>Library/ScriptAssemblies/GLTFSerialization.dll</HintPath>
+    <Reference Include="GLTFSerialization" Condition="Exists('$(UnityGltfAssemblyPath)/GLTFSerialization.dll')">
+      <HintPath>$(UnityGltfAssemblyPath)/GLTFSerialization.dll</HintPath>
       <Private>false</Private>
     </Reference>
-    <Reference Include="UnityGLTFScripts" Condition="Exists('Library/ScriptAssemblies/UnityGLTFScripts.dll')">
-      <HintPath>Library/ScriptAssemblies/UnityGLTFScripts.dll</HintPath>
+    <Reference Include="UnityGLTFScripts" Condition="Exists('$(UnityGltfAssemblyPath)/UnityGLTFScripts.dll')">
+      <HintPath>$(UnityGltfAssemblyPath)/UnityGLTFScripts.dll</HintPath>
       <Private>false</Private>
     </Reference>
   </ItemGroup>
@@ -294,8 +295,10 @@
     <Compile Include="Assets/Input/**/*.cs" />
     <!-- The portable lint runner borrows Unity's built-in package DLLs before external packages
          are compiled. The Unity compiler and the repository analyzers still check these adapters. -->
-    <Compile Remove="Assets/Scripts/Content/ContentModelLoader.cs;Assets/Scripts/Content/GltfMaterialVariants.cs"
-      Condition="!Exists('Library/ScriptAssemblies/UnityGLTFScripts.dll')" />
+    <Compile
+      Remove="Assets/Scripts/Content/ContentModelInstance.cs;Assets/Scripts/Content/ContentModelLoader.cs;Assets/Scripts/Content/ContentSceneImporter.cs;Assets/Scripts/Content/GltfMaterialVariants.cs"
+      Condition="!Exists('$(UnityGltfAssemblyPath)/UnityGLTFScripts.dll') Or !Exists('$(UnityGltfAssemblyPath)/GLTFSerialization.dll')"
+    />
     <Compile Remove="Assets/Scripts/Core/AppBootstrap.cs" />
     <Compile Remove="Assets/Scripts/Core/GameRuntime.cs" />
   </ItemGroup>
