@@ -3631,15 +3631,22 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 ? preferredBase
                 : normalFields.FirstOrDefault(field => field.MemberName == "DisplayImagePath")
                     ?? normalFields.FirstOrDefault();
-        if (
-            baseField == null
-            || !TryGetArtworkDimensions(preferredBase ?? baseField, out Vector2Int dimensions)
-        )
+        ContentPackEditorField artworkFrame = preferredBase ?? baseField;
+        if (baseField == null || !TryGetArtworkDimensions(artworkFrame, out Vector2Int dimensions))
             return y;
 
         ContentPackEditorField transit = stateFields.FirstOrDefault(field =>
             field.MemberName == members.Travel
         );
+        ContentPackEditorField transitArtwork = transit;
+        if (
+            selectedRecord.Kind == "SpecialForce"
+            && artworkStateSize == 0
+            && string.IsNullOrEmpty(transitArtwork?.Value)
+        )
+            transitArtwork = stateFields.FirstOrDefault(field =>
+                field.MemberName == "InTransitImagePath"
+            );
         bool officer = selectedRecord.Kind == "Officer";
         bool largeOfficerCard = officer && artworkStateSize == 1;
         ContentPackEditorField damage = stateFields.FirstOrDefault(field =>
@@ -3647,6 +3654,15 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         );
         if (!largeOfficerCard)
             damage ??= stateFields.FirstOrDefault(field => field.MemberName == "InjuredImagePath");
+        if (
+            selectedRecord.Kind is "CapitalShip" or "Starfighter"
+            && (transit ?? damage) is { } shipState
+            && TryGetArtworkDimensions(shipState, out Vector2Int stateDimensions)
+        )
+        {
+            artworkFrame = shipState;
+            dimensions = stateDimensions;
+        }
         ContentPackEditorField captured = largeOfficerCard
             ? null
             : stateFields.FirstOrDefault(field => field.MemberName == "CapturedOverlayImagePath");
@@ -3719,7 +3735,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
 
         Texture2D baseTexture = ResolveArtworkTexture(baseField);
         var gameplayBackground = showStateArtworkBackground
-            ? GetGameplayArtworkBackground(preferredBase ?? baseField)
+            ? GetGameplayArtworkBackground(artworkFrame)
             : default;
         const int gap = 16;
         GetInspectorContentBounds(width, out float contentLeft, out float contentWidth);
@@ -3732,6 +3748,10 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         Vector2Int size = GetArtworkGallerySize(columnWidth, dimensions);
         float x = contentLeft;
         int rowHeight = 0;
+        bool ship = selectedRecord.Kind is "CapitalShip" or "Starfighter";
+        bool stretchEntity = selectedRecord.Kind == "CapitalShip" && artworkStateSize == 1;
+        Rect? fullEntityUv = stretchEntity ? new Rect(0, 0, 1, 1) : null;
+        Rect? fullOverlayUv = ship ? new Rect(0, 0, 1, 1) : null;
         IReadOnlyList<GameplayArtworkLayer> order = ContentEditorGameplayArtworkEditor.ReadOrder(
             selectedRecord
         );
@@ -3758,7 +3778,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 officerTransit && !largeOfficerCard ? officerTravelArtwork : null;
             Texture2D[] overlays = layers
                 .Where(field => !officerTransit || field != transit)
-                .Select(field => ResolveArtworkTexture(field))
+                .Select(field => ResolveArtworkTexture(field == transit ? transitArtwork : field))
                 .Where(texture => texture != null)
                 .ToArray();
             bool hasStateArtwork = overlays.Length > 0;
@@ -3766,7 +3786,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 gameplayBackground.Texture
                 ?? GetArtworkBackground(new[] { baseField }, background, compactBackground);
             Texture2D stateEntity = baseTexture;
-            if (inTransit && selectedRecord.Kind is "Officer" or "Regiment")
+            if (inTransit && selectedRecord.Kind is "Officer" or "Regiment" or "SpecialForce")
                 stateBackground = travelBackground;
             if (officerTransit && largeOfficerCard)
                 stateBackground = officerTravelArtwork ?? travelBackground;
@@ -3780,11 +3800,6 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                         stateEntity = overlays[0];
                         overlays = Array.Empty<Texture2D>();
                     }
-                }
-                else if (selectedRecord.Kind == "SpecialForce")
-                {
-                    stateBackground = overlays.FirstOrDefault() ?? travelBackground;
-                    overlays = Array.Empty<Texture2D>();
                 }
                 else if (regiment)
                     stateBackground = defenseTravel;
@@ -3801,13 +3816,15 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 stateEntity,
                 overlays,
                 ref imageIndex,
-                fitEntity: selectedRecord.Kind == "Officer",
+                fitEntity: selectedRecord.Kind == "Officer" || (ship && !stretchEntity),
                 dropField: action,
                 backgroundUv: stateBackground == gameplayBackground.Texture
                 && stateBackground != null
                     ? gameplayBackground.Uv
                     : new Rect(0, 0, 1, 1),
-                transitOverlay: transitOverlay
+                transitOverlay: transitOverlay,
+                entityUv: fullEntityUv,
+                overlayUv: fullOverlayUv
             );
             if (
                 stateEntity == null
@@ -3818,7 +3835,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 PlaceArtworkPlaceholder("Empty image slot", labelIndex++, x, imageY, size.x);
             var overlayRoles = layers
                 .Where(field =>
-                    (!officerTransit || field != transit) && ResolveArtworkTexture(field) != null
+                    (!officerTransit || field != transit)
+                    && ResolveArtworkTexture(field == transit ? transitArtwork : field) != null
                 )
                 .Select(field =>
                     field == captured ? GameplayArtworkLayer.Captured
@@ -4078,6 +4096,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// <param name="dropField">The editable image slot represented by this preview, when available.</param>
     /// <param name="backgroundUv">The gameplay-window region behind this image, when applicable.</param>
     /// <param name="transitOverlay">The optional fitted travel artwork behind the normal entity image.</param>
+    /// <param name="entityUv">An explicit unit-artwork crop or stretch.</param>
+    /// <param name="overlayUv">An explicit crop or stretch shared by the state overlays.</param>
     private void PlaceArtworkComposition(
         string name,
         int x,
@@ -4092,7 +4112,9 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         bool fitEntity = false,
         ContentPackEditorField dropField = null,
         Rect? backgroundUv = null,
-        Texture2D transitOverlay = null
+        Texture2D transitOverlay = null,
+        Rect? entityUv = null,
+        Rect? overlayUv = null
     )
     {
         RawImage backing = GetArtworkPreviewImage(ref imageIndex, name + "-Backing");
@@ -4141,7 +4163,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             y,
             width,
             height,
-            ref imageIndex
+            ref imageIndex,
+            entityUv
         );
         for (int index = 0; index < overlays.Count; index++)
         {
@@ -4154,7 +4177,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 y,
                 width,
                 height,
-                ref imageIndex
+                ref imageIndex,
+                overlayUv
             );
         }
     }

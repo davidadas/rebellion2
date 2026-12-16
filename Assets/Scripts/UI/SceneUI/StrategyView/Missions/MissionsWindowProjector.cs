@@ -183,7 +183,8 @@ internal sealed class MissionsWindowProjector
                     _white,
                     backgroundTexture,
                     uiContext.GetEntityTexture(node, true),
-                    isInTransit ? uiContext.GetEntityStatusTexture(node, true) : null
+                    isInTransit ? uiContext.GetEntityStatusTexture(node, true) : null,
+                    GameplayArtworkLayout.GetUnitOrder(node)
                 )
             );
         }

@@ -6,6 +6,9 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Xml.Linq;
 using NUnit.Framework;
+using Rebellion.Game.Units;
+using Rebellion.SceneGraph;
+using Rebellion.Util.Serialization;
 using UnityEngine;
 
 namespace Rebellion.Tests.ContentEditor
@@ -236,6 +239,158 @@ namespace Rebellion.Tests.ContentEditor
         }
 
         [Test]
+        public async Task ApplyAsync_PositionedTravel_SaveAndReopenRetainsPlacementAsync()
+        {
+            ContentPackEditorField field = selected.GetField("InTransitSmallImagePath");
+            using var source = ContentEditorArtworkEffectGenerator.CreateEditableFrame(
+                normal,
+                new Vector2Int(297, 113),
+                ContentEditorArtworkEffectStyle.ShipTravel,
+                5,
+                false,
+                null,
+                effect
+            );
+            List<ContentEditorArtworkLayer> layers = source.CreateDefaultLayers();
+            int effectIndex = layers.FindIndex(layer =>
+                layer.Role == ContentEditorArtworkLayerRole.Effect
+            );
+            ContentEditorArtworkLayer positioned = layers[effectIndex];
+            positioned.Offset = new Vector2(31f / 297, -17f / 113);
+            layers[effectIndex] = positioned;
+
+            await ApplyAsync(
+                new[]
+                {
+                    new ContentEditorShipArtworkVariants(
+                        field,
+                        source,
+                        new ContentEditorArtworkRecipe { Layers = layers }
+                    ),
+                }
+            );
+            ContentPackEditorStorage.Save(project);
+
+            using var reopened = ContentPackEditorStorage.OpenFolder(
+                contentRoot,
+                project.PackRootPath
+            );
+            ContentPackEditorRecord ship = reopened
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .Single(record => record.Kind == selected.Kind && record.ID == selected.ID);
+            ContentPackEditorField reopenedField = ship.GetField(field.MemberName);
+            ContentEditorArtworkRecipe recipe = ContentEditorArtworkRecipe.ReadForOutput(
+                ContentPackEditorStorage.ReadGeneratedLayers(reopened, reopenedField),
+                field.MemberName,
+                0,
+                3,
+                true
+            );
+            ContentEditorArtworkLayer reopenedLayer = recipe.Layers.First(layer =>
+                layer.Role == ContentEditorArtworkLayerRole.Effect
+            );
+
+            Assert.That(reopenedLayer.Offset.x, Is.EqualTo(positioned.Offset.x));
+            Assert.That(reopenedLayer.Offset.y, Is.EqualTo(positioned.Offset.y));
+            using var reopenedFrame = ContentEditorArtworkEffectGenerator.CreateEditableFrame(
+                normal,
+                new Vector2Int(297, 113),
+                ContentEditorArtworkEffectStyle.ShipTravel,
+                0,
+                false,
+                null,
+                loadLayerSource: address =>
+                    File.ReadAllBytes(Path.Combine(reopened.PackRootPath, address.Substring(5)))
+            );
+            CollectionAssert.AreEqual(
+                File.ReadAllBytes(ImagePath(reopened, reopenedField)),
+                reopenedFrame.Bake(recipe.Layers)
+            );
+        }
+
+        [Test]
+        public async Task ApplyAsync_ReopenedMixedTravelLayers_PreservesRearMaskAfterMoveAsync()
+        {
+            const string member = "InTransitSmallImagePath";
+            var size = new Vector2Int(297, 113);
+            var field = selected.GetField(member);
+            using var source = ContentEditorArtworkEffectGenerator.CreateEditableFrame(
+                normal,
+                size,
+                ContentEditorArtworkEffectStyle.ShipTravel,
+                5,
+                false,
+                null,
+                effect
+            );
+            var layers = source.CreateDefaultLayers();
+            var front = layers.First(layer => layer.Role == ContentEditorArtworkLayerRole.Effect);
+            front.Offset = new Vector2(.75f, 0);
+            layers.Add(front);
+            await ApplyAsync(
+                new[]
+                {
+                    new ContentEditorShipArtworkVariants(
+                        field,
+                        source,
+                        new ContentEditorArtworkRecipe { Layers = layers }
+                    ),
+                }
+            );
+            ContentPackEditorStorage.Save(project);
+
+            using var reopened = ContentPackEditorStorage.OpenFolder(
+                contentRoot,
+                project.PackRootPath
+            );
+            var ship = reopened
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .Single(record => record.Kind == selected.Kind && record.ID == selected.ID);
+            var recipe = ContentEditorArtworkRecipe.ReadForOutput(
+                ContentPackEditorStorage.ReadGeneratedLayers(reopened, ship.GetField(member)),
+                member,
+                0,
+                3,
+                true
+            );
+            ContentEditorGameplayArtworkOrder.AlignWithSharedPlacement(
+                ship,
+                GameplayArtworkLayer.Travel,
+                recipe.Layers
+            );
+            int frontIndex = recipe.Layers.FindLastIndex(layer =>
+                layer.Role == ContentEditorArtworkLayerRole.Effect
+            );
+            front = recipe.Layers[frontIndex];
+            front.Offset += new Vector2(1f / size.x, 0);
+            recipe.Layers[frontIndex] = front;
+
+            using var frame = ContentEditorArtworkEffectGenerator.CreateEditableFrame(
+                normal,
+                size,
+                ContentEditorArtworkEffectStyle.ShipTravel,
+                0,
+                false,
+                null,
+                loadLayerSource: address =>
+                    File.ReadAllBytes(Path.Combine(reopened.PackRootPath, address.Substring(5)))
+            );
+            Texture2D image = new(2, 2);
+            try
+            {
+                Assert.IsTrue(ImageConversion.LoadImage(image, frame.Bake(recipe.Layers)));
+                Assert.That(image.GetPixel(size.x / 5, size.y / 2).a, Is.LessThan(.01f));
+                Assert.That(image.GetPixel(size.x * 4 / 5, size.y / 2).b, Is.GreaterThan(.9f));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(image);
+            }
+        }
+
+        [Test]
         public async Task ApplyAsync_ActiveSmallCardLayers_ScalesPositionsAndSizesAcrossCardVariantsAsync()
         {
             WriteImage(
@@ -352,6 +507,66 @@ namespace Rebellion.Tests.ContentEditor
         }
 
         [Test]
+        public async Task ApplyAsync_ForegroundDamage_PromotesDamageWithTheArtworkEditAsync()
+        {
+            var templates = Members()
+                .Where(member => member.Contains("Damaged"))
+                .Select(ForegroundTemplate)
+                .ToArray();
+
+            await ApplyAsync(templates);
+
+            CollectionAssert.AreEqual(
+                new[] { "Travel", "Captured", "Entity", "Damage" },
+                selected.GetField(nameof(BaseGameEntity.ArtworkLayerOrder)).Values
+            );
+            ContentPackEditorStorage.Save(project);
+            string definitionPath = Path.Combine(
+                project.PackRootPath,
+                selected.Catalog.Document.Address.Substring("Pack/".Length)
+            );
+            var serializer = new GameSerializer(
+                typeof(CapitalShip[]),
+                new GameSerializerSettings { RootName = "CapitalShips" }
+            );
+            using var reader = new StringReader(File.ReadAllText(definitionPath));
+            CapitalShip[] loaded = (CapitalShip[])serializer.Deserialize(reader);
+            CollectionAssert.AreEqual(
+                new[]
+                {
+                    GameplayArtworkLayer.Travel,
+                    GameplayArtworkLayer.Captured,
+                    GameplayArtworkLayer.Entity,
+                    GameplayArtworkLayer.Damage,
+                },
+                loaded.Single(ship => ship.TypeID == selected.ID).ArtworkLayerOrder
+            );
+            Assert.IsTrue(project.Undo());
+            ContentPackEditorRecord restored = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .Single(record => record.Kind == selected.Kind && record.ID == selected.ID);
+            Assert.IsNull(restored.Element.Element("ArtworkLayerOrder"));
+            Assert.IsFalse(project.CanUndo);
+        }
+
+        [Test]
+        public async Task ApplyAsync_ForegroundTravel_PromotesTravelWithTheArtworkEditAsync()
+        {
+            var templates = Members()
+                .Where(member => member.Contains("InTransit"))
+                .Select(ForegroundTemplate)
+                .ToArray();
+
+            await ApplyAsync(templates);
+
+            CollectionAssert.AreEqual(
+                new[] { "Damage", "Captured", "Entity", "Travel" },
+                selected.GetField(nameof(BaseGameEntity.ArtworkLayerOrder)).Values
+            );
+        }
+
+        [Test]
         public async Task ApplyAsync_BackgroundAboveEffects_UsesEachRecipientsBackdropAsync()
         {
             Texture2D donor = new(4, 4);
@@ -387,6 +602,10 @@ namespace Rebellion.Tests.ContentEditor
                     new[] { template },
                     _ => normal,
                     _ => (recipient, new Rect(0, 0, 1, 1))
+                );
+                CollectionAssert.AreEqual(
+                    new[] { "Travel", "Captured", "Entity", "Damage" },
+                    selected.GetField(nameof(BaseGameEntity.ArtworkLayerOrder)).Values
                 );
                 Texture2D output = new(2, 2);
                 try
@@ -573,6 +792,42 @@ namespace Rebellion.Tests.ContentEditor
                     layers.Add(subjectLayer);
                 }
             }
+            return new ContentEditorShipArtworkVariants(
+                field,
+                frame,
+                new ContentEditorArtworkRecipe { Layers = layers }
+            );
+        }
+
+        /// <summary>
+        /// Captures an effect explicitly drawn in front of the ship.
+        /// </summary>
+        /// <param name="member">The effect artwork slot.</param>
+        /// <returns>The foreground-effect template.</returns>
+        private ContentEditorShipArtworkVariants ForegroundTemplate(string member)
+        {
+            ContentPackEditorField field = selected.GetField(member);
+            using var frame = ContentEditorArtworkEffectGenerator.CreateEditableFrame(
+                normal,
+                new Vector2Int(297, 113),
+                member.Contains("InTransit")
+                    ? ContentEditorArtworkEffectStyle.ShipTravel
+                    : ContentEditorArtworkEffectStyle.Damage,
+                5,
+                false,
+                null,
+                effect
+            );
+            List<ContentEditorArtworkLayer> layers = frame.CreateDefaultLayers();
+            int subject = layers.FindIndex(layer =>
+                layer.Role == ContentEditorArtworkLayerRole.Subject
+            );
+            ContentEditorArtworkLayer subjectLayer = layers[subject];
+            layers.RemoveAt(subject);
+            layers.Insert(
+                layers.FindIndex(layer => layer.Role == ContentEditorArtworkLayerRole.Effect),
+                subjectLayer
+            );
             return new ContentEditorShipArtworkVariants(
                 field,
                 frame,

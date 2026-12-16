@@ -6,6 +6,7 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Xml;
+using Rebellion.SceneGraph;
 using Rebellion.Util.Logging;
 using UnityEngine;
 
@@ -1423,6 +1424,10 @@ public sealed class ContentPackEditorController : MonoBehaviour
                 style
                 is ContentEditorArtworkEffectStyle.ShipTravel
                     or ContentEditorArtworkEffectStyle.Damage;
+            GameplayArtworkLayer artworkLayer =
+                effect == ContentEditorArtworkEffect.Travel
+                    ? GameplayArtworkLayer.Travel
+                    : GameplayArtworkLayer.Damage;
             Texture2D previewBackground =
                 style == ContentEditorArtworkEffectStyle.RegimentTravel
                     ? view.GetTroopTransitBackground()
@@ -1445,6 +1450,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
             var drafts = new ContentEditorArtworkRecipe[outputs.Length];
             var savedRecipes = new string[outputs.Length];
             var frames = new ContentEditorArtworkEffectGenerator.EditableFrame[outputs.Length];
+            var initialPlacement = new bool?[outputs.Length];
             ContentEditorArtworkEffectGenerator.EditableFrame[] currentFrames = null;
             ContentEditorTravelPattern[] travelPatterns = null;
             Dictionary<string, byte[]> pendingLayerSources = new(StringComparer.Ordinal);
@@ -1483,6 +1489,17 @@ public sealed class ContentPackEditorController : MonoBehaviour
                     {
                         UpgradeCompositionLayers(index);
                         upgradedComposition = true;
+                    }
+                    if (shipEffects)
+                    {
+                        if (!initialize)
+                            ContentEditorGameplayArtworkOrder.AlignWithSharedPlacement(
+                                record,
+                                artworkLayer,
+                                draft.Layers
+                            );
+                        initialPlacement[index] =
+                            ContentEditorGameplayArtworkOrder.HasForegroundPlacement(draft.Layers);
                     }
                     if (output.Existing != null || index != initialFrame)
                         savedRecipes[index] = upgradedComposition
@@ -1749,8 +1766,15 @@ public sealed class ContentPackEditorController : MonoBehaviour
 
             void CreateDefaultLayers(int index)
             {
-                drafts[index].Layers = frames[index].CreateDefaultLayers();
-                drafts[index].UpgradeCompositionLayerVersion();
+                var draft = drafts[index];
+                draft.Layers = frames[index].CreateDefaultLayers();
+                if (shipEffects)
+                    ContentEditorGameplayArtworkOrder.AlignWithSharedPlacement(
+                        record,
+                        artworkLayer,
+                        draft.Layers
+                    );
+                draft.UpgradeCompositionLayerVersion();
             }
 
             void UpgradeCompositionLayers(int index)
@@ -1902,6 +1926,14 @@ public sealed class ContentPackEditorController : MonoBehaviour
 
             int LayerInsertionIndex(ContentEditorArtworkRecipe recipe)
             {
+                if (shipEffects)
+                    return ContentEditorGameplayArtworkOrder.GetEffectInsertionIndex(
+                        recipe.Layers,
+                        initialPlacement[activeOutput]
+                            ?? ContentEditorGameplayArtworkOrder.HasForegroundPlacement(
+                                recipe.Layers
+                            )
+                    );
                 int facility = frames[activeOutput].FacilityLayerIndex;
                 int foreground =
                     facility < 0 ? -1 : recipe.Layers.FindIndex(item => item.Source == facility);
@@ -2097,6 +2129,23 @@ public sealed class ContentPackEditorController : MonoBehaviour
 
             void Save()
             {
+                if (
+                    !generate
+                    && shipEffects
+                    && Enumerable
+                        .Range(0, drafts.Length)
+                        .Any(index =>
+                            HasChanges(index)
+                            && initialPlacement[index].HasValue
+                            && initialPlacement[index].Value
+                                != ContentEditorGameplayArtworkOrder.HasForegroundPlacement(
+                                    drafts[index].Layers
+                                )
+                        )
+                )
+                    throw new InvalidOperationException(
+                        "Layer placement is shared by every card size. Use Apply to all cards to move this effect in front of or behind the ship."
+                    );
                 var images = new List<(ContentPackEditorField Field, byte[] Png, string Layers)>();
                 HashSet<string> layerSourcesToSave = new(StringComparer.Ordinal);
                 for (int index = 0; index < outputs.Length; index++)
@@ -2269,15 +2318,21 @@ public sealed class ContentPackEditorController : MonoBehaviour
                         (frame, index) =>
                         {
                             bool missing = outputs[index].Existing == null;
-                            IReadOnlyList<ContentEditorArtworkLayer> layers = missing
+                            List<ContentEditorArtworkLayer> layers = missing
                                 ? frame
                                     .CreateDefaultLayers()
                                     .Where(layer =>
                                         layer.Role != ContentEditorArtworkLayerRole.Effect
                                         || layer.Source == frame.FacilityLayerIndex
                                     )
-                                    .ToArray()
+                                    .ToList()
                                 : frame.CreateDefaultLayers();
+                            if (shipEffects)
+                                ContentEditorGameplayArtworkOrder.AlignWithSharedPlacement(
+                                    record,
+                                    artworkLayer,
+                                    layers
+                                );
                             return MakePreview(frame, index, layers, CurrentDraft(), missing);
                         }
                     )
