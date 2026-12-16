@@ -183,6 +183,36 @@ namespace Rebellion.Tests.PlayMode.ContentEditor.UI
         }
 
         [UnityTest]
+        public IEnumerator Show_AnimatedHullWithNoFarPlane_RemainsInsideTheCameraRange()
+        {
+            CacheFixture.WriteTriangle(
+                root,
+                camera: true,
+                cameraFarClip: null,
+                hullTravelDepth: 40f
+            );
+            using ContentAssets assets = new(new ContentFileResolver(root, root));
+            var loading = PreviewFixture.ShowAsync(preview, assets, "Pack/triangle");
+            while (!loading.IsCompleted)
+                yield return null;
+            loading.GetAwaiter().GetResult();
+            cameras.value = 1;
+            float originalFar = camera.farClipPlane;
+            clips.value = 1;
+            var animation = rig.GetComponentInChildren<Animation>();
+            animation["Pulse"].speed = 0;
+            animation["Pulse"].time = 0.5f;
+            animation.Sample();
+            yield return null;
+            yield return null;
+
+            Vector3 hull = rig.GetComponentInChildren<MeshFilter>().transform.position;
+            float depth = camera.WorldToViewportPoint(hull).z;
+            Assert.That(depth, Is.GreaterThan(originalFar));
+            Assert.That(depth, Is.LessThan(camera.farClipPlane));
+        }
+
+        [UnityTest]
         public IEnumerator Show_EmbeddedCameraRoll_KeepsHullInFrontDuringAndAfterPlayback()
         {
             CacheFixture.WriteTriangle(root, camera: true, animateCamera: true);

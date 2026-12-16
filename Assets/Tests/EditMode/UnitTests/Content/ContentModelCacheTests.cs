@@ -418,6 +418,8 @@ namespace Rebellion.Tests.Content
         /// <param name="cameraFarClip">The authored far clip, or null to omit the property.</param>
         /// <param name="animateCamera">Adds a camera roll clip.</param>
         /// <param name="useDefaultMaterial">Omits the primitive's material binding.</param>
+        /// <param name="hullTravelDepth">Adds a clip moving the hull away from the camera.</param>
+        /// <param name="morph">Adds a position morph to the single primitive.</param>
         public static void WriteTriangle(
             string root,
             bool meshInScene = true,
@@ -431,7 +433,9 @@ namespace Rebellion.Tests.Content
             float cameraNearClip = 0.01f,
             float? cameraFarClip = 100f,
             bool animateCamera = false,
-            bool useDefaultMaterial = false
+            bool useDefaultMaterial = false,
+            float? hullTravelDepth = null,
+            bool morph = false
         )
         {
             string description =
@@ -440,9 +444,22 @@ namespace Rebellion.Tests.Content
                 description = description.Replace("\"mesh\":0", "\"name\":\"Empty\"");
             if (useDefaultMaterial)
                 description = description.Replace(",\"material\":0", "");
+            if (morph)
+                description = description.Replace(
+                    "\"attributes\":{\"POSITION\":0,\"NORMAL\":1}",
+                    "\"attributes\":{\"POSITION\":0,\"NORMAL\":1},\"targets\":[{\"POSITION\":0}]"
+                );
             const int triangleBytes = 72;
             int bufferLength = triangleBytes;
-            if (extended || variants || camera || lod || animateMaterial || alternateScene)
+            if (
+                extended
+                || variants
+                || camera
+                || lod
+                || animateMaterial
+                || alternateScene
+                || hullTravelDepth.HasValue
+            )
             {
                 JObject model = JObject.Parse(description);
                 JArray extensions = new();
@@ -509,7 +526,7 @@ namespace Rebellion.Tests.Content
                         new JObject { ["nodes"] = new JArray(otherHull) }
                     );
                 }
-                if (animateMaterial || alternateScene || animateCamera)
+                if (animateMaterial || alternateScene || animateCamera || hullTravelDepth.HasValue)
                 {
                     int outputBytes =
                         animateMaterial ? 8
@@ -609,7 +626,7 @@ namespace Rebellion.Tests.Content
                 }
             )
                 writer.Write(coordinate);
-            if (animateMaterial || alternateScene || animateCamera)
+            if (animateMaterial || alternateScene || animateCamera || hullTravelDepth.HasValue)
             {
                 writer.Write(0f);
                 writer.Write(1f);
@@ -627,6 +644,7 @@ namespace Rebellion.Tests.Content
                             Mathf.Sin(0.1f),
                             Mathf.Cos(0.1f),
                         }
+                    : hullTravelDepth is float depth ? new[] { 0f, 0f, 0f, 0f, 0f, -depth }
                     : new[] { 0f, 3f, 0f, 0f, 4f, 0f }
                 )
                     writer.Write(value);

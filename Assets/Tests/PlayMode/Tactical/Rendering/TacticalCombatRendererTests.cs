@@ -897,6 +897,60 @@ namespace Rebellion.Tests.Tactical.Rendering
         }
 
         [UnityTest]
+        public IEnumerator PrepareAsync_MorphOnlyCapital_PresentsSelectableHull(
+            [Values(false, true)] bool replica
+        )
+        {
+            string root = Path.Combine(Path.GetTempPath(), $"morph-capital-{Guid.NewGuid():N}");
+            Directory.CreateDirectory(root);
+            try
+            {
+                Rebellion.Tests.Content.ContentModelCacheTests.WriteTriangle(root, morph: true);
+                var resolver = new ContentFileResolver(
+                    _pack.FileResolver.ContentRootPath,
+                    root,
+                    fallbackPackRootPaths: _pack.FileResolver.PackRootPaths
+                );
+                TacticalCombatSession encounter = CreateEncounter(_pack.GameData);
+                if (replica)
+                    encounter.ConfigureSynchronizedReplica();
+                CombatUnit unit = encounter.GetUnit("ALCS008");
+                var ship = (CapitalShip)unit.Unit;
+                ship.Model.ModelPath = "Pack/triangle";
+                ship.Components.Hardpoints.Clear();
+                PresentationDriver driver = new(encounter);
+                yield return PrepareController(encounter, driver, resolver: resolver);
+
+                Assert.That(driver.PreparationCount, Is.EqualTo(1));
+                Transform rootTransform = view
+                    .Renderer.GetComponentsInChildren<Transform>(true)
+                    .Single(item => item.name == unit.InstanceID);
+                SkinnedMeshRenderer hull =
+                    rootTransform.GetComponentInChildren<SkinnedMeshRenderer>();
+                Assert.That(hull, Is.Not.Null);
+                Camera camera = view.Renderer.Camera;
+                camera.transform.SetPositionAndRotation(
+                    hull.transform.position - hull.transform.forward * 5f,
+                    hull.transform.rotation
+                );
+                Assert.That(
+                    view.Renderer.TryPickNeighborhood(
+                        new Vector2(.5f, .5f),
+                        false,
+                        out CombatUnit hit,
+                        out _
+                    ),
+                    Is.True
+                );
+                Assert.That(hit, Is.SameAs(unit));
+            }
+            finally
+            {
+                Directory.Delete(root, true);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator Advance_SharedCompletion_WaitsForAgreementAndCompletesOnce()
         {
             TacticalCombatSession encounter = CreateEncounter(_pack.GameData);
@@ -3459,16 +3513,18 @@ namespace Rebellion.Tests.Tactical.Rendering
         /// <param name="complete">The callback for battle completion.</param>
         /// <param name="inputSettings">The settings used by the camera.</param>
         /// <param name="planetImagePath">The encounter's optional planet image.</param>
+        /// <param name="resolver">An optional resolver with test artwork overrides.</param>
         /// <returns>The asynchronous preparation sequence.</returns>
         private IEnumerator PrepareController(
             TacticalCombatSession encounter,
             ITacticalCombatPresentationDriver driver = null,
             Action<TacticalCombatSession> complete = null,
             UserInputSettings inputSettings = null,
-            string planetImagePath = _planetImagePath
+            string planetImagePath = _planetImagePath,
+            ContentFileResolver resolver = null
         )
         {
-            assets = new ContentAssets(_pack.FileResolver);
+            assets = new ContentAssets(resolver ?? _pack.FileResolver);
             models = new ContentModelCache(assets);
             GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(
                 "Assets/Prefabs/UI/StrategyView/TacticalCombat.prefab"

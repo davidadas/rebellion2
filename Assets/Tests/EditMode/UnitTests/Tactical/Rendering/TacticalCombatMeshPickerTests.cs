@@ -44,8 +44,39 @@ namespace Rebellion.Tests.Tactical.Rendering
         [TearDown]
         public void TearDown()
         {
+            picker.Dispose();
             Object.DestroyImmediate(root);
             Object.DestroyImmediate(mesh);
+        }
+
+        [Test]
+        public void Pick_MorphedSurface_UsesTheDisplayedVertices()
+        {
+            CombatUnit expected = AddUnit("morph", 5);
+            GameObject model = root.transform.GetChild(0).gameObject;
+            Object.DestroyImmediate(model.GetComponent<MeshFilter>());
+            Object.DestroyImmediate(model.GetComponent<MeshRenderer>());
+            mesh.AddBlendShapeFrame(
+                "Shift",
+                100f,
+                new[] { Vector3.right * 3, Vector3.right * 3, Vector3.right * 3 },
+                new Vector3[3],
+                new Vector3[3]
+            );
+            var renderer = model.AddComponent<SkinnedMeshRenderer>();
+            renderer.sharedMesh = mesh;
+            renderer.localBounds = new Bounds(new Vector3(1.5f, 0, 0), new Vector3(5, 2, 1));
+            renderer.SetBlendShapeWeight(0, 100);
+            picker = new TacticalCombatMeshPicker();
+            picker.Register(model, expected);
+            float distance = 100;
+
+            CombatUnit selected = picker.Pick(
+                new Ray(Vector3.right * 3, Vector3.forward),
+                ref distance
+            );
+
+            Assert.That(selected, Is.SameAs(expected));
         }
 
         [Test]

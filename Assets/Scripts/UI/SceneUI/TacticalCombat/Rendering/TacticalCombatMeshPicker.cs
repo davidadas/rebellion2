@@ -8,10 +8,11 @@ namespace Rebellion.Tactical.Rendering
     /// <summary>
     /// Resolves battle-unit selection against registered, visible model faces.
     /// </summary>
-    internal sealed class TacticalCombatMeshPicker
+    internal sealed class TacticalCombatMeshPicker : IDisposable
     {
         private readonly Dictionary<Mesh, Geometry> _geometry = new();
         private readonly List<Entry> _entries = new();
+        private Mesh _bakedMesh;
 
         /// <summary>
         /// Captures shared mesh geometry once while a unit's presentation is prepared.
@@ -35,15 +36,44 @@ namespace Rebellion.Tactical.Rendering
                 MeshRenderer renderer = filter.GetComponent<MeshRenderer>();
                 if (mesh == null || renderer == null)
                     continue;
-                if (!_geometry.TryGetValue(mesh, out Geometry geometry))
-                {
-                    geometry = new Geometry(mesh.vertices, mesh.triangles);
-                    _geometry.Add(mesh, geometry);
-                }
                 _entries.Add(
-                    new Entry(unit, renderer, geometry, details.GetValueOrDefault(renderer))
+                    new Entry(
+                        unit,
+                        renderer,
+                        GetGeometry(mesh),
+                        details.GetValueOrDefault(renderer)
+                    )
                 );
             }
+            foreach (
+                SkinnedMeshRenderer renderer in root.GetComponentsInChildren<SkinnedMeshRenderer>(
+                    true
+                )
+            )
+                if (renderer.sharedMesh is { } mesh)
+                    _entries.Add(
+                        new Entry(
+                            unit,
+                            renderer,
+                            GetGeometry(mesh),
+                            details.GetValueOrDefault(renderer)
+                        )
+                    );
+        }
+
+        /// <summary>
+        /// Caches the topology and undeformed positions shared by instances of a mesh.
+        /// </summary>
+        /// <param name="mesh">The source mesh.</param>
+        /// <returns>The cached geometry.</returns>
+        private Geometry GetGeometry(Mesh mesh)
+        {
+            if (!_geometry.TryGetValue(mesh, out Geometry geometry))
+            {
+                geometry = new Geometry(mesh.vertices, mesh.triangles);
+                _geometry.Add(mesh, geometry);
+            }
+            return geometry;
         }
 
         /// <summary>
@@ -58,7 +88,7 @@ namespace Rebellion.Tactical.Rendering
             CombatUnit selected = null;
             foreach (Entry entry in _entries)
             {
-                MeshRenderer renderer = entry.Renderer;
+                Renderer renderer = entry.Renderer;
                 if (
                     !renderer.enabled
                     || renderer.forceRenderingOff
@@ -70,7 +100,12 @@ namespace Rebellion.Tactical.Rendering
                     continue;
                 Vector3 origin = renderer.transform.InverseTransformPoint(ray.origin);
                 Vector3 direction = renderer.transform.InverseTransformVector(ray.direction);
-                Vector3[] vertices = entry.Geometry.Vertices;
+                IReadOnlyList<Vector3> vertices = entry.Geometry.Vertices;
+                if (renderer is SkinnedMeshRenderer skinned)
+                {
+                    _bakedMesh ??= new Mesh { name = "Tactical selection pose" };
+                    vertices = entry.GetDeformedVertices(skinned, _bakedMesh);
+                }
                 int[] triangles = entry.Geometry.Triangles;
                 for (int face = 0; face < triangles.Length; face += 3)
                     if (
@@ -90,6 +125,20 @@ namespace Rebellion.Tactical.Rendering
                     }
             }
             return selected;
+        }
+
+        /// <summary>
+        /// Releases the scratch mesh used to sample deformed geometry.
+        /// </summary>
+        public void Dispose()
+        {
+            if (_bakedMesh == null)
+                return;
+            if (Application.isPlaying)
+                UnityEngine.Object.Destroy(_bakedMesh);
+            else
+                UnityEngine.Object.DestroyImmediate(_bakedMesh);
+            _bakedMesh = null;
         }
 
         /// <summary>
@@ -204,10 +253,12 @@ namespace Rebellion.Tactical.Rendering
         /// <summary>
         /// Associates one visible mesh instance with its encounter participant.
         /// </summary>
-        private readonly struct Entry
+        private sealed class Entry
         {
+            private int _bakedFrame = -1;
+            private List<Vector3> _deformedVertices;
             public CombatUnit Unit { get; }
-            public MeshRenderer Renderer { get; }
+            public Renderer Renderer { get; }
             public Geometry Geometry { get; }
             public NativeDetail Detail { get; }
 
@@ -218,17 +269,33 @@ namespace Rebellion.Tactical.Rendering
             /// <param name="renderer">The visible mesh instance.</param>
             /// <param name="geometry">The shared face data.</param>
             /// <param name="detail">The renderer's native detail group, if present.</param>
-            public Entry(
-                CombatUnit unit,
-                MeshRenderer renderer,
-                Geometry geometry,
-                NativeDetail detail
-            )
+            public Entry(CombatUnit unit, Renderer renderer, Geometry geometry, NativeDetail detail)
             {
                 Unit = unit;
                 Renderer = renderer;
                 Geometry = geometry;
                 Detail = detail;
+            }
+
+            /// <summary>
+            /// Samples the current pose once for all pointer rays in a rendered frame.
+            /// </summary>
+            /// <param name="renderer">The visible skinned renderer.</param>
+            /// <param name="scratch">The picker's shared baking buffer.</param>
+            /// <returns>The deformed positions in renderer-local space.</returns>
+            public IReadOnlyList<Vector3> GetDeformedVertices(
+                SkinnedMeshRenderer renderer,
+                Mesh scratch
+            )
+            {
+                if (_bakedFrame != Time.frameCount)
+                {
+                    _deformedVertices ??= new List<Vector3>(Geometry.Vertices.Length);
+                    renderer.BakeMesh(scratch);
+                    scratch.GetVertices(_deformedVertices);
+                    _bakedFrame = Time.frameCount;
+                }
+                return _deformedVertices;
             }
         }
     }

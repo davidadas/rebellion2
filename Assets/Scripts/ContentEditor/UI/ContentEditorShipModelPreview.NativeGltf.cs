@@ -18,6 +18,7 @@ public sealed partial class ContentEditorShipModelPreview
     private Camera[] nativeCameras = Array.Empty<Camera>();
     private Camera authoredCamera;
     private float authoredCameraAspect;
+    private Renderer[] authoredCameraRenderers = Array.Empty<Renderer>();
     private ContentModelInstance playback;
 
     /// <summary>
@@ -107,6 +108,7 @@ public sealed partial class ContentEditorShipModelPreview
         StopClip();
         nativeCameras = Array.Empty<Camera>();
         authoredCamera = null;
+        authoredCameraRenderers = Array.Empty<Renderer>();
         variantDropdown?.ClearOptions();
         clipDropdown?.ClearOptions();
         cameraDropdown?.ClearOptions();
@@ -180,10 +182,14 @@ public sealed partial class ContentEditorShipModelPreview
         {
             authoredCamera = (playback?.GetCameras() ?? nativeCameras)[choice - 1];
             authoredCameraAspect = (playback ?? instance).GetCameraAspect(choice - 1);
+            authoredCameraRenderers = float.IsPositiveInfinity(authoredCamera.farClipPlane)
+                ? (playback ?? instance).ModelRoot.GetComponentsInChildren<Renderer>(true)
+                : Array.Empty<Renderer>();
             UpdateAuthoredCamera();
             return;
         }
         authoredCamera = null;
+        authoredCameraRenderers = Array.Empty<Renderer>();
         ResetOrbitCamera();
         UpdateCameraZoom();
     }
@@ -213,12 +219,25 @@ public sealed partial class ContentEditorShipModelPreview
         camera.orthographic = authoredCamera.orthographic;
         float scale = Mathf.Abs(appliedModelScale ?? 1f);
         camera.nearClipPlane = authoredCamera.nearClipPlane * scale;
-        camera.farClipPlane = float.IsPositiveInfinity(authoredCamera.farClipPlane)
+        float far = float.IsPositiveInfinity(authoredCamera.farClipPlane)
             ? Mathf.Max(
                 camera.nearClipPlane,
                 Vector3.Distance(camera.transform.position, modelCenter)
             ) + modelRadius
             : authoredCamera.farClipPlane * scale;
+        foreach (Renderer renderer in authoredCameraRenderers)
+        {
+            if (!renderer.enabled || !renderer.gameObject.activeInHierarchy)
+                continue;
+            Bounds bounds = renderer.bounds;
+            far = Mathf.Max(
+                far,
+                Vector3.Distance(camera.transform.position, bounds.center)
+                    + bounds.extents.magnitude
+                    + camera.nearClipPlane
+            );
+        }
+        camera.farClipPlane = far;
         // Keep the entire authored view when its frame differs from the current viewport.
         float fit = Mathf.Max(1f, authoredCameraAspect / camera.aspect);
         if (camera.orthographic)

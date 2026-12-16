@@ -273,6 +273,7 @@ namespace Rebellion.Tactical.Rendering
             _impacts?.Dispose();
             _navigation?.Dispose();
             _holocube?.Dispose();
+            _picker.Dispose();
             foreach (Visual visual in _visuals)
                 visual.SelectionBox?.Dispose();
             foreach (ContentModelInstance instance in _instances)
