@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityGLTF;
 
 /// <summary>
 /// Owns one instantiated GLB hierarchy and the imported resources backing it.
@@ -8,11 +9,13 @@ using UnityEngine;
 public sealed class ContentModelInstance : IDisposable
 {
     private readonly Action<int> applyMaterialVariant;
+    private readonly GltfMaterialVariants variants;
+    private readonly float[] cameraAspects;
     private ContentModelLoader ownedResource;
     private Transform sceneRoot;
 
     /// <summary>
-    /// Gets the transform that receives the binding's authored pose.
+    /// Gets the imported model root for finding authored nodes.
     /// </summary>
     public Transform ModelRoot { get; private set; }
     public IReadOnlyList<string> MaterialVariants { get; }
@@ -51,29 +54,89 @@ public sealed class ContentModelInstance : IDisposable
     /// Initializes ownership of one instantiated GLB scene.
     /// </summary>
     /// <param name="loadedSceneRoot">The complete instantiated scene hierarchy.</param>
-    /// <param name="modelRoot">The model transform that receives authored posing.</param>
-    /// <param name="materialVariants">The material variant names in their authored order.</param>
-    /// <param name="applyVariant">Applies a variant to this instance's renderers.</param>
+    /// <param name="materialVariants">The authored material swaps.</param>
+    /// <param name="cameraAspects">The authored aspect of each imported camera.</param>
     /// <param name="needsHdrTarget">Whether emission or transmission needs an HDR target.</param>
     /// <param name="usesTransmission">Whether the model requires opaque scene color.</param>
-    internal ContentModelInstance(
+    private ContentModelInstance(
         Transform loadedSceneRoot,
-        Transform modelRoot,
-        IReadOnlyList<string> materialVariants = null,
-        Action<int> applyVariant = null,
-        bool needsHdrTarget = false,
-        bool usesTransmission = false
+        GltfMaterialVariants materialVariants,
+        float[] cameraAspects,
+        bool needsHdrTarget,
+        bool usesTransmission
     )
     {
         sceneRoot = loadedSceneRoot
             ? loadedSceneRoot
             : throw new ArgumentNullException(nameof(loadedSceneRoot));
-        ModelRoot = modelRoot ? modelRoot : throw new ArgumentNullException(nameof(modelRoot));
-        MaterialVariants = materialVariants ?? Array.Empty<string>();
-        applyMaterialVariant = applyVariant;
+        ModelRoot = sceneRoot.childCount == 1 ? sceneRoot.GetChild(0) : sceneRoot;
+        variants = materialVariants;
+        MaterialVariants = materialVariants.Names;
+        applyMaterialVariant = materialVariants.BindInstance(sceneRoot);
+        this.cameraAspects = cameraAspects;
         NeedsHdrTarget = needsHdrTarget;
         UsesTransmission = usesTransmission;
     }
+
+    /// <summary>
+    /// Instantiates an independent scene and takes a reference to its imported assets.
+    /// </summary>
+    /// <param name="source">The hierarchy to copy.</param>
+    /// <param name="parent">The clone's parent transform.</param>
+    /// <param name="variants">The authored material swaps.</param>
+    /// <param name="cameraAspects">The authored aspect of each imported camera.</param>
+    /// <param name="needsHdrTarget">Whether the model needs an HDR target.</param>
+    /// <param name="usesTransmission">Whether the model needs scene color.</param>
+    /// <returns>The independent model instance.</returns>
+    internal static ContentModelInstance Instantiate(
+        InstantiatedGLTFObject source,
+        Transform parent,
+        GltfMaterialVariants variants,
+        float[] cameraAspects,
+        bool needsHdrTarget,
+        bool usesTransmission
+    )
+    {
+        Transform scene = source.Duplicate().transform;
+        try
+        {
+            scene.SetParent(parent, false);
+            ContentModelInstance instance = new(
+                scene,
+                variants,
+                cameraAspects,
+                needsHdrTarget,
+                usesTransmission
+            );
+            scene.gameObject.SetActive(true);
+            return instance;
+        }
+        catch
+        {
+            DestroyHierarchy(scene);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Creates a sibling used for playback while this instance retains its resting pose.
+    /// </summary>
+    /// <returns>The independent playback model.</returns>
+    public ContentModelInstance DuplicateForPlayback() =>
+        Instantiate(
+            sceneRoot.GetComponent<InstantiatedGLTFObject>(),
+            sceneRoot.parent,
+            variants,
+            cameraAspects,
+            NeedsHdrTarget,
+            UsesTransmission
+        );
+
+    /// <summary>
+    /// Shows or hides the whole imported scene.
+    /// </summary>
+    /// <param name="visible">Whether the scene is active.</param>
+    public void SetVisible(bool visible) => sceneRoot.gameObject.SetActive(visible);
 
     /// <summary>
     /// Applies an authored material variant to this model instance.
@@ -101,6 +164,13 @@ public sealed class ContentModelInstance : IDisposable
     /// <returns>The cameras belonging to this instance.</returns>
     public Camera[] GetCameras() =>
         sceneRoot == null ? Array.Empty<Camera>() : sceneRoot.GetComponentsInChildren<Camera>(true);
+
+    /// <summary>
+    /// Reads the framing aspect of an authored camera.
+    /// </summary>
+    /// <param name="index">The index in scene camera order.</param>
+    /// <returns>The authored aspect, or zero when the viewport determines the aspect.</returns>
+    public float GetCameraAspect(int index) => cameraAspects[index];
 
     /// <summary>
     /// Finds the authored groups for screen-relative model detail.
@@ -138,7 +208,15 @@ public sealed class ContentModelInstance : IDisposable
     /// Destroys an instantiated model correctly in both player and editor test contexts.
     /// </summary>
     /// <param name="root">The instantiated scene hierarchy.</param>
-    internal static void DestroyHierarchy(Transform root) => DestroyObject(root.gameObject);
+    internal static void DestroyHierarchy(Transform root)
+    {
+        root.gameObject.SetActive(false);
+        // Never-activated runtime templates can be destroyed without receiving OnDestroy.
+        // UnityGLTF's final release uses delayed UnityEngine.Object.Destroy.
+        if (Application.isPlaying && root.TryGetComponent(out InstantiatedGLTFObject model))
+            model.CachedData = null;
+        DestroyObject(root.gameObject);
+    }
 
     /// <summary>
     /// Releases a model-owned Unity object in either editor or player mode.

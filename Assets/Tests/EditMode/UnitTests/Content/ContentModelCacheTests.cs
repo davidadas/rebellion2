@@ -40,7 +40,7 @@ namespace Rebellion.Tests.Content
             bool pipelineInitialized
         )
         {
-            WriteTriangle();
+            WriteTriangle(root);
             using ContentAssets assets = new ContentAssets(new ContentFileResolver(root, root));
             using ContentModelCache models = new ContentModelCache(assets);
             GameObject parent = new GameObject("Model test");
@@ -75,7 +75,7 @@ namespace Rebellion.Tests.Content
             bool meshInScene
         )
         {
-            WriteTriangle(meshInScene);
+            WriteTriangle(root, meshInScene);
             using ContentAssets assets = new ContentAssets(new ContentFileResolver(root, root));
             using ContentModelCache models = new ContentModelCache(assets);
 
@@ -87,7 +87,7 @@ namespace Rebellion.Tests.Content
         [Test]
         public async Task InstantiateAsync_EmissiveStrength_PreservesHdrMaterialAsync()
         {
-            WriteTriangle(extended: true);
+            WriteTriangle(root, extended: true);
             using ContentAssets assets = new(new ContentFileResolver(root, root));
             using ContentModelCache models = new(assets);
             GameObject parent = new("Model test");
@@ -116,7 +116,7 @@ namespace Rebellion.Tests.Content
             bool extended
         )
         {
-            WriteTriangle(extended: extended, variants: true);
+            WriteTriangle(root, extended: extended, variants: true);
             using ContentAssets assets = new(new ContentFileResolver(root, root));
             using ContentModelCache models = new(assets);
             GameObject parent = new("Model test");
@@ -151,7 +151,7 @@ namespace Rebellion.Tests.Content
         [Test]
         public async Task GetCameras_EmbeddedCamera_ReturnsDisabledViewAsync()
         {
-            WriteTriangle(extended: true, camera: true);
+            WriteTriangle(root, extended: true, camera: true);
             using ContentAssets assets = new(new ContentFileResolver(root, root));
             using ContentModelCache models = new(assets);
             GameObject parent = new("Model test");
@@ -175,7 +175,7 @@ namespace Rebellion.Tests.Content
         [Test]
         public async Task GetDetailGroups_NativeLod_PreservesAuthoredLevelsAsync()
         {
-            WriteTriangle(extended: true, lod: true);
+            WriteTriangle(root, extended: true, lod: true);
             using ContentAssets assets = new(new ContentFileResolver(root, root));
             using ContentModelCache models = new(assets);
             GameObject parent = new("Model test");
@@ -202,7 +202,7 @@ namespace Rebellion.Tests.Content
         [Test]
         public async Task GetAnimations_MaterialPointer_ImportsAuthoredCurveAsync()
         {
-            WriteTriangle(animateMaterial: true);
+            WriteTriangle(root, animateMaterial: true);
             using ContentAssets assets = new(new ContentFileResolver(root, root));
             using ContentModelCache models = new(assets);
             GameObject parent = new("Model test");
@@ -228,22 +228,102 @@ namespace Rebellion.Tests.Content
             }
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task InstantiateAsync_SeparateScenes_BindsOnlySceneAnimationTargetsAsync(
+            bool materialPointer
+        )
+        {
+            WriteTriangle(root, animateMaterial: materialPointer, alternateScene: true);
+            using ContentAssets assets = new(new ContentFileResolver(root, root));
+            using ContentModelCache models = new(assets);
+            GameObject parent = new("Model test");
+            try
+            {
+                using ContentModelInstance near = await models.InstantiateAsync(
+                    "Pack/triangle",
+                    parent.transform,
+                    default,
+                    0
+                );
+                using ContentModelInstance far = await models.InstantiateAsync(
+                    "Pack/triangle",
+                    parent.transform,
+                    default,
+                    1
+                );
+                Assert.That(near.GetAnimations(), Has.Length.EqualTo(1));
+                Assert.That(far.GetAnimations(), Has.Length.EqualTo(materialPointer ? 1 : 0));
+                AnimationClip nearClip = near.GetAnimations().Single().clip;
+                Assert.That(
+                    AnimationUtility.GetCurveBindings(nearClip).Select(binding => binding.path),
+                    Is.All.EqualTo("Near hull")
+                );
+                if (materialPointer)
+                {
+                    AnimationClip farClip = far.GetAnimations().Single().clip;
+                    Assert.That(
+                        AnimationUtility.GetCurveBindings(farClip).Select(binding => binding.path),
+                        Is.All.EqualTo("Far hull")
+                    );
+                }
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(parent);
+            }
+        }
+
+        [Test]
+        public async Task DuplicateForPlayback_ClipStartsAboveTheHull_PreservesRestingPoseAsync()
+        {
+            WriteTriangle(root, alternateScene: true);
+            using ContentAssets assets = new(new ContentFileResolver(root, root));
+            using ContentModelCache models = new(assets);
+            GameObject parent = new("Model test");
+            try
+            {
+                using ContentModelInstance model = await models.InstantiateAsync(
+                    "Pack/triangle",
+                    parent.transform,
+                    default
+                );
+                using ContentModelInstance playback = model.DuplicateForPlayback();
+                Animation animation = playback.GetAnimations().Single();
+                animation.clip.SampleAnimation(animation.gameObject, 0);
+                Assert.That(playback.ModelRoot.localPosition.y, Is.EqualTo(3f));
+                Assert.That(model.ModelRoot.localPosition.y, Is.Zero);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(parent);
+            }
+        }
+
         /// <summary>
         /// Writes one opaque triangle with an authored material as a self-contained GLB.
         /// </summary>
+        /// <param name="root">The destination directory.</param>
         /// <param name="meshInScene">Whether the scene's node uses the mesh.</param>
         /// <param name="extended">Adds an HDR emissive material extension.</param>
         /// <param name="variants">Adds an alternate primitive material.</param>
         /// <param name="camera">Adds a perspective inspection camera.</param>
         /// <param name="lod">Adds a lower-detail node.</param>
         /// <param name="animateMaterial">Adds an animation that targets roughness.</param>
-        private void WriteTriangle(
+        /// <param name="alternateScene">Adds a separate scene sharing the same mesh.</param>
+        /// <param name="cameraAspect">An optional authored perspective ratio.</param>
+        /// <param name="cameraNearClip">The authored near clipping plane.</param>
+        public static void WriteTriangle(
+            string root,
             bool meshInScene = true,
             bool extended = false,
             bool variants = false,
             bool camera = false,
             bool lod = false,
-            bool animateMaterial = false
+            bool animateMaterial = false,
+            bool alternateScene = false,
+            float? cameraAspect = null,
+            float cameraNearClip = 0.01f
         )
         {
             string description =
@@ -252,7 +332,7 @@ namespace Rebellion.Tests.Content
                 description = description.Replace("\"mesh\":0", "\"name\":\"Empty\"");
             const int triangleBytes = 72;
             int bufferLength = triangleBytes;
-            if (extended || variants || camera || lod || animateMaterial)
+            if (extended || variants || camera || lod || animateMaterial || alternateScene)
             {
                 JObject model = JObject.Parse(description);
                 JArray extensions = new();
@@ -297,20 +377,44 @@ namespace Rebellion.Tests.Content
                         )
                     );
                     ((JArray)model["scenes"][0]["nodes"]).Add(((JArray)model["nodes"]).Count - 1);
-                    model["cameras"] = JArray.Parse(
-                        "[{\"type\":\"perspective\",\"perspective\":{\"yfov\":0.5,\"znear\":0.01,\"zfar\":100}}]"
+                    JObject perspective = new()
+                    {
+                        ["yfov"] = 0.5f,
+                        ["znear"] = cameraNearClip,
+                        ["zfar"] = 100f,
+                    };
+                    if (cameraAspect is float aspect)
+                        perspective["aspectRatio"] = aspect;
+                    model["cameras"] = new JArray(
+                        new JObject { ["type"] = "perspective", ["perspective"] = perspective }
                     );
                 }
-                if (animateMaterial)
+                if (alternateScene)
                 {
-                    extensions.Add("KHR_animation_pointer");
-                    bufferLength += 16;
+                    int otherHull = ((JArray)model["nodes"]).Count;
+                    model["nodes"][0]["name"] = "Near hull";
+                    ((JArray)model["nodes"]).Add(
+                        new JObject { ["name"] = "Far hull", ["mesh"] = 0 }
+                    );
+                    ((JArray)model["scenes"]).Add(
+                        new JObject { ["nodes"] = new JArray(otherHull) }
+                    );
+                }
+                if (animateMaterial || alternateScene)
+                {
+                    int outputBytes = animateMaterial ? 8 : 24;
+                    bufferLength += 8 + outputBytes;
                     model["buffers"][0]["byteLength"] = bufferLength;
                     ((JArray)model["bufferViews"]).Add(
                         JObject.Parse("{\"buffer\":0,\"byteOffset\":72,\"byteLength\":8}")
                     );
                     ((JArray)model["bufferViews"]).Add(
-                        JObject.Parse("{\"buffer\":0,\"byteOffset\":80,\"byteLength\":8}")
+                        new JObject
+                        {
+                            ["buffer"] = 0,
+                            ["byteOffset"] = 80,
+                            ["byteLength"] = outputBytes,
+                        }
                     );
                     ((JArray)model["accessors"]).Add(
                         JObject.Parse(
@@ -318,14 +422,32 @@ namespace Rebellion.Tests.Content
                         )
                     );
                     ((JArray)model["accessors"]).Add(
-                        JObject.Parse(
-                            "{\"bufferView\":3,\"componentType\":5126,\"count\":2,\"type\":\"SCALAR\"}"
-                        )
+                        new JObject
+                        {
+                            ["bufferView"] = 3,
+                            ["componentType"] = 5126,
+                            ["count"] = 2,
+                            ["type"] = animateMaterial ? "SCALAR" : "VEC3",
+                        }
                     );
-                    model["animations"] = JArray.Parse(
-                        "[{\"name\":\"Pulse\",\"samplers\":[{\"input\":2,\"output\":3}],"
-                            + "\"channels\":[{\"sampler\":0,\"target\":{\"path\":\"pointer\",\"extensions\":{"
-                            + "\"KHR_animation_pointer\":{\"pointer\":\"/materials/0/pbrMetallicRoughness/roughnessFactor\"}}}}]}]"
+                    if (animateMaterial)
+                        extensions.Add("KHR_animation_pointer");
+                    JObject target = animateMaterial
+                        ? JObject.Parse(
+                            "{\"path\":\"pointer\",\"extensions\":{\"KHR_animation_pointer\":{\"pointer\":\"/materials/0/pbrMetallicRoughness/roughnessFactor\"}}}"
+                        )
+                        : new JObject { ["path"] = "translation", ["node"] = 0 };
+                    model["animations"] = new JArray(
+                        new JObject
+                        {
+                            ["name"] = "Pulse",
+                            ["samplers"] = new JArray(
+                                new JObject { ["input"] = 2, ["output"] = 3 }
+                            ),
+                            ["channels"] = new JArray(
+                                new JObject { ["sampler"] = 0, ["target"] = target }
+                            ),
+                        }
                     );
                 }
                 description = model.ToString(Newtonsoft.Json.Formatting.None);
@@ -368,12 +490,16 @@ namespace Rebellion.Tests.Content
                 }
             )
                 writer.Write(coordinate);
-            if (animateMaterial)
+            if (animateMaterial || alternateScene)
             {
                 writer.Write(0f);
                 writer.Write(1f);
-                writer.Write(0.25f);
-                writer.Write(0.75f);
+                foreach (
+                    float value in animateMaterial
+                        ? new[] { 0.25f, 0.75f }
+                        : new[] { 0f, 3f, 0f, 0f, 4f, 0f }
+                )
+                    writer.Write(value);
             }
         }
     }

@@ -48,6 +48,7 @@ namespace Rebellion.Tactical.Rendering
                 MeshRenderer renderer = entry.Renderer;
                 if (
                     !renderer.enabled
+                    || renderer.forceRenderingOff
                     || !renderer.gameObject.activeInHierarchy
                     || !renderer.bounds.IntersectRay(ray, out float boundDistance)
                     || boundDistance > distance

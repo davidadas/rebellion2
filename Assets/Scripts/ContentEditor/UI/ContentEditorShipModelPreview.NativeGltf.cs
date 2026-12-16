@@ -15,9 +15,10 @@ public sealed partial class ContentEditorShipModelPreview
     [SerializeField]
     private TMP_Dropdown cameraDropdown;
 
-    private Animation[] nativePlayers = Array.Empty<Animation>();
     private Camera[] nativeCameras = Array.Empty<Camera>();
     private Camera authoredCamera;
+    private float authoredCameraAspect;
+    private ContentModelInstance playback;
 
     /// <summary>
     /// Connects the shared dropdowns to the selected model's preview state.
@@ -67,17 +68,12 @@ public sealed partial class ContentEditorShipModelPreview
     /// <param name="model">The newly loaded model instance.</param>
     private void LoadNativeControls(ContentModelInstance model)
     {
-        nativePlayers = model.GetAnimations();
         nativeCameras = model.GetCameras();
         List<string> clips = new();
-        foreach (Animation player in nativePlayers)
-        {
-            player.playAutomatically = false;
-            player.Stop();
-            foreach (AnimationState state in player)
-                if (!clips.Contains(state.name))
-                    clips.Add(state.name);
-        }
+        foreach (Animation player in model.GetAnimations())
+        foreach (AnimationState state in player)
+            if (!clips.Contains(state.name))
+                clips.Add(state.name);
         SetNativeOptions(variantDropdown, "Default material", model.MaterialVariants);
         SetNativeOptions(clipDropdown, "Animation off", clips);
         SetNativeOptions(cameraDropdown, "Orbit camera", nativeCameras.Select(view => view.name));
@@ -108,24 +104,35 @@ public sealed partial class ContentEditorShipModelPreview
     /// </summary>
     private void ClearNativeControls()
     {
+        StopClip();
         nativeCameras = Array.Empty<Camera>();
-        nativePlayers = Array.Empty<Animation>();
         authoredCamera = null;
         variantDropdown?.ClearOptions();
         clipDropdown?.ClearOptions();
         cameraDropdown?.ClearOptions();
         if (camera != null)
-        {
-            camera.orthographic = true;
-            camera.ResetProjectionMatrix();
-        }
+            ResetOrbitCamera();
     }
 
     /// <summary>
     /// Applies the selected material variant to this preview.
     /// </summary>
     /// <param name="choice">The dropdown selection.</param>
-    private void SelectVariant(int choice) => instance?.ApplyMaterialVariant(choice - 1);
+    private void SelectVariant(int choice)
+    {
+        instance?.ApplyMaterialVariant(choice - 1);
+        playback?.ApplyMaterialVariant(choice - 1);
+    }
+
+    /// <summary>
+    /// Applies the chosen preview level to embedded glTF detail groups.
+    /// </summary>
+    /// <param name="model">The model displayed in the viewport.</param>
+    private void ApplyPreviewDetail(ContentModelInstance model)
+    {
+        foreach (LODGroup group in model.GetDetailGroups())
+            group.ForceLOD(Mathf.Min(detailLevel, group.lodCount - 1));
+    }
 
     /// <summary>
     /// Plays a clip in the existing preview or stops authored animation.
@@ -133,20 +140,34 @@ public sealed partial class ContentEditorShipModelPreview
     /// <param name="choice">The dropdown selection.</param>
     private void SelectClip(int choice)
     {
-        string name = choice > 0 ? clipDropdown.options[choice].text : null;
-        foreach (Animation player in nativePlayers)
+        StopClip();
+        if (instance != null && choice > 0)
         {
-            if (player.isPlaying)
-                foreach (AnimationState playing in player)
-                    if (playing.enabled)
-                        playing.clip.SampleAnimation(player.gameObject, 0);
-            player.Stop();
-            if (name != null && player[name] is { } state)
-            {
-                state.wrapMode = WrapMode.Loop;
-                player.Play(name);
-            }
+            string name = clipDropdown.options[choice].text;
+            playback = instance.DuplicateForPlayback();
+            instance.SetVisible(false);
+            ApplyPreviewDetail(playback);
+            foreach (Animation player in playback.GetAnimations())
+                if (player[name] is { } state)
+                {
+                    state.wrapMode = WrapMode.Loop;
+                    player.Play(name);
+                }
         }
+        if (cameraDropdown && cameraDropdown.value > 0)
+            SelectAuthoredCamera(cameraDropdown.value);
+    }
+
+    /// <summary>
+    /// Discards animated properties and reveals the untouched model.
+    /// </summary>
+    private void StopClip()
+    {
+        if (playback == null)
+            return;
+        playback.Dispose();
+        playback = null;
+        instance?.SetVisible(true);
     }
 
     /// <summary>
@@ -155,19 +176,29 @@ public sealed partial class ContentEditorShipModelPreview
     /// <param name="choice">The dropdown selection.</param>
     private void SelectAuthoredCamera(int choice)
     {
-        authoredCamera = choice > 0 ? nativeCameras[choice - 1] : null;
-        if (authoredCamera != null)
+        if (choice > 0)
         {
+            authoredCamera = (playback?.GetCameras() ?? nativeCameras)[choice - 1];
+            authoredCameraAspect = (playback ?? instance).GetCameraAspect(choice - 1);
             UpdateAuthoredCamera();
             return;
         }
+        authoredCamera = null;
+        ResetOrbitCamera();
+        UpdateCameraZoom();
+    }
+
+    /// <summary>
+    /// Restores orbit projection and clipping before the next model is framed.
+    /// </summary>
+    private void ResetOrbitCamera()
+    {
         camera.orthographic = true;
         camera.nearClipPlane = 0.01f;
         camera.farClipPlane = modelRadius * 5f + 2f;
         camera.aspect = (float)viewport.x / viewport.y;
         camera.transform.rotation = Quaternion.identity;
         camera.ResetProjectionMatrix();
-        UpdateCameraZoom();
     }
 
     /// <summary>
@@ -182,6 +213,15 @@ public sealed partial class ContentEditorShipModelPreview
         camera.orthographic = authoredCamera.orthographic;
         camera.nearClipPlane = authoredCamera.nearClipPlane;
         camera.farClipPlane = authoredCamera.farClipPlane;
-        camera.projectionMatrix = authoredCamera.projectionMatrix;
+        // Keep the entire authored view when its frame differs from the current viewport.
+        float fit = Mathf.Max(1f, authoredCameraAspect / camera.aspect);
+        if (camera.orthographic)
+            camera.orthographicSize = authoredCamera.orthographicSize * fit;
+        else
+            camera.fieldOfView =
+                2f
+                * Mathf.Atan(Mathf.Tan(authoredCamera.fieldOfView * Mathf.Deg2Rad * 0.5f) * fit)
+                * Mathf.Rad2Deg;
+        camera.ResetProjectionMatrix();
     }
 }

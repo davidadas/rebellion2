@@ -693,6 +693,8 @@ public sealed partial class ContentEditorShipModelPreview
             // Rotate the preview mount independently of the authored scene root.
             Transform geometry = new GameObject("Geometry").transform;
             geometry.SetParent(mount.transform, false);
+            if (scale is float authoredScale)
+                geometry.localScale = Vector3.one * authoredScale;
             loaded = await loading.InstantiateAsync(
                 model.ModelPath,
                 geometry,
@@ -700,8 +702,6 @@ public sealed partial class ContentEditorShipModelPreview
                 sceneIndex
             );
             cancellation.ThrowIfCancellationRequested();
-            if (scale is float authoredScale)
-                loaded.ModelRoot.localScale = Vector3.one * authoredScale;
             if (!Frame(loaded.ModelRoot, mount.transform))
                 throw new InvalidOperationException("The GLB has no renderable model.");
 
@@ -715,8 +715,7 @@ public sealed partial class ContentEditorShipModelPreview
             instance = loaded;
             modelMount = mount;
             LoadNativeControls(loaded);
-            foreach (LODGroup group in loaded.GetDetailGroups())
-                group.ForceLOD(Mathf.Min(level, group.lodCount - 1));
+            ApplyPreviewDetail(loaded);
             modelNodePaths = GetModelNodePaths(loaded.ModelRoot, "")
                 .Distinct(StringComparer.Ordinal)
                 .OrderBy(path => path, StringComparer.Ordinal)

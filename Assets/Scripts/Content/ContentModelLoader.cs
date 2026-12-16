@@ -132,27 +132,14 @@ internal sealed class ContentModelLoader : IDisposable
         if (disposed)
             throw new ObjectDisposedException(nameof(ContentModelLoader));
 
-        Transform scene = template.Model.Duplicate().transform;
-        try
-        {
-            scene.SetParent(parent, false);
-            Transform model = scene.childCount == 1 ? scene.GetChild(0) : scene;
-            ContentModelInstance instance = new(
-                scene,
-                model,
-                template.Variants.Names,
-                template.Variants.BindInstance(scene),
-                needsHdrTarget,
-                usesTransmission
-            );
-            scene.gameObject.SetActive(true);
-            return instance;
-        }
-        catch
-        {
-            ContentModelInstance.DestroyHierarchy(scene);
-            throw;
-        }
+        return ContentModelInstance.Instantiate(
+            template.Model,
+            parent,
+            template.Variants,
+            template.CameraAspects,
+            needsHdrTarget,
+            usesTransmission
+        );
     }
 
     /// <summary>
@@ -189,7 +176,8 @@ internal sealed class ContentModelLoader : IDisposable
         GltfMaterialVariants variants = new(model);
         MaterialExtensionsImport materials =
             ScriptableObject.CreateInstance<MaterialExtensionsImport>();
-        GameObject scene = null;
+        ContentSceneImporter importer = null;
+        bool retained = false;
         try
         {
             ImportOptions options = new()
@@ -206,7 +194,7 @@ internal sealed class ContentModelLoader : IDisposable
             options.ImportContext.Plugins.Add(new LodsImportContext());
             options.ImportContext.Plugins.Add(materials.CreateInstance(options.ImportContext));
             options.ImportContext.Plugins.Add(variants);
-            using GLTFSceneImporter importer = new(model, file, options)
+            importer = new ContentSceneImporter(model, file, options)
             {
                 LoadUnreferencedImagesAndMaterials = variants.HasVariants,
             };
@@ -215,28 +203,31 @@ internal sealed class ContentModelLoader : IDisposable
                 showSceneObj: false,
                 cancellationToken: cancellationToken
             );
-            scene = importer.LastLoadedScene;
+            GameObject scene = importer.LastLoadedScene;
             cancellationToken.ThrowIfCancellationRequested();
             // The cache survives scene transitions and owns the hidden template.
             if (Application.isPlaying)
                 UnityEngine.Object.DontDestroyOnLoad(scene);
-            foreach (Animation animation in scene.GetComponentsInChildren<Animation>(true))
-                animation.playAutomatically = false;
             foreach (var material in importer.MaterialCache)
             {
                 material?.UnityMaterialWithVertexColor?.SetShaderPassEnabled("MotionVectors", true);
                 material?.UnityMaterialWithVertexColor?.SetShaderPassEnabled("MOTIONVECTORS", true);
             }
             variants.BindTemplate(scene, importer.MaterialCache);
-            SceneTemplate result = new(scene.GetComponent<InstantiatedGLTFObject>(), variants);
-            scene = null;
+            SceneTemplate result = new(
+                scene.GetComponent<InstantiatedGLTFObject>(),
+                variants,
+                importer.GetCameraAspects()
+            );
+            retained = true;
             return result;
         }
         finally
         {
             ContentModelInstance.DestroyObject(materials);
-            if (scene != null)
+            if (!retained && importer?.CreatedObject is { } scene && scene != null)
                 ContentModelInstance.DestroyHierarchy(scene.transform);
+            importer?.Dispose();
         }
     }
 
@@ -260,16 +251,23 @@ internal sealed class ContentModelLoader : IDisposable
     {
         public InstantiatedGLTFObject Model { get; }
         public GltfMaterialVariants Variants { get; }
+        public float[] CameraAspects { get; }
 
         /// <summary>
         /// Stores the imported scene and its variant mappings.
         /// </summary>
         /// <param name="model">The imported template.</param>
         /// <param name="variants">The imported material mappings.</param>
-        public SceneTemplate(InstantiatedGLTFObject model, GltfMaterialVariants variants)
+        /// <param name="cameraAspects">The imported cameras' authored aspect ratios.</param>
+        public SceneTemplate(
+            InstantiatedGLTFObject model,
+            GltfMaterialVariants variants,
+            float[] cameraAspects
+        )
         {
             Model = model;
             Variants = variants;
+            CameraAspects = cameraAspects;
         }
     }
 

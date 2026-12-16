@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Rebellion.Content;
@@ -226,6 +227,7 @@ namespace Rebellion.Tactical.Rendering
 
                 GameObject root = new GameObject("Detail " + level);
                 root.transform.SetParent(visual.Root.transform, false);
+                root.transform.localScale = Vector3.one * model.Scale;
                 ContentModelInstance instance = await models.InstantiateAsync(
                     model.ModelPath,
                     root.transform,
@@ -233,6 +235,8 @@ namespace Rebellion.Tactical.Rendering
                     sceneIndex
                 );
                 _instances.Add(instance);
+                if (!_highDetail)
+                    LimitNativeDetail(instance);
                 _needsHdrTarget |= instance.NeedsHdrTarget;
                 if (instance.UsesTransmission)
                     _battleCamera.GetUniversalAdditionalCameraData().requiresColorOption =
@@ -256,12 +260,31 @@ namespace Rebellion.Tactical.Rendering
                             visual.ModelAnimations ??= new List<AnimationState>();
                             visual.ModelAnimations.Add(state);
                         }
-                instance.ModelRoot.localScale = Vector3.one * model.Scale;
                 visual.ModelDetails[level] = root.transform;
                 modelRoots[level] = instance.ModelRoot;
                 BindTurrets(visual, level, instance.ModelRoot);
             }
             return true;
+        }
+
+        /// <summary>
+        /// Excludes the highest native LOD while retaining the remaining screen-size transitions.
+        /// </summary>
+        /// <param name="model">The loaded battle model.</param>
+        private static void LimitNativeDetail(ContentModelInstance model)
+        {
+            foreach (LODGroup group in model.GetDetailGroups())
+            {
+                LOD[] levels = group.GetLODs();
+                if (levels.Length < 2)
+                    continue;
+                LOD[] reduced = levels[1..];
+                HashSet<Renderer> retained = new(reduced.SelectMany(level => level.renderers));
+                group.SetLODs(reduced);
+                foreach (Renderer renderer in levels[0].renderers)
+                    if (!retained.Contains(renderer))
+                        renderer.forceRenderingOff = true;
+            }
         }
 
         /// <summary>
