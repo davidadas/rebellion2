@@ -88,6 +88,55 @@ namespace Rebellion.Tests.Tactical.Rendering
             Assert.AreSame(expected, actual);
         }
 
+        [TestCase(0.05f, true)]
+        [TestCase(0.95f, false)]
+        public void Pick_NativeDetail_TestOnlyTheCameraSelectedMeshes(
+            float transitionHeight,
+            bool hitsNear
+        )
+        {
+            CombatUnit unit = AddUnit("ship", 5);
+            Transform near = root.transform.GetChild(0);
+            var far = new GameObject("Far", typeof(MeshFilter), typeof(MeshRenderer));
+            far.transform.SetParent(root.transform, false);
+            far.transform.localPosition = new Vector3(5, 0, 5);
+            far.GetComponent<MeshFilter>().sharedMesh = mesh;
+            LODGroup group = root.AddComponent<LODGroup>();
+            group.SetLODs(
+                new[]
+                {
+                    new LOD(transitionHeight, new[] { near.GetComponent<MeshRenderer>() }),
+                    new LOD(0f, new[] { far.GetComponent<MeshRenderer>() }),
+                }
+            );
+            group.size = 1f;
+            group.localReferencePoint = near.localPosition;
+            Camera camera = new GameObject("Picker camera", typeof(Camera)).GetComponent<Camera>();
+            camera.transform.SetParent(root.transform, false);
+            float bias = QualitySettings.lodBias;
+            int maximum = QualitySettings.maximumLODLevel;
+            try
+            {
+                QualitySettings.lodBias = 1f;
+                QualitySettings.maximumLODLevel = 0;
+                picker = new TacticalCombatMeshPicker();
+                picker.Register(root, unit);
+                float distance = 100f;
+                CombatUnit picked = picker.Pick(
+                    new Ray(Vector3.zero, Vector3.forward),
+                    ref distance,
+                    camera
+                );
+
+                Assert.That(picked, Is.SameAs(hitsNear ? unit : null));
+            }
+            finally
+            {
+                QualitySettings.lodBias = bias;
+                QualitySettings.maximumLODLevel = maximum;
+            }
+        }
+
         [TestCase(CombatUnitStatus.PreparingHyperspace)]
         [TestCase(CombatUnitStatus.EnteringHyperspace)]
         [TestCase(CombatUnitStatus.AwaitingWithdrawal)]

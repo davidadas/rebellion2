@@ -208,15 +208,21 @@ public sealed partial class ContentEditorShipModelPreview
     {
         camera.transform.SetPositionAndRotation(
             authoredCamera.transform.position,
-            authoredCamera.transform.rotation
+            ContentModelInstance.GetAuthoredCameraRotation(authoredCamera)
         );
         camera.orthographic = authoredCamera.orthographic;
-        camera.nearClipPlane = authoredCamera.nearClipPlane;
-        camera.farClipPlane = authoredCamera.farClipPlane;
+        float scale = Mathf.Abs(appliedModelScale ?? 1f);
+        camera.nearClipPlane = authoredCamera.nearClipPlane * scale;
+        camera.farClipPlane = float.IsPositiveInfinity(authoredCamera.farClipPlane)
+            ? Mathf.Max(
+                camera.nearClipPlane,
+                Vector3.Distance(camera.transform.position, modelCenter)
+            ) + modelRadius
+            : authoredCamera.farClipPlane * scale;
         // Keep the entire authored view when its frame differs from the current viewport.
         float fit = Mathf.Max(1f, authoredCameraAspect / camera.aspect);
         if (camera.orthographic)
-            camera.orthographicSize = authoredCamera.orthographicSize * fit;
+            camera.orthographicSize = authoredCamera.orthographicSize * fit * scale;
         else
             camera.fieldOfView =
                 2f

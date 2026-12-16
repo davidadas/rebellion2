@@ -8,6 +8,8 @@ using UnityGLTF;
 /// </summary>
 public sealed class ContentModelInstance : IDisposable
 {
+    internal static readonly Quaternion GltfCameraAxisConversion = Quaternion.Euler(0f, 180f, 0f);
+
     private readonly Action<int> applyMaterialVariant;
     private readonly GltfMaterialVariants variants;
     private readonly float[] cameraAspects;
@@ -45,10 +47,24 @@ public sealed class ContentModelInstance : IDisposable
     /// <param name="root">The imported model root.</param>
     /// <param name="path">The model-relative node path.</param>
     /// <returns>The transform at the path, or null if the path is unresolved.</returns>
-    public static Transform FindNode(Transform root, string path) =>
-        root == null || string.IsNullOrWhiteSpace(path) ? null
-        : path == "." || path == root.name ? root
-        : root.Find(path);
+    public static Transform FindNode(Transform root, string path)
+    {
+        if (root == null || string.IsNullOrWhiteSpace(path))
+            return null;
+        if (path == "." || path == root.name || path == ContentModelNodeName.GetAuthoredName(root))
+            return root;
+        return root.Find(path) ?? ContentModelNodeName.FindAuthoredPath(root, path);
+    }
+
+    /// <summary>
+    /// Converts the sampled model node pose to the authored camera's view direction.
+    /// </summary>
+    /// <param name="camera">The embedded camera whose node may be animated.</param>
+    /// <returns>The world rotation of the authored view.</returns>
+    public static Quaternion GetAuthoredCameraRotation(Camera camera) =>
+        camera.TryGetComponent<Light>(out _)
+            ? camera.transform.rotation
+            : camera.transform.rotation * GltfCameraAxisConversion;
 
     /// <summary>
     /// Initializes ownership of one instantiated GLB scene.

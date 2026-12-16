@@ -161,15 +161,43 @@ internal static class ContentEditorInspectorLayout
     /// <returns>The model and geometry settings for the Model tab.</returns>
     internal static IEnumerable<ContentPackEditorField> GetShipModelSettings(
         ContentPackEditorRecord ship
-    ) =>
-        ship.GetFields()
+    )
+    {
+        List<ContentPackEditorField> settings = ship.GetFields()
             .Where(field =>
                 ContentEditorContentSections.GetShipSection(field)
                     == ContentEditorContentSections.ModelSection
                 && field.Group != nameof(CapitalShip.Bounds)
                 && IsUsedShipField(field)
                 && !ContentEditorContentSections.UsesShipModelPicker(field)
-            );
+            )
+            .ToList();
+        if (!string.IsNullOrWhiteSpace(ship.GetShipModelPath().Value))
+        {
+            if (
+                !settings.Any(field =>
+                    field.ContainerType == typeof(ShipModel)
+                    && field.MemberName == nameof(ShipModel.MaterialVariant)
+                )
+            )
+                settings.Add(
+                    ship.GetShipModelTextField(
+                        nameof(ShipModel.MaterialVariant),
+                        "Material variant"
+                    )
+                );
+            if (
+                !settings.Any(field =>
+                    field.ContainerType == typeof(ShipModel)
+                    && field.MemberName == nameof(ShipModel.AnimationClip)
+                )
+            )
+                settings.Add(
+                    ship.GetShipModelTextField(nameof(ShipModel.AnimationClip), "Animation clip")
+                );
+        }
+        return settings;
+    }
 
     /// <summary>
     /// Limits ship controls to settings consumed by the game and its presentation.

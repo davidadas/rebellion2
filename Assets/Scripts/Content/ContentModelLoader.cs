@@ -160,6 +160,13 @@ internal sealed class ContentModelLoader : IDisposable
     }
 
     /// <summary>
+    /// Imports a selected scene into the cache before the caller commits to battle.
+    /// </summary>
+    /// <param name="sceneIndex">The selected detail scene.</param>
+    /// <returns>The template import task.</returns>
+    internal Task PreloadSceneAsync(int sceneIndex) => GetTemplateAsync(sceneIndex);
+
+    /// <summary>
     /// Instantiates an independent hierarchy from the scene template.
     /// </summary>
     /// <param name="parent">The destination transform.</param>

@@ -169,7 +169,7 @@ namespace Rebellion.Tactical.Rendering
                             path = model.ModelPath;
                             if (
                                 checkedScenes.Add((path, scene))
-                                && !await models.HasGeometryAsync(path, scene, cancellationToken)
+                                && !await models.PreloadSceneAsync(path, scene, cancellationToken)
                             )
                                 throw new InvalidDataException(
                                     $"Scene {scene} has no mesh geometry."

@@ -78,13 +78,13 @@ public sealed class ContentModelCache : IDisposable
     }
 
     /// <summary>
-    /// Checks whether the selected scene has imported mesh geometry.
+    /// Checks the selected scene for geometry and loads its assets into the cache.
     /// </summary>
     /// <param name="address">The model's content address.</param>
     /// <param name="sceneIndex">The scene to inspect.</param>
     /// <param name="cancellationToken">Cancels access to the model.</param>
-    /// <returns>Whether the scene contains a mesh with vertices.</returns>
-    internal async Task<bool> HasGeometryAsync(
+    /// <returns>Whether the scene has geometry and was prepared.</returns>
+    internal async Task<bool> PreloadSceneAsync(
         string address,
         int sceneIndex,
         CancellationToken cancellationToken
@@ -93,7 +93,11 @@ public sealed class ContentModelCache : IDisposable
         ThrowIfDisposed();
         ContentModelLoader resource = await GetOrLoadAsync(address);
         cancellationToken.ThrowIfCancellationRequested();
-        return resource.HasGeometry(sceneIndex);
+        if (!resource.HasGeometry(sceneIndex))
+            return false;
+        await resource.PreloadSceneAsync(sceneIndex);
+        cancellationToken.ThrowIfCancellationRequested();
+        return true;
     }
 
     /// <summary>

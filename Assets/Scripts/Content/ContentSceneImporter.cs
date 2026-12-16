@@ -21,7 +21,26 @@ internal sealed class ContentSceneImporter : GLTFSceneImporter
     /// <param name="file">The GLB data stream.</param>
     /// <param name="options">The model import options.</param>
     internal ContentSceneImporter(GLTFRoot root, Stream file, ImportOptions options)
-        : base(root, file, options) { }
+        : base(root, file, options)
+    {
+        // Indexed materials are released by UnityGLTF with the last scene instance.
+        MaterialId fallback = null;
+        if (root.Meshes == null)
+            return;
+        foreach (GLTFMesh mesh in root.Meshes)
+        foreach (MeshPrimitive primitive in mesh.Primitives)
+        {
+            if (primitive.Material != null)
+                continue;
+            if (fallback == null)
+            {
+                root.Materials ??= new List<GLTFMaterial>();
+                fallback = new MaterialId { Root = root, Id = root.Materials.Count };
+                root.Materials.Add(DefaultMaterial);
+            }
+            primitive.Material = fallback;
+        }
+    }
 
     /// <summary>
     /// Constructs geometry before binding clips so native LOD nodes are included in the scene.
@@ -43,6 +62,7 @@ internal sealed class ContentSceneImporter : GLTFSceneImporter
 
         _options.AnimationMethod = AnimationMethod.Legacy;
         Transform sceneRoot = CreatedObject.transform;
+        ContentModelNodeName.MakeAnimationPathsUnique(sceneRoot);
         bool[] inScene = NodeCache
             .Select(node => node && node.transform.IsChildOf(sceneRoot))
             .ToArray();
@@ -135,6 +155,10 @@ internal sealed class ContentSceneImporter : GLTFSceneImporter
                 continue;
             if (Root.Nodes[index].Camera?.Value is not { } lens)
                 continue;
+            // The preview applies the camera's axis conversion after sampling its node pose.
+            camera.transform.localRotation *= Quaternion.Inverse(
+                ContentModelInstance.GltfCameraAxisConversion
+            );
             aspects[camera] = (float)(
                 lens.Orthographic is { } orthographic
                     ? orthographic.XMag / orthographic.YMag

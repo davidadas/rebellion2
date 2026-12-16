@@ -12,14 +12,19 @@ namespace Rebellion.Tests.PlayMode.Content
     public sealed class ContentModelCacheTests
     {
         [UnityTest]
-        public IEnumerator Dispose_LiveClone_KeepsAssetsUntilTheCloneIsReleased()
+        public IEnumerator Dispose_LiveClone_KeepsAssetsUntilTheCloneIsReleased(
+            [Values(false, true)] bool useDefaultMaterial
+        )
         {
             string root = Path.Combine(Path.GetTempPath(), "model-lifetime-" + Guid.NewGuid());
             Directory.CreateDirectory(root);
             GameObject parent = new("Model test");
             try
             {
-                Rebellion.Tests.Content.ContentModelCacheTests.WriteTriangle(root);
+                Rebellion.Tests.Content.ContentModelCacheTests.WriteTriangle(
+                    root,
+                    useDefaultMaterial: useDefaultMaterial
+                );
                 using ContentAssets assets = new(new ContentFileResolver(root, root));
                 using ContentModelCache models = new(assets);
                 var loading = models.InstantiateAsync("Pack/triangle", parent.transform, default);

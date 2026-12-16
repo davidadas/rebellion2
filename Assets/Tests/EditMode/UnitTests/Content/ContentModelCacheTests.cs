@@ -71,7 +71,7 @@ namespace Rebellion.Tests.Content
 
         [TestCase(true)]
         [TestCase(false)]
-        public async Task HasGeometryAsync_SelectedScene_ReportsWhetherItHasGeometryAsync(
+        public async Task PreloadSceneAsync_SelectedScene_ReportsWhetherItHasGeometryAsync(
             bool meshInScene
         )
         {
@@ -79,7 +79,7 @@ namespace Rebellion.Tests.Content
             using ContentAssets assets = new ContentAssets(new ContentFileResolver(root, root));
             using ContentModelCache models = new ContentModelCache(assets);
 
-            bool hasGeometry = await models.HasGeometryAsync("Pack/triangle", 0, default);
+            bool hasGeometry = await models.PreloadSceneAsync("Pack/triangle", 0, default);
 
             Assert.AreEqual(meshInScene, hasGeometry);
         }
@@ -300,6 +300,108 @@ namespace Rebellion.Tests.Content
             }
         }
 
+        [TestCase("Wing")]
+        [TestCase("Wing/Starboard")]
+        public async Task InstantiateAsync_AmbiguousNodeName_AnimatesTheAuthoredTargetAsync(
+            string targetName
+        )
+        {
+            WriteTriangle(root, alternateScene: true);
+            RewriteTriangle(
+                root,
+                model =>
+                {
+                    model["nodes"][0]["name"] = "Wing";
+                    model["nodes"][1]["name"] = targetName;
+                    model["scenes"][0]["nodes"] = new JArray(0, 1);
+                    model["animations"][0]["channels"][0]["target"]["node"] = 1;
+                }
+            );
+            using ContentAssets assets = new(new ContentFileResolver(root, root));
+            using ContentModelCache models = new(assets);
+            GameObject parent = new("Model test");
+            try
+            {
+                using ContentModelInstance model = await models.InstantiateAsync(
+                    "Pack/triangle",
+                    parent.transform,
+                    default
+                );
+                Animation animation = model.GetAnimations().Single();
+                animation.clip.SampleAnimation(animation.gameObject, 0);
+                Assert.That(model.ModelRoot.GetChild(0).localPosition.y, Is.Zero);
+                Assert.That(model.ModelRoot.GetChild(1).localPosition.y, Is.EqualTo(3f));
+                Assert.That(
+                    ContentModelInstance.FindNode(model.ModelRoot, "Wing"),
+                    Is.SameAs(model.ModelRoot.GetChild(0))
+                );
+                if (targetName.Contains('/'))
+                    Assert.That(
+                        ContentModelInstance.FindNode(model.ModelRoot, targetName),
+                        Is.SameAs(model.ModelRoot.GetChild(1))
+                    );
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(parent);
+            }
+        }
+
+        [Test]
+        public async Task PreloadSceneAsync_AlternateScene_CachesItsExternalTextureAsync()
+        {
+            WriteTriangle(root, alternateScene: true);
+            RewriteTriangle(
+                root,
+                model =>
+                {
+                    model["nodes"][1]["mesh"] = 1;
+                    JObject mesh = (JObject)model["meshes"][0].DeepClone();
+                    mesh["primitives"][0]["material"] = 1;
+                    ((JArray)model["meshes"]).Add(mesh);
+                    ((JArray)model["materials"]).Add(
+                        JObject.Parse(
+                            "{\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0}}}"
+                        )
+                    );
+                    model["textures"] = JArray.Parse("[{\"source\":0}]");
+                    model["images"] = JArray.Parse("[{\"uri\":\"far.png\"}]");
+                }
+            );
+            string texturePath = Path.Combine(root, "far.png");
+            Texture2D source = new(2, 2);
+            try
+            {
+                File.WriteAllBytes(texturePath, source.EncodeToPNG());
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(source);
+            }
+            using ContentAssets assets = new(new ContentFileResolver(root, root));
+            using ContentModelCache models = new(assets);
+            GameObject parent = new("Model test");
+            try
+            {
+                Assert.IsTrue(await models.PreloadSceneAsync("Pack/triangle", 1, default));
+                File.Delete(texturePath);
+                using ContentModelInstance model = await models.InstantiateAsync(
+                    "Pack/triangle",
+                    parent.transform,
+                    default,
+                    1
+                );
+                Assert.That(
+                    model.ModelRoot.GetComponentInChildren<Renderer>().sharedMaterial.mainTexture,
+                    Is.Not.Null
+                );
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(parent);
+            }
+        }
+
         /// <summary>
         /// Writes one opaque triangle with an authored material as a self-contained GLB.
         /// </summary>
@@ -313,6 +415,9 @@ namespace Rebellion.Tests.Content
         /// <param name="alternateScene">Adds a separate scene sharing the same mesh.</param>
         /// <param name="cameraAspect">An optional authored perspective ratio.</param>
         /// <param name="cameraNearClip">The authored near clipping plane.</param>
+        /// <param name="cameraFarClip">The authored far clip, or null to omit the property.</param>
+        /// <param name="animateCamera">Adds a camera roll clip.</param>
+        /// <param name="useDefaultMaterial">Omits the primitive's material binding.</param>
         public static void WriteTriangle(
             string root,
             bool meshInScene = true,
@@ -323,13 +428,18 @@ namespace Rebellion.Tests.Content
             bool animateMaterial = false,
             bool alternateScene = false,
             float? cameraAspect = null,
-            float cameraNearClip = 0.01f
+            float cameraNearClip = 0.01f,
+            float? cameraFarClip = 100f,
+            bool animateCamera = false,
+            bool useDefaultMaterial = false
         )
         {
             string description =
                 "{\"asset\":{\"version\":\"2.0\"},\"scene\":0,\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{\"mesh\":0}],\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0,\"NORMAL\":1},\"material\":0}]}],\"materials\":[{\"pbrMetallicRoughness\":{\"baseColorFactor\":[1,1,1,1],\"metallicFactor\":0}}],\"buffers\":[{\"byteLength\":72}],\"bufferViews\":[{\"buffer\":0,\"byteLength\":36},{\"buffer\":0,\"byteOffset\":36,\"byteLength\":36}],\"accessors\":[{\"bufferView\":0,\"componentType\":5126,\"count\":3,\"type\":\"VEC3\",\"min\":[-0.5,-0.5,0],\"max\":[0.5,0.5,0]},{\"bufferView\":1,\"componentType\":5126,\"count\":3,\"type\":\"VEC3\"}]}";
             if (!meshInScene)
                 description = description.Replace("\"mesh\":0", "\"name\":\"Empty\"");
+            if (useDefaultMaterial)
+                description = description.Replace(",\"material\":0", "");
             const int triangleBytes = 72;
             int bufferLength = triangleBytes;
             if (extended || variants || camera || lod || animateMaterial || alternateScene)
@@ -337,6 +447,7 @@ namespace Rebellion.Tests.Content
                 JObject model = JObject.Parse(description);
                 JArray extensions = new();
                 model["extensionsUsed"] = extensions;
+                int cameraNode = -1;
                 if (extended)
                 {
                     extensions.Add("KHR_materials_emissive_strength");
@@ -377,12 +488,10 @@ namespace Rebellion.Tests.Content
                         )
                     );
                     ((JArray)model["scenes"][0]["nodes"]).Add(((JArray)model["nodes"]).Count - 1);
-                    JObject perspective = new()
-                    {
-                        ["yfov"] = 0.5f,
-                        ["znear"] = cameraNearClip,
-                        ["zfar"] = 100f,
-                    };
+                    cameraNode = ((JArray)model["nodes"]).Count - 1;
+                    JObject perspective = new() { ["yfov"] = 0.5f, ["znear"] = cameraNearClip };
+                    if (cameraFarClip is float far)
+                        perspective["zfar"] = far;
                     if (cameraAspect is float aspect)
                         perspective["aspectRatio"] = aspect;
                     model["cameras"] = new JArray(
@@ -400,9 +509,12 @@ namespace Rebellion.Tests.Content
                         new JObject { ["nodes"] = new JArray(otherHull) }
                     );
                 }
-                if (animateMaterial || alternateScene)
+                if (animateMaterial || alternateScene || animateCamera)
                 {
-                    int outputBytes = animateMaterial ? 8 : 24;
+                    int outputBytes =
+                        animateMaterial ? 8
+                        : animateCamera ? 32
+                        : 24;
                     bufferLength += 8 + outputBytes;
                     model["buffers"][0]["byteLength"] = bufferLength;
                     ((JArray)model["bufferViews"]).Add(
@@ -427,7 +539,10 @@ namespace Rebellion.Tests.Content
                             ["bufferView"] = 3,
                             ["componentType"] = 5126,
                             ["count"] = 2,
-                            ["type"] = animateMaterial ? "SCALAR" : "VEC3",
+                            ["type"] =
+                                animateMaterial ? "SCALAR"
+                                : animateCamera ? "VEC4"
+                                : "VEC3",
                         }
                     );
                     if (animateMaterial)
@@ -436,7 +551,11 @@ namespace Rebellion.Tests.Content
                         ? JObject.Parse(
                             "{\"path\":\"pointer\",\"extensions\":{\"KHR_animation_pointer\":{\"pointer\":\"/materials/0/pbrMetallicRoughness/roughnessFactor\"}}}"
                         )
-                        : new JObject { ["path"] = "translation", ["node"] = 0 };
+                        : new JObject
+                        {
+                            ["path"] = animateCamera ? "rotation" : "translation",
+                            ["node"] = animateCamera ? cameraNode : 0,
+                        };
                     model["animations"] = new JArray(
                         new JObject
                         {
@@ -490,17 +609,58 @@ namespace Rebellion.Tests.Content
                 }
             )
                 writer.Write(coordinate);
-            if (animateMaterial || alternateScene)
+            if (animateMaterial || alternateScene || animateCamera)
             {
                 writer.Write(0f);
                 writer.Write(1f);
                 foreach (
-                    float value in animateMaterial
-                        ? new[] { 0.25f, 0.75f }
-                        : new[] { 0f, 3f, 0f, 0f, 4f, 0f }
+                    float value in animateMaterial ? new[] { 0.25f, 0.75f }
+                    : animateCamera
+                        ? new[]
+                        {
+                            0f,
+                            0f,
+                            Mathf.Sin(0.1f),
+                            Mathf.Cos(0.1f),
+                            0f,
+                            0f,
+                            Mathf.Sin(0.1f),
+                            Mathf.Cos(0.1f),
+                        }
+                    : new[] { 0f, 3f, 0f, 0f, 4f, 0f }
                 )
                     writer.Write(value);
             }
+        }
+
+        /// <summary>
+        /// Changes the fixture's GLB JSON while retaining its binary chunk.
+        /// </summary>
+        /// <param name="root">The fixture directory.</param>
+        /// <param name="edit">Edits the fixture descriptor.</param>
+        private static void RewriteTriangle(string root, Action<JObject> edit)
+        {
+            string path = Path.Combine(root, "triangle.glb");
+            byte[] file = File.ReadAllBytes(path);
+            using BinaryReader reader = new(new MemoryStream(file));
+            reader.BaseStream.Position = 12;
+            int jsonLength = reader.ReadInt32();
+            int jsonTag = reader.ReadInt32();
+            JObject model = JObject.Parse(Encoding.UTF8.GetString(reader.ReadBytes(jsonLength)));
+            byte[] bin = reader.ReadBytes(file.Length - (int)reader.BaseStream.Position);
+            edit(model);
+            string description = model.ToString(Newtonsoft.Json.Formatting.None);
+            byte[] json = Encoding.UTF8.GetBytes(
+                description.PadRight((description.Length + 3) & ~3)
+            );
+            using BinaryWriter writer = new(File.Create(path));
+            writer.Write(0x46546c67);
+            writer.Write(2);
+            writer.Write(20 + json.Length + bin.Length);
+            writer.Write(json.Length);
+            writer.Write(jsonTag);
+            writer.Write(json);
+            writer.Write(bin);
         }
     }
 }

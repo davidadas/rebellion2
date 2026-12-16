@@ -33,6 +33,32 @@ namespace Rebellion.Tests.ContentEditor.UI
             Directory.Delete(folder, true);
         }
 
+        [TestCase("CapitalShips", "CapitalShip")]
+        [TestCase("Starfighters", "Starfighter")]
+        public void GetShipModelSettings_OmittedBattleSettings_AttachesOnlyWhenEdited(
+            string collection,
+            string kind
+        )
+        {
+            ContentPackEditorRecord ship = Catalog(
+                "ship",
+                $"<{collection}><{kind}><TypeID>SHIP01</TypeID><Model><ModelPath>Pack/ship</ModelPath><Scale>1</Scale></Model></{kind}></{collection}>"
+            )
+                .Records.Single();
+            var settings = ContentEditorInspectorLayout.GetShipModelSettings(ship).ToArray();
+            var variant = settings.Single(field => field.MemberName == "MaterialVariant");
+            var animation = settings.Single(field => field.MemberName == "AnimationClip");
+            XElement model = ship.Element.Element("Model");
+            Assert.That(model.Element("MaterialVariant"), Is.Null);
+            Assert.That(model.Element("AnimationClip"), Is.Null);
+
+            variant.SetValue("Gold");
+            animation.SetValue("Engine idle");
+
+            Assert.That(model.Element("MaterialVariant")?.Value, Is.EqualTo("Gold"));
+            Assert.That(model.Element("AnimationClip")?.Value, Is.EqualTo("Engine idle"));
+        }
+
         [TestCase(
             nameof(PlanetIcons.XL),
             nameof(FactionTheme.GalaxyBackground),

@@ -147,5 +147,62 @@ namespace Rebellion.Tests.PlayMode.ContentEditor.UI
             Assert.That(rig.GetComponentInChildren<MeshFilter>().transform, Is.SameAs(hull));
             Assert.That(hull.localPosition.y, Is.Zero);
         }
+
+        [UnityTest]
+        public IEnumerator Show_EmbeddedCameraOnScaledShip_ScalesClippingDistances()
+        {
+            CacheFixture.WriteTriangle(root, camera: true, cameraNearClip: 1f, cameraFarClip: 4f);
+            using ContentAssets assets = new(new ContentFileResolver(root, root));
+            var loading = PreviewFixture.ShowAsync(preview, assets, "Pack/triangle", scale: 3f);
+            while (!loading.IsCompleted)
+                yield return null;
+            loading.GetAwaiter().GetResult();
+            cameras.value = 1;
+
+            Assert.That(camera.nearClipPlane, Is.EqualTo(3f));
+            Assert.That(camera.farClipPlane, Is.EqualTo(12f));
+            Assert.That(camera.WorldToViewportPoint(Vector3.zero).z, Is.InRange(3f, 12f));
+        }
+
+        [UnityTest]
+        public IEnumerator Show_EmbeddedCameraWithoutFarPlane_KeepsProjectionFinite()
+        {
+            CacheFixture.WriteTriangle(root, camera: true, cameraFarClip: null);
+            using ContentAssets assets = new(new ContentFileResolver(root, root));
+            var loading = PreviewFixture.ShowAsync(preview, assets, "Pack/triangle");
+            while (!loading.IsCompleted)
+                yield return null;
+            loading.GetAwaiter().GetResult();
+            cameras.value = 1;
+
+            Assert.That(float.IsFinite(camera.projectionMatrix.m22), Is.True);
+            Assert.That(
+                camera.WorldToViewportPoint(Vector3.zero).z,
+                Is.InRange(camera.nearClipPlane, camera.farClipPlane)
+            );
+        }
+
+        [UnityTest]
+        public IEnumerator Show_EmbeddedCameraRoll_KeepsHullInFrontDuringAndAfterPlayback()
+        {
+            CacheFixture.WriteTriangle(root, camera: true, animateCamera: true);
+            using ContentAssets assets = new(new ContentFileResolver(root, root));
+            var loading = PreviewFixture.ShowAsync(preview, assets, "Pack/triangle");
+            while (!loading.IsCompleted)
+                yield return null;
+            loading.GetAwaiter().GetResult();
+            cameras.value = 1;
+            Quaternion resting = camera.transform.rotation;
+
+            clips.value = 1;
+            yield return null;
+            yield return null;
+            Assert.That(Quaternion.Angle(resting, camera.transform.rotation), Is.GreaterThan(1f));
+            Assert.That(camera.WorldToViewportPoint(Vector3.zero).z, Is.GreaterThan(0f));
+
+            clips.value = 0;
+            Assert.That(Quaternion.Angle(resting, camera.transform.rotation), Is.LessThan(0.01f));
+            Assert.That(camera.WorldToViewportPoint(Vector3.zero).z, Is.GreaterThan(0f));
+        }
     }
 }
