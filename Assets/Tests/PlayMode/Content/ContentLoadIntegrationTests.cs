@@ -101,6 +101,47 @@ namespace Rebellion.Tests.Content
         }
 
         [UnityTest]
+        public IEnumerator InstantiateAsync_AfterPreloadSceneUnloads_ReusesCachedModel()
+        {
+            const string address = "Application/MainMenu/Models/medallion_rebel";
+            ContentModelCache models = AppBootstrap.EnsureExists().GetContentModelCache();
+            Scene destination = SceneManager.GetActiveScene();
+            Scene source = SceneManager.CreateScene(
+                nameof(InstantiateAsync_AfterPreloadSceneUnloads_ReusesCachedModel)
+            );
+            GameObject parent = new("Model cache test");
+            try
+            {
+                SceneManager.SetActiveScene(source);
+                Task preload = models.PreloadAsync(new[] { address });
+                yield return new WaitUntil(() => preload.IsCompleted);
+                preload.GetAwaiter().GetResult();
+
+                SceneManager.SetActiveScene(destination);
+                yield return SceneManager.UnloadSceneAsync(source);
+
+                Task<ContentModelInstance> create = models.InstantiateAsync(
+                    address,
+                    parent.transform,
+                    default
+                );
+                yield return new WaitUntil(() => create.IsCompleted);
+                using ContentModelInstance model = create.GetAwaiter().GetResult();
+                Assert.That(model.ModelRoot.GetComponentInChildren<MeshRenderer>(), Is.Not.Null);
+                Assert.That(model.ModelRoot.gameObject.scene, Is.EqualTo(destination));
+            }
+            finally
+            {
+                Object.Destroy(parent);
+                if (source.IsValid() && source.isLoaded)
+                {
+                    SceneManager.SetActiveScene(destination);
+                    SceneManager.UnloadSceneAsync(source);
+                }
+            }
+        }
+
+        [UnityTest]
         public IEnumerator EnsureExists_PreparedContent_RetainsExactPackAcrossReplacementAndRecovery()
         {
             AppBootstrap previous = AppBootstrap.EnsureExists();

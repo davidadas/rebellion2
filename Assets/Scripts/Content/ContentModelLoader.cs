@@ -1,99 +1,61 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-using GLTFast;
-using GLTFast.Materials;
+using GLTF;
+using GLTF.Schema;
 using UnityEngine;
-using UnityEngine.Rendering;
-using UnityEngine.Rendering.Universal;
+using UnityGLTF;
+using UnityGLTF.Loader;
+using UnityGLTF.Plugins;
 
 /// <summary>
-/// Loads GLB models from installation content into a scene hierarchy using glTFast. This is kept
-/// separate from <see cref="ContentAssets"/>, which owns synchronous textures and preloaded audio.
+/// Loads GLB scenes and keeps hidden templates so instances share meshes and textures.
 /// </summary>
-public static class ContentModelLoader
+internal sealed class ContentModelLoader : IDisposable
 {
     private const uint _glbMagic = 0x46546c67;
     private const uint _glbJsonChunk = 0x4e4f534a;
 
-    private static IMaterialGenerator materialGenerator;
+    private readonly string filePath;
+    private readonly GLTFRoot source;
+    private readonly bool needsHdrTarget;
+    private readonly bool usesTransmission;
+    private readonly Dictionary<int, Task<SceneTemplate>> templates = new();
+    private readonly CancellationTokenSource shutdown = new();
+    private bool disposed;
+
+    internal IReadOnlyList<string> SceneNames { get; }
+    internal int? DefaultSceneIndex { get; }
 
     /// <summary>
-    /// Binds the companion editor's shipped shaders for glTFast's material generation.
+    /// Records the source scene names and default index for the shared model cache.
     /// </summary>
-    /// <param name="shaders">The shader assets referenced by the editor scene.</param>
-    public static void ConfigureMaterialShaders(IReadOnlyList<Shader> shaders)
+    /// <param name="path">The GLB path.</param>
+    /// <param name="root">The parsed model description.</param>
+    private ContentModelLoader(string path, GLTFRoot root)
     {
-        RenderPipelineAsset pipelineAsset =
-            QualitySettings.renderPipeline ?? GraphicsSettings.defaultRenderPipeline;
-        if (pipelineAsset is UniversalRenderPipelineAsset pipeline)
-            materialGenerator = new ReferencedUrpMaterialGenerator(pipeline, shaders);
+        filePath = path;
+        source = root;
+        SceneNames = root.Scenes?.Select(scene => scene.Name).ToArray() ?? Array.Empty<string>();
+        DefaultSceneIndex = root.Scene?.Id;
+        usesTransmission = root.ExtensionsUsed?.Contains("KHR_materials_transmission") == true;
+        needsHdrTarget =
+            usesTransmission
+            || root.ExtensionsUsed?.Contains("KHR_materials_emissive_strength") == true;
     }
 
     /// <summary>
-    /// Parses a GLB into a reusable model resource without instantiating its scene.
+    /// Reads scene names from the GLB's JSON chunk without importing its geometry or textures.
     /// </summary>
-    /// <param name="filePath">The file path.</param>
-    /// <param name="cancellationToken">Cancels GLB loading.</param>
-    /// <returns>A task representing the asynchronous operation.</returns>
-    internal static async Task<ContentModelResource> LoadResourceAsync(
-        string filePath,
-        CancellationToken cancellationToken
-    )
+    /// <param name="path">The local GLB file.</param>
+    /// <returns>The scene names and default index, or null when the metadata is invalid.</returns>
+    internal static (IReadOnlyList<string> Names, int? DefaultIndex)? ReadSceneMetadata(string path)
     {
-        if (string.IsNullOrWhiteSpace(filePath))
-            throw new ArgumentException("A GLB file path is required.", nameof(filePath));
-
-        IDeferAgent deferAgent = Application.isPlaying ? null : new UninterruptedDeferAgent();
-        GltfImport gltf = new GltfImport(
-            deferAgent: deferAgent,
-            materialGenerator: materialGenerator
-        );
-        try
-        {
-            bool loaded = await gltf.LoadFile(
-                filePath,
-                importSettings: new ImportSettings { GenerateMipMaps = true },
-                cancellationToken: cancellationToken
-            );
-            cancellationToken.ThrowIfCancellationRequested();
-            if (!loaded)
-                throw new InvalidOperationException($"glTFast rejected the GLB file: {filePath}");
-
-            for (int index = 0; index < gltf.MaterialCount; index++)
-            {
-                Material material = gltf.GetMaterial(index);
-                if (material == null)
-                    continue;
-                // The active shader passes can change when the first camera initializes URP.
-                material.SetShaderPassEnabled("MotionVectors", true);
-                material.SetShaderPassEnabled("MOTIONVECTORS", true);
-            }
-
-            return new ContentModelResource(gltf, filePath);
-        }
-        catch (Exception exception)
-        {
-            gltf.Dispose();
-            if (exception is OperationCanceledException)
-                throw;
-            throw new InvalidOperationException($"Failed to load GLB model: {filePath}", exception);
-        }
-    }
-
-    /// <summary>
-    /// Reads scene metadata from the GLB's JSON chunk without opening its mesh or texture data.
-    /// </summary>
-    /// <param name="filePath">The local GLB file.</param>
-    /// <returns>The scene names and default index when the JSON chunk can be read.</returns>
-    internal static (IReadOnlyList<string> Names, int? DefaultIndex)? ReadSceneMetadata(
-        string filePath
-    )
-    {
-        using FileStream stream = File.OpenRead(filePath);
+        using FileStream stream = File.OpenRead(path);
         using BinaryReader reader = new(stream);
         if (
             stream.Length < 20
@@ -111,256 +73,297 @@ public static class ContentModelLoader
         )
             return null;
 
+        SceneDirectory directory = new();
         try
         {
-            GLTFast.Schema.Root root = JsonUtility.FromJson<GLTFast.Schema.Root>(
-                Encoding.UTF8.GetString(reader.ReadBytes((int)length))
+            JsonUtility.FromJsonOverwrite(
+                Encoding.UTF8.GetString(reader.ReadBytes((int)length)),
+                directory
             );
-            if (root?.Scenes is not { Count: > 0 } scenes)
-                return null;
-
-            string[] names = new string[scenes.Count];
-            for (int index = 0; index < names.Length; index++)
-                names[index] = scenes[index]?.name;
-            return (names, root.scene >= 0 ? root.scene : null);
         }
         catch (ArgumentException)
         {
             return null;
         }
+
+        if (directory.scenes is not { Length: > 0 } scenes)
+            return null;
+        return (
+            Array.ConvertAll(scenes, scene => scene?.name),
+            directory.scene >= 0 ? directory.scene : null
+        );
     }
 
-    private sealed class ReferencedUrpMaterialGenerator : UniversalRPMaterialGenerator
+    /// <summary>
+    /// Loads the default scene and records the scene metadata for the cache.
+    /// </summary>
+    /// <param name="path">The GLB path.</param>
+    /// <param name="cancellationToken">Cancels the model load.</param>
+    /// <returns>The loaded model resource.</returns>
+    internal static async Task<ContentModelLoader> LoadAsync(
+        string path,
+        CancellationToken cancellationToken
+    )
     {
-        private readonly Dictionary<string, Shader> shaders = new(StringComparer.Ordinal);
+        if (string.IsNullOrWhiteSpace(path))
+            throw new ArgumentException("A GLB file path is required.", nameof(path));
 
-        /// <summary>
-        /// Indexes the shader assets shipped with the editor for glTFast's material generator.
-        /// </summary>
-        /// <param name="pipeline">The active render pipeline asset.</param>
-        /// <param name="references">The shaders referenced by the editor scene.</param>
-        internal ReferencedUrpMaterialGenerator(
-            UniversalRenderPipelineAsset pipeline,
-            IReadOnlyList<Shader> references
-        )
-            : base(pipeline)
+        cancellationToken.ThrowIfCancellationRequested();
+        GLTFRoot root;
+        using (Stream stream = File.OpenRead(path))
+            GLTFParser.ParseJson(stream, out root);
+
+        ContentModelLoader model = new(path, root);
+        try
         {
-            foreach (Shader shader in references)
-                shaders.Add(shader.name, shader);
+            using CancellationTokenRegistration registration = cancellationToken.Register(
+                model.shutdown.Cancel
+            );
+            await model.GetTemplateAsync(model.DefaultSceneIndex ?? 0);
+            cancellationToken.ThrowIfCancellationRequested();
+            return model;
         }
-
-        /// <summary>
-        /// Resolves a shader from the editor's assets or the package's default lookup.
-        /// </summary>
-        /// <param name="shaderName">The name requested by glTFast.</param>
-        /// <returns>The shader used to generate the material.</returns>
-        protected override Shader FindShader(string shaderName) =>
-            shaders.TryGetValue(shaderName, out Shader shader)
-                ? shader
-                : base.FindShader(shaderName);
-    }
-}
-
-/// <summary>
-/// Owns one parsed GLB and can instantiate its main scene repeatedly.
-/// </summary>
-internal sealed class ContentModelResource : IDisposable
-{
-    private GltfImport importer;
-    private readonly string filePath;
-
-    internal IReadOnlyList<string> SceneNames { get; }
-    internal int? DefaultSceneIndex { get; }
-
-    /// <summary>
-    /// Takes ownership of one successfully parsed glTFast resource.
-    /// </summary>
-    /// <param name="gltfImporter">The gltf importer.</param>
-    /// <param name="loadedFilePath">The loaded file path.</param>
-    internal ContentModelResource(GltfImport gltfImporter, string loadedFilePath)
-    {
-        importer = gltfImporter ?? throw new ArgumentNullException(nameof(gltfImporter));
-        filePath = loadedFilePath;
-        string[] names = new string[importer.SceneCount];
-        for (int index = 0; index < names.Length; index++)
-            names[index] = importer.GetSceneName(index);
-        SceneNames = Array.AsReadOnly(names);
-        DefaultSceneIndex = importer.DefaultSceneIndex;
+        catch
+        {
+            model.Dispose();
+            throw;
+        }
     }
 
     /// <summary>
-    /// Checks for imported geometry reachable from the selected scene's roots.
+    /// Checks the authored scene tree for meshes with vertex data.
     /// </summary>
-    /// <param name="sceneIndex">The scene to inspect.</param>
-    /// <returns>Whether the selected scene contains a mesh with vertices.</returns>
+    /// <param name="sceneIndex">The scene index.</param>
+    /// <returns>Whether the scene contains geometry.</returns>
     internal bool HasGeometry(int sceneIndex)
     {
-        if (importer.GetSourceScene(sceneIndex)?.nodes is not { Length: > 0 } roots)
+        if ((uint)sceneIndex >= (uint)SceneNames.Count || source.Scenes[sceneIndex].Nodes == null)
             return false;
-
-        Stack<uint> remaining = new(roots);
-        HashSet<uint> visited = new();
-        while (remaining.TryPop(out uint index))
+        Stack<NodeId> pending = new(source.Scenes[sceneIndex].Nodes);
+        HashSet<int> visited = new();
+        while (pending.TryPop(out NodeId node))
         {
-            if (!visited.Add(index) || importer.GetSourceNode((int)index) is not { } node)
+            if (!visited.Add(node.Id))
                 continue;
-
-            if (node.mesh >= 0)
-                foreach (Mesh mesh in importer.GetMeshes(node.mesh))
-                    if (mesh?.vertexCount > 0)
-                        return true;
-
-            if (node.children != null)
-                foreach (uint child in node.children)
-                    remaining.Push(child);
+            if (
+                node.Value.Mesh?.Value.Primitives.Any(primitive =>
+                    primitive.Attributes.TryGetValue("POSITION", out AccessorId positions)
+                    && positions.Value.Count > 0
+                ) == true
+            )
+                return true;
+            if (node.Value.Children != null)
+                foreach (NodeId child in node.Value.Children)
+                    pending.Push(child);
         }
-
         return false;
     }
 
     /// <summary>
-    /// Creates one scene hierarchy backed by this parsed model resource.
+    /// Imports a selected scene into the cache before the caller commits to battle.
     /// </summary>
-    /// <param name="parent">The parent.</param>
-    /// <param name="cancellationToken">Cancels scene instantiation.</param>
-    /// <param name="sceneIndex">The GLB scene to instantiate, or null for its main scene.</param>
-    /// <returns>A task representing the asynchronous operation.</returns>
+    /// <param name="sceneIndex">The selected detail scene.</param>
+    /// <returns>The template import task.</returns>
+    internal Task PreloadSceneAsync(int sceneIndex) => GetTemplateAsync(sceneIndex);
+
+    /// <summary>
+    /// Instantiates an independent hierarchy from the scene template.
+    /// </summary>
+    /// <param name="parent">The destination transform.</param>
+    /// <param name="cancellationToken">Cancels creating the instance.</param>
+    /// <param name="sceneIndex">The scene to instantiate, or null for the default.</param>
+    /// <returns>The instantiated model.</returns>
     public async Task<ContentModelInstance> InstantiateAsync(
         Transform parent,
         CancellationToken cancellationToken,
         int? sceneIndex = null
     )
     {
-        if (importer == null)
-            throw new ObjectDisposedException(nameof(ContentModelResource));
+        if (disposed)
+            throw new ObjectDisposedException(nameof(ContentModelLoader));
         if (parent == null)
             throw new ArgumentNullException(nameof(parent));
+        cancellationToken.ThrowIfCancellationRequested();
+        SceneTemplate template = await GetTemplateAsync(sceneIndex ?? DefaultSceneIndex ?? 0);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (disposed)
+            throw new ObjectDisposedException(nameof(ContentModelLoader));
 
-        GameObjectInstantiator instantiator = new GameObjectInstantiator(importer, parent);
-        Transform sceneRoot = null;
-        bool ownershipTransferred = false;
+        return ContentModelInstance.Instantiate(
+            template.Model,
+            parent,
+            template.Variants,
+            template.CameraAspects,
+            needsHdrTarget,
+            usesTransmission
+        );
+    }
+
+    /// <summary>
+    /// Reuses the import task for concurrent requests for the same scene.
+    /// </summary>
+    /// <param name="index">The authored scene index.</param>
+    /// <returns>The scene template task.</returns>
+    private Task<SceneTemplate> GetTemplateAsync(int index)
+    {
+        if ((uint)index >= (uint)SceneNames.Count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        if (!templates.TryGetValue(index, out Task<SceneTemplate> template))
+        {
+            template = LoadTemplateAsync(index, shutdown.Token);
+            templates.Add(index, template);
+        }
+        return template;
+    }
+
+    /// <summary>
+    /// Imports a hidden template with advanced materials, embedded cameras and authored clips.
+    /// </summary>
+    /// <param name="index">The authored scene index.</param>
+    /// <param name="cancellationToken">Cancels loading when the cache closes.</param>
+    /// <returns>The loaded template and its material variants.</returns>
+    private async Task<SceneTemplate> LoadTemplateAsync(
+        int index,
+        CancellationToken cancellationToken
+    )
+    {
+        using Stream file = File.OpenRead(filePath);
+        GLTFParser.ParseJson(file, out GLTFRoot model);
+        file.Position = 0;
+        GltfMaterialVariants variants = new(model);
+        MaterialExtensionsImport materials =
+            ScriptableObject.CreateInstance<MaterialExtensionsImport>();
+        ContentSceneImporter importer = null;
+        bool retained = false;
         try
         {
-            bool instantiated = sceneIndex is int index
-                ? await importer.InstantiateSceneAsync(instantiator, index, cancellationToken)
-                : await importer.InstantiateMainSceneAsync(instantiator, cancellationToken);
+            ImportOptions options = new()
+            {
+                DataLoader = new ModelFileLoader(Path.GetDirectoryName(filePath)),
+            };
+            options.ImportContext.Plugins.RemoveAll(plugin =>
+                plugin
+                    is AnimationPointerImportContext
+                        or LodsImportContext
+                        or MaterialExtensionsImportContext
+            );
+            options.ImportContext.Plugins.Add(new AnimationPointerImportContext());
+            options.ImportContext.Plugins.Add(new LodsImportContext());
+            options.ImportContext.Plugins.Add(materials.CreateInstance(options.ImportContext));
+            options.ImportContext.Plugins.Add(variants);
+            importer = new ContentSceneImporter(model, file, options)
+            {
+                LoadUnreferencedImagesAndMaterials = variants.HasVariants,
+            };
+            await importer.LoadSceneAsync(
+                index,
+                showSceneObj: false,
+                cancellationToken: cancellationToken
+            );
+            GameObject scene = importer.LastLoadedScene;
             cancellationToken.ThrowIfCancellationRequested();
-            if (!instantiated)
-                throw new InvalidOperationException($"glTFast could not instantiate: {filePath}");
-
-            sceneRoot = instantiator.SceneTransform;
-            if (sceneRoot == null)
-                throw new InvalidOperationException($"GLB scene root is missing: {filePath}");
-
-            Transform modelRoot = sceneRoot.childCount == 1 ? sceneRoot.GetChild(0) : sceneRoot;
-            ContentModelInstance result = new ContentModelInstance(sceneRoot, modelRoot);
-            ownershipTransferred = true;
+            // The cache survives scene transitions and owns the hidden template.
+            if (Application.isPlaying)
+                UnityEngine.Object.DontDestroyOnLoad(scene);
+            foreach (var material in importer.MaterialCache)
+            {
+                material?.UnityMaterialWithVertexColor?.SetShaderPassEnabled("MotionVectors", true);
+                material?.UnityMaterialWithVertexColor?.SetShaderPassEnabled("MOTIONVECTORS", true);
+            }
+            variants.BindTemplate(scene, importer.MaterialCache);
+            SceneTemplate result = new(
+                scene.GetComponent<InstantiatedGLTFObject>(),
+                variants,
+                importer.GetCameraAspects()
+            );
+            retained = true;
             return result;
         }
         finally
         {
-            Transform failedSceneRoot = sceneRoot ?? instantiator.SceneTransform;
-            if (!ownershipTransferred && failedSceneRoot != null)
-                ContentModelInstance.DestroyHierarchy(failedSceneRoot);
+            ContentModelInstance.DestroyObject(materials);
+            if (!retained && importer?.CreatedObject is { } scene && scene != null)
+                ContentModelInstance.DestroyHierarchy(scene.transform);
+            importer?.Dispose();
         }
     }
 
     /// <summary>
-    /// Releases all meshes, materials, and textures owned by the parsed GLB.
+    /// Cancels pending template imports and releases completed templates.
     /// </summary>
     public void Dispose()
     {
-        importer?.Dispose();
-        importer = null;
-    }
-}
-
-/// <summary>
-/// Owns one instantiated GLB hierarchy and the imported resources backing it.
-/// </summary>
-public sealed class ContentModelInstance : IDisposable
-{
-    private ContentModelResource ownedResource;
-    private Transform sceneRoot;
-
-    /// <summary>
-    /// Gets the transform that receives the binding's authored pose.
-    /// </summary>
-    public Transform ModelRoot { get; private set; }
-
-    // GLB models face negative Z. The ship's positions use positive Z for forward.
-    /// <summary>
-    /// Converts an authored ship position to the preview model's axes.
-    /// </summary>
-    /// <param name="point">The location in authored ship coordinates.</param>
-    /// <returns>The converted model position.</returns>
-    public static Vector3 ToModelPosition(System.Numerics.Vector3 point) =>
-        new(-point.X, point.Y, -point.Z);
-
-    /// <summary>
-    /// Converts a model position to the game's ship coordinates.
-    /// </summary>
-    /// <param name="point">The location along the model's axes.</param>
-    /// <returns>The converted ship position.</returns>
-    public static System.Numerics.Vector3 ToShipPosition(Vector3 point) =>
-        new(-point.x, point.y, -point.z);
-
-    /// <summary>
-    /// Finds a model transform by its path from the imported root.
-    /// </summary>
-    /// <param name="root">The imported model root.</param>
-    /// <param name="path">The model-relative node path.</param>
-    /// <returns>The transform at the path, or null if the path is unresolved.</returns>
-    public static Transform FindNode(Transform root, string path) =>
-        root == null || string.IsNullOrWhiteSpace(path) ? null
-        : path == "." || path == root.name ? root
-        : root.Find(path);
-
-    /// <summary>
-    /// Initializes ownership of one instantiated GLB scene.
-    /// </summary>
-    /// <param name="loadedSceneRoot">The complete instantiated scene hierarchy.</param>
-    /// <param name="modelRoot">The model transform that receives authored posing.</param>
-    internal ContentModelInstance(Transform loadedSceneRoot, Transform modelRoot)
-    {
-        sceneRoot = loadedSceneRoot
-            ? loadedSceneRoot
-            : throw new ArgumentNullException(nameof(loadedSceneRoot));
-        ModelRoot = modelRoot ? modelRoot : throw new ArgumentNullException(nameof(modelRoot));
+        if (disposed)
+            return;
+        disposed = true;
+        shutdown.Cancel();
+        foreach (Task<SceneTemplate> template in templates.Values)
+            if (template.IsCompletedSuccessfully && template.Result.Model != null)
+                ContentModelInstance.DestroyHierarchy(template.Result.Model.transform);
+        templates.Clear();
+        shutdown.Dispose();
     }
 
-    /// <summary>
-    /// Transfers ownership of a one-off parsed resource to this model instance.
-    /// </summary>
-    /// <param name="resource">The resource.</param>
-    internal void TakeOwnership(ContentModelResource resource)
+    [Serializable]
+    private sealed class SceneDirectory
     {
-        ownedResource = resource ?? throw new ArgumentNullException(nameof(resource));
+        public int scene = -1;
+        public SceneName[] scenes;
     }
 
-    /// <summary>
-    /// Destroys the instantiated hierarchy and releases all imported resources.
-    /// </summary>
-    public void Dispose()
+    [Serializable]
+    private sealed class SceneName
     {
-        if (sceneRoot != null)
-            DestroyHierarchy(sceneRoot);
-        sceneRoot = null;
-        ModelRoot = null;
-
-        ownedResource?.Dispose();
-        ownedResource = null;
+        public string name;
     }
 
-    /// <summary>
-    /// Destroys an instantiated model correctly in both player and editor test contexts.
-    /// </summary>
-    /// <param name="root">The instantiated scene hierarchy.</param>
-    internal static void DestroyHierarchy(Transform root)
+    private sealed class SceneTemplate
     {
-        if (Application.isPlaying)
-            UnityEngine.Object.Destroy(root.gameObject);
-        else
-            UnityEngine.Object.DestroyImmediate(root.gameObject);
+        public InstantiatedGLTFObject Model { get; }
+        public GltfMaterialVariants Variants { get; }
+        public float[] CameraAspects { get; }
+
+        /// <summary>
+        /// Stores the imported scene and its variant mappings.
+        /// </summary>
+        /// <param name="model">The imported template.</param>
+        /// <param name="variants">The imported material mappings.</param>
+        /// <param name="cameraAspects">The imported cameras' authored aspect ratios.</param>
+        public SceneTemplate(
+            InstantiatedGLTFObject model,
+            GltfMaterialVariants variants,
+            float[] cameraAspects
+        )
+        {
+            Model = model;
+            Variants = variants;
+            CameraAspects = cameraAspects;
+        }
+    }
+
+    private sealed class ModelFileLoader : IDataLoader
+    {
+        private readonly string directory;
+
+        /// <summary>
+        /// Resolves model sidecar files against the GLB directory.
+        /// </summary>
+        /// <param name="directory">The directory holding the GLB.</param>
+        public ModelFileLoader(string directory) => this.directory = directory;
+
+        /// <summary>
+        /// Opens a relative model resource from disk.
+        /// </summary>
+        /// <param name="relativeFilePath">The model's relative resource URI.</param>
+        /// <returns>The open resource stream.</returns>
+        public Task<Stream> LoadStreamAsync(string relativeFilePath)
+        {
+            string path = Uri.UnescapeDataString(relativeFilePath);
+            if (Path.IsPathRooted(path) || Uri.TryCreate(path, UriKind.Absolute, out _))
+                throw new InvalidDataException($"Model resource must use a relative path: {path}");
+            return Task.FromResult<Stream>(
+                File.OpenRead(ContentFileResolver.ResolveWithinRoot(directory, path))
+            );
+        }
     }
 }

@@ -19,6 +19,7 @@ using Rebellion.SceneGraph;
 using Rebellion.Tactical;
 using Rebellion.Tactical.Rendering;
 using Rebellion.Tactical.Synchronization;
+using Rebellion.Tests.Multiplayer.Tactical;
 using Rebellion.Tests.UI.Input;
 using Rebellion.UI;
 using Rebellion.UI.SceneUI.TacticalCombat;
@@ -894,6 +895,111 @@ namespace Rebellion.Tests.Tactical.Rendering
                     .Any(child => child.name == "Planet"),
                 Is.False
             );
+        }
+
+        [UnityTest]
+        public IEnumerator PrepareAsync_MorphOnlyCapital_PresentsSelectableHull(
+            [Values(false, true)] bool replica
+        )
+        {
+            string root = Path.Combine(Path.GetTempPath(), $"morph-capital-{Guid.NewGuid():N}");
+            Directory.CreateDirectory(root);
+            try
+            {
+                Rebellion.Tests.Content.ContentModelCacheTests.WriteTriangle(root, morph: true);
+                var resolver = new ContentFileResolver(
+                    _pack.FileResolver.ContentRootPath,
+                    root,
+                    fallbackPackRootPaths: _pack.FileResolver.PackRootPaths
+                );
+                TacticalCombatSession encounter = CreateEncounter(_pack.GameData);
+                if (replica)
+                    encounter.ConfigureSynchronizedReplica();
+                CombatUnit unit = encounter.GetUnit("ALCS008");
+                var ship = (CapitalShip)unit.Unit;
+                ship.Model.ModelPath = "Pack/triangle";
+                ship.Components.Hardpoints.Clear();
+                PresentationDriver driver = new(encounter);
+                yield return PrepareController(encounter, driver, resolver: resolver);
+
+                Assert.That(driver.PreparationCount, Is.EqualTo(1));
+                Transform rootTransform = view
+                    .Renderer.GetComponentsInChildren<Transform>(true)
+                    .Single(item => item.name == unit.InstanceID);
+                SkinnedMeshRenderer hull =
+                    rootTransform.GetComponentInChildren<SkinnedMeshRenderer>();
+                Assert.That(hull, Is.Not.Null);
+                Camera camera = view.Renderer.Camera;
+                camera.transform.SetPositionAndRotation(
+                    hull.transform.position - hull.transform.forward * 5f,
+                    hull.transform.rotation
+                );
+                Assert.That(
+                    view.Renderer.TryPickNeighborhood(
+                        new Vector2(.5f, .5f),
+                        false,
+                        out CombatUnit hit,
+                        out _
+                    ),
+                    Is.True
+                );
+                Assert.That(hit, Is.SameAs(unit));
+            }
+            finally
+            {
+                Directory.Delete(root, true);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator Begin_MorphOnlyShips_BothPeersAdvanceAfterGuestRendererPrepares()
+        {
+            string root = Path.Combine(Path.GetTempPath(), $"morph-battle-{Guid.NewGuid():N}");
+            Directory.CreateDirectory(root);
+            try
+            {
+                Rebellion.Tests.Content.ContentModelCacheTests.WriteTriangle(root, morph: true);
+                var resolver = new ContentFileResolver(
+                    _pack.FileResolver.ContentRootPath,
+                    root,
+                    fallbackPackRootPaths: _pack.FileResolver.PackRootPaths
+                );
+                using var peers = new MultiplayerTacticalDriverTests.PeerPair("FNEMP1")
+                {
+                    UseGuestRenderer = true,
+                };
+                foreach (var simulation in peers.Simulations)
+                foreach (var node in simulation.Game.NodesByInstanceID.Values)
+                {
+                    if (node is CapitalShip ship)
+                        ship.Model = new ShipModel { ModelPath = "Pack/triangle" };
+                    else if (node is Starfighter fighter)
+                        fighter.Model = new ShipModel { ModelPath = "Pack/triangle" };
+                }
+                peers.StartDay();
+                peers.Begin(MultiplayerRole.Guest);
+                yield return PrepareController(
+                    peers.GuestDriver.Session,
+                    peers.GuestDriver,
+                    resolver: resolver
+                );
+                int guestStart = peers.GuestDriver.Session.SystemTime;
+                int hostStart = peers.HostDriver.Session.SystemTime;
+                for (int frame = 0; frame < 1200; frame++)
+                {
+                    peers.Step(0.05f);
+                    if (peers.GuestDriver.Session.SystemTime > guestStart)
+                        break;
+                }
+                Assert.That(peers.Host.Failure, Is.Null);
+                Assert.That(peers.Guest.Failure, Is.Null);
+                Assert.That(peers.HostDriver.Session.SystemTime, Is.GreaterThan(hostStart));
+                Assert.That(peers.GuestDriver.Session.SystemTime, Is.GreaterThan(guestStart));
+            }
+            finally
+            {
+                Directory.Delete(root, true);
+            }
         }
 
         [UnityTest]
@@ -3459,16 +3565,18 @@ namespace Rebellion.Tests.Tactical.Rendering
         /// <param name="complete">The callback for battle completion.</param>
         /// <param name="inputSettings">The settings used by the camera.</param>
         /// <param name="planetImagePath">The encounter's optional planet image.</param>
+        /// <param name="resolver">An optional resolver with test artwork overrides.</param>
         /// <returns>The asynchronous preparation sequence.</returns>
         private IEnumerator PrepareController(
             TacticalCombatSession encounter,
             ITacticalCombatPresentationDriver driver = null,
             Action<TacticalCombatSession> complete = null,
             UserInputSettings inputSettings = null,
-            string planetImagePath = _planetImagePath
+            string planetImagePath = _planetImagePath,
+            ContentFileResolver resolver = null
         )
         {
-            assets = new ContentAssets(_pack.FileResolver);
+            assets = new ContentAssets(resolver ?? _pack.FileResolver);
             models = new ContentModelCache(assets);
             GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(
                 "Assets/Prefabs/UI/StrategyView/TacticalCombat.prefab"

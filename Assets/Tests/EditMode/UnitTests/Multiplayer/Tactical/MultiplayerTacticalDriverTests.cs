@@ -316,7 +316,7 @@ namespace Rebellion.Tests.Multiplayer.Tactical
         /// <summary>
         /// Owns independent authored campaign sessions and their real ordered combat drivers.
         /// </summary>
-        private sealed class PeerPair : IDisposable
+        internal sealed class PeerPair : IDisposable
         {
             private readonly string _hostFaction;
             private readonly string _guestFaction;
@@ -333,6 +333,7 @@ namespace Rebellion.Tests.Multiplayer.Tactical
             public MultiplayerTurnProtocol Guest { get; }
             public MultiplayerTacticalDriver HostDriver { get; private set; }
             public MultiplayerTacticalDriver GuestDriver { get; private set; }
+            public bool UseGuestRenderer { get; set; }
             public SpaceCombatCommands HostCommands =>
                 HostSimulation.GetService<SpaceCombatCommands>();
             public SpaceCombatCommands GuestCommands =>
@@ -903,7 +904,8 @@ namespace Rebellion.Tests.Multiplayer.Tactical
                     HostDriver = driver;
                 else
                     GuestDriver = driver;
-                driver.Prepare(TacticalCombatArrival.CreateFor(driver.Session, new Arrival()));
+                if (host || !UseGuestRenderer)
+                    driver.Prepare(TacticalCombatArrival.CreateFor(driver.Session, new Arrival()));
             }
 
             /// <summary>

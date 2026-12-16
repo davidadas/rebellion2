@@ -2134,18 +2134,13 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         resetModelViewButton.gameObject.SetActive(ready);
         fitCombatMapButton.gameObject.SetActive(editingComponents && showWeaponRange && hasModel);
         drawArcButton.gameObject.SetActive(editingComponents && hardpointSelected && hasModel);
-        Button[] actions = (
-            editingComponents
-                ? new[]
-                {
-                    changeModelButton,
-                    resetModelViewButton,
-                    fitCombatMapButton,
-                    drawArcButton,
-                }
-                : new[] { resetModelViewButton, changeModelButton }
-        )
-            .Where(button => button.gameObject.activeSelf)
+        Button[] buttons = editingComponents
+            ? new[] { changeModelButton, resetModelViewButton, fitCombatMapButton, drawArcButton }
+            : new[] { resetModelViewButton, changeModelButton };
+        Selectable[] actions = modelPreview
+            .ShowNativeControls(hasModel && !editingComponents)
+            .Cast<Selectable>()
+            .Concat(buttons.Where(button => button.gameObject.activeSelf))
             .ToArray();
         int minimumActionWidth =
             Mathf.CeilToInt(
@@ -2158,8 +2153,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             1,
             actions.Length
         );
-        if (columns == 3 && actions.Length == 4)
-            columns = 2;
+        while (columns > 2 && actions.Length % columns == 1)
+            columns--;
         int rows = (actions.Length + columns - 1) / columns;
         int actionsHeight = rows * actionHeight + (rows - 1) * actionGap;
         bool showHint = ready || showSprite;
@@ -2167,12 +2162,12 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             !showHint ? 0
             : previewWidth >= 420 ? 26
             : 44;
+        modelCard.Begin(bounds.x + left, bounds.y, width);
         int cardChromeHeight = 2 * inset + headerHeight + gap + actionsHeight + helpHeight;
         int previewHeight =
             showSprite ? 180
             : address == null && !ready ? 108
             : Mathf.Max(editingComponents ? 180 : 144, bounds.height - bottom - cardChromeHeight);
-        modelCard.Begin(bounds.x + left, bounds.y, width);
         modelCard.Complete(cardChromeHeight + previewHeight);
         modelFileName.gameObject.SetActive(true);
         modelCard.SetChildRect(
@@ -2196,6 +2191,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             modelViewport,
             new Rect(inset, previewTop, previewWidth, previewHeight)
         );
+        modelPreview.SetViewportBackground(modelViewport.GetComponent<Image>().color);
         modelPreview.ResizeViewport(previewWidth, previewHeight);
         Texture texture = modelPreview.Texture;
         modelImage.texture = texture ?? fighterSprite;

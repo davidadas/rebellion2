@@ -10,6 +10,9 @@ public static class PresentationLayers
     // Tactical models, fighter billboards, and the isolated battle camera.
     public const int TacticalCombat = 25;
 
+    // The Mod Kit ship preview's camera and lights.
+    public const int ShipPreview = 24;
+
     // The main-menu planetary backdrop and its isolated camera and sun.
     public const int MainMenuPlanet = 31;
 }

@@ -1154,7 +1154,7 @@ public sealed class ContentFileResolver
     /// <param name="rootPath">The absolute allowed content root.</param>
     /// <param name="relativePath">The relative content path.</param>
     /// <returns>The resolved absolute path within the root.</returns>
-    private static string ResolveWithinRoot(string rootPath, string relativePath)
+    internal static string ResolveWithinRoot(string rootPath, string relativePath)
     {
         string absoluteRoot = Path.GetFullPath(rootPath);
         string nativeRelativePath = relativePath.Replace('/', Path.DirectorySeparatorChar);
