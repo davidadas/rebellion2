@@ -52,6 +52,7 @@
     "com.unity.modules.vr": "1.0.0",
     "com.unity.modules.wind": "1.0.0",
     "com.unity.modules.xr": "1.0.0",
-    "com.unity.render-pipelines.universal": "17.4.0"
+    "com.unity.render-pipelines.universal": "17.4.0",
+    "org.khronos.unitygltf": "https://github.com/KhronosGroup/UnityGLTF.git#83f59f16035fc4c45343b16ca65088573a12f671"
   }
 }

@@ -886,6 +886,15 @@ public static class ContentPackEditorPrefabBuilder
         Assign(modelPreview, "rangeReadout", range);
         Assign(modelPreview, "previewShader", LoadModelShader(_shipPreviewShaderFile));
         Assign(modelPreview, "weaponPreviewShader", Shader.Find("Rebellion/Tactical fighter"));
+        TMP_Dropdown variants = Dropdown("MaterialVariant", card.transform);
+        TMP_Dropdown clips = Dropdown("ModelAnimation", card.transform);
+        TMP_Dropdown cameras = Dropdown("ModelCamera", card.transform);
+        Assign(modelPreview, "variantDropdown", variants);
+        Assign(modelPreview, "clipDropdown", clips);
+        Assign(modelPreview, "cameraDropdown", cameras);
+        variants.gameObject.SetActive(false);
+        clips.gameObject.SetActive(false);
+        cameras.gameObject.SetActive(false);
         Assign(form, "modelPreview", modelPreview);
         Assign(form, "modelImage", image);
 
@@ -1069,7 +1078,7 @@ public static class ContentPackEditorPrefabBuilder
         camera.backgroundColor = Color.clear;
         camera.clearFlags = CameraClearFlags.SolidColor;
         camera.nearClipPlane = 0.01f;
-        UrpRenderTargetBuilder.ConfigureCamera(camera);
+        UrpRenderTargetBuilder.ConfigureShipPreviewCamera(camera);
         return camera;
     }
 

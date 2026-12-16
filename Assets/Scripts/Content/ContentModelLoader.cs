@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using GLTFast;
@@ -9,7 +10,7 @@ using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 
 /// <summary>
-/// Loads GLB models from installation content into a scene hierarchy using glTFast. This is kept
+/// Loads GLB models from installation content into a scene hierarchy. This is kept
 /// separate from <see cref="ContentAssets"/>, which owns synchronous textures and preloaded audio.
 /// </summary>
 public static class ContentModelLoader
@@ -42,6 +43,13 @@ public static class ContentModelLoader
         if (string.IsNullOrWhiteSpace(filePath))
             throw new ArgumentException("A GLB file path is required.", nameof(filePath));
 
+        ContentModelResource extended = await ExtendedGltfModel.TryLoadAsync(
+            filePath,
+            cancellationToken
+        );
+        if (extended != null)
+            return extended;
+
         IDeferAgent deferAgent = Application.isPlaying ? null : new UninterruptedDeferAgent();
         GltfImport gltf = new GltfImport(
             deferAgent: deferAgent,
@@ -68,7 +76,7 @@ public static class ContentModelLoader
                 material.SetShaderPassEnabled("MOTIONVECTORS", true);
             }
 
-            return new ContentModelResource(gltf, filePath);
+            return new GltfFastModelResource(gltf, filePath);
         }
         catch (Exception exception)
         {
@@ -111,22 +119,56 @@ public static class ContentModelLoader
 }
 
 /// <summary>
-/// Owns one parsed GLB and can instantiate its main scene repeatedly.
+/// Owns the imported data and resources shared by instances of one model.
 /// </summary>
-internal sealed class ContentModelResource : IDisposable
+internal abstract class ContentModelResource : IDisposable
+{
+    internal abstract IReadOnlyList<string> SceneNames { get; }
+    internal abstract int? DefaultSceneIndex { get; }
+
+    /// <summary>
+    /// Checks whether the indexed scene contains geometry.
+    /// </summary>
+    /// <param name="sceneIndex">The authored scene index.</param>
+    /// <returns>Whether the scene has a mesh.</returns>
+    internal abstract bool HasGeometry(int sceneIndex);
+
+    /// <summary>
+    /// Creates a scene instance that shares this resource's imported data.
+    /// </summary>
+    /// <param name="parent">The owning transform.</param>
+    /// <param name="cancellationToken">Cancels instantiation.</param>
+    /// <param name="sceneIndex">The authored scene index, or null for the default.</param>
+    /// <returns>The new model instance.</returns>
+    public abstract Task<ContentModelInstance> InstantiateAsync(
+        Transform parent,
+        CancellationToken cancellationToken,
+        int? sceneIndex = null
+    );
+
+    /// <summary>
+    /// Releases the imported data and resources.
+    /// </summary>
+    public abstract void Dispose();
+}
+
+/// <summary>
+/// Owns a GLB loaded through the standard glTFast import path.
+/// </summary>
+internal sealed class GltfFastModelResource : ContentModelResource
 {
     private GltfImport importer;
     private readonly string filePath;
 
-    internal IReadOnlyList<string> SceneNames { get; }
-    internal int? DefaultSceneIndex { get; }
+    internal override IReadOnlyList<string> SceneNames { get; }
+    internal override int? DefaultSceneIndex { get; }
 
     /// <summary>
     /// Takes ownership of one successfully parsed glTFast resource.
     /// </summary>
     /// <param name="gltfImporter">The gltf importer.</param>
     /// <param name="loadedFilePath">The loaded file path.</param>
-    internal ContentModelResource(GltfImport gltfImporter, string loadedFilePath)
+    internal GltfFastModelResource(GltfImport gltfImporter, string loadedFilePath)
     {
         importer = gltfImporter ?? throw new ArgumentNullException(nameof(gltfImporter));
         filePath = loadedFilePath;
@@ -142,7 +184,7 @@ internal sealed class ContentModelResource : IDisposable
     /// </summary>
     /// <param name="sceneIndex">The scene to inspect.</param>
     /// <returns>Whether the selected scene contains a mesh with vertices.</returns>
-    internal bool HasGeometry(int sceneIndex)
+    internal override bool HasGeometry(int sceneIndex)
     {
         if (importer.GetSourceScene(sceneIndex)?.nodes is not { Length: > 0 } roots)
             return false;
@@ -174,14 +216,14 @@ internal sealed class ContentModelResource : IDisposable
     /// <param name="cancellationToken">Cancels scene instantiation.</param>
     /// <param name="sceneIndex">The GLB scene to instantiate, or null for its main scene.</param>
     /// <returns>A task representing the asynchronous operation.</returns>
-    public async Task<ContentModelInstance> InstantiateAsync(
+    public override async Task<ContentModelInstance> InstantiateAsync(
         Transform parent,
         CancellationToken cancellationToken,
         int? sceneIndex = null
     )
     {
         if (importer == null)
-            throw new ObjectDisposedException(nameof(ContentModelResource));
+            throw new ObjectDisposedException(nameof(GltfFastModelResource));
         if (parent == null)
             throw new ArgumentNullException(nameof(parent));
 
@@ -202,7 +244,7 @@ internal sealed class ContentModelResource : IDisposable
                 throw new InvalidOperationException($"GLB scene root is missing: {filePath}");
 
             Transform modelRoot = sceneRoot.childCount == 1 ? sceneRoot.GetChild(0) : sceneRoot;
-            ContentModelInstance result = new ContentModelInstance(sceneRoot, modelRoot);
+            ContentModelInstance result = new(sceneRoot, modelRoot);
             ownershipTransferred = true;
             return result;
         }
@@ -217,7 +259,7 @@ internal sealed class ContentModelResource : IDisposable
     /// <summary>
     /// Releases all meshes, materials, and textures owned by the parsed GLB.
     /// </summary>
-    public void Dispose()
+    public override void Dispose()
     {
         importer?.Dispose();
         importer = null;
@@ -229,6 +271,7 @@ internal sealed class ContentModelResource : IDisposable
 /// </summary>
 public sealed class ContentModelInstance : IDisposable
 {
+    private readonly Action<int> applyMaterialVariant;
     private ContentModelResource ownedResource;
     private Transform sceneRoot;
 
@@ -236,6 +279,9 @@ public sealed class ContentModelInstance : IDisposable
     /// Gets the transform that receives the binding's authored pose.
     /// </summary>
     public Transform ModelRoot { get; private set; }
+    public IReadOnlyList<string> MaterialVariants { get; }
+    public bool UsesAuthoredMaterials { get; }
+    public bool UsesTransmission { get; }
 
     // GLB models face negative Z. The ship's positions use positive Z for forward.
     /// <summary>
@@ -270,13 +316,64 @@ public sealed class ContentModelInstance : IDisposable
     /// </summary>
     /// <param name="loadedSceneRoot">The complete instantiated scene hierarchy.</param>
     /// <param name="modelRoot">The model transform that receives authored posing.</param>
-    internal ContentModelInstance(Transform loadedSceneRoot, Transform modelRoot)
+    /// <param name="materialVariants">The material variant names in their authored order.</param>
+    /// <param name="applyVariant">Applies a variant to this instance's renderers.</param>
+    /// <param name="usesAuthoredMaterials">Whether the model uses shaders for extended materials.</param>
+    /// <param name="usesTransmission">Whether the model requires opaque scene color.</param>
+    internal ContentModelInstance(
+        Transform loadedSceneRoot,
+        Transform modelRoot,
+        IReadOnlyList<string> materialVariants = null,
+        Action<int> applyVariant = null,
+        bool usesAuthoredMaterials = false,
+        bool usesTransmission = false
+    )
     {
         sceneRoot = loadedSceneRoot
             ? loadedSceneRoot
             : throw new ArgumentNullException(nameof(loadedSceneRoot));
         ModelRoot = modelRoot ? modelRoot : throw new ArgumentNullException(nameof(modelRoot));
+        MaterialVariants = materialVariants ?? Array.Empty<string>();
+        applyMaterialVariant = applyVariant;
+        UsesAuthoredMaterials = usesAuthoredMaterials;
+        UsesTransmission = usesTransmission;
     }
+
+    /// <summary>
+    /// Applies an authored material variant to this model instance.
+    /// </summary>
+    /// <param name="index">The variant index, or minus one to restore the default materials.</param>
+    public void ApplyMaterialVariant(int index)
+    {
+        if (index < -1 || index >= MaterialVariants.Count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        applyMaterialVariant?.Invoke(index);
+    }
+
+    /// <summary>
+    /// Finds the imported legacy animation players, including clips on the scene root.
+    /// </summary>
+    /// <returns>The animation components belonging to this instance.</returns>
+    public Animation[] GetAnimations() =>
+        sceneRoot == null
+            ? Array.Empty<Animation>()
+            : sceneRoot.GetComponentsInChildren<Animation>(true);
+
+    /// <summary>
+    /// Returns the disabled cameras authored in the GLB.
+    /// </summary>
+    /// <returns>The cameras belonging to this instance.</returns>
+    public Camera[] GetCameras() =>
+        sceneRoot == null ? Array.Empty<Camera>() : sceneRoot.GetComponentsInChildren<Camera>(true);
+
+    /// <summary>
+    /// Finds the authored groups for screen-relative model detail.
+    /// </summary>
+    /// <returns>The imported level-of-detail groups.</returns>
+    public LODGroup[] GetDetailGroups() =>
+        sceneRoot == null
+            ? Array.Empty<LODGroup>()
+            : sceneRoot.GetComponentsInChildren<LODGroup>(true);
 
     /// <summary>
     /// Transfers ownership of a one-off parsed resource to this model instance.
@@ -305,11 +402,17 @@ public sealed class ContentModelInstance : IDisposable
     /// Destroys an instantiated model correctly in both player and editor test contexts.
     /// </summary>
     /// <param name="root">The instantiated scene hierarchy.</param>
-    internal static void DestroyHierarchy(Transform root)
+    internal static void DestroyHierarchy(Transform root) => DestroyObject(root.gameObject);
+
+    /// <summary>
+    /// Releases a model-owned Unity object in either editor or player mode.
+    /// </summary>
+    /// <param name="value">The object to destroy.</param>
+    internal static void DestroyObject(UnityEngine.Object value)
     {
         if (Application.isPlaying)
-            UnityEngine.Object.Destroy(root.gameObject);
+            UnityEngine.Object.Destroy(value);
         else
-            UnityEngine.Object.DestroyImmediate(root.gameObject);
+            UnityEngine.Object.DestroyImmediate(value);
     }
 }

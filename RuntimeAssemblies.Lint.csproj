@@ -279,6 +279,14 @@
       <HintPath>Library/ScriptAssemblies/glTFast.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <Reference Include="GLTFSerialization" Condition="Exists('Library/ScriptAssemblies/GLTFSerialization.dll')">
+      <HintPath>Library/ScriptAssemblies/GLTFSerialization.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityGLTFScripts" Condition="Exists('Library/ScriptAssemblies/UnityGLTFScripts.dll')">
+      <HintPath>Library/ScriptAssemblies/UnityGLTFScripts.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
   </ItemGroup>
   <ItemGroup>
     <Compile Include="Assets/Scripts/**/*.cs" />
@@ -289,6 +297,10 @@
          file is auto-generated, so analyzers skip it. -->
     <Compile Include="Assets/Input/**/*.cs" />
     <Compile Include="Tools/GlTFast.Lint.cs" Condition="!Exists('Library/ScriptAssemblies/glTFast.dll')" />
+    <!-- The portable lint runner borrows Unity's built-in package DLLs before external packages
+         are compiled. The Unity compiler and the repository analyzers still check these adapters. -->
+    <Compile Remove="Assets/Scripts/Content/ExtendedGltfModel.cs;Assets/Scripts/Content/GltfMaterialVariants.cs"
+      Condition="!Exists('Library/ScriptAssemblies/UnityGLTFScripts.dll')" />
     <Compile Remove="Assets/Scripts/Core/AppBootstrap.cs" />
     <Compile Remove="Assets/Scripts/Core/GameRuntime.cs" />
   </ItemGroup>

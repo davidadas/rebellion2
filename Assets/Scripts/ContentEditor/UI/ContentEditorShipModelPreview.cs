@@ -11,6 +11,7 @@ using Rebellion.Gameplay;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.Rendering.Universal;
 using UnityEngine.UI;
 using ArcHandle = ContentEditorHardpointMarkers.ArcHandle;
 using ArcVolume = ContentEditorHardpointMarkers.ArcVolume;
@@ -181,6 +182,7 @@ public sealed partial class ContentEditorShipModelPreview
     {
         if (
             modelMount == null
+            || authoredCamera != null
             || previewBillboard != null
             || eventData.button != PointerEventData.InputButton.Left
             || eventData.pointerId == cancelledPointer
@@ -244,7 +246,7 @@ public sealed partial class ContentEditorShipModelPreview
     /// <param name="eventData">The wheel movement over the preview.</param>
     public void OnScroll(PointerEventData eventData)
     {
-        if (modelMount == null || DrawingArc || HasPreviewDrag)
+        if (modelMount == null || authoredCamera != null || DrawingArc || HasPreviewDrag)
             return;
 
         float steps = Mathf.Clamp(eventData.scrollDelta.y, -1f, 1f);
@@ -261,6 +263,11 @@ public sealed partial class ContentEditorShipModelPreview
             return;
 
         CancelArcDrawing();
+        if (authoredCamera != null)
+        {
+            cameraDropdown.SetValueWithoutNotify(0);
+            SelectAuthoredCamera(0);
+        }
         RestoreShipView(new ViewState(_initialViewAngles, 1f, false));
     }
 
@@ -421,21 +428,42 @@ public sealed partial class ContentEditorShipModelPreview
         viewport = next;
         if (modelMount != null)
         {
-            CreateTexture();
+            CreateTexture(instance?.UsesAuthoredMaterials == true);
             UpdateMarkers();
         }
     }
 
     /// <summary>
+    /// Includes the preview backdrop in the HDR target so bloom extends beyond the hull.
+    /// </summary>
+    /// <param name="color">The inspector's viewport surface color.</param>
+    internal void SetViewportBackground(Color color)
+    {
+        if (camera != null && instance?.UsesAuthoredMaterials == true)
+            camera.backgroundColor = color;
+    }
+
+    /// <summary>
     /// Replaces the camera target for the current viewport.
     /// </summary>
-    private void CreateTexture()
+    /// <param name="hdr">Whether the model requires an HDR target for its authored materials.</param>
+    private void CreateTexture(bool hdr = false)
     {
         ReleaseTexture(camera, ref texture);
-        texture = new RenderTexture(viewport.x, viewport.y, 24) { name = "Content model preview" };
+        RenderTextureFormat format =
+            hdr && SystemInfo.SupportsRenderTextureFormat(RenderTextureFormat.ARGBHalf)
+                ? RenderTextureFormat.ARGBHalf
+                : RenderTextureFormat.ARGB32;
+        texture = new RenderTexture(viewport.x, viewport.y, 24, format)
+        {
+            name = "Content model preview",
+        };
         camera.targetTexture = texture;
         camera.aspect = (float)viewport.x / viewport.y;
-        UpdateCameraZoom();
+        if (authoredCamera == null)
+            UpdateCameraZoom();
+        else
+            UpdateAuthoredCamera();
     }
 
     /// <summary>
@@ -584,8 +612,15 @@ public sealed partial class ContentEditorShipModelPreview
         appliedModelScale = null;
         if (TryGetComponent(out RawImage preview))
             preview.raycastTarget = false;
+        ClearNativeControls();
         if (camera != null)
+            camera.backgroundColor = Color.clear;
+        if (camera != null)
+        {
             camera.enabled = false;
+            camera.GetUniversalAdditionalCameraData().requiresColorOption =
+                CameraOverrideOption.Off;
+        }
         ReleaseTexture(camera, ref texture);
         instance?.Dispose();
         instance = null;
@@ -679,14 +714,27 @@ public sealed partial class ContentEditorShipModelPreview
             cancellation.ThrowIfCancellationRequested();
             if (scale is float authoredScale)
                 loaded.ModelRoot.localScale = Vector3.one * authoredScale;
-            if (!Frame(loaded.ModelRoot, mount.transform))
+            if (
+                !Frame(
+                    loaded.ModelRoot,
+                    mount.transform,
+                    loaded.UsesAuthoredMaterials || loaded.MaterialVariants.Count > 0
+                )
+            )
                 throw new InvalidOperationException("The GLB has no renderable model.");
 
-            CreateTexture();
+            camera.orthographic = true;
+            camera.GetUniversalAdditionalCameraData().requiresColorOption = loaded.UsesTransmission
+                ? CameraOverrideOption.On
+                : CameraOverrideOption.Off;
+            CreateTexture(loaded.UsesAuthoredMaterials);
             camera.enabled = true;
             GetComponent<RawImage>().raycastTarget = true;
             instance = loaded;
             modelMount = mount;
+            LoadNativeControls(loaded);
+            foreach (LODGroup group in loaded.GetDetailGroups())
+                group.ForceLOD(Mathf.Min(level, group.lodCount - 1));
             modelNodePaths = GetModelNodePaths(loaded.ModelRoot, "")
                 .Distinct(StringComparer.Ordinal)
                 .OrderBy(path => path, StringComparer.Ordinal)
@@ -2144,8 +2192,9 @@ public sealed partial class ContentEditorShipModelPreview
     /// </summary>
     /// <param name="model">The instantiated GLB hierarchy.</param>
     /// <param name="mount">The model's scene parent used for rotation.</param>
+    /// <param name="keepMaterials">Whether to preview the imported shaders without substitution.</param>
     /// <returns>True when there is an enabled renderer to preview.</returns>
-    private bool Frame(Transform model, Transform mount)
+    private bool Frame(Transform model, Transform mount, bool keepMaterials = false)
     {
         foreach (Transform node in model.GetComponentsInChildren<Transform>(true))
             node.gameObject.layer = camera.gameObject.layer;
@@ -2157,7 +2206,8 @@ public sealed partial class ContentEditorShipModelPreview
         Bounds? combinedBounds = null;
         foreach (Renderer renderer in renderers)
         {
-            UsePreviewMaterials(renderer);
+            if (!keepMaterials)
+                UsePreviewMaterials(renderer);
             Bounds bounds = combinedBounds ?? renderer.bounds;
             bounds.Encapsulate(renderer.bounds);
             combinedBounds = bounds;

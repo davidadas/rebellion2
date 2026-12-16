@@ -112,6 +112,10 @@ internal static class ContentPackEditorFieldMetadata
             "The vertical anchor that aligns the animation with the impact point.",
         [(typeof(ProjectileImpactEffect), nameof(ProjectileImpactEffect.CapitalShipsOnly))] =
             "Limits this effect to impacts on capital ships.",
+        [(typeof(ShipModel), nameof(ShipModel.MaterialVariant))] =
+            "The name of a GLB material variant to use in battle. Leave blank for the model's default materials.",
+        [(typeof(ShipModel), nameof(ShipModel.AnimationClip))] =
+            "The name of a GLB animation to loop in battle. Leave blank to keep the authored resting pose.",
         [(typeof(ShipModel), nameof(ShipModel.Scale))] =
             "The size of the ship model in combat. 1 uses the model's original scale.",
         [(typeof(ShipModel), nameof(ShipModel.HyperspaceVariantOffset))] =

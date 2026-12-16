@@ -370,6 +370,12 @@ public static class TacticalCombatPrefabBuilder
         light.shadows = LightShadows.None;
         UrpRenderTargetBuilder.ConfigureLight(light, 0.75f);
         TacticalCombatRenderer renderer = rig.GetComponent<TacticalCombatRenderer>();
+        Skybox backdrop = cameraObject.AddComponent<Skybox>();
+        backdrop.enabled = false;
+        backdrop.material = AssetDatabase.LoadAssetAtPath<Material>(
+            "Assets/Settings/Rendering/BattleBackdrop.mat"
+        );
+        Assign(renderer, "_backdrop", backdrop);
         Assign(renderer, "_battleCamera", camera);
         Assign(renderer, "_modelRoot", models.transform);
         Assign(renderer, "_fighterShader", Shader.Find("Rebellion/Tactical fighter"));

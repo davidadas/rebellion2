@@ -12,6 +12,16 @@ namespace Rebellion.Game.Units
     {
         public string ModelPath { get; set; }
 
+        /// <summary>
+        /// The GLB material variant used in battle, if authored.
+        /// </summary>
+        public string MaterialVariant { get; set; }
+
+        /// <summary>
+        /// The GLB clip looped by this model in battle, if authored.
+        /// </summary>
+        public string AnimationClip { get; set; }
+
         [PersistableCollectionItem(Name = "Path")]
         public List<string> HighDetailSpritePaths { get; set; }
 

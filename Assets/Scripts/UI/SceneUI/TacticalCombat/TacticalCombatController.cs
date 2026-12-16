@@ -177,11 +177,13 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                 planetImagePath
             );
             _lifetime.ThrowIfCancellationRequested();
-            if (
+            Texture2D starfield =
                 _videoSettings.ShowStarfield
                 && !string.IsNullOrWhiteSpace(presentation?.BackgroundImagePath)
-            )
-                _view.SetBackgroundTexture(assets.GetTexture(presentation.BackgroundImagePath));
+                    ? assets.GetTexture(presentation.BackgroundImagePath)
+                    : null;
+            if (!_view.Renderer.TrySetShipBackdrop(starfield))
+                _view.SetBackgroundTexture(starfield);
             TacticalCombatArrival arrival = _session.WasRestored
                 ? null
                 : TacticalCombatArrival.CreateFor(

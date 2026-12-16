@@ -2167,12 +2167,19 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             !showHint ? 0
             : previewWidth >= 420 ? 26
             : 44;
-        int cardChromeHeight = 2 * inset + headerHeight + gap + actionsHeight + helpHeight;
+        modelCard.Begin(bounds.x + left, bounds.y, width);
+        int modelControlsHeight = modelPreview.LayoutNativeControls(
+            modelCard,
+            new Rect(inset, inset + headerHeight, previewWidth, actionHeight),
+            actionGap,
+            hasModel && !editingComponents
+        );
+        int cardChromeHeight =
+            2 * inset + headerHeight + modelControlsHeight + gap + actionsHeight + helpHeight;
         int previewHeight =
             showSprite ? 180
             : address == null && !ready ? 108
             : Mathf.Max(editingComponents ? 180 : 144, bounds.height - bottom - cardChromeHeight);
-        modelCard.Begin(bounds.x + left, bounds.y, width);
         modelCard.Complete(cardChromeHeight + previewHeight);
         modelFileName.gameObject.SetActive(true);
         modelCard.SetChildRect(
@@ -2191,11 +2198,12 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             : billboard != null ? "Completed billboard"
             : address != null ? GetModelFileName(address)
             : "No model assigned";
-        int previewTop = inset + headerHeight;
+        int previewTop = inset + headerHeight + modelControlsHeight;
         modelCard.SetChildRect(
             modelViewport,
             new Rect(inset, previewTop, previewWidth, previewHeight)
         );
+        modelPreview.SetViewportBackground(modelViewport.GetComponent<Image>().color);
         modelPreview.ResizeViewport(previewWidth, previewHeight);
         Texture texture = modelPreview.Texture;
         modelImage.texture = texture ?? fighterSprite;

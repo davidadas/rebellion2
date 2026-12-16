@@ -10,6 +10,7 @@
         "Rebellion.Sessions",
         "Rebellion.Gameplay",
         "Unity.TextMeshPro",
+        "Unity.RenderPipelines.Universal.Runtime",
         "UnityEngine.UI",
         "Rebellion.Util",
         "Rebellion.UserSettings"

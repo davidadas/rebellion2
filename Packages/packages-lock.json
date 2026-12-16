@@ -312,6 +312,22 @@
       },
       "url": "https://packages.unity.com"
     },
+    "org.khronos.unitygltf": {
+      "version": "https://github.com/KhronosGroup/UnityGLTF.git#83f59f16035fc4c45343b16ca65088573a12f671",
+      "depth": 0,
+      "source": "git",
+      "dependencies": {
+        "com.unity.nuget.newtonsoft-json": "2.0.0",
+        "com.unity.modules.audio": "1.0.0",
+        "com.unity.modules.imageconversion": "1.0.0",
+        "com.unity.modules.particlesystem": "1.0.0",
+        "com.unity.shadergraph": "10.0.0",
+        "com.unity.mathematics": "1.0.0",
+        "com.unity.collections": "1.0.0",
+        "com.unity.ugui": "1.0.0"
+      },
+      "hash": "83f59f16035fc4c45343b16ca65088573a12f671"
+    },
     "com.unity.modules.accessibility": {
       "version": "1.0.0",
       "depth": 0,

@@ -293,6 +293,20 @@ For capital ships and starfighters, full-size display art can also be framed at 
 on an encyclopedia canvas with the configured unit or faction background.
 Message and encyclopedia images can also supply gameplay cuts.
 
+### Tactical ship models
+
+Use the ship's **Model** tab to preview its GLB. When the file includes material variants,
+animations, or cameras, the preview offers those choices above the model. Animations start
+disabled, and authored camera views reuse the preview camera. Use **Material variant** and
+**Animation clip** in the ship's model settings to choose by name what plays in battle.
+Leave the fields empty to use the GLB's default materials and resting pose.
+
+The preview and battle renderer support HDR emissive strength, anisotropy, sheen, iridescence,
+index of refraction, specular controls, clearcoat, and transmissive materials with volume and
+dispersion. The graphics **Bloom** setting controls the glow in battle. Clearcoat uses the base
+surface normal in the current render pipeline. Native GLB detail groups and separate detail scenes
+can both be used.
+
 ### Planet artwork
 
 The content editor's planet **General** page offers a thumbnail picker for the sector-map image.

@@ -3,6 +3,8 @@
     "rootNamespace": "Rebellion.Content",
     "references": [
         "glTFast",
+        "GLTFSerialization",
+        "UnityGLTFScripts",
         "Rebellion.Game",
         "Rebellion.SceneGraph",
         "Rebellion.Util",
