@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using NUnit.Framework;
@@ -112,6 +113,7 @@ namespace Rebellion.Tests.Tactical.Rendering
         public void FindMissingParticipantArtwork_MixedModelsAndSprites_IdentifiesMissingArtwork()
         {
             assets = new ContentAssets(_pack.FileResolver);
+            models = new ContentModelCache(assets);
             CapitalShip attacker = (CapitalShip)
                 _pack.GameData.CapitalShips.Single(ship => ship.TypeID == "CSEM006").CreateCopy();
             CapitalShip defender = (CapitalShip)
@@ -129,32 +131,32 @@ namespace Rebellion.Tests.Tactical.Rendering
             BaseSceneNode[] participants = { attacker, defender, fighter, station };
 
             Assert.IsNull(
-                TacticalCombatRenderer.FindMissingParticipantArtwork(participants, assets)
+                TacticalCombatRenderer.FindMissingParticipantArtwork(participants, models, assets)
             );
 
             string fighterSprite = fighter.Model.HighDetailSpritePaths[0];
             fighter.Model.HighDetailSpritePaths[0] = "Pack/missing-fighter-sprite";
             Assert.That(
-                TacticalCombatRenderer.FindMissingParticipantArtwork(participants, assets),
+                TacticalCombatRenderer.FindMissingParticipantArtwork(participants, models, assets),
                 Is.EqualTo(((BaseSceneNode)fighter, "Pack/missing-fighter-sprite"))
             );
             fighter.Model.HighDetailSpritePaths[0] = fighterSprite;
             defender.Model.ModelPath = "Pack/missing-combat-model";
             Assert.That(
-                TacticalCombatRenderer.FindMissingParticipantArtwork(participants, assets),
+                TacticalCombatRenderer.FindMissingParticipantArtwork(participants, models, assets),
                 Is.EqualTo(((BaseSceneNode)defender, "Pack/missing-combat-model"))
             );
 
             defender.Model.ModelPath = "unscoped-combat-model";
             Assert.That(
-                TacticalCombatRenderer.FindMissingParticipantArtwork(participants, assets),
+                TacticalCombatRenderer.FindMissingParticipantArtwork(participants, models, assets),
                 Is.EqualTo(((BaseSceneNode)defender, "unscoped-combat-model"))
             );
 
             defender.Model.ModelPath = " ";
             Assert.That(
                 TacticalCombatRenderer
-                    .FindMissingParticipantArtwork(participants, assets)
+                    .FindMissingParticipantArtwork(participants, models, assets)
                     ?.Participant,
                 Is.SameAs(defender)
             );
@@ -162,10 +164,70 @@ namespace Rebellion.Tests.Tactical.Rendering
             defender.Model = null;
             Assert.That(
                 TacticalCombatRenderer
-                    .FindMissingParticipantArtwork(participants, assets)
+                    .FindMissingParticipantArtwork(participants, models, assets)
                     ?.Participant,
                 Is.SameAs(defender)
             );
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void FindMissingParticipantArtwork_HybridFighter_RequiresOnlySelectedSprites(
+            bool modelHasAllLevels
+        )
+        {
+            string root = Path.Combine(Path.GetTempPath(), $"combat-artwork-{Guid.NewGuid():N}");
+            Directory.CreateDirectory(root);
+            string file = Path.Combine(root, "fighter.glb");
+            try
+            {
+                string scenes = modelHasAllLevels
+                    ? "{\"name\":\"Near\"},{\"name\":\"Middle\"},{\"name\":\"Far\"}"
+                    : "{\"name\":\"Near\"}";
+                string description = $"{{\"asset\":{{\"version\":\"2.0\"}},\"scenes\":[{scenes}]}}";
+                byte[] json = Encoding.UTF8.GetBytes(
+                    description.PadRight((description.Length + 3) & ~3)
+                );
+                using (BinaryWriter writer = new(File.Create(file)))
+                {
+                    writer.Write(0x46546c67);
+                    writer.Write(2);
+                    writer.Write(20 + json.Length);
+                    writer.Write(json.Length);
+                    writer.Write(0x4e4f534a);
+                    writer.Write(json);
+                }
+
+                using ContentAssets fixtureAssets = new(new ContentFileResolver(root, root));
+                using ContentModelCache fixtureModels = new(fixtureAssets);
+                Starfighter fighter = new()
+                {
+                    Model = new ShipModel
+                    {
+                        ModelPath = "Pack/fighter",
+                        MediumDetailSpritePaths = new() { "Pack/missing-sprite" },
+                    },
+                };
+
+                var missing = TacticalCombatRenderer.FindMissingParticipantArtwork(
+                    new[] { fighter },
+                    fixtureModels,
+                    fixtureAssets
+                );
+
+                if (modelHasAllLevels)
+                    Assert.That(missing, Is.Null);
+                else
+                    Assert.That(
+                        missing,
+                        Is.EqualTo(((BaseSceneNode)fighter, "Pack/missing-sprite"))
+                    );
+            }
+            finally
+            {
+                File.Delete(file);
+                Directory.Delete(root);
+            }
         }
 
         [UnityTest]
@@ -186,6 +248,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                 Assert.IsNull(
                     TacticalCombatRenderer.FindMissingParticipantArtwork(
                         new[] { ship },
+                        fixtureModels,
                         fixtureAssets
                     )
                 );
@@ -805,6 +868,32 @@ namespace Rebellion.Tests.Tactical.Rendering
             controller.Dispose();
             controller.Dispose();
             Assert.AreEqual(1, driver.DisposeCount);
+        }
+
+        [UnityTest]
+        public IEnumerator PrepareAsync_ReplicaWithMissingOptionalArtwork_StillReportsReady(
+            [Values(false, true)] bool modelEffect
+        )
+        {
+            const string planetImage = "Pack/missing-battle-planet";
+            const string effectPath = "Pack/missing-destruction-effect";
+            TacticalCombatSession guest = CreateEncounter(_pack.GameData);
+            guest.ConfigureSynchronizedReplica();
+            CapitalShip ship = (CapitalShip)guest.GetUnit("ALCS008").Unit;
+            ship.Model.DestructionEffect = modelEffect
+                ? new CombatEffect { ModelPath = effectPath }
+                : new CombatEffect { FramePaths = new() { effectPath } };
+            PresentationDriver driver = new(guest);
+
+            yield return PrepareController(guest, driver, planetImagePath: planetImage);
+
+            Assert.That(driver.PreparationCount, Is.EqualTo(1));
+            Assert.That(driver.DisposeCount, Is.Zero);
+            Assert.That(
+                view.Renderer.GetComponentsInChildren<Transform>(true)
+                    .Any(child => child.name == "Planet"),
+                Is.False
+            );
         }
 
         [UnityTest]
@@ -3369,12 +3458,14 @@ namespace Rebellion.Tests.Tactical.Rendering
         /// <param name="driver">The shared playback owner when present.</param>
         /// <param name="complete">The callback for battle completion.</param>
         /// <param name="inputSettings">The settings used by the camera.</param>
+        /// <param name="planetImagePath">The encounter's optional planet image.</param>
         /// <returns>The asynchronous preparation sequence.</returns>
         private IEnumerator PrepareController(
             TacticalCombatSession encounter,
             ITacticalCombatPresentationDriver driver = null,
             Action<TacticalCombatSession> complete = null,
-            UserInputSettings inputSettings = null
+            UserInputSettings inputSettings = null,
+            string planetImagePath = _planetImagePath
         )
         {
             assets = new ContentAssets(_pack.FileResolver);
@@ -3396,7 +3487,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                 models,
                 assets,
                 _themes.GetTheme,
-                _planetImagePath
+                planetImagePath
             );
             while (!preparation.IsCompleted)
                 yield return null;

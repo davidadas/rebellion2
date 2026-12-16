@@ -470,6 +470,42 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
             }
         }
 
+        [Test]
+        public async Task RequestTakeCommand_PendingLoad_KeepsAlertOpenForRecoveryAsync()
+        {
+            TaskCompletionSource<bool> load = new();
+            _controller = CreateController(
+                true,
+                async origin =>
+                {
+                    await load.Task;
+                    _controller.ShowTacticalLaunchFailure(
+                        origin,
+                        "Could not load the Assault Frigate model."
+                    );
+                }
+            );
+            _controller.Initialize(_actions);
+            BattleAlertWindowView view = OpenWindow(out UIWindow window);
+            _controller.RenderWindow(view, window);
+            Button takeCommand = FindButton(view, "TakeCommandButtonImage");
+            Button simulation = FindButton(view, "AutoResolveButtonImage");
+
+            takeCommand.onClick.Invoke();
+
+            Assert.That(takeCommand.interactable, Is.False);
+            Assert.That(simulation.interactable, Is.False);
+            Assert.That(_controller.TryCloseWindow(window), Is.True);
+            Assert.That(_controller.FindWindow(), Is.SameAs(view));
+
+            load.SetResult(true);
+            await Task.Yield();
+
+            Assert.That(_windowManager.FindWindow<ActionDialogView>(), Is.Not.Null);
+            Assert.That(_controller.HasCombatResult(view), Is.False);
+            Assert.That(simulation.interactable, Is.True);
+        }
+
         [TestCase(true)]
         [TestCase(false)]
         public void RenderWindow_MissingCommandArtwork_KeepsActionsVisible(bool canRespond)
@@ -521,7 +557,6 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
             _resolutionCompletion = new TaskCompletionSource<SpaceCombatResult>();
 
             autoResolve.onClick.Invoke();
-            _controller.RenderWindow(view, window);
 
             Assert.IsTrue(autoResolve.gameObject.activeInHierarchy);
             Assert.IsFalse(autoResolve.interactable);
@@ -530,7 +565,6 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
             _pending.AttackerRetreatResponse = false;
             _resolutionCompletion.SetResult(null);
             await Task.Yield();
-            _controller.RenderWindow(view, window);
 
             Assert.IsTrue(autoResolve.gameObject.activeInHierarchy);
             Assert.IsTrue(autoResolve.interactable);

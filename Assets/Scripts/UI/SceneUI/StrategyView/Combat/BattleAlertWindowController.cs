@@ -46,8 +46,7 @@ public sealed class BattleAlertWindowController
     private readonly Func<string, Planet> findVisiblePlanet;
     private readonly Func<Task<SpaceCombatResult>> resolveRetreat;
     private readonly Func<Task<SpaceCombatResult>> autoResolve;
-    private readonly HashSet<BattleAlertWindowView> pendingChoices =
-        new HashSet<BattleAlertWindowView>();
+    private readonly Dictionary<BattleAlertWindowView, BattleAlertChoice> pendingChoices = new();
     private readonly Queue<SpaceCombatResult> completedCombats = new Queue<SpaceCombatResult>();
     private readonly ConditionalWeakTable<SpaceCombatResult, object> observedCombats =
         new ConditionalWeakTable<SpaceCombatResult, object>();
@@ -227,7 +226,7 @@ public sealed class BattleAlertWindowController
                 return false;
 
             BattleAlertWindowSession session = GetSession(existing);
-            if (session.Result != null || pendingChoices.Contains(existing))
+            if (session.Result != null || pendingChoices.ContainsKey(existing))
                 return false;
 
             CloseWindow(existing);
@@ -455,7 +454,7 @@ public sealed class BattleAlertWindowController
             getUIContext(),
             pendingPlanet,
             takeCommandEnabled,
-            !pendingChoices.Contains(view) && canSubmitResponse(),
+            !pendingChoices.ContainsKey(view) && canSubmitResponse(),
             unavailableReason
         );
     }
@@ -471,7 +470,7 @@ public sealed class BattleAlertWindowController
             !sessions.TryGetValue(view, out BattleAlertWindowSession session)
             || session.Mode != BattleAlertWindowMode.Pending
             || !canSubmitResponse()
-            || !pendingChoices.Add(view)
+            || !pendingChoices.TryAdd(view, choice)
         )
             return;
 
@@ -488,14 +487,21 @@ public sealed class BattleAlertWindowController
             };
             awaitingResponse = !response.IsCompleted;
             if (awaitingResponse)
+            {
+                RenderWindow(view, session.Window);
                 markDirty();
+            }
             await response;
         }
         finally
         {
             bool removed = pendingChoices.Remove(view);
             if (awaitingResponse && removed && session.Result == null)
+            {
+                if (view != null && sessions.ContainsKey(view))
+                    RenderWindow(view, session.Window);
                 markDirty();
+            }
         }
     }
 
@@ -577,9 +583,17 @@ public sealed class BattleAlertWindowController
     /// <param name="view">The requesting battle-alert view.</param>
     private void HandleCloseRequested(BattleAlertWindowView view)
     {
-        Action closeContinuation = sessions.TryGetValue(view, out BattleAlertWindowSession session)
-            ? session.TakeCloseContinuation()
-            : null;
+        if (!sessions.TryGetValue(view, out BattleAlertWindowSession session))
+            return;
+
+        if (
+            session.Mode == BattleAlertWindowMode.Pending
+            && pendingChoices.TryGetValue(view, out BattleAlertChoice pendingChoice)
+            && pendingChoice == BattleAlertChoice.TakeCommand
+        )
+            return;
+
+        Action closeContinuation = session.TakeCloseContinuation();
         CloseWindow(view);
         closeContinuation?.Invoke();
     }

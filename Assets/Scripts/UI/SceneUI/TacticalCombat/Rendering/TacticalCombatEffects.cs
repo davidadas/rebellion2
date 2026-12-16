@@ -395,7 +395,12 @@ namespace Rebellion.Tactical.Rendering
                     : 0.01f,
                 destination: destination
             );
-            beam.ExtendFrom(origin, _firingEffect, camera, muzzleScale);
+            beam.ExtendFrom(
+                origin,
+                _firingEffect?.IsDrawable == true ? _firingEffect : null,
+                camera,
+                muzzleScale
+            );
         }
 
         /// <summary>

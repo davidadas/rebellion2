@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Rebellion.Content;
@@ -116,6 +117,17 @@ namespace Rebellion.Tactical.Rendering
         {
             foreach (TacticalCombatEffectAnimation animation in _resources)
                 await animation.PrepareModelAsync(models, _parent, cancellationToken);
+
+            foreach (
+                string key in _animations.Keys.Where(key => !_animations[key].IsDrawable).ToArray()
+            )
+                _animations.Remove(key);
+            foreach (
+                CombatEffect effect in _impactAnimations
+                    .Keys.Where(key => !_impactAnimations[key].IsDrawable)
+                    .ToArray()
+            )
+                _impactAnimations.Remove(effect);
         }
 
         /// <summary>

@@ -4269,6 +4269,7 @@ public sealed class StrategyController
         {
             var missing = TacticalCombatRenderer.FindMissingParticipantArtwork(
                 roster.Units.Select(unit => unit.Source),
+                _appBootstrap.GetContentModelCache(),
                 _appBootstrap.GetContentAssets()
             );
             tacticalUnavailableReason = missing is { } artwork

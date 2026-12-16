@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using GLTFast;
@@ -14,6 +16,9 @@ using UnityEngine.Rendering.Universal;
 /// </summary>
 public static class ContentModelLoader
 {
+    private const uint _glbMagic = 0x46546c67;
+    private const uint _glbJsonChunk = 0x4e4f534a;
+
     private static IMaterialGenerator materialGenerator;
 
     /// <summary>
@@ -76,6 +81,52 @@ public static class ContentModelLoader
             if (exception is OperationCanceledException)
                 throw;
             throw new InvalidOperationException($"Failed to load GLB model: {filePath}", exception);
+        }
+    }
+
+    /// <summary>
+    /// Reads scene metadata from the GLB's JSON chunk without opening its mesh or texture data.
+    /// </summary>
+    /// <param name="filePath">The local GLB file.</param>
+    /// <returns>The scene names and default index when the JSON chunk can be read.</returns>
+    internal static (IReadOnlyList<string> Names, int? DefaultIndex)? ReadSceneMetadata(
+        string filePath
+    )
+    {
+        using FileStream stream = File.OpenRead(filePath);
+        using BinaryReader reader = new(stream);
+        if (
+            stream.Length < 20
+            || reader.ReadUInt32() != _glbMagic
+            || reader.ReadUInt32() != 2
+            || reader.ReadUInt32() != stream.Length
+        )
+            return null;
+
+        uint length = reader.ReadUInt32();
+        if (
+            reader.ReadUInt32() != _glbJsonChunk
+            || length > int.MaxValue
+            || length > stream.Length - stream.Position
+        )
+            return null;
+
+        try
+        {
+            GLTFast.Schema.Root root = JsonUtility.FromJson<GLTFast.Schema.Root>(
+                Encoding.UTF8.GetString(reader.ReadBytes((int)length))
+            );
+            if (root?.Scenes is not { Count: > 0 } scenes)
+                return null;
+
+            string[] names = new string[scenes.Count];
+            for (int index = 0; index < names.Length; index++)
+                names[index] = scenes[index]?.name;
+            return (names, root.scene >= 0 ? root.scene : null);
+        }
+        catch (ArgumentException)
+        {
+            return null;
         }
     }
 

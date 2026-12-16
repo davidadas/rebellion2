@@ -24,15 +24,20 @@ namespace Rebellion.Tactical.Rendering
         /// Checks whether the files needed to draw the encounter are installed.
         /// </summary>
         /// <param name="participants">The units admitted by the pending encounter.</param>
+        /// <param name="models">Provides scene names for fighters with model and sprite detail levels.</param>
         /// <param name="assets">The currently installed pack and mod assets.</param>
         /// <returns>The first participant with missing artwork and its address, if authored.</returns>
         internal static (BaseSceneNode Participant, string Path)? FindMissingParticipantArtwork(
             IEnumerable<BaseSceneNode> participants,
+            ContentModelCache models,
             ContentAssets assets
         )
         {
             HashSet<string> checkedModels = new(StringComparer.Ordinal);
             HashSet<string> checkedTextures = new(StringComparer.Ordinal);
+            Dictionary<string, (IReadOnlyList<string> Names, int? DefaultIndex)?> modelScenes = new(
+                StringComparer.Ordinal
+            );
             foreach (BaseSceneNode participant in participants)
             {
                 ShipModel model = GetShipModel(participant);
@@ -50,19 +55,46 @@ namespace Rebellion.Tactical.Rendering
                         continue;
                     }
 
-                    if (!string.IsNullOrWhiteSpace(path))
+                    bool hasModel = !string.IsNullOrWhiteSpace(path);
+                    if (
+                        hasModel
+                        && checkedModels.Add(path)
+                        && assets.ResolveFile(path, ".glb") == null
+                    )
+                        return (participant, path);
+
+                    if (participant is not Starfighter)
                     {
-                        if (checkedModels.Add(path) && assets.ResolveFile(path, ".glb") == null)
-                            return (participant, path);
+                        if (!hasModel)
+                            return (participant, null);
                         continue;
                     }
 
-                    if (participant is not Starfighter)
-                        return (participant, null);
-
                     var details = ShipModelArtwork.SelectDetails(model, allowSprites: true);
+                    if (hasModel)
+                    {
+                        if (details[0].Sprites == null)
+                            continue;
+                        if (!modelScenes.TryGetValue(path, out var metadata))
+                        {
+                            metadata = models.ReadSceneMetadata(path);
+                            modelScenes.Add(path, metadata);
+                        }
+                        // Report unreadable models through the import and recovery path on click.
+                        if (metadata is not { } scenes)
+                            continue;
+                        details = ShipModelArtwork.SelectDetails(
+                            model,
+                            true,
+                            scenes.Names,
+                            scenes.DefaultIndex
+                        );
+                    }
+
                     foreach (var detail in details)
                     {
+                        if (detail.SceneIndex.HasValue)
+                            continue;
                         if (detail.Sprites == null)
                             return (participant, null);
                         foreach (string sprite in detail.Sprites.Take(_opposingFighterColor + 1))
@@ -200,15 +232,31 @@ namespace Rebellion.Tactical.Rendering
             ContentAssets assets
         )
         {
-            Texture2D texture =
-                assets.GetTexture(planetImagePath)
-                ?? throw new InvalidOperationException(
-                    "The tactical planet image is missing: " + planetImagePath
+            Vector3 position = GetSceneryPosition(session.BattleDepth, 2, 0.1f);
+            Texture2D texture;
+            try
+            {
+                texture = assets.GetTexture(planetImagePath);
+            }
+            catch (Exception exception)
+                when (exception is ArgumentException or InvalidDataException)
+            {
+                Debug.LogWarning(
+                    $"Could not load tactical planet image '{planetImagePath}'. {exception.Message}"
                 );
+                return;
+            }
+
+            if (texture == null)
+            {
+                Debug.LogWarning($"Could not load tactical planet image '{planetImagePath}'.");
+                return;
+            }
+
             GameObject planet = CreateBillboard();
             planet.name = "Planet";
             planet.transform.SetParent(_modelRoot, false);
-            planet.transform.localPosition = GetSceneryPosition(session.BattleDepth, 2, 0.1f);
+            planet.transform.localPosition = position;
             planet.transform.localScale = Vector3.one * session.BattleDepth;
             Material material = new Material(_fighterShader) { mainTexture = texture };
             _fighterMaterials.Add(texture, material);
