@@ -349,7 +349,7 @@ public sealed class StatusWindowView : MonoBehaviour, IContentInitializable
         UILayout.SetSourcePosition(transform as RectTransform, data.X, data.Y);
         UILayout.SetImage(backgroundImage, data.BackgroundTexture, 0, 0);
         RenderHeader(data.Header);
-        RenderImages(data.ImageTextures, data.CenterImage);
+        RenderImages(data.ImageTextures, data.CenterImage, data.SharedImagePixelSize);
         RenderLabel(data.Label);
         RenderRows(data.Rows);
         Texture2D infoTexture = data.InfoDisabled
@@ -439,10 +439,18 @@ public sealed class StatusWindowView : MonoBehaviour, IContentInitializable
     /// </summary>
     /// <param name="textures">The images to render in stacking order.</param>
     /// <param name="centerImage">Whether each image is centered within the slot.</param>
-    private void RenderImages(IReadOnlyList<Texture2D> textures, bool centerImage)
+    /// <param name="sharedImagePixelSize">The fitting size to use for every layer in a shared image.</param>
+    private void RenderImages(
+        IReadOnlyList<Texture2D> textures,
+        bool centerImage,
+        Vector2Int? sharedImagePixelSize
+    )
     {
         IReadOnlyList<Texture2D> safeTextures = textures ?? Array.Empty<Texture2D>();
         RectInt imageArea = UILayout.GetSourceRect(statusImageAreaTemplate);
+        RectInt? sharedImageRect = sharedImagePixelSize is Vector2Int size
+            ? UILayout.GetFittedImageRect(size, imageArea, centerImage)
+            : null;
         int visibleIndex = 0;
         foreach (Texture2D texture in safeTextures)
         {
@@ -450,11 +458,13 @@ public sealed class StatusWindowView : MonoBehaviour, IContentInitializable
                 continue;
 
             RawImage image = GetStatusImage(visibleIndex++);
-            RectInt rect = UILayout.GetFittedImageRect(
-                new Vector2Int(texture.width, texture.height),
-                imageArea,
-                centerImage
-            );
+            RectInt rect =
+                sharedImageRect
+                ?? UILayout.GetFittedImageRect(
+                    new Vector2Int(texture.width, texture.height),
+                    imageArea,
+                    centerImage
+                );
             UILayout.SetImage(image, texture, rect.x, rect.y, rect.width, rect.height);
         }
 

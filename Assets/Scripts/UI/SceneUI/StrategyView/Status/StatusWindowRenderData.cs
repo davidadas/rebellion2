@@ -52,6 +52,8 @@ public sealed class StatusWindowRenderData
 
     public IReadOnlyList<Texture2D> ImageTextures { get; }
 
+    public Vector2Int? SharedImagePixelSize { get; }
+
     public string Label { get; }
 
     public IReadOnlyList<StatusWindowRowRenderData> Rows { get; }
@@ -68,6 +70,7 @@ public sealed class StatusWindowRenderData
     /// <param name="imageTextures">The status images in stacking order.</param>
     /// <param name="label">The displayed item label.</param>
     /// <param name="rows">The displayed detail rows.</param>
+    /// <param name="sharedImagePixelSize">The optional fitting size for a stack of aligned image layers.</param>
     public StatusWindowRenderData(
         int x,
         int y,
@@ -77,7 +80,8 @@ public sealed class StatusWindowRenderData
         string header,
         IReadOnlyList<Texture2D> imageTextures,
         string label,
-        IReadOnlyList<StatusWindowRowRenderData> rows
+        IReadOnlyList<StatusWindowRowRenderData> rows,
+        Vector2Int? sharedImagePixelSize = null
     )
     {
         X = x;
@@ -87,6 +91,7 @@ public sealed class StatusWindowRenderData
         InfoDisabled = infoDisabled;
         Header = header ?? string.Empty;
         ImageTextures = Copy(imageTextures, nameof(imageTextures));
+        SharedImagePixelSize = sharedImagePixelSize;
         Label = label ?? string.Empty;
         Rows = Copy(rows, nameof(rows));
     }
