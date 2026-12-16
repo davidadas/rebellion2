@@ -3642,6 +3642,15 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         ContentPackEditorField transit = stateFields.FirstOrDefault(field =>
             field.MemberName == members.Travel
         );
+        ContentPackEditorField transitArtwork = transit;
+        if (
+            selectedRecord.Kind == "SpecialForce"
+            && artworkStateSize == 0
+            && string.IsNullOrEmpty(transitArtwork?.Value)
+        )
+            transitArtwork = stateFields.FirstOrDefault(field =>
+                field.MemberName == "InTransitImagePath"
+            );
         bool officer = selectedRecord.Kind == "Officer";
         bool largeOfficerCard = officer && artworkStateSize == 1;
         ContentPackEditorField damage = stateFields.FirstOrDefault(field =>
@@ -3773,7 +3782,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 officerTransit && !largeOfficerCard ? officerTravelArtwork : null;
             Texture2D[] overlays = layers
                 .Where(field => !officerTransit || field != transit)
-                .Select(field => ResolveArtworkTexture(field))
+                .Select(field => ResolveArtworkTexture(field == transit ? transitArtwork : field))
                 .Where(texture => texture != null)
                 .ToArray();
             bool hasStateArtwork = overlays.Length > 0;
@@ -3830,7 +3839,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 PlaceArtworkPlaceholder("Empty image slot", labelIndex++, x, imageY, size.x);
             var overlayRoles = layers
                 .Where(field =>
-                    (!officerTransit || field != transit) && ResolveArtworkTexture(field) != null
+                    (!officerTransit || field != transit)
+                    && ResolveArtworkTexture(field == transit ? transitArtwork : field) != null
                 )
                 .Select(field =>
                     field == captured ? GameplayArtworkLayer.Captured

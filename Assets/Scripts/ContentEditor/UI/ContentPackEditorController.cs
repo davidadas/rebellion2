@@ -1428,6 +1428,10 @@ public sealed class ContentPackEditorController : MonoBehaviour
                 style
                 is ContentEditorArtworkEffectStyle.ShipTravel
                     or ContentEditorArtworkEffectStyle.Damage;
+            GameplayArtworkLayer artworkLayer =
+                effect == ContentEditorArtworkEffect.Travel
+                    ? GameplayArtworkLayer.Travel
+                    : GameplayArtworkLayer.Damage;
             Texture2D previewBackground =
                 style == ContentEditorArtworkEffectStyle.RegimentTravel
                     ? view.GetTroopTransitBackground()
@@ -1450,6 +1454,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
             var drafts = new ContentEditorArtworkRecipe[outputs.Length];
             var savedRecipes = new string[outputs.Length];
             var frames = new ContentEditorArtworkEffectGenerator.EditableFrame[outputs.Length];
+            var initialPlacement = new bool?[outputs.Length];
             ContentEditorArtworkEffectGenerator.EditableFrame[] currentFrames = null;
             ContentEditorTravelPattern[] travelPatterns = null;
             Dictionary<string, byte[]> pendingLayerSources = new(StringComparer.Ordinal);
@@ -1489,6 +1494,9 @@ public sealed class ContentPackEditorController : MonoBehaviour
                         UpgradeCompositionLayers(index);
                         upgradedComposition = true;
                     }
+                    if (shipEffects)
+                        initialPlacement[index] =
+                            ContentEditorGameplayArtworkOrder.HasForegroundPlacement(draft.Layers);
                     if (output.Existing != null || index != initialFrame)
                         savedRecipes[index] = upgradedComposition
                             ? null
@@ -1755,6 +1763,12 @@ public sealed class ContentPackEditorController : MonoBehaviour
             void CreateDefaultLayers(int index)
             {
                 drafts[index].Layers = frames[index].CreateDefaultLayers();
+                if (shipEffects)
+                    ContentEditorGameplayArtworkOrder.AlignWithSharedPlacement(
+                        record,
+                        artworkLayer,
+                        drafts[index].Layers
+                    );
                 drafts[index].UpgradeCompositionLayerVersion();
             }
 
@@ -1779,6 +1793,12 @@ public sealed class ContentPackEditorController : MonoBehaviour
                         : recipe.Layers.Count;
                     recipe.Layers.Insert(Mathf.Max(0, insertion), layer);
                 }
+                if (shipEffects)
+                    ContentEditorGameplayArtworkOrder.AlignWithSharedPlacement(
+                        record,
+                        artworkLayer,
+                        recipe.Layers
+                    );
                 recipe.UpgradeCompositionLayerVersion();
             }
 
@@ -2102,6 +2122,23 @@ public sealed class ContentPackEditorController : MonoBehaviour
 
             void Save()
             {
+                if (
+                    !generate
+                    && shipEffects
+                    && Enumerable
+                        .Range(0, drafts.Length)
+                        .Any(index =>
+                            HasChanges(index)
+                            && initialPlacement[index].HasValue
+                            && initialPlacement[index].Value
+                                != ContentEditorGameplayArtworkOrder.HasForegroundPlacement(
+                                    drafts[index].Layers
+                                )
+                        )
+                )
+                    throw new InvalidOperationException(
+                        "Layer placement is shared by every card size. Use Apply to all cards to move this effect in front of or behind the ship."
+                    );
                 var images = new List<(ContentPackEditorField Field, byte[] Png, string Layers)>();
                 HashSet<string> layerSourcesToSave = new(StringComparer.Ordinal);
                 for (int index = 0; index < outputs.Length; index++)
@@ -2151,40 +2188,6 @@ public sealed class ContentPackEditorController : MonoBehaviour
                 }
 
                 bool persist = !project.IsDirty;
-                IEnumerable<(ContentPackEditorField Field, IEnumerable<string> Values)> listValues =
-                    null;
-                bool shipEffect =
-                    record.Kind is "CapitalShip" or "Starfighter"
-                    && effect
-                        is ContentEditorArtworkEffect.Damage
-                            or ContentEditorArtworkEffect.Travel;
-                GameplayArtworkLayer artworkLayer =
-                    effect == ContentEditorArtworkEffect.Travel
-                        ? GameplayArtworkLayer.Travel
-                        : GameplayArtworkLayer.Damage;
-                bool foreground = drafts.Any(draft =>
-                    draft != null
-                    && ContentEditorGameplayArtworkOrder.HasForegroundContent(draft.Layers)
-                );
-                if (
-                    shipEffect
-                    && images.Count > 0
-                    && ContentEditorGameplayArtworkOrder.GetPlacementUpdate(
-                        record,
-                        artworkLayer,
-                        foreground
-                    )
-                        is { } updatedOrder
-                )
-                    listValues = new[]
-                    {
-                        (
-                            record.GetField(
-                                nameof(Rebellion.SceneGraph.BaseGameEntity.ArtworkLayerOrder)
-                            ),
-                            (IEnumerable<string>)updatedOrder
-                        ),
-                    };
                 ApplyGeneratedArtwork(
                     $"Save {effect.ToString().ToLowerInvariant()} artwork",
                     images,
@@ -2192,8 +2195,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
                     layerSourcesToSave.ToDictionary(
                         address => address,
                         address => pendingLayerSources[address]
-                    ),
-                    listValues
+                    )
                 );
                 string saved = generate
                     ? $"Generated {images.Count} travel {(images.Count == 1 ? "image" : "images")}."
@@ -2309,15 +2311,21 @@ public sealed class ContentPackEditorController : MonoBehaviour
                         (frame, index) =>
                         {
                             bool missing = outputs[index].Existing == null;
-                            IReadOnlyList<ContentEditorArtworkLayer> layers = missing
+                            List<ContentEditorArtworkLayer> layers = missing
                                 ? frame
                                     .CreateDefaultLayers()
                                     .Where(layer =>
                                         layer.Role != ContentEditorArtworkLayerRole.Effect
                                         || layer.Source == frame.FacilityLayerIndex
                                     )
-                                    .ToArray()
+                                    .ToList()
                                 : frame.CreateDefaultLayers();
+                            if (shipEffects)
+                                ContentEditorGameplayArtworkOrder.AlignWithSharedPlacement(
+                                    record,
+                                    artworkLayer,
+                                    layers
+                                );
                             return MakePreview(frame, index, layers, CurrentDraft(), missing);
                         }
                     )
@@ -2442,13 +2450,11 @@ public sealed class ContentPackEditorController : MonoBehaviour
     /// <param name="images">The previewed images and their destination fields.</param>
     /// <param name="persist">Whether the current project can be saved with this change.</param>
     /// <param name="layerSources">New source images owned by the same artwork edit.</param>
-    /// <param name="listValues">Ordered definition values changed by the same artwork edit.</param>
     private void ApplyGeneratedArtwork(
         string description,
         IReadOnlyList<(ContentPackEditorField Field, byte[] Png, string Layers)> images,
         bool persist,
-        IReadOnlyDictionary<string, byte[]> layerSources = null,
-        IEnumerable<(ContentPackEditorField Field, IEnumerable<string> Values)> listValues = null
+        IReadOnlyDictionary<string, byte[]> layerSources = null
     )
     {
         IReadOnlyList<ContentPackEditorCatalog> catalogs = project.GetCatalogs();
@@ -2458,8 +2464,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
                 project,
                 description,
                 images,
-                layerSources,
-                listValues
+                layerSources
             );
         }
         catch
