@@ -143,6 +143,9 @@ namespace Rebellion.Gameplay
                     out _
                 )
                 || !CanResolveSelectionMoveDestinations(movables, liveDestination)
+                || movables
+                    .OfType<Starfighter>()
+                    .Any(fighter => !string.IsNullOrEmpty(fighter.RaidOriginPlanetInstanceID))
             )
                 return false;
 
@@ -502,6 +505,17 @@ namespace Rebellion.Gameplay
             Dictionary<ContainerNode, List<ISceneNode>> reservedChildren =
                 new Dictionary<ContainerNode, List<ISceneNode>>();
             Planet groupOrigin = null;
+            if (
+                destination is Planet raidTarget
+                && units
+                    .OfType<Starfighter>()
+                    .Any(fighter => CanStartStarfighterRaid(fighter, raidTarget))
+                && units.Any(unit => unit is not Starfighter)
+            )
+            {
+                rejectionReason = "Only unaccompanied starfighter squadrons can form a raid.";
+                return false;
+            }
             foreach (IMovable unit in units)
             {
                 if (unit == null)
@@ -1085,6 +1099,14 @@ namespace Rebellion.Gameplay
             GameRoot game
         )
         {
+            if (
+                unit is Starfighter fighter
+                && (
+                    !string.IsNullOrEmpty(fighter.RaidOriginPlanetInstanceID)
+                    || CanStartStarfighterRaid(fighter, destinationPlanet)
+                )
+            )
+                return false;
             return unit is Starfighter or Regiment or Building
                 && BlockadeQueries.IsBlockadedFor(
                     game,
@@ -1102,6 +1124,12 @@ namespace Rebellion.Gameplay
         internal static bool CanEnterHostileOrbit(IMovable movable, ContainerNode destination)
         {
             if (movable is Fleet)
+                return true;
+            if (
+                movable is Starfighter fighter
+                && destination is Planet
+                && !string.IsNullOrEmpty(fighter.RaidOriginPlanetInstanceID)
+            )
                 return true;
 
             string movableOwner = GetMovementControlOwner(movable);
@@ -1295,6 +1323,50 @@ namespace Rebellion.Gameplay
                 Fleet fleet => CanFleetTravel(fleet, requireWorkingHyperdrive: true),
                 _ => unit != null,
             };
+        }
+
+        internal static bool CanStartStarfighterRaid(Starfighter fighter, Planet destination)
+        {
+            if (
+                fighter.GetParent() is not Planet origin
+                || destination == null
+                || destination == origin
+                || destination.IsDestroyed
+                || origin.IsDestroyed
+                || origin.GetOwnerInstanceID() != fighter.GetOwnerInstanceID()
+                || destination.GetOwnerInstanceID() == fighter.GetOwnerInstanceID()
+                || fighter.ManufacturingStatus != ManufacturingStatus.Complete
+                || fighter.Movement != null
+                || fighter.CurrentSquadronSize <= 0
+                || !string.IsNullOrEmpty(fighter.RaidOriginPlanetInstanceID)
+                || fighter.GetOperationalHyperdrive() <= 0
+            )
+                return false;
+            PlanetSector sector = origin.GetParentOfType<PlanetSector>();
+            return sector != null
+                && ReferenceEquals(sector, destination.GetParentOfType<PlanetSector>());
+        }
+
+        internal Planet GetStarfighterRaidReturnPlanet(Starfighter fighter)
+        {
+            if (fighter.GetOperationalHyperdrive() <= 0)
+                return null;
+            Planet origin = _game.GetSceneNodeByInstanceID<Planet>(
+                fighter.RaidOriginPlanetInstanceID
+            );
+            if (
+                origin != null
+                && !origin.IsDestroyed
+                && origin.GetOwnerInstanceID() == fighter.GetOwnerInstanceID()
+            )
+                return origin;
+            return FindSafeRelocationDestinations(
+                    fighter,
+                    fighter.GetParentOfType<Planet>(),
+                    leaveOriginPlanet: true
+                )
+                .OfType<Planet>()
+                .FirstOrDefault();
         }
 
         /// <summary>
@@ -1704,6 +1776,19 @@ namespace Rebellion.Gameplay
             }
 
             if (
+                unit is Starfighter raider
+                && resolvedDestination is Planet raidTarget
+                && raidTarget != unit.GetParentOfType<Planet>()
+                && raidTarget.GetOwnerInstanceID() != unit.GetOwnerInstanceID()
+            )
+            {
+                if (CanStartStarfighterRaid(raider, raidTarget))
+                    return true;
+                rejectionReason = $"{unit.GetDisplayName()} cannot raid that planet.";
+                return false;
+            }
+
+            if (
                 unit is Regiment { ManufacturingStatus: ManufacturingStatus.Complete }
                 && resolvedDestination is CapitalShip ship
                 && unit.GetParent() != ship
@@ -1767,6 +1852,13 @@ namespace Rebellion.Gameplay
                 return true;
 
             if (destination is not Planet destinationPlanet || destinationPlanet.IsColonized)
+                return true;
+
+            if (
+                unit is Starfighter fighter
+                && fighter.RaidOriginPlanetInstanceID == destinationPlanet.InstanceID
+                && destinationPlanet.GetOwnerInstanceID() == fighter.GetOwnerInstanceID()
+            )
                 return true;
 
             if (unit is Fleet)

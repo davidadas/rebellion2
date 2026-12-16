@@ -595,8 +595,8 @@ namespace Rebellion.Gameplay
                 );
                 result.AttackerRetreatPlanetInstanceID = attackerPlan.GetRetreatPlanetInstanceID();
                 result.DefenderRetreatPlanetInstanceID = defenderPlan.GetRetreatPlanetInstanceID();
-                CompleteFighterWithdrawal(attackerPlan);
-                CompleteFighterWithdrawal(defenderPlan);
+                CompleteFighterWithdrawal(attackerPlan, events);
+                CompleteFighterWithdrawal(defenderPlan, events);
                 if (airborne.Count != 0)
                 {
                     RecoverAirborneFighters(
@@ -1371,6 +1371,18 @@ namespace Rebellion.Gameplay
             if (SpaceCombatQueries.HasActiveSpaceUnits(fleets, battlePlanet, ownerInstanceId))
                 return (SpaceCombatResult.SideOutcome.Active, null);
 
+            // A successful raid leaves orbit by design, not by withdrawing from combat.
+            if (
+                resolvedOutcome == SpaceCombatResult.SideOutcome.Active
+                && fighters.Any(fighter =>
+                    !string.IsNullOrEmpty(fighter.RaidOriginPlanetInstanceID)
+                    && fighter.Movement != null
+                    && fighter.GetParentOfType<Planet>()?.InstanceID
+                        == fighter.RaidOriginPlanetInstanceID
+                )
+            )
+                return (SpaceCombatResult.SideOutcome.Active, null);
+
             bool inTransit = false;
             bool hasPlanet = false;
             Planet retreatPlanet = null;
@@ -1468,15 +1480,44 @@ namespace Rebellion.Gameplay
         /// Moves withdrawn fighters to their reserved destinations after losses are applied.
         /// </summary>
         /// <param name="plan">The reserved withdrawal plan.</param>
-        private void CompleteFighterWithdrawal(SpaceCombatWithdrawalPlan plan)
+        /// <param name="events">The collection receiving raid departure results.</param>
+        private void CompleteFighterWithdrawal(
+            SpaceCombatWithdrawalPlan plan,
+            List<GameResult> events
+        )
         {
             foreach (
                 KeyValuePair<Starfighter, ContainerNode> assignment in plan.FighterDestinations
             )
             {
-                _movement.TryRequestMove(assignment.Key, assignment.Value);
+                if (string.IsNullOrEmpty(assignment.Key.RaidOriginPlanetInstanceID))
+                    _movement.TryRequestMove(assignment.Key, assignment.Value);
             }
 
+            foreach (
+                var group in plan
+                    .FighterDestinations.Where(assignment =>
+                        !string.IsNullOrEmpty(assignment.Key.RaidOriginPlanetInstanceID)
+                    )
+                    .GroupBy(assignment => assignment.Value)
+            )
+            {
+                foreach (var assignment in group)
+                    assignment.Key.RaidOriginPlanetInstanceID = MovementQueries
+                        .RequireDestinationPlanet(group.Key)
+                        .InstanceID;
+                if (
+                    !_movement.TryRequestMove(
+                        group.Select(assignment => (IMovable)assignment.Key).ToArray(),
+                        new[] { group.Key },
+                        null,
+                        events
+                    )
+                )
+                    throw new InvalidOperationException(
+                        "Could not return withdrawing raiding squadrons."
+                    );
+            }
             _movement.ApplyStarfighterCarrierAssignments(plan.FighterRecoveryAssignments);
         }
 
@@ -1956,8 +1997,8 @@ namespace Rebellion.Gameplay
         {
             bool wasBlockaded = BlockadeQueries.IsBlockaded(_game, result.Planet);
             List<GameResult> events = ApplyFighterResults(result);
-            CompleteFighterWithdrawal(attackerWithdrawalPlan);
-            CompleteFighterWithdrawal(defenderWithdrawalPlan);
+            CompleteFighterWithdrawal(attackerWithdrawalPlan, events);
+            CompleteFighterWithdrawal(defenderWithdrawalPlan, events);
             if (airborne is { Count: > 0 })
             {
                 HashSet<Starfighter> displaced = airborne.ToHashSet();
@@ -2081,6 +2122,7 @@ namespace Rebellion.Gameplay
                 events.Add(blockade);
             CompleteFleetWithdrawal(attackerWithdrawalPlan, events);
             CompleteFleetWithdrawal(defenderWithdrawalPlan, events);
+            _movement.ReturnStarfighterRaids(result.Planet, events);
 
             List<ISceneNode> destroyedUnits = events
                 .OfType<GameObjectDestroyedResult>()

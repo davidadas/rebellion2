@@ -252,6 +252,7 @@ namespace Rebellion.Game.Units
 
         // Movement Info.
         public MovementState Movement { get; set; }
+        public string RaidOriginPlanetInstanceID { get; set; }
 
         /// <summary>
         /// Returns the authored weapon mounts for one craft of the squadron.
@@ -436,6 +437,7 @@ namespace Rebellion.Game.Units
             copy.Components = Components.CreateCopy();
             ((IManufacturable)this).CopyManufacturingStateTo(copy);
             copy.Movement = Movement?.CreateCopy();
+            copy.RaidOriginPlanetInstanceID = RaidOriginPlanetInstanceID;
         }
 
         /// <summary>

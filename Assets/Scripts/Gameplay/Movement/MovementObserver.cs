@@ -182,7 +182,7 @@ namespace Rebellion.Gameplay
         {
             return unit switch
             {
-                Starfighter => true,
+                Starfighter fighter => string.IsNullOrEmpty(fighter.RaidOriginPlanetInstanceID),
                 Regiment => true,
                 SpecialForces specialForces => !specialForces.IsOnMission(),
                 _ => false,

@@ -275,6 +275,36 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Windows
         }
 
         [Test]
+        public async Task TryExecuteMoveAsync_UnsupportedFighterRaid_PlaysGenericRejectionAsync()
+        {
+            Starfighter fighter = new()
+            {
+                InstanceID = "raider",
+                OwnerInstanceID = _playerFactionId,
+                Hyperdrive = 80,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+                CurrentSquadronSize = 12,
+                MaxSquadronSize = 12,
+            };
+            _game.AttachNode(fighter, _officer.GetParent());
+            _destination.Planet.OwnerInstanceID = _opponentFactionId;
+            GalaxyPlanetSector sector = new() { InstanceID = "outside-sector" };
+            _game.AttachNode(sector, _game.GetGalaxyMap());
+            _game.DetachNode(_destination.Planet);
+            _game.AttachNode(_destination.Planet, sector);
+            Assert.IsFalse(
+                await _controller.TryExecuteMoveAsync(
+                    _sourceWindow,
+                    new StrategyMissionTarget(_destination, null),
+                    new ISceneNode[] { fighter }
+                )
+            );
+            Assert.AreEqual(1, _invalidOrderRejectionCount);
+            Assert.IsNull(_clearedWindow);
+            Assert.IsNull(fighter.Movement);
+        }
+
+        [Test]
         public async Task TryExecuteMoveAsync_ShipUnderConstruction_PlaysAdvisorRejectionAsync()
         {
             CapitalShip ship = new CapitalShip

@@ -247,6 +247,20 @@ namespace Rebellion.Gameplay
                     (attackerFleets, defenderFleets) = (defenderFleets, attackerFleets);
                 }
 
+                string raidingOwner = GetActivePlanetStarfighters(planet, null)
+                    .FirstOrDefault(fighter =>
+                        !string.IsNullOrEmpty(fighter.RaidOriginPlanetInstanceID)
+                        && fighter.RaidOriginPlanetInstanceID != planet.InstanceID
+                    )
+                    ?.GetOwnerInstanceID();
+                if (raidingOwner == defenderOwnerInstanceId)
+                {
+                    (attackerOwnerInstanceId, defenderOwnerInstanceId) = (
+                        defenderOwnerInstanceId,
+                        attackerOwnerInstanceId
+                    );
+                    (attackerFleets, defenderFleets) = (defenderFleets, attackerFleets);
+                }
                 contestedPlanet = planet;
                 return true;
             }

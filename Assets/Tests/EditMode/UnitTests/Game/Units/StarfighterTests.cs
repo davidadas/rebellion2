@@ -10,6 +10,29 @@ namespace Rebellion.Tests.Game.Units
     [TestFixture]
     public class StarfighterTests
     {
+        [Test]
+        public void SerializeAndCopy_ActiveRaid_PreserveReturnPlanetAndMovement()
+        {
+            Starfighter source = new()
+            {
+                RaidOriginPlanetInstanceID = "home",
+                Movement = TestMovement.Create(transitTicks: 10),
+            };
+            Starfighter loaded = SerializationHelper.Deserialize<Starfighter>(
+                SerializationHelper.Serialize(source)
+            );
+            Starfighter copy = (Starfighter)source.CreateCopy();
+            Assert.AreEqual("home", loaded.RaidOriginPlanetInstanceID);
+            Assert.AreEqual("home", copy.RaidOriginPlanetInstanceID);
+            Assert.AreEqual(10, loaded.Movement.TransitTicks);
+            Assert.AreNotSame(source.Movement, copy.Movement);
+            Assert.IsNull(
+                SerializationHelper
+                    .Deserialize<Starfighter>("<Starfighter/>")
+                    .RaidOriginPlanetInstanceID
+            );
+        }
+
         private Starfighter _starfighter;
 
         /// <summary>

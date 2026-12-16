@@ -1324,7 +1324,8 @@ namespace Rebellion.Game.Galaxy
                         && specialForces.GetOwnerInstanceID() == GetOwnerInstanceID();
                 case Starfighter fighter:
                     return string.IsNullOrEmpty(GetOwnerInstanceID())
-                        || fighter.GetOwnerInstanceID() == GetOwnerInstanceID();
+                        || fighter.GetOwnerInstanceID() == GetOwnerInstanceID()
+                        || !string.IsNullOrEmpty(fighter.RaidOriginPlanetInstanceID);
                 case Building building:
                     return (
                             IsColonized

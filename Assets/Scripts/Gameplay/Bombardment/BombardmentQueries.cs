@@ -555,6 +555,7 @@ namespace Rebellion.Gameplay
         internal static bool IsActiveBombardmentUnit(Starfighter fighter)
         {
             return IsActiveBombardmentUnit((IManufacturable)fighter)
+                && string.IsNullOrEmpty(fighter.RaidOriginPlanetInstanceID)
                 && fighter.CurrentSquadronSize > 0;
         }
 
