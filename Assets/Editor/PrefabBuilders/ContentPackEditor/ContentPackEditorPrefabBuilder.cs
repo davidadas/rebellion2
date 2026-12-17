@@ -2498,6 +2498,7 @@ public static class ContentPackEditorPrefabBuilder
         title.fontStyle = FontStyles.Bold;
         Assign(view, "pageTitle", title);
         RectTransform actions = ActionRow(rect, 32, 48);
+        ActionButton(view, actions, "_cleanupButton", "Clean up…", 0, 0, 128, true);
         ActionButton(view, actions, "refreshButton", "Refresh", 0, 0, 128, true);
 
         ActionButton(view, actions, "importButton", "Install from file…", 0, 0, 208);
@@ -3017,7 +3018,8 @@ public static class ContentPackEditorPrefabBuilder
         bool plain = false
     )
     {
-        Button button = plain ? PlainButton(field, parent, label) : Button(field, parent, label);
+        string name = field.TrimStart('_');
+        Button button = plain ? PlainButton(name, parent, label) : Button(name, parent, label);
         Rect((RectTransform)button.transform, left, top, width, 44);
         Assign(view, field, button);
         return button;

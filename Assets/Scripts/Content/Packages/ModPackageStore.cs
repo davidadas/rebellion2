@@ -15,7 +15,7 @@ using UnityEngine;
 /// <summary>
 /// Installs community content into Mods while retaining package ownership and previous archives.
 /// </summary>
-public sealed class ModPackageStore
+public sealed partial class ModPackageStore
 {
     private const int _maximumArchiveEntries = 100000;
     private const long _maximumExtractedBytes = 16L * 1024 * 1024 * 1024;
@@ -799,18 +799,21 @@ public sealed class ModPackageStore
     /// </summary>
     /// <param name="conflict">The exact conflict reported during installation.</param>
     /// <param name="protectedContentIDs">Content currently in use by the caller.</param>
+    /// <param name="cancellationToken">Cancels work before the removal is committed.</param>
     /// <returns>The native content removed from the library.</returns>
     public InstalledModContent[] RemoveConflictingInstallation(
         InstallationConflict conflict,
-        IReadOnlyCollection<string> protectedContentIDs
+        IReadOnlyCollection<string> protectedContentIDs,
+        CancellationToken cancellationToken = default
     )
     {
         if (!conflict.InPacksDirectory)
         {
-            Uninstall(conflict.Existing, protectedContentIDs);
+            Uninstall(conflict.Existing, protectedContentIDs, cancellationToken);
             return conflict.Existing.Content;
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
         using FileStream lease = AcquireLease();
         PreservePackDependencies(ReadRegistry());
         InstalledModContent expected = conflict.Existing.Content.Single();
@@ -834,6 +837,7 @@ public sealed class ModPackageStore
                 .Concat(ReadPackCopies().Where(copy => copy.Folder != current.Folder))
         );
 
+        cancellationToken.ThrowIfCancellationRequested();
         string removed = Path.Combine(_stateRoot, "removed");
         EnsureNoLinks(removed);
         string recovery = Path.Combine(removed, Guid.NewGuid().ToString("N"));
@@ -847,11 +851,14 @@ public sealed class ModPackageStore
     /// </summary>
     /// <param name="package">The exact installed package selected by the player.</param>
     /// <param name="protectedContentIDs">Content currently in use by the caller.</param>
+    /// <param name="cancellationToken">Cancels inspection before the removal is committed.</param>
     public void Uninstall(
         InstalledModPackage package,
-        IReadOnlyCollection<string> protectedContentIDs
+        IReadOnlyCollection<string> protectedContentIDs,
+        CancellationToken cancellationToken = default
     )
     {
+        cancellationToken.ThrowIfCancellationRequested();
         using FileStream lease = AcquireLease();
         ContentInstallationRegistry registry = ReadRegistry();
         PreservePackDependencies(registry);
@@ -864,6 +871,8 @@ public sealed class ModPackageStore
         if (current.Version != package.Version)
             throw new InvalidOperationException("The existing copy has changed. Refresh the list.");
         EnsurePackageCanBeRemoved(current, installed, ReadPackCopies(), protectedContentIDs);
+        InstallationState state = InspectInstallation(current, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
         string transaction = CreateTransaction();
         try
         {
@@ -885,7 +894,7 @@ public sealed class ModPackageStore
                     .Select(content => (content.Folder, (string)null)),
                 transaction,
                 true,
-                InspectInstallation(current, CancellationToken.None) == InstallationState.Intact
+                state == InstallationState.Intact
                     ? current.Content.ToDictionary(
                         content => content.Folder,
                         StringComparer.OrdinalIgnoreCase
@@ -1516,7 +1525,11 @@ public sealed class ModPackageStore
         }
         cancellationToken.ThrowIfCancellationRequested();
         progress?.Invoke("Installing prepared packages", 1);
-        PublishFolders(replacement, changes, transaction, false, retained);
+        // Publishing may have to compare a previous installation with a retained release.
+        await Task.Run(
+            () => PublishFolders(replacement, changes, transaction, false, retained),
+            cancellationToken
+        );
     }
 
     /// <summary>
@@ -1895,6 +1908,8 @@ public sealed class ModPackageStore
             throw;
         }
         RecoverTransaction(transaction);
+        // Only the live publisher compares files. Reopening the Library needs only moves.
+        DiscardDuplicateBackups(transaction, journal.Changes);
     }
 
     /// <summary>
@@ -1906,6 +1921,7 @@ public sealed class ModPackageStore
         string journalPath = Path.Combine(transaction, "pending.json");
         if (!File.Exists(journalPath))
             return;
+        EnsureNoLinks(Path.Combine(transaction, "previous"));
         InstallJournal journal = JsonUtility.FromJson<InstallJournal>(
             AtomicTextFile.ReadAllText(journalPath)
         );
@@ -1971,34 +1987,67 @@ public sealed class ModPackageStore
                 if (!Directory.Exists(backup))
                     continue;
                 EnsureNoLinks(backup);
+                string retained = null;
                 if (!string.IsNullOrEmpty(change.RetainedRelease))
                 {
                     if (!Regex.IsMatch(change.RetainedRelease, "^[A-F0-9]{64}$"))
                         throw new InvalidDataException(
                             "A retained release has an invalid recovery path."
                         );
-                    string retained = Path.Combine(_stateRoot, "retained", change.RetainedRelease);
+                    string retainedRoot = Path.Combine(_stateRoot, "retained");
+                    EnsureNoLinks(retainedRoot);
+                    retained = RetainedReleasePath(retainedRoot, change.RetainedRelease);
                     EnsureNoLinks(retained);
                     if (!Directory.Exists(retained))
                     {
-                        Directory.CreateDirectory(Path.GetDirectoryName(retained));
+                        Directory.CreateDirectory(retainedRoot);
                         Directory.Move(backup, retained);
                         continue;
                     }
                 }
-                if (!journal.RetainPrevious)
-                    continue;
-                string recovery = Path.Combine(
-                    _stateRoot,
-                    "removed",
-                    Path.GetFileName(transaction)
-                );
+                string removed = Path.Combine(_stateRoot, "removed");
+                EnsureNoLinks(removed);
+                string recovery = Path.Combine(removed, Path.GetFileName(transaction));
+                EnsureNoLinks(recovery);
                 Directory.CreateDirectory(recovery);
-                Directory.Move(backup, Path.Combine(recovery, change.Folder));
+                string displaced = Path.Combine(recovery, change.Folder);
+                if (retained == null)
+                {
+                    Directory.Move(backup, displaced);
+                    continue;
+                }
+                // Keep the existing copy safe and give saves the freshly verified release.
+                try
+                {
+                    Directory.Move(retained, displaced);
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                {
+                    // Publish beside a locked copy so saves immediately see the verified files.
+                    Directory.Move(
+                        backup,
+                        ContentInstallationRegistry.NextRetainedReleaseFolder(retained)
+                    );
+                    TryRemoveEmptyDirectory(recovery);
+                    continue;
+                }
+                // On interruption the journal still owns backup. The empty retained slot
+                // is filled by the first-move path above when recovery runs again.
+                Directory.Move(backup, retained);
             }
         }
         File.Delete(journalPath);
     }
+
+    /// <summary>
+    /// Uses the same current copy as the save loader, defaulting to the first publication path.
+    /// </summary>
+    /// <param name="root">The retained release directory.</param>
+    /// <param name="key">The verified native release key.</param>
+    /// <returns>The current folder or the destination of the first retained copy.</returns>
+    private static string RetainedReleasePath(string root, string key) =>
+        ContentInstallationRegistry.GetRetainedReleaseCopies(root, key).FirstOrDefault()?.First()
+        ?? Path.Combine(root, key);
 
     /// <summary>
     /// Removes disposable staging while retaining any unfinished recovery journal and its backups.
@@ -2007,9 +2056,18 @@ public sealed class ModPackageStore
     private static void CleanTransaction(string transaction)
     {
         if (
-            !File.Exists(Path.Combine(transaction, "pending.json")) && Directory.Exists(transaction)
+            File.Exists(Path.Combine(transaction, "pending.json")) || !Directory.Exists(transaction)
         )
+            return;
+        try
+        {
             Directory.Delete(transaction, true);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // A locked staging file cannot undo a completed publication. The next lease
+            // preserves any stranded previous files before it retries staging cleanup.
+        }
     }
 
     /// <summary>
@@ -2498,8 +2556,9 @@ public sealed class ModPackageStore
     /// <summary>
     /// Acquires the installation lease shared by game and editor processes.
     /// </summary>
+    /// <param name="recover">Whether to finish interrupted publications before returning.</param>
     /// <returns>The lease released when its stream is disposed.</returns>
-    private FileStream AcquireLease()
+    private FileStream AcquireLease(bool recover = true)
     {
         EnsureNoLinks(_modsRoot);
         EnsureNoLinks(_stateRoot);
@@ -2524,11 +2583,24 @@ public sealed class ModPackageStore
         try
         {
             string transactions = Path.Combine(_stateRoot, "transactions");
+            EnsureNoLinks(transactions);
             if (Directory.Exists(transactions))
                 foreach (string transaction in Directory.EnumerateDirectories(transactions))
                 {
                     EnsureNoLinks(transaction);
-                    RecoverTransaction(transaction);
+                    bool pending = File.Exists(Path.Combine(transaction, "pending.json"));
+                    if (!recover)
+                    {
+                        if (pending)
+                            throw new InvalidOperationException(
+                                "Reopen the Library to finish an interrupted installation before cleaning up."
+                            );
+                        continue;
+                    }
+                    if (pending)
+                        RecoverTransaction(transaction);
+                    else if (!PreserveUnjournaledBackups(transaction))
+                        continue;
                     CleanTransaction(transaction);
                 }
             return lease;
@@ -2541,20 +2613,54 @@ public sealed class ModPackageStore
     }
 
     /// <summary>
+    /// Preserves orphaned previous files whose journal can no longer prove they are disposable.
+    /// </summary>
+    /// <param name="transaction">The unjournaled staging directory.</param>
+    /// <returns>Whether the remaining staging files can be discarded.</returns>
+    private bool PreserveUnjournaledBackups(string transaction)
+    {
+        string previous = Path.Combine(transaction, "previous");
+        try
+        {
+            EnsureNoLinks(previous);
+            if (
+                !Directory.Exists(previous) || !Directory.EnumerateFileSystemEntries(previous).Any()
+            )
+                return true;
+            string removed = Path.Combine(_stateRoot, "removed");
+            EnsureNoLinks(removed);
+            Directory.CreateDirectory(removed);
+            Directory.Move(previous, Path.Combine(removed, Guid.NewGuid().ToString("N")));
+            return true;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // Retry preservation on the next lease without blocking unrelated installations.
+            return false;
+        }
+    }
+
+    /// <summary>
     /// Creates a transaction directory with a compact name to leave room for nested archive paths.
     /// </summary>
     /// <returns>The created staging and recovery directory.</returns>
     private string CreateTransaction()
     {
-        string id = Convert
+        string path = Path.Combine(_stateRoot, "transactions", NewTransactionID());
+        Directory.CreateDirectory(path);
+        return path;
+    }
+
+    /// <summary>
+    /// Generates a compact folder name for isolated installation or recovery work.
+    /// </summary>
+    /// <returns>A unique path segment safe to use on every supported platform.</returns>
+    private static string NewTransactionID() =>
+        Convert
             .ToBase64String(Guid.NewGuid().ToByteArray())
             .TrimEnd('=')
             .Replace('+', '-')
             .Replace('/', '_');
-        string path = Path.Combine(_stateRoot, "transactions", id);
-        Directory.CreateDirectory(path);
-        return path;
-    }
 
     /// <summary>
     /// Returns the stable archive-cache path for one exact package release.
