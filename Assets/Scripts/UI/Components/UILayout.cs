@@ -421,6 +421,41 @@ public static class UILayout
     }
 
     /// <summary>
+    /// Centers a texture region at the largest size that fits the slot, preserving its aspect ratio.
+    /// </summary>
+    /// <param name="image">The image to update.</param>
+    /// <param name="texture">The texture to display.</param>
+    /// <param name="crop">Visible pixels measured from the bottom left, or empty to fill the slot with the full texture.</param>
+    /// <param name="slot">The available rectangle in source coordinates.</param>
+    public static void SetCroppedImage(RawImage image, Texture texture, RectInt crop, RectInt slot)
+    {
+        Rect uv = new(0, 0, 1, 1);
+        if (texture != null && crop.width > 0 && crop.height > 0)
+        {
+            uv = new Rect(
+                crop.x / (float)texture.width,
+                crop.y / (float)texture.height,
+                crop.width / (float)texture.width,
+                crop.height / (float)texture.height
+            );
+            float scale = Mathf.Min(
+                slot.width / (float)crop.width,
+                slot.height / (float)crop.height
+            );
+            int width = Mathf.Max(1, Mathf.RoundToInt(crop.width * scale));
+            int height = Mathf.Max(1, Mathf.RoundToInt(crop.height * scale));
+            slot = new RectInt(
+                slot.x + (slot.width - width) / 2,
+                slot.y + (slot.height - height) / 2,
+                width,
+                height
+            );
+        }
+        image.uvRect = uv;
+        SetImage(image, texture, slot.x, slot.y, slot.width, slot.height);
+    }
+
+    /// <summary>
     /// Fits and centers a texture within a source-space slot.
     /// </summary>
     /// <param name="image">The image to update.</param>

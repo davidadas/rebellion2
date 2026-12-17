@@ -68,7 +68,7 @@ public static class TacticalCombatPrefabBuilder
         RawImage fighterPreview = CreateImage(
             "Fighter preview",
             panel.transform,
-            new RectInt(23, 59, 102, 107)
+            TacticalCombatHudLayout.FighterPreview
         );
         objectPreview.enabled = false;
         fighterPreview.enabled = false;

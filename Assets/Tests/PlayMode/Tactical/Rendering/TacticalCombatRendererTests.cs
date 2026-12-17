@@ -2119,7 +2119,7 @@ namespace Rebellion.Tests.Tactical.Rendering
         }
 
         [UnityTest]
-        public IEnumerator SetInspection_CapitalPreview_UsesTacticalPortraitAndSourceBounds()
+        public IEnumerator SetInspection_CapitalPreview_FitsDisplayArtworkAboveAssignment()
         {
             TacticalCombatSession encounter = CreateEncounter(_pack.GameData);
             yield return PrepareController(encounter);
@@ -2133,15 +2133,14 @@ namespace Rebellion.Tests.Tactical.Rendering
 
             Transform panel = view.transform.Find("Canvas/Frame/Right panel");
             RawImage preview = panel.Find("Object preview").GetComponent<RawImage>();
-            string imageKey = "unit-preview-" + details.PreviewTypeID;
-            string imagePath = _themes
-                .GetTheme(null)
-                .SpaceCombat.Hud.Single(image => image.Key == imageKey)
-                .Path;
-            Assert.AreSame(assets.GetTexture(imagePath), preview.texture);
-            Assert.AreEqual(
-                new RectInt(26, 17, 96, 39),
-                UILayout.GetSourceRect(preview.rectTransform)
+            AssertPortrait(
+                preview,
+                ((CapitalShip)unit.Unit).DisplayImagePath,
+                TacticalCombatHudLayout.ObjectPreview
+            );
+            Assert.LessOrEqual(
+                UILayout.GetSourceRect(preview.rectTransform).yMax,
+                UILayout.GetSourceRect((RectTransform)panel.Find("Assignment")).yMin
             );
             Assert.AreEqual(
                 new RectInt(26, 52, 97, 9),
@@ -2169,6 +2168,30 @@ namespace Rebellion.Tests.Tactical.Rendering
         }
 
         [UnityTest]
+        public IEnumerator SetFighterInspection_Squadron_FitsDisplayArtworkAboveCounts()
+        {
+            TacticalCombatSession encounter = CreateEncounter(_pack.GameData, fighterCategory: 0);
+            yield return PrepareController(encounter);
+            TacticalCombatGroup group = encounter.GetFighterGroup(encounter.PlayerSide, 0);
+            Starfighter fighter = (Starfighter)group.RequestedMembers.Single().Unit;
+            TacticalCombatInspection inspection = new(encounter);
+            view.SetPanel(TacticalCombatHudPanel.FighterGroup);
+            view.SetFighterInspection(inspection.ReadFighters(group, 0));
+
+            Transform panel = view.transform.Find("Canvas/Frame/Right panel");
+            RawImage preview = panel.Find("Fighter preview").GetComponent<RawImage>();
+            AssertPortrait(
+                preview,
+                fighter.DisplayImagePath,
+                TacticalCombatHudLayout.FighterPreview
+            );
+            Assert.LessOrEqual(
+                UILayout.GetSourceRect(preview.rectTransform).yMax,
+                UILayout.GetSourceRect((RectTransform)panel.Find("Fighter counts")).yMin
+            );
+        }
+
+        [UnityTest]
         public IEnumerator SetInspection_FactionPortrait_KeepsAspectRatioWithinOriginalSlot()
         {
             TacticalCombatSession encounter = CreateEncounter(_pack.GameData);
@@ -2177,7 +2200,7 @@ namespace Rebellion.Tests.Tactical.Rendering
             TacticalCombatInspectionData details = new TacticalCombatInspection(encounter).ReadUnit(
                 unit
             );
-            CapitalShip ship = (CapitalShip)unit.Unit;
+            CapitalShip alternate = (CapitalShip)encounter.GetUnit("CSEM015").Unit;
             view.PrepareArtwork(
                 _themes.GetTheme(null),
                 new FactionTheme
@@ -2189,7 +2212,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                             new()
                             {
                                 Key = "unit-preview-" + details.PreviewTypeID,
-                                Path = ship.DisplayImagePath,
+                                Path = alternate.DisplayImagePath,
                             },
                         },
                     },
@@ -2201,16 +2224,10 @@ namespace Rebellion.Tests.Tactical.Rendering
             RawImage preview = view
                 .transform.Find("Canvas/Frame/Right panel/Object preview")
                 .GetComponent<RawImage>();
-            Assert.AreSame(assets.GetTexture(ship.DisplayImagePath), preview.texture);
-            RectInt bounds = UILayout.GetSourceRect(preview.rectTransform);
-            RectInt slot = TacticalCombatHudLayout.ObjectPreview;
-            Assert.GreaterOrEqual(bounds.xMin, slot.xMin);
-            Assert.GreaterOrEqual(bounds.yMin, slot.yMin);
-            Assert.LessOrEqual(bounds.xMax, slot.xMax);
-            Assert.LessOrEqual(bounds.yMax, slot.yMax);
-            Assert.That(
-                bounds.width / (float)bounds.height,
-                Is.EqualTo(preview.texture.width / (float)preview.texture.height).Within(0.04f)
+            AssertPortrait(
+                preview,
+                alternate.DisplayImagePath,
+                TacticalCombatHudLayout.ObjectPreview
             );
         }
 
@@ -2312,6 +2329,55 @@ namespace Rebellion.Tests.Tactical.Rendering
                     Quaternion released = camera.rotation;
                     controller.Advance(1f / 60);
                     Assert.AreEqual(released, camera.rotation);
+                }
+            }
+            finally
+            {
+                input.TearDown();
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator Advance_HeldOrbitKeys_RespondImmediatelyToBothShiftKeys()
+        {
+            InputTestFixture input = new();
+            input.Setup();
+            try
+            {
+                Keyboard keyboard = InputSystem.AddDevice<Keyboard>();
+                TacticalCombatSession encounter = CreateEncounter(_pack.GameData);
+                encounter.IsPaused = true;
+                UserInputSettings settings = new();
+                yield return PrepareController(encounter, inputSettings: settings);
+                Transform camera = view.Renderer.Camera.transform;
+
+                foreach ((Key turn, int sign) in new[] { (Key.Q, -1), (Key.E, 1) })
+                {
+                    CheckYaw(sign, turn);
+                    CheckYaw(sign * 2, turn, Key.LeftShift);
+                    CheckYaw(sign, turn);
+                    CheckYaw(sign * 2, turn, Key.RightShift);
+                    CheckYaw(0, Key.RightShift);
+                }
+
+                settings.TacticalOrbitSpeed = 1.5f;
+                settings.TacticalPanBoost = 3f;
+                InputAction boost = view.GetComponent<InputManager>()
+                    .Asset.FindAction("Tactical/PanBoost", true);
+                boost.ApplyBindingOverride(0, "<Keyboard>/leftAlt");
+                CheckYaw(1.5f, Key.E, Key.LeftShift);
+                CheckYaw(4.5f, Key.E, Key.LeftAlt);
+
+                void CheckYaw(float multiplier, params Key[] keys)
+                {
+                    SendKeys(keyboard, keys);
+                    float before = camera.eulerAngles.y;
+                    controller.Advance(1f / 60);
+                    Assert.That(
+                        Mathf.DeltaAngle(before, camera.eulerAngles.y),
+                        Is.EqualTo(multiplier * 25f / 60).Within(0.001f),
+                        string.Join(" + ", keys)
+                    );
                 }
             }
             finally
@@ -3251,6 +3317,44 @@ namespace Rebellion.Tests.Tactical.Rendering
             Assert.IsTrue(encounter.IsComplete);
             Assert.IsTrue(encounter.ImmediateResultRequested);
             Assert.AreEqual(1, completed);
+        }
+
+        /// <summary>
+        /// Verifies the displayed artwork, visible texture region, and placement in the panel.
+        /// </summary>
+        /// <param name="preview">The active portrait.</param>
+        /// <param name="path">The expected artwork address.</param>
+        /// <param name="slot">The available space in the panel.</param>
+        private void AssertPortrait(RawImage preview, string path, RectInt slot)
+        {
+            Texture2D texture = assets.GetSmoothTexture(path);
+            Assert.IsNotNull(texture, path);
+            Assert.AreSame(texture, preview.texture);
+            Assert.IsTrue(preview.isActiveAndEnabled);
+            RectInt crop = assets.GetTextureContentBounds(texture);
+            Assert.AreEqual(
+                new Rect(
+                    crop.x / (float)texture.width,
+                    crop.y / (float)texture.height,
+                    crop.width / (float)texture.width,
+                    crop.height / (float)texture.height
+                ),
+                preview.uvRect
+            );
+            RectInt bounds = UILayout.GetSourceRect(preview.rectTransform);
+            Assert.GreaterOrEqual(bounds.xMin, slot.xMin);
+            Assert.GreaterOrEqual(bounds.yMin, slot.yMin);
+            Assert.LessOrEqual(bounds.xMax, slot.xMax);
+            Assert.LessOrEqual(bounds.yMax, slot.yMax);
+            Assert.IsTrue(bounds.width == slot.width || bounds.height == slot.height);
+            Assert.That(bounds.center.x, Is.EqualTo(slot.center.x).Within(0.5f));
+            Assert.That(bounds.center.y, Is.EqualTo(slot.center.y).Within(0.5f));
+            float scale = Mathf.Min(
+                slot.width / (float)crop.width,
+                slot.height / (float)crop.height
+            );
+            Assert.That(bounds.width, Is.EqualTo(crop.width * scale).Within(0.5f));
+            Assert.That(bounds.height, Is.EqualTo(crop.height * scale).Within(0.5f));
         }
 
         /// <summary>
