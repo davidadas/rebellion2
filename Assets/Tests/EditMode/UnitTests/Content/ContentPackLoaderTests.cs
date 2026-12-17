@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Xml.Linq;
@@ -771,6 +772,86 @@ namespace Rebellion.Tests.Content
                     recovery != null
                 );
                 Assert.AreEqual(original.PackRootPath, reopened.PackRootPath);
+            });
+        }
+
+        [Test]
+        public void OpenActive_UpdatedBundledReleaseCollidesWithAuthoredCopy_ReopensBundledPack()
+        {
+            WithEmptyInstallation(root =>
+            {
+                ContentPack bundled = TestPackFixture.Install(root);
+                string id = bundled.Definition.ID;
+                var settings = new UserContentSettings();
+                settings.SetActivePack(id, bundled.Definition.Version, bundled.Scenario.ID);
+
+                const string updatedVersion = "1.2.3";
+                string bundledManifest = Path.Combine(bundled.PackRootPath, "pack.xml");
+                XDocument updated = XDocument.Load(bundledManifest);
+                updated.Root.SetElementValue("Version", updatedVersion);
+                WriteFile(
+                    ContentFileResolver.ResolveModsRootPath(root),
+                    "authored-release/pack.xml",
+                    updated.ToString()
+                );
+
+                List<string> recovery = new();
+                var first = ContentPackLoader.OpenActive(
+                    root,
+                    settings.ActivePackID,
+                    settings.ActiveScenarioID,
+                    reportRecovery: recovery.Add,
+                    getPackVersion: settings.GetPackVersion
+                );
+                Assert.That(first.Definition.Version, Is.EqualTo(bundled.Definition.Version));
+                Assert.That(recovery, Is.Empty);
+
+                updated.Save(bundledManifest);
+                for (int startup = 0; startup < 2; startup++)
+                {
+                    var reopened = ContentPackLoader.OpenActive(
+                        root,
+                        settings.ActivePackID,
+                        settings.ActiveScenarioID,
+                        reportRecovery: recovery.Add,
+                        getPackVersion: settings.GetPackVersion
+                    );
+
+                    Assert.That(reopened.Definition.Version, Is.EqualTo(updatedVersion));
+                    Assert.That(reopened.PackRootPath, Is.EqualTo(bundled.PackRootPath));
+                    Assert.That(reopened.FileResolver.Mods, Is.Empty);
+                    settings.SetPackVersion(id, reopened.Definition.Version);
+                }
+
+                Assert.That(recovery, Has.Count.EqualTo(2));
+                Assert.That(recovery[1], Does.Contain("same version"));
+            });
+        }
+
+        [Test]
+        public void OpenSaved_BundledReleaseCollidesWithAuthoredCopy_RejectsAmbiguousPack()
+        {
+            WithEmptyInstallation(root =>
+            {
+                ContentPack bundled = TestPackFixture.Install(root);
+                WriteFile(
+                    ContentFileResolver.ResolveModsRootPath(root),
+                    "authored-release/pack.xml",
+                    File.ReadAllText(Path.Combine(bundled.PackRootPath, "pack.xml"))
+                );
+                var metadata = new Rebellion.Game.GameMetadata
+                {
+                    PackID = bundled.Definition.ID,
+                    PackVersion = bundled.Definition.Version,
+                    ScenarioID = bundled.Scenario.ID,
+                    ModIDs = Array.Empty<string>(),
+                    ModVersions = Array.Empty<string>(),
+                };
+
+                Assert.That(
+                    () => ContentPackLoader.OpenSaved(root, metadata),
+                    Throws.TypeOf<InvalidDataException>().With.Message.Contains("same version")
+                );
             });
         }
 
