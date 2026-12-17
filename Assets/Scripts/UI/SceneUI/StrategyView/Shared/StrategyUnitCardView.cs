@@ -37,6 +37,9 @@ public sealed class StrategyUnitCardView : MonoBehaviour, IStrategyStatusDoubleC
     private RawImage selectionImage;
 
     [SerializeField]
+    private RawImage disabledHyperdriveBadgeImage;
+
+    [SerializeField]
     private RawImage starfighterBadgeImage;
 
     [SerializeField]
@@ -188,6 +191,7 @@ public sealed class StrategyUnitCardView : MonoBehaviour, IStrategyStatusDoubleC
             statsOverlayImage.transform
         );
         RenderSelection(data.SelectionTexture, data.NameColor);
+        SetOptionalImageTexture(disabledHyperdriveBadgeImage, data.DisabledHyperdriveBadgeTexture);
         SetOptionalImageTexture(starfighterBadgeImage, data.StarfighterBadgeTexture);
         SetOptionalImageTexture(troopBadgeImage, data.TroopBadgeTexture);
         SetOptionalImageTexture(personnelBadgeImage, data.PersonnelBadgeTexture);
@@ -268,6 +272,7 @@ public sealed class StrategyUnitCardView : MonoBehaviour, IStrategyStatusDoubleC
             if (layer == GameplayArtworkLayer.Entity)
                 AppendDragImage(images, statsOverlayImage);
         }
+        AppendDragImage(images, disabledHyperdriveBadgeImage);
         AppendDragImage(images, starfighterBadgeImage);
         AppendDragImage(images, troopBadgeImage);
         AppendDragImage(images, personnelBadgeImage);
@@ -585,6 +590,8 @@ public sealed class StrategyUnitCardRenderData
 
     public int EntityFrameYOffset { get; }
 
+    public Texture DisabledHyperdriveBadgeTexture { get; }
+
     public Texture StarfighterBadgeTexture { get; }
 
     public Texture TroopBadgeTexture { get; }
@@ -613,6 +620,7 @@ public sealed class StrategyUnitCardRenderData
     /// <param name="canDrag">Whether the card can initiate a move drag.</param>
     /// <param name="statsOverlay">The optional source-resolution stat overlay.</param>
     /// <param name="artworkLayerOrder">The optional unit artwork drawing order.</param>
+    /// <param name="disabledHyperdriveBadgeTexture">The disabled hyperdrive badge for a stranded ship.</param>
     public StrategyUnitCardRenderData(
         string name,
         Color32 nameColor,
@@ -630,7 +638,8 @@ public sealed class StrategyUnitCardRenderData
         Texture personnelBadgeTexture,
         bool canDrag,
         StrategyUnitCardStatsOverlayData statsOverlay = null,
-        IReadOnlyList<GameplayArtworkLayer> artworkLayerOrder = null
+        IReadOnlyList<GameplayArtworkLayer> artworkLayerOrder = null,
+        Texture disabledHyperdriveBadgeTexture = null
     )
     {
         Name = name ?? string.Empty;
@@ -646,6 +655,7 @@ public sealed class StrategyUnitCardRenderData
         CapturedOverlayTexture = capturedOverlayTexture;
         SelectionTexture = selectionTexture;
         EntityFrameYOffset = entityFrameYOffset;
+        DisabledHyperdriveBadgeTexture = disabledHyperdriveBadgeTexture;
         StarfighterBadgeTexture = starfighterBadgeTexture;
         TroopBadgeTexture = troopBadgeTexture;
         PersonnelBadgeTexture = personnelBadgeTexture;

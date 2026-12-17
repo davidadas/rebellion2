@@ -41,6 +41,8 @@ public sealed class FleetListRowRenderData
 
     public Texture DamagedOverlayTexture { get; }
 
+    public Texture DisabledHyperdriveBadgeTexture { get; }
+
     public Texture StarfighterBadgeTexture { get; }
 
     public Texture TroopBadgeTexture { get; }
@@ -67,6 +69,7 @@ public sealed class FleetListRowRenderData
     /// <param name="treeContinuesBelow">Whether the branch stem reaches the row's bottom edge.</param>
     /// <param name="treeHasHorizontalBranch">Whether the branch reaches horizontally into the row.</param>
     /// <param name="artworkLayerOrder">The optional ship artwork drawing order.</param>
+    /// <param name="disabledHyperdriveBadgeTexture">The optional disabled hyperdrive badge.</param>
     public FleetListRowRenderData(
         string name,
         Texture iconTexture,
@@ -82,7 +85,8 @@ public sealed class FleetListRowRenderData
         bool treeContinuesAbove = false,
         bool treeContinuesBelow = false,
         bool treeHasHorizontalBranch = false,
-        IReadOnlyList<GameplayArtworkLayer> artworkLayerOrder = null
+        IReadOnlyList<GameplayArtworkLayer> artworkLayerOrder = null,
+        Texture disabledHyperdriveBadgeTexture = null
     )
     {
         FleetIndex = fleetIndex;
@@ -96,6 +100,7 @@ public sealed class FleetListRowRenderData
         ArtworkLayerOrder = artworkLayerOrder;
         EnrouteOverlayTexture = enrouteOverlayTexture;
         DamagedOverlayTexture = damagedOverlayTexture;
+        DisabledHyperdriveBadgeTexture = disabledHyperdriveBadgeTexture;
         StarfighterBadgeTexture = starfighterBadgeTexture;
         TroopBadgeTexture = troopBadgeTexture;
         PersonnelBadgeTexture = personnelBadgeTexture;

@@ -2723,6 +2723,14 @@ public static class StrategyViewPrefabBuilder
             5
         );
         SetSourceRect(damagedOverlay.rectTransform, 5, 5, 66, 25);
+        RawImage disabledHyperdriveBadge = CreateRawImage(
+            "DisabledHyperdriveBadgeImage",
+            row.transform,
+            null,
+            8,
+            33
+        );
+        SetSourceRect(disabledHyperdriveBadge.rectTransform, 8, 33, 15, 11);
         RawImage starfighterBadge = CreateRawImage(
             "StarfighterBadgeImage",
             row.transform,
@@ -2761,6 +2769,7 @@ public static class StrategyViewPrefabBuilder
         AssignReference(view, "iconImage", icon);
         AssignReference(view, "enrouteOverlayImage", enrouteOverlay);
         AssignReference(view, "damagedOverlayImage", damagedOverlay);
+        AssignReference(view, "disabledHyperdriveBadgeImage", disabledHyperdriveBadge);
         AssignReference(view, "starfighterBadgeImage", starfighterBadge);
         AssignReference(view, "troopBadgeImage", troopBadge);
         AssignReference(view, "personnelBadgeImage", personnelBadge);
@@ -2828,6 +2837,14 @@ public static class StrategyViewPrefabBuilder
             5
         );
         SetSourceRect(capturedOverlay.rectTransform, 25, 5, 61, 25);
+        RawImage disabledHyperdriveBadge = CreateRawImage(
+            "DisabledHyperdriveBadgeImage",
+            item.transform,
+            null,
+            9,
+            23
+        );
+        SetSourceRect(disabledHyperdriveBadge.rectTransform, 9, 23, 15, 11);
         RawImage starfighterBadge = CreateRawImage(
             "StarfighterBadgeImage",
             item.transform,
@@ -2893,7 +2910,8 @@ public static class StrategyViewPrefabBuilder
             troopBadge,
             personnelBadge,
             nameText,
-            personnelNameText
+            personnelNameText,
+            disabledHyperdriveBadge
         );
         AddTemplateLayoutElement(item.GetComponent<RectTransform>());
         item.SetActive(false);
@@ -9610,6 +9628,7 @@ public static class StrategyViewPrefabBuilder
     /// <param name="personnelBadgeImage">The personnel badge image.</param>
     /// <param name="nameTextField">The primary name field.</param>
     /// <param name="alternateNameTextTemplate">The alternate-name template.</param>
+    /// <param name="disabledHyperdriveBadgeImage">The optional disabled hyperdrive badge.</param>
     private static void AssignUnitCardReferences(
         StrategyUnitCardView view,
         RawImage hitAreaImage,
@@ -9624,7 +9643,8 @@ public static class StrategyViewPrefabBuilder
         RawImage troopBadgeImage,
         RawImage personnelBadgeImage,
         TextMeshProUGUI nameTextField,
-        TextMeshProUGUI alternateNameTextTemplate
+        TextMeshProUGUI alternateNameTextTemplate,
+        RawImage disabledHyperdriveBadgeImage = null
     )
     {
         AssignReference(view, "hitAreaImage", hitAreaImage);
@@ -9635,6 +9655,7 @@ public static class StrategyViewPrefabBuilder
         AssignReference(view, "statsOverlayImage", statsOverlayImage);
         AssignReference(view, "capturedOverlayImage", capturedOverlayImage);
         AssignReference(view, "selectionImage", selectionImage);
+        AssignReference(view, "disabledHyperdriveBadgeImage", disabledHyperdriveBadgeImage);
         AssignReference(view, "starfighterBadgeImage", starfighterBadgeImage);
         AssignReference(view, "troopBadgeImage", troopBadgeImage);
         AssignReference(view, "personnelBadgeImage", personnelBadgeImage);
