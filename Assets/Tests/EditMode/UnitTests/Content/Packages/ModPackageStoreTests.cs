@@ -1822,7 +1822,67 @@ namespace Rebellion.Tests.Content.Packages
                 );
             }
 
-            Assert.That(store.PreviewStorageCleanup().BackupCount, Is.EqualTo(1));
+            ModPackageStore.StorageCleanup preview = store.PreviewStorageCleanup();
+            Assert.That(preview.BackupCount, Is.EqualTo(1));
+            Assert.That(store.CleanStorage(preview).BackupCount, Is.EqualTo(1));
+            Assert.That(
+                File.ReadAllText(
+                    Path.Combine(
+                        ContentPackLoader
+                            .CreatePackResolver(contentRoot, "Example", "1.0.0")
+                            .PackRootPath,
+                        "payload.txt"
+                    )
+                ),
+                Is.EqualTo("Original payload")
+            );
+        }
+
+        [Test]
+        public async Task Uninstall_LockedDamagedPack_ResolvesOnlyTheFreshReleaseAsync()
+        {
+            string archive = CreateArchive("Example");
+            store.Uninstall(await InstallFixtureAsync(archive), Array.Empty<string>());
+            string state = ContentInstallationRegistry.GetStateRoot(contentRoot);
+            string first = Directory.GetDirectories(Path.Combine(state, "retained")).Single();
+            File.WriteAllText(Path.Combine(first, "payload.txt"), "edited copy");
+            InstalledModPackage second = await InstallFixtureAsync(archive);
+
+            using (
+                File.Open(
+                    Path.Combine(first, "second.txt"),
+                    FileMode.Open,
+                    FileAccess.Read,
+                    FileShare.None
+                )
+            )
+            {
+                store.Uninstall(second, Array.Empty<string>());
+                string current = ContentPackLoader
+                    .CreatePackResolver(contentRoot, "Example", "1.0.0")
+                    .PackRootPath;
+                Assert.That(
+                    File.ReadAllText(Path.Combine(current, "payload.txt")),
+                    Is.EqualTo("Original payload")
+                );
+            }
+
+            store = new ModPackageStore(contentRoot, new ThunderstoreClient());
+            store.RecoverInterruptedInstallations();
+            store.CleanStorage(store.PreviewStorageCleanup());
+            Assert.That(
+                Directory
+                    .GetFiles(state, "payload.txt", SearchOption.AllDirectories)
+                    .Select(File.ReadAllText),
+                Is.EquivalentTo(new[] { "Original payload", "edited copy" })
+            );
+            string reopened = ContentPackLoader
+                .CreatePackResolver(contentRoot, "Example", "1.0.0")
+                .PackRootPath;
+            Assert.That(
+                File.ReadAllText(Path.Combine(reopened, "payload.txt")),
+                Is.EqualTo("Original payload")
+            );
         }
 
         [Test]
@@ -2013,11 +2073,14 @@ namespace Rebellion.Tests.Content.Packages
             Assert.That(Directory.Exists(backup), Is.True);
         }
 
-        [TestCase(null)]
-        [TestCase("mod.xml")]
-        [TestCase("Content/Pack/payload.txt")]
+        [TestCase(null, null)]
+        [TestCase("mod.xml", null)]
+        [TestCase("Content/Pack/payload.txt", null)]
+        [TestCase("mod.xml", "Content/Pack/payload.txt")]
+        [TestCase("Content/Pack/payload.txt", "mod.xml")]
         public async Task Uninstall_IntactAddOn_KeepsItsExactReleaseAvailableForSavesAsync(
-            string missingFile
+            string missingFile,
+            string lockedFile
         )
         {
             string source = Path.Combine(folder, "add-on-source");
@@ -2046,23 +2109,32 @@ namespace Rebellion.Tests.Content.Packages
                     .GetDirectories(Path.Combine(state, "retained"))
                     .Single();
                 File.Delete(Path.Combine(retained, missingFile));
-                store.Uninstall(await InstallFixtureAsync(archive), Array.Empty<string>());
-                Assert.That(File.Exists(Path.Combine(retained, missingFile)), Is.True);
+                InstalledModPackage reinstalled = await InstallFixtureAsync(archive);
+                using (
+                    FileStream reader =
+                        lockedFile == null
+                            ? null
+                            : File.Open(
+                                Path.Combine(retained, lockedFile),
+                                FileMode.Open,
+                                FileAccess.Read,
+                                FileShare.None
+                            )
+                )
+                {
+                    store.Uninstall(reinstalled, Array.Empty<string>());
+                    AssertRetiredAddOnLoads();
+                }
+                store = new ModPackageStore(contentRoot, new ThunderstoreClient());
+                store.RecoverInterruptedInstallations();
+                Assert.That(
+                    Directory.GetDirectories(Path.Combine(state, "transactions")),
+                    Is.Empty
+                );
             }
 
             store.CleanStorage(store.PreviewStorageCleanup());
-            ContentFileResolver resolver = ContentFileResolver.Discover(
-                contentRoot,
-                Path.Combine(contentRoot, "Packs", "base"),
-                "base",
-                "1.0.0",
-                appliedModIDs: new[] { "retired" },
-                appliedModVersions: new[] { "1.0.0" }
-            );
-            Assert.That(
-                File.ReadAllText(resolver.ResolveFile("Pack/payload.txt")),
-                Is.EqualTo("Retained artwork data")
-            );
+            AssertRetiredAddOnLoads();
         }
 
         [Test]
@@ -2632,6 +2704,25 @@ namespace Rebellion.Tests.Content.Packages
                     .Folder,
                 "payload.txt"
             );
+
+        /// <summary>
+        /// Resolves the exact removed add-on version as a saved selection.
+        /// </summary>
+        private void AssertRetiredAddOnLoads()
+        {
+            ContentFileResolver resolver = ContentFileResolver.Discover(
+                contentRoot,
+                Path.Combine(contentRoot, "Packs", "base"),
+                "base",
+                "1.0.0",
+                appliedModIDs: new[] { "retired" },
+                appliedModVersions: new[] { "1.0.0" }
+            );
+            Assert.That(
+                File.ReadAllText(resolver.ResolveFile("Pack/payload.txt")),
+                Is.EqualTo("Retained artwork data")
+            );
+        }
 
         /// <summary>
         /// Clears the read-only test flag even if recovery moved the payload during the test.

@@ -1996,7 +1996,7 @@ public sealed partial class ModPackageStore
                         );
                     string retainedRoot = Path.Combine(_stateRoot, "retained");
                     EnsureNoLinks(retainedRoot);
-                    retained = Path.Combine(retainedRoot, change.RetainedRelease);
+                    retained = RetainedReleasePath(retainedRoot, change.RetainedRelease);
                     EnsureNoLinks(retained);
                     if (!Directory.Exists(retained))
                     {
@@ -2023,8 +2023,12 @@ public sealed partial class ModPackageStore
                 }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException)
                 {
-                    // A reader may be holding the retained directory open.
-                    Directory.Move(backup, displaced);
+                    // Publish beside a locked copy so saves immediately see the verified files.
+                    Directory.Move(
+                        backup,
+                        ContentInstallationRegistry.NextRetainedReleaseFolder(retained)
+                    );
+                    TryRemoveEmptyDirectory(recovery);
                     continue;
                 }
                 // On interruption the journal still owns backup. The empty retained slot
@@ -2034,6 +2038,16 @@ public sealed partial class ModPackageStore
         }
         File.Delete(journalPath);
     }
+
+    /// <summary>
+    /// Uses the same current copy as the save loader, defaulting to the first publication path.
+    /// </summary>
+    /// <param name="root">The retained release directory.</param>
+    /// <param name="key">The verified native release key.</param>
+    /// <returns>The current folder or the destination of the first retained copy.</returns>
+    private static string RetainedReleasePath(string root, string key) =>
+        ContentInstallationRegistry.GetRetainedReleaseCopies(root, key).FirstOrDefault()?.First()
+        ?? Path.Combine(root, key);
 
     /// <summary>
     /// Removes disposable staging while retaining any unfinished recovery journal and its backups.

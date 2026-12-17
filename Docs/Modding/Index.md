@@ -381,6 +381,8 @@ inherited releases available there or installed. Older derived packs without the
 declarations continue to resolve their parents by ID.
 The mod manager retains intact replaced or removed releases for exact-version loading.
 If you reinstall and remove the same release, saves use the newly verified copy.
+If another program has the older copy open, the manager stores the verified copy beside it.
+Saves can use that copy immediately, even while the older one is locked.
 The manager keeps any different files from the previous copy in recovery.
 
 In the mod manager's **Library**, select **Clean up…** to see how much space you can free.

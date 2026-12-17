@@ -82,7 +82,7 @@ public sealed partial class ModPackageStore
         EnsureNoLinks(retained);
         try
         {
-            if (Directory.Exists(removed))
+            if (Directory.Exists(removed) || Directory.Exists(retained))
                 ScanBackups(removed, retained, approved, result, token);
 
             if (Directory.Exists(archives))
@@ -166,7 +166,7 @@ public sealed partial class ModPackageStore
     /// <param name="approved">The reviewed selection, or null to preview.</param>
     /// <param name="result">Accumulates eligible or removed backups.</param>
     /// <param name="token">Cancels the scan or removal between files.</param>
-    private static void ScanBackups(
+    private void ScanBackups(
         string removed,
         string retained,
         StorageCleanup approved,
@@ -174,19 +174,23 @@ public sealed partial class ModPackageStore
         CancellationToken token
     )
     {
-        ILookup<string, string> releases = (
-            Directory.Exists(retained)
-                ? Directory.EnumerateDirectories(retained)
-                : Enumerable.Empty<string>()
-        )
-            .Where(path => Regex.IsMatch(Path.GetFileName(path), @"\A[A-F0-9]{64}\z"))
-            .ToLookup(
+        IGrouping<string, string>[] copies = ContentInstallationRegistry
+            .GetRetainedReleaseCopies(retained)
+            .Where(group => Regex.IsMatch(group.Key, @"\A[A-F0-9]{64}\z"))
+            .ToArray();
+        ILookup<string, string> releases = copies.ToLookup(
+            group => group.Key[.._managedFolderHashLength],
+            group => group.First(),
+            StringComparer.Ordinal
+        );
+        IEnumerable<string> candidates = copies
+            .SelectMany(group => group.Skip(1))
+            .Concat(RecoveryCopies(removed, token));
+        foreach (
+            IGrouping<string, string> group in candidates.GroupBy(
                 path => Path.GetFileName(path)[.._managedFolderHashLength],
                 StringComparer.Ordinal
-            );
-        foreach (
-            IGrouping<string, string> group in RecoveryCopies(removed, token)
-                .GroupBy(Path.GetFileName, StringComparer.Ordinal)
+            )
         )
         {
             List<string> keepers = releases[group.Key].ToList();
@@ -228,6 +232,8 @@ public sealed partial class ModPackageStore
     /// <returns>Candidate directories, excluding loose files and manual recovery folders.</returns>
     private static IEnumerable<string> RecoveryCopies(string removed, CancellationToken token)
     {
+        if (!Directory.Exists(removed))
+            yield break;
         foreach (DirectoryInfo transaction in new DirectoryInfo(removed).EnumerateDirectories())
         {
             token.ThrowIfCancellationRequested();
@@ -272,7 +278,10 @@ public sealed partial class ModPackageStore
             {
                 EnsureNoLinks(removed);
                 EnsureNoLinks(recovery);
-                string retained = Path.Combine(_stateRoot, "retained", change.RetainedRelease);
+                string retained = RetainedReleasePath(
+                    Path.Combine(_stateRoot, "retained"),
+                    change.RetainedRelease
+                );
                 if (RemoveDuplicate(backup, retained, null, CancellationToken.None))
                     continue;
 
@@ -310,7 +319,7 @@ public sealed partial class ModPackageStore
     /// <param name="approvedSize">The size confirmed in the UI, or null on publication.</param>
     /// <param name="token">Cancels inspection before the first deletion.</param>
     /// <returns>True if all verified entries were removed.</returns>
-    private static bool RemoveDuplicate(
+    private bool RemoveDuplicate(
         string backup,
         string keeper,
         long? approvedSize,
@@ -318,8 +327,11 @@ public sealed partial class ModPackageStore
     )
     {
         string parent = Path.GetDirectoryName(backup);
-        string work = Path.Combine(Path.GetDirectoryName(parent), NewTransactionID());
-        string isolated = Path.Combine(work, Path.GetFileName(backup));
+        string work = Path.Combine(_stateRoot, "removed", NewTransactionID());
+        string name = Path.GetFileName(backup);
+        if (parent == Path.Combine(_stateRoot, "retained"))
+            name = name[.._managedFolderHashLength];
+        string isolated = Path.Combine(work, name);
         try
         {
             EnsureNoLinks(parent);
