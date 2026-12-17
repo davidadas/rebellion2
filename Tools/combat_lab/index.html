@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rebellion 2 Combat Lab</title>
+<style>
+:root { color-scheme: dark; font: 16px system-ui, sans-serif; background: #101722; color: #e4ecf7; }
+[hidden] { display: none !important; }
+body { max-width: 1320px; margin: auto; padding: 24px; }
+h1 { margin-bottom: 4px; } h2 { font-size: 1.15rem; }
+p { color: #b4c4d9; line-height: 1.5; }
+button, select, input { font: inherit; padding: 8px; border: 1px solid #53667c; border-radius: 5px; background: #1c293b; color: inherit; }
+button { cursor: pointer; } button:disabled { opacity: .5; cursor: wait; }
+button.primary { background: #1f6186; border-color: #54aad7; }
+a { color: #78ccff; } label, .seed-control { display: inline-flex; gap: 8px; align-items: center; }
+.seed-control svg { display: block; }
+.controls, .actions { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; margin: 20px 0; }
+.controls input { width: 110px; }
+.forces { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+section { background: #162132; padding: 16px; border: 1px solid #33475e; border-radius: 8px; }
+.force-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 20px; }
+.budget { display: flex; flex-wrap: wrap; gap: 12px 28px; }
+.roster { max-height: 54vh; overflow-y: auto; margin-top: 12px; }
+.unit { display: grid; grid-template-columns: 48px minmax(0, 1fr) 82px; gap: 12px; padding: 8px 4px; align-items: center; border-bottom: 1px solid #2b3b50; }
+.thumbnail { width: 48px; height: 40px; object-fit: contain; }
+.thumbnail.missing { display: flex; align-items: center; text-align: center; font-size: .7rem; color: #9fb3ca; }
+.unit small { display: block; color: #9fb3ca; font-size: .75rem; }
+.unit input { width: 60px; text-align: right; }
+.toolbar { display: flex; gap: 8px; margin-top: 12px; } .toolbar input { min-width: 0; flex: 1; }
+#status { white-space: pre-wrap; padding: 12px; background: #1c293b; border-radius: 5px; }
+#status.error { border-left: 4px solid #f47e7e; }
+table { border-collapse: collapse; width: 100%; margin: 12px 0 24px; }
+td, th { text-align: left; padding: 8px; border-bottom: 1px solid #33475e; }
+summary { cursor: pointer; padding: 10px 0; }
+@media (max-width: 760px) { .forces { grid-template-columns: 1fr; } body { padding: 12px; } .roster { max-height: 45vh; } }
+</style>
+</head>
+<body>
+<h1>Rebellion 2 Combat Lab</h1>
+<p id="identity">Loading the active content pack...</p>
+<div class="forces">
+<section id="attacker"><div class="force-header"><h2>Attacking force</h2><div class="budget" aria-label="Attacking force costs" aria-live="polite"><span>Cost: <output class="cost">0</output></span><span>Upkeep: <output class="upkeep">0</output></span></div></div><label>Faction <select aria-label="Attacking faction"></select></label>
+<div class="toolbar"><input type="search" placeholder="Filter ships..." aria-label="Filter attacking ships"><button class="clear">Clear</button></div><div class="roster"></div><p class="total"></p></section>
+<section id="defender"><div class="force-header"><h2>Defending force</h2><div class="budget" aria-label="Defending force costs" aria-live="polite"><span>Cost: <output class="cost">0</output></span><span>Upkeep: <output class="upkeep">0</output></span></div></div><label>Faction <select aria-label="Defending faction"></select></label>
+<div class="toolbar"><input type="search" placeholder="Filter ships..." aria-label="Filter defending ships"><button class="clear">Clear</button></div><div class="roster"></div><p class="total"></p></section>
+</div>
+<div class="controls">
+<label>Mode <select id="mode"><option value="auto">Auto-resolve</option><option value="tactical">Headless tactical AI</option></select></label>
+<div class="seed-control"><label>Seed <input id="seed" type="number" min="0" max="2147483647" step="1" value="42"></label><button id="randomSeed" type="button" aria-label="Randomize seed" title="Randomize seed"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><rect x="3" y="3" width="18" height="18" rx="3" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="7.5" cy="7.5" r="1.25"/><circle cx="16.5" cy="7.5" r="1.25"/><circle cx="12" cy="12" r="1.25"/><circle cx="7.5" cy="16.5" r="1.25"/><circle cx="16.5" cy="16.5" r="1.25"/></svg></button></div>
+<label>Trials <input id="trials" type="number" min="1" max="100" step="1" value="1"></label>
+<label id="timeControl" hidden>Tactical seconds limit <input id="maxSeconds" type="number" min="1" max="3600" step="1" value="1800"></label>
+</div>
+<p>Fresh full-health ships and full squadrons, no officers or automatic carrier complements. All selected fighters start airborne.
+Auto-resolve disables withdrawal and updates defenders first (engine default). Tactical mode uses the native AI on both sides, including its normal player-side/AI-side retreat policies; a time limit is not a draw.</p>
+<div class="actions">
+<button id="run" class="primary" disabled>Run now</button><button id="save" disabled>Generate save</button>
+<button id="refresh" disabled>Reload mod roster</button>
+<a id="download" hidden>Download save</a><button id="launch" hidden>Launch game (load last save)</button>
+<a id="json" hidden download="combat-lab-results.json">Download last results JSON</a>
+</div>
+<p>Save generation uses the first seed, not the trial count. The save opens a fresh, paused tactical encounter at a neutral planet, with you commanding the attackers. Enable 3D combat before loading it.</p>
+<div id="status" role="status" aria-live="polite">Starting Unity worker. First use may take several minutes; later jobs still include editor startup time.</div>
+<a id="log" hidden target="_blank" rel="noopener">Worker log (last 64 KB)</a>
+<div id="results"></div>
+<script>
+"use strict";
+let token, catalog, catalogJob, lastSave, gameAvailable = false, resultURL;
+const $ = id => document.getElementById(id);
+function status(message, error = false) { $("status").textContent = message; $("status").classList.toggle("error", error); }
+function busy(value) { for (const id of ["run", "save", "refresh", "launch"]) $(id).disabled = value || (!catalog && ["run", "save"].includes(id)); }
+async function api(path, body) {
+    const response = await fetch(path, body === undefined ? {} : {
+        method: "POST", headers: {"Content-Type": "application/json", "X-Combat-Lab-Token": token}, body: JSON.stringify(body)
+    });
+    const value = await response.json();
+    if (!response.ok) throw new Error(value.error || `HTTP ${response.status}`);
+    return value;
+}
+async function job(request) {
+    busy(true); $("log").hidden = true;
+    try {
+        const {id} = await api("/api/jobs", request);
+        $("log").href = `/api/log/${id}`;
+        while (true) {
+            await new Promise(resolve => setTimeout(resolve, 1000));
+            const value = await api(`/api/jobs/${id}`);
+            if (value.status === "running") continue;
+            $("log").hidden = false;
+            if (value.status === "failed") throw new Error(value.error);
+            return {id, result: value.result};
+        }
+    } finally { busy(false); }
+}
+function total(side) {
+    let count = 0, cost = 0, upkeep = 0, valid = true;
+    for (const input of $(side).querySelectorAll(".unit input")) {
+        const quantity = input.valueAsNumber;
+        if (!input.checkValidity() || !Number.isInteger(quantity)) { valid = false; continue; }
+        count += quantity; cost += quantity * Number(input.dataset.cost); upkeep += quantity * Number(input.dataset.maintenance);
+    }
+    $(side).querySelector(".cost").textContent = valid ? cost.toLocaleString() : "--";
+    $(side).querySelector(".upkeep").textContent = valid ? upkeep.toLocaleString() : "--";
+    $(side).querySelector(".total").textContent = valid ? `${count} ships / squadrons selected (limit ${catalog.maximumUnitsPerSide})` : "Enter valid whole-number quantities to calculate totals.";
+}
+function missingThumbnail(name, reason) {
+    const placeholder = document.createElement("span"); placeholder.className = "thumbnail missing";
+    placeholder.textContent = "No image"; placeholder.title = `${name}: ${reason}`;
+    return placeholder;
+}
+function roster(side) {
+    const panel = $(side), faction = catalog.factions.find(f => f.id === panel.querySelector("select").value);
+    const list = panel.querySelector(".roster"); list.replaceChildren();
+    for (const unit of faction.units) {
+        const row = document.createElement("label"); row.className = "unit"; row.dataset.name = unit.name.toLowerCase();
+        let thumbnail;
+        if (unit.thumbnail) {
+            thumbnail = document.createElement("img"); thumbnail.className = "thumbnail"; thumbnail.alt = "";
+            thumbnail.width = 48; thumbnail.height = 40; thumbnail.loading = "lazy"; thumbnail.decoding = "async";
+            thumbnail.src = `/api/thumbnail/${catalogJob}/${encodeURIComponent(unit.thumbnail)}`;
+            thumbnail.addEventListener("error", () => thumbnail.replaceWith(missingThumbnail(unit.name, "2D artwork could not be loaded.")), {once: true});
+        } else thumbnail = missingThumbnail(unit.name, "No supported 2D artwork is available.");
+        const text = document.createElement("span"); text.textContent = unit.name;
+        const detail = document.createElement("small");
+        detail.textContent = `${unit.kind} | ${unit.id} | Build ${unit.cost} / upkeep ${unit.maintenance}`; text.append(detail);
+        const input = document.createElement("input"); input.type = "number"; input.min = "0"; input.max = String(catalog.maximumUnitsPerSide); input.step = "1"; input.value = "0"; input.dataset.id = unit.id;
+        input.dataset.cost = String(unit.cost); input.dataset.maintenance = String(unit.maintenance);
+        input.setAttribute("aria-label", `${side} ${unit.name} quantity`); input.addEventListener("input", () => total(side));
+        row.append(thumbnail, text, input); list.append(row);
+    }
+    panel.querySelector('input[type="search"]').value = ""; total(side);
+}
+function selection(side) {
+    return [...$(side).querySelectorAll(".unit input")].map(input => {
+        if (!input.checkValidity() || input.value === "") throw new Error("Quantities must be whole numbers from 0 to 512.");
+        return {typeId: input.dataset.id, count: Number(input.value)};
+    }).filter(item => item.count > 0);
+}
+function request(action) {
+    for (const id of action === "save" ? ["seed"] : ["seed", "trials", "maxSeconds"])
+        if (!$(id).checkValidity() || $(id).value === "") throw new Error(`Invalid ${id}.`);
+    return {action, attackerFaction: $("attacker").querySelector("select").value,
+        defenderFaction: $("defender").querySelector("select").value,
+        attacker: selection("attacker"), defender: selection("defender"),
+        seed: Number($("seed").value), trials: Number($("trials").value),
+        mode: $("mode").value, maxSeconds: Number($("maxSeconds").value)};
+}
+function table(parent, headers, rows) {
+    const element = document.createElement("table"), head = document.createElement("tr");
+    for (const title of headers) { const cell = document.createElement("th"); cell.textContent = title; head.append(cell); }
+    element.append(head);
+    for (const values of rows) {
+        const row = document.createElement("tr");
+        for (const value of values) { const cell = document.createElement("td"); cell.textContent = value; row.append(cell); }
+        element.append(row);
+    }
+    parent.append(element);
+}
+function results(result) {
+    const parent = $("results"); parent.replaceChildren();
+    const counts = {};
+    for (const run of result.runs) counts[run.winner] = (counts[run.winner] || 0) + 1;
+    status(`${result.runs.length} ${result.mode} trial(s): ${Object.entries(counts).map(([name, count]) => `${name} ${count}`).join(", ")}`);
+    table(parent, ["Seed", "Winner", "Attacker", "Defender", "Iterations", "Simulated seconds", "Compute ms"],
+        result.runs.map(run => [run.seed, run.winner, run.attackerOutcome || "Unfinished", run.defenderOutcome || "Unfinished", run.iterations ?? "-", run.simulatedSeconds ?? "-", run.milliseconds]));
+    for (const run of result.runs) {
+        const details = document.createElement("details"), summary = document.createElement("summary");
+        summary.textContent = `Seed ${run.seed}: survivors and remaining strength`; details.append(summary);
+        table(details, ["Side", "Design", "Started", "Surviving ships / squadrons", "Remaining hull / individual fighters"],
+            ["attacker", "defender"].flatMap(side => run[side].map(unit => [side, unit.name, unit.initial, unit.surviving, unit.remaining])));
+        parent.append(details);
+    }
+    if (resultURL) URL.revokeObjectURL(resultURL);
+    resultURL = URL.createObjectURL(new Blob([JSON.stringify(result, null, 2)], {type: "application/json"}));
+    $("json").href = resultURL; $("json").hidden = false;
+}
+async function load() {
+    status("Loading installed content through Unity. First use may take several minutes.");
+    const value = await job({action: "catalog"}); catalog = value.result; catalogJob = value.id;
+    $("identity").textContent = `${catalog.name} ${catalog.version} | ${catalog.pack} | live installed mod roster`;
+    for (const [index, side] of ["attacker", "defender"].entries()) {
+        const select = $(side).querySelector("select"); select.replaceChildren();
+        for (const faction of catalog.factions) {
+            const option = document.createElement("option"); option.value = faction.id; option.textContent = faction.name; select.append(option);
+        }
+        select.selectedIndex = Math.min(index, catalog.factions.length - 1); roster(side);
+    }
+    status("Ready. Set quantities on both sides, then run a battle or generate a save.");
+    busy(false);
+}
+for (const side of ["attacker", "defender"]) {
+    const panel = $(side); panel.querySelector("select").addEventListener("change", () => roster(side));
+    panel.querySelector('input[type="search"]').addEventListener("input", event => {
+        for (const row of panel.querySelectorAll(".unit")) row.hidden = !row.dataset.name.includes(event.target.value.toLowerCase());
+    });
+    panel.querySelector(".clear").addEventListener("click", () => {
+        for (const input of panel.querySelectorAll(".unit input")) input.value = "0"; total(side);
+    });
+}
+$("mode").addEventListener("change", () => { $("timeControl").hidden = $("mode").value !== "tactical"; });
+$("randomSeed").addEventListener("click", () => {
+    $("seed").valueAsNumber = Math.floor(Math.random() * (Number($("seed").max) + 1));
+});
+$("run").addEventListener("click", async () => {
+    try { const body = request("run"); status("Running battle trials in Unity..."); results((await job(body)).result); }
+    catch (error) { status(error.message, true); }
+});
+$("save").addEventListener("click", async () => {
+    try {
+        const body = request("save"); status("Generating and reload-validating the neutral-planet save...");
+        const value = await job(body); lastSave = value.id;
+        $("download").href = `/api/save/${lastSave}`; $("download").download = value.result.file; $("download").hidden = false;
+        $("launch").hidden = !gameAvailable;
+        status(`Save ready at ${value.result.planet}: ${value.result.participants} participants. ${value.result.message}`);
+    } catch (error) { status(error.message, true); }
+});
+$("launch").addEventListener("click", async () => {
+    busy(true);
+    try { const value = await api("/api/launch", {jobId: lastSave}); status(`${value.message} (Process ${value.pid})`); }
+    catch (error) { status(error.message, true); } finally { busy(false); }
+});
+$("refresh").addEventListener("click", () => load().catch(error => status(error.message, true)));
+(async () => {
+    try { const config = await api("/api/config"); token = config.token; gameAvailable = config.gameAvailable; await load(); }
+    catch (error) { status(error.message, true); }
+})();
+</script>
+</body>
+</html>
