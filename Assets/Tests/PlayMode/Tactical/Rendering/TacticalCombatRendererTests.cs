@@ -1699,7 +1699,7 @@ namespace Rebellion.Tests.Tactical.Rendering
         }
 
         [UnityTest]
-        public IEnumerator ShowSuperlaser_NoAuthoredSettings_UsesTheStockDishAndGreenBeam()
+        public IEnumerator ShowSuperlaser_NoAuthoredSettings_UsesTheStandardBeamAtTheStationCenter()
         {
             TacticalCombatSession encounter = CreateEncounter(_pack.GameData);
             CombatUnit station = encounter.BattleStation.Unit;
@@ -1714,21 +1714,14 @@ namespace Rebellion.Tests.Tactical.Rendering
             view.Renderer.AdvanceEffects(0.5f);
 
             Transform[] objects = view.Renderer.GetComponentsInChildren<Transform>();
-            Transform stationRoot = objects.Single(item => item.name == station.InstanceID);
+            Transform billboard = objects
+                .Single(item => item.name == station.InstanceID)
+                .Find("Billboard");
             Transform beam = objects.Single(item => item.name == "Weapon beam");
-            Transform emitter = beam.Find("Focusing emitter");
-            float depth = encounter.BattleDepth;
-            Vector3 muzzle =
-                stationRoot.localPosition + new Vector3(0, depth * 0.11f, -depth * 0.09f);
-            Assert.That(Vector3.Distance(beam.localPosition, muzzle), Is.LessThan(0.0001f));
+            Assert.That(Vector3.Distance(beam.position, billboard.position), Is.LessThan(0.001f));
             Assert.That(
                 beam.GetChild(0).GetComponent<MeshRenderer>().sharedMaterial.color,
-                Is.EqualTo(Color.green)
-            );
-            Assert.That(emitter.gameObject.activeInHierarchy, Is.True);
-            Assert.That(
-                emitter.GetComponent<MeshRenderer>().sharedMaterial.color,
-                Is.EqualTo(Color.green)
+                Is.EqualTo(Color.white)
             );
         }
 

@@ -4922,7 +4922,7 @@ namespace Rebellion.Tests.Gameplay
         [TestCase(false, true)]
         [TestCase(true, false)]
         [TestCase(true, true)]
-        public void CreateMessages_UprisingEndedOnCorePlanet_NotifiesOnlyInformedFactions(
+        public void CreateMessages_UprisingEndedOnCorePlanet_NotifiesBothFactions(
             bool allianceControlsPlanet,
             bool opponentKnowsPlanet
         )
@@ -4955,14 +4955,12 @@ namespace Rebellion.Tests.Gameplay
                 new PlanetUprisingEndedResult { Planet = target, Faction = controller }
             );
 
-            Assert.AreEqual(opponentKnowsPlanet ? 2 : 1, deliveries.Count);
+            Assert.AreEqual(2, deliveries.Count);
             MessageDelivery friendly = deliveries.Single(item => item.Recipient == controller);
             Assert.AreEqual(
                 AdvisorNotificationType.PositivePopularSupport,
                 friendly.NotificationType
             );
-            if (!opponentKnowsPlanet)
-                return;
             MessageDelivery enemy = deliveries.Single(item => item.Recipient == opponent);
             Assert.AreEqual(AdvisorNotificationType.NegativePopularSupport, enemy.NotificationType);
             Assert.AreEqual($"ended:{controller.DisplayName}:Yavin", enemy.Message.Title);
@@ -5061,7 +5059,6 @@ namespace Rebellion.Tests.Gameplay
         {
             (GameRoot game, Faction alliance, Faction empire, _, Planet target) =
                 BuildTwoFactionMessageScene();
-            target.AddVisitor(empire.InstanceID);
             target.OwnerInstanceID = alliance.InstanceID;
             IReadOnlyList<MessageDelivery> deliveries = CreateMessages(
                 game,

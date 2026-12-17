@@ -452,11 +452,7 @@ namespace Rebellion.Gameplay
             if (planet.GetParentOfType<PlanetSector>()?.SectorType != PlanetSectorType.Core)
                 return;
 
-            foreach (
-                Faction faction in _game
-                    .GetFactions()
-                    .Where(faction => _queries.IsPlanetControlVisible(planet, faction))
-            )
+            foreach (Faction faction in _game.GetFactions())
                 _commands.ObservePlanetIntelligence(
                     faction,
                     planet,

@@ -618,7 +618,8 @@ public static class ContentPackLoader
                 getModLoadOrder?.Invoke(packID),
                 getModVersions?.Invoke(packID),
                 reportRecovery,
-                getPackVersion?.Invoke(packID)
+                getPackVersion?.Invoke(packID),
+                isCatalogDefault: !usingOverride
             );
         }
         catch (Exception) when (usingOverride && !string.IsNullOrWhiteSpace(catalog.ActivePackID))
@@ -633,7 +634,8 @@ public static class ContentPackLoader
                 getModLoadOrder?.Invoke(catalog.ActivePackID),
                 getModVersions?.Invoke(catalog.ActivePackID),
                 reportRecovery,
-                getPackVersion?.Invoke(catalog.ActivePackID)
+                getPackVersion?.Invoke(catalog.ActivePackID),
+                isCatalogDefault: true
             );
         }
     }
@@ -650,6 +652,7 @@ public static class ContentPackLoader
     /// <param name="appliedModVersions">The last applied mod releases, when recorded.</param>
     /// <param name="reportRecovery">The startup recovery callback, when recovery is enabled.</param>
     /// <param name="packVersion">The remembered pack release, if recorded.</param>
+    /// <param name="isCatalogDefault">Whether startup is opening the bundled default pack.</param>
     /// <returns>The requested selection or the clean pack after recovery.</returns>
     private static ContentPack OpenStartupSelection(
         string contentRootPath,
@@ -660,7 +663,8 @@ public static class ContentPackLoader
         IReadOnlyList<string> appliedModIDs,
         IReadOnlyList<string> appliedModVersions,
         Action<string> reportRecovery,
-        string packVersion
+        string packVersion,
+        bool isCatalogDefault
     )
     {
         try
@@ -685,13 +689,25 @@ public static class ContentPackLoader
         catch (Exception exception)
             when (reportRecovery != null && IsContentDiscoveryException(exception))
         {
+            bool hasRememberedDefault = isCatalogDefault && !string.IsNullOrEmpty(packVersion);
+            bool replacedDefault =
+                hasRememberedDefault
+                && exception is ContentPackNotFoundException missing
+                && missing.PackID == packID
+                && missing.RequiredVersion == packVersion;
+            BundledPackSelection bundledSelection = BundledPackSelection.Any;
+            if (replacedDefault)
+                bundledSelection = BundledPackSelection.Only;
+            else if (hasRememberedDefault)
+                bundledSelection = BundledPackSelection.OnDuplicate;
             ContentPack clean = OpenPack(
                 contentRootPath,
                 packID,
                 null,
                 disabledModIDs,
                 preferredModOrder: Array.Empty<string>(),
-                packVersion: packVersion
+                packVersion: replacedDefault ? null : packVersion,
+                bundledSelection: bundledSelection
             );
             reportRecovery(
                 $"Opened {clean.Definition.DisplayName} with mods off. {GetContentErrorMessage(exception)}"
@@ -802,6 +818,7 @@ public static class ContentPackLoader
     /// <param name="appliedModVersions">The exact releases when opening an applied stack.</param>
     /// <param name="clientMods">The player's local presentation selection when restoring gameplay.</param>
     /// <param name="packVersion">The selected pack release when opening a new campaign.</param>
+    /// <param name="bundledSelection">When startup recovery prefers a bundled release for the selected pack.</param>
     /// <returns>The loaded content pack.</returns>
     private static ContentPack OpenPack(
         string absoluteContentRoot,
@@ -814,13 +831,15 @@ public static class ContentPackLoader
         bool requireValidSelection = false,
         IReadOnlyList<string> appliedModVersions = null,
         IReadOnlyList<ContentModDefinition> clientMods = null,
-        string packVersion = null
+        string packVersion = null,
+        BundledPackSelection bundledSelection = BundledPackSelection.Any
     )
     {
         IReadOnlyList<string> packRoots = ResolvePackRoots(
             absoluteContentRoot,
             packID,
-            saved?.PackVersion ?? (string.IsNullOrEmpty(packVersion) ? null : packVersion)
+            saved?.PackVersion ?? (string.IsNullOrEmpty(packVersion) ? null : packVersion),
+            bundledSelection: bundledSelection
         );
         string packRoot = packRoots[0];
         ContentPackDefinition pack = ContentDefinitionSerializer.Deserialize<ContentPackDefinition>(
@@ -1721,6 +1740,7 @@ public static class ContentPackLoader
     /// <param name="preparedRoots">Optional validated pack folders staged by an installation.</param>
     /// <param name="parentBindings">Optional parent selections prepared by the installation.</param>
     /// <param name="requiredVersions">Optional native requirements supplied by exact package dependencies.</param>
+    /// <param name="bundledSelection">When startup recovery prefers a bundled release for the selected pack.</param>
     /// <returns>The absolute pack roots from the selected pack through its furthest ancestor.</returns>
     private static IReadOnlyList<string> ResolvePackRoots(
         string contentRootPath,
@@ -1730,7 +1750,8 @@ public static class ContentPackLoader
         IReadOnlyList<string> preparedRoots = null,
         IReadOnlyDictionary<(string ID, string Version), ContentPackDependency[]> parentBindings =
             null,
-        IReadOnlyDictionary<string, string> requiredVersions = null
+        IReadOnlyDictionary<string, string> requiredVersions = null,
+        BundledPackSelection bundledSelection = BundledPackSelection.Any
     )
     {
         Dictionary<string, List<(string Root, ContentPackDefinition Definition)>> packs =
@@ -1738,6 +1759,7 @@ public static class ContentPackLoader
                 StringComparer.Ordinal
             );
         List<string> definitionIssues = new List<string>();
+        string bundledRoot = Path.Combine(Path.GetFullPath(contentRootPath), _packsDirectoryName);
         foreach (
             var (definitionPath, candidate) in ReadPackDefinitions(
                 contentRootPath,
@@ -1746,6 +1768,12 @@ public static class ContentPackLoader
         )
         {
             string candidateRoot = Path.GetDirectoryName(definitionPath);
+            if (
+                bundledSelection == BundledPackSelection.Only
+                && candidate.ID == packID
+                && Path.GetDirectoryName(candidateRoot) != bundledRoot
+            )
+                continue;
             if (string.IsNullOrWhiteSpace(candidate.ID))
             {
                 definitionIssues.Add($"'{definitionPath}' is missing its content-pack ID.");
@@ -1843,9 +1871,16 @@ public static class ContentPackLoader
                         .GroupBy(entry => entry.Definition.Version, StringComparer.Ordinal)
                         .Any(group => group.Count() > 1)
                 )
-                    throw new InvalidDataException(
-                        $"Multiple game packs declare ID '{currentPackID}' with the same version."
-                    );
+                {
+                    if (bundledSelection == BundledPackSelection.OnDuplicate && roots.Count == 0)
+                        matches = matches
+                            .Where(entry => Path.GetDirectoryName(entry.Root) == bundledRoot)
+                            .ToList();
+                    if (matches.Count != 1)
+                        throw new InvalidDataException(
+                            $"Multiple game packs declare ID '{currentPackID}' with the same version."
+                        );
+                }
                 matches = matches
                     .OrderByDescending(
                         entry => entry.Definition.Version,
@@ -2144,5 +2179,15 @@ public static class ContentPackLoader
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Controls whether startup recovery may choose the installed default pack.
+    /// </summary>
+    private enum BundledPackSelection
+    {
+        Any,
+        Only,
+        OnDuplicate,
     }
 }

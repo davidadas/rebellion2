@@ -690,6 +690,71 @@ namespace Rebellion.Tests.Multiplayer.Tactical
             Assert.IsEmpty(peers.Effects);
         }
 
+        [TestCase(true, 29999)]
+        [TestCase(false, 29999)]
+        [TestCase(true, 30000)]
+        [TestCase(false, 30000)]
+        [TestCase(true, 119999)]
+        [TestCase(false, 119999)]
+        public void Pump_SecondViewReadyBeforeDeadline_StartsPeerInactivityClock(
+            bool hostFirst,
+            int milliseconds
+        )
+        {
+            using PeerPair peers = new();
+            var first = hostFirst ? peers.Host : peers.Guest;
+            var second = hostFirst ? peers.Guest : peers.Host;
+            first.Ready();
+            peers.Deliver();
+            peers.Milliseconds = milliseconds;
+            first.Pump();
+            second.Pump();
+            Assert.IsNull(first.Failure);
+            Assert.IsNull(second.Failure);
+            Assert.Less(milliseconds, MultiplayerTacticalProtocol.ReadinessTimeoutMilliseconds);
+            second.Ready();
+            second.Pump();
+            Assert.IsNull(
+                second.Failure,
+                $"The second view finished its own preparation in {milliseconds} ms."
+            );
+            peers.Deliver();
+            Assert.IsTrue(peers.Host.CanAdvance);
+            peers.Host.PublishSnapshot();
+            peers.Deliver();
+            Assert.AreEqual(1, peers.Applied.Count);
+        }
+
+        [TestCase(true, 29999)]
+        [TestCase(false, 29999)]
+        [TestCase(true, 30000)]
+        [TestCase(false, 30000)]
+        public void Pump_CommandQueuedWhilePeerLoads_WaitsForMutualReadiness(
+            bool hostFirst,
+            int milliseconds
+        )
+        {
+            using PeerPair peers = new();
+            var first = hostFirst ? peers.Host : peers.Guest;
+            var second = hostFirst ? peers.Guest : peers.Host;
+            first.Ready();
+            var pending = first.ExecuteAsync(
+                new TacticalCombatCommand { Kind = TacticalCombatCommandKind.Withdrawal }
+            );
+            peers.Deliver();
+            Assert.IsFalse(pending.IsCompleted);
+            peers.Milliseconds = milliseconds;
+            first.Pump();
+            Assert.IsNull(
+                first.Failure,
+                "Command should still be queued inside the readiness deadline."
+            );
+            second.Ready();
+            peers.Deliver();
+            Assert.IsTrue(pending.IsCompleted);
+            Assert.IsTrue(pending.Result.Accepted);
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void Pump_ReadinessDeadline_FailsWithUnknownPendingOutcome(bool locallyReady)

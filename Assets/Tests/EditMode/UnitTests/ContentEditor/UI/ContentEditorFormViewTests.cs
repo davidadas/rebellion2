@@ -4291,7 +4291,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
-        public void Render_DeprecatedTravelFields_ShowsModifierWithoutChangingTheDocument()
+        public void Render_GroupTravelModifier_ShowsScopeWithoutChangingTheDocument()
         {
             ContentPackEditorRecord trait = project
                 .GetCatalogs()
@@ -4300,10 +4300,9 @@ namespace Rebellion.Tests.ContentEditor.UI
             string id = trait.ID;
             project.SetXml(
                 ContentEditorXmlScope.Create(trait, null).Single(),
-                "<Trait ID=\""
-                    + id
-                    + "\"><PersonnelTravelTimePercent>50</PersonnelTravelTimePercent>"
-                    + "<SharesPersonnelTravelTimeModifier>true</SharesPersonnelTravelTimeModifier></Trait>"
+                $"<Trait ID=\"{id}\"><Modifiers>"
+                    + "<Modifier Stat=\"PersonnelTravelTime\" Percent=\"-50\" Scope=\"Group\"/>"
+                    + "</Modifiers></Trait>"
             );
             trait = project
                 .GetCatalogs()
@@ -4335,39 +4334,6 @@ namespace Rebellion.Tests.ContentEditor.UI
                     .ToArray()
             );
             Assert.AreEqual(before, trait.Catalog.Document.Text);
-        }
-
-        [Test]
-        public void Render_InvalidDeprecatedTravelValue_RetainsTheDocumentForCorrection()
-        {
-            ContentPackEditorRecord trait = project
-                .GetCatalogs()
-                .SelectMany(catalog => catalog.Records)
-                .First(record => record.Kind == "Trait");
-            string id = trait.ID;
-            XDocument document = XDocument.Parse(trait.Catalog.Document.Text);
-            document
-                .Root.Elements("Trait")
-                .Single(element => (string)element.Attribute("ID") == id)
-                .ReplaceWith(
-                    new XElement(
-                        "Trait",
-                        new XAttribute("ID", id),
-                        new XElement("PersonnelTravelTimePercent", "invalid")
-                    )
-                );
-            project.SetDocumentText(trait.Catalog.Document, document.ToString());
-            trait = project
-                .GetCatalogs()
-                .SelectMany(catalog => catalog.Records)
-                .Single(record => record.Kind == "Trait" && record.ID == id);
-
-            SelectRecord(trait);
-
-            StringAssert.Contains(
-                "<PersonnelTravelTimePercent>invalid</PersonnelTravelTimePercent>",
-                trait.Catalog.Document.Text
-            );
         }
 
         [Test]

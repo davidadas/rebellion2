@@ -20,20 +20,15 @@ namespace Rebellion.Tests.ContentEditor
             using ContentPackEditorProject project = CreateLoadableProject();
             ContentPackEditorCatalog catalog = project
                 .GetCatalogs()
-                .Single(item => item.Document.Address == "Pack/Shared/Data/officer-traits.xml");
+                .Single(item => item.Document.Address == "Pack/pack.xml");
             XElement raw = XElement.Parse(catalog.Document.AuthoredText);
-            raw.Add(
-                new XElement(
-                    "Trait",
-                    new XAttribute("ID", "legacy"),
-                    new XElement("LeadershipBonusPercent", 15)
-                )
-            );
+            XElement themes = raw.Element("ThemePaths");
+            themes.ReplaceWith(new XElement("NeutralThemePath", themes.Element("Path").Value));
             project.SetXml(
                 new ContentEditorXmlScope(
                     catalog.DocumentRecord,
                     XElement.Parse(catalog.Document.AuthoredText),
-                    "Officer traits",
+                    "Content pack",
                     isAuthoredDocument: true
                 ),
                 raw.ToString()
@@ -43,14 +38,14 @@ namespace Rebellion.Tests.ContentEditor
                 .GetDeprecatedFieldWarnings(project)
                 .Single();
 
-            Assert.That(warning.Message, Does.Contain("LeadershipBonusPercent is deprecated"));
+            Assert.That(warning.Message, Does.Contain("NeutralThemePath is deprecated"));
             Assert.That(warning.DocumentAddress, Is.EqualTo(catalog.Document.Address));
             Assert.That(warning.XmlLocation.HasValue, Is.True);
             Assert.That(
                 XElement.Parse(catalog.Document.AuthoredText).ToString().Split('\n')[
                     warning.XmlLocation.Value.Line - 1
                 ],
-                Does.Contain("LeadershipBonusPercent")
+                Does.Contain("NeutralThemePath")
             );
             Assert.That(warning.BlocksSave, Is.False);
         }

@@ -98,6 +98,8 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
                 );
             if (loadingController != null)
                 UnityEngine.Object.DestroyImmediate(loadingController.gameObject);
+            if (_bootstrap != null)
+                UIComponentTestHelper.InvokeLifecycle(_bootstrap, "ReleaseRuntimeServices");
             if (_windowRoot != null)
                 UnityEngine.Object.DestroyImmediate(_windowRoot);
             if (_bootstrapObject != null)

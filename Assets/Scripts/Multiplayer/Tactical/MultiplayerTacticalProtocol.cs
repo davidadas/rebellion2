@@ -67,6 +67,7 @@ namespace Rebellion.Multiplayer.Tactical
         private int _remoteMovieAck;
         private int _completedMovie;
         private double _createdAt;
+        private double? _bothReadyAt;
         private double _lastPeerActivity;
         private double _lastStateAt;
         private double _lastCheckpointAt = double.NegativeInfinity;
@@ -156,6 +157,8 @@ namespace Rebellion.Multiplayer.Tactical
             if (_disposed || Failure != null || _localReady)
                 return;
             _localReady = true;
+            if (_remoteReady)
+                _bothReadyAt = _lastStateAt = _lastPeerActivity = Now();
             Send(MultiplayerMessageType.TacticalReady, new Envelope());
         }
 

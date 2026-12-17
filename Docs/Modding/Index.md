@@ -446,12 +446,8 @@ points are truncated toward zero after combining percentages. Force bonuses also
 rating, and combat injuries are subtracted after the bonuses. Stored ratings are never changed
 by traits. The same trait applies once even when granted by several events.
 
-Older modifier entries containing both attributes remain readable. The editor separates them
-into independent rows without changing their combined effect or marking the document edited.
-
-The deprecated `LeadershipBonusPercent` element remains readable and converts into
-`<Modifier Stat="Leadership" Percent="..."/>`. Serialization writes only the modifier form.
-Trait IDs and event-owned grants retain their existing save format.
+The editor displays a modifier with both attributes as two rows. This keeps both adjustments
+and leaves the document unchanged until you edit it.
 
 For `PersonnelTravelTime`, `Amount` changes the journey by ticks and `Percent` changes its duration
 by a percentage. For example, `Percent="-50"` halves the journey; `Amount="-2"` then removes two
@@ -462,8 +458,3 @@ duration down and applying flat tick changes. Existing minimum travel times stil
 affect an officer-only travel group. The group uses the fastest group-scoped result supplied by an
 officer in the group; mixed groups containing other unit types receive no personnel travel
 modifiers. `Self` is the default when `Scope` is omitted.
-
-The deprecated `PersonnelTravelTimePercent` element remains readable. A travel percentage of
-50 converts to `Stat="PersonnelTravelTime" Percent="-50"`. The deprecated
-`SharesPersonnelTravelTimeModifier` element selects `Group` when true and `Self` when false.
-Serialization writes only the modifier form.
