@@ -57,6 +57,7 @@ public sealed partial class ContentEditorShipModelPreview
     private ContentAssets source;
     private ShipModel artwork;
     private int detailLevel;
+    internal int NativeDetailCount { get; private set; }
     private bool allowSprites;
     private string billboardAddress;
     private bool renderSprite;
@@ -537,7 +538,7 @@ public sealed partial class ContentEditorShipModelPreview
             && appliedModelScale == modelScale
             && billboardAddress == billboard
             && renderSprite == renderSpriteInScene
-            && (!useSprites || SameSprites(artwork, model))
+            && SameLevels(artwork, model)
         )
             return;
 
@@ -546,6 +547,8 @@ public sealed partial class ContentEditorShipModelPreview
         if (retainedCache != null)
             cache = null;
         Clear();
+        if (!sameFile)
+            NativeDetailCount = 0;
         if (assets == null || model == null)
         {
             retainedCache?.Dispose();
@@ -567,16 +570,26 @@ public sealed partial class ContentEditorShipModelPreview
     }
 
     /// <summary>
-    /// Checks whether two preview requests use the same authored sprite paths.
+    /// Compares all authored detail entries used by the model preview.
     /// </summary>
-    /// <param name="first">The previous preview artwork.</param>
-    /// <param name="second">The requested preview artwork.</param>
-    /// <returns>Whether the sprite lists agree at all three levels.</returns>
-    private static bool SameSprites(ShipModel first, ShipModel second) =>
-        Paths(first?.HighDetailSpritePaths).SequenceEqual(Paths(second?.HighDetailSpritePaths))
-        && Paths(first?.MediumDetailSpritePaths)
-            .SequenceEqual(Paths(second?.MediumDetailSpritePaths))
-        && Paths(first?.LowDetailSpritePaths).SequenceEqual(Paths(second?.LowDetailSpritePaths));
+    /// <param name="first">The displayed artwork.</param>
+    /// <param name="second">The requested artwork.</param>
+    /// <returns>Whether both describe the same ordered levels.</returns>
+    private static bool SameLevels(ShipModel first, ShipModel second)
+    {
+        var before = first?.LODs;
+        var after = second?.LODs;
+        if ((before?.Count ?? 0) != (after?.Count ?? 0))
+            return false;
+        for (int index = 0; index < (before?.Count ?? 0); index++)
+            if (
+                before[index].Scene != after[index].Scene
+                || before[index].MaxScreenHeight != after[index].MaxScreenHeight
+                || !Paths(before[index].SpritePaths).SequenceEqual(Paths(after[index].SpritePaths))
+            )
+                return false;
+        return true;
+    }
 
     /// <summary>
     /// Reads a detail level's ordered sprite paths.
@@ -673,7 +686,7 @@ public sealed partial class ContentEditorShipModelPreview
                 cancellation
             );
             cancellation.ThrowIfCancellationRequested();
-            var detail = details[level];
+            var detail = details[Math.Min(level, details.Length - 1)];
             if (detail.SceneIndex is not int sceneIndex)
             {
                 SpriteAddress = detail.Sprites?.FirstOrDefault(path =>
@@ -715,6 +728,11 @@ public sealed partial class ContentEditorShipModelPreview
             instance = loaded;
             modelMount = mount;
             LoadNativeControls(loaded);
+            NativeDetailCount = loaded
+                .GetDetailGroups()
+                .Select(group => group.lodCount)
+                .DefaultIfEmpty(1)
+                .Max();
             ApplyPreviewDetail(loaded);
             modelNodePaths = GetModelNodePaths(loaded.ModelRoot, "")
                 .Distinct(StringComparer.Ordinal)

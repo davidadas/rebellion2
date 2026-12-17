@@ -310,6 +310,27 @@ can both be used. Within one GLB, reuse a texture reference across detail scenes
 runtime texture when the sampler and color interpretation match. A detail scene can also use
 its own artwork, such as a baked hull texture for distant ships.
 
+For a ship with embedded GLB LODs, set only `ModelPath`. For separate scenes or fighter sprites,
+use **Detail levels** on the **Model** tab. The XML lists levels from highest to lowest detail.
+The first level has no cutoff. Each later `MaxScreenHeight` is the largest fraction of the
+viewport height at which to show that level. Combat measures the width, height, and length of the
+highest-detail artwork and uses its largest dimension for a consistent cutoff as the ship turns.
+For example, `0.04` means 4%. Successive cutoffs
+must decrease. The final level remains visible at all smaller sizes.
+
+```xml
+<LODs>
+  <LOD><Scene>Near</Scene></LOD>
+  <LOD><Scene>Middle</Scene><MaxScreenHeight>0.15</MaxScreenHeight></LOD>
+  <LOD><Scene>Far</Scene><MaxScreenHeight>0.04</MaxScreenHeight></LOD>
+</LODs>
+```
+
+To add a fourth level, append an `LOD` with a smaller cutoff and the new scene name. For a
+fighter sprite level, supply `SpritePaths` with one `Path` per squadron color in display order.
+An entry with no scene or sprites uses the default GLB scene. An entry can include both a scene and sprites. A matching scene takes priority. Reduced detail
+skips the highest level when the model has at least two.
+
 ### Planet artwork
 
 The content editor's planet **General** page offers a thumbnail picker for the sector-map image.

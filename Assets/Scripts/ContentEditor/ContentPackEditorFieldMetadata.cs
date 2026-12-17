@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Xml.Linq;
-using Rebellion.Content;
 using Rebellion.Game;
 using Rebellion.Game.Missions;
 using Rebellion.Game.ShipComponents;
@@ -120,12 +119,12 @@ internal static class ContentPackEditorFieldMetadata
             "The size of the ship model in combat. 1 uses the model's original scale.",
         [(typeof(ShipModel), nameof(ShipModel.HyperspaceVariantOffset))] =
             "Selects a variation of the model's arrival and departure animations.",
-        [(typeof(ShipModel), nameof(ShipModel.HighDetailSpritePaths))] =
-            "The squadron images used closest to the battle camera, in display order.",
-        [(typeof(ShipModel), nameof(ShipModel.MediumDetailSpritePaths))] =
-            "The squadron images used at medium distance, in display order.",
-        [(typeof(ShipModel), nameof(ShipModel.LowDetailSpritePaths))] =
-            "The squadron images used farthest from the camera, in display order.",
+        [(typeof(ShipModelLOD), nameof(ShipModelLOD.Scene))] =
+            "The name of the GLB scene to use at this level.",
+        [(typeof(ShipModelLOD), nameof(ShipModelLOD.MaxScreenHeight))] =
+            "Switch to this level at or below this fraction of the viewport height. Each successive cutoff must be smaller.",
+        [(typeof(ShipModelLOD), nameof(ShipModelLOD.SpritePaths))] =
+            "Squadron images in color order, used when this level has no matching mesh scene.",
         [(typeof(MovementCollisionCylinder), nameof(MovementCollisionCylinder.Diameter))] =
             "The full horizontal width of the cylinder that keeps moving ships apart.",
         [(typeof(MovementCollisionCylinder), nameof(MovementCollisionCylinder.Height))] =
@@ -926,10 +925,11 @@ internal static class ContentPackEditorFieldMetadata
             || field.ContainerType == typeof(ShipModel)
                 && (
                     field.MemberName
-                        is nameof(ShipModel.BillboardImagePath)
-                            or nameof(ShipModel.ConstructionBillboardImagePath)
-                    || ShipModelArtwork.SpriteDetailNames.Contains(field.MemberName)
+                    is nameof(ShipModel.BillboardImagePath)
+                        or nameof(ShipModel.ConstructionBillboardImagePath)
                 )
+            || field.ContainerType == typeof(ShipModelLOD)
+                && field.MemberName == nameof(ShipModelLOD.SpritePaths)
         )
             return ContentPackEditorMediaType.Image;
 

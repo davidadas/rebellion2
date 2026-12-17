@@ -595,9 +595,9 @@ namespace Rebellion.Tests.Content
                     + "<BurningEffect><ModelPath>Pack/Models/fighter-fire</ModelPath></BurningEffect>"
                     + "<BreakupModelPaths><Path>Pack/Models/fighter-breakup</Path><Path>Pack/Models/fighter-breakup-alt</Path></BreakupModelPaths>"
                     + "<DestructionEffect><FramePaths><Path>Pack/Effects/fighter-explosion</Path></FramePaths></DestructionEffect>"
-                    + "<HighDetailSpritePaths><Path>Pack/Sprites/near</Path></HighDetailSpritePaths>"
-                    + "<MediumDetailSpritePaths><Path>Pack/Sprites/middle</Path></MediumDetailSpritePaths>"
-                    + "<LowDetailSpritePaths><Path>Pack/Sprites/far</Path></LowDetailSpritePaths></Model>"
+                    + "<LODs><LOD><SpritePaths><Path>Pack/Sprites/near</Path></SpritePaths></LOD>"
+                    + "<LOD><MaxScreenHeight>0.5</MaxScreenHeight><SpritePaths><Path>Pack/Sprites/middle</Path></SpritePaths></LOD>"
+                    + "<LOD><MaxScreenHeight>0.25</MaxScreenHeight><SpritePaths><Path>Pack/Sprites/far</Path></SpritePaths></LOD></LODs></Model>"
                     + "</Starfighter>"
             );
             Starfighter loaded = new()
@@ -629,21 +629,18 @@ namespace Rebellion.Tests.Content
             Assert.AreNotSame(template.Model.DestructionEffect, loaded.Model.DestructionEffect);
             CollectionAssert.AreEqual(
                 new[] { "Pack/Sprites/near" },
-                loaded.Model.HighDetailSpritePaths
+                loaded.Model.LODs[0].SpritePaths
             );
             CollectionAssert.AreEqual(
                 new[] { "Pack/Sprites/middle" },
-                loaded.Model.MediumDetailSpritePaths
+                loaded.Model.LODs[1].SpritePaths
             );
             CollectionAssert.AreEqual(
                 new[] { "Pack/Sprites/far" },
-                loaded.Model.LowDetailSpritePaths
+                loaded.Model.LODs[2].SpritePaths
             );
             Assert.AreNotSame(template.Model, loaded.Model);
-            Assert.AreNotSame(
-                template.Model.LowDetailSpritePaths,
-                loaded.Model.LowDetailSpritePaths
-            );
+            Assert.AreNotSame(template.Model.LODs[2].SpritePaths, loaded.Model.LODs[2].SpritePaths);
             string saved = SerializationHelper.Serialize(loaded);
             StringAssert.Contains("<FormationOrder>1</FormationOrder>", saved);
             StringAssert.DoesNotContain("<Model>", saved);

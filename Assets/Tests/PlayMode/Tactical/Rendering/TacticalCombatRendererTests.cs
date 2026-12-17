@@ -122,7 +122,7 @@ namespace Rebellion.Tests.Tactical.Rendering
             Starfighter fighter = (Starfighter)
                 _pack
                     .GameData.Starfighters.First(unit =>
-                        unit.Model?.HighDetailSpritePaths?.Count > 0
+                        unit.Model?.LODs?.FirstOrDefault()?.SpritePaths?.Count > 0
                     )
                     .CreateCopy();
             fighter.Model.ModelPath = null;
@@ -135,13 +135,13 @@ namespace Rebellion.Tests.Tactical.Rendering
                 TacticalCombatRenderer.FindMissingParticipantArtwork(participants, models, assets)
             );
 
-            string fighterSprite = fighter.Model.HighDetailSpritePaths[0];
-            fighter.Model.HighDetailSpritePaths[0] = "Pack/missing-fighter-sprite";
+            string fighterSprite = fighter.Model.LODs[0].SpritePaths[0];
+            fighter.Model.LODs[0].SpritePaths[0] = "Pack/missing-fighter-sprite";
             Assert.That(
                 TacticalCombatRenderer.FindMissingParticipantArtwork(participants, models, assets),
                 Is.EqualTo(((BaseSceneNode)fighter, "Pack/missing-fighter-sprite"))
             );
-            fighter.Model.HighDetailSpritePaths[0] = fighterSprite;
+            fighter.Model.LODs[0].SpritePaths[0] = fighterSprite;
             defender.Model.ModelPath = "Pack/missing-combat-model";
             Assert.That(
                 TacticalCombatRenderer.FindMissingParticipantArtwork(participants, models, assets),
@@ -206,7 +206,16 @@ namespace Rebellion.Tests.Tactical.Rendering
                     Model = new ShipModel
                     {
                         ModelPath = "Pack/fighter",
-                        MediumDetailSpritePaths = new() { "Pack/missing-sprite" },
+                        LODs = new()
+                        {
+                            new() { Scene = "Near" },
+                            new()
+                            {
+                                Scene = "Middle",
+                                MaxScreenHeight = 0.2f,
+                                SpritePaths = new() { "Pack/missing-sprite" },
+                            },
+                        },
                     },
                 };
 
@@ -804,7 +813,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                     "Each deployed capital ship must have one visible detail level."
                 );
                 Mesh[] meshes = Enumerable
-                    .Range(0, ShipModelArtwork.SpriteDetailNames.Count)
+                    .Range(0, ((CapitalShip)unit.Unit).Model.LODs.Count)
                     .Select(level =>
                         model
                             .Find($"Detail {level}")
@@ -1479,6 +1488,53 @@ namespace Rebellion.Tests.Tactical.Rendering
         }
 
         [UnityTest]
+        public IEnumerator RenderUnits_FourthFighterLevel_DisplaysItsAuthoredSprite()
+        {
+            TacticalCombatSession encounter = CreateEncounter(_pack.GameData);
+            CombatUnit fighter = encounter.Units.Single(unit => unit.IsFighter);
+            ShipModel artwork = ((Starfighter)fighter.Unit).Model;
+            // Reuse a distinct installed image so selecting the last level is observable.
+            string sprite = artwork.LODs[0].SpritePaths[0];
+            artwork.LODs.Add(
+                new ShipModelLOD
+                {
+                    MaxScreenHeight = artwork.LODs[2].MaxScreenHeight / 2,
+                    SpritePaths = new() { sprite },
+                }
+            );
+            yield return PrepareRenderer(encounter);
+            var root = view
+                .Renderer.GetComponentsInChildren<Transform>(true)
+                .Single(item => item.name == fighter.InstanceID);
+            Camera camera = view.Renderer.Camera;
+            Vector3 distant = root.parent.InverseTransformPoint(
+                camera.transform.position + camera.transform.forward * 10000
+            );
+            fighter.Position = new Vector3N(distant.x, distant.y, distant.z);
+            view.Renderer.RenderUnits();
+            Assert.AreSame(
+                assets.GetTexture(sprite),
+                root.GetComponentInChildren<MeshRenderer>().sharedMaterial.mainTexture
+            );
+            Vector3 close = root.parent.InverseTransformPoint(
+                camera.transform.position + camera.transform.forward
+            );
+            fighter.Position = new Vector3N(close.x, close.y, close.z);
+            view.Renderer.RenderUnits();
+            if (string.IsNullOrEmpty(artwork.ModelPath))
+                Assert.AreSame(
+                    assets.GetTexture(
+                        artwork.LODs[0].SpritePaths[
+                            encounter.GetRequestedGroup(fighter).FighterCategory
+                        ]
+                    ),
+                    root.GetComponentInChildren<MeshRenderer>().sharedMaterial.mainTexture
+                );
+            else
+                Assert.IsTrue(root.Find("Detail 0").gameObject.activeSelf);
+        }
+
+        [UnityTest]
         public IEnumerator PrepareAsync_ReducedDetail_NeverDisplaysNearFighterSprite()
         {
             TacticalCombatSession encounter = CreateEncounter(_pack.GameData);
@@ -1498,7 +1554,7 @@ namespace Rebellion.Tests.Tactical.Rendering
 
             Assert.AreSame(
                 assets.GetTexture(
-                    ((Starfighter)fighter.Unit).Model.MediumDetailSpritePaths[
+                    ((Starfighter)fighter.Unit).Model.LODs[1].SpritePaths[
                         encounter.GetRequestedGroup(fighter).FighterCategory
                     ]
                 ),

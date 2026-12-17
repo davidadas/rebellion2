@@ -204,7 +204,7 @@ public sealed class ContentModelBinding : MonoBehaviour
     /// <param name="model">The model to scale.</param>
     private static void NormalizeToUnitDiameter(Transform model)
     {
-        if (!TryGetBounds(model, out Bounds bounds))
+        if (!ContentModelInstance.TryGetBounds(model, out Bounds bounds))
             return;
 
         float maxExtent = Mathf.Max(bounds.size.x, bounds.size.y, bounds.size.z);
@@ -219,29 +219,8 @@ public sealed class ContentModelBinding : MonoBehaviour
     /// <param name="model">The model to recenter.</param>
     private static void CenterOnPivot(Transform pivot, Transform model)
     {
-        if (TryGetBounds(model, out Bounds bounds))
+        if (ContentModelInstance.TryGetBounds(model, out Bounds bounds))
             model.position += pivot.position - bounds.center;
-    }
-
-    /// <summary>
-    /// Computes the combined world bounds of a model's renderers.
-    /// </summary>
-    /// <param name="model">The model to measure.</param>
-    /// <param name="bounds">The combined world bounds when renderers exist.</param>
-    /// <returns>True when the model has at least one renderer.</returns>
-    private static bool TryGetBounds(Transform model, out Bounds bounds)
-    {
-        Renderer[] renderers = model.GetComponentsInChildren<Renderer>();
-        if (renderers.Length == 0)
-        {
-            bounds = default;
-            return false;
-        }
-
-        bounds = renderers[0].bounds;
-        for (int i = 1; i < renderers.Length; i++)
-            bounds.Encapsulate(renderers[i].bounds);
-        return true;
     }
 
     /// <summary>

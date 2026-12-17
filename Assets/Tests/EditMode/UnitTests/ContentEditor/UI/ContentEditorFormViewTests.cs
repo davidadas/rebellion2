@@ -3235,17 +3235,22 @@ namespace Rebellion.Tests.ContentEditor.UI
         [Test]
         public void Render_LowDetailModelPreview_ImportsIntoTheSharedModelPath()
         {
-            SelectRecord(
-                project
-                    .GetCatalogs()
-                    .First(catalog => catalog.Name == "Capital ships")
-                    .Records.First()
+            var record = project
+                .GetCatalogs()
+                .First(catalog => catalog.Name == "Capital ships")
+                .Records.First();
+            record.Element.SetElementValue("Model", null);
+            record.Element.Add(
+                XElement.Parse(
+                    "<Model><LODs><LOD><Scene>Near</Scene></LOD><LOD><Scene>Middle</Scene><MaxScreenHeight>0.2</MaxScreenHeight></LOD><LOD><Scene>Far</Scene><MaxScreenHeight>0.1</MaxScreenHeight></LOD></LODs></Model>"
+                )
             );
+            SelectRecord(record);
             RenderSection(ContentEditorContentSections.ModelSection);
-            TMP_Dropdown detail = view.GetComponentsInChildren<TMP_Dropdown>()
-                .Single(dropdown => dropdown.name == "CollectionSelection");
+            TMP_Dropdown detail = view.GetComponentInChildren<CollectionEditorView>()
+                .GetComponentInChildren<TMP_Dropdown>();
             CollectionAssert.AreEqual(
-                new[] { "High detail", "Medium detail", "Low detail" },
+                new[] { "LOD 0 (Near)", "LOD 1 (Middle)", "LOD 2 (Far)" },
                 detail.options.Select(option => option.text)
             );
             detail.value = 2;
@@ -3323,43 +3328,78 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .First(record => record.Kind == nameof(Starfighter));
             ShipModel artwork = TestContent
                 .Pack.GameData.Starfighters.First(unit =>
-                    unit.Model
-                        is {
-                            HighDetailSpritePaths: not null,
-                            MediumDetailSpritePaths: not null,
-                            LowDetailSpritePaths: not null,
-                        }
+                    unit.Model?.LODs is { Count: > 0 } levels
+                    && levels.All(level => level.SpritePaths != null)
                 )
                 .Model;
             XElement model = XElement.Parse(SerializationHelper.Serialize(artwork));
             model.Name = nameof(Starfighter.Model);
+            model.Element(nameof(ShipModel.ModelPath))?.Remove();
             fighter.Element.Elements(model.Name).Remove();
             fighter.Element.Add(model);
             SelectRecord(fighter);
             RenderSection(ContentEditorContentSections.ModelSection);
-            TMP_Dropdown detail = view.GetComponentsInChildren<TMP_Dropdown>()
-                .Single(dropdown => dropdown.name == "CollectionSelection");
-            CollectionAssert.AreEqual(
-                new[] { "Near", "Middle", "Far" },
-                detail.options.Select(option => option.text)
-            );
-            string[] members =
-            {
-                nameof(ShipModel.HighDetailSpritePaths),
-                nameof(ShipModel.MediumDetailSpritePaths),
-                nameof(ShipModel.LowDetailSpritePaths),
-            };
-
-            for (int index = 0; index < members.Length; index++)
+            TMP_Dropdown detail = view.GetComponentInChildren<CollectionEditorView>()
+                .GetComponentInChildren<TMP_Dropdown>();
+            var levels = model.Element(nameof(ShipModel.LODs)).Elements().ToArray();
+            Assert.AreEqual(levels.Length, detail.options.Count);
+            for (int index = 0; index < levels.Length; index++)
             {
                 detail.value = index;
-                XElement paths = model.Element(members[index]);
-                Assert.IsNotNull(paths, members[index]);
+                XElement paths = levels[index].Element(nameof(ShipModelLOD.SpritePaths));
+                Assert.IsNotNull(paths);
                 ContentEditorFieldView spriteField =
                     view.GetComponentsInChildren<ContentEditorFieldView>()
-                        .Single(field => field.Field?.MemberName == members[index]);
+                        .Single(field =>
+                            field.Field?.MemberName == nameof(ShipModelLOD.SpritePaths)
+                        );
                 Assert.AreSame(paths, spriteField.Field.XmlElement);
             }
+        }
+
+        [Test]
+        public void Render_FourthShipLevel_AppendsEditableCutoffAndScene()
+        {
+            var ship = project
+                .GetCatalogs()
+                .First(catalog => catalog.Name == "Capital ships")
+                .Records.First();
+            ship.Element.Elements("Model").Remove();
+            ship.Element.Add(
+                XElement.Parse(
+                    "<Model><LODs><LOD><Scene>A</Scene></LOD><LOD><Scene>B</Scene><MaxScreenHeight>0.3</MaxScreenHeight></LOD><LOD><Scene>C</Scene><MaxScreenHeight>0.1</MaxScreenHeight></LOD></LODs></Model>"
+                )
+            );
+            view.CollectionAddRequested += (collection, entry) =>
+            {
+                project.AddCollectionEntry(collection, entry);
+                view.Refresh();
+            };
+            SelectRecord(ship);
+            RenderSection(ContentEditorContentSections.ModelSection);
+            var picker = view.GetComponentInChildren<CollectionEditorView>();
+            picker
+                .GetComponentsInChildren<Button>()
+                .Single(button => button.GetComponentInChildren<TMP_Text>()?.text == "Add level")
+                .onClick.Invoke();
+            var fields = view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Select(control => control.Field)
+                .Where(field => field?.ContainerType == typeof(ShipModelLOD))
+                .ToArray();
+            project.SetField(
+                fields.Single(field => field.MemberName == nameof(ShipModelLOD.Scene)),
+                "Distant"
+            );
+            project.SetField(
+                fields.Single(field => field.MemberName == nameof(ShipModelLOD.MaxScreenHeight)),
+                "0.025"
+            );
+            ShipModel model = ship.ReadShipModel();
+            CollectionAssert.AreEqual(
+                new[] { "A", "B", "C", "Distant" },
+                model.LODs.Select(level => level.Scene)
+            );
+            Assert.AreEqual(0.025f, model.LODs[3].MaxScreenHeight);
         }
 
         [UnityTest]
@@ -3369,11 +3409,24 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .GetCatalogs()
                 .First(catalog => catalog.Name == "Capital ships")
                 .Records.First();
-            ShipModel gunship = TestContent
-                .Pack.GameData.CapitalShips.Single(unit => unit.TypeID == "CSAL009")
-                .Model;
+            Rebellion.Tests.Content.ContentModelCacheTests.WriteTexturedDetails(
+                folder,
+                2,
+                "Distant"
+            );
+            assets = ownedAssets = new ContentAssets(
+                new ContentFileResolver(
+                    TestContent.Pack.ContentRootPath,
+                    folder,
+                    fallbackPackRootPaths: new[] { TestContent.Pack.PackRootPath }
+                )
+            );
             ship.Element.Elements("Model").Remove();
-            ship.Element.Add(new XElement("Model", new XElement("ModelPath", gunship.ModelPath)));
+            ship.Element.Add(
+                XElement.Parse(
+                    "<Model><ModelPath>Pack/triangle</ModelPath><LODs><LOD><Scene>Near</Scene></LOD><LOD><Scene>Middle</Scene><MaxScreenHeight>0.15</MaxScreenHeight></LOD><LOD><Scene>Far</Scene><MaxScreenHeight>0.05</MaxScreenHeight></LOD><LOD><Scene>Distant</Scene><MaxScreenHeight>0.01</MaxScreenHeight></LOD></LODs></Model>"
+                )
+            );
 
             ContentEditorShipModelPreview preview =
                 view.GetComponentInChildren<ContentEditorShipModelPreview>(true);
@@ -3401,13 +3454,13 @@ namespace Rebellion.Tests.ContentEditor.UI
                 yield return null;
             Assert.IsNotNull(preview.Texture);
             Assert.AreEqual(
-                "model-2090",
+                "DetailNode0",
                 camera.transform.parent.GetComponentsInChildren<MeshFilter>(true).Single().name
             );
 
-            view.GetComponentsInChildren<TMP_Dropdown>()
-                .Single(dropdown => dropdown.name == "CollectionSelection")
-                .value = 2;
+            view.GetComponentInChildren<CollectionEditorView>()
+                .GetComponentInChildren<TMP_Dropdown>()
+                .value = 3;
             deadline = Time.realtimeSinceStartup + 8f;
             while (
                 preview.Texture == null
@@ -3417,10 +3470,10 @@ namespace Rebellion.Tests.ContentEditor.UI
                 yield return null;
             Assert.IsNotNull(preview.Texture);
             Assert.AreEqual(
-                "model-2092",
+                "DetailNode3",
                 camera.transform.parent.GetComponentsInChildren<MeshFilter>(true).Single().name
             );
-            Assert.AreEqual(gunship.ModelPath, ship.GetShipModelPath().Value);
+            Assert.AreEqual("Pack/triangle", ship.GetShipModelPath().Value);
         }
 
         [TestCase(1250, true)]

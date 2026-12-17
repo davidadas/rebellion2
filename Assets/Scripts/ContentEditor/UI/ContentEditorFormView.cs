@@ -4,7 +4,6 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Xml.Linq;
-using Rebellion.Content;
 using Rebellion.Game;
 using Rebellion.Game.Messages;
 using Rebellion.Game.ShipComponents;
@@ -1871,12 +1870,16 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         }
 
         modelPreview.ClearHardpoints();
-        ContentPackEditorField sprites =
-            selectedRecord.Kind == nameof(Starfighter)
-                ? selectedRecord.GetShipSpritePaths(
-                    ShipModelArtwork.SpriteDetailNames[selectedModelDetail]
-                )
-                : null;
+        var lods = project.GetCollection(
+            selectedRecord,
+            selectedRecord.Element,
+            nameof(CapitalShip.Model),
+            nameof(ShipModel.LODs)
+        );
+        var entries = lods.Entries;
+        if (entries.Count > 0)
+            selectedModelDetail = Mathf.Clamp(selectedModelDetail, 0, entries.Count - 1);
+        XElement level = entries.Count > 0 ? entries[selectedModelDetail] : null;
         ContentPackEditorField[] settings = ContentEditorInspectorLayout
             .GetShipModelSettings(selectedRecord)
             .ToArray();
@@ -1891,7 +1894,11 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         bool showModel = billboards.Length == 0 || !string.IsNullOrWhiteSpace(model.Value);
         (RectInt bounds, Vector2 inset) = MeasureShipViewer();
         bool hullBounds = selectedRecord.Kind == nameof(CapitalShip);
-        bool hasSettings = settings.Length > 0 || sprites != null || hullBounds;
+        bool hasSettings =
+            settings.Length > 0
+            || entries.Count > 0
+            || hullBounds
+            || selectedRecord.Kind == nameof(Starfighter);
         bool beside = showModel && hasSettings && inset.x > 0;
         if (beside)
         {
@@ -1913,7 +1920,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         if (showModel)
         {
             int cardBottom = RenderModelCard(model, bounds, editingComponents: false);
-            PlaceModelDetailSelector(sprites != null && string.IsNullOrWhiteSpace(model.Value));
+            if (entries.Count == 0 && modelPreview.NativeDetailCount > 1)
+                PlaceModelDetailSelector(modelPreview.NativeDetailCount);
             if (!beside)
                 bottom = cardBottom + 8;
         }
@@ -1961,11 +1969,89 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         else
             modelPreview.ShowBounds(null, component: false, apply: null);
 
-        if (sprites != null)
+        if (showModel)
         {
-            int y = BeginInspectorCard(ref cardIndex, "FighterSpritesCard", bottom, width);
+            var picker = PlaceCollectionEditor(
+                0,
+                bottom,
+                width,
+                "Detail levels",
+                entries
+                    .Select(
+                        (entry, index) =>
+                            (string)entry.Element(nameof(ShipModelLOD.Scene))
+                                is { Length: > 0 } name
+                                ? $"LOD {index} ({name})"
+                                : $"LOD {index}"
+                    )
+                    .ToArray(),
+                selectedModelDetail,
+                "Add level",
+                emptyCaption: "Use the model's native LODs",
+                removeCaption: "Remove level"
+            );
+            picker.Selected += index =>
+            {
+                if (Commit())
+                {
+                    selectedModelDetail = index;
+                    RenderFields(false);
+                }
+                else
+                    picker.SetSelectionWithoutNotify(selectedModelDetail);
+            };
+            picker.AddRequested += () =>
+            {
+                if (!Commit())
+                    return;
+                selectedModelDetail = entries.Count;
+                CollectionAddRequested?.Invoke(lods, new XElement(lods.ItemName));
+            };
+            picker.RemoveRequested += () =>
+            {
+                if (Commit())
+                    CollectionRemoveRequested?.Invoke(lods, selectedModelDetail);
+            };
+            bottom += Mathf.CeilToInt(((RectTransform)picker.transform).rect.height) + 8;
+        }
+        if (level != null)
+        {
+            int y = BeginInspectorCard(ref cardIndex, "DetailLevelSettings", bottom, width);
             GetInspectorContentBounds(width, out float left, out float contentWidth);
-            y += PlaceField(sprites, fieldCount++, left, y, contentWidth, 120);
+            foreach (
+                var field in new[]
+                {
+                    ContentPackEditorField.CreateOptional(
+                        selectedRecord,
+                        level,
+                        nameof(ShipModelLOD.Scene),
+                        typeof(string),
+                        "GLB scene"
+                    ),
+                    ContentPackEditorField.CreateOptional(
+                        selectedRecord,
+                        level,
+                        nameof(ShipModelLOD.MaxScreenHeight),
+                        typeof(float),
+                        "Maximum screen height",
+                        defaultValue: "0"
+                    ),
+                }
+            )
+                if (
+                    field.MemberName != nameof(ShipModelLOD.MaxScreenHeight)
+                    || selectedModelDetail > 0
+                )
+                    y += PlaceField(field, fieldCount++, left, y, contentWidth, 136);
+            if (selectedRecord.Kind == nameof(Starfighter))
+                y += PlaceField(
+                    selectedRecord.GetShipSpritePaths(level),
+                    fieldCount++,
+                    left,
+                    y,
+                    contentWidth,
+                    120
+                );
             bottom = CompleteInspectorCard(bottom, y);
         }
         foreach (
@@ -2025,19 +2111,17 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     }
 
     /// <summary>
-    /// Selects a mesh detail level or a distance for the authored squadron sprites.
+    /// Selects a level in the native GLB group displayed in the model preview.
     /// </summary>
-    /// <param name="spritesOnly">Whether the ship has sprite slots and no assigned GLB.</param>
-    private void PlaceModelDetailSelector(bool spritesOnly)
+    /// <param name="count">The number of native levels in the imported model.</param>
+    private void PlaceModelDetailSelector(int count)
     {
         collectionDropdown.transform.SetParent(modelCard.transform, false);
         collectionDropdown.gameObject.SetActive(true);
         collectionDropdown.transform.SetAsLastSibling();
         collectionDropdown.ClearOptions();
         collectionDropdown.AddOptions(
-            spritesOnly
-                ? new List<string> { "Near", "Middle", "Far" }
-                : new List<string> { "High detail", "Medium detail", "Low detail" }
+            Enumerable.Range(0, count).Select(index => $"LOD {index}").ToList()
         );
         collectionDropdown.SetValueWithoutNotify(selectedModelDetail);
         collectionDropdown.RefreshShownValue();

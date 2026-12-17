@@ -530,7 +530,10 @@ namespace Rebellion.Tests.Gameplay
             Starfighter fighterTemplate = new()
             {
                 TypeID = "fighter-type",
-                Model = new ShipModel { HighDetailSpritePaths = new() { "Pack/Images/fighter" } },
+                Model = new ShipModel
+                {
+                    LODs = new() { new() { SpritePaths = new() { "Pack/Images/fighter" } } },
+                },
             };
             GameDataCatalog gameData = TestGameData.Create(
                 _game.Config,
@@ -595,12 +598,12 @@ namespace Rebellion.Tests.Gameplay
             Assert.That(loadedShip.CurrentHullStrength, Is.EqualTo(70));
             Assert.That(loadedBattleShip.CurrentHullStrength, Is.EqualTo(51));
             Assert.That(
-                loadedFighter.Model?.HighDetailSpritePaths,
-                Is.EqualTo(fighterTemplate.Model.HighDetailSpritePaths)
+                loadedFighter.Model?.LODs[0].SpritePaths,
+                Is.EqualTo(fighterTemplate.Model.LODs[0].SpritePaths)
             );
             Assert.That(
-                loadedBattleFighter.Model?.HighDetailSpritePaths,
-                Is.EqualTo(fighterTemplate.Model.HighDetailSpritePaths)
+                loadedBattleFighter.Model?.LODs[0].SpritePaths,
+                Is.EqualTo(fighterTemplate.Model.LODs[0].SpritePaths)
             );
             Assert.That(loadedBattleFighter.CurrentSquadronSize, Is.EqualTo(9));
         }

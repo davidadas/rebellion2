@@ -756,11 +756,16 @@ namespace Rebellion.Tests.Content
         }
 
         /// <summary>
-        /// Writes three detail scenes, with one optionally using another texture definition.
+        /// Writes named detail scenes, with one optionally using another texture definition.
         /// </summary>
         /// <param name="root">The temporary model directory.</param>
         /// <param name="separateScene">The scene with a distinct texture, or minus one to share across all three.</param>
-        public static void WriteTexturedDetails(string root, int separateScene)
+        /// <param name="extraScene">An optional fourth named scene.</param>
+        public static void WriteTexturedDetails(
+            string root,
+            int separateScene,
+            string extraScene = null
+        )
         {
             WriteTriangle(root);
             RewriteTriangle(
@@ -770,11 +775,16 @@ namespace Rebellion.Tests.Content
                     model["scenes"] = JArray.Parse(
                         "[{\"name\":\"Near\",\"nodes\":[0]},{\"name\":\"Middle\",\"nodes\":[1]},{\"name\":\"Far\",\"nodes\":[2]}]"
                     );
+                    if (extraScene != null)
+                        ((JArray)model["scenes"]).Add(
+                            new JObject { ["name"] = extraScene, ["nodes"] = new JArray(3) }
+                        );
                     model["nodes"] = new JArray(
                         Enumerable
-                            .Range(0, 3)
+                            .Range(0, ((JArray)model["scenes"]).Count)
                             .Select(level => new JObject
                             {
+                                ["name"] = $"DetailNode{level}",
                                 ["mesh"] = level == separateScene ? 1 : 0,
                             })
                     );
