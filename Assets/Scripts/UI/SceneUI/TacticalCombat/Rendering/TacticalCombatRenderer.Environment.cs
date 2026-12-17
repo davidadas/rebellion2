@@ -400,7 +400,7 @@ namespace Rebellion.Tactical.Rendering
             }
             if (
                 details.Length > 1
-                && ContentModelInstance.TryGetBounds(
+                && ModelRendererBounds.TryGetBounds(
                     visual.ModelDetails[0] ?? visual.Billboard,
                     out Bounds bounds
                 )

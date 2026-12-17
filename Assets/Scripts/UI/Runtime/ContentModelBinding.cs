@@ -204,7 +204,7 @@ public sealed class ContentModelBinding : MonoBehaviour
     /// <param name="model">The model to scale.</param>
     private static void NormalizeToUnitDiameter(Transform model)
     {
-        if (!ContentModelInstance.TryGetBounds(model, out Bounds bounds))
+        if (!ModelRendererBounds.TryGetBounds(model, out Bounds bounds))
             return;
 
         float maxExtent = Mathf.Max(bounds.size.x, bounds.size.y, bounds.size.z);
@@ -219,7 +219,7 @@ public sealed class ContentModelBinding : MonoBehaviour
     /// <param name="model">The model to recenter.</param>
     private static void CenterOnPivot(Transform pivot, Transform model)
     {
-        if (ContentModelInstance.TryGetBounds(model, out Bounds bounds))
+        if (ModelRendererBounds.TryGetBounds(model, out Bounds bounds))
             model.position += pivot.position - bounds.center;
     }
 
