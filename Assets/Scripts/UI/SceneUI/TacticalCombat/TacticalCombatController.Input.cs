@@ -281,36 +281,36 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                     (right ? 1 : 0) - (left ? 1 : 0),
                     (up ? 1 : 0) - (down ? 1 : 0)
                 );
-                if (orbit != Vector2.zero)
-                    _view.Renderer.Orbit(
-                        orbit
-                            * (
-                                _keyboardOrbitStepsPerSecond
-                                * _inputSettings.TacticalOrbitSpeed
-                                * elapsedSeconds
-                            )
-                    );
-
                 Vector2 pan = new(
                     (_tacticalInput.FindAction("PanRight", true).IsPressed() ? 1 : 0)
                         - (_tacticalInput.FindAction("PanLeft", true).IsPressed() ? 1 : 0),
                     (_tacticalInput.FindAction("PanForward", true).IsPressed() ? 1 : 0)
                         - (_tacticalInput.FindAction("PanBackward", true).IsPressed() ? 1 : 0)
                 );
-                if (pan != Vector2.zero)
+                if (orbit != Vector2.zero || pan != Vector2.zero)
                 {
                     float boost = _tacticalInput.FindAction("PanBoost", true).IsPressed()
                         ? _inputSettings.TacticalPanBoost
                         : 1f;
-                    _view.Renderer.PanAcrossBattle(
-                        Vector2.ClampMagnitude(pan, 1)
-                            * (
-                                _keyboardPanSpeed
-                                * _inputSettings.TacticalPanSpeed
-                                * boost
-                                * elapsedSeconds
-                            )
-                    );
+                    float boostedSeconds = elapsedSeconds * boost;
+                    if (orbit != Vector2.zero)
+                        _view.Renderer.Orbit(
+                            orbit
+                                * (
+                                    _keyboardOrbitStepsPerSecond
+                                    * _inputSettings.TacticalOrbitSpeed
+                                    * boostedSeconds
+                                )
+                        );
+                    if (pan != Vector2.zero)
+                        _view.Renderer.PanAcrossBattle(
+                            Vector2.ClampMagnitude(pan, 1)
+                                * (
+                                    _keyboardPanSpeed
+                                    * _inputSettings.TacticalPanSpeed
+                                    * boostedSeconds
+                                )
+                        );
                 }
             }
             _view.Renderer.AdvanceZoom(elapsedSeconds);
