@@ -8,7 +8,7 @@ namespace Rebellion.Game.Units
     /// Describes one visual level in a ship's ordered list, from most to least detailed.
     /// </summary>
     [PersistableObject]
-    public sealed class ShipModelLOD
+    public sealed class LevelOfDetail
     {
         public string Scene { get; set; }
         public float MaxScreenHeight { get; set; }
@@ -20,9 +20,9 @@ namespace Rebellion.Game.Units
         /// Copies the level and its independently editable squadron sprite paths.
         /// </summary>
         /// <returns>A copy of the authored level.</returns>
-        internal ShipModelLOD CreateCopy()
+        internal LevelOfDetail CreateCopy()
         {
-            ShipModelLOD copy = (ShipModelLOD)MemberwiseClone();
+            LevelOfDetail copy = (LevelOfDetail)MemberwiseClone();
             copy.SpritePaths = SpritePaths == null ? null : new(SpritePaths);
             return copy;
         }
@@ -46,8 +46,7 @@ namespace Rebellion.Game.Units
         /// </summary>
         public string AnimationClip { get; set; }
 
-        [PersistableCollectionItem(Name = "LOD")]
-        public List<ShipModelLOD> LODs { get; set; }
+        public List<LevelOfDetail> LevelOfDetails { get; set; }
 
         public float Scale { get; set; } = 1;
 
@@ -72,7 +71,7 @@ namespace Rebellion.Game.Units
         internal ShipModel CreateCopy()
         {
             ShipModel copy = (ShipModel)MemberwiseClone();
-            copy.LODs = LODs?.ConvertAll(level => level.CreateCopy());
+            copy.LevelOfDetails = LevelOfDetails?.ConvertAll(level => level.CreateCopy());
             copy.BurningEffect = BurningEffect?.CreateCopy();
             copy.BreakupModelPaths = BreakupModelPaths == null ? null : new(BreakupModelPaths);
             copy.DestructionEffect = DestructionEffect?.CreateCopy();

@@ -19,7 +19,7 @@ namespace Rebellion.Tests.Tactical.Rendering
             int expected
         )
         {
-            ShipModelLOD[] levels =
+            LevelOfDetail[] levels =
             {
                 new(),
                 new() { MaxScreenHeight = 0.5f },
@@ -36,7 +36,7 @@ namespace Rebellion.Tests.Tactical.Rendering
         public void Select_OnlyLevel_RemainsAvailableAtReducedDetail() =>
             Assert.AreEqual(
                 0,
-                TacticalCombatDetailLevels.Select(new ShipModelLOD[] { new() }, 0, false)
+                TacticalCombatDetailLevels.Select(new LevelOfDetail[] { new() }, 0, false)
             );
     }
 }

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Xml.Linq;
 using NUnit.Framework;
 using Rebellion.Content;
 using Rebellion.Game.Units;
@@ -595,9 +596,9 @@ namespace Rebellion.Tests.Content
                     + "<BurningEffect><ModelPath>Pack/Models/fighter-fire</ModelPath></BurningEffect>"
                     + "<BreakupModelPaths><Path>Pack/Models/fighter-breakup</Path><Path>Pack/Models/fighter-breakup-alt</Path></BreakupModelPaths>"
                     + "<DestructionEffect><FramePaths><Path>Pack/Effects/fighter-explosion</Path></FramePaths></DestructionEffect>"
-                    + "<LODs><LOD><SpritePaths><Path>Pack/Sprites/near</Path></SpritePaths></LOD>"
-                    + "<LOD><MaxScreenHeight>0.5</MaxScreenHeight><SpritePaths><Path>Pack/Sprites/middle</Path></SpritePaths></LOD>"
-                    + "<LOD><MaxScreenHeight>0.25</MaxScreenHeight><SpritePaths><Path>Pack/Sprites/far</Path></SpritePaths></LOD></LODs></Model>"
+                    + "<LevelOfDetails><LevelOfDetail><SpritePaths><Path>Pack/Sprites/near</Path></SpritePaths></LevelOfDetail>"
+                    + "<LevelOfDetail><MaxScreenHeight>0.5</MaxScreenHeight><SpritePaths><Path>Pack/Sprites/middle</Path></SpritePaths></LevelOfDetail>"
+                    + "<LevelOfDetail><MaxScreenHeight>0.25</MaxScreenHeight><SpritePaths><Path>Pack/Sprites/far</Path></SpritePaths></LevelOfDetail></LevelOfDetails></Model>"
                     + "</Starfighter>"
             );
             Starfighter loaded = new()
@@ -629,18 +630,31 @@ namespace Rebellion.Tests.Content
             Assert.AreNotSame(template.Model.DestructionEffect, loaded.Model.DestructionEffect);
             CollectionAssert.AreEqual(
                 new[] { "Pack/Sprites/near" },
-                loaded.Model.LODs[0].SpritePaths
+                loaded.Model.LevelOfDetails[0].SpritePaths
             );
             CollectionAssert.AreEqual(
                 new[] { "Pack/Sprites/middle" },
-                loaded.Model.LODs[1].SpritePaths
+                loaded.Model.LevelOfDetails[1].SpritePaths
             );
             CollectionAssert.AreEqual(
                 new[] { "Pack/Sprites/far" },
-                loaded.Model.LODs[2].SpritePaths
+                loaded.Model.LevelOfDetails[2].SpritePaths
             );
             Assert.AreNotSame(template.Model, loaded.Model);
-            Assert.AreNotSame(template.Model.LODs[2].SpritePaths, loaded.Model.LODs[2].SpritePaths);
+            Assert.AreNotSame(
+                template.Model.LevelOfDetails[2].SpritePaths,
+                loaded.Model.LevelOfDetails[2].SpritePaths
+            );
+            XElement modelXml = XElement.Parse(SerializationHelper.Serialize(loaded.Model));
+            CollectionAssert.AreEqual(
+                new[] { "Pack/Sprites/near", "Pack/Sprites/middle", "Pack/Sprites/far" },
+                modelXml
+                    .Element("LevelOfDetails")
+                    .Elements("LevelOfDetail")
+                    .SelectMany(level =>
+                        level.Element("SpritePaths").Elements("Path").Select(path => path.Value)
+                    )
+            );
             string saved = SerializationHelper.Serialize(loaded);
             StringAssert.Contains("<FormationOrder>1</FormationOrder>", saved);
             StringAssert.DoesNotContain("<Model>", saved);

@@ -165,8 +165,8 @@ namespace Rebellion.Tests.ContentEditor.UI
                 void Redraw()
                 {
                     XElement xml = XElement.Parse(
-                        "<Model><LODs><LOD><SpritePaths><Path>Pack/hull</Path></SpritePaths></LOD>"
-                            + $"<LOD><MaxScreenHeight>{cutoff}</MaxScreenHeight><SpritePaths><Path>Pack/far</Path></SpritePaths></LOD></LODs></Model>"
+                        "<Model><LevelOfDetails><LevelOfDetail><SpritePaths><Path>Pack/hull</Path></SpritePaths></LevelOfDetail>"
+                            + $"<LevelOfDetail><MaxScreenHeight>{cutoff}</MaxScreenHeight><SpritePaths><Path>Pack/far</Path></SpritePaths></LevelOfDetail></LevelOfDetails></Model>"
                     );
                     var model = (ShipModel)
                         ContentPackEditorRecord.ReadPreviewValue(
