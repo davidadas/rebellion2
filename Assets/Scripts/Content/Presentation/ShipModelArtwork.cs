@@ -68,15 +68,11 @@ namespace Rebellion.Content
             for (int index = 0; index < levels.Count; index++)
             {
                 ShipModelLOD level = levels[index];
-                if (
-                    level == null
-                    || index > 0
-                        && (
-                            !float.IsFinite(level.MaxScreenHeight)
-                            || level.MaxScreenHeight <= 0
-                            || level.MaxScreenHeight >= previous
-                        )
-                )
+                if (level == null || !float.IsFinite(level.MaxScreenHeight))
+                    throw new InvalidDataException(
+                        $"LOD {index} needs a finite maximum screen height."
+                    );
+                if (index > 0 && (level.MaxScreenHeight <= 0 || level.MaxScreenHeight >= previous))
                     throw new InvalidDataException(
                         $"LOD {index} needs a positive maximum screen height below the preceding level."
                     );

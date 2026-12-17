@@ -584,7 +584,7 @@ public sealed partial class ContentEditorShipModelPreview
         for (int index = 0; index < (before?.Count ?? 0); index++)
             if (
                 before[index].Scene != after[index].Scene
-                || before[index].MaxScreenHeight != after[index].MaxScreenHeight
+                || !before[index].MaxScreenHeight.Equals(after[index].MaxScreenHeight)
                 || !Paths(before[index].SpritePaths).SequenceEqual(Paths(after[index].SpritePaths))
             )
                 return false;

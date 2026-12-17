@@ -315,8 +315,9 @@ use **Detail levels** on the **Model** tab. The XML lists levels from highest to
 The first level has no cutoff. Each later `MaxScreenHeight` is the largest fraction of the
 viewport height at which to show that level. Combat measures the width, height, and length of the
 highest-detail artwork and uses its largest dimension for a consistent cutoff as the ship turns.
-For example, `0.04` means 4%. Successive cutoffs
-must decrease. The final level remains visible at all smaller sizes.
+For example, `0.04` means 4%. Cutoffs must be finite, positive, and strictly decrease.
+The final level remains visible at all smaller sizes. During export, the editor checks each ship's
+levels and verifies that every selected GLB scene contains mesh geometry.
 
 ```xml
 <LODs>

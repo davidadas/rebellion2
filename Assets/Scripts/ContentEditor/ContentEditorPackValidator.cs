@@ -8,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Xml;
 using System.Xml.Linq;
+using Rebellion.Content;
 using Rebellion.Game;
 using Rebellion.Game.Units;
 using Rebellion.Util.Serialization;
@@ -39,7 +40,8 @@ internal static class ContentEditorPackValidator
         cancellationToken.ThrowIfCancellationRequested();
         await Task.Yield();
         List<string> warnings = new List<string>();
-        ValidateFields(project, mediaResolver);
+        var shipModels = new ShipModelChecks();
+        ValidateFields(project, mediaResolver, shipModels);
         foreach (ContentPack pack in LoadScenarios(project))
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -61,7 +63,13 @@ internal static class ContentEditorPackValidator
             }
         }
         if (checkStartupAndMedia)
-            await ValidateMediaAsync(project, progress, cancellationToken, mediaResolver);
+            await ValidateMediaAsync(
+                project,
+                progress,
+                cancellationToken,
+                mediaResolver,
+                shipModels
+            );
         cancellationToken.ThrowIfCancellationRequested();
         return warnings.Distinct(StringComparer.Ordinal).ToArray();
     }
@@ -133,12 +141,14 @@ internal static class ContentEditorPackValidator
     /// <param name="progress">Optional status reporting for the current asset.</param>
     /// <param name="cancellationToken">The requested cancellation.</param>
     /// <param name="mediaResolver">The working media layer for a document-only snapshot.</param>
+    /// <param name="shipModels">The scenes selected by each authored ship.</param>
     /// <returns>The completion of referenced-media validation.</returns>
     private static async Task ValidateMediaAsync(
         ContentPackEditorProject project,
         Action<string> progress,
         CancellationToken cancellationToken,
-        ContentFileResolver mediaResolver
+        ContentFileResolver mediaResolver,
+        ShipModelChecks shipModels
     )
     {
         ContentFileResolver resolver = mediaResolver ?? project.CreateResolver();
@@ -181,7 +191,14 @@ internal static class ContentEditorPackValidator
                         resolver,
                         candidate,
                         field.MediaType,
-                        cancellationToken
+                        cancellationToken,
+                        models =>
+                            shipModels.ValidateGeometryAsync(
+                                models,
+                                file,
+                                candidate,
+                                cancellationToken
+                            )
                     );
                 }
                 catch (Exception exception)
@@ -191,11 +208,12 @@ internal static class ContentEditorPackValidator
                                 or UnauthorizedAccessException
                     )
                 {
-                    new ContentEditorValidationIssue(
-                        exception,
-                        field,
-                        exception.Message
-                    ).AttachToException();
+                    if (ContentEditorValidationIssue.FromException(exception) == null)
+                        new ContentEditorValidationIssue(
+                            exception,
+                            field,
+                            exception.Message
+                        ).AttachToException();
                     throw;
                 }
                 if (batch.ElapsedMilliseconds >= _mediaFrameBudgetMilliseconds)
@@ -242,11 +260,23 @@ internal static class ContentEditorPackValidator
     internal static void ValidateFields(
         ContentPackEditorProject project,
         ContentFileResolver mediaResolver = null
+    ) => ValidateFields(project, mediaResolver, new ShipModelChecks());
+
+    /// <summary>
+    /// Stops at the first invalid field before decoding any model scenes.
+    /// </summary>
+    /// <param name="project">The working pack or saved snapshot.</param>
+    /// <param name="mediaResolver">The media layers for the working pack.</param>
+    /// <param name="shipModels">The scene selections collected for media validation.</param>
+    private static void ValidateFields(
+        ContentPackEditorProject project,
+        ContentFileResolver mediaResolver,
+        ShipModelChecks shipModels
     )
     {
         if (project.IsDirty)
             throw new InvalidOperationException("Save the project before validating it.");
-        ContentEditorValidationIssue issue = GetFieldErrors(project, mediaResolver)
+        ContentEditorValidationIssue issue = GetFieldErrors(project, mediaResolver, shipModels)
             .FirstOrDefault();
         if (issue != null)
             throw issue.AttachToException();
@@ -261,6 +291,19 @@ internal static class ContentEditorPackValidator
     internal static IReadOnlyList<ContentEditorValidationIssue> GetFieldErrors(
         ContentPackEditorProject project,
         ContentFileResolver mediaResolver = null
+    ) => GetFieldErrors(project, mediaResolver, new ShipModelChecks());
+
+    /// <summary>
+    /// Checks the working catalogs and collects the model scenes required by a full validation.
+    /// </summary>
+    /// <param name="project">The working pack or saved snapshot.</param>
+    /// <param name="mediaResolver">The media layers for the working pack.</param>
+    /// <param name="shipModels">The scene selections collected for media validation.</param>
+    /// <returns>The failures with their authored record and field.</returns>
+    private static IReadOnlyList<ContentEditorValidationIssue> GetFieldErrors(
+        ContentPackEditorProject project,
+        ContentFileResolver mediaResolver,
+        ShipModelChecks shipModels
     )
     {
         IReadOnlyList<ContentPackEditorCatalog> catalogs = project.GetCatalogs();
@@ -275,22 +318,26 @@ internal static class ContentEditorPackValidator
                 .SelectMany(catalog => catalog.Records)
                 .SelectMany(record => new[] { record }.Concat(record.Planets))
         )
-        foreach (ContentPackEditorField field in GetValidatedFields(record))
         {
-            try
+            if (record.Kind is nameof(CapitalShip) or nameof(Starfighter))
+                shipModels.CheckRecord(record, resolver, issues);
+            foreach (ContentPackEditorField field in GetValidatedFields(record))
             {
-                project.ValidateFieldValues(field, field.Values, resolver, factions, traits);
-            }
-            catch (ArgumentException exception)
-            {
-                string detail = exception.Message.Split('\n')[0];
-                ArgumentException contextual = new ArgumentException(
-                    detail.StartsWith(field.Document.Address + ":", StringComparison.Ordinal)
-                        ? detail
-                        : $"{field.Document.Address}: {record.ID} / {field.Caption}: {detail}",
-                    exception
-                );
-                issues.Add(new ContentEditorValidationIssue(contextual, field, detail));
+                try
+                {
+                    project.ValidateFieldValues(field, field.Values, resolver, factions, traits);
+                }
+                catch (ArgumentException exception)
+                {
+                    string detail = exception.Message.Split('\n')[0];
+                    ArgumentException contextual = new ArgumentException(
+                        detail.StartsWith(field.Document.Address + ":", StringComparison.Ordinal)
+                            ? detail
+                            : $"{field.Document.Address}: {record.ID} / {field.Caption}: {detail}",
+                        exception
+                    );
+                    issues.Add(new ContentEditorValidationIssue(contextual, field, detail));
+                }
             }
         }
         issues.AddRange(GetStartingPlanetErrors(catalogs, factions));
@@ -467,6 +514,139 @@ internal static class ContentEditorPackValidator
                 field,
                 detail
             );
+        }
+    }
+
+    /// <summary>
+    /// Selects levels per ship and retains one geometry check per resolved file and scene.
+    /// </summary>
+    private sealed class ShipModelChecks
+    {
+        private readonly Dictionary<
+            string,
+            (IReadOnlyList<string> Names, int? DefaultIndex)?
+        > metadata = new();
+        private readonly Dictionary<
+            string,
+            Dictionary<int, (ContentPackEditorField Field, int Level)>
+        > selections = new();
+
+        /// <summary>
+        /// Resolves the record's ordered LODs against the same scene directory used by combat.
+        /// </summary>
+        /// <param name="record">The capital ship or fighter being edited.</param>
+        /// <param name="resolver">The current project's media layers.</param>
+        /// <param name="issues">The navigable errors found during this validation.</param>
+        internal void CheckRecord(
+            ContentPackEditorRecord record,
+            ContentFileResolver resolver,
+            List<ContentEditorValidationIssue> issues
+        )
+        {
+            XElement element = record.Element.Element(nameof(CapitalShip.Model));
+            if (element == null)
+                return;
+            ContentPackEditorField field = record.GetShipModelPath();
+            try
+            {
+                var model = (ShipModel)
+                    ContentPackEditorRecord.ReadPreviewValue(
+                        element,
+                        typeof(ShipModel),
+                        out string error
+                    );
+                if (model == null)
+                    throw new InvalidDataException(error);
+                string file = null;
+                (IReadOnlyList<string> Names, int? DefaultIndex)? scenes = null;
+                if (!string.IsNullOrWhiteSpace(model.ModelPath))
+                {
+                    string address = field.GetMediaAddress(model.ModelPath);
+                    file = resolver.ResolveFile(address, field.MediaExtensions);
+                    if (file == null)
+                        return; // The media field reports the missing file.
+                    if (!metadata.TryGetValue(file, out scenes))
+                    {
+                        using ContentAssets assets = new(resolver);
+                        using ContentModelCache models = new(assets);
+                        metadata[file] = scenes = models.ReadSceneMetadata(address);
+                    }
+                    if (scenes == null)
+                        throw new InvalidDataException($"Cannot read model scenes from {address}.");
+                }
+                var details = ShipModelArtwork.SelectDetails(
+                    model,
+                    record.Kind == nameof(Starfighter),
+                    scenes?.Names,
+                    scenes?.DefaultIndex
+                );
+                for (int level = 0; level < details.Length; level++)
+                {
+                    if (details[level].SceneIndex is not int index)
+                        continue;
+                    if (!selections.TryGetValue(file, out var selected))
+                        selections[file] = selected = new();
+                    selected.TryAdd(index, (field, level));
+                }
+            }
+            catch (Exception exception)
+                when (exception
+                        is IOException
+                            or InvalidDataException
+                            or UnauthorizedAccessException
+                            or InvalidOperationException
+                            or ArgumentException
+                )
+            {
+                string detail = exception.Message;
+                issues.Add(
+                    new ContentEditorValidationIssue(
+                        new InvalidDataException(
+                            $"{field.Document.Address}: {record.ID}: {detail}",
+                            exception
+                        ),
+                        field,
+                        detail
+                    )
+                );
+            }
+        }
+
+        /// <summary>
+        /// Imports each selected scene once while its GLB is open for media validation.
+        /// </summary>
+        /// <param name="models">The temporary cache for this model.</param>
+        /// <param name="file">The resolved file shared by all referencing ships.</param>
+        /// <param name="address">The scoped address used for this import.</param>
+        /// <param name="cancellationToken">Cancels the import.</param>
+        /// <returns>The completion of the selected scene checks.</returns>
+        internal async Task ValidateGeometryAsync(
+            ContentModelCache models,
+            string file,
+            string address,
+            CancellationToken cancellationToken
+        )
+        {
+            if (!selections.TryGetValue(file, out var selected))
+                return;
+            foreach (var selection in selected)
+            {
+                var (field, level) = selection.Value;
+                try
+                {
+                    if (!await models.PreloadSceneAsync(address, selection.Key, cancellationToken))
+                        throw new InvalidDataException("The selected scene has no mesh geometry.");
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    string detail = $"{field.Record.ID}, LOD {level}: {exception.Message}";
+                    throw new ContentEditorValidationIssue(
+                        new InvalidDataException(detail, exception),
+                        field,
+                        detail
+                    ).AttachToException();
+                }
+            }
         }
     }
 }

@@ -255,10 +255,7 @@ internal sealed class ContentModelLoader : IDisposable
             options.ImportContext.Plugins.Add(new LodsImportContext());
             options.ImportContext.Plugins.Add(materials.CreateInstance(options.ImportContext));
             options.ImportContext.Plugins.Add(variants);
-            importer = new ContentSceneImporter(model, file, options, sharedTextures)
-            {
-                LoadUnreferencedImagesAndMaterials = variants.HasVariants,
-            };
+            importer = new ContentSceneImporter(model, file, options, sharedTextures, variants);
             if (sharedTextures != null)
             {
                 textureLease = ContentModelTextureLease.Acquire(sharedTextures);

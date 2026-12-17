@@ -17,6 +17,7 @@ using UnityGLTF.Extensions;
 internal sealed class ContentSceneImporter : GLTFSceneImporter
 {
     private readonly ContentModelTextureCache sharedTextures;
+    private readonly GltfMaterialVariants variants;
     private TextureCacheData[] sceneTextures;
 
     /// <summary>
@@ -26,15 +27,18 @@ internal sealed class ContentSceneImporter : GLTFSceneImporter
     /// <param name="file">The GLB data stream.</param>
     /// <param name="options">The model import options.</param>
     /// <param name="textures">The optional shared texture cache for a multi-scene GLB.</param>
+    /// <param name="variants">The material mappings collected from imported nodes.</param>
     internal ContentSceneImporter(
         GLTFRoot root,
         Stream file,
         ImportOptions options,
-        ContentModelTextureCache textures
+        ContentModelTextureCache textures,
+        GltfMaterialVariants variants
     )
         : base(root, file, options)
     {
         sharedTextures = textures;
+        this.variants = variants;
         // Indexed materials are released by UnityGLTF with the last scene instance.
         MaterialId fallback = null;
         if (root.Meshes == null)
@@ -148,6 +152,15 @@ internal sealed class ContentSceneImporter : GLTFSceneImporter
     {
         _options.AnimationMethod = AnimationMethod.None;
         await base.ConstructScene(scene, showSceneObj, cancellationToken);
+        foreach (int index in variants.GetMappedMaterialIndices())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (MaterialCache[index] != null)
+                continue;
+            GLTFMaterial material = Root.Materials[index];
+            await ConstructMaterialImageBuffers(material);
+            await ConstructMaterial(material, index);
+        }
         if (CreatedObject == null || Root.Animations is not { Count: > 0 })
             return;
 

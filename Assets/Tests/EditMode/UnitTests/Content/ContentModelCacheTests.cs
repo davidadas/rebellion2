@@ -817,11 +817,69 @@ namespace Rebellion.Tests.Content
         }
 
         /// <summary>
+        /// Embeds an image that only the alternate material in two scenes uses for base color.
+        /// </summary>
+        /// <param name="root">The temporary model directory.</param>
+        /// <param name="imageName">The texture name used to count live decodes.</param>
+        public static void WriteEmbeddedVariantTexture(string root, string imageName)
+        {
+            WriteTriangle(root, variants: true, alternateScene: true);
+            Texture2D image = new(1, 1);
+            byte[] png;
+            try
+            {
+                image.SetPixel(0, 0, Color.magenta);
+                image.Apply();
+                png = image.EncodeToPNG();
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(image);
+            }
+            RewriteTriangle(
+                root,
+                glb =>
+                {
+                    var views = (JArray)glb["bufferViews"];
+                    glb["images"] = new JArray(
+                        new JObject
+                        {
+                            ["bufferView"] = views.Count,
+                            ["mimeType"] = "image/png",
+                            ["name"] = imageName,
+                        }
+                    );
+                    views.Add(
+                        new JObject
+                        {
+                            ["buffer"] = 0,
+                            ["byteOffset"] = (int)glb["buffers"][0]["byteLength"],
+                            ["byteLength"] = png.Length,
+                        }
+                    );
+                    glb["buffers"][0]["byteLength"] =
+                        (int)glb["buffers"][0]["byteLength"] + png.Length;
+                    glb["textures"] = new JArray(new JObject { ["source"] = 0 });
+                    glb["materials"][1]["pbrMetallicRoughness"]["baseColorTexture"] = new JObject
+                    {
+                        ["index"] = 0,
+                    };
+                },
+                png
+            );
+        }
+
+        /// <summary>
         /// Changes the fixture's GLB JSON while retaining its binary chunk.
         /// </summary>
         /// <param name="root">The fixture directory.</param>
         /// <param name="edit">Edits the fixture descriptor.</param>
-        private static void RewriteTriangle(string root, Action<JObject> edit)
+        /// <param name="append">Optional data to append to the aligned binary chunk.</param>
+        internal static void RewriteTriangle(
+            string root,
+            Action<JObject> edit,
+            byte[] append = null
+        )
         {
             string path = Path.Combine(root, "triangle.glb");
             byte[] file = File.ReadAllBytes(path);
@@ -831,6 +889,13 @@ namespace Rebellion.Tests.Content
             int jsonTag = reader.ReadInt32();
             JObject model = JObject.Parse(Encoding.UTF8.GetString(reader.ReadBytes(jsonLength)));
             byte[] bin = reader.ReadBytes(file.Length - (int)reader.BaseStream.Position);
+            if (append != null)
+            {
+                int offset = bin.Length;
+                Array.Resize(ref bin, (offset + append.Length + 3) & ~3);
+                Buffer.BlockCopy(BitConverter.GetBytes(bin.Length - 8), 0, bin, 0, 4);
+                Buffer.BlockCopy(append, 0, bin, offset, append.Length);
+            }
             edit(model);
             string description = model.ToString(Newtonsoft.Json.Formatting.None);
             byte[] json = Encoding.UTF8.GetBytes(

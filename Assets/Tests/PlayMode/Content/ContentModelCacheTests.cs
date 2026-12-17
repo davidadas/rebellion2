@@ -87,6 +87,67 @@ namespace Rebellion.Tests.PlayMode.Content
         }
 
         [UnityTest]
+        public IEnumerator ApplyMaterialVariant_EmbeddedVariantOnlyTexture_RetainsOneDecodeAcrossScenes()
+        {
+            string root = Path.Combine(Path.GetTempPath(), "variant-texture-" + Guid.NewGuid());
+            Directory.CreateDirectory(root);
+            string imageName = "Variant-only hull " + Guid.NewGuid();
+            GameObject parent = new("Model test");
+            try
+            {
+                Rebellion.Tests.Content.ContentModelCacheTests.WriteEmbeddedVariantTexture(
+                    root,
+                    imageName
+                );
+                using ContentAssets assets = new(new ContentFileResolver(root, root));
+                using ContentModelCache models = new(assets);
+                var loading = Task.WhenAll(
+                    models.InstantiateAsync("Pack/triangle", parent.transform, default, 0),
+                    models.InstantiateAsync("Pack/triangle", parent.transform, default, 1)
+                );
+                while (!loading.IsCompleted)
+                    yield return null;
+                var scenes = loading.GetAwaiter().GetResult();
+                using var near = scenes[0];
+                using var far = scenes[1];
+                near.ApplyMaterialVariant(0);
+                far.ApplyMaterialVariant(0);
+                Texture bound = near
+                    .ModelRoot.GetComponentInChildren<Renderer>()
+                    .sharedMaterial.mainTexture;
+                Assert.That(bound.name, Is.EqualTo(imageName));
+                Assert.That(bound.isDataSRGB, Is.True);
+                Assert.That(
+                    far.ModelRoot.GetComponentInChildren<Renderer>().sharedMaterial.mainTexture,
+                    Is.SameAs(bound)
+                );
+                Assert.That(
+                    Resources
+                        .FindObjectsOfTypeAll<Texture2D>()
+                        .Where(texture => texture.name == imageName),
+                    Is.EquivalentTo(new[] { bound })
+                );
+
+                models.Dispose();
+                near.Dispose();
+                far.Dispose();
+                for (int frame = 0; frame < 5 && bound; frame++)
+                    yield return null;
+                Assert.That(
+                    Resources
+                        .FindObjectsOfTypeAll<Texture2D>()
+                        .Any(texture => texture.name == imageName),
+                    Is.False
+                );
+            }
+            finally
+            {
+                Object.Destroy(parent);
+                Directory.Delete(root, true);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator Dispose_LiveClone_KeepsAssetsUntilTheCloneIsReleased(
             [Values(false, true)] bool useDefaultMaterial
         )

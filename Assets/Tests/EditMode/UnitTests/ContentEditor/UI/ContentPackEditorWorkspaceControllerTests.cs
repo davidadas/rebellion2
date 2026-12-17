@@ -20,6 +20,53 @@ namespace Rebellion.Tests.ContentEditor.UI
     [Category("RequiresMedia")]
     public sealed class ContentPackEditorWorkspaceControllerTests : ContentEditorViewTestBase
     {
+        [Test]
+        public void RemoveLevel_SecondShipLevel_ConfirmsAndRemovesTheSelectedLevel()
+        {
+            var ship = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .First(record => record.Kind == "Starfighter");
+            XElement replacement = new(ship.Element);
+            replacement.Element("Model")?.Remove();
+            replacement.Add(
+                XElement.Parse(
+                    "<Model><LODs><LOD><Scene>Near</Scene></LOD><LOD><Scene>Far</Scene>"
+                        + "<MaxScreenHeight>0.15</MaxScreenHeight></LOD></LODs></Model>"
+                )
+            );
+            ship = project.SetXml(
+                new ContentEditorXmlScope(ship, ship.Element, ship.Name),
+                replacement.ToString()
+            );
+            workspace.RenderProject(project, assets);
+            SelectRecord(ship);
+            view.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "ModelTab")
+                .onClick.Invoke();
+            var picker = view.GetComponentInChildren<CollectionEditorView>();
+            picker.GetComponentInChildren<TMP_Dropdown>().value = 1;
+            picker
+                .GetComponentsInChildren<Button>()
+                .Single(button => button.GetComponentInChildren<TMP_Text>()?.text == "Remove level")
+                .onClick.Invoke();
+
+            var dialog = view.GetComponentInChildren<ActionDialogView>();
+            Assert.That(
+                dialog.GetComponentsInChildren<TMP_Text>().Select(label => label.text),
+                Does.Contain("Remove LOD 1?")
+            );
+            Assert.That(ship.Element.Descendants("LOD").Count(), Is.EqualTo(2));
+            dialog
+                .GetComponentsInChildren<Button>()
+                .Single(button => button.GetComponentInChildren<TMP_Text>().text == "Remove level")
+                .onClick.Invoke();
+            Assert.That(
+                ship.Element.Descendants("LOD").Select(level => (string)level.Element("Scene")),
+                Is.EqualTo(new[] { "Near" })
+            );
+        }
+
         [TestCase("CapitalShip", "Hardpoint", "Damage")]
         [TestCase("Starfighter", "Hardpoint", "Damage")]
         [TestCase("CapitalShip", "ShieldGenerator", "Capacity")]
