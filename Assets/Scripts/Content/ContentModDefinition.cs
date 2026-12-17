@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Rebellion.Game;
 using Rebellion.Util.Serialization;
 
 /// <summary>
@@ -43,6 +44,18 @@ public sealed class ContentModDefinition
 
     [PersistableMember(Name = nameof(ClientOnly))]
     private bool _clientOnly;
+
+    private ModData _data;
+
+    /// <summary>
+    /// Gets persistent gameplay data scoped to this manifest's stable ID across releases.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The mod only supplies local presentation.</exception>
+    [PersistableIgnore]
+    public ModData Data =>
+        ClientOnly
+            ? throw new InvalidOperationException("Client-only mods cannot store campaign data.")
+            : _data ??= new ModData(ID);
 
     /// <summary>
     /// Gets the stable mod identifier.

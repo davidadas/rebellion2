@@ -30,8 +30,17 @@ namespace Rebellion.Game
     /// by systems to process the simulation.
     /// </summary>
     [PersistableObject(Name = "Game")]
-    public class GameRoot
+    public class GameRoot : IModDataOwner
     {
+        [PersistableMember(Name = "ModData")]
+        private Dictionary<string, string> _modData;
+
+        Dictionary<string, string> IModDataOwner.ModData
+        {
+            get => _modData;
+            set => _modData = value;
+        }
+
         // Scene graph.
         private GalaxyMap _galaxy;
         private List<OffMapLocation> _offMapLocations = new();

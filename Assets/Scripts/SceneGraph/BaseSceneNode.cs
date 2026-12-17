@@ -10,6 +10,15 @@ namespace Rebellion.SceneGraph
     /// </summary>
     public abstract class BaseSceneNode : BaseGameEntity, ISceneNode
     {
+        [PersistableMember(Name = "ModData")]
+        private Dictionary<string, string> _modData;
+
+        Dictionary<string, string> IModDataOwner.ModData
+        {
+            get => _modData;
+            set => _modData = value;
+        }
+
         // Parent Info.
         public string ParentInstanceID { get; set; }
 
@@ -331,11 +340,13 @@ namespace Rebellion.SceneGraph
         /// <param name="recursive">Whether to copy descendants at every depth.</param>
         /// <param name="includeDisabled">Whether disabled descendants may be copied.</param>
         /// <param name="configureCopy">Optional configuration applied to each detached node copy.</param>
+        /// <param name="includeModData">Whether to retain private gameplay data on this copy and its descendants.</param>
         /// <returns>A detached copy of this node.</returns>
         public ISceneNode CreateCopy(
             bool recursive = false,
             bool includeDisabled = false,
-            Action<ISceneNode> configureCopy = null
+            Action<ISceneNode> configureCopy = null,
+            bool includeModData = true
         )
         {
             BaseSceneNode copy = CreateNodeCopy();
@@ -347,9 +358,11 @@ namespace Rebellion.SceneGraph
             }
 
             CopyStateTo(copy);
+            if (includeModData && _modData != null)
+                copy._modData = new Dictionary<string, string>(_modData);
             configureCopy?.Invoke(copy);
             if (recursive)
-                CopyChildrenTo(copy, includeDisabled, configureCopy);
+                CopyChildrenTo(copy, includeDisabled, configureCopy, includeModData);
             return copy;
         }
 
@@ -376,10 +389,12 @@ namespace Rebellion.SceneGraph
         /// <param name="copy">The destination parent.</param>
         /// <param name="includeDisabled">Whether disabled branches should be copied.</param>
         /// <param name="configureCopy">Optional configuration applied to each detached node copy.</param>
+        /// <param name="includeModData">Whether descendants retain private gameplay data.</param>
         private void CopyChildrenTo(
             BaseSceneNode copy,
             bool includeDisabled,
-            Action<ISceneNode> configureCopy
+            Action<ISceneNode> configureCopy,
+            bool includeModData
         )
         {
             foreach (ISceneNode child in EnumerateChildren())
@@ -390,7 +405,8 @@ namespace Rebellion.SceneGraph
                 ISceneNode childCopy = child.CreateCopy(
                     recursive: true,
                     includeDisabled: includeDisabled,
-                    configureCopy: configureCopy
+                    configureCopy: configureCopy,
+                    includeModData: includeModData
                 );
                 AttachCopiedChild(copy, child, childCopy);
             }

@@ -1,6 +1,7 @@
 using System.IO;
 using System.Linq;
 using NUnit.Framework;
+using Rebellion.Game;
 using Rebellion.Game.Factions;
 using Rebellion.Game.FogOfWar;
 using Rebellion.Game.Galaxy;
@@ -16,6 +17,22 @@ namespace Rebellion.Tests.Game.FogOfWar
     [TestFixture]
     public class FogOfWarRecorderTests : FogOfWarTestBase
     {
+        [Test]
+        public void RecordMissionSnapshot_ObservedFleet_OmitsPrivateModDataFromShips()
+        {
+            Fleet fleet = CreateFleet("FLEET", _empire);
+            _game.AttachNode(fleet, _coruscant);
+            CapitalShip ship = AddCapitalShip(fleet, _empire, "SHIP");
+            ModData data = new("patrol");
+            data.Set(ship, "origin", "secret");
+
+            new FogOfWarRecorder().RecordMissionSnapshot(_alliance, _coruscant, _coreSector, 10);
+
+            PlanetSnapshot snapshot = GetSnapshot(_coreSector, _coruscant);
+            CapitalShip observed = snapshot.Fleets.Single().GetChildren<CapitalShip>().Single();
+            Assert.That(data.TryGet(observed, "origin", out _), Is.False);
+        }
+
         [Test]
         public void RecordMissionSnapshot_HostilePlanet_RevealsOnlyLocalControlAndOrbitalForces()
         {

@@ -186,9 +186,30 @@ namespace Rebellion.Architecture.Tests
                         .DoNotHaveFullName(
                             "Rebellion.Util.Serialization.PersistableIgnoreAttribute"
                         )
+                        .And()
+                        .DoNotHaveFullName(
+                            "Rebellion.Util.Serialization.PersistableMemberAttribute"
+                        )
                 );
 
             rule.Check(_architecture);
+        }
+
+        [Test]
+        public void SceneGraph_PrivatePersistence_OnlyBaseSceneNodeDeclaresSavedFields()
+        {
+            Types()
+                .That()
+                .ResideInNamespaceMatching("^Rebellion\\.SceneGraph(?:\\.|$)")
+                .And()
+                .DoNotHaveFullName("Rebellion.SceneGraph.BaseSceneNode")
+                .Should()
+                .NotDependOnAny(
+                    Types()
+                        .That()
+                        .HaveFullName("Rebellion.Util.Serialization.PersistableMemberAttribute")
+                )
+                .Check(_architecture);
         }
 
         [TestCase("AppBootstrap")]
