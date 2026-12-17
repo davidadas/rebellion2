@@ -2769,6 +2769,62 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.IsTrue(project.Undo());
         }
 
+        [TestCase(420)]
+        [TestCase(1500)]
+        public void Render_MissionTiming_KeepsEachInputBesideItsCaption(int width)
+        {
+            ((RectTransform)view.transform).sizeDelta = new Vector2(width, 900);
+            Canvas.ForceUpdateCanvases();
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(navigation.Find("missions/Espionage"));
+            RenderSection("Rules");
+            Canvas.ForceUpdateCanvases();
+
+            foreach (
+                var (member, caption) in new[]
+                {
+                    ("Base", "Base ticks"),
+                    ("Spread", "Random additional ticks"),
+                }
+            )
+            {
+                TMP_Text label = view.GetComponentsInChildren<TMP_Text>()
+                    .Single(text => text.text == caption);
+                var input = view.GetComponentsInChildren<ContentEditorFieldView>()
+                    .Single(control =>
+                        control.Field?.MemberName == member
+                        && control.Field.XmlElement.Parent?.Parent?.Name == "TickRanges"
+                    )
+                    .GetComponentInChildren<TMP_InputField>();
+                RectTransform row = (RectTransform)label.transform.parent;
+                label.ForceMeshUpdate();
+                Bounds labelBounds = RectTransformUtility.CalculateRelativeRectTransformBounds(
+                    row,
+                    label.transform
+                );
+                float visibleRight = row.InverseTransformPoint(
+                    label.transform.TransformPoint(
+                        new Vector3(label.textInfo.lineInfo[0].maxAdvance, 0, 0)
+                    )
+                ).x;
+                if (label.GetComponentInChildren<HelpTooltipView>() is { } help)
+                    visibleRight = Mathf.Max(
+                        visibleRight,
+                        RectTransformUtility
+                            .CalculateRelativeRectTransformBounds(row, help.transform)
+                            .max.x
+                    );
+                Bounds inputBounds = RectTransformUtility.CalculateRelativeRectTransformBounds(
+                    row,
+                    input.transform
+                );
+                Assert.That(inputBounds.min.x - visibleRight, Is.InRange(4f, 16f), caption);
+                Assert.That(inputBounds.min.y, Is.LessThan(labelBounds.max.y), caption);
+                Assert.That(inputBounds.max.y, Is.GreaterThan(labelBounds.min.y), caption);
+            }
+        }
+
         [Test]
         public void Render_MissionRules_UsesOnlyItsOwnSettingsAndCenteredSuccessTable()
         {
@@ -7618,17 +7674,23 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.AreEqual("InvalidKind", building.GetField("BuildingType").Value);
         }
 
-        [TestCase(false)]
-        [TestCase(true)]
-        public void Render_WideMainPage_FillsTheInspectorViewport(bool faction)
+        [TestCase("Faction")]
+        [TestCase("CapitalShip")]
+        [TestCase("Mission artwork")]
+        [TestCase("Mission rules")]
+        public void Render_WideMainPage_FillsTheInspectorViewport(string page)
         {
             ((RectTransform)view.transform).sizeDelta = new Vector2(1400, 900);
             Canvas.ForceUpdateCanvases();
-            if (faction)
+            if (page != "CapitalShip")
             {
                 ContentEditorNavigation navigation = new();
                 navigation.Render(project.GetCatalogs());
-                SelectPage(navigation.Find("factions/Alliance"));
+                SelectPage(
+                    navigation.Find(page == "Faction" ? "factions/Alliance" : "missions/Diplomacy")
+                );
+                if (page.StartsWith("Mission", StringComparison.Ordinal))
+                    RenderSection(page == "Mission artwork" ? "General" : "Rules");
             }
             else
                 SelectRecord(
@@ -7642,10 +7704,16 @@ namespace Rebellion.Tests.ContentEditor.UI
             RectInt[] panels = scroll
                 .ContentRoot.GetComponentsInChildren<RawImage>()
                 .Where(image => image.name.StartsWith("TableRow", StringComparison.Ordinal))
+                .Where(image => image.transform.parent == scroll.ContentRoot)
                 .Select(image => UILayout.GetSourceRect(image.rectTransform))
+                .Where(rect => page != "Mission rules" || rect.x == 0)
+                .OrderBy(rect => rect.y)
                 .ToArray();
             Assert.That(panels, Is.Not.Empty);
             Assert.That(panels.All(panel => panel.xMin == 0), Is.True);
+            Assert.That(panels[0].y, Is.Zero);
+            for (int index = 1; index < panels.Length; index++)
+                Assert.That(panels[index].y - panels[index - 1].yMax, Is.EqualTo(12));
             Assert.That(
                 panels.All(panel => panel.xMax == Mathf.FloorToInt(scroll.ViewportWidth)),
                 Is.True

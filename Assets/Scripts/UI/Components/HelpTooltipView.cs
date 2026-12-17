@@ -12,6 +12,9 @@ public sealed class HelpTooltipView : MonoBehaviour, IPointerEnterHandler, IPoin
 
     [SerializeField]
     private TMP_InputField input;
+
+    [SerializeField]
+    private TMP_Text parentCaption;
     private HoverTooltip tooltip;
     private RectTransform surface;
     private Vector2 pointerPosition;
@@ -33,6 +36,12 @@ public sealed class HelpTooltipView : MonoBehaviour, IPointerEnterHandler, IPoin
         input = textInput;
         font = captionFont ?? textInput?.textComponent.font;
         tooltip?.Cancel();
+        if (parentCaption != null)
+        {
+            parentCaption.OnPreRenderText -= AlignWithCaption;
+            parentCaption.OnPreRenderText += AlignWithCaption;
+            PositionBeside(parentCaption);
+        }
     }
 
     /// <summary>
@@ -70,14 +79,33 @@ public sealed class HelpTooltipView : MonoBehaviour, IPointerEnterHandler, IPoin
     /// <param name="top">The caption's vertical offset in the marker parent.</param>
     public void PositionBeside(TMP_Text caption, int left = 0, int top = 0)
     {
+        caption.ForceMeshUpdate(ignoreActiveState: true);
+        PlaceBeside(caption, left, top);
+    }
+
+    /// <summary>
+    /// Uses the final line geometry after a caption has been measured or resized.
+    /// </summary>
+    /// <param name="textInfo">The rendered caption.</param>
+    private void AlignWithCaption(TMP_TextInfo textInfo) =>
+        PlaceBeside(textInfo.textComponent, 0, 0);
+
+    /// <summary>
+    /// Places the marker in top-left coordinates at the end of the first line.
+    /// </summary>
+    /// <param name="caption">The measured caption.</param>
+    /// <param name="left">The caption's left inset.</param>
+    /// <param name="top">The caption's top inset.</param>
+    private void PlaceBeside(TMP_Text caption, int left, int top)
+    {
         RectTransform marker = (RectTransform)transform;
         int size = Mathf.RoundToInt(marker.rect.width);
-        caption.ForceMeshUpdate(ignoreActiveState: true);
+        Rect bounds = caption.rectTransform.rect;
         bool hasLine = caption.textInfo.lineCount > 0;
         TMP_LineInfo line = hasLine ? caption.textInfo.lineInfo[0] : default;
-        float end = hasLine ? line.maxAdvance : caption.preferredWidth;
+        float end = hasLine ? line.maxAdvance - bounds.xMin : caption.preferredWidth;
         float center = hasLine
-            ? -(line.ascender + line.descender) * 0.5f
+            ? bounds.yMax - (line.ascender + line.descender) * 0.5f
             : caption.fontSize * 0.55f;
         UILayout.SetSourceRect(
             marker,
@@ -113,7 +141,12 @@ public sealed class HelpTooltipView : MonoBehaviour, IPointerEnterHandler, IPoin
     /// <summary>
     /// Releases the presentation owned by this hover surface.
     /// </summary>
-    private void OnDestroy() => tooltip?.Destroy();
+    private void OnDestroy()
+    {
+        if (parentCaption != null)
+            parentCaption.OnPreRenderText -= AlignWithCaption;
+        tooltip?.Destroy();
+    }
 
     /// <summary>
     /// Resolves the current explanation and canvas-space anchor after the hover delay.

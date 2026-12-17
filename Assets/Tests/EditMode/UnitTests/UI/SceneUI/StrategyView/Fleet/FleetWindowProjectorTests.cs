@@ -117,6 +117,26 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Fleet
         }
 
         [Test]
+        public void Build_DisabledAndRepairedHyperdrive_UpdatesFleetRowShipRowAndDetailCard()
+        {
+            _capitalShip.Hyperdrive = 80;
+            _capitalShip.Hyperdrives.Single().CurrentHealth = 0;
+            Assert.IsTrue(_session.ToggleFleetExpanded(0));
+
+            FleetWindowRenderData stranded = _projector.Build(_session, _window, true);
+            Texture badge = stranded.FleetRows[0].DisabledHyperdriveBadgeTexture;
+            Assert.IsNotNull(badge);
+            Assert.AreSame(badge, stranded.FleetRows[1].DisabledHyperdriveBadgeTexture);
+            Assert.AreSame(badge, stranded.DetailItems.Single().DisabledHyperdriveBadgeTexture);
+
+            _capitalShip.Hyperdrives.Single().CurrentHealth = null;
+            FleetWindowRenderData repaired = _projector.Build(_session, _window, true);
+            Assert.IsNull(repaired.FleetRows[0].DisabledHyperdriveBadgeTexture);
+            Assert.IsNull(repaired.FleetRows[1].DisabledHyperdriveBadgeTexture);
+            Assert.IsNull(repaired.DetailItems.Single().DisabledHyperdriveBadgeTexture);
+        }
+
+        [Test]
         public void Build_CompositeFleet_ReturnsCompleteCapitalShipPresentation()
         {
             FleetWindowRenderData data = _projector.Build(_session, _window, true);

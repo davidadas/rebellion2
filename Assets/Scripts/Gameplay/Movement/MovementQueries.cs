@@ -1314,11 +1314,23 @@ namespace Rebellion.Gameplay
                 return true;
 
             // Ships designed without a drive rating retain the strategic travel fallback.
-            if (unit is CapitalShip ship)
-                return !HasDisabledHyperdrives(ship.Components);
-            if (unit is Starfighter fighter)
-                return !HasDisabledHyperdrives(fighter.Components);
-            return CanFleetTravel((Fleet)unit, requireWorkingHyperdrive: false);
+            return !HasDisabledHyperdrives(unit);
+        }
+
+        /// <summary>
+        /// Determines whether loss of every rated drive strands a ship or one of a fleet's ready ships.
+        /// </summary>
+        /// <param name="unit">The ship or fleet to check.</param>
+        /// <returns>True when disabled hyperdrives prevent departure.</returns>
+        public static bool HasDisabledHyperdrives(IMovable unit)
+        {
+            return unit switch
+            {
+                CapitalShip ship => HasDisabledHyperdrives(ship.Components),
+                Starfighter fighter => HasDisabledHyperdrives(fighter.Components),
+                Fleet fleet => !CanFleetTravel(fleet, requireWorkingHyperdrive: false),
+                _ => false,
+            };
         }
 
         /// <summary>

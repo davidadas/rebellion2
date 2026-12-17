@@ -383,9 +383,19 @@ namespace Rebellion.Tests.ContentEditor.Integration
             navigation.Render(project.GetCatalogs());
             SelectPage(navigation.Find("factions/Empire"));
 
-            view.GetComponentsInChildren<Button>()
-                .Single(button => button.name == "MissionsTab")
-                .onClick.Invoke();
+            Button missions = view.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "MissionsTab");
+            Button[] tabs = missions
+                .transform.parent.GetComponentsInChildren<Button>()
+                .OrderByDescending(button => ((RectTransform)button.transform).anchoredPosition.y)
+                .ThenBy(button => ((RectTransform)button.transform).anchoredPosition.x)
+                .ToArray();
+            Assert.That(
+                tabs.Skip(tabs.Length - 3)
+                    .Select(tab => tab.GetComponentInChildren<TMP_Text>().text),
+                Is.EqualTo(new[] { "Interfaces", "Missions", "Advanced" })
+            );
+            missions.onClick.Invoke();
 
             ContentEditorRecordRowView selected =
                 view.GetComponentsInChildren<ContentEditorRecordRowView>()
@@ -760,6 +770,21 @@ namespace Rebellion.Tests.ContentEditor.Integration
                 .onClick.Invoke();
             TMP_Dropdown outcomes = view.GetComponentsInChildren<TMP_Dropdown>()
                 .Single(dropdown => dropdown.name == "CollectionSelection");
+            var scroll = outcomes.GetComponentInParent<ScrollAreaLayout>().ScrollArea;
+            RectInt[] panels = scroll
+                .ContentRoot.GetComponentsInChildren<RawImage>()
+                .Where(image => image.name.StartsWith("TableRow", StringComparison.Ordinal))
+                .Select(image => UILayout.GetSourceRect(image.rectTransform))
+                .OrderBy(panel => panel.y)
+                .ToArray();
+            Assert.That(panels.Length, Is.EqualTo(2));
+            Assert.That(
+                panels.All(panel =>
+                    panel.x == 0 && panel.width == Mathf.FloorToInt(scroll.ViewportWidth)
+                ),
+                Is.True
+            );
+            Assert.That(panels[1].y - panels[0].yMax, Is.EqualTo(12));
             outcomes.value = outcomes.options.FindIndex(option => option.text == "Failed");
             view.GetComponentsInChildren<Button>()
                 .Single(button => button.name == "CustomizeEspionageReport")

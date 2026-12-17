@@ -41,6 +41,39 @@ namespace Rebellion.Tests.UI.Components
         }
 
         [Test]
+        public void SetCroppedImage_WideArtwork_CentersVisiblePixelsWithoutStretching()
+        {
+            UILayout.SetCroppedImage(
+                _image,
+                _texture,
+                new RectInt(45, 30, 360, 120),
+                new RectInt(20, 10, 90, 80)
+            );
+
+            Assert.AreEqual(new Rect(0.1f, 30f / 225, 0.8f, 120f / 225), _image.uvRect);
+            Assert.AreEqual(
+                new RectInt(20, 35, 90, 30),
+                UILayout.GetSourceRect(_image.rectTransform)
+            );
+        }
+
+        [Test]
+        public void SetCroppedImage_TallArtwork_CentersAndFitsByHeight()
+        {
+            UILayout.SetCroppedImage(
+                _image,
+                _texture,
+                new RectInt(180, 20, 90, 180),
+                new RectInt(26, 20, 96, 32)
+            );
+
+            Assert.AreEqual(
+                new RectInt(66, 20, 16, 32),
+                UILayout.GetSourceRect(_image.rectTransform)
+            );
+        }
+
+        [Test]
         public void ApplySourceLayout_WindowCoordinates_PreservesTheChildPositionWhenItsParentMoves()
         {
             GameObject window = new("Window", typeof(RectTransform));

@@ -1052,7 +1052,7 @@ public static class OptionsMenuPrefabBuilder
         SetSourceRect((RectTransform)jumpToBindings.transform, 225, 5, 107, 20);
         AssignReference(view, "_jumpToBindings", jumpToBindings);
 
-        string[] speedLabels = { "Pan speed", "Orbit speed", "Pan boost", "Zoom speed" };
+        string[] speedLabels = { "Pan speed", "Orbit speed", "Pan & orbit boost", "Zoom speed" };
         NormalizedSliderView[] sliders = new NormalizedSliderView[speedLabels.Length];
         TextMeshProUGUI[] values = new TextMeshProUGUI[speedLabels.Length];
         int[] columns = { 0, 1, 1, 0 };

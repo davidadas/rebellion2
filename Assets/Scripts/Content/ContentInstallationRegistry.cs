@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using Rebellion.Util.IO;
 using UnityEngine;
 
@@ -66,9 +68,51 @@ internal sealed class ContentInstallationRegistry
     internal static IEnumerable<string> GetRetainedReleaseFolders(string contentRoot)
     {
         string root = Path.Combine(GetStateRoot(contentRoot), "retained");
-        return Directory.Exists(root)
-            ? Directory.EnumerateDirectories(root)
+        return GetRetainedReleaseCopies(root).Select(copies => copies.First());
+    }
+
+    /// <summary>
+    /// Groups retained releases with the most recently published copy first. A numbered
+    /// sibling supersedes a locked folder without exposing two versions of the same release.
+    /// </summary>
+    /// <param name="root">The retained release directory.</param>
+    /// <param name="release">An exact release key, or null for all retained releases.</param>
+    /// <returns>Copies grouped by release key, with unrelated directory names left intact.</returns>
+    internal static IEnumerable<IGrouping<string, string>> GetRetainedReleaseCopies(
+        string root,
+        string release = null
+    )
+    {
+        IEnumerable<string> folders = Directory.Exists(root)
+            ? Directory.EnumerateDirectories(root, release + "*")
             : Enumerable.Empty<string>();
+        return folders
+            .OrderByDescending(path => Path.GetExtension(path), StringComparer.Ordinal)
+            .GroupBy(
+                path =>
+                    Regex.Replace(Path.GetFileName(path), @"\A([A-F0-9]{64})\.[0-9]{8}\z", "$1"),
+                StringComparer.Ordinal
+            )
+            .Where(copies => release == null || copies.Key == release);
+    }
+
+    /// <summary>
+    /// Names the next verified copy when the current folder is locked. Fixed-width suffixes
+    /// preserve publication order independently of filesystem timestamps.
+    /// </summary>
+    /// <param name="current">The current managed release folder.</param>
+    /// <returns>A higher-priority sibling of the locked release.</returns>
+    internal static string NextRetainedReleaseFolder(string current)
+    {
+        string suffix = Path.GetExtension(current);
+        int generation =
+            suffix.Length == 0 ? 0 : int.Parse(suffix[1..], CultureInfo.InvariantCulture);
+        if (generation == 99_999_999)
+            throw new IOException("No more retained copies can be published for this release.");
+        return Path.ChangeExtension(
+            current,
+            (generation + 1).ToString("D8", CultureInfo.InvariantCulture)
+        );
     }
 
     /// <summary>

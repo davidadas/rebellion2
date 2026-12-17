@@ -382,6 +382,17 @@ when the active installation has a different version. For exported derived packs
 inherited releases available there or installed. Older derived packs without these version
 declarations continue to resolve their parents by ID.
 The mod manager retains intact replaced or removed releases for exact-version loading.
+If you reinstall and remove the same release, saves use the newly verified copy.
+If another program has the older copy open, the manager stores the verified copy beside it.
+Saves can use that copy immediately, even while the older one is locked.
+The manager keeps any different files from the previous copy in recovery.
+
+In the mod manager's **Library**, select **Clean up…** to see how much space you can free.
+Confirm to delete cached ZIPs and redundant backups. The manager compares each backup with
+another copy of the same release and keeps at least one copy of each distinct set of files.
+Cleanup skips read-only and locked files and leaves installed content and `Mods/.versions` alone.
+Canceling stops further work. Files already removed stay removed.
+If you reinstall a mod later, you may need to download or import its ZIP again.
 
 ## Officer trait modifiers
 

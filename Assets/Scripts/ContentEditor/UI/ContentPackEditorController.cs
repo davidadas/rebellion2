@@ -344,11 +344,11 @@ public sealed class ContentPackEditorController : MonoBehaviour
     /// <summary>
     /// Resolves preview media while rejecting results from closed projects and superseded requests.
     /// </summary>
-    /// <param name="field">The authored media field.</param>
+    /// <param name="mediaType">The type of asset to preview.</param>
     /// <param name="address">The selected content address or directory item.</param>
     /// <param name="resolution">The chosen fullscreen video resolution, if applicable.</param>
     private async void PreviewMedia(
-        ContentPackEditorField field,
+        ContentPackEditorMediaType mediaType,
         string address,
         Vector2Int? resolution
     )
@@ -358,9 +358,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
         int request = audioPreviewRequest;
         try
         {
-            if (!field.IsMediaDirectory)
-                address = field.GetMediaAddress(address);
-            if (field.MediaType == ContentPackEditorMediaType.Image)
+            if (mediaType == ContentPackEditorMediaType.Image)
             {
                 Texture2D texture = assets.GetTexture(address);
                 if (texture == null)
@@ -373,7 +371,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
                     OpenAssetLocation(ResolveArtworkAddress(address))
                 );
             }
-            else if (field.MediaType == ContentPackEditorMediaType.Model)
+            else if (mediaType == ContentPackEditorMediaType.Model)
             {
                 string model =
                     assets.ResolveFile(address, ".glb")
@@ -382,11 +380,11 @@ public sealed class ContentPackEditorController : MonoBehaviour
                     );
                 await view.ShowModelPreviewAsync(assets, address, OpenAssetLocation(model));
             }
-            else if (field.MediaType == ContentPackEditorMediaType.Video && resolution is { } size)
+            else if (mediaType == ContentPackEditorMediaType.Video && resolution is { } size)
             {
                 view.ShowVideoPreview(assets.GetVideoUrl(address), size);
             }
-            else if (field.MediaType == ContentPackEditorMediaType.Audio)
+            else if (mediaType == ContentPackEditorMediaType.Audio)
             {
                 if (
                     previewAudioAddress == address
@@ -418,10 +416,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
         {
             if (
                 this != null
-                && (
-                    field.MediaType != ContentPackEditorMediaType.Audio
-                    || request == audioPreviewRequest
-                )
+                && (mediaType != ContentPackEditorMediaType.Audio || request == audioPreviewRequest)
             )
             {
                 audioPreviewLoading = false;
