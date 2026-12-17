@@ -118,7 +118,7 @@ namespace Rebellion.Tests.Gameplay
                 MaxSquadronSize = 12,
                 CurrentSquadronSize = 12,
             };
-            game.AttachNode(fighter, target);
+            game.AttachNode(fighter, carrier);
             HashSet<ISceneNode> departures = new() { raider, fighter };
             if (carrierDeparts)
                 departures.Add(carrier);
