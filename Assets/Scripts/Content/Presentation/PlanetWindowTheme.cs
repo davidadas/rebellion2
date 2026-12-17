@@ -26,7 +26,7 @@ public class UnitTileIcons
 
     public string FleetConstructionLargeImagePath { get; set; }
 
-    public string FleetDisabledHyperdriveBadgeImagePath { get; set; }
+    public string FleetDisabledIconImagePath { get; set; }
 
     public string FleetStarfightersBadgeImagePath { get; set; }
 

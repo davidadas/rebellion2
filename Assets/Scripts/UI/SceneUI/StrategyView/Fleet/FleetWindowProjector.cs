@@ -467,7 +467,7 @@ internal sealed class FleetWindowProjector
         IMovable unit
     ) =>
         MovementQueries.HasDisabledHyperdrives(unit)
-            ? uiContext.GetTexture(icons?.FleetDisabledHyperdriveBadgeImagePath)
+            ? uiContext.GetTexture(icons?.FleetDisabledIconImagePath)
             : null;
 
     /// <summary>
