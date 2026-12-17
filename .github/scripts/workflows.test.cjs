@@ -119,12 +119,11 @@ test('default-branch tests validate the pinned pack and check full coverage', ()
   assert.equal(gameci.with.testMode, "${{ inputs.core_only && 'all' || 'playmode' }}");
   assert.equal(gameci.env.GAME_CI_COVERAGE_ENABLED, "${{ inputs.media_sha != '' && 'true' || 'false' }}");
   assert.equal(gameci.with.coverageEnabled, undefined);
-  assert.equal(steps.find(step => step.id === 'shipped-tests').if, "inputs.media_sha != ''");
   for (const [shard, category, directory] of [
     [core, '!^RequiresMedia$', 'artifacts/editmode-core'],
     [media, '^RequiresMedia$', 'artifacts/editmode-media'],
   ]) {
-    assert.equal(shard.if, "!cancelled() && steps.shipped-tests.outcome == 'success'");
+    assert.equal(shard.if, "!cancelled() && inputs.media_sha != '' && steps.unity-tests.outcome != 'skipped'");
     assert.equal(shard.with.testMode, 'editmode');
     assert.equal(shard.with.customParameters.split('-testCategory ')[1].split(' ')[0], category);
     assert.equal(shard.with.artifactsPath, directory);
@@ -136,6 +135,20 @@ test('default-branch tests validate the pinned pack and check full coverage', ()
   assert.equal(steps.find(step => step.name === 'Check coverage threshold').if, "inputs.media_sha != ''");
   assert.equal(runner.env.UNITY_VERSION, ci.env.UNITY_VERSION);
   assert.equal(runner.env.UNITY_IMAGE_VERSION, ci.env.UNITY_IMAGE_VERSION);
+});
+
+test('Unity artifacts contain only the expected NUnit reports for each suite', () => {
+  const { env, steps } = runner.jobs.test;
+  const play = 'artifacts/playmode-results.xml';
+  assert.deepEqual(env.CORE_RESULT_FILES.split('\n'), [play, 'artifacts/editmode-results.xml']);
+  assert.deepEqual(env.SHIPPED_PACK_RESULT_FILES.split('\n'), [
+    play, 'artifacts/editmode-core/editmode-results.xml', 'artifacts/editmode-media/editmode-results.xml',
+  ]);
+  const summary = steps.find(step => step.name === 'Verify and summarize test results');
+  const upload = steps.find(step => step.uses === 'actions/upload-artifact@v4');
+  assert.equal(upload.with.path, '${{ inputs.core_only && env.CORE_RESULT_FILES || env.SHIPPED_PACK_RESULT_FILES }}');
+  assert.equal(summary.env.RESULT_FILES, upload.with.path);
+  assert.equal(upload.if, "!cancelled() && steps.unity-tests.outcome != 'skipped'");
 });
 
 test('local and CI coverage include every assembly extracted from the game runtime', () => {

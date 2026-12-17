@@ -50,6 +50,14 @@ jobs:
     name: Test
     runs-on: ubuntu-latest
     environment: production
+    env:
+      CORE_RESULT_FILES: |-
+        artifacts/playmode-results.xml
+        artifacts/editmode-results.xml
+      SHIPPED_PACK_RESULT_FILES: |-
+        artifacts/playmode-results.xml
+        artifacts/editmode-core/editmode-results.xml
+        artifacts/editmode-media/editmode-results.xml
 
     steps:
       - name: Validate suite inputs
@@ -257,13 +265,6 @@ jobs:
           path: ${{ runner.temp }}/unity-tooling-image.tar.zst
           key: ${{ steps.unity-image-cache.outputs.cache-primary-key }}
 
-      - name: Record shipped-pack test memory
-        if: inputs.media_sha != ''
-        id: shipped-tests
-        run: |
-          mkdir "$RUNNER_TEMP/unity-memory"
-          bash .github/scripts/observe-unity-memory.sh "$RUNNER_TEMP/unity-memory" > "$RUNNER_TEMP/unity-memory/observer.log" 2>&1 &
-
       - name: Run Unity Tests
         id: unity-tests
         uses: game-ci/unity-test-runner@v4
@@ -285,7 +286,7 @@ jobs:
           cliVersion: ${{ env.UNITY_TEST_CLI_VERSION }}
 
       - name: Run EditMode tests (core)
-        if: "!cancelled() && steps.shipped-tests.outcome == 'success'"
+        if: "!cancelled() && inputs.media_sha != '' && steps.unity-tests.outcome != 'skipped'"
         uses: game-ci/unity-test-runner@v4
         env: *unity-test-env
         with:
@@ -302,7 +303,7 @@ jobs:
           cliVersion: ${{ env.UNITY_TEST_CLI_VERSION }}
 
       - name: Run EditMode tests (media)
-        if: "!cancelled() && steps.shipped-tests.outcome == 'success'"
+        if: "!cancelled() && inputs.media_sha != '' && steps.unity-tests.outcome != 'skipped'"
         uses: game-ci/unity-test-runner@v4
         env: *unity-test-env
         with:
@@ -318,31 +319,11 @@ jobs:
           checkName: EditMode results (media)
           cliVersion: ${{ env.UNITY_TEST_CLI_VERSION }}
 
-      - name: Report shipped-pack test memory
-        if: "!cancelled() && steps.shipped-tests.outcome == 'success'"
-        run: |
-          memory="$RUNNER_TEMP/unity-memory"
-          touch "$memory/stop"
-          for attempt in {1..10}; do
-            [[ -e "$memory/done" ]] && break
-            sleep 1
-          done
-          {
-            echo '### Unity container memory'
-            for suite in playmode editmode-core editmode-media; do
-              if [[ -s "$memory/$suite" ]]; then
-                cat "$memory/$suite"
-              else
-                echo "- $suite: memory diagnostics unavailable."
-              fi
-            done
-          } | tee -a "$GITHUB_STEP_SUMMARY"
-
       - name: Verify and summarize test results
-        if: "!cancelled() && (steps.unity-tests.outcome == 'success' || steps.unity-tests.outcome == 'failure')"
+        if: &tests-ran "!cancelled() && steps.unity-tests.outcome != 'skipped'"
         env:
           TEST_RUN_NAME: ${{ inputs.media_sha != '' && 'Full test suite' || 'Core test suite' }}
-          EDITMODE_SUITES: ${{ inputs.core_only && 'editmode' || 'editmode-core editmode-media' }}
+          RESULT_FILES: &result-files ${{ inputs.core_only && env.CORE_RESULT_FILES || env.SHIPPED_PACK_RESULT_FILES }}
         run: |
           python3 - <<'EOF'
           import os
@@ -352,9 +333,8 @@ jobs:
 
           summary = f"### {os.environ['TEST_RUN_NAME']} execution\n\n"
           complete = True
-          for mode in ["playmode", *os.environ["EDITMODE_SUITES"].split()]:
-              path = Path("artifacts") / (f"{mode}/editmode-results.xml" if mode.startswith("editmode-")
-                                          else f"{mode}-results.xml")
+          for path in map(Path, os.environ["RESULT_FILES"].splitlines()):
+              mode = path.stem.removesuffix("-results") if path.parent.name == "artifacts" else path.parent.name
               if not path.is_file() or not path.stat().st_size:
                   complete = False
                   summary += f"**{mode}:** no result file was produced.\n\n"
@@ -399,11 +379,11 @@ jobs:
           EOF
 
       - name: Upload Unity test results
-        if: ${{ !cancelled() && hashFiles('artifacts/**/*mode-results.xml') != '' }}
+        if: *tests-ran
         uses: actions/upload-artifact@v4
         with:
           name: ${{ inputs.media_sha != '' && 'unity-test-results' || 'core-unity-test-results' }}
-          path: artifacts/**/*mode-results.xml
+          path: *result-files
           retention-days: 7
 
       - uses: actions/setup-dotnet@v4
