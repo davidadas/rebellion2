@@ -8,6 +8,7 @@ using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.PlayerRequests;
 using Rebellion.Game.Results;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 using Rebellion.Multiplayer;
@@ -26,18 +27,21 @@ namespace Rebellion.Tests.Multiplayer.Tactical
     [TestFixture]
     public sealed partial class MultiplayerTacticalDriverTests
     {
-        [TestCase(0, false, true, false)]
-        [TestCase(1, false, true, false)]
-        [TestCase(2, false, false, false)]
-        [TestCase(0, true, false, false)]
-        [TestCase(0, true, false, true)]
-        [TestCase(0, false, true, true)]
+        [TestCase(0, false, true, null)]
+        [TestCase(1, false, true, null)]
+        [TestCase(2, false, false, null)]
+        [TestCase(0, true, false, null)]
+        [TestCase(0, true, false, HardpointWeaponType.None)]
+        [TestCase(0, false, true, HardpointWeaponType.None)]
+        [TestCase(0, true, false, HardpointWeaponType.IonCannon)]
+        [TestCase(0, false, true, HardpointWeaponType.IonCannon)]
+        [TestCase(0, true, true, HardpointWeaponType.Turbolaser)]
         [Category("RequiresMedia")]
-        public void Begin_WithoutOperationalWeapons_RequiresAnExitForManualCombat(
+        public void Begin_WithoutHullDamage_RequiresAnExitForManualCombat(
             int disabledFleets,
             bool blockade,
             bool canTakeCommand,
-            bool disarmedWarship
+            HardpointWeaponType? warshipWeapon
         )
         {
             var data = TestContent.Data;
@@ -58,18 +62,31 @@ namespace Rebellion.Tests.Multiplayer.Tactical
                     var game = simulation.Game;
                     var fleet = game.GetSceneNodeByInstanceID<Fleet>("fleet-0-" + id);
                     var original = fleet.GetChildren<CapitalShip>().Single();
-                    bool disableWeapons = disarmedWarship && id == "FNEMP1";
+                    bool hasWarship = warshipWeapon.HasValue && id == "FNEMP1";
                     string shipType =
                         id == "FNALL1" ? "ALCS004"
-                        : disableWeapons ? "CSEM006"
+                        : hasWarship ? "CSEM006"
                         : "CSEM002";
                     var ship = units.Create<CapitalShip>(shipType, id);
                     ship.InstanceID = fleet.InstanceID + "-ship";
                     ship.CurrentHullStrength = ship.MaxHullStrength;
-                    Assert.AreEqual(disableWeapons, ship.GetHardpoints().Count > 0);
-                    if (disableWeapons)
+                    Assert.AreEqual(hasWarship, ship.GetHardpoints().Count > 0);
+                    if (hasWarship)
+                    {
                         foreach (var mount in ship.GetHardpoints())
-                            mount.CurrentHealth = 0;
+                            if (!mount.Banks.Any(bank => bank.WeaponType == warshipWeapon))
+                                mount.CurrentHealth = 0;
+                        HardpointWeaponType[] expectedWeapons =
+                            warshipWeapon == HardpointWeaponType.None
+                                ? Array.Empty<HardpointWeaponType>()
+                                : new[] { warshipWeapon.Value };
+                        CollectionAssert.AreEqual(
+                            expectedWeapons,
+                            ship.Components.EnumerateWeaponBanks()
+                                .Select(pair => pair.Bank.WeaponType)
+                                .Distinct()
+                        );
+                    }
                     if (index < disabledFleets)
                         foreach (var drive in ship.Hyperdrives)
                             drive.CurrentHealth = 0;
@@ -100,7 +117,8 @@ namespace Rebellion.Tests.Multiplayer.Tactical
             {
                 peers.Begin(MultiplayerRole.Host);
                 var battle = peers.HostDriver.Session;
-                Assert.IsTrue(
+                Assert.AreEqual(
+                    !blockade && disabledFleets < 2,
                     battle.CanWithdraw(CombatSide.Attacker)
                         || battle.CanWithdraw(CombatSide.Defender)
                 );

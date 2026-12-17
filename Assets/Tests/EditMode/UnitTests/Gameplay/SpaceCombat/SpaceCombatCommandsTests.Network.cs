@@ -311,10 +311,12 @@ namespace Rebellion.Tests.Gameplay
             );
         }
 
-        [TestCase(false)]
-        [TestCase(true)]
+        [TestCase(false, false)]
+        [TestCase(true, false)]
+        [TestCase(false, true)]
         public void TryCompleteNetworkTacticalCombat_UnavailableCarrier_RejectsBeforeApplyingSquadronLoss(
-            bool carrierDestroyed
+            bool carrierDestroyed,
+            bool carrierStranded
         )
         {
             (GameRoot game, SpaceCombatCommands commands, CapitalShip attacker) =
@@ -323,8 +325,32 @@ namespace Rebellion.Tests.Gameplay
             Planet planet = attacker.GetParentOfType<Planet>();
             CreateDeploymentFighter(game, planet, "FNEMP1", "landing-fighter", "SFEM01");
             Starfighter fighter = game.GetSceneNodeByInstanceID<Starfighter>("landing-fighter");
+            if (carrierStranded)
+            {
+                CreatePlanet(game, "network-home", "FNEMP1");
+                fighter.Hyperdrive = 60;
+            }
             TacticalCombatSession battle = AdmitNetworkBattle(commands);
-            SpaceCombatResult outcome = FinishNetworkBattle(game, battle);
+            SpaceCombatResult outcome;
+            if (carrierStranded)
+            {
+                Assert.IsTrue(battle.BeginWithdrawal(battle.PlayerSide));
+                for (int frame = 0; frame < 6000 && !battle.IsComplete; frame++)
+                    battle.Advance(50);
+                Assert.IsTrue(battle.IsComplete);
+                outcome = battle.CaptureSynchronizedResult();
+                Assert.That(outcome.WithdrawnUnitInstanceIDs, Does.Contain(attacker.InstanceID));
+                Assert.That(outcome.WithdrawnUnitInstanceIDs, Does.Contain(fighter.InstanceID));
+                string driveId = attacker.Hyperdrives.Single().ComponentID;
+                outcome
+                    .ShipDamage.Single(row => row.ShipInstanceID == attacker.InstanceID)
+                    .ComponentDamage.Single(component => component.ComponentID == driveId)
+                    .CurrentHealth = 0;
+            }
+            else
+            {
+                outcome = FinishNetworkBattle(game, battle);
+            }
             var landing = outcome.FighterLosses.Single(row =>
                 row.FighterInstanceID == fighter.InstanceID
             );
@@ -341,6 +367,7 @@ namespace Rebellion.Tests.Gameplay
                 commands.TryCompleteNetworkTacticalCombat(_networkBattleID, outcome, out _)
             );
             Assert.AreEqual(12, fighter.CurrentSquadronSize);
+            Assert.AreEqual(1000, attacker.CurrentHullStrength);
             Assert.IsTrue(commands.HasPendingDecision);
             Assert.AreSame(planet, fighter.GetParent());
         }

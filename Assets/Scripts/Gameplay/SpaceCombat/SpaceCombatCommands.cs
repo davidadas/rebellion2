@@ -92,7 +92,7 @@ namespace Rebellion.Gameplay
                 return false;
 
             // In a shared battle neither player can use the solo immediate-result action.
-            // Leave Fight available if an unarmed encounter has no exit for either side.
+            // Leave Fight available if neither side can damage hulls or withdraw.
             if (
                 _game.Metadata?.IsMultiplayer == true
                 && !roster.Units.Any(entry =>
@@ -100,12 +100,8 @@ namespace Rebellion.Gameplay
                     {
                         CapitalShip { CanDestroyPlanets: true } station =>
                             station.ManufacturingStatus == ManufacturingStatus.Complete,
-                        CapitalShip ship => ship
-                            .Components.EnumerateWeaponBanks()
-                            .Any(pair => pair.Bank.VolleyDamage > 0),
-                        Starfighter fighter => fighter
-                            .Components.EnumerateWeaponBanks()
-                            .Any(pair => pair.Bank.VolleyDamage > 0),
+                        CapitalShip ship => HasHullDamagingBank(ship.Components),
+                        Starfighter fighter => HasHullDamagingBank(fighter.Components),
                         _ => false,
                     }
                 )
@@ -120,6 +116,20 @@ namespace Rebellion.Gameplay
             }
             return true;
         }
+
+        /// <summary>
+        /// Checks for an operational weapon bank able to damage a hull.
+        /// </summary>
+        /// <param name="components">The participant's installed equipment.</param>
+        /// <returns>Whether any operational bank delivers positive hull damage.</returns>
+        private static bool HasHullDamagingBank(ShipComponentCollection components) =>
+            components
+                .EnumerateWeaponBanks()
+                .Any(pair =>
+                    pair.Bank.WeaponType
+                        is not (HardpointWeaponType.None or HardpointWeaponType.IonCannon)
+                    && pair.Bank.VolleyDamage > 0
+                );
 
         /// <summary>
         /// Captures the active encounter and the campaign forces awaiting its result.
@@ -278,10 +288,9 @@ namespace Rebellion.Gameplay
                 throw new InvalidOperationException(
                     "The tactical encounter is not ready to commit."
                 );
-            return ImportTacticalResult(
-                BindTacticalResult(session.CaptureResult()),
-                session.ImmediateResultRequested
-            );
+            SpaceCombatResult result = BindTacticalResult(session.CaptureResult());
+            SpaceCombatWithdrawalResolver.ReconcileTacticalDepartures(result);
+            return ImportTacticalResult(result, session.ImmediateResultRequested);
         }
 
         /// <summary>
@@ -328,10 +337,11 @@ namespace Rebellion.Gameplay
             try
             {
                 result = BindTacticalResult(captured, validateNetwork: true);
-                recoveryMoves = PlanFighterRecovery(
-                    result,
-                    _queries.ResolveCombatPlanet(_pendingDecision)
-                );
+                Planet planet = _queries.ResolveCombatPlanet(_pendingDecision);
+                // Validate the reported berths before drive losses can erase a landing.
+                recoveryMoves = PlanFighterRecovery(result, planet);
+                if (SpaceCombatWithdrawalResolver.ReconcileTacticalDepartures(result))
+                    recoveryMoves = PlanFighterRecovery(result, planet);
             }
             catch (Exception error)
                 when (error
@@ -497,10 +507,7 @@ namespace Rebellion.Gameplay
                 if (withdrawn.Contains(unit.InstanceID))
                     result.WithdrawnUnits.Add(fighter);
             }
-            SpaceCombatWithdrawalResolver.ReconcileTacticalDepartures(result, withdrawn);
-            result.WithdrawnUnitInstanceIDs.AddRange(
-                captured.WithdrawnUnitInstanceIDs.Where(withdrawn.Contains)
-            );
+            result.WithdrawnUnitInstanceIDs.AddRange(captured.WithdrawnUnitInstanceIDs);
             return result;
         }
 

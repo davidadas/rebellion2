@@ -1741,7 +1741,7 @@ namespace Rebellion.AI
 
         /// <summary>
         /// Returns whether a completed hull can transfer from an idle or locally defending
-        /// fleet and reach the receiving fleet without abandoning local defense.
+        /// fleet for a transfer that preserves its defense and the receiving fleet's onward route.
         /// </summary>
         /// <param name="fleet">The potential donor fleet.</param>
         /// <param name="capitalShip">The hull to release, including its carried units.</param>
@@ -1769,16 +1769,19 @@ namespace Rebellion.AI
             )
                 return false;
 
+            Planet planet = fleet.GetParentOfType<Planet>();
+            Planet receivingPlanet = destinationFleet?.GetParentOfType<Planet>();
+            string targetPlanetId = destinationFleet?.Order?.TargetPlanetId;
             if (
                 destinationFleet != null
-                && !MovementQueries.CanStartTravel(
-                    capitalShip,
-                    destinationFleet.GetParentOfType<Planet>()
+                && (
+                    receivingPlanet?.InstanceID != planet?.InstanceID
+                    || !string.IsNullOrEmpty(targetPlanetId)
+                        && targetPlanetId != receivingPlanet?.InstanceID
                 )
+                && MovementQueries.HasDisabledHyperdrives(capitalShip.Components)
             )
                 return false;
-
-            Planet planet = fleet.GetParentOfType<Planet>();
             if (
                 !_assessment.IsOwnedPlanet(planet)
                 || fleet.GetOwnerInstanceID() != planet.GetOwnerInstanceID()
@@ -1795,7 +1798,7 @@ namespace Rebellion.AI
                 && destinationFleet != fleet
                 && destinationFleet.RoleType == FleetRoleType.Battle
                 && destinationFleet.GetOwnerInstanceID() == fleet.GetOwnerInstanceID()
-                && destinationFleet.GetParentOfType<Planet>() == planet
+                && receivingPlanet == planet
                 && destinationFleet.Movement == null
                 && !destinationFleet.IsInCombat
                 && destinationFleet.Order?.OrderType == FleetOrderType.Defend

@@ -74,10 +74,10 @@ namespace Rebellion.Tests.AI.Fleets
         }
 
         [TestCase(false, false, true)]
-        [TestCase(false, true, true)]
+        [TestCase(false, true, false)]
         [TestCase(true, false, true)]
         [TestCase(true, true, false)]
-        public void Execute_CapitalShipTransfer_RequiresDriveOnlyBetweenPlanets(
+        public void Execute_RemoteAttackReinforcement_RequiresWorkingDrive(
             bool remote,
             bool disabled,
             bool allowed
@@ -142,8 +142,11 @@ namespace Rebellion.Tests.AI.Fleets
                 Assert.IsNull(ship.Movement);
         }
 
-        [Test]
-        public void Execute_WithHeadquartersDefenseTransfer_ReparentsUnitToDefenseFleet()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Execute_WithHeadquartersDefenseTransfer_ReparentsUnitToDefenseFleet(
+            bool disabled
+        )
         {
             GameRoot game = AITestSceneBuilder.CreateFleetPlanningGame(
                 out Faction empire,
@@ -174,9 +177,13 @@ namespace Rebellion.Tests.AI.Fleets
                 TargetPlanetId = headquarters.InstanceID,
             };
             CapitalShip ship = AITestSceneBuilder.CreateCapitalShip("ship", empire.InstanceID);
-            game.AttachNode(sourceFleet, staging);
+            Planet assemblyPlanet = disabled ? headquarters : staging;
+            game.AttachNode(sourceFleet, assemblyPlanet);
             game.AttachNode(ship, sourceFleet);
-            game.AttachNode(targetFleet, staging);
+            game.AttachNode(targetFleet, assemblyPlanet);
+            if (disabled)
+                foreach (var drive in ship.Hyperdrives)
+                    drive.CurrentHealth = 0;
             game.AttachNode(
                 AITestSceneBuilder.CreateCapitalShip("anchor", empire.InstanceID, 1),
                 sourceFleet

@@ -1355,7 +1355,7 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="components">The ship's equipment.</param>
         /// <returns>Whether disabling the drives has stranded the ship.</returns>
-        private static bool HasDisabledHyperdrives(ShipComponentCollection components) =>
+        internal static bool HasDisabledHyperdrives(ShipComponentCollection components) =>
             components.GetHyperdriveRating(operationalOnly: true) == 0
             && components.GetHyperdriveRating(operationalOnly: false) > 0;
 

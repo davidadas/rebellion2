@@ -162,18 +162,16 @@ namespace Rebellion.Gameplay
 
         /// <summary>
         /// Resolves departing ships and their embarked squadrons against final drive health
-        /// before validating landings or applying any changes to the campaign.
+        /// before applying any changes to the campaign.
         /// </summary>
         /// <param name="result">The bound tactical outcome.</param>
-        /// <param name="departures">The tactical departures, updated to retain survivors.</param>
-        internal static void ReconcileTacticalDepartures(
-            SpaceCombatResult result,
-            ISet<string> departures
-        )
+        /// <returns>Whether a stranded departure changed the final outcome.</returns>
+        internal static bool ReconcileTacticalDepartures(SpaceCombatResult result)
         {
-            if (departures.Count == 0)
-                return;
+            if (result.WithdrawnUnitInstanceIDs.Count == 0)
+                return false;
 
+            var departures = result.WithdrawnUnitInstanceIDs.ToHashSet(StringComparer.Ordinal);
             HashSet<CapitalShip> stranded = new();
             foreach (ShipDamageResult damage in result.ShipDamage)
             {
@@ -190,7 +188,7 @@ namespace Rebellion.Gameplay
             }
 
             if (stranded.Count == 0)
-                return;
+                return false;
 
             foreach (FighterRecoveryResult recovery in result.FighterRecovery)
             {
@@ -204,6 +202,7 @@ namespace Rebellion.Gameplay
             }
 
             result.WithdrawnUnits.RemoveAll(unit => !departures.Contains(unit.GetInstanceID()));
+            result.WithdrawnUnitInstanceIDs.RemoveAll(id => !departures.Contains(id));
             if (
                 result.AttackerOutcome == SpaceCombatResult.SideOutcome.Withdrawn
                 && !result.WithdrawnUnits.Any(unit =>
@@ -218,6 +217,8 @@ namespace Rebellion.Gameplay
                 )
             )
                 result.DefenderOutcome = SpaceCombatResult.SideOutcome.Destroyed;
+
+            return true;
         }
 
         /// <summary>

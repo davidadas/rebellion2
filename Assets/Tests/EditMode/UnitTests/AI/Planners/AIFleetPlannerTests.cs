@@ -65,14 +65,16 @@ namespace Rebellion.Tests.AI.Fleets
             );
         }
 
-        [TestCase(false, 0, false)]
-        [TestCase(false, 1, false)]
-        [TestCase(false, 5, true)]
-        [TestCase(true, 3, true)]
-        [TestCase(true, 5, true)]
-        public void Plan_BombardmentDonorImprovesReadiness_OffersItsTransfer(
+        [TestCase(false, 0, false, false)]
+        [TestCase(false, 1, false, false)]
+        [TestCase(false, 5, false, true)]
+        [TestCase(true, 3, false, true)]
+        [TestCase(true, 5, false, true)]
+        [TestCase(true, 5, true, false)]
+        public void Plan_EligibleBombardmentDonor_OffersItsTransfer(
             bool assaultBlocked,
             int donorBombardment,
+            bool driveDisabled,
             bool expectedTransfer
         )
         {
@@ -82,6 +84,9 @@ namespace Rebellion.Tests.AI.Fleets
                 out Fleet receiver,
                 out CapitalShip donor
             );
+            if (driveDisabled)
+                foreach (var drive in donor.Hyperdrives)
+                    drive.CurrentHealth = 0;
             Planet target = context.Assessment.GetKnownPlanet(receiver.Order.TargetPlanetId);
             Assert.AreEqual(3, context.GetAttackDemand(target).RegimentCount);
             Assert.AreEqual(1, context.GetAttackDemand(target).OccupationRegimentCount);
