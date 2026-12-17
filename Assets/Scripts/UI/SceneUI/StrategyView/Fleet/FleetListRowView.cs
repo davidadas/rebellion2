@@ -28,6 +28,9 @@ public sealed class FleetListRowView : MonoBehaviour, IStrategyStatusDoubleClick
     private RawImage damagedOverlayImage;
 
     [SerializeField]
+    private RawImage disabledHyperdriveBadgeImage;
+
+    [SerializeField]
     private RawImage starfighterBadgeImage;
 
     [SerializeField]
@@ -161,6 +164,7 @@ public sealed class FleetListRowView : MonoBehaviour, IStrategyStatusDoubleClick
             enrouteOverlayImage.transform,
             damagedOverlayImage.transform
         );
+        UILayout.SetImageTexture(disabledHyperdriveBadgeImage, data.DisabledHyperdriveBadgeTexture);
         UILayout.SetImageTexture(starfighterBadgeImage, data.StarfighterBadgeTexture);
         UILayout.SetImageTexture(troopBadgeImage, data.TroopBadgeTexture);
         UILayout.SetImageTexture(personnelBadgeImage, data.PersonnelBadgeTexture);
@@ -304,6 +308,8 @@ public sealed class FleetListRowView : MonoBehaviour, IStrategyStatusDoubleClick
             throw new MissingReferenceException($"{name}/EnrouteOverlayImage is missing.");
         if (damagedOverlayImage == null)
             throw new MissingReferenceException($"{name}/DamagedOverlayImage is missing.");
+        if (disabledHyperdriveBadgeImage == null)
+            throw new MissingReferenceException($"{name}/DisabledHyperdriveBadgeImage is missing.");
         if (starfighterBadgeImage == null)
             throw new MissingReferenceException($"{name}/StarfighterBadgeImage is missing.");
         if (troopBadgeImage == null)

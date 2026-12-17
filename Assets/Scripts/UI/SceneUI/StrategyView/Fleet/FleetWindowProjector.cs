@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Rebellion.Game.Units;
+using Rebellion.Gameplay;
 using Rebellion.SceneGraph;
 using UnityEngine;
 
@@ -237,7 +238,12 @@ internal sealed class FleetWindowProjector
                     i,
                     showTreeBranch: expanded,
                     treeHasHorizontalBranch: expanded,
-                    treeContinuesBelow: expanded
+                    treeContinuesBelow: expanded,
+                    disabledHyperdriveBadgeTexture: GetDisabledHyperdriveBadge(
+                        uiContext,
+                        icons,
+                        fleet
+                    )
                 )
             );
 
@@ -287,7 +293,12 @@ internal sealed class FleetWindowProjector
                         treeHasHorizontalBranch: true,
                         treeContinuesAbove: true,
                         treeContinuesBelow: shipIndex < capitalShips.Count - 1,
-                        artworkLayerOrder: capitalShip.ArtworkLayerOrder
+                        artworkLayerOrder: capitalShip.ArtworkLayerOrder,
+                        disabledHyperdriveBadgeTexture: GetDisabledHyperdriveBadge(
+                            uiContext,
+                            shipIcons,
+                            capitalShip
+                        )
                     )
                 );
             }
@@ -391,6 +402,11 @@ internal sealed class FleetWindowProjector
                     entityFrameYOffset: FleetWindowRenderData.GetDetailEntityFrameYOffset(
                         session.ActiveTab
                     ),
+                    disabledHyperdriveBadgeTexture: GetDisabledHyperdriveBadge(
+                        uiContext,
+                        icons,
+                        capitalShip
+                    ),
                     starfighterBadgeTexture: GetBadgeTexture(
                         uiContext,
                         icons,
@@ -437,6 +453,22 @@ internal sealed class FleetWindowProjector
             _ => null,
         };
     }
+
+    /// <summary>
+    /// Resolves the hyperdrive indicator shared by the fleet tree and capital ship cards.
+    /// </summary>
+    /// <param name="uiContext">The current presentation context.</param>
+    /// <param name="icons">The unit owner's badge artwork.</param>
+    /// <param name="unit">The ship or fleet represented.</param>
+    /// <returns>The badge when disabled drives prevent departure.</returns>
+    private static Texture2D GetDisabledHyperdriveBadge(
+        UIContext uiContext,
+        UnitTileIcons icons,
+        IMovable unit
+    ) =>
+        MovementQueries.HasDisabledHyperdrives(unit)
+            ? uiContext.GetTexture(icons?.FleetDisabledIconImagePath)
+            : null;
 
     /// <summary>
     /// Resolves an optional fleet badge texture.
