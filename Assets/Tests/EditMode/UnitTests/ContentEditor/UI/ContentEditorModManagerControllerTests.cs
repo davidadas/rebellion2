@@ -827,10 +827,12 @@ namespace Rebellion.Tests.ContentEditor.UI
             );
         }
 
-        [TestCase(false)]
-        [TestCase(true)]
+        [TestCase(false, false)]
+        [TestCase(true, false)]
+        [TestCase(true, true)]
         public async Task Cleanup_LibraryPreview_RemovesCacheOnlyAfterConfirmationAsync(
-            bool approve
+            bool approve,
+            bool switchTabs
         )
         {
             string root = Path.Combine(folder, "cleanup", "Content");
@@ -855,6 +857,8 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .Single(button => button.name == "cleanupButton");
 
             cleanup.onClick.Invoke();
+            if (switchTabs)
+                controller.Show(false, refresh: false);
             await WaitForIdleAsync();
 
             Assert.That(File.Exists(archive), Is.True);
@@ -869,6 +873,8 @@ namespace Rebellion.Tests.ContentEditor.UI
                 Is.True
             );
             ClickDialog(approve ? "Clean up" : "Cancel");
+            if (switchTabs)
+                controller.Show(true, refresh: false);
             await WaitForIdleAsync();
 
             Assert.That(File.Exists(archive), Is.EqualTo(!approve));
@@ -882,6 +888,46 @@ namespace Rebellion.Tests.ContentEditor.UI
                         .text,
                     Does.StartWith("Freed ")
                 );
+        }
+
+        [Test]
+        public async Task Cleanup_ArchiveChangedBeforeConfirmation_ReportsSkippedDownloadAsync()
+        {
+            string archive = StartCleanupPreview();
+            await WaitForIdleAsync();
+            File.AppendAllText(archive, "new download");
+
+            ClickDialog("Clean up");
+            await WaitForIdleAsync();
+
+            Assert.That(File.Exists(archive), Is.True);
+            Assert.That(
+                view.ModManager.GetComponentsInChildren<TMP_Text>()
+                    .Single(text => text.name == "ManagerStatus")
+                    .text,
+                Does.StartWith("Freed 0 B").And.Contain("Some files changed")
+            );
+        }
+
+        [Test]
+        public async Task Cleanup_PreviewCanceled_DoesNotOfferDeletionAsync()
+        {
+            string archive = StartCleanupPreview();
+            controller.Cancel();
+            await WaitForIdleAsync();
+
+            Assert.That(File.Exists(archive), Is.True);
+            Assert.That(
+                view.GetComponentsInChildren<ActionDialogView>()
+                    .Any(dialog => dialog.name == "Confirmation"),
+                Is.False
+            );
+            Assert.That(
+                view.ModManager.GetComponentsInChildren<TMP_Text>()
+                    .Single(text => text.name == "ManagerStatus")
+                    .text,
+                Does.Contain("canceled")
+            );
         }
 
         [Test]
@@ -1389,8 +1435,12 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(store.GetInstalled().Count, Is.EqualTo(expectedResume ? 1 : 0));
         }
 
-        [Test]
-        public async Task Install_ConflictingCopyRemovalConfirmed_ContinuesOriginalInstallAsync()
+        [TestCase(null)]
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task Install_ConflictingCopyRemovalConfirmed_ContinuesOriginalInstallAsync(
+            bool? showLibrary
+        )
         {
             var (store, _) = await OpenDownloadFixtureAsync();
             string copy = Path.Combine(folder, "downloads", "Content", "Packs", "Existing");
@@ -1405,6 +1455,8 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(Directory.Exists(copy), Is.True);
 
             ClickDialog("Delete existing copy");
+            if (showLibrary.HasValue)
+                controller.Show(showLibrary.Value, refresh: false);
             await WaitForIdleAsync();
 
             Assert.That(Directory.Exists(copy), Is.False);
@@ -2207,6 +2259,29 @@ namespace Rebellion.Tests.ContentEditor.UI
                 File.ReadAllText(Path.Combine(existing, "pack.xml")),
                 Is.EqualTo(_duplicateDefinition.Replace("0.9.0", "1.0.0"))
             );
+        }
+
+        /// <summary>
+        /// Starts reviewing an isolated cache through the Library button.
+        /// </summary>
+        /// <returns>The cache file under review.</returns>
+        private string StartCleanupPreview()
+        {
+            string root = Path.Combine(folder, "review-cleanup", "Content");
+            TestPackFixture.Install(root);
+            string archives = Path.Combine(
+                ContentInstallationRegistry.GetStateRoot(root),
+                "archives"
+            );
+            Directory.CreateDirectory(archives);
+            string archive = Path.Combine(archives, new string('A', 64) + ".zip");
+            using (FileStream stream = File.Create(archive))
+                stream.SetLength(1024 * 1024);
+            OpenSelectionLibrary(root, new ModPackageStore(root, new ThunderstoreClient()));
+            view.ModManager.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "cleanupButton")
+                .onClick.Invoke();
+            return archive;
         }
 
         /// <summary>

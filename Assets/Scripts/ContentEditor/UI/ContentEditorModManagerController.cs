@@ -165,7 +165,9 @@ internal sealed class ContentEditorModManagerController : IDisposable
     /// <param name="refresh">Whether ordinary browsing should refresh community metadata.</param>
     internal void Show(bool showInstalled = true, bool refresh = true)
     {
-        recovery.Clear();
+        // Navigation must not invalidate the continuation of a removal, install or cleanup.
+        if (!IsBusy)
+            recovery.Clear();
         installedTab = showInstalled;
         view.Show();
         try
@@ -1360,6 +1362,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
             {
                 view.SetStatus("Checking mod storage…");
                 preview = await Task.Run(() => store.PreviewStorageCleanup(token), token);
+                token.ThrowIfCancellationRequested();
             },
             succeeded: () => ConfirmCleanup(preview),
             retry: ReviewStorage
@@ -1395,15 +1398,26 @@ internal sealed class ContentEditorModManagerController : IDisposable
             "Clean up",
             () =>
             {
-                ModPackageStore.StorageCleanup cleaned = null;
                 recovery.Run(
                     async token =>
                     {
                         view.SetStatus("Cleaning up mod storage…");
-                        cleaned = await Task.Run(() => store.CleanStorage(preview, token), token);
+                        ModPackageStore.StorageCleanup cleaned = await Task.Run(
+                            () => store.CleanStorage(preview, token),
+                            token
+                        );
+                        if (disposed)
+                            return;
+                        string status = $"Freed {FormatSize(cleaned.Bytes)} of mod storage.";
+                        if (
+                            cleaned.ArchiveCount < preview.ArchiveCount
+                            || cleaned.BackupCount < preview.BackupCount
+                        )
+                            status += token.IsCancellationRequested
+                                ? " Cleanup stopped before finishing."
+                                : " Some files changed or could not be removed.";
+                        view.SetStatus(status);
                     },
-                    succeeded: () =>
-                        view.SetStatus($"Freed {FormatSize(cleaned.Bytes)} of mod storage."),
                     retry: ReviewStorage
                 );
             },

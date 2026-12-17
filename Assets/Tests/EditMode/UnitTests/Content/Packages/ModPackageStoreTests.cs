@@ -1198,6 +1198,108 @@ namespace Rebellion.Tests.Content.Packages
         }
 
         [Test]
+        public void RecoverInterruptedInstallations_UnjournaledPreviousFiles_ArePreservedOutsideStaging()
+        {
+            string state = ContentInstallationRegistry.GetStateRoot(contentRoot);
+            string transaction = Path.Combine(state, "transactions", "stranded");
+            string previous = Path.Combine(transaction, "previous", new string('B', 64));
+            Directory.CreateDirectory(previous);
+            string file = Path.Combine(previous, "notes.txt");
+            File.WriteAllText(file, "only remaining copy");
+
+            Assert.That(store.PreviewStorageCleanup().BackupCount, Is.Zero);
+            Assert.That(File.Exists(file), Is.True);
+            store.RecoverInterruptedInstallations();
+            store.CleanStorage(store.PreviewStorageCleanup());
+
+            Assert.That(Directory.Exists(transaction), Is.False);
+            string preserved = Directory
+                .GetFiles(Path.Combine(state, "removed"), "notes.txt", SearchOption.AllDirectories)
+                .Single();
+            Assert.That(File.ReadAllText(preserved), Is.EqualTo("only remaining copy"));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task RecoverInterruptedInstallations_RetainedReleaseSwap_LeavesComparisonForCleanupAsync(
+            bool displaced
+        )
+        {
+            (string backup, string retained, string cache) = await PrepareDuplicateBackupAsync();
+            string state = ContentInstallationRegistry.GetStateRoot(contentRoot);
+            string transaction = Path.Combine(
+                state,
+                "transactions",
+                Path.GetFileName(Path.GetDirectoryName(backup))
+            );
+            string previous = Path.Combine(transaction, "previous");
+            Directory.CreateDirectory(previous);
+            string hash = new string('B', 64);
+            Directory.Move(displaced ? retained : backup, Path.Combine(previous, hash));
+            RecoveryJournal journal = new()
+            {
+                PreviousRegistry = "before uninstall",
+                NextRegistry = File.ReadAllText(Path.Combine(state, "installed.json")),
+                RetainPrevious = true,
+                Changes = new[]
+                {
+                    new RecoveryChange
+                    {
+                        Folder = Path.GetFileName(backup),
+                        Backup = hash,
+                        HadPrevious = true,
+                        RetainedRelease = Path.GetFileName(retained),
+                    },
+                },
+            };
+            File.WriteAllText(
+                Path.Combine(transaction, "pending.json"),
+                JsonUtility.ToJson(journal)
+            );
+
+            Assert.Throws<InvalidOperationException>(() => store.PreviewStorageCleanup());
+            Assert.That(File.Exists(cache), Is.True);
+            Assert.That(Directory.Exists(Path.Combine(previous, hash)), Is.True);
+            store.RecoverInterruptedInstallations();
+
+            Assert.That(Directory.Exists(transaction), Is.False);
+            Assert.That(
+                File.ReadAllText(Path.Combine(retained, "payload.txt")),
+                Is.EqualTo("Original payload")
+            );
+            Assert.That(Directory.Exists(backup), Is.True);
+            Assert.That(store.PreviewStorageCleanup().BackupCount, Is.EqualTo(1));
+        }
+
+        [Test]
+        public async Task InstallLocalAsync_RepairWithReadOnlyPreviousFile_CompletesAndAllowsNextInstallAsync()
+        {
+            string archive = CreateArchive("Example");
+            await InstallFixtureAsync(archive);
+            string payload = PayloadPath("Example");
+            File.Delete(Path.Combine(Path.GetDirectoryName(payload), "second.txt"));
+            try
+            {
+                File.SetAttributes(payload, FileAttributes.ReadOnly);
+
+                InstalledModPackage repaired = await InstallFixtureAsync(archive);
+                Assert.That(store.GetCompatibilityIssue(repaired), Is.Null.Or.Empty);
+                store.RecoverInterruptedInstallations();
+                await ImportAsync("Other");
+
+                Assert.That(store.GetInstalled().Count, Is.EqualTo(2));
+                Assert.That(
+                    File.ReadAllText(Path.Combine(Path.GetDirectoryName(payload), "second.txt")),
+                    Is.EqualTo("Second file")
+                );
+            }
+            finally
+            {
+                RestorePayloadAttributes();
+            }
+        }
+
+        [Test]
         public async Task InstallAsync_RepairLeavesPackageMetadataUnchanged_PublishesDistinctCommitIdentityAsync()
         {
             ThunderstorePackage package = await ImportAsync("Root");
@@ -1620,13 +1722,19 @@ namespace Rebellion.Tests.Content.Packages
             string retained = Directory.GetDirectories(Path.Combine(state, "retained")).Single();
             File.WriteAllText(Path.Combine(retained, relative), text);
 
-            InstalledModPackage next = await InstallFixtureAsync(archive);
-            store.Uninstall(next, Array.Empty<string>());
+            for (int index = 0; index < 3; index++)
+            {
+                InstalledModPackage next = await InstallFixtureAsync(archive);
+                store.Uninstall(next, Array.Empty<string>());
+            }
             ModPackageStore.StorageCleanup preview = store.PreviewStorageCleanup();
             Assert.That(preview.BackupCount, Is.Zero);
             store.CleanStorage(preview);
 
-            Assert.That(File.ReadAllText(Path.Combine(retained, relative)), Is.EqualTo(text));
+            Assert.That(
+                File.ReadAllText(Path.Combine(retained, "payload.txt")),
+                Is.EqualTo("Original payload")
+            );
             string second = Directory
                 .GetFiles(
                     Path.Combine(state, "removed"),
@@ -1634,7 +1742,57 @@ namespace Rebellion.Tests.Content.Packages
                     SearchOption.AllDirectories
                 )
                 .Single();
-            Assert.That(File.ReadAllText(second), Is.EqualTo("Original payload"));
+            Assert.That(
+                File.ReadAllText(Path.Combine(Path.GetDirectoryName(second), relative)),
+                Is.EqualTo(text)
+            );
+        }
+
+        [Test]
+        public async Task Uninstall_AlternatingMetadata_KeepsOneCopyOfEachVariantAsync()
+        {
+            string archive = CreateArchive("Example");
+            string state = ContentInstallationRegistry.GetStateRoot(contentRoot);
+            string[] variants = { "blue", "red", "green", "purple", "blue", "green" };
+            foreach (string variant in variants)
+            {
+                InstalledModPackage installed = await InstallFixtureAsync(archive);
+                File.WriteAllText(PayloadPath("Example") + ".meta", variant);
+                store.Uninstall(installed, Array.Empty<string>());
+                Assert.That(store.PreviewStorageCleanup().BackupCount, Is.Zero);
+            }
+
+            Assert.That(
+                Directory
+                    .GetFiles(state, "payload.txt.meta", SearchOption.AllDirectories)
+                    .Select(File.ReadAllText),
+                Is.EquivalentTo(variants.Distinct())
+            );
+        }
+
+        [Test]
+        public async Task Uninstall_ReadOnlyDuplicate_DoesNotBlockNextInstallAsync()
+        {
+            string archive = CreateArchive("Example");
+            string state = ContentInstallationRegistry.GetStateRoot(contentRoot);
+            store.Uninstall(await InstallFixtureAsync(archive), Array.Empty<string>());
+            InstalledModPackage second = await InstallFixtureAsync(archive);
+            try
+            {
+                File.SetAttributes(PayloadPath("Example"), FileAttributes.ReadOnly);
+                store.Uninstall(second, Array.Empty<string>());
+                Assert.That(
+                    Directory.GetDirectories(Path.Combine(state, "transactions")),
+                    Is.Empty
+                );
+                store.RecoverInterruptedInstallations();
+                await ImportAsync("Other");
+                Assert.That(File.ReadAllText(PayloadPath("Other")), Is.EqualTo("Original payload"));
+            }
+            finally
+            {
+                RestorePayloadAttributes();
+            }
         }
 
         [Test]
@@ -1738,6 +1896,82 @@ namespace Rebellion.Tests.Content.Packages
         }
 
         [Test]
+        public async Task CleanStorage_ReplacedArchiveWithSameSizeAndTimestamp_SkipsReplacementAsync()
+        {
+            (string _, string _, string cache) = await PrepareDuplicateBackupAsync();
+            ModPackageStore.StorageCleanup preview = store.PreviewStorageCleanup();
+            DateTime written = File.GetLastWriteTimeUtc(cache);
+            byte[] bytes = File.ReadAllBytes(cache);
+            bytes[^1] ^= 1;
+            File.WriteAllBytes(cache, bytes);
+            File.SetLastWriteTimeUtc(cache, written);
+
+            Assert.That(store.CleanStorage(preview).ArchiveCount, Is.Zero);
+            Assert.That(File.ReadAllBytes(cache), Is.EqualTo(bytes));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task CleanStorage_BlockedFiles_SkipsEntireBackupAndArchiveAsync(bool readOnly)
+        {
+            (string backup, string _, string cache) = await PrepareDuplicateBackupAsync();
+            string asset = Path.Combine(backup, "second.txt");
+            string[] files = Directory.GetFiles(backup);
+            ModPackageStore.StorageCleanup preview = store.PreviewStorageCleanup();
+            try
+            {
+                if (readOnly)
+                {
+                    File.SetAttributes(asset, FileAttributes.ReadOnly);
+                    File.SetAttributes(cache, FileAttributes.ReadOnly);
+                }
+                using FileStream assetLock = readOnly ? null : File.OpenRead(asset);
+                using FileStream archiveLock = readOnly ? null : File.OpenRead(cache);
+                Assert.That(store.PreviewStorageCleanup().Bytes, Is.Zero);
+                Assert.That(store.CleanStorage(preview).Bytes, Is.Zero);
+                Assert.That(Directory.GetFiles(backup), Is.EquivalentTo(files));
+                Assert.That(File.Exists(cache), Is.True);
+            }
+            finally
+            {
+                if (readOnly)
+                {
+                    if (File.Exists(asset))
+                        File.SetAttributes(asset, FileAttributes.Normal);
+                    if (File.Exists(cache))
+                        File.SetAttributes(cache, FileAttributes.Normal);
+                }
+            }
+            Assert.That(store.CleanStorage(preview).Bytes, Is.EqualTo(preview.Bytes));
+        }
+
+        [Test]
+        public async Task CleanStorage_MatchingEditedBackups_KeepsOneOfEachVariantAsync()
+        {
+            (string backup, string retained, string _) = await PrepareDuplicateBackupAsync();
+            File.WriteAllText(Path.Combine(backup, "payload.txt.meta"), "local metadata");
+            string removed = Path.GetDirectoryName(Path.GetDirectoryName(backup));
+            string other = Path.Combine(removed, new string('b', 22), Path.GetFileName(backup));
+            Directory.CreateDirectory(other);
+            foreach (string path in Directory.GetFiles(backup))
+                File.Copy(path, Path.Combine(other, Path.GetFileName(path)));
+
+            ModPackageStore.StorageCleanup preview = store.PreviewStorageCleanup();
+            Assert.That(preview.BackupCount, Is.EqualTo(1));
+            Assert.That(store.CleanStorage(preview).BackupCount, Is.EqualTo(1));
+
+            Assert.That(
+                File.ReadAllText(Path.Combine(retained, "payload.txt")),
+                Is.EqualTo("Original payload")
+            );
+            string meta = Directory
+                .GetFiles(removed, "payload.txt.meta", SearchOption.AllDirectories)
+                .Single();
+            Assert.That(File.ReadAllText(meta), Is.EqualTo("local metadata"));
+            Assert.That(store.PreviewStorageCleanup().Bytes, Is.Zero);
+        }
+
+        [Test]
         public async Task CleanStorage_NestedAssetEditedAtEndAfterPreview_PreservesBackupAsync()
         {
             (string backup, string retained, string _) = await PrepareDuplicateBackupAsync();
@@ -1779,8 +2013,12 @@ namespace Rebellion.Tests.Content.Packages
             Assert.That(Directory.Exists(backup), Is.True);
         }
 
-        [Test]
-        public async Task Uninstall_IntactAddOn_KeepsItsExactReleaseAvailableForSavesAsync()
+        [TestCase(null)]
+        [TestCase("mod.xml")]
+        [TestCase("Content/Pack/payload.txt")]
+        public async Task Uninstall_IntactAddOn_KeepsItsExactReleaseAvailableForSavesAsync(
+            string missingFile
+        )
         {
             string source = Path.Combine(folder, "add-on-source");
             string payload = Path.Combine(source, "Content", "Pack");
@@ -1800,6 +2038,17 @@ namespace Rebellion.Tests.Content.Packages
             );
 
             store.Uninstall(store.GetInstalled().Single(), Array.Empty<string>());
+
+            if (missingFile != null)
+            {
+                string state = ContentInstallationRegistry.GetStateRoot(contentRoot);
+                string retained = Directory
+                    .GetDirectories(Path.Combine(state, "retained"))
+                    .Single();
+                File.Delete(Path.Combine(retained, missingFile));
+                store.Uninstall(await InstallFixtureAsync(archive), Array.Empty<string>());
+                Assert.That(File.Exists(Path.Combine(retained, missingFile)), Is.True);
+            }
 
             store.CleanStorage(store.PreviewStorageCleanup());
             ContentFileResolver resolver = ContentFileResolver.Discover(
@@ -2384,6 +2633,21 @@ namespace Rebellion.Tests.Content.Packages
                 "payload.txt"
             );
 
+        /// <summary>
+        /// Clears the read-only test flag even if recovery moved the payload during the test.
+        /// </summary>
+        private void RestorePayloadAttributes()
+        {
+            foreach (
+                string path in Directory.GetFiles(
+                    folder,
+                    "payload.txt",
+                    SearchOption.AllDirectories
+                )
+            )
+                File.SetAttributes(path, FileAttributes.Normal);
+        }
+
         [Serializable]
         private sealed class RecoveryJournal
         {
@@ -2399,6 +2663,7 @@ namespace Rebellion.Tests.Content.Packages
             public string Folder;
             public string Backup;
             public bool HadPrevious;
+            public string RetainedRelease;
         }
     }
 }

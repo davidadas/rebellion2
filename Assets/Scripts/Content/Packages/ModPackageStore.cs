@@ -1908,6 +1908,8 @@ public sealed partial class ModPackageStore
             throw;
         }
         RecoverTransaction(transaction);
+        // Only the live publisher compares files. Reopening the Library needs only moves.
+        DiscardDuplicateBackups(transaction, journal.Changes);
     }
 
     /// <summary>
@@ -1985,6 +1987,7 @@ public sealed partial class ModPackageStore
                 if (!Directory.Exists(backup))
                     continue;
                 EnsureNoLinks(backup);
+                string retained = null;
                 if (!string.IsNullOrEmpty(change.RetainedRelease))
                 {
                     if (!Regex.IsMatch(change.RetainedRelease, "^[A-F0-9]{64}$"))
@@ -1993,7 +1996,7 @@ public sealed partial class ModPackageStore
                         );
                     string retainedRoot = Path.Combine(_stateRoot, "retained");
                     EnsureNoLinks(retainedRoot);
-                    string retained = Path.Combine(retainedRoot, change.RetainedRelease);
+                    retained = Path.Combine(retainedRoot, change.RetainedRelease);
                     EnsureNoLinks(retained);
                     if (!Directory.Exists(retained))
                     {
@@ -2001,16 +2004,32 @@ public sealed partial class ModPackageStore
                         Directory.Move(backup, retained);
                         continue;
                     }
-                    // Leave only a verified duplicate in staging for CleanTransaction.
-                    if (MatchingBackupSize(backup, retained, CancellationToken.None).HasValue)
-                        continue;
                 }
                 string removed = Path.Combine(_stateRoot, "removed");
                 EnsureNoLinks(removed);
                 string recovery = Path.Combine(removed, Path.GetFileName(transaction));
                 EnsureNoLinks(recovery);
                 Directory.CreateDirectory(recovery);
-                Directory.Move(backup, Path.Combine(recovery, change.Folder));
+                string displaced = Path.Combine(recovery, change.Folder);
+                if (retained == null)
+                {
+                    Directory.Move(backup, displaced);
+                    continue;
+                }
+                // Keep the existing copy safe and give saves the freshly verified release.
+                try
+                {
+                    Directory.Move(retained, displaced);
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                {
+                    // A reader may be holding the retained directory open.
+                    Directory.Move(backup, displaced);
+                    continue;
+                }
+                // On interruption the journal still owns backup. The empty retained slot
+                // is filled by the first-move path above when recovery runs again.
+                Directory.Move(backup, retained);
             }
         }
         File.Delete(journalPath);
@@ -2023,9 +2042,18 @@ public sealed partial class ModPackageStore
     private static void CleanTransaction(string transaction)
     {
         if (
-            !File.Exists(Path.Combine(transaction, "pending.json")) && Directory.Exists(transaction)
+            File.Exists(Path.Combine(transaction, "pending.json")) || !Directory.Exists(transaction)
         )
+            return;
+        try
+        {
             Directory.Delete(transaction, true);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // A locked staging file cannot undo a completed publication. The next lease
+            // preserves any stranded previous files before it retries staging cleanup.
+        }
     }
 
     /// <summary>
@@ -2514,8 +2542,9 @@ public sealed partial class ModPackageStore
     /// <summary>
     /// Acquires the installation lease shared by game and editor processes.
     /// </summary>
+    /// <param name="recover">Whether to finish interrupted publications before returning.</param>
     /// <returns>The lease released when its stream is disposed.</returns>
-    private FileStream AcquireLease()
+    private FileStream AcquireLease(bool recover = true)
     {
         EnsureNoLinks(_modsRoot);
         EnsureNoLinks(_stateRoot);
@@ -2545,7 +2574,19 @@ public sealed partial class ModPackageStore
                 foreach (string transaction in Directory.EnumerateDirectories(transactions))
                 {
                     EnsureNoLinks(transaction);
-                    RecoverTransaction(transaction);
+                    bool pending = File.Exists(Path.Combine(transaction, "pending.json"));
+                    if (!recover)
+                    {
+                        if (pending)
+                            throw new InvalidOperationException(
+                                "Reopen the Library to finish an interrupted installation before cleaning up."
+                            );
+                        continue;
+                    }
+                    if (pending)
+                        RecoverTransaction(transaction);
+                    else if (!PreserveUnjournaledBackups(transaction))
+                        continue;
                     CleanTransaction(transaction);
                 }
             return lease;
@@ -2558,20 +2599,54 @@ public sealed partial class ModPackageStore
     }
 
     /// <summary>
+    /// Preserves orphaned previous files whose journal can no longer prove they are disposable.
+    /// </summary>
+    /// <param name="transaction">The unjournaled staging directory.</param>
+    /// <returns>Whether the remaining staging files can be discarded.</returns>
+    private bool PreserveUnjournaledBackups(string transaction)
+    {
+        string previous = Path.Combine(transaction, "previous");
+        try
+        {
+            EnsureNoLinks(previous);
+            if (
+                !Directory.Exists(previous) || !Directory.EnumerateFileSystemEntries(previous).Any()
+            )
+                return true;
+            string removed = Path.Combine(_stateRoot, "removed");
+            EnsureNoLinks(removed);
+            Directory.CreateDirectory(removed);
+            Directory.Move(previous, Path.Combine(removed, Guid.NewGuid().ToString("N")));
+            return true;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // Retry preservation on the next lease without blocking unrelated installations.
+            return false;
+        }
+    }
+
+    /// <summary>
     /// Creates a transaction directory with a compact name to leave room for nested archive paths.
     /// </summary>
     /// <returns>The created staging and recovery directory.</returns>
     private string CreateTransaction()
     {
-        string id = Convert
+        string path = Path.Combine(_stateRoot, "transactions", NewTransactionID());
+        Directory.CreateDirectory(path);
+        return path;
+    }
+
+    /// <summary>
+    /// Generates a compact folder name for isolated installation or recovery work.
+    /// </summary>
+    /// <returns>A unique path segment safe to use on every supported platform.</returns>
+    private static string NewTransactionID() =>
+        Convert
             .ToBase64String(Guid.NewGuid().ToByteArray())
             .TrimEnd('=')
             .Replace('+', '-')
             .Replace('/', '_');
-        string path = Path.Combine(_stateRoot, "transactions", id);
-        Directory.CreateDirectory(path);
-        return path;
-    }
 
     /// <summary>
     /// Returns the stable archive-cache path for one exact package release.
