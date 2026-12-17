@@ -28,6 +28,201 @@ namespace Rebellion.Tests.Gameplay
     [TestFixture]
     public partial class SpaceCombatCommandsTests : CombatTestBase
     {
+        [TestCase(null, false)]
+        [TestCase("alliance", false)]
+        [TestCase("alliance", true)]
+        public void Raid_ArrivalAtDefendedPlanet_StartsBattleAndVictorsReturn(
+            string targetOwner,
+            bool planetaryDefenders
+        )
+        {
+            var (game, home, target, raider, _, combat) = CreateRaidEncounter(
+                targetOwner,
+                planetaryDefenders
+            );
+            Assert.IsTrue(combat.TryBeginFleetCombat(new HashSet<string>(), out var decision));
+            Assert.AreEqual("empire", decision.AttackerOwnerInstanceID);
+            Assert.AreEqual("alliance", decision.DefenderOwnerInstanceID);
+            SpaceCombatResult result = GetCombatResult(combat.Resolve(decision, true));
+
+            Assert.AreEqual(SpaceCombatResult.SideOutcome.Active, result.AttackerOutcome);
+            Assert.AreEqual(SpaceCombatResult.BattleOutcome.Attacker, result.Winner);
+            Assert.IsNull(result.AttackerRetreatPlanetInstanceID);
+            Assert.Greater(raider.CurrentSquadronSize, 0);
+            Assert.AreSame(home, raider.GetParent());
+            Assert.IsNotNull(raider.Movement);
+            Assert.AreEqual(home.InstanceID, raider.RaidOriginPlanetInstanceID);
+            Assert.AreEqual(targetOwner, target.OwnerInstanceID);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Raid_Withdrawal_PrefersHomeAndClearsStateAfterFallback(bool homeCaptured)
+        {
+            var (game, home, target, raider, movement, combat) = CreateRaidEncounter("alliance");
+            Starfighter wingmate = new()
+            {
+                InstanceID = "wingmate",
+                OwnerInstanceID = "empire",
+                Hyperdrive = 20,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+                MaxSquadronSize = 12,
+                CurrentSquadronSize = 12,
+                RaidOriginPlanetInstanceID = home.InstanceID,
+            };
+            game.AttachNode(wingmate, target);
+            Planet nearby = new()
+            {
+                InstanceID = "nearby",
+                OwnerInstanceID = "empire",
+                IsColonized = true,
+                PositionX = 1,
+            };
+            game.AttachNode(nearby, target.GetParent());
+            if (homeCaptured)
+                home.OwnerInstanceID = "alliance";
+            game.SetFactionController("empire", "PLAYER1", PlayerControllerType.Human);
+            new SpaceCombatTickProcessor(combat).ProcessTick(game).ToList();
+            Assert.IsTrue(combat.HasPendingDecision);
+            Assert.IsNotNull(combat.ResolvePendingRetreat("empire"));
+            Planet expected = homeCaptured ? nearby : home;
+            Assert.AreSame(expected, raider.GetParent());
+            Assert.AreEqual(expected.InstanceID, raider.RaidOriginPlanetInstanceID);
+            Assert.IsNotNull(raider.Movement);
+            Assert.AreSame(expected, wingmate.GetParent());
+            Assert.AreEqual(raider.Movement.TransitTicks, wingmate.Movement.TransitTicks);
+            Assert.AreEqual(raider.Movement.MovementGroupID, wingmate.Movement.MovementGroupID);
+            raider.Movement.Advance(raider.Movement.TransitTicks, expected.GetPosition());
+            wingmate.Movement.Advance(wingmate.Movement.TransitTicks, expected.GetPosition());
+            movement.UpdateMovements(new IMovable[] { raider, wingmate }, new List<GameResult>());
+            Assert.IsNull(raider.Movement);
+            Assert.IsNull(raider.RaidOriginPlanetInstanceID);
+            Assert.IsNull(wingmate.RaidOriginPlanetInstanceID);
+        }
+
+        [Test]
+        public void Raid_TacticalWithdrawal_IgnoresCarrierRecoveryAndReturnsHome()
+        {
+            var (game, home, target, raider, _, _) = CreateRaidEncounter("alliance");
+            Fleet fleet = CreateFleet(game, "friendly-carrier", "empire", target, 1, 100, 1);
+            CapitalShip carrier = fleet.GetChildren<CapitalShip>()[0];
+            carrier.StarfighterCapacity = 1;
+            SpaceCombatWithdrawalPlan plan = new SpaceCombatWithdrawalPlanner(
+                new MovementQueries(game)
+            ).CreateTacticalPlan(
+                new[] { fleet },
+                target,
+                "empire",
+                new HashSet<ISceneNode> { raider, carrier },
+                new[]
+                {
+                    new FighterRecoveryResult { Fighter = raider, Carrier = carrier },
+                }
+            );
+            Assert.AreSame(home, plan.FighterDestinations[raider]);
+            Assert.IsFalse(plan.FighterRecoveryAssignments.ContainsKey(raider));
+        }
+
+        [Test]
+        public void Raid_TacticalVictory_ReturnsSurvivingSquadronHome()
+        {
+            var (game, home, _, raider, _, _) = CreateRaidEncounter("alliance");
+            game.SetConfig(TacticalTestData.ConfigureCampaignRules(game.Config));
+            game.Summary.PlayerFactionID = "empire";
+            game.SetFactionController("empire", "player1", PlayerControllerType.Human);
+            SpaceCombatCommands combat = CreateTacticalCommands(game);
+            new SpaceCombatTickProcessor(combat).ProcessTick(game).ToList();
+            TacticalCombatSession battle = combat.BeginTacticalCombat();
+            foreach (
+                CombatUnit target in battle.Units.Where(unit => unit.Side != battle.PlayerSide)
+            )
+            {
+                target.Destroy();
+                target.Status = CombatUnitStatus.Destroyed;
+            }
+            for (int frame = 0; frame < 12000 && !battle.IsComplete; frame++)
+                battle.Advance(50);
+            Assert.IsTrue(battle.IsComplete);
+            SpaceCombatResult result = GetCombatResult(combat.CompleteTacticalCombat(battle));
+            Assert.IsTrue(result.IsTacticalCombat);
+            Assert.AreEqual(SpaceCombatResult.SideOutcome.Active, result.AttackerOutcome);
+            Assert.AreSame(home, raider.GetParent());
+            Assert.IsNotNull(raider.Movement);
+            Assert.AreEqual(home.InstanceID, raider.RaidOriginPlanetInstanceID);
+        }
+
+        /// <summary>
+        /// Creates a raid encounter with orbital or planetary defenders.
+        /// </summary>
+        /// <param name="targetOwner">The target planet's owner ID.</param>
+        /// <param name="planetaryDefenders">Whether to use planetary fighters as defenders.</param>
+        /// <returns>The game, planets, raider, movement commands, and combat commands.</returns>
+        private (
+            GameRoot Game,
+            Planet Home,
+            Planet Target,
+            Starfighter Raider,
+            MovementCommands Movement,
+            SpaceCombatCommands Combat
+        ) CreateRaidEncounter(string targetOwner, bool planetaryDefenders = false)
+        {
+            GameRoot game = CreateGame();
+            game.Config.Combat.SpaceCombat.AutoResolveRetreatStrengthRatio = 0;
+            (Planet target, PlanetSector sector) = CreatePlanet(game, "raid-target", targetOwner);
+            Planet home = new()
+            {
+                InstanceID = "raid-home",
+                OwnerInstanceID = "empire",
+                IsColonized = true,
+                PositionX = 100,
+            };
+            game.AttachNode(home, sector);
+            Starfighter raider = new()
+            {
+                InstanceID = "raider",
+                OwnerInstanceID = "empire",
+                ManufacturingStatus = ManufacturingStatus.Complete,
+                MaxSquadronSize = 12,
+                CurrentSquadronSize = 12,
+                Hyperdrive = 80,
+                SublightSpeed = 100,
+                Agility = 100,
+                LaserCannon = 10000,
+                LaserRange = 10000,
+                Torpedoes = 100,
+                TorpedoRange = 10000,
+            };
+            game.AttachNode(raider, home);
+            if (planetaryDefenders)
+                game.AttachNode(
+                    new Starfighter
+                    {
+                        InstanceID = "defender",
+                        OwnerInstanceID = "alliance",
+                        ManufacturingStatus = ManufacturingStatus.Complete,
+                        MaxSquadronSize = 1,
+                        CurrentSquadronSize = 1,
+                    },
+                    target
+                );
+            else
+                CreateFleet(game, "defenders", "alliance", target, 1, 1, 0, shieldRechargeRate: 0);
+            MovementQueries queries = new(game);
+            MovementCommands movement = new(
+                game,
+                new FogOfWarCommands(game),
+                new FleetCommands(game),
+                new FogOfWarQueries(game),
+                queries
+            );
+            Assert.IsTrue(movement.TryRequestMove(new ISceneNode[] { raider }, target, "empire"));
+            raider.Movement.Advance(raider.Movement.TransitTicks, target.GetPosition());
+            movement.UpdateMovements(new IMovable[] { raider }, new List<GameResult>());
+            Assert.AreSame(target, raider.GetParent());
+            Assert.IsNull(raider.Movement);
+            return (game, home, target, raider, movement, MakeSpaceCombat(game));
+        }
+
         [Test]
         public void Resolve_TwoFactionFleets_RunsSpaceCombat()
         {

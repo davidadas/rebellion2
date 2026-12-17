@@ -219,7 +219,10 @@ namespace Rebellion.Gameplay
                     || recovery.Fighter.GetOwnerInstanceID() != ownerInstanceId
                 )
                     continue;
-                if (recovery.Carrier != null)
+                if (
+                    recovery.Carrier != null
+                    && string.IsNullOrEmpty(recovery.Fighter.RaidOriginPlanetInstanceID)
+                )
                     plan.AddFighterRecovery(recovery.Fighter, recovery.Carrier);
                 else
                     independent.Add(recovery.Fighter);
@@ -300,6 +303,7 @@ namespace Rebellion.Gameplay
         )
         {
             List<Starfighter> recoveryOrder = (participatingFighters ?? Array.Empty<Starfighter>())
+                .Where(fighter => string.IsNullOrEmpty(fighter.RaidOriginPlanetInstanceID))
                 .OrderBy(fighter => fighter.GetOperationalHyperdrive() > 0 ? 1 : 0)
                 .ToList();
             Dictionary<Starfighter, CapitalShip> recoveryAssignments = GetRecoveryAssignments(
@@ -326,9 +330,13 @@ namespace Rebellion.Gameplay
 
             foreach (Starfighter fighter in mobileFighters)
             {
-                ContainerNode destination = destinations.FirstOrDefault(candidate =>
-                    CanReserve(candidate, fighter, reservations)
-                );
+                ContainerNode destination = !string.IsNullOrEmpty(
+                    fighter.RaidOriginPlanetInstanceID
+                )
+                    ? _movement.GetStarfighterRaidReturnPlanet(fighter)
+                    : destinations.FirstOrDefault(candidate =>
+                        CanReserve(candidate, fighter, reservations)
+                    );
                 if (destination == null)
                     continue;
 

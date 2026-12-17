@@ -52,6 +52,54 @@ namespace Rebellion.Tests.Game.Missions
             );
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void ResolveObjective_OwnPlanetIncomingRaid_RevealedOnlyOnSuccess(bool success)
+        {
+            var (game, empirePlanet, enemyPlanet, officer, _) = MissionSceneBuilder.Build();
+            empirePlanet.VisitingFactionIDs.Add("empire");
+            Starfighter raider = EntityFactory.CreateStarfighter("raider", "rebels");
+            raider.ManufacturingStatus = ManufacturingStatus.Complete;
+            raider.RaidOriginPlanetInstanceID = enemyPlanet.InstanceID;
+            raider.Movement = TestMovement.Create(
+                transitTicks: 10,
+                movementGroupID: "raid",
+                destinationPlanetInstanceID: empirePlanet.InstanceID
+            );
+            game.AttachNode(raider, empirePlanet);
+            Mission mission = CreateMission(
+                game,
+                "empire",
+                empirePlanet,
+                new List<IMissionParticipant> { officer },
+                new List<IMissionParticipant>()
+            );
+            game.Config.ProbabilityTables.Mission.Espionage = new Dictionary<int, int>
+            {
+                { 0, success ? 100 : 0 },
+                { 100, success ? 100 : 0 },
+            };
+            game.AttachNode(mission, empirePlanet);
+            mission.Initiate(0);
+            while (!mission.IsComplete())
+                mission.IncrementProgress();
+            List<GameResult> results = mission.ResolveObjective(game, new FixedRNG(0.5));
+
+            Assert.AreEqual(
+                success ? MissionOutcome.Success : MissionOutcome.Failed,
+                results.OfType<MissionCompletedResult>().Single().Outcome
+            );
+            Faction defender = game.GetFactionByOwnerInstanceID("empire");
+            Planet view = new FogOfWarQueries(game)
+                .BuildFactionView(defender)
+                .GetChildren<PlanetSector>()
+                .SelectMany(sector => sector.GetChildren<Planet>())
+                .Single(planet => planet.InstanceID == empirePlanet.InstanceID);
+            Assert.AreEqual(success ? 1 : 0, view.GetChildren<Starfighter>().Count);
+            if (success)
+                Assert.AreEqual(raider.InstanceID, view.GetChildren<Starfighter>()[0].InstanceID);
+        }
+
         [Test]
         public void ResolveObjective_EnemyPlanetTarget_CapturesCurrentPlanetContents()
         {

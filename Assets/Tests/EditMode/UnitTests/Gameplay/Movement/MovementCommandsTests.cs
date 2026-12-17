@@ -23,6 +23,198 @@ namespace Rebellion.Tests.Gameplay
     [TestFixture]
     public class MovementCommandsTests
     {
+        [TestCase(null, false)]
+        [TestCase("rebels", true)]
+        public void Raid_UndefendedPlanet_ReturnsWholeGroupWithoutStationing(
+            string targetOwner,
+            bool colonizedHome
+        )
+        {
+            var (game, origin, destination, officer, movement) = BuildScene();
+            game.DeleteNode(officer);
+            origin.IsColonized = colonizedHome;
+            destination.OwnerInstanceID = targetOwner;
+            Starfighter[] fighters =
+            {
+                CreateRaidFighter(game, origin, "first", 40),
+                CreateRaidFighter(game, origin, "second", 100),
+            };
+            Assert.IsTrue(movement.TryRequestMove(fighters, destination, "empire"));
+            Assert.AreEqual(fighters[0].Movement.TransitTicks, fighters[1].Movement.TransitTicks);
+            foreach (Starfighter fighter in fighters)
+                fighter.Movement.Advance(fighter.Movement.TransitTicks, destination.GetPosition());
+            movement.UpdateMovements(fighters, new List<GameResult>());
+
+            foreach (Starfighter fighter in fighters)
+            {
+                Assert.AreSame(origin, fighter.GetParent());
+                Assert.IsNotNull(fighter.Movement);
+                Assert.AreEqual(origin.InstanceID, fighter.RaidOriginPlanetInstanceID);
+            }
+            Assert.AreEqual(fighters[0].Movement.TransitTicks, fighters[1].Movement.TransitTicks);
+            foreach (Starfighter fighter in fighters)
+                fighter.Movement.Advance(fighter.Movement.TransitTicks, origin.GetPosition());
+            movement.UpdateMovements(fighters, new List<GameResult>());
+            Assert.IsTrue(
+                fighters.All(fighter =>
+                    fighter.Movement == null && fighter.RaidOriginPlanetInstanceID == null
+                )
+            );
+            Assert.AreEqual(targetOwner, destination.OwnerInstanceID);
+        }
+
+        [TestCase(0, false, false)]
+        [TestCase(80, true, false)]
+        [TestCase(80, false, true)]
+        public void Raid_HyperdriveAndSector_DetermineAcceptance(
+            int drive,
+            bool otherSector,
+            bool accepted
+        )
+        {
+            var (game, origin, destination, _, movement) = BuildScene();
+            destination.OwnerInstanceID = "rebels";
+            if (otherSector)
+            {
+                PlanetSector sector = new() { InstanceID = "other-sector" };
+                game.AttachNode(sector, game.GetGalaxyMap());
+                game.DetachNode(destination);
+                game.AttachNode(destination, sector);
+            }
+            Starfighter fighter = CreateRaidFighter(game, origin, "raider", drive);
+            Assert.AreEqual(
+                accepted,
+                new MovementQueries(game).TryGetSelectionTransitTicks(
+                    new ISceneNode[] { fighter },
+                    destination,
+                    "empire",
+                    out _
+                )
+            );
+            Assert.AreEqual(
+                accepted,
+                movement.TryRequestMove(new ISceneNode[] { fighter }, destination, "empire")
+            );
+            Assert.AreSame(accepted ? destination : origin, fighter.GetParent());
+            Assert.AreEqual(
+                accepted ? origin.InstanceID : null,
+                fighter.RaidOriginPlanetInstanceID
+            );
+        }
+
+        [Test]
+        public void Raid_GroupWithDisabledHyperdrive_IsRejectedAtomically()
+        {
+            var (game, origin, destination, _, movement) = BuildScene();
+            destination.OwnerInstanceID = "rebels";
+            Starfighter first = CreateRaidFighter(game, origin, "first", 80);
+            Starfighter second = CreateRaidFighter(game, origin, "second", 80);
+            second.Components.GetDrive(0).CurrentHealth = 0;
+            Assert.IsFalse(
+                movement.TryRequestMove(new ISceneNode[] { first, second }, destination, "empire")
+            );
+            Assert.AreSame(origin, first.GetParent());
+            Assert.IsNull(first.Movement);
+            Assert.IsNull(first.RaidOriginPlanetInstanceID);
+        }
+
+        [Test]
+        public void Raid_WithOtherUnitTypes_IsRejectedWithoutMovingAnyUnit()
+        {
+            var (game, origin, destination, officer, movement) = BuildScene();
+            destination.OwnerInstanceID = "rebels";
+            Starfighter fighter = CreateRaidFighter(game, origin, "raider", 80);
+            Assert.IsFalse(
+                movement.TryRequestMove(
+                    new ISceneNode[] { fighter, officer },
+                    destination,
+                    "empire"
+                )
+            );
+            Assert.AreSame(origin, fighter.GetParent());
+            Assert.AreSame(origin, officer.GetParent());
+            Assert.IsNull(fighter.RaidOriginPlanetInstanceID);
+        }
+
+        /// <summary>
+        /// Creates and attaches a fighter for raid tests.
+        /// </summary>
+        /// <param name="game">The game containing the fighter.</param>
+        /// <param name="planet">The fighter's starting planet.</param>
+        /// <param name="id">The fighter instance ID.</param>
+        /// <param name="drive">The fighter's hyperdrive rating.</param>
+        /// <returns>The attached fighter.</returns>
+        private static Starfighter CreateRaidFighter(
+            GameRoot game,
+            Planet planet,
+            string id,
+            int drive
+        )
+        {
+            Starfighter fighter = new()
+            {
+                InstanceID = id,
+                OwnerInstanceID = "empire",
+                Hyperdrive = drive,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+                CurrentSquadronSize = 12,
+                MaxSquadronSize = 12,
+            };
+            game.AttachNode(fighter, planet);
+            return fighter;
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Raid_HomeLostDuringReturn_ReroutesSurvivorsToFriendlyPlanet(bool destroyed)
+        {
+            var (game, origin, destination, _, movement) = BuildScene();
+            destination.OwnerInstanceID = "rebels";
+            Starfighter fighter = CreateRaidFighter(game, origin, "raider", 80);
+            Assert.IsTrue(
+                movement.TryRequestMove(new ISceneNode[] { fighter }, destination, "empire")
+            );
+            fighter.Movement.Advance(fighter.Movement.TransitTicks, destination.GetPosition());
+            movement.UpdateMovements(new IMovable[] { fighter }, new List<GameResult>());
+            Planet fallback = new()
+            {
+                InstanceID = "fallback",
+                OwnerInstanceID = "empire",
+                IsColonized = true,
+                PositionX = 200,
+            };
+            game.AttachNode(fallback, origin.GetParent());
+            if (destroyed)
+                origin.IsDestroyed = true;
+            else
+                origin.OwnerInstanceID = "rebels";
+            fighter.Movement.Advance(fighter.Movement.TransitTicks, origin.GetPosition());
+            movement.UpdateMovements(new IMovable[] { fighter }, new List<GameResult>());
+            Assert.AreSame(fallback, fighter.GetParent());
+            Assert.AreEqual(fallback.InstanceID, fighter.RaidOriginPlanetInstanceID);
+            fighter.Movement.Advance(fighter.Movement.TransitTicks, fallback.GetPosition());
+            movement.UpdateMovements(new IMovable[] { fighter }, new List<GameResult>());
+            Assert.IsNull(fighter.Movement);
+            Assert.IsNull(fighter.RaidOriginPlanetInstanceID);
+        }
+
+        [Test]
+        public void Raid_DisabledReturnHyperdrive_UsesStrandedLossInsteadOfStationing()
+        {
+            var (game, origin, destination, _, movement) = BuildScene();
+            destination.OwnerInstanceID = "rebels";
+            Starfighter fighter = CreateRaidFighter(game, origin, "raider", 80);
+            Assert.IsTrue(
+                movement.TryRequestMove(new ISceneNode[] { fighter }, destination, "empire")
+            );
+            fighter.Components.GetDrive(0).CurrentHealth = 0;
+            fighter.Movement.Advance(fighter.Movement.TransitTicks, destination.GetPosition());
+            List<GameResult> results = new();
+            movement.UpdateMovements(new IMovable[] { fighter }, results);
+            Assert.IsNull(game.GetSceneNodeByInstanceID<Starfighter>(fighter.InstanceID));
+            Assert.IsTrue(results.OfType<StrandedStarfighterLostResult>().Any());
+        }
+
         [TestCase(0, false)]
         [TestCase(1, false)]
         [TestCase(2, true)]

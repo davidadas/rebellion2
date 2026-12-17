@@ -506,6 +506,50 @@ namespace Rebellion.Gameplay
                 ApplyManufacturingIntelligence(viewPlanet, planetSnapshot);
 
             ApplyIncomingFleetIntelligence(viewPlanet, planetSnapshot, faction);
+            ApplyIncomingRaidIntelligence(viewPlanet, planetSnapshot, activeMasterChildren);
+        }
+
+        /// <summary>
+        /// Adds still-current espionage observations of incoming raids to a planet view.
+        /// </summary>
+        /// <param name="viewPlanet">The planet view to populate.</param>
+        /// <param name="snapshot">The prior intelligence snapshot.</param>
+        /// <param name="masterChildren">The current authoritative planet children.</param>
+        private static void ApplyIncomingRaidIntelligence(
+            Planet viewPlanet,
+            PlanetSnapshot snapshot,
+            IReadOnlyList<ISceneNode> masterChildren
+        )
+        {
+            if (
+                snapshot?.HasIntelligence(PlanetIntelligenceCategory.Starfighters) != true
+                || snapshot.EspionageRaidMovementGroups.Count == 0
+            )
+                return;
+
+            Dictionary<string, Starfighter> currentById = masterChildren
+                .OfType<Starfighter>()
+                .ToDictionary(fighter => fighter.InstanceID);
+            foreach (Starfighter observed in snapshot.Starfighters)
+            {
+                if (
+                    currentById.TryGetValue(observed.InstanceID, out Starfighter current)
+                    && FogOfWarRecorder.HasEspionageRaidObservation(
+                        snapshot,
+                        observed,
+                        viewPlanet.InstanceID
+                    )
+                    && FogOfWarRecorder.IsSameIncomingRaidObservation(
+                        observed,
+                        current,
+                        viewPlanet.InstanceID
+                    )
+                    && viewPlanet
+                        .GetChildren<Starfighter>(includeDisabled: true)
+                        .All(fighter => fighter.InstanceID != observed.InstanceID)
+                )
+                    viewPlanet.AddChild(FogOfWarRecorder.CopySnapshotForView(observed));
+            }
         }
 
         /// <summary>
@@ -546,7 +590,16 @@ namespace Rebellion.Gameplay
                 planetSnapshot.Officers.Select(FogOfWarRecorder.CopySnapshotForView),
                 planetSnapshot.Regiments.Select(FogOfWarRecorder.CopySnapshotForView),
                 planetSnapshot.SpecialForces.Select(FogOfWarRecorder.CopySnapshotForView),
-                planetSnapshot.Starfighters.Select(FogOfWarRecorder.CopySnapshotForView),
+                planetSnapshot
+                    .Starfighters.Where(fighter =>
+                        !FogOfWarRecorder.IsIncomingRaidObservation(fighter, viewPlanet.InstanceID)
+                        || FogOfWarRecorder.HasEspionageRaidObservation(
+                            planetSnapshot,
+                            fighter,
+                            viewPlanet.InstanceID
+                        )
+                    )
+                    .Select(FogOfWarRecorder.CopySnapshotForView),
                 viewPlanet.GetChildren<Mission>(includeDisabled: true),
                 planetSnapshot.Buildings.Select(FogOfWarRecorder.CopySnapshotForView)
             );

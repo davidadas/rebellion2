@@ -546,6 +546,13 @@ public sealed class StrategyWindowCommandController
                 };
         GameRoot requestGame = getUIContext()?.Game;
         bool moved = (await playerRequests.ExecuteAsync(action)).Accepted;
+        if (
+            !moved
+            && IsCurrentGame(requestGame)
+            && items?.Count > 0
+            && items.All(item => item is Starfighter)
+        )
+            playInvalidOrderRejected();
         if (moved && IsCurrentGame(requestGame))
             PlayMoveVoice(items);
 

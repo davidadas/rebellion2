@@ -71,8 +71,9 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsFalse(canExecute);
         }
 
-        [Test]
-        public void CanExecute_EmbarkedFighterSuppliesBombardmentStrength_ReturnsTrue()
+        [TestCase(null, true)]
+        [TestCase("raid-home", false)]
+        public void CanExecute_EmbarkedFighter_DependsOnRaidStatus(string raidOrigin, bool expected)
         {
             GameRoot game = CreateGame();
             (Planet planet, _) = CreatePlanet(game, "p1", "empire", energy: 10);
@@ -84,6 +85,7 @@ namespace Rebellion.Tests.Gameplay
                 {
                     InstanceID = "fighter",
                     OwnerInstanceID = "alliance",
+                    RaidOriginPlanetInstanceID = raidOrigin,
                     Bombardment = 1,
                     MaxSquadronSize = 1,
                     CurrentSquadronSize = 1,
@@ -98,7 +100,7 @@ namespace Rebellion.Tests.Gameplay
                 BombardmentType.General
             );
 
-            Assert.IsTrue(canExecute);
+            Assert.AreEqual(expected, canExecute);
         }
 
         [Test]

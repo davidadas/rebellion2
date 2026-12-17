@@ -248,6 +248,16 @@ namespace Rebellion.Tests.Game.FogOfWar
             Assert.AreEqual(-1, snapshot.FleetsObservedAtTick);
         }
 
+        [Test]
+        public void EspionageRaidMovementGroups_MissingXmlField_StartsEmpty()
+        {
+            PlanetSnapshot snapshot = SerializationHelper.Deserialize<PlanetSnapshot>(
+                "<PlanetSnapshot><TickCaptured>100</TickCaptured></PlanetSnapshot>"
+            );
+
+            Assert.IsEmpty(snapshot.EspionageRaidMovementGroups);
+        }
+
         [TestCase("FullObservationTick")]
         [TestCase("OrbitalTickCaptured")]
         public void Deserialize_DeprecatedObservationName_RejectsTheSnapshot(string element)
