@@ -16,3 +16,5 @@
   is captured or destroyed. Squadrons without a reachable friendly return are lost.
 - Regression coverage for raid eligibility, grouped travel, combat outcomes,
   tactical recovery, withdrawal, save persistence, bombardment, and advisor feedback.
+- Incoming raiders remain hidden from opponents unless observed by espionage during transit;
+  that intelligence does not reveal later raids.

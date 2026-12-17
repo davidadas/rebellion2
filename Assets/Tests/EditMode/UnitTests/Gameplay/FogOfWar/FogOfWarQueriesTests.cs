@@ -1792,6 +1792,193 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
+        public void BuildFactionView_IncomingRaid_IsVisibleOnlyToAttackerWithoutEspionage()
+        {
+            FogOfWarRecorder recorder = new();
+            recorder.RecordEspionageSnapshot(_alliance, _hoth, _outerRim, 1);
+            Starfighter raider = CreateStarfighter("RAIDER", _empire);
+            raider.RaidOriginPlanetInstanceID = _tatooine.InstanceID;
+            raider.Movement = TestMovement.Create(
+                transitTicks: 10,
+                movementGroupID: "raid-1",
+                destinationPlanetInstanceID: _hoth.InstanceID
+            );
+            _game.AttachNode(raider, _hoth);
+            recorder.RecordIntelligenceSnapshot(
+                _alliance,
+                _hoth,
+                _outerRim,
+                2,
+                PlanetIntelligenceCategory.Starfighters
+            );
+            Assert.IsEmpty(
+                DefenseWindowSession.GetPlanetItems(
+                    GetViewPlanet(_alliance, _hoth),
+                    DefenseWindowTab.Starfighters
+                )
+            );
+            recorder.RecordPlanetSnapshot(_alliance, _hoth, _outerRim, 2);
+
+            Assert.AreSame(
+                raider,
+                GetViewPlanet(_empire, _hoth).GetChildren<Starfighter>().Single()
+            );
+            Assert.IsEmpty(GetViewPlanet(_alliance, _hoth).GetChildren<Starfighter>());
+            Assert.AreSame(
+                raider,
+                DefenseWindowSession
+                    .GetPlanetItems(GetViewPlanet(_empire, _hoth), DefenseWindowTab.Starfighters)
+                    .Single()
+            );
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void BuildFactionView_EspionageRevealsOnlyObservedIncomingRaid(bool reload)
+        {
+            Starfighter raider = CreateStarfighter("RAIDER", _empire);
+            raider.RaidOriginPlanetInstanceID = _tatooine.InstanceID;
+            raider.Movement = TestMovement.Create(
+                transitTicks: 10,
+                ticksElapsed: 2,
+                movementGroupID: "raid-1",
+                destinationPlanetInstanceID: _hoth.InstanceID
+            );
+            _game.AttachNode(raider, _hoth);
+            FogOfWarRecorder recorder = new();
+            recorder.RecordEspionageSnapshot(_alliance, _hoth, _outerRim, 2);
+            Assert.AreEqual(
+                raider.InstanceID,
+                DefenseWindowSession
+                    .GetPlanetItems(GetViewPlanet(_alliance, _hoth), DefenseWindowTab.Starfighters)
+                    .Single()
+                    .InstanceID
+            );
+
+            Starfighter laterRaider = CreateStarfighter("LATER_RAIDER", _empire);
+            laterRaider.RaidOriginPlanetInstanceID = _tatooine.InstanceID;
+            laterRaider.Movement = TestMovement.Create(
+                transitTicks: 10,
+                movementGroupID: "raid-2",
+                destinationPlanetInstanceID: _hoth.InstanceID
+            );
+            _game.AttachNode(laterRaider, _hoth);
+            recorder.RecordPlanetSnapshot(_alliance, _hoth, _outerRim, 3);
+
+            GameRoot game = reload
+                ? SerializationHelper.Deserialize<GameRoot>(SerializationHelper.Serialize(_game))
+                : _game;
+            Faction defender = game.GetFactionByOwnerInstanceID(_alliance.InstanceID);
+            Planet view = new FogOfWarQueries(game)
+                .BuildFactionView(defender)
+                .GetChildren<PlanetSector>()
+                .Single(sector => sector.InstanceID == _outerRim.InstanceID)
+                .GetChildren<Planet>()
+                .Single(planet => planet.InstanceID == _hoth.InstanceID);
+            Starfighter observed = view.GetChildren<Starfighter>().Single();
+            Assert.AreEqual(raider.InstanceID, observed.InstanceID);
+            Assert.AreNotSame(raider, observed);
+            Assert.IsTrue(observed.Movement.IsObservation);
+            Assert.AreEqual(2, observed.Movement.TicksElapsed);
+
+            Starfighter liveRaider = game.GetSceneNodeByInstanceID<Starfighter>(raider.InstanceID);
+            liveRaider.Movement = TestMovement.Create(
+                transitTicks: 10,
+                movementGroupID: "new-raid",
+                destinationPlanetInstanceID: _hoth.InstanceID
+            );
+            Planet updated = new FogOfWarQueries(game)
+                .BuildFactionView(defender)
+                .GetChildren<PlanetSector>()
+                .Single(sector => sector.InstanceID == _outerRim.InstanceID)
+                .GetChildren<Planet>()
+                .Single(planet => planet.InstanceID == _hoth.InstanceID);
+            Assert.IsEmpty(updated.GetChildren<Starfighter>());
+
+            Planet target = game.GetSceneNodeByInstanceID<Planet>(_hoth.InstanceID);
+            PlanetSector sector = game.GetSceneNodeByInstanceID<PlanetSector>(_outerRim.InstanceID);
+            recorder.RecordEspionageSnapshot(defender, target, sector, 4);
+            Planet revealed = new FogOfWarQueries(game)
+                .BuildFactionView(defender)
+                .GetChildren<PlanetSector>()
+                .Single(candidate => candidate.InstanceID == sector.InstanceID)
+                .GetChildren<Planet>()
+                .Single(candidate => candidate.InstanceID == target.InstanceID);
+            CollectionAssert.AreEquivalent(
+                new[] { raider.InstanceID, laterRaider.InstanceID },
+                revealed.GetChildren<Starfighter>().Select(fighter => fighter.InstanceID)
+            );
+        }
+
+        [Test]
+        public void BuildFactionView_ObservedRaidArrives_UsesNormalVisibility()
+        {
+            Starfighter raider = CreateStarfighter("RAIDER", _empire);
+            raider.RaidOriginPlanetInstanceID = _tatooine.InstanceID;
+            raider.Movement = TestMovement.Create(
+                transitTicks: 10,
+                movementGroupID: "raid",
+                destinationPlanetInstanceID: _hoth.InstanceID
+            );
+            _game.AttachNode(raider, _hoth);
+            FogOfWarRecorder recorder = new();
+            recorder.RecordEspionageSnapshot(_alliance, _hoth, _outerRim, 2);
+
+            raider.Movement = null;
+            recorder.RecordPlanetSnapshot(_alliance, _hoth, _outerRim, 3);
+            Assert.AreEqual(
+                raider.InstanceID,
+                GetViewPlanet(_alliance, _hoth).GetChildren<Starfighter>().Single().InstanceID
+            );
+
+            _game.DetachNode(raider);
+            recorder.RecordPlanetSnapshot(_alliance, _hoth, _outerRim, 4);
+            Assert.IsEmpty(GetViewPlanet(_alliance, _hoth).GetChildren<Starfighter>());
+        }
+
+        [TestCase(true, false)]
+        [TestCase(false, false)]
+        [TestCase(true, true)]
+        [TestCase(false, true)]
+        public void BuildFactionView_IncomingRaid_RequiresEspionage(bool ownPlanet, bool espionage)
+        {
+            Planet target = ownPlanet ? _hoth : _tatooine;
+            Starfighter raider = CreateStarfighter("RAIDER", _empire);
+            raider.RaidOriginPlanetInstanceID = _coruscant.InstanceID;
+            raider.Movement = TestMovement.Create(
+                transitTicks: 10,
+                movementGroupID: "raid",
+                destinationPlanetInstanceID: target.InstanceID
+            );
+            _game.AttachNode(raider, target);
+            FogOfWarRecorder recorder = new();
+            if (espionage)
+                recorder.RecordEspionageSnapshot(_alliance, target, _outerRim, 2);
+            else
+                recorder.RecordIntelligenceSnapshot(
+                    _alliance,
+                    target,
+                    _outerRim,
+                    2,
+                    PlanetIntelligenceCategory.Starfighters
+                );
+
+            CollectionAssert.AreEquivalent(
+                espionage ? new[] { raider.InstanceID } : System.Array.Empty<string>(),
+                GetViewPlanet(_alliance, target)
+                    .GetChildren<Starfighter>()
+                    .Select(fighter => fighter.InstanceID)
+            );
+        }
+
+        private Planet GetViewPlanet(Faction faction, Planet planet) =>
+            _queries
+                .BuildFactionView(faction)
+                .GetChildren<PlanetSector>()
+                .SelectMany(sector => sector.GetChildren<Planet>())
+                .Single(candidate => candidate.InstanceID == planet.InstanceID);
+
+        [Test]
         public void BuildFactionView_LiveEnemyPlanet_EnemyUnitsInTransit_NotVisible()
         {
             Fleet observerFleet = CreateFleet("ALLIANCE_FLEET", _alliance);

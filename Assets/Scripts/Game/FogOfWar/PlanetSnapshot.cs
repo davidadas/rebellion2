@@ -109,6 +109,9 @@ namespace Rebellion.Game.FogOfWar
         [PersistableMember(Name = nameof(Starfighters))]
         private List<Starfighter> _starfighters;
 
+        [PersistableMember(Name = nameof(EspionageRaidMovementGroups))]
+        private Dictionary<string, string> _espionageRaidMovementGroups;
+
         [PersistableMember(Name = nameof(Missions))]
         private List<Mission> _missions;
 
@@ -257,6 +260,13 @@ namespace Rebellion.Game.FogOfWar
         }
 
         [PersistableIgnore]
+        public Dictionary<string, string> EspionageRaidMovementGroups
+        {
+            get => _espionageRaidMovementGroups;
+            set => _espionageRaidMovementGroups = value;
+        }
+
+        [PersistableIgnore]
         public List<Mission> Missions
         {
             get => _missions;
@@ -296,6 +306,7 @@ namespace Rebellion.Game.FogOfWar
             _specialForces = new List<SpecialForces>();
             _buildings = new List<Building>();
             _starfighters = new List<Starfighter>();
+            _espionageRaidMovementGroups = new Dictionary<string, string>();
             _missions = new List<Mission>();
             _manufacturingQueueItems = new List<IManufacturable>();
         }
