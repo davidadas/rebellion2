@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Xml.Linq;
-using Rebellion.Content;
 using Rebellion.Game.Missions;
 using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
@@ -142,9 +141,8 @@ internal static class ContentEditorContentSections
     /// <returns>Whether the viewer provides its own picker for the field.</returns>
     internal static bool UsesShipModelPicker(ContentPackEditorField field) =>
         ContentPackEditorFieldMetadata.IsShipModelPath(field)
-        || field.Record.Kind == nameof(Starfighter)
-            && field.ContainerType == typeof(ShipModel)
-            && ShipModelArtwork.SpriteDetailNames.Contains(field.MemberName);
+        || field.ContainerType == typeof(ShipModelLOD)
+        || field.MemberName == nameof(ShipModel.LODs) && field.ContainerType == typeof(ShipModel);
 
     /// <summary>
     /// Finds the installed component that owns a form field.

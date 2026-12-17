@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -7,6 +8,7 @@ using GLTF.Schema;
 using GLTF.Utilities;
 using UnityEngine;
 using UnityGLTF;
+using UnityGLTF.Cache;
 using UnityGLTF.Extensions;
 
 /// <summary>
@@ -14,15 +16,29 @@ using UnityGLTF.Extensions;
 /// </summary>
 internal sealed class ContentSceneImporter : GLTFSceneImporter
 {
+    private readonly ContentModelTextureCache sharedTextures;
+    private readonly GltfMaterialVariants variants;
+    private TextureCacheData[] sceneTextures;
+
     /// <summary>
     /// Creates the importer for one GLB scene.
     /// </summary>
     /// <param name="root">The parsed GLB descriptor.</param>
     /// <param name="file">The GLB data stream.</param>
     /// <param name="options">The model import options.</param>
-    internal ContentSceneImporter(GLTFRoot root, Stream file, ImportOptions options)
+    /// <param name="textures">The optional shared texture cache for a multi-scene GLB.</param>
+    /// <param name="variants">The material mappings collected from imported nodes.</param>
+    internal ContentSceneImporter(
+        GLTFRoot root,
+        Stream file,
+        ImportOptions options,
+        ContentModelTextureCache textures,
+        GltfMaterialVariants variants
+    )
         : base(root, file, options)
     {
+        sharedTextures = textures;
+        this.variants = variants;
         // Indexed materials are released by UnityGLTF with the last scene instance.
         MaterialId fallback = null;
         if (root.Meshes == null)
@@ -43,6 +59,85 @@ internal sealed class ContentSceneImporter : GLTFSceneImporter
     }
 
     /// <summary>
+    /// Reuses a texture across scenes while retaining the sampler and color interpretation from the GLB.
+    /// </summary>
+    /// <param name="texture">The authored glTF texture, including its sampler.</param>
+    /// <param name="textureIndex">Its index in this GLB.</param>
+    /// <param name="markGpuOnly">Whether the decoded texture may discard its CPU copy.</param>
+    /// <param name="isLinear">Whether the texture stores linear data.</param>
+    /// <param name="isNormal">Whether the texture supplies normals.</param>
+    /// <returns>The import or reuse of the requested texture.</returns>
+    protected override async Task ConstructTexture(
+        GLTFTexture texture,
+        int textureIndex,
+        bool markGpuOnly,
+        bool isLinear,
+        bool isNormal
+    )
+    {
+        if (sharedTextures == null || GetTextureSourceId(texture) < 0)
+        {
+            await base.ConstructTexture(texture, textureIndex, markGpuOnly, isLinear, isNormal);
+            return;
+        }
+
+        sceneTextures ??= _assetCache.TextureCache;
+        Texture2D resolved = await sharedTextures.GetAsync(
+            (textureIndex, isLinear, isNormal, markGpuOnly),
+            DecodeAsync
+        );
+
+        var entry = sceneTextures[textureIndex] ??= new TextureCacheData
+        {
+            TextureDefinition = texture,
+        };
+        entry.Texture = resolved;
+        entry.IsLinear = isLinear;
+        entry.IsNormal = isNormal;
+        if (resolved != null)
+        {
+            entry.FilterMode = resolved.filterMode;
+            entry.WrapModeU = resolved.wrapModeU;
+            entry.WrapModeV = resolved.wrapModeV;
+        }
+
+        async Task<Texture2D> DecodeAsync()
+        {
+            // UnityGLTF also indexes decoded images by source alone. A second interpretation of
+            // the same image (e.g. sRGB vs linear) needs a fresh decode.
+            int image = GetTextureSourceId(texture);
+            sceneTextures[textureIndex] = new TextureCacheData { TextureDefinition = texture };
+            if (_assetCache.ImageStreamCache[image] is { CanSeek: true } stream)
+                stream.Position = 0;
+            try
+            {
+                await base.ConstructTexture(texture, textureIndex, markGpuOnly, isLinear, isNormal);
+                return sceneTextures[textureIndex].Texture;
+            }
+            catch
+            {
+                if (_assetCache.ImageCache[image] is { } partial)
+                    ContentModelInstance.DestroyObject(partial);
+                throw;
+            }
+            finally
+            {
+                // The model cache owns a successful decode. Scene teardown only owns its meshes and materials.
+                _assetCache.ImageCache[image] = null;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Removes shared entries from UnityGLTF's scene-owned cleanup array after material binding.
+    /// </summary>
+    internal void DetachSharedTextures()
+    {
+        if (sceneTextures != null)
+            Array.Clear(sceneTextures, 0, sceneTextures.Length);
+    }
+
+    /// <summary>
     /// Constructs geometry before binding clips so native LOD nodes are included in the scene.
     /// </summary>
     /// <param name="scene">The selected GLB scene.</param>
@@ -57,6 +152,15 @@ internal sealed class ContentSceneImporter : GLTFSceneImporter
     {
         _options.AnimationMethod = AnimationMethod.None;
         await base.ConstructScene(scene, showSceneObj, cancellationToken);
+        foreach (int index in variants.GetMappedMaterialIndices())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (MaterialCache[index] != null)
+                continue;
+            GLTFMaterial material = Root.Materials[index];
+            await ConstructMaterialImageBuffers(material);
+            await ConstructMaterial(material, index);
+        }
         if (CreatedObject == null || Root.Animations is not { Count: > 0 })
             return;
 

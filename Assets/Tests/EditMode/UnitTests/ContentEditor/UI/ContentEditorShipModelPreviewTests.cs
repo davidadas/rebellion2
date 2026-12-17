@@ -150,6 +150,66 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
+        public async Task Show_UnchangedInvalidCutoff_ReportsOnceAndReloadsAfterRepairAsync()
+        {
+            GameObject viewport = new("Preview", typeof(RawImage));
+            using ContentAssets assets = new(
+                new ContentFileResolver(Path.GetTempPath(), Path.GetTempPath())
+            );
+            try
+            {
+                var preview = viewport.AddComponent<ContentEditorShipModelPreview>();
+                int errors = 0;
+                int ready = 0;
+                string cutoff = "NaN";
+                void Redraw()
+                {
+                    XElement xml = XElement.Parse(
+                        "<Model><LODs><LOD><SpritePaths><Path>Pack/hull</Path></SpritePaths></LOD>"
+                            + $"<LOD><MaxScreenHeight>{cutoff}</MaxScreenHeight><SpritePaths><Path>Pack/far</Path></SpritePaths></LOD></LODs></Model>"
+                    );
+                    var model = (ShipModel)
+                        ContentPackEditorRecord.ReadPreviewValue(
+                            xml,
+                            typeof(ShipModel),
+                            out string error
+                        );
+                    Assert.That(error, Is.Null);
+                    preview.Show(
+                        assets,
+                        model,
+                        1,
+                        true,
+                        () => ready++,
+                        _ =>
+                        {
+                            if (++errors < 4)
+                                Redraw();
+                        }
+                    );
+                }
+
+                Redraw();
+                for (int frame = 0; frame < 8; frame++)
+                    await Task.Yield();
+                Assert.That(errors, Is.EqualTo(1));
+                Assert.That(ready, Is.Zero);
+
+                cutoff = "0.15";
+                Redraw();
+                for (int frame = 0; frame < 8 && ready == 0; frame++)
+                    await Task.Yield();
+                Assert.That(ready, Is.EqualTo(1));
+                Assert.That(errors, Is.EqualTo(1));
+                Assert.That(preview.SpriteAddress, Is.EqualTo("Pack/far"));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(viewport);
+            }
+        }
+
+        [Test]
         public async Task Show_SingleRootModels_TiltKeepsCameraFixedAcrossFileSwitchesAsync()
         {
             string folder = Path.Combine(Path.GetTempPath(), "model-preview-" + Guid.NewGuid());

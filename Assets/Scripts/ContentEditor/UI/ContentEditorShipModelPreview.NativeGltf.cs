@@ -133,7 +133,9 @@ public sealed partial class ContentEditorShipModelPreview
     private void ApplyPreviewDetail(ContentModelInstance model)
     {
         foreach (LODGroup group in model.GetDetailGroups())
-            group.ForceLOD(Mathf.Min(detailLevel, group.lodCount - 1));
+            group.ForceLOD(
+                artwork?.LODs is { Count: > 0 } ? -1 : Mathf.Min(detailLevel, group.lodCount - 1)
+            );
     }
 
     /// <summary>

@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Xml.Linq;
 using NUnit.Framework;
+using CacheFixture = Rebellion.Tests.Content.ContentModelCacheTests;
 
 namespace Rebellion.Tests.ContentEditor
 {
@@ -73,6 +74,97 @@ namespace Rebellion.Tests.ContentEditor
 
             Assert.That(issue.Field.Record.Key, Is.EqualTo(ship.Key));
             Assert.That(issue.FieldError, Is.EqualTo("Choose at least one role."));
+        }
+
+        [TestCase("0.20", "Far", "LOD 2")]
+        [TestCase("0", "Far", "LOD 2")]
+        [TestCase("NaN", "Far", "LOD 2")]
+        [TestCase("0.10", "Farr", "Farr")]
+        public void GetFieldErrors_TwoShipsShareModel_IdentifiesInvalidSecondShip(
+            string cutoff,
+            string scene,
+            string message
+        )
+        {
+            using ContentPackEditorProject project = CreateLoadableProject();
+            CacheFixture.WriteTexturedDetails(project.PackRootPath, -1);
+            var ships = Records(project)
+                .Where(record => record.Kind == "CapitalShip")
+                .Take(2)
+                .ToArray();
+            SetShipLevels(project, ships[0], "<LOD><Scene>Near</Scene></LOD>");
+            SetShipLevels(
+                project,
+                Records(project).Single(record => record.Key == ships[1].Key),
+                "<LOD><Scene>Near</Scene></LOD><LOD><MaxScreenHeight>0.15</MaxScreenHeight><Scene>Middle</Scene></LOD>"
+                    + $"<LOD><MaxScreenHeight>{cutoff}</MaxScreenHeight><Scene>{scene}</Scene></LOD>"
+            );
+
+            var issue = ContentEditorPackValidator.GetFieldErrors(project).Single();
+            Assert.That(issue.Field.Record.Key, Is.EqualTo(ships[1].Key));
+            Assert.That(issue.FieldError, Does.Contain(message));
+        }
+
+        [TestCase("NaN")]
+        [TestCase("Infinity")]
+        public void GetFieldErrors_FirstLevelHasNonfiniteCutoff_IdentifiesLevelZero(string cutoff)
+        {
+            using ContentPackEditorProject project = CreateLoadableProject();
+            CacheFixture.WriteTexturedDetails(project.PackRootPath, -1);
+            var ship = Records(project).First(record => record.Kind == "CapitalShip");
+            SetShipLevels(
+                project,
+                ship,
+                $"<LOD><Scene>Near</Scene><MaxScreenHeight>{cutoff}</MaxScreenHeight></LOD>"
+            );
+            var issue = ContentEditorPackValidator.GetFieldErrors(project).Single();
+            Assert.That(issue.Field.Record.Key, Is.EqualTo(ship.Key));
+            Assert.That(issue.FieldError, Does.Contain("LOD 0"));
+        }
+
+        [Test]
+        public async Task ValidateAsync_TwoShipsShareModel_RejectsEmptySceneSelectedBySecondShipAsync()
+        {
+            using ContentPackEditorProject project = CreateLoadableProject();
+            CacheFixture.WriteTexturedDetails(project.PackRootPath, -1);
+            CacheFixture.RewriteTriangle(
+                project.PackRootPath,
+                glb => ((Newtonsoft.Json.Linq.JObject)glb["nodes"][2]).Property("mesh").Remove()
+            );
+            var ships = Records(project)
+                .Where(record => record.Kind == "CapitalShip")
+                .Take(2)
+                .ToArray();
+            SetShipLevels(project, ships[0], "<LOD><Scene>Near</Scene></LOD>");
+            SetShipLevels(
+                project,
+                Records(project).Single(record => record.Key == ships[1].Key),
+                "<LOD><Scene>Near</Scene></LOD><LOD><MaxScreenHeight>0.15</MaxScreenHeight><Scene>Far</Scene></LOD>"
+            );
+            ContentPackEditorStorage.Save(project);
+
+            var issue = ContentEditorValidationIssue.FromException(
+                await GetValidationErrorAsync(project)
+            );
+            Assert.That(issue.Field.Record.Key, Is.EqualTo(ships[1].Key));
+            Assert.That(issue.Message, Does.Contain("LOD 1"));
+            Assert.That(issue.Message, Does.Contain("no mesh geometry"));
+        }
+
+        [Test]
+        public async Task ValidateAsync_FighterHasSpriteFallback_AcceptsMissingSceneAsync()
+        {
+            using ContentPackEditorProject project = CreateLoadableProject();
+            CacheFixture.WriteTexturedDetails(project.PackRootPath, -1);
+            SetShipLevels(
+                project,
+                Records(project).First(record => record.Kind == "Starfighter"),
+                "<LOD><Scene>Near</Scene></LOD><LOD><MaxScreenHeight>0.15</MaxScreenHeight><Scene>Sprite</Scene>"
+                    + "<SpritePaths><Path>Pack/hull.png</Path></SpritePaths></LOD>"
+            );
+            ContentPackEditorStorage.Save(project);
+
+            await ContentEditorPackValidator.ValidateAsync(project);
         }
 
         [TestCase(false)]
@@ -733,6 +825,31 @@ namespace Rebellion.Tests.ContentEditor
                 ContentPackEditorStorage.OpenFolder(project.ContentRootPath, project.PackRootPath),
                 ship.ID,
                 ship.Catalog.Document.Address
+            );
+        }
+
+        /// <summary>
+        /// Replaces one ship's model with ordered levels pointing at the shared fixture GLB.
+        /// </summary>
+        /// <param name="project">The working pack.</param>
+        /// <param name="ship">The ship to update.</param>
+        /// <param name="levels">The authored detail entries.</param>
+        private static void SetShipLevels(
+            ContentPackEditorProject project,
+            ContentPackEditorRecord ship,
+            string levels
+        )
+        {
+            XElement replacement = new(ship.Element);
+            replacement.Element("Model")?.Remove();
+            replacement.Add(
+                XElement.Parse(
+                    $"<Model><ModelPath>Pack/triangle</ModelPath><LODs>{levels}</LODs></Model>"
+                )
+            );
+            project.SetXml(
+                new ContentEditorXmlScope(ship, ship.Element, ship.Name),
+                replacement.ToString()
             );
         }
 

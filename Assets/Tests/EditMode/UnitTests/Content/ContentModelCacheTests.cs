@@ -348,6 +348,110 @@ namespace Rebellion.Tests.Content
         }
 
         [Test]
+        public async Task InstantiateAsync_DetailWithDifferentSampler_PreservesBothSamplersAsync()
+        {
+            WriteTexturedDetails(root, 2);
+            RewriteTriangle(
+                root,
+                glb =>
+                {
+                    glb["textures"][1]["source"] = 0;
+                    glb["textures"][1]["sampler"] = 0;
+                    glb["samplers"] = new JArray(
+                        new JObject
+                        {
+                            ["magFilter"] = 9728,
+                            ["minFilter"] = 9728,
+                            ["wrapS"] = 33071,
+                            ["wrapT"] = 33071,
+                        }
+                    );
+                }
+            );
+            using ContentAssets assets = new(new ContentFileResolver(root, root));
+            using ContentModelCache models = new(assets);
+            GameObject parent = new("Model test");
+            try
+            {
+                using var near = await models.InstantiateAsync(
+                    "Pack/triangle",
+                    parent.transform,
+                    default,
+                    0
+                );
+                using var far = await models.InstantiateAsync(
+                    "Pack/triangle",
+                    parent.transform,
+                    default,
+                    2
+                );
+                var nearHull = near
+                    .ModelRoot.GetComponentInChildren<Renderer>()
+                    .sharedMaterial.mainTexture;
+                var farHull = far
+                    .ModelRoot.GetComponentInChildren<Renderer>()
+                    .sharedMaterial.mainTexture;
+                Assert.AreNotSame(nearHull, farHull);
+                Assert.AreEqual(TextureWrapMode.Repeat, nearHull.wrapModeU);
+                Assert.AreEqual(TextureWrapMode.Clamp, farHull.wrapModeU);
+                Assert.AreEqual(FilterMode.Point, farHull.filterMode);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(parent);
+            }
+        }
+
+        [Test]
+        public async Task InstantiateAsync_SameTextureForColorAndNormals_KeepsSeparateDecodesAsync()
+        {
+            WriteTexturedDetails(root, 2);
+            RewriteTriangle(
+                root,
+                glb =>
+                {
+                    glb["images"][0]["name"] = "Hull test image";
+                    glb["materials"][1]["pbrMetallicRoughness"]["baseColorTexture"]["index"] = 0;
+                    glb["materials"][1]["normalTexture"] = new JObject { ["index"] = 0 };
+                }
+            );
+            using ContentAssets assets = new(new ContentFileResolver(root, root));
+            using ContentModelCache models = new(assets);
+            GameObject parent = new("Model test");
+            try
+            {
+                using var near = await models.InstantiateAsync(
+                    "Pack/triangle",
+                    parent.transform,
+                    default,
+                    0
+                );
+                using var far = await models.InstantiateAsync(
+                    "Pack/triangle",
+                    parent.transform,
+                    default,
+                    2
+                );
+                Material material = far.ModelRoot.GetComponentInChildren<Renderer>().sharedMaterial;
+                var maps = material
+                    .GetTexturePropertyNameIDs()
+                    .Select(material.GetTexture)
+                    .Where(map => map && map.name == "Hull test image")
+                    .Distinct()
+                    .ToArray();
+                Assert.AreSame(
+                    near.ModelRoot.GetComponentInChildren<Renderer>().sharedMaterial.mainTexture,
+                    material.mainTexture
+                );
+                Assert.AreEqual(2, maps.Length, "Color and normal decoding must not alias.");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(parent);
+            }
+        }
+
+        [Test]
         public async Task PreloadSceneAsync_AlternateScene_CachesItsExternalTextureAsync()
         {
             WriteTriangle(root, alternateScene: true);
@@ -652,11 +756,130 @@ namespace Rebellion.Tests.Content
         }
 
         /// <summary>
+        /// Writes named detail scenes, with one optionally using another texture definition.
+        /// </summary>
+        /// <param name="root">The temporary model directory.</param>
+        /// <param name="separateScene">The scene with a distinct texture, or minus one to share across all three.</param>
+        /// <param name="extraScene">An optional fourth named scene.</param>
+        public static void WriteTexturedDetails(
+            string root,
+            int separateScene,
+            string extraScene = null
+        )
+        {
+            WriteTriangle(root);
+            RewriteTriangle(
+                root,
+                model =>
+                {
+                    model["scenes"] = JArray.Parse(
+                        "[{\"name\":\"Near\",\"nodes\":[0]},{\"name\":\"Middle\",\"nodes\":[1]},{\"name\":\"Far\",\"nodes\":[2]}]"
+                    );
+                    if (extraScene != null)
+                        ((JArray)model["scenes"]).Add(
+                            new JObject { ["name"] = extraScene, ["nodes"] = new JArray(3) }
+                        );
+                    model["nodes"] = new JArray(
+                        Enumerable
+                            .Range(0, ((JArray)model["scenes"]).Count)
+                            .Select(level => new JObject
+                            {
+                                ["name"] = $"DetailNode{level}",
+                                ["mesh"] = level == separateScene ? 1 : 0,
+                            })
+                    );
+                    var secondMesh = (JObject)model["meshes"][0].DeepClone();
+                    secondMesh["primitives"][0]["material"] = 1;
+                    ((JArray)model["meshes"]).Add(secondMesh);
+                    model["materials"] = JArray.Parse(
+                        "[{\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0}}},{\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":1}}}]"
+                    );
+                    model["textures"] = JArray.Parse("[{\"source\":0},{\"source\":1}]");
+                    model["images"] = JArray.Parse(
+                        "[{\"uri\":\"hull.png\"},{\"uri\":\"far.png\"}]"
+                    );
+                }
+            );
+            Texture2D image = new(1, 1);
+            try
+            {
+                image.SetPixel(0, 0, Color.red);
+                image.Apply();
+                File.WriteAllBytes(Path.Combine(root, "hull.png"), image.EncodeToPNG());
+                image.SetPixel(0, 0, Color.blue);
+                image.Apply();
+                File.WriteAllBytes(Path.Combine(root, "far.png"), image.EncodeToPNG());
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(image);
+            }
+        }
+
+        /// <summary>
+        /// Embeds an image that only the alternate material in two scenes uses for base color.
+        /// </summary>
+        /// <param name="root">The temporary model directory.</param>
+        /// <param name="imageName">The texture name used to count live decodes.</param>
+        public static void WriteEmbeddedVariantTexture(string root, string imageName)
+        {
+            WriteTriangle(root, variants: true, alternateScene: true);
+            Texture2D image = new(1, 1);
+            byte[] png;
+            try
+            {
+                image.SetPixel(0, 0, Color.magenta);
+                image.Apply();
+                png = image.EncodeToPNG();
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(image);
+            }
+            RewriteTriangle(
+                root,
+                glb =>
+                {
+                    var views = (JArray)glb["bufferViews"];
+                    glb["images"] = new JArray(
+                        new JObject
+                        {
+                            ["bufferView"] = views.Count,
+                            ["mimeType"] = "image/png",
+                            ["name"] = imageName,
+                        }
+                    );
+                    views.Add(
+                        new JObject
+                        {
+                            ["buffer"] = 0,
+                            ["byteOffset"] = (int)glb["buffers"][0]["byteLength"],
+                            ["byteLength"] = png.Length,
+                        }
+                    );
+                    glb["buffers"][0]["byteLength"] =
+                        (int)glb["buffers"][0]["byteLength"] + png.Length;
+                    glb["textures"] = new JArray(new JObject { ["source"] = 0 });
+                    glb["materials"][1]["pbrMetallicRoughness"]["baseColorTexture"] = new JObject
+                    {
+                        ["index"] = 0,
+                    };
+                },
+                png
+            );
+        }
+
+        /// <summary>
         /// Changes the fixture's GLB JSON while retaining its binary chunk.
         /// </summary>
         /// <param name="root">The fixture directory.</param>
         /// <param name="edit">Edits the fixture descriptor.</param>
-        private static void RewriteTriangle(string root, Action<JObject> edit)
+        /// <param name="append">Optional data to append to the aligned binary chunk.</param>
+        internal static void RewriteTriangle(
+            string root,
+            Action<JObject> edit,
+            byte[] append = null
+        )
         {
             string path = Path.Combine(root, "triangle.glb");
             byte[] file = File.ReadAllBytes(path);
@@ -666,6 +889,13 @@ namespace Rebellion.Tests.Content
             int jsonTag = reader.ReadInt32();
             JObject model = JObject.Parse(Encoding.UTF8.GetString(reader.ReadBytes(jsonLength)));
             byte[] bin = reader.ReadBytes(file.Length - (int)reader.BaseStream.Position);
+            if (append != null)
+            {
+                int offset = bin.Length;
+                Array.Resize(ref bin, (offset + append.Length + 3) & ~3);
+                Buffer.BlockCopy(BitConverter.GetBytes(bin.Length - 8), 0, bin, 0, 4);
+                Buffer.BlockCopy(append, 0, bin, offset, append.Length);
+            }
             edit(model);
             string description = model.ToString(Newtonsoft.Json.Formatting.None);
             byte[] json = Encoding.UTF8.GetBytes(

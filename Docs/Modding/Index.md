@@ -306,7 +306,31 @@ The preview and battle renderer support HDR emissive strength, anisotropy, sheen
 index of refraction, specular controls, clearcoat, and transmissive materials with volume and
 dispersion. The graphics **Bloom** setting controls the glow in battle. Clearcoat uses the base
 surface normal in the current render pipeline. Native GLB detail groups and separate detail scenes
-can both be used.
+can both be used. Within one GLB, reuse a texture reference across detail scenes to share its
+runtime texture when the sampler and color interpretation match. A detail scene can also use
+its own artwork, such as a baked hull texture for distant ships.
+
+For a ship with embedded GLB LODs, set only `ModelPath`. For separate scenes or fighter sprites,
+use **Detail levels** on the **Model** tab. The XML lists levels from highest to lowest detail.
+The first level has no cutoff. Each later `MaxScreenHeight` is the largest fraction of the
+viewport height at which to show that level. Combat measures the width, height, and length of the
+highest-detail artwork and uses its largest dimension for a consistent cutoff as the ship turns.
+For example, `0.04` means 4%. Cutoffs must be finite, positive, and strictly decrease.
+The final level remains visible at all smaller sizes. During export, the editor checks each ship's
+levels and verifies that every selected GLB scene contains mesh geometry.
+
+```xml
+<LODs>
+  <LOD><Scene>Near</Scene></LOD>
+  <LOD><Scene>Middle</Scene><MaxScreenHeight>0.15</MaxScreenHeight></LOD>
+  <LOD><Scene>Far</Scene><MaxScreenHeight>0.04</MaxScreenHeight></LOD>
+</LODs>
+```
+
+To add a fourth level, append an `LOD` with a smaller cutoff and the new scene name. For a
+fighter sprite level, supply `SpritePaths` with one `Path` per squadron color in display order.
+An entry with no scene or sprites uses the default GLB scene. An entry can include both a scene and sprites. A matching scene takes priority. Reduced detail
+skips the highest level when the model has at least two.
 
 ### Planet artwork
 

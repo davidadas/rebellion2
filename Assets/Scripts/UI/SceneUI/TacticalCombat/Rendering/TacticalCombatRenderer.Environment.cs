@@ -64,18 +64,18 @@ namespace Rebellion.Tactical.Rendering
                     )
                         return (participant, path);
 
-                    if (participant is not Starfighter)
+                    if (model?.LODs is not { Count: > 0 })
                     {
                         if (!hasModel)
                             return (participant, null);
                         continue;
                     }
 
-                    var details = ShipModelArtwork.SelectDetails(model, allowSprites: true);
+                    bool fighter = participant is Starfighter;
+                    IReadOnlyList<string> names = null;
+                    int? defaultScene = null;
                     if (hasModel)
                     {
-                        if (details[0].Sprites == null)
-                            continue;
                         if (!modelScenes.TryGetValue(path, out var metadata))
                         {
                             metadata = models.ReadSceneMetadata(path);
@@ -84,15 +84,17 @@ namespace Rebellion.Tactical.Rendering
                         // Report unreadable models through the import and recovery path on click.
                         if (metadata is not { } scenes)
                             continue;
-                        details = ShipModelArtwork.SelectDetails(
-                            model,
-                            true,
-                            scenes.Names,
-                            scenes.DefaultIndex
-                        );
+                        (names, defaultScene) = scenes;
                     }
 
-                    foreach (var detail in details)
+                    foreach (
+                        var detail in ShipModelArtwork.SelectDetails(
+                            model,
+                            fighter,
+                            names,
+                            defaultScene
+                        )
+                    )
                     {
                         if (detail.SceneIndex.HasValue)
                             continue;
@@ -281,8 +283,6 @@ namespace Rebellion.Tactical.Rendering
         /// </summary>
         private void UpdateFieldOfView()
         {
-            if (_detailProjection?.Field.Equals(_field) != true)
-                _detailProjection = new TacticalCombatDetailProjection(_field);
             float vertical = _field / Mathf.Max(_battleCamera.aspect, 1);
             _battleCamera.fieldOfView = 2 * Mathf.Atan(vertical) * Mathf.Rad2Deg;
         }
@@ -313,6 +313,7 @@ namespace Rebellion.Tactical.Rendering
             if (details[0] is (null, null))
                 return false;
 
+            visual.Levels = model.LODs;
             visual.ModelDetails = new Transform[details.Length];
             Transform[] modelRoots = new Transform[details.Length];
             if (fighterArt)
@@ -396,6 +397,17 @@ namespace Rebellion.Tactical.Rendering
                 visual.ModelDetails[level] = root.transform;
                 modelRoots[level] = instance.ModelRoot;
                 BindTurrets(visual, level, instance.ModelRoot);
+            }
+            if (
+                details.Length > 1
+                && ModelRendererBounds.TryGetBounds(
+                    visual.ModelDetails[0] ?? visual.Billboard,
+                    out Bounds bounds
+                )
+            )
+            {
+                Vector3 size = bounds.size;
+                visual.DetailSize = Mathf.Max(size.x, Mathf.Max(size.y, size.z));
             }
             return true;
         }
