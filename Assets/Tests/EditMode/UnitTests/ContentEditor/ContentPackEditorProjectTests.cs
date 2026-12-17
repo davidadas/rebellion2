@@ -2270,7 +2270,9 @@ namespace Rebellion.Tests.ContentEditor
         {
             WriteFixtureFile(
                 "Data/units.xml",
-                "<OfficerTraits><Trait ID=\"fast-travel\"><PersonnelTravelTimePercent>70</PersonnelTravelTimePercent></Trait><Trait ID=\"leadership\" /></OfficerTraits>"
+                "<OfficerTraits><Trait ID=\"fast-travel\"><Modifiers>"
+                    + "<Modifier Stat=\"PersonnelTravelTime\" Percent=\"-30\"/>"
+                    + "</Modifiers></Trait><Trait ID=\"leadership\" /></OfficerTraits>"
             );
             WriteFixtureFile(
                 "Data/officers.xml",

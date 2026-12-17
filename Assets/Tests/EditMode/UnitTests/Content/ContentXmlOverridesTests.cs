@@ -1236,7 +1236,7 @@ namespace Rebellion.Tests.Content
         {
             XElement xml = XElement.Parse(
                 attribute
-                    ? "<OfficerTraits><Trait ID='one'><PersonnelTravelTimePercent>80</PersonnelTravelTimePercent></Trait></OfficerTraits>"
+                    ? "<OfficerTraits><Trait ID='one'><DisplayName>Travel</DisplayName></Trait></OfficerTraits>"
                     : "<FactionThemes><FactionTheme><FactionInstanceID>FNEMP1</FactionInstanceID><FactionPrimaryColorHex>blue</FactionPrimaryColorHex></FactionTheme></FactionThemes>"
             );
             XElement member = attribute
