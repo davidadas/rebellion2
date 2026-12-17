@@ -3,6 +3,7 @@ using System.Xml;
 using NUnit.Framework;
 using Rebellion.Game;
 using Rebellion.Game.Units;
+using Rebellion.Modding;
 using Rebellion.SceneGraph;
 using Rebellion.Util.Serialization;
 
@@ -19,7 +20,7 @@ namespace Rebellion.Tests.Game
         [SetUp]
         public void SetUp()
         {
-            _data = CreateMod("scouts").Data;
+            _data = new ModContext(CreateMod("scouts")).Data;
         }
 
         [Test]
@@ -27,7 +28,7 @@ namespace Rebellion.Tests.Game
         {
             Starfighter fighter = new();
             _data.Set(fighter, "origin", "home");
-            CreateMod("patrol").Data.Set(fighter, "origin", "outpost");
+            new ModContext(CreateMod("patrol")).Data.Set(fighter, "origin", "outpost");
 
             Assert.That(_data.TryGet(fighter, "origin", out string value), Is.True);
             Assert.That(value, Is.EqualTo("home"));
@@ -37,7 +38,7 @@ namespace Rebellion.Tests.Game
         public void Set_SeparatorInModID_CannotAliasAnotherModsKey()
         {
             GameRoot game = new();
-            CreateMod("scouts/a").Data.Set(game, "b", "one");
+            new ModContext(CreateMod("scouts/a")).Data.Set(game, "b", "one");
 
             Assert.That(_data.TryGet(game, "a/b", out _), Is.False);
         }
@@ -103,7 +104,7 @@ namespace Rebellion.Tests.Game
         public void Remove_SharedOwner_PreservesOtherModsData()
         {
             GameRoot game = new();
-            ModData patrol = CreateMod("patrol").Data;
+            ModData patrol = new ModContext(CreateMod("patrol")).Data;
             patrol.Set(game, "count", "5");
             _data.Set(game, "count", "1");
             _data.Remove(game, "count");

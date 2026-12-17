@@ -17,6 +17,7 @@ using Rebellion.Game.ShipComponents;
 using Rebellion.Game.UIState;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
+using Rebellion.Modding;
 using Rebellion.Util.Serialization;
 using Thread = global::System.Threading.Thread;
 
@@ -236,13 +237,17 @@ namespace Rebellion.Tests.Managers
             game.AttachNode(planet, sector);
             game.AttachNode(fighter, planet);
             ContentPackDefinition pack = new() { ID = "pack", Version = "1" };
-            ModData data = ContentModDefinition.Create("patrol", "1", "Patrol", pack).Data;
+            ModData data = new ModContext(
+                ContentModDefinition.Create("patrol", "1", "Patrol", pack)
+            ).Data;
             data.Set(game, "origin", "campaign");
             data.Set(fighter, "origin", planet.InstanceID);
 
             _saveGameManager.SaveGameData(game, _saveFileName);
             GameRoot restored = _saveGameManager.LoadGameData(_saveFileName);
-            ModData updated = ContentModDefinition.Create("patrol", "2", "Renamed", pack).Data;
+            ModData updated = new ModContext(
+                ContentModDefinition.Create("patrol", "2", "Renamed", pack)
+            ).Data;
             Starfighter loaded = restored.GetSceneNodeByInstanceID<Starfighter>(fighter.InstanceID);
 
             Assert.That(updated.TryGet(restored, "origin", out string campaignValue), Is.True);

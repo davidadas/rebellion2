@@ -33,9 +33,9 @@ namespace Rebellion.Game
     public class GameRoot : IModDataOwner
     {
         [PersistableMember(Name = "ModData")]
-        private Dictionary<string, string> _modData;
+        private SortedDictionary<string, string> _modData;
 
-        Dictionary<string, string> IModDataOwner.ModData
+        SortedDictionary<string, string> IModDataOwner.ModData
         {
             get => _modData;
             set => _modData = value;

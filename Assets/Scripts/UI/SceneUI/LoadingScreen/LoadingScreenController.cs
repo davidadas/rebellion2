@@ -63,7 +63,8 @@ internal sealed class LoadingScreenController : MonoBehaviour
     /// Presents a startup failure without requiring initialized application content.
     /// </summary>
     /// <param name="exception">The failure that prevented startup.</param>
-    internal static void ShowStartupFailure(Exception exception)
+    /// <param name="codeMod">Whether the failure occurred while loading executable mods.</param>
+    internal static void ShowStartupFailure(Exception exception, bool codeMod = false)
     {
         if (exception == null)
             throw new ArgumentNullException(nameof(exception));
@@ -74,8 +75,11 @@ internal sealed class LoadingScreenController : MonoBehaviour
         controller._quitOnContinue = true;
         controller._loadInProgress = true;
         controller._view.ShowStartupFailure(
-            "Reopen the launcher to check and repair your installation.\n\n"
-                + exception.GetBaseException().Message
+            (
+                codeMod
+                    ? "Disable the affected mod in the editor Library and restart.\n\n"
+                    : "Reopen the launcher to check and repair your installation.\n\n"
+            ) + exception.GetBaseException().Message
         );
         controller._view.SetVisible(true);
     }
@@ -635,6 +639,13 @@ internal sealed class LoadingScreenController : MonoBehaviour
 
         try
         {
+            if (_operation.RequiresProcessRestart)
+            {
+                _operation.Complete(_operation.Pack, _bootstrap.GetUserSettingsManager());
+                _quitOnContinue = true;
+                _view.ShowRestartRequired();
+                yield break;
+            }
             _bootstrap.SuspendForLoad();
         }
         catch (Exception exception)

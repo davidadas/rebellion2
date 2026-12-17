@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Rebellion.Game;
+using Rebellion.Modding;
 using Rebellion.Util.Logging;
 using UnityEngine;
 
@@ -1077,7 +1078,13 @@ namespace Rebellion.Multiplayer
                 throw new InvalidOperationException("Gameplay content has not finished loading.");
             if (!ReferenceEquals(_identityContent, content))
             {
-                _gameplayContentIdentity = GameplayContentIdentity.Compute(content.GameData);
+                string code = CodeMod.Identity(CodeMod.Read(content.FileResolver));
+                if (code != CodeModRuntime.Identity)
+                    throw new InvalidOperationException(
+                        "Restart with the selected code mods before joining."
+                    );
+                string gameplay = GameplayContentIdentity.Compute(content.GameData);
+                _gameplayContentIdentity = code.Length == 0 ? gameplay : gameplay + "." + code;
                 _identityContent = content;
             }
             return _gameplayContentIdentity;

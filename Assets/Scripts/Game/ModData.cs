@@ -36,7 +36,7 @@ namespace Rebellion.Game
             if (value == null)
                 throw new ArgumentNullException(nameof(value));
             XmlConvert.VerifyXmlChars(value);
-            owner.ModData ??= new Dictionary<string, string>(StringComparer.Ordinal);
+            owner.ModData ??= new SortedDictionary<string, string>(StringComparer.Ordinal);
             owner.ModData[name] = value;
         }
 

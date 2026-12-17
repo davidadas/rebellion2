@@ -1,6 +1,7 @@
 using System;
 using NUnit.Framework;
 using Rebellion.Game;
+using Rebellion.Modding;
 using Rebellion.Util.Serialization;
 
 namespace Rebellion.Tests.Content
@@ -9,17 +10,17 @@ namespace Rebellion.Tests.Content
     public sealed class ContentModDefinitionTests
     {
         [Test]
-        public void Data_ClientOnlyManifest_RejectsGameplayStorage()
+        public void ModContext_ClientOnlyManifest_RejectsGameplayStorage()
         {
             ContentModDefinition mod = SerializationHelper.Deserialize<ContentModDefinition>(
                 "<ContentModDefinition><ID>visuals</ID><ClientOnly>true</ClientOnly></ContentModDefinition>"
             );
 
-            Assert.Throws<InvalidOperationException>(() => _ = mod.Data);
+            Assert.Throws<InvalidOperationException>(() => new ModContext(mod));
         }
 
         [Test]
-        public void Data_StoredCampaignValue_LeavesManifestUnchanged()
+        public void ModContext_StoredCampaignValue_LeavesManifestUnchanged()
         {
             ContentModDefinition mod = ContentModDefinition.Create(
                 "patrol",
@@ -29,7 +30,7 @@ namespace Rebellion.Tests.Content
             );
             string before = SerializationHelper.Serialize(mod);
 
-            mod.Data.Set(new GameRoot(), "origin", "home");
+            new ModContext(mod).Data.Set(new GameRoot(), "origin", "home");
 
             Assert.That(SerializationHelper.Serialize(mod), Is.EqualTo(before));
         }

@@ -11,9 +11,9 @@ namespace Rebellion.SceneGraph
     public abstract class BaseSceneNode : BaseGameEntity, ISceneNode
     {
         [PersistableMember(Name = "ModData")]
-        private Dictionary<string, string> _modData;
+        private SortedDictionary<string, string> _modData;
 
-        Dictionary<string, string> IModDataOwner.ModData
+        SortedDictionary<string, string> IModDataOwner.ModData
         {
             get => _modData;
             set => _modData = value;
@@ -359,7 +359,10 @@ namespace Rebellion.SceneGraph
 
             CopyStateTo(copy);
             if (includeModData && _modData != null)
-                copy._modData = new Dictionary<string, string>(_modData);
+                copy._modData = new SortedDictionary<string, string>(
+                    _modData,
+                    StringComparer.Ordinal
+                );
             configureCopy?.Invoke(copy);
             if (recursive)
                 CopyChildrenTo(copy, includeDisabled, configureCopy, includeModData);

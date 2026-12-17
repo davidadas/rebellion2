@@ -52,6 +52,32 @@ namespace Rebellion.Tests.Multiplayer
         }
 
         [Test]
+        public void ComputeSimulation_DifferentModState_RejectsMatch()
+        {
+            new ModData("raid").Set(_source.Game, "state", "returning");
+            Assert.AreNotEqual(
+                MultiplayerStateFingerprint.ComputeSimulation(_source),
+                MultiplayerStateFingerprint.ComputeSimulation(_restored)
+            );
+        }
+
+        [Test]
+        public void ComputeSimulation_ModKeysReusedAfterRecovery_ReturnsSameFingerprint()
+        {
+            var data = new ModData("raid");
+            data.Set(_source.Game, "old", "removed");
+            foreach (var session in new[] { _source, _restored })
+                data.Set(session.Game, "alpha", "value");
+            data.Remove(_source.Game, "old");
+            foreach (var session in new[] { _source, _restored })
+                data.Set(session.Game, "zulu", "value");
+            Assert.AreEqual(
+                MultiplayerStateFingerprint.ComputeSimulation(_source),
+                MultiplayerStateFingerprint.ComputeSimulation(_restored)
+            );
+        }
+
+        [Test]
         public void ComputeSimulation_EquivalentRecovery_ReturnsSameFingerprint()
         {
             Assert.AreEqual(

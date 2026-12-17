@@ -7,6 +7,6 @@ namespace Rebellion.SceneGraph
     /// </summary>
     public interface IModDataOwner
     {
-        internal Dictionary<string, string> ModData { get; set; }
+        internal SortedDictionary<string, string> ModData { get; set; }
     }
 }

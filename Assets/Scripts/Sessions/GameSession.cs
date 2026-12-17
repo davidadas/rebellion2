@@ -317,6 +317,7 @@ namespace Rebellion.Gameplay
 
             Results = resultBus;
             ConnectResults();
+            Rebellion.Modding.CodeModRuntime.Connect(this, _disconnect);
         }
 
         /// <summary>
