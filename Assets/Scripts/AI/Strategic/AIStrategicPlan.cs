@@ -1779,7 +1779,7 @@ namespace Rebellion.AI
                     || !string.IsNullOrEmpty(targetPlanetId)
                         && targetPlanetId != receivingPlanet?.InstanceID
                 )
-                && MovementQueries.HasDisabledHyperdrives(capitalShip.Components)
+                && MovementQueries.HasDisabledHyperdrives(capitalShip)
             )
                 return false;
             if (

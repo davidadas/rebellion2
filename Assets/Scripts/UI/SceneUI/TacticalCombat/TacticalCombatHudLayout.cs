@@ -74,7 +74,8 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
     {
         public static readonly RectInt Viewport = new(17, 30, 439, 437);
         public static readonly RectInt RightPanel = new(482, 28, 149, 236);
-        public static readonly RectInt ObjectPreview = new(26, 17, 96, 39);
+        public static readonly RectInt ObjectPreview = new(26, 20, 96, 32);
+        public static readonly RectInt FighterPreview = new(23, 59, 102, 87);
         public static IReadOnlyList<TacticalCombatHudControl> Controls { get; } =
             Array.AsReadOnly(
                 new TacticalCombatHudControl[]
