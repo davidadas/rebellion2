@@ -1569,6 +1569,217 @@ namespace Rebellion.Tests.Content.Packages
         }
 
         [Test]
+        public async Task Uninstall_CanceledBeforeInspection_KeepsInstalledReleaseAsync()
+        {
+            await ImportAsync("Example");
+            InstalledModPackage installed = store.GetInstalled().Single();
+
+            Assert.Throws<OperationCanceledException>(() =>
+                store.Uninstall(installed, Array.Empty<string>(), new CancellationToken(true))
+            );
+
+            Assert.That(store.GetInstalled().Single().ReleaseID, Is.EqualTo(installed.ReleaseID));
+            Assert.That(File.ReadAllText(PayloadPath("Example")), Is.EqualTo("Original payload"));
+        }
+
+        [Test]
+        public async Task Uninstall_RepeatedRelease_OnlyKeepsOneRecoveryCopyAsync()
+        {
+            string archive = CreateArchive("Example");
+            string state = ContentInstallationRegistry.GetStateRoot(contentRoot);
+            for (int index = 0; index < 3; index++)
+            {
+                InstalledModPackage receipt = await InstallFixtureAsync(archive);
+                store.Uninstall(receipt, Array.Empty<string>());
+            }
+
+            Assert.That(store.GetInstalled(), Is.Empty);
+            Assert.That(
+                Directory.GetFiles(state, "payload.txt", SearchOption.AllDirectories),
+                Has.Length.EqualTo(1)
+            );
+            Assert.That(
+                Directory.GetDirectories(Path.Combine(state, "retained")),
+                Has.Length.EqualTo(1)
+            );
+            Assert.That(Directory.GetFiles(Path.Combine(state, "archives")), Has.Length.EqualTo(1));
+        }
+
+        [TestCase("payload.txt", "Modified payload")]
+        [TestCase("payload.txt.meta", "local metadata")]
+        [TestCase(".DS_Store", "local metadata")]
+        public async Task Uninstall_RetainedFilesDiffer_PreservesBothCopiesAsync(
+            string relative,
+            string text
+        )
+        {
+            string archive = CreateArchive("Example");
+            string state = ContentInstallationRegistry.GetStateRoot(contentRoot);
+            InstalledModPackage receipt = await InstallFixtureAsync(archive);
+            store.Uninstall(receipt, Array.Empty<string>());
+            string retained = Directory.GetDirectories(Path.Combine(state, "retained")).Single();
+            File.WriteAllText(Path.Combine(retained, relative), text);
+
+            InstalledModPackage next = await InstallFixtureAsync(archive);
+            store.Uninstall(next, Array.Empty<string>());
+            ModPackageStore.StorageCleanup preview = store.PreviewStorageCleanup();
+            Assert.That(preview.BackupCount, Is.Zero);
+            store.CleanStorage(preview);
+
+            Assert.That(File.ReadAllText(Path.Combine(retained, relative)), Is.EqualTo(text));
+            string second = Directory
+                .GetFiles(
+                    Path.Combine(state, "removed"),
+                    "payload.txt",
+                    SearchOption.AllDirectories
+                )
+                .Single();
+            Assert.That(File.ReadAllText(second), Is.EqualTo("Original payload"));
+        }
+
+        [Test]
+        public async Task Uninstall_LockedRetainedFile_KeepsBothCopiesAndFinishesRecoveryAsync()
+        {
+            string archive = CreateArchive("Example");
+            string state = ContentInstallationRegistry.GetStateRoot(contentRoot);
+            InstalledModPackage first = await InstallFixtureAsync(archive);
+            store.Uninstall(first, Array.Empty<string>());
+            string retained = Directory.GetDirectories(Path.Combine(state, "retained")).Single();
+            InstalledModPackage second = await InstallFixtureAsync(archive);
+            using (
+                File.Open(
+                    Path.Combine(retained, "payload.txt"),
+                    FileMode.Open,
+                    FileAccess.Read,
+                    FileShare.None
+                )
+            )
+            {
+                store.Uninstall(second, Array.Empty<string>());
+                Assert.That(store.GetInstalled(), Is.Empty);
+                Assert.That(store.PreviewStorageCleanup().BackupCount, Is.Zero);
+                Assert.That(
+                    Directory.GetDirectories(Path.Combine(state, "transactions")),
+                    Is.Empty
+                );
+            }
+
+            Assert.That(store.PreviewStorageCleanup().BackupCount, Is.EqualTo(1));
+        }
+
+        [Test]
+        public async Task CleanStorage_DuplicateAndCachedZip_KeepsTheRetainedReleaseAndUserFilesAsync()
+        {
+            (string backup, string retained, string cache) = await PrepareDuplicateBackupAsync();
+            string unrelated = Path.Combine(Path.GetDirectoryName(cache), "my-project.zip");
+            File.WriteAllText(unrelated, "unmanaged");
+            string manual = Path.Combine(
+                ContentFileResolver.ResolveModsRootPath(contentRoot),
+                ".versions",
+                "other"
+            );
+            Directory.CreateDirectory(manual);
+            File.WriteAllText(Path.Combine(manual, "notes.txt"), "manual copy");
+            long expected =
+                new FileInfo(cache).Length
+                + Directory
+                    .GetFiles(backup, "*", SearchOption.AllDirectories)
+                    .Sum(path => new FileInfo(path).Length);
+
+            ModPackageStore.StorageCleanup preview = store.PreviewStorageCleanup();
+            Assert.That(preview.ArchiveCount, Is.EqualTo(1));
+            Assert.That(preview.BackupCount, Is.EqualTo(1));
+            Assert.That(preview.Bytes, Is.EqualTo(expected));
+            Assert.That(File.Exists(cache), Is.True);
+            Assert.That(Directory.Exists(backup), Is.True);
+
+            ModPackageStore.StorageCleanup cleaned = store.CleanStorage(preview);
+
+            Assert.That(cleaned.Bytes, Is.EqualTo(expected));
+            Assert.That(Directory.Exists(Path.GetDirectoryName(backup)), Is.False);
+            Assert.That(File.Exists(cache), Is.False);
+            Assert.That(
+                File.ReadAllText(Path.Combine(retained, "payload.txt")),
+                Is.EqualTo("Original payload")
+            );
+            Assert.That(File.ReadAllText(unrelated), Is.EqualTo("unmanaged"));
+            Assert.That(
+                File.ReadAllText(Path.Combine(manual, "notes.txt")),
+                Is.EqualTo("manual copy")
+            );
+            Assert.That(store.CleanStorage(preview).Bytes, Is.Zero);
+        }
+
+        [Test]
+        public async Task CleanStorage_FilesChangeAfterPreview_RechecksCopiesAndSkipsNewDownloadsAsync()
+        {
+            (string backup, string retained, string cache) = await PrepareDuplicateBackupAsync();
+            ModPackageStore.StorageCleanup preview = store.PreviewStorageCleanup();
+            File.WriteAllText(Path.Combine(backup, "payload.txt"), "Modified payload");
+            File.AppendAllText(cache, "new contents");
+            await ImportAsync("Other");
+
+            ModPackageStore.StorageCleanup cleaned = store.CleanStorage(preview);
+
+            Assert.That(cleaned.Bytes, Is.Zero);
+            Assert.That(
+                File.ReadAllText(Path.Combine(backup, "payload.txt")),
+                Is.EqualTo("Modified payload")
+            );
+            Assert.That(
+                File.ReadAllText(Path.Combine(retained, "payload.txt")),
+                Is.EqualTo("Original payload")
+            );
+            Assert.That(
+                Directory.GetFiles(Path.GetDirectoryName(cache), "*.zip"),
+                Has.Length.EqualTo(2)
+            );
+            Assert.That(File.ReadAllText(PayloadPath("Other")), Is.EqualTo("Original payload"));
+        }
+
+        [Test]
+        public async Task CleanStorage_NestedAssetEditedAtEndAfterPreview_PreservesBackupAsync()
+        {
+            (string backup, string retained, string _) = await PrepareDuplicateBackupAsync();
+            byte[] data = new byte[131073];
+            string original = Directory.CreateDirectory(Path.Combine(retained, "Art")).FullName;
+            string copy = Directory.CreateDirectory(Path.Combine(backup, "Art")).FullName;
+            File.WriteAllBytes(Path.Combine(original, "asset.bin"), data);
+            string asset = Path.Combine(copy, "asset.bin");
+            File.WriteAllBytes(asset, data);
+            ModPackageStore.StorageCleanup preview = store.PreviewStorageCleanup();
+            Assert.That(preview.BackupCount, Is.EqualTo(1));
+
+            data[^1] = 42;
+            File.WriteAllBytes(asset, data);
+
+            Assert.That(store.CleanStorage(preview).BackupCount, Is.Zero);
+            Assert.That(File.ReadAllBytes(asset)[^1], Is.EqualTo(42));
+        }
+
+        [Test]
+        public async Task CleanStorage_LeaseInUseOrCanceled_LeavesSelectionUntouchedAsync()
+        {
+            (string backup, string _, string cache) = await PrepareDuplicateBackupAsync();
+            ModPackageStore.StorageCleanup preview = store.PreviewStorageCleanup();
+            string state = ContentInstallationRegistry.GetStateRoot(contentRoot);
+            using (
+                File.Open(
+                    Path.Combine(state, "install.lock"),
+                    FileMode.Open,
+                    FileAccess.ReadWrite,
+                    FileShare.None
+                )
+            )
+                Assert.Throws<IOException>(() => store.CleanStorage(preview));
+            Assert.Throws<OperationCanceledException>(() =>
+                store.CleanStorage(preview, new CancellationToken(true))
+            );
+            Assert.That(File.Exists(cache), Is.True);
+            Assert.That(Directory.Exists(backup), Is.True);
+        }
+
+        [Test]
         public async Task Uninstall_IntactAddOn_KeepsItsExactReleaseAvailableForSavesAsync()
         {
             string source = Path.Combine(folder, "add-on-source");
@@ -1590,6 +1801,7 @@ namespace Rebellion.Tests.Content.Packages
 
             store.Uninstall(store.GetInstalled().Single(), Array.Empty<string>());
 
+            store.CleanStorage(store.PreviewStorageCleanup());
             ContentFileResolver resolver = ContentFileResolver.Discover(
                 contentRoot,
                 Path.Combine(contentRoot, "Packs", "base"),
@@ -2064,6 +2276,39 @@ namespace Rebellion.Tests.Content.Packages
                     + string.Join(",", dependencies.Select(value => "\"" + value + "\""))
                     + "]}"
             );
+        }
+
+        /// <summary>
+        /// Reuses an archive for repeated installations of the same release.
+        /// </summary>
+        /// <param name="archive">The existing fixture ZIP.</param>
+        /// <returns>The installed receipt used for removal.</returns>
+        private Task<InstalledModPackage> InstallFixtureAsync(string archive) =>
+            store.InstallLocalAsync(archive, Array.Empty<string>(), null, CancellationToken.None);
+
+        /// <summary>
+        /// Recreates a duplicate in the location used by a completed uninstall.
+        /// </summary>
+        /// <returns>The redundant copy, the release needed by saves, and its cache file.</returns>
+        private async Task<(
+            string Backup,
+            string Retained,
+            string Cache
+        )> PrepareDuplicateBackupAsync()
+        {
+            string archive = CreateArchive("Example");
+            InstalledModPackage receipt = await InstallFixtureAsync(archive);
+            store.Uninstall(receipt, Array.Empty<string>());
+            string state = ContentInstallationRegistry.GetStateRoot(contentRoot);
+            string retained = Directory.GetDirectories(Path.Combine(state, "retained")).Single();
+            string transaction = Path.Combine(state, "removed", new string('a', 22));
+            Directory.CreateDirectory(transaction);
+            string backup = Path.Combine(transaction, receipt.Content.Single().Folder);
+            Directory.Move(retained, backup);
+            InstalledModPackage second = await InstallFixtureAsync(archive);
+            store.Uninstall(second, Array.Empty<string>());
+            string cache = Directory.GetFiles(Path.Combine(state, "archives"), "*.zip").Single();
+            return (backup, retained, cache);
         }
 
         /// <summary>

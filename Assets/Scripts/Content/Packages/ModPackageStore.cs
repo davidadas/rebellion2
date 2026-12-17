@@ -15,7 +15,7 @@ using UnityEngine;
 /// <summary>
 /// Installs community content into Mods while retaining package ownership and previous archives.
 /// </summary>
-public sealed class ModPackageStore
+public sealed partial class ModPackageStore
 {
     private const int _maximumArchiveEntries = 100000;
     private const long _maximumExtractedBytes = 16L * 1024 * 1024 * 1024;
@@ -799,18 +799,21 @@ public sealed class ModPackageStore
     /// </summary>
     /// <param name="conflict">The exact conflict reported during installation.</param>
     /// <param name="protectedContentIDs">Content currently in use by the caller.</param>
+    /// <param name="cancellationToken">Cancels work before the removal is committed.</param>
     /// <returns>The native content removed from the library.</returns>
     public InstalledModContent[] RemoveConflictingInstallation(
         InstallationConflict conflict,
-        IReadOnlyCollection<string> protectedContentIDs
+        IReadOnlyCollection<string> protectedContentIDs,
+        CancellationToken cancellationToken = default
     )
     {
         if (!conflict.InPacksDirectory)
         {
-            Uninstall(conflict.Existing, protectedContentIDs);
+            Uninstall(conflict.Existing, protectedContentIDs, cancellationToken);
             return conflict.Existing.Content;
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
         using FileStream lease = AcquireLease();
         PreservePackDependencies(ReadRegistry());
         InstalledModContent expected = conflict.Existing.Content.Single();
@@ -834,6 +837,7 @@ public sealed class ModPackageStore
                 .Concat(ReadPackCopies().Where(copy => copy.Folder != current.Folder))
         );
 
+        cancellationToken.ThrowIfCancellationRequested();
         string removed = Path.Combine(_stateRoot, "removed");
         EnsureNoLinks(removed);
         string recovery = Path.Combine(removed, Guid.NewGuid().ToString("N"));
@@ -847,11 +851,14 @@ public sealed class ModPackageStore
     /// </summary>
     /// <param name="package">The exact installed package selected by the player.</param>
     /// <param name="protectedContentIDs">Content currently in use by the caller.</param>
+    /// <param name="cancellationToken">Cancels inspection before the removal is committed.</param>
     public void Uninstall(
         InstalledModPackage package,
-        IReadOnlyCollection<string> protectedContentIDs
+        IReadOnlyCollection<string> protectedContentIDs,
+        CancellationToken cancellationToken = default
     )
     {
+        cancellationToken.ThrowIfCancellationRequested();
         using FileStream lease = AcquireLease();
         ContentInstallationRegistry registry = ReadRegistry();
         PreservePackDependencies(registry);
@@ -864,6 +871,8 @@ public sealed class ModPackageStore
         if (current.Version != package.Version)
             throw new InvalidOperationException("The existing copy has changed. Refresh the list.");
         EnsurePackageCanBeRemoved(current, installed, ReadPackCopies(), protectedContentIDs);
+        InstallationState state = InspectInstallation(current, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
         string transaction = CreateTransaction();
         try
         {
@@ -885,7 +894,7 @@ public sealed class ModPackageStore
                     .Select(content => (content.Folder, (string)null)),
                 transaction,
                 true,
-                InspectInstallation(current, CancellationToken.None) == InstallationState.Intact
+                state == InstallationState.Intact
                     ? current.Content.ToDictionary(
                         content => content.Folder,
                         StringComparer.OrdinalIgnoreCase
@@ -1516,7 +1525,11 @@ public sealed class ModPackageStore
         }
         cancellationToken.ThrowIfCancellationRequested();
         progress?.Invoke("Installing prepared packages", 1);
-        PublishFolders(replacement, changes, transaction, false, retained);
+        // Publishing may have to compare a previous installation with a retained release.
+        await Task.Run(
+            () => PublishFolders(replacement, changes, transaction, false, retained),
+            cancellationToken
+        );
     }
 
     /// <summary>
@@ -1906,6 +1919,7 @@ public sealed class ModPackageStore
         string journalPath = Path.Combine(transaction, "pending.json");
         if (!File.Exists(journalPath))
             return;
+        EnsureNoLinks(Path.Combine(transaction, "previous"));
         InstallJournal journal = JsonUtility.FromJson<InstallJournal>(
             AtomicTextFile.ReadAllText(journalPath)
         );
@@ -1977,22 +1991,24 @@ public sealed class ModPackageStore
                         throw new InvalidDataException(
                             "A retained release has an invalid recovery path."
                         );
-                    string retained = Path.Combine(_stateRoot, "retained", change.RetainedRelease);
+                    string retainedRoot = Path.Combine(_stateRoot, "retained");
+                    EnsureNoLinks(retainedRoot);
+                    string retained = Path.Combine(retainedRoot, change.RetainedRelease);
                     EnsureNoLinks(retained);
                     if (!Directory.Exists(retained))
                     {
-                        Directory.CreateDirectory(Path.GetDirectoryName(retained));
+                        Directory.CreateDirectory(retainedRoot);
                         Directory.Move(backup, retained);
                         continue;
                     }
+                    // Leave only a verified duplicate in staging for CleanTransaction.
+                    if (MatchingBackupSize(backup, retained, CancellationToken.None).HasValue)
+                        continue;
                 }
-                if (!journal.RetainPrevious)
-                    continue;
-                string recovery = Path.Combine(
-                    _stateRoot,
-                    "removed",
-                    Path.GetFileName(transaction)
-                );
+                string removed = Path.Combine(_stateRoot, "removed");
+                EnsureNoLinks(removed);
+                string recovery = Path.Combine(removed, Path.GetFileName(transaction));
+                EnsureNoLinks(recovery);
                 Directory.CreateDirectory(recovery);
                 Directory.Move(backup, Path.Combine(recovery, change.Folder));
             }
@@ -2524,6 +2540,7 @@ public sealed class ModPackageStore
         try
         {
             string transactions = Path.Combine(_stateRoot, "transactions");
+            EnsureNoLinks(transactions);
             if (Directory.Exists(transactions))
                 foreach (string transaction in Directory.EnumerateDirectories(transactions))
                 {

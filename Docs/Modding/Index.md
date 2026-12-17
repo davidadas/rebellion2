@@ -381,6 +381,11 @@ inherited releases available there or installed. Older derived packs without the
 declarations continue to resolve their parents by ID.
 The mod manager retains intact replaced or removed releases for exact-version loading.
 
+In the mod manager's **Library**, select **Clean up…** to see how much space you can free.
+Confirm to delete cached ZIPs and redundant backups that match a retained release byte for byte.
+Cleanup keeps installed content, unique recovery copies and everything in `Mods/.versions`.
+If you reinstall a mod later, you may need to download or import its ZIP again.
+
 ## Officer trait modifiers
 
 `OfficerTraitsPath` in `pack.xml` selects the trait definitions. Assign them to an officer using
