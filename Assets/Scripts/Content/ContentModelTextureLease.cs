@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Threading.Tasks;
 using UnityEngine;
 
@@ -26,6 +27,7 @@ internal sealed class ContentModelTextureLease : ScriptableObject
     /// <summary>
     /// Releases the scene's reference after UnityGLTF releases its last instance.
     /// </summary>
+    [SuppressMessage("Roslynator", "RCS1213", Justification = "Invoked by Unity.")]
     private void OnDestroy() => cache?.Release();
 }
 
