@@ -5,6 +5,7 @@ using Rebellion.Game;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Results;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.SceneGraph;
 
@@ -157,6 +158,87 @@ namespace Rebellion.Gameplay
                 participatingFighters
             );
             return plan;
+        }
+
+        /// <summary>
+        /// Resolves departing ships and their embarked squadrons against final drive health
+        /// before validating landings or applying any changes to the campaign.
+        /// </summary>
+        /// <param name="result">The bound tactical outcome.</param>
+        /// <param name="departures">The tactical departures, updated to retain survivors.</param>
+        internal static void ReconcileTacticalDepartures(
+            SpaceCombatResult result,
+            ISet<string> departures
+        )
+        {
+            if (departures.Count == 0)
+                return;
+
+            HashSet<CapitalShip> stranded = new();
+            foreach (ShipDamageResult damage in result.ShipDamage)
+            {
+                if (
+                    !departures.Contains(damage.ShipInstanceID)
+                    || damage.HullAfter <= 0
+                    || HasWorkingDriveAfterCombat(damage)
+                )
+                    continue;
+
+                damage.HullAfter = 0;
+                stranded.Add(damage.Ship);
+                departures.Remove(damage.ShipInstanceID);
+            }
+
+            if (stranded.Count == 0)
+                return;
+
+            foreach (FighterRecoveryResult recovery in result.FighterRecovery)
+            {
+                if (!stranded.Contains(recovery.Carrier))
+                    continue;
+
+                RecordDestroyedFighter(result, recovery.Fighter);
+                departures.Remove(recovery.FighterInstanceID);
+                recovery.Carrier = null;
+                recovery.CarrierInstanceID = null;
+            }
+
+            result.WithdrawnUnits.RemoveAll(unit => !departures.Contains(unit.GetInstanceID()));
+            if (
+                result.AttackerOutcome == SpaceCombatResult.SideOutcome.Withdrawn
+                && !result.WithdrawnUnits.Any(unit =>
+                    unit.GetOwnerInstanceID() == result.AttackerOwnerInstanceID
+                )
+            )
+                result.AttackerOutcome = SpaceCombatResult.SideOutcome.Destroyed;
+            if (
+                result.DefenderOutcome == SpaceCombatResult.SideOutcome.Withdrawn
+                && !result.WithdrawnUnits.Any(unit =>
+                    unit.GetOwnerInstanceID() == result.DefenderOwnerInstanceID
+                )
+            )
+                result.DefenderOutcome = SpaceCombatResult.SideOutcome.Destroyed;
+        }
+
+        /// <summary>
+        /// Checks the reported drive health before the outcome is committed. A drive omitted
+        /// from the component changes retains its current condition.
+        /// </summary>
+        /// <param name="damage">The final state bound to the campaign ship.</param>
+        /// <returns>True if any rated drive will be operational.</returns>
+        private static bool HasWorkingDriveAfterCombat(ShipDamageResult damage)
+        {
+            foreach (Hyperdrive drive in damage.Ship.Hyperdrives)
+            {
+                if (drive.Rating <= 0)
+                    continue;
+                ComponentDamageResult state = damage.ComponentDamage?.FirstOrDefault(change =>
+                    change.ComponentID == drive.ComponentID
+                );
+                if (state == null ? drive.IsOperational : state.CurrentHealth > 0)
+                    return true;
+            }
+            return false;
         }
 
         /// <summary>

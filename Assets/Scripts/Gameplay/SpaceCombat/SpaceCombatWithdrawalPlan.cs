@@ -171,16 +171,12 @@ namespace Rebellion.Gameplay
                 participatingFighters,
                 eligibleUnits
             );
-            List<CapitalShip> withdrawingShips =
-                eligibleUnits == null
-                    ? eligibleShips.Where(MovementQueries.CanTravelBetweenPlanets).ToList()
-                    : eligibleShips;
 
-            AddFleetDestinations(plan, fleets, planet, withdrawingShips);
+            AddFleetDestinations(plan, fleets, planet, eligibleShips);
             AddFighterDestinations(
                 plan,
                 planet,
-                withdrawingShips,
+                eligibleShips,
                 participatingFighters,
                 eligibleFighters
             );
@@ -219,10 +215,10 @@ namespace Rebellion.Gameplay
                     || recovery.Fighter.GetOwnerInstanceID() != ownerInstanceId
                 )
                     continue;
-                if (recovery.Carrier != null)
-                    plan.AddFighterRecovery(recovery.Fighter, recovery.Carrier);
-                else
+                if (recovery.Carrier == null)
                     independent.Add(recovery.Fighter);
+                else if (plan.Contains(recovery.Carrier))
+                    plan.AddFighterRecovery(recovery.Fighter, recovery.Carrier);
             }
             AddFighterDestinations(
                 plan,
@@ -240,14 +236,17 @@ namespace Rebellion.Gameplay
         /// <param name="plan">The plan receiving fleet destinations.</param>
         /// <param name="fleets">The participating fleets in stable encounter order.</param>
         /// <param name="planet">The combat planet.</param>
-        /// <param name="withdrawingShips">The ships eligible to depart or already withdrawn in combat.</param>
+        /// <param name="eligibleShips">The ships eligible to attempt withdrawal.</param>
         private void AddFleetDestinations(
             SpaceCombatWithdrawalPlan plan,
             IReadOnlyList<Fleet> fleets,
             Planet planet,
-            IReadOnlyList<CapitalShip> withdrawingShips
+            IReadOnlyList<CapitalShip> eligibleShips
         )
         {
+            List<CapitalShip> withdrawingShips = eligibleShips
+                .Where(MovementQueries.CanTravelBetweenPlanets)
+                .ToList();
             List<Fleet> withdrawingFleets = (fleets ?? Array.Empty<Fleet>())
                 .Where(fleet =>
                     fleet != null
@@ -260,6 +259,7 @@ namespace Rebellion.Gameplay
             if (representativeFleet == null)
                 return;
 
+            // The fleet can still contain ships that will be left behind when the group splits.
             Planet destination = _movement
                 .FindSafeRelocationDestinations(
                     representativeFleet,

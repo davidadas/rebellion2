@@ -409,6 +409,8 @@ namespace Rebellion.Gameplay
 
             SpaceCombatResult result = new()
             {
+                AttackerOwnerInstanceID = _pendingDecision.AttackerOwnerInstanceID,
+                DefenderOwnerInstanceID = _pendingDecision.DefenderOwnerInstanceID,
                 Winner = captured.Winner,
                 AttackerOutcome = captured.AttackerOutcome,
                 DefenderOutcome = captured.DefenderOutcome,
@@ -495,7 +497,10 @@ namespace Rebellion.Gameplay
                 if (withdrawn.Contains(unit.InstanceID))
                     result.WithdrawnUnits.Add(fighter);
             }
-            result.WithdrawnUnitInstanceIDs.AddRange(captured.WithdrawnUnitInstanceIDs);
+            SpaceCombatWithdrawalResolver.ReconcileTacticalDepartures(result, withdrawn);
+            result.WithdrawnUnitInstanceIDs.AddRange(
+                captured.WithdrawnUnitInstanceIDs.Where(withdrawn.Contains)
+            );
             return result;
         }
 
@@ -568,8 +573,6 @@ namespace Rebellion.Gameplay
             Planet planet = _queries.ResolveCombatPlanet(decision);
             result.AttackerFleet = SpaceCombatQueries.GetRepresentativeFleet(attackers);
             result.DefenderFleet = SpaceCombatQueries.GetRepresentativeFleet(defenders);
-            result.AttackerOwnerInstanceID = decision.AttackerOwnerInstanceID;
-            result.DefenderOwnerInstanceID = decision.DefenderOwnerInstanceID;
             result.Planet = planet;
             result.PlanetOwnerInstanceID = planet.OwnerInstanceID;
             result.Tick = _game.CurrentTick;
@@ -1539,13 +1542,11 @@ namespace Rebellion.Gameplay
                             "The withdrawing ships could not form a fleet."
                         );
                 Planet originalPlanet = fleet.GetParentOfType<Planet>();
-                // The plan contains ships with a validated withdrawal route or a completed escape.
                 if (
                     !_movement.TryRequestMoveWithImmediateBlockadeResults(
                         fleet,
                         assignment.Value,
-                        results,
-                        forceInterplanetaryTravel: true
+                        results
                     )
                 )
                     continue;
