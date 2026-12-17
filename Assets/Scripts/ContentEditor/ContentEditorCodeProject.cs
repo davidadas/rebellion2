@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -23,7 +25,6 @@ internal sealed class ContentEditorCodeProject
 using Rebellion.Game.Units;
 using Rebellion.Modding;
 
-[ModApi(1)]
 public sealed class Mod : IGameMod
 {
     /// <summary>
@@ -32,7 +33,7 @@ public sealed class Mod : IGameMod
     /// <param name=""context"">Storage and campaign callbacks for this mod.</param>
     public void Initialize(ModContext context)
     {
-        context.Observe<UnitArrivedResult>((campaign, arrival) =>
+        context.Observe<UnitArrivedResult>((_, arrival) =>
         {
             if (arrival.Unit is Starfighter squadron && arrival.Destination != null)
                 context.Data.Set(squadron, ""lastPlanet"", arrival.Destination.InstanceID);
@@ -45,8 +46,15 @@ public sealed class Mod : IGameMod
     internal string Source => Path.Combine(project.ProjectRootPath, "Source");
     internal string ProjectPath => Path.Combine(Source, _projectName);
     internal bool Exists => File.Exists(ProjectPath);
-    private string AssemblyName =>
-        "RebellionMod_" + Regex.Replace(project.Mod.ID, @"[^A-Za-z0-9_-]", "_");
+    private string AssemblyName
+    {
+        get
+        {
+            using var sha = SHA256.Create();
+            byte[] digest = sha.ComputeHash(Encoding.UTF8.GetBytes(project.Mod.ID));
+            return "RebellionMod_" + BitConverter.ToString(digest).Replace("-", "");
+        }
+    }
     internal string Output =>
         Path.Combine(project.ProjectRootPath, "Assemblies", AssemblyName + ".dll");
 
@@ -79,6 +87,7 @@ public sealed class Mod : IGameMod
             throw new IOException(
                 "Source already exists. Move it aside before creating a C# project."
             );
+        VerifyOutput(creating: true);
         string xml = ProjectXml();
         Directory.CreateDirectory(Source);
         File.WriteAllText(Path.Combine(Source, "Mod.cs"), _starter);
@@ -90,9 +99,55 @@ public sealed class Mod : IGameMod
     /// </summary>
     internal void Clean()
     {
-        ContentEditorPaths.VerifyWritePath(project, Output, true);
+        VerifyOutput(creating: false);
         if (File.Exists(Output))
             File.Delete(Output);
+    }
+
+    /// <summary>
+    /// Protects imported DLLs that cannot be regenerated from this project.
+    /// </summary>
+    /// <param name="creating">Whether the editor is about to create starter sources.</param>
+    private void VerifyOutput(bool creating)
+    {
+        string output = Output;
+        ContentEditorPaths.VerifyWritePath(project, output, true);
+        if (!creating && !Exists)
+            throw new IOException("Restore the C# project before building or cleaning this mod.");
+        string folder = Path.GetDirectoryName(output);
+        if (
+            Directory.Exists(folder)
+            && Directory
+                .EnumerateFiles(folder)
+                .Any(file =>
+                    Path.GetExtension(file).Equals(".dll", StringComparison.OrdinalIgnoreCase)
+                    && (creating || Path.GetFileName(file) != Path.GetFileName(output))
+                )
+        )
+            throw new IOException(
+                "This mod already contains a gameplay DLL. Restore its source project or move the DLL to a safe backup before continuing."
+            );
+    }
+
+    /// <summary>
+    /// Copies only trusted validation inputs into a sibling of the untrusted source snapshot.
+    /// </summary>
+    /// <param name="root">The isolated build directory.</param>
+    private static void PrepareCheck(string root)
+    {
+        string tools = Path.GetDirectoryName(ModRuntimePaths.HarmonyPath);
+        string check = Directory.CreateDirectory(Path.Combine(root, "Check")).FullName;
+        string entry = UnityEngine.Application.isEditor
+            ? Path.Combine(
+                UnityEngine.Application.dataPath,
+                "Scripts",
+                "Sessions",
+                "ModEntryPoint.cs"
+            )
+            : Path.Combine(tools, "ModEntryPoint.cs");
+        File.Copy(entry, Path.Combine(check, "ModEntryPoint.cs"));
+        File.Copy(Path.Combine(tools, "Check.cs"), Path.Combine(check, "Check.cs"));
+        File.Copy(Path.Combine(tools, "Check.csproj.txt"), Path.Combine(check, "Check.csproj"));
     }
 
     /// <summary>
@@ -149,7 +204,7 @@ public sealed class Mod : IGameMod
     )
     {
         ContentEditorPaths.VerifyWritePath(project, Source, true);
-        ContentEditorPaths.VerifyWritePath(project, Output, true);
+        VerifyOutput(creating: false);
         string xml = ProjectXml();
         string output = Output;
         string name = AssemblyName;
@@ -161,6 +216,7 @@ public sealed class Mod : IGameMod
         Directory.CreateDirectory(work);
         try
         {
+            PrepareCheck(root);
             await Task.Run(() => CopySources(Source, work, token), token);
             File.WriteAllText(Path.Combine(work, _projectName), xml);
             var info = new ProcessStartInfo
@@ -172,8 +228,7 @@ public sealed class Mod : IGameMod
                 RedirectStandardError = true,
                 RedirectStandardOutput = true,
                 Arguments =
-                    "build "
-                    + _projectName
+                    "build ../Check/Check.csproj"
                     + " -c Release --nologo -v:q -p:ImportDirectoryBuildProps=false -p:ImportDirectoryBuildTargets=false -p:NuGetAudit=false -p:UseSharedCompilation=false",
             };
             info.Environment["DOTNET_CLI_UI_LANGUAGE"] = "en-US";
@@ -207,9 +262,17 @@ public sealed class Mod : IGameMod
                     || log.Contains("compatible .NET SDK")
                 )
                     throw new MissingSdkException(null);
-                return Diagnostics(log, work, Source);
+                string errorPath = Path.Combine(root, "Check", "entry-error.txt");
+                return Diagnostics(
+                    File.Exists(errorPath) ? File.ReadAllText(errorPath) : log,
+                    work,
+                    Source
+                );
             }
             string dll = Path.Combine(root, "Assemblies", name + ".dll");
+            VerifyOutput(creating: false);
+            if (output != Output)
+                throw new IOException("The mod ID changed during compilation. Build again.");
             Directory.CreateDirectory(Path.GetDirectoryName(output));
             string temp = output + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try

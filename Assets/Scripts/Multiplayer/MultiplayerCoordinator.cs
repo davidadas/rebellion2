@@ -4,7 +4,6 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Rebellion.Game;
-using Rebellion.Modding;
 using Rebellion.Util.Logging;
 using UnityEngine;
 
@@ -37,8 +36,7 @@ namespace Rebellion.Multiplayer
         private Func<Exception, bool> _recoverInterruptedLoad;
         private bool _initialized;
         private GameSummary _hostSummary;
-        private ContentPack _identityContent;
-        private string _gameplayContentIdentity;
+        private GameplayContentIdentity _contentIdentity = new();
         private MultiplayerRole _role;
         private string _playerName;
         private string _hostPlayerName;
@@ -308,6 +306,7 @@ namespace Rebellion.Multiplayer
                 ValidatePlayableFactions(_hostSummary);
                 _password = password ?? string.Empty;
                 _lobbyContent = SaveContentResolver.Open(_getActiveContent(), _hostSummary);
+                _contentIdentity.GetFor(_lobbyContent);
                 SetStatus("Signing in for multiplayer");
                 await _leaveTask;
                 cancellationToken.ThrowIfCancellationRequested();
@@ -465,6 +464,7 @@ namespace Rebellion.Multiplayer
             _sessionCancellation.Cancel();
             _sessionCancellation.Dispose();
             _sessionCancellation = new CancellationTokenSource();
+            _contentIdentity = new GameplayContentIdentity();
             _browseVersion++;
             IsSearchingGames = false;
             _leaveTask = LeaveLobbyAsync();
@@ -798,7 +798,7 @@ namespace Rebellion.Multiplayer
             {
                 accepted = error == null,
                 simulationBuild = MultiplayerCompatibility.SimulationBuild,
-                gameplayContent = GetGameplayContentIdentity(_lobbyContent),
+                gameplayContent = _contentIdentity.GetFor(_lobbyContent),
                 error = error,
                 hostPlayerName = _hostPlayerName,
                 hostFactionID = hostFaction,
@@ -1064,30 +1064,6 @@ namespace Rebellion.Multiplayer
                 )
             );
             return $"{summary.PackID}|{summary.PackVersion}|{summary.ScenarioID}|{mods}";
-        }
-
-        /// <summary>
-        /// Computes admission identity once per fully loaded content selection.
-        /// Runtime custom settings are checked separately as shared simulation state.
-        /// </summary>
-        /// <param name="content">The loaded selection used by simulation factories.</param>
-        /// <returns>The actual gameplay-data identity.</returns>
-        private string GetGameplayContentIdentity(ContentPack content)
-        {
-            if (content == null)
-                throw new InvalidOperationException("Gameplay content has not finished loading.");
-            if (!ReferenceEquals(_identityContent, content))
-            {
-                string code = CodeMod.Identity(CodeMod.Read(content.FileResolver));
-                if (code != CodeModRuntime.Identity)
-                    throw new InvalidOperationException(
-                        "Restart with the selected code mods before joining."
-                    );
-                string gameplay = GameplayContentIdentity.Compute(content.GameData);
-                _gameplayContentIdentity = code.Length == 0 ? gameplay : gameplay + "." + code;
-                _identityContent = content;
-            }
-            return _gameplayContentIdentity;
         }
 
         /// <summary>

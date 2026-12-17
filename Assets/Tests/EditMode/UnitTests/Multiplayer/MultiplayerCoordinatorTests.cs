@@ -13,6 +13,7 @@ namespace Rebellion.Tests.Multiplayer
 {
     public sealed class MultiplayerCoordinatorTests
     {
+        private ContentPack _activePack;
         private GameObject _owner;
         private MultiplayerCoordinator _coordinator;
         private bool _previousRunInBackground;
@@ -26,8 +27,9 @@ namespace Rebellion.Tests.Multiplayer
             _previousRunInBackground = Application.runInBackground;
             _owner = new GameObject("Multiplayer coordinator test");
             _coordinator = _owner.AddComponent<MultiplayerCoordinator>();
+            _activePack = null;
             _coordinator.Initialize(
-                () => TestContent.Pack,
+                () => _activePack ?? TestContent.Pack,
                 new SaveGameManager(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"))),
                 () => null,
                 () => false,
@@ -265,6 +267,30 @@ namespace Rebellion.Tests.Multiplayer
             Assert.AreSame(failure, _coordinator.Failure);
             Assert.IsFalse(_coordinator.IsSynchronized);
             Assert.AreEqual("Game synchronization stopped.", observedStatus);
+        }
+
+        [Test]
+        public async Task HostAsync_UnloadedGameplayDll_RejectsBeforeAdvertisingAsync()
+        {
+            string root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+            try
+            {
+                var pack = TestPackFixture.Install(Path.Combine(root, "Content"));
+                _activePack = TestPackFixture.WithCodeMod(pack);
+                GameSummary summary = _activePack.CreateDefaultGameSummary();
+                await _coordinator.HostAsync("Player", "Game", summary);
+
+                Assert.That(
+                    _coordinator.Status,
+                    Does.Contain("Restart with the selected code mods")
+                );
+                Assert.That(_coordinator.Role, Is.EqualTo(MultiplayerRole.None));
+                Assert.That(_coordinator.Lobby, Is.Null);
+            }
+            finally
+            {
+                Directory.Delete(root, true);
+            }
         }
 
         [Test]

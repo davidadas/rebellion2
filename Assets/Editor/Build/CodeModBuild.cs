@@ -1,3 +1,4 @@
+using System.Linq;
 using UnityEditor.Build;
 
 /// <summary>
@@ -18,6 +19,20 @@ internal sealed class CodeModBuild : BuildPlayerProcessor
         context.AddAdditionalPathToStreamingAssets(
             "Tools/Modding/LICENSE.txt",
             "Modding/LICENSE.txt"
+        );
+        if (
+            context.BuildPlayerOptions.scenes?.Contains(ContentPackEditorPrefabBuilder.ScenePath)
+            != true
+        )
+            return;
+        context.AddAdditionalPathToStreamingAssets(
+            "Tools/Modding/Check.csproj.txt",
+            "Modding/Check.csproj.txt"
+        );
+        context.AddAdditionalPathToStreamingAssets("Tools/Modding/Check.cs", "Modding/Check.cs");
+        context.AddAdditionalPathToStreamingAssets(
+            "Assets/Scripts/Sessions/ModEntryPoint.cs",
+            "Modding/ModEntryPoint.cs"
         );
     }
 }

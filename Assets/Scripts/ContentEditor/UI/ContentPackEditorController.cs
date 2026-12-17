@@ -2830,6 +2830,8 @@ public sealed class ContentPackEditorController : MonoBehaviour
                 view.RenderValidationErrors(fieldErrors);
                 return;
             }
+            if (!await EnsureBuiltAsync(cancellationToken))
+                return;
             view.RenderStatus("Validating project. Press Escape to cancel.", false);
             IReadOnlyList<string> warnings =
                 await ContentPackEditorExporter.ValidateWorkingCopyAsync(

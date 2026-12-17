@@ -78,7 +78,6 @@ namespace Rebellion.Modding
                 return string.Empty;
             using var stream = new MemoryStream();
             using var writer = new BinaryWriter(stream);
-            writer.Write(ModContext.ApiVersion);
             foreach (var mod in mods)
             {
                 writer.Write(mod.Manifest.ID);
@@ -150,22 +149,8 @@ namespace Rebellion.Modding
                     Assembly assembly = Assembly.Load(mod.Image);
                     if (!names.Add(assembly.GetName().Name))
                         throw new InvalidDataException("The assembly name is already loaded.");
-                    Type[] entries = assembly
-                        .GetExportedTypes()
-                        .Where(t => typeof(IGameMod).IsAssignableFrom(t) && !t.IsAbstract)
-                        .ToArray();
-                    if (entries.Length != 1 || entries[0].GetConstructor(Type.EmptyTypes) == null)
-                        throw new InvalidDataException(
-                            "Expected one public IGameMod class with a public parameterless constructor."
-                        );
-                    if (
-                        entries[0].GetCustomAttribute<ModApiAttribute>()?.Version
-                        != ModContext.ApiVersion
-                    )
-                        throw new InvalidDataException(
-                            $"Requires a mod built for API {ModContext.ApiVersion}."
-                        );
-                    pending.Add((new ModContext(mod.Manifest), entries[0]));
+                    Type entry = ModEntryPoint.Find(assembly, typeof(IGameMod));
+                    pending.Add((new ModContext(mod.Manifest), entry));
                 }
                 catch (Exception error)
                 {

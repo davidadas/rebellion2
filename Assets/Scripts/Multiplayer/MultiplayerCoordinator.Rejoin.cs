@@ -174,6 +174,7 @@ namespace Rebellion.Multiplayer
                     SaveContentResolver.Open(active, _hostSummary)
                 );
                 cancellationToken.ThrowIfCancellationRequested();
+                _contentIdentity.GetFor(_lobbyContent);
                 _recoveryPausePending = true;
                 _checkpointPending = true;
                 BeginInitialization(Guid.NewGuid().ToString("N"));
@@ -556,7 +557,7 @@ namespace Rebellion.Multiplayer
                                 record = _recoveryRecord,
                                 snapshot = metadata,
                                 simulationBuild = MultiplayerCompatibility.SimulationBuild,
-                                gameplayContent = GetGameplayContentIdentity(_lobbyContent),
+                                gameplayContent = _contentIdentity.GetFor(_lobbyContent),
                             }
                         ),
                         snapshot.Payload
@@ -613,7 +614,7 @@ namespace Rebellion.Multiplayer
             MultiplayerCompatibility.ValidateBuild(offer.simulationBuild);
             if (livePeer)
                 MultiplayerCompatibility.ValidateContent(
-                    GetGameplayContentIdentity(_lobbyContent),
+                    _contentIdentity.GetFor(_lobbyContent),
                     offer.gameplayContent
                 );
             if (
@@ -669,7 +670,7 @@ namespace Rebellion.Multiplayer
                 if (!ReferenceEquals(receivingPeer, _peer))
                     return;
                 MultiplayerCompatibility.ValidateContent(
-                    GetGameplayContentIdentity(content),
+                    _contentIdentity.GetFor(content),
                     gameplayContent
                 );
                 _lobbyContent = content;
