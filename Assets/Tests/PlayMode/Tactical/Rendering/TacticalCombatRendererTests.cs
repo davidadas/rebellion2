@@ -1482,8 +1482,9 @@ namespace Rebellion.Tests.Tactical.Rendering
         public IEnumerator PrepareAsync_ReducedDetail_NeverDisplaysNearFighterSprite()
         {
             TacticalCombatSession encounter = CreateEncounter(_pack.GameData);
-            yield return PrepareRenderer(encounter, new UserVideoSettings { HighDetail = false });
             CombatUnit fighter = encounter.Units.Single(item => item.IsFighter);
+            ((Starfighter)fighter.Unit).Model.ModelPath = null;
+            yield return PrepareRenderer(encounter, new UserVideoSettings { HighDetail = false });
             Transform root = view
                 .Renderer.GetComponentsInChildren<Transform>(true)
                 .Single(item => item.name == fighter.InstanceID);

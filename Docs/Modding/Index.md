@@ -306,7 +306,9 @@ The preview and battle renderer support HDR emissive strength, anisotropy, sheen
 index of refraction, specular controls, clearcoat, and transmissive materials with volume and
 dispersion. The graphics **Bloom** setting controls the glow in battle. Clearcoat uses the base
 surface normal in the current render pipeline. Native GLB detail groups and separate detail scenes
-can both be used.
+can both be used. Within one GLB, reuse a texture reference across detail scenes to share its
+runtime texture when the sampler and color interpretation match. A detail scene can also use
+its own artwork, such as a baked hull texture for distant ships.
 
 ### Planet artwork
 

@@ -1,6 +1,8 @@
 using System;
 using System.Collections;
 using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
@@ -11,6 +13,79 @@ namespace Rebellion.Tests.PlayMode.Content
     [TestFixture]
     public sealed class ContentModelCacheTests
     {
+        [UnityTest]
+        public IEnumerator InstantiateAsync_ThreeDetailScenes_SharesOnlyMatchingTextures(
+            [Values(-1, 0, 2)] int separateScene
+        )
+        {
+            string root = Path.Combine(Path.GetTempPath(), "model-textures-" + Guid.NewGuid());
+            Directory.CreateDirectory(root);
+            GameObject parent = new("Model test");
+            try
+            {
+                Rebellion.Tests.Content.ContentModelCacheTests.WriteTexturedDetails(
+                    root,
+                    separateScene
+                );
+                using ContentAssets assets = new(new ContentFileResolver(root, root));
+                using ContentModelCache models = new(assets);
+                var loading = Task.WhenAll(
+                    Enumerable
+                        .Range(0, 3)
+                        .Select(level =>
+                            models.InstantiateAsync(
+                                "Pack/triangle",
+                                parent.transform,
+                                default,
+                                level
+                            )
+                        )
+                );
+                while (!loading.IsCompleted)
+                    yield return null;
+                var scenes = loading.GetAwaiter().GetResult();
+                try
+                {
+                    var textures = scenes
+                        .Select(scene =>
+                            scene
+                                .ModelRoot.GetComponentInChildren<Renderer>()
+                                .sharedMaterial.mainTexture
+                        )
+                        .ToArray();
+                    Assert.IsNotNull(textures[0]);
+                    Assert.IsNotNull(textures[2]);
+                    Assert.AreEqual(separateScene != 0, ReferenceEquals(textures[0], textures[1]));
+                    Assert.AreEqual(separateScene != 2, ReferenceEquals(textures[1], textures[2]));
+                    models.Dispose();
+                    scenes[0].Dispose();
+                    yield return null;
+                    Assert.IsTrue(
+                        textures[1] && textures[2],
+                        "Surviving LODs retain their textures."
+                    );
+                    scenes[1].Dispose();
+                    scenes[2].Dispose();
+                    for (int frame = 0; frame < 5 && textures.Any(texture => texture); frame++)
+                        yield return null;
+                    Assert.IsTrue(
+                        textures.All(texture => !texture),
+                        "The last instance releases the textures."
+                    );
+                }
+                finally
+                {
+                    foreach (var scene in scenes)
+                        scene.Dispose();
+                }
+            }
+            finally
+            {
+                Object.Destroy(parent);
+                Directory.Delete(root, true);
+            }
+        }
+
         [UnityTest]
         public IEnumerator Dispose_LiveClone_KeepsAssetsUntilTheCloneIsReleased(
             [Values(false, true)] bool useDefaultMaterial

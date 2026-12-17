@@ -348,6 +348,110 @@ namespace Rebellion.Tests.Content
         }
 
         [Test]
+        public async Task InstantiateAsync_DetailWithDifferentSampler_PreservesBothSamplersAsync()
+        {
+            WriteTexturedDetails(root, 2);
+            RewriteTriangle(
+                root,
+                glb =>
+                {
+                    glb["textures"][1]["source"] = 0;
+                    glb["textures"][1]["sampler"] = 0;
+                    glb["samplers"] = new JArray(
+                        new JObject
+                        {
+                            ["magFilter"] = 9728,
+                            ["minFilter"] = 9728,
+                            ["wrapS"] = 33071,
+                            ["wrapT"] = 33071,
+                        }
+                    );
+                }
+            );
+            using ContentAssets assets = new(new ContentFileResolver(root, root));
+            using ContentModelCache models = new(assets);
+            GameObject parent = new("Model test");
+            try
+            {
+                using var near = await models.InstantiateAsync(
+                    "Pack/triangle",
+                    parent.transform,
+                    default,
+                    0
+                );
+                using var far = await models.InstantiateAsync(
+                    "Pack/triangle",
+                    parent.transform,
+                    default,
+                    2
+                );
+                var nearHull = near
+                    .ModelRoot.GetComponentInChildren<Renderer>()
+                    .sharedMaterial.mainTexture;
+                var farHull = far
+                    .ModelRoot.GetComponentInChildren<Renderer>()
+                    .sharedMaterial.mainTexture;
+                Assert.AreNotSame(nearHull, farHull);
+                Assert.AreEqual(TextureWrapMode.Repeat, nearHull.wrapModeU);
+                Assert.AreEqual(TextureWrapMode.Clamp, farHull.wrapModeU);
+                Assert.AreEqual(FilterMode.Point, farHull.filterMode);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(parent);
+            }
+        }
+
+        [Test]
+        public async Task InstantiateAsync_SameTextureForColorAndNormals_KeepsSeparateDecodesAsync()
+        {
+            WriteTexturedDetails(root, 2);
+            RewriteTriangle(
+                root,
+                glb =>
+                {
+                    glb["images"][0]["name"] = "Hull test image";
+                    glb["materials"][1]["pbrMetallicRoughness"]["baseColorTexture"]["index"] = 0;
+                    glb["materials"][1]["normalTexture"] = new JObject { ["index"] = 0 };
+                }
+            );
+            using ContentAssets assets = new(new ContentFileResolver(root, root));
+            using ContentModelCache models = new(assets);
+            GameObject parent = new("Model test");
+            try
+            {
+                using var near = await models.InstantiateAsync(
+                    "Pack/triangle",
+                    parent.transform,
+                    default,
+                    0
+                );
+                using var far = await models.InstantiateAsync(
+                    "Pack/triangle",
+                    parent.transform,
+                    default,
+                    2
+                );
+                Material material = far.ModelRoot.GetComponentInChildren<Renderer>().sharedMaterial;
+                var maps = material
+                    .GetTexturePropertyNameIDs()
+                    .Select(material.GetTexture)
+                    .Where(map => map && map.name == "Hull test image")
+                    .Distinct()
+                    .ToArray();
+                Assert.AreSame(
+                    near.ModelRoot.GetComponentInChildren<Renderer>().sharedMaterial.mainTexture,
+                    material.mainTexture
+                );
+                Assert.AreEqual(2, maps.Length, "Color and normal decoding must not alias.");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(parent);
+            }
+        }
+
+        [Test]
         public async Task PreloadSceneAsync_AlternateScene_CachesItsExternalTextureAsync()
         {
             WriteTriangle(root, alternateScene: true);
@@ -648,6 +752,57 @@ namespace Rebellion.Tests.Content
                     : new[] { 0f, 3f, 0f, 0f, 4f, 0f }
                 )
                     writer.Write(value);
+            }
+        }
+
+        /// <summary>
+        /// Writes three detail scenes, with one optionally using another texture definition.
+        /// </summary>
+        /// <param name="root">The temporary model directory.</param>
+        /// <param name="separateScene">The scene with a distinct texture, or minus one to share across all three.</param>
+        public static void WriteTexturedDetails(string root, int separateScene)
+        {
+            WriteTriangle(root);
+            RewriteTriangle(
+                root,
+                model =>
+                {
+                    model["scenes"] = JArray.Parse(
+                        "[{\"name\":\"Near\",\"nodes\":[0]},{\"name\":\"Middle\",\"nodes\":[1]},{\"name\":\"Far\",\"nodes\":[2]}]"
+                    );
+                    model["nodes"] = new JArray(
+                        Enumerable
+                            .Range(0, 3)
+                            .Select(level => new JObject
+                            {
+                                ["mesh"] = level == separateScene ? 1 : 0,
+                            })
+                    );
+                    var secondMesh = (JObject)model["meshes"][0].DeepClone();
+                    secondMesh["primitives"][0]["material"] = 1;
+                    ((JArray)model["meshes"]).Add(secondMesh);
+                    model["materials"] = JArray.Parse(
+                        "[{\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0}}},{\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":1}}}]"
+                    );
+                    model["textures"] = JArray.Parse("[{\"source\":0},{\"source\":1}]");
+                    model["images"] = JArray.Parse(
+                        "[{\"uri\":\"hull.png\"},{\"uri\":\"far.png\"}]"
+                    );
+                }
+            );
+            Texture2D image = new(1, 1);
+            try
+            {
+                image.SetPixel(0, 0, Color.red);
+                image.Apply();
+                File.WriteAllBytes(Path.Combine(root, "hull.png"), image.EncodeToPNG());
+                image.SetPixel(0, 0, Color.blue);
+                image.Apply();
+                File.WriteAllBytes(Path.Combine(root, "far.png"), image.EncodeToPNG());
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(image);
             }
         }
 
