@@ -10,6 +10,8 @@ namespace Rebellion.Tests.Game.Units
     [TestFixture]
     public class StarfighterTests
     {
+        private Starfighter _starfighter;
+
         [Test]
         public void SerializeAndCopy_ActiveRaid_PreserveReturnPlanetAndMovement()
         {
@@ -32,8 +34,6 @@ namespace Rebellion.Tests.Game.Units
                     .RaidOriginPlanetInstanceID
             );
         }
-
-        private Starfighter _starfighter;
 
         /// <summary>
         /// Sets up.

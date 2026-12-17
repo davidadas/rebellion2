@@ -1703,6 +1703,13 @@ namespace Rebellion.Game.FogOfWar
             }
         }
 
+        /// <summary>
+        /// Retains espionage observations of incoming raids that remain current.
+        /// </summary>
+        /// <param name="previousSnapshot">The previous intelligence snapshot.</param>
+        /// <param name="snapshot">The replacement snapshot.</param>
+        /// <param name="currentStarfighters">The currently observed fighters.</param>
+        /// <param name="planetId">The observed planet instance ID.</param>
         private static void PreserveIncomingRaidIntelligence(
             PlanetSnapshot previousSnapshot,
             PlanetSnapshot snapshot,
@@ -1735,6 +1742,12 @@ namespace Rebellion.Game.FogOfWar
             }
         }
 
+        /// <summary>
+        /// Checks whether a fighter represents an incoming raid at the observed planet.
+        /// </summary>
+        /// <param name="fighter">The observed fighter.</param>
+        /// <param name="planetId">The observed planet instance ID.</param>
+        /// <returns>True when the fighter is in transit from another raid origin.</returns>
         internal static bool IsIncomingRaidObservation(Starfighter fighter, string planetId)
         {
             return fighter?.Movement != null
@@ -1742,6 +1755,13 @@ namespace Rebellion.Game.FogOfWar
                 && fighter.RaidOriginPlanetInstanceID != planetId;
         }
 
+        /// <summary>
+        /// Checks whether a snapshot records the incoming raid through espionage.
+        /// </summary>
+        /// <param name="snapshot">The intelligence snapshot.</param>
+        /// <param name="observed">The observed fighter.</param>
+        /// <param name="planetId">The observed planet instance ID.</param>
+        /// <returns>True when the recorded movement group matches the incoming raid.</returns>
         internal static bool HasEspionageRaidObservation(
             PlanetSnapshot snapshot,
             Starfighter observed,
@@ -1757,6 +1777,13 @@ namespace Rebellion.Game.FogOfWar
                 && groupId == observed.Movement.MovementGroupID;
         }
 
+        /// <summary>
+        /// Checks whether an observed raid still matches a current incoming movement.
+        /// </summary>
+        /// <param name="observed">The previously observed fighter.</param>
+        /// <param name="current">The current fighter.</param>
+        /// <param name="planetId">The observed planet instance ID.</param>
+        /// <returns>True when both observations represent the same incoming raid.</returns>
         internal static bool IsSameIncomingRaidObservation(
             Starfighter observed,
             Starfighter current,

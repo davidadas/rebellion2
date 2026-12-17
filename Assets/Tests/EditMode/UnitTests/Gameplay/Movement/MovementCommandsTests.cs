@@ -66,7 +66,11 @@ namespace Rebellion.Tests.Gameplay
         [TestCase(0, false, false)]
         [TestCase(80, true, false)]
         [TestCase(80, false, true)]
-        public void Raid_RequiresHyperdriveAndSameSector(int drive, bool otherSector, bool accepted)
+        public void Raid_HyperdriveAndSector_DetermineAcceptance(
+            int drive,
+            bool otherSector,
+            bool accepted
+        )
         {
             var (game, origin, destination, _, movement) = BuildScene();
             destination.OwnerInstanceID = "rebels";
@@ -132,6 +136,14 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsNull(fighter.RaidOriginPlanetInstanceID);
         }
 
+        /// <summary>
+        /// Creates and attaches a fighter for raid tests.
+        /// </summary>
+        /// <param name="game">The game containing the fighter.</param>
+        /// <param name="planet">The fighter's starting planet.</param>
+        /// <param name="id">The fighter instance ID.</param>
+        /// <param name="drive">The fighter's hyperdrive rating.</param>
+        /// <returns>The attached fighter.</returns>
         private static Starfighter CreateRaidFighter(
             GameRoot game,
             Planet planet,

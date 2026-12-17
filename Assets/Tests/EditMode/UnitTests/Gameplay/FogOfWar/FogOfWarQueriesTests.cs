@@ -1834,7 +1834,7 @@ namespace Rebellion.Tests.Gameplay
 
         [TestCase(false)]
         [TestCase(true)]
-        public void BuildFactionView_EspionageRevealsOnlyObservedIncomingRaid(bool reload)
+        public void BuildFactionView_Espionage_RevealsOnlyObservedIncomingRaid(bool reload)
         {
             Starfighter raider = CreateStarfighter("RAIDER", _empire);
             raider.RaidOriginPlanetInstanceID = _tatooine.InstanceID;
@@ -1971,6 +1971,12 @@ namespace Rebellion.Tests.Gameplay
             );
         }
 
+        /// <summary>
+        /// Finds a planet in a faction's current view.
+        /// </summary>
+        /// <param name="faction">The viewing faction.</param>
+        /// <param name="planet">The authoritative planet.</param>
+        /// <returns>The corresponding planet view.</returns>
         private Planet GetViewPlanet(Faction faction, Planet planet) =>
             _queries
                 .BuildFactionView(faction)

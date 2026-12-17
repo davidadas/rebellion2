@@ -303,8 +303,8 @@ namespace Rebellion.Gameplay
         )
         {
             List<Starfighter> recoveryOrder = (participatingFighters ?? Array.Empty<Starfighter>())
-                .OrderBy(fighter => fighter.GetOperationalHyperdrive() > 0 ? 1 : 0)
                 .Where(fighter => string.IsNullOrEmpty(fighter.RaidOriginPlanetInstanceID))
+                .OrderBy(fighter => fighter.GetOperationalHyperdrive() > 0 ? 1 : 0)
                 .ToList();
             Dictionary<Starfighter, CapitalShip> recoveryAssignments = GetRecoveryAssignments(
                 eligibleShips.Where(plan.Contains),

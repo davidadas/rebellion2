@@ -509,6 +509,12 @@ namespace Rebellion.Gameplay
             ApplyIncomingRaidIntelligence(viewPlanet, planetSnapshot, activeMasterChildren);
         }
 
+        /// <summary>
+        /// Adds still-current espionage observations of incoming raids to a planet view.
+        /// </summary>
+        /// <param name="viewPlanet">The planet view to populate.</param>
+        /// <param name="snapshot">The prior intelligence snapshot.</param>
+        /// <param name="masterChildren">The current authoritative planet children.</param>
         private static void ApplyIncomingRaidIntelligence(
             Planet viewPlanet,
             PlanetSnapshot snapshot,

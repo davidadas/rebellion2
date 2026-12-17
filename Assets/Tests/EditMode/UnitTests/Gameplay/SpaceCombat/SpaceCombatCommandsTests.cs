@@ -151,6 +151,12 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(home.InstanceID, raider.RaidOriginPlanetInstanceID);
         }
 
+        /// <summary>
+        /// Creates a raid encounter with orbital or planetary defenders.
+        /// </summary>
+        /// <param name="targetOwner">The target planet's owner ID.</param>
+        /// <param name="planetaryDefenders">Whether to use planetary fighters as defenders.</param>
+        /// <returns>The game, planets, raider, movement commands, and combat commands.</returns>
         private (
             GameRoot Game,
             Planet Home,

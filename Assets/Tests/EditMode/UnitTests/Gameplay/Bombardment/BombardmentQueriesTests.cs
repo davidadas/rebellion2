@@ -73,10 +73,7 @@ namespace Rebellion.Tests.Gameplay
 
         [TestCase(null, true)]
         [TestCase("raid-home", false)]
-        public void CanExecute_EmbarkedFighterSuppliesBombardmentUnlessRaiding(
-            string raidOrigin,
-            bool expected
-        )
+        public void CanExecute_EmbarkedFighter_DependsOnRaidStatus(string raidOrigin, bool expected)
         {
             GameRoot game = CreateGame();
             (Planet planet, _) = CreatePlanet(game, "p1", "empire", energy: 10);

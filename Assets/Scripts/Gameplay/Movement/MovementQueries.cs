@@ -1325,6 +1325,12 @@ namespace Rebellion.Gameplay
             };
         }
 
+        /// <summary>
+        /// Checks whether a fighter can raid the destination planet.
+        /// </summary>
+        /// <param name="fighter">The fighter attempting the raid.</param>
+        /// <param name="destination">The proposed target planet.</param>
+        /// <returns>True when the fighter and destination meet raid requirements.</returns>
         internal static bool CanStartStarfighterRaid(Starfighter fighter, Planet destination)
         {
             if (
@@ -1347,6 +1353,11 @@ namespace Rebellion.Gameplay
                 && ReferenceEquals(sector, destination.GetParentOfType<PlanetSector>());
         }
 
+        /// <summary>
+        /// Finds the raid origin or a safe fallback for a returning fighter.
+        /// </summary>
+        /// <param name="fighter">The returning fighter.</param>
+        /// <returns>The return planet, or null when none is reachable.</returns>
         internal Planet GetStarfighterRaidReturnPlanet(Starfighter fighter)
         {
             if (fighter.GetOperationalHyperdrive() <= 0)
@@ -1355,8 +1366,7 @@ namespace Rebellion.Gameplay
                 fighter.RaidOriginPlanetInstanceID
             );
             if (
-                origin != null
-                && !origin.IsDestroyed
+                origin?.IsDestroyed == false
                 && origin.GetOwnerInstanceID() == fighter.GetOwnerInstanceID()
             )
                 return origin;
