@@ -115,10 +115,24 @@ test('default-branch tests validate the pinned pack and check full coverage', ()
   assert.equal(ci.jobs.test.with.media_sha, '${{ needs.resolve-media.outputs.sha }}');
   assert.equal(dependsOn('test', 'resolve-media'), true);
   const steps = runner.jobs.test.steps;
-  const gameci = steps.find(step => step.uses === 'game-ci/unity-test-runner@v4');
-  assert.equal(gameci.with.testMode, 'all');
+  const [gameci, core, media] = steps.filter(step => step.uses === 'game-ci/unity-test-runner@v4');
+  assert.equal(gameci.with.testMode, "${{ inputs.core_only && 'all' || 'playmode' }}");
   assert.equal(gameci.env.GAME_CI_COVERAGE_ENABLED, "${{ inputs.media_sha != '' && 'true' || 'false' }}");
   assert.equal(gameci.with.coverageEnabled, undefined);
+  assert.equal(steps.find(step => step.id === 'shipped-tests').if, "inputs.media_sha != ''");
+  for (const [shard, category, directory] of [
+    [core, '!^RequiresMedia$', 'artifacts/editmode-core'],
+    [media, '^RequiresMedia$', 'artifacts/editmode-media'],
+  ]) {
+    assert.equal(shard.if, "!cancelled() && steps.shipped-tests.outcome == 'success'");
+    assert.equal(shard.with.testMode, 'editmode');
+    assert.equal(shard.with.customParameters.split('-testCategory ')[1].split(' ')[0], category);
+    assert.equal(shard.with.artifactsPath, directory);
+    assert.deepEqual(shard.env, gameci.env);
+    assert.equal(shard.with.coverageOptions, gameci.with.coverageOptions);
+    assert.ok(shard.with.coverageOptions.split(';').includes('dontClear'));
+    assert.equal(shard.with.githubToken, gameci.with.githubToken);
+  }
   assert.equal(steps.find(step => step.name === 'Check coverage threshold').if, "inputs.media_sha != ''");
   assert.equal(runner.env.UNITY_VERSION, ci.env.UNITY_VERSION);
   assert.equal(runner.env.UNITY_IMAGE_VERSION, ci.env.UNITY_IMAGE_VERSION);
