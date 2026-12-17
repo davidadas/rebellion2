@@ -269,7 +269,7 @@ internal sealed class LoadingScreenController : MonoBehaviour
 
         _view = Instantiate(prefab, transform, false);
         _view.ContinueRequested += HandleContinueRequested;
-        if (_bootstrap != null)
+        if (Application.isPlaying && _bootstrap != null)
             _view.Initialize(_bootstrap.GetContentPack().ContentRootPath);
         _view.SetVisible(false);
     }

@@ -163,6 +163,7 @@ namespace Rebellion.AI.Planners
                 .Assessment.OwnedFleets.Where(fleet =>
                     fleet.Order?.OrderType == FleetOrderType.Defend
                     && fleet.Order.TargetPlanetId == headquarters.InstanceID
+                    && MovementQueries.CanStartTravel(fleet, headquarters)
                 )
                 .OrderByDescending(context.Assessment.GetFleetCombatValue)
                 .ThenBy(fleet => fleet.InstanceID)
@@ -385,6 +386,7 @@ namespace Rebellion.AI.Planners
             return context.Assessment.OwnedFleets.Any(fleet =>
                 fleet.Order?.OrderType == FleetOrderType.Defend
                 && fleet.Order.TargetPlanetId == targetPlanet.InstanceID
+                && MovementQueries.CanStartTravel(fleet, targetPlanet)
             );
         }
 
@@ -969,6 +971,11 @@ namespace Rebellion.AI.Planners
         )
         {
             Planet targetPlanet = context.Assessment.GetKnownPlanet(order.TargetPlanetId);
+            if (targetPlanet != null && !MovementQueries.CanStartTravel(fleet, targetPlanet))
+            {
+                proposals.Add(new AIClearFleetOrderProposal(fleet, order));
+                return;
+            }
             if (context.IsDecisionTick && context.Assessment.IsFactionHeadquarters(targetPlanet))
                 return;
 

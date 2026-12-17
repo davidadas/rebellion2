@@ -1741,7 +1741,7 @@ namespace Rebellion.AI
 
         /// <summary>
         /// Returns whether a completed hull can transfer from an idle or locally defending
-        /// fleet without abandoning its planet's defense commitment.
+        /// fleet and reach the receiving fleet without abandoning local defense.
         /// </summary>
         /// <param name="fleet">The potential donor fleet.</param>
         /// <param name="capitalShip">The hull to release, including its carried units.</param>
@@ -1766,6 +1766,15 @@ namespace Rebellion.AI
                 || capitalShip.ManufacturingStatus != ManufacturingStatus.Complete
                 || capitalShip.Movement != null
                 || committedTransfers?.Contains(capitalShip) == true
+            )
+                return false;
+
+            if (
+                destinationFleet != null
+                && !MovementQueries.CanStartTravel(
+                    capitalShip,
+                    destinationFleet.GetParentOfType<Planet>()
+                )
             )
                 return false;
 
@@ -1937,13 +1946,19 @@ namespace Rebellion.AI
         }
 
         /// <summary>
-        /// Returns whether the fleet may leave without violating this turn's defense allocation.
+        /// Returns whether the fleet can travel without violating this turn's defense allocation.
         /// Fleets in hostile territory are never trapped by friendly-defense commitments.
         /// </summary>
         /// <param name="fleet">The fleet.</param>
         /// <returns>True when the fleet depart condition is met; otherwise false.</returns>
         public bool CanFleetDepart(Fleet fleet)
         {
+            if (
+                fleet != null
+                && !MovementQueries.CanFleetTravel(fleet, requireWorkingHyperdrive: false)
+            )
+                return false;
+
             Planet planet = _assessment?.GetFleetPlanet(fleet);
             if (!_assessment.IsOwnedPlanet(planet))
                 return true;

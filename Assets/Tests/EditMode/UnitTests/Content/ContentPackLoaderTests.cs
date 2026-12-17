@@ -705,6 +705,55 @@ namespace Rebellion.Tests.Content
             }
         }
 
+        [TestCase("legacy")]
+        [TestCase("remembered")]
+        [TestCase("selected")]
+        [TestCase("stillAvailable")]
+        public void OpenActive_DefaultReleaseReplaced_RecoversOnlyAStaleVersion(string mode)
+        {
+            WithEmptyInstallation(root =>
+            {
+                var original = TestPackFixture.Install(root);
+                var active = original.Definition;
+                string version = active.Version;
+                var settings = new UserContentSettings();
+                if (mode == "selected")
+                    settings.SetActivePack(active.ID, version, original.Scenario.ID);
+                settings.SetModLoadOrder(
+                    active.ID,
+                    Array.Empty<string>(),
+                    Array.Empty<string>(),
+                    mode == "legacy" ? null : version
+                );
+                settings = JsonUtility.FromJson<UserContentSettings>(JsonUtility.ToJson(settings));
+                string packFile = Path.Combine(
+                    original.ContentRootPath,
+                    "Packs",
+                    active.ID,
+                    "pack.xml"
+                );
+                string installed = mode == "stillAvailable" ? version : "1.2.3";
+                var doc = XDocument.Load(packFile);
+                doc.Root.Element("Version").Value = installed;
+                doc.Save(packFile);
+                var clean = ContentPackLoader.OpenActive(original.ContentRootPath);
+                Assert.AreEqual(installed, clean.Definition.Version);
+                string recovery = null;
+                var reopened = ContentPackLoader.OpenActive(
+                    original.ContentRootPath,
+                    settings.ActivePackID,
+                    settings.ActiveScenarioID,
+                    settings.DisabledModIDs,
+                    settings.GetModLoadOrder,
+                    message => recovery = message,
+                    settings.GetModVersions,
+                    settings.GetPackVersion
+                );
+                Assert.AreEqual(installed, reopened.Definition.Version, recovery);
+                Assert.AreEqual(mode is "selected" or "remembered", recovery != null);
+            });
+        }
+
         [Test]
         public void OpenActive_InvalidAppliedRules_RecoversToTheCleanPack()
         {

@@ -2694,8 +2694,15 @@ namespace Rebellion.Tests.AI.Fleets
             );
         }
 
-        [Test]
-        public void Plan_WithUnguardedHeadquarters_AddsNearestSufficientDefenseFleetProposal()
+        [TestCase(1, false, false)]
+        [TestCase(0, false, false)]
+        [TestCase(1, true, false)]
+        [TestCase(1, true, true)]
+        public void Plan_HeadquartersDefense_AssignsNearestMobileFleet(
+            int driveRating,
+            bool stranded,
+            bool assigned
+        )
         {
             GameRoot game = AITestSceneBuilder.CreateGame(out Faction empire, out Faction _);
             game.Config.AI.FleetDeployment.MinimumDefenseStrength = 1000;
@@ -2737,16 +2744,44 @@ namespace Rebellion.Tests.AI.Fleets
                 "near-fleet",
                 combatStrength: 1000
             );
-            AddBattleFleet(game, farPlanet, empire.InstanceID, "far-fleet", combatStrength: 2000);
+            Fleet farFleet = AddBattleFleet(
+                game,
+                farPlanet,
+                empire.InstanceID,
+                "far-fleet",
+                combatStrength: 2000
+            );
+            CapitalShip ship = nearFleet.GetChildren<CapitalShip>().Single();
+            ship.Hyperdrive = driveRating;
+            if (stranded)
+            {
+                Assert.Greater(ship.GetOperationalHyperdrive(), 0);
+                foreach (var drive in ship.Hyperdrives)
+                    drive.CurrentHealth = 0;
+                Assert.AreEqual(0, ship.GetOperationalHyperdrive());
+            }
+            if (assigned)
+                nearFleet.Order = new FleetOrder
+                {
+                    OrderType = FleetOrderType.Defend,
+                    Status = FleetOrderStatus.Readying,
+                    TargetPlanetId = headquarters.InstanceID,
+                };
             AITurnContext context = AITestSceneBuilder.CreateContext(game, empire);
+            Assert.AreEqual(!stranded, context.StrategicPlan.CanFleetDepart(nearFleet));
 
             AIFleetDefenseProposal proposal = new AIFleetPlanner()
                 .Plan(context)
                 .OfType<AIFleetDefenseProposal>()
                 .Single();
 
-            Assert.AreSame(nearFleet, proposal.Fleet);
+            Assert.AreSame(stranded ? farFleet : nearFleet, proposal.Fleet);
             Assert.AreSame(headquarters, proposal.TargetPlanet);
+            Assert.IsTrue(proposal.CanSelect(context));
+            proposal.Execute(context);
+            Assert.IsNotNull(proposal.Fleet.Movement);
+            if (stranded)
+                Assert.IsNull(nearFleet.Movement);
         }
 
         [Test]

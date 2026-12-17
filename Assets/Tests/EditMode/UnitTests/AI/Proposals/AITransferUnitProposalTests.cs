@@ -73,8 +73,15 @@ namespace Rebellion.Tests.AI.Fleets
             Assert.AreSame(donor, proposal.Unit.GetParent());
         }
 
-        [Test]
-        public void Execute_WithSamePlanetCapitalShipTransfer_ReparentsUnitToTargetFleet()
+        [TestCase(false, false, true)]
+        [TestCase(false, true, true)]
+        [TestCase(true, false, true)]
+        [TestCase(true, true, false)]
+        public void Execute_CapitalShipTransfer_RequiresDriveOnlyBetweenPlanets(
+            bool remote,
+            bool disabled,
+            bool allowed
+        )
         {
             GameRoot game = AITestSceneBuilder.CreateFleetPlanningGame(
                 out Faction empire,
@@ -105,7 +112,14 @@ namespace Rebellion.Tests.AI.Fleets
             CapitalShip ship = AITestSceneBuilder.CreateCapitalShip("ship", empire.InstanceID);
             game.AttachNode(sourceFleet, staging);
             game.AttachNode(ship, sourceFleet);
-            game.AttachNode(targetFleet, staging);
+            Planet receiver = remote
+                ? AITestSceneBuilder.AddPlanet(game, planetSector, "receiver", empire.InstanceID)
+                : staging;
+            game.AttachNode(targetFleet, receiver);
+            if (disabled)
+                foreach (var drive in ship.Hyperdrives)
+                    drive.CurrentHealth = 0;
+            Assert.AreEqual(!disabled, ship.GetOperationalHyperdrive() > 0);
             game.AttachNode(
                 AITestSceneBuilder.CreateCapitalShip("anchor", empire.InstanceID, 1),
                 sourceFleet
@@ -119,10 +133,13 @@ namespace Rebellion.Tests.AI.Fleets
                 target
             );
 
+            Assert.AreEqual(allowed, proposal.CanSelect(context));
+            Assert.AreEqual(allowed, proposal.CanExecute(context));
             proposal.Execute(context);
 
-            Assert.AreEqual(targetFleet, ship.GetParent());
-            Assert.IsNull(ship.Movement);
+            Assert.AreSame(allowed ? targetFleet : sourceFleet, ship.GetParent());
+            if (!remote || !allowed)
+                Assert.IsNull(ship.Movement);
         }
 
         [Test]

@@ -26,6 +26,92 @@ namespace Rebellion.Tests.Multiplayer.Tactical
     [TestFixture]
     public sealed partial class MultiplayerTacticalDriverTests
     {
+        [TestCase(0, false, true)]
+        [TestCase(1, false, true)]
+        [TestCase(2, false, false)]
+        [TestCase(0, true, false)]
+        [Category("RequiresMedia")]
+        public void Begin_UnarmedTransports_RequiresAnExitForManualCombat(
+            int disabledFleets,
+            bool blockade,
+            bool canTakeCommand
+        )
+        {
+            var data = TestContent.Data;
+            var units = new UnitFactory(
+                data.Buildings,
+                data.CapitalShips,
+                data.Starfighters,
+                data.Regiments,
+                data.SpecialForces
+            );
+            using PeerPair peers = new("FNALL1");
+            foreach (var simulation in peers.Simulations)
+            {
+                string[] owners = { "FNALL1", "FNEMP1" };
+                for (int index = 0; index < owners.Length; index++)
+                {
+                    string id = owners[index];
+                    var game = simulation.Game;
+                    var fleet = game.GetSceneNodeByInstanceID<Fleet>("fleet-0-" + id);
+                    var original = fleet.GetChildren<CapitalShip>().Single();
+                    var ship = units.Create<CapitalShip>(
+                        id == "FNALL1" ? "ALCS004" : "CSEM002",
+                        id
+                    );
+                    ship.InstanceID = fleet.InstanceID + "-transport";
+                    ship.CurrentHullStrength = ship.MaxHullStrength;
+                    Assert.AreEqual(0, ship.GetHardpoints().Count);
+                    if (index < disabledFleets)
+                        foreach (var drive in ship.Hyperdrives)
+                            drive.CurrentHealth = 0;
+                    Assert.AreEqual(index >= disabledFleets, ship.GetOperationalHyperdrive() > 0);
+                    if (blockade)
+                    {
+                        var home = game.GetSceneNodeByInstanceID<Planet>("home-" + id);
+                        string enemy = id == "FNALL1" ? "FNEMP1" : "FNALL1";
+                        var invaders = EntityFactory.CreateFleet("blockaders-" + id, enemy);
+                        game.AttachNode(invaders, home);
+                        var patrol = units.Create<CapitalShip>(
+                            enemy == "FNALL1" ? "ALCS008" : "CSEM006",
+                            enemy
+                        );
+                        patrol.InstanceID = "patrol-" + id;
+                        patrol.CurrentHullStrength = patrol.MaxHullStrength;
+                        game.AttachNode(patrol, invaders);
+                        Assert.IsTrue(BlockadeQueries.IsBlockadedFor(game, home, id));
+                    }
+                    game.AttachNode(ship, fleet);
+                    game.DeleteNode(original);
+                }
+            }
+            peers.StartDay();
+            Assert.AreEqual(canTakeCommand, peers.HostCommands.CanTakeCommand);
+            Assert.AreEqual(canTakeCommand, peers.GuestCommands.CanTakeCommand);
+            if (canTakeCommand)
+            {
+                peers.Begin(MultiplayerRole.Host);
+                var battle = peers.HostDriver.Session;
+                Assert.IsTrue(
+                    battle.CanWithdraw(CombatSide.Attacker)
+                        || battle.CanWithdraw(CombatSide.Defender)
+                );
+                return;
+            }
+
+            PlayerRequestOutcome result = peers.SubmitResponses(MultiplayerRole.Host, false, false);
+            Assert.IsNotNull(result.SpaceCombatResult);
+            Assert.IsNull(peers.HostDriver);
+            Assert.IsNull(peers.GuestDriver);
+            Assert.IsFalse(peers.HostCommands.HasPendingDecision);
+            Assert.IsFalse(peers.GuestCommands.HasPendingDecision);
+            Assert.AreEqual(1, peers.HostResults);
+            Assert.AreEqual(1, peers.GuestResults);
+            Assert.IsNull(peers.Host.Failure);
+            Assert.IsNull(peers.Guest.Failure);
+            peers.AssertSharedCampaign();
+        }
+
         [TestCase("FNALL1", MultiplayerRole.Host)]
         [TestCase("FNALL1", MultiplayerRole.Guest)]
         [TestCase("FNEMP1", MultiplayerRole.Host)]
@@ -265,6 +351,29 @@ namespace Rebellion.Tests.Multiplayer.Tactical
             Assert.Zero(peers.HostResults);
             Assert.Zero(peers.GuestResults);
             peers.AssertCampaignParticipantsUnchanged();
+        }
+
+        [TestCase(100)]
+        [TestCase(400)]
+        public void Advance_SlowGuestPreparation_StartsSharedBattle(int delayFrames)
+        {
+            using PeerPair peers = new("FNALL1") { UseGuestRenderer = true };
+            peers.StartDay();
+            peers.Begin(MultiplayerRole.Host);
+            for (int frame = 0; frame < delayFrames; frame++)
+                peers.Step(0.1f);
+            Assert.IsNull(peers.Host.Failure, peers.Host.Failure?.ToString());
+            Assert.IsNull(peers.Guest.Failure, peers.Guest.Failure?.ToString());
+            var guest = peers.GuestDriver;
+            guest.Prepare(TacticalCombatArrival.CreateFor(guest.Session, new Arrival()));
+            for (int frame = 0; frame < 100; frame++)
+            {
+                peers.Step(0.1f);
+                Assert.IsNull(peers.Guest.Failure, peers.Guest.Failure?.ToString());
+                Assert.IsNull(peers.Host.Failure, peers.Host.Failure?.ToString());
+            }
+            Assert.IsFalse(guest.Session.IsArriving);
+            Assert.IsFalse(peers.HostDriver.Session.IsArriving);
         }
 
         [Test]

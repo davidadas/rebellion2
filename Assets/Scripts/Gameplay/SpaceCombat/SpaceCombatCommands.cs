@@ -85,8 +85,31 @@ namespace Rebellion.Gameplay
         internal bool TryGetPendingTacticalRoster(out TacticalCombatFactory.EncounterRoster roster)
         {
             roster = null;
-            return _tacticalFactory != null
-                && _tacticalFactory.TryPrepare(_pendingDecision, out roster);
+            if (
+                _tacticalFactory == null
+                || !_tacticalFactory.TryPrepare(_pendingDecision, out roster)
+            )
+                return false;
+
+            // In a shared battle neither player can use the solo immediate-result action.
+            // Leave Fight available if an unarmed encounter has no exit for either side.
+            if (
+                _game.Metadata?.IsMultiplayer == true
+                && roster.Units.All(entry =>
+                    entry.Source is CapitalShip ship
+                    && !ship.CanDestroyPlanets
+                    && ship.GetHardpoints().Count == 0
+                )
+            )
+            {
+                PendingCombatResult pending = _queries.BuildPendingCombatResult(_pendingDecision);
+                if (!pending.AttackerCanRetreat && !pending.DefenderCanRetreat)
+                {
+                    roster = null;
+                    return false;
+                }
+            }
+            return true;
         }
 
         /// <summary>

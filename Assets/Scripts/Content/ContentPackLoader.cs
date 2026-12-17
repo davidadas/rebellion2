@@ -618,7 +618,8 @@ public static class ContentPackLoader
                 getModLoadOrder?.Invoke(packID),
                 getModVersions?.Invoke(packID),
                 reportRecovery,
-                getPackVersion?.Invoke(packID)
+                getPackVersion?.Invoke(packID),
+                isCatalogDefault: !usingOverride
             );
         }
         catch (Exception) when (usingOverride && !string.IsNullOrWhiteSpace(catalog.ActivePackID))
@@ -633,7 +634,8 @@ public static class ContentPackLoader
                 getModLoadOrder?.Invoke(catalog.ActivePackID),
                 getModVersions?.Invoke(catalog.ActivePackID),
                 reportRecovery,
-                getPackVersion?.Invoke(catalog.ActivePackID)
+                getPackVersion?.Invoke(catalog.ActivePackID),
+                isCatalogDefault: true
             );
         }
     }
@@ -650,6 +652,7 @@ public static class ContentPackLoader
     /// <param name="appliedModVersions">The last applied mod releases, when recorded.</param>
     /// <param name="reportRecovery">The startup recovery callback, when recovery is enabled.</param>
     /// <param name="packVersion">The remembered pack release, if recorded.</param>
+    /// <param name="isCatalogDefault">Whether startup is opening the bundled default pack.</param>
     /// <returns>The requested selection or the clean pack after recovery.</returns>
     private static ContentPack OpenStartupSelection(
         string contentRootPath,
@@ -660,7 +663,8 @@ public static class ContentPackLoader
         IReadOnlyList<string> appliedModIDs,
         IReadOnlyList<string> appliedModVersions,
         Action<string> reportRecovery,
-        string packVersion
+        string packVersion,
+        bool isCatalogDefault
     )
     {
         try
@@ -685,13 +689,19 @@ public static class ContentPackLoader
         catch (Exception exception)
             when (reportRecovery != null && IsContentDiscoveryException(exception))
         {
+            bool replacedDefault =
+                isCatalogDefault
+                && !string.IsNullOrEmpty(packVersion)
+                && exception is ContentPackNotFoundException missing
+                && missing.PackID == packID
+                && missing.RequiredVersion == packVersion;
             ContentPack clean = OpenPack(
                 contentRootPath,
                 packID,
                 null,
                 disabledModIDs,
                 preferredModOrder: Array.Empty<string>(),
-                packVersion: packVersion
+                packVersion: replacedDefault ? null : packVersion
             );
             reportRecovery(
                 $"Opened {clean.Definition.DisplayName} with mods off. {GetContentErrorMessage(exception)}"
