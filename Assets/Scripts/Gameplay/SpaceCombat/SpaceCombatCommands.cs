@@ -95,10 +95,19 @@ namespace Rebellion.Gameplay
             // Leave Fight available if an unarmed encounter has no exit for either side.
             if (
                 _game.Metadata?.IsMultiplayer == true
-                && roster.Units.All(entry =>
-                    entry.Source is CapitalShip ship
-                    && !ship.CanDestroyPlanets
-                    && ship.GetHardpoints().Count == 0
+                && !roster.Units.Any(entry =>
+                    entry.Source switch
+                    {
+                        CapitalShip { CanDestroyPlanets: true } station =>
+                            station.ManufacturingStatus == ManufacturingStatus.Complete,
+                        CapitalShip ship => ship
+                            .Components.EnumerateWeaponBanks()
+                            .Any(pair => pair.Bank.VolleyDamage > 0),
+                        Starfighter fighter => fighter
+                            .Components.EnumerateWeaponBanks()
+                            .Any(pair => pair.Bank.VolleyDamage > 0),
+                        _ => false,
+                    }
                 )
             )
             {

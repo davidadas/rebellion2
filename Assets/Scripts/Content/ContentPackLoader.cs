@@ -701,7 +701,8 @@ public static class ContentPackLoader
                 null,
                 disabledModIDs,
                 preferredModOrder: Array.Empty<string>(),
-                packVersion: replacedDefault ? null : packVersion
+                packVersion: replacedDefault ? null : packVersion,
+                bundledPackOnly: replacedDefault
             );
             reportRecovery(
                 $"Opened {clean.Definition.DisplayName} with mods off. {GetContentErrorMessage(exception)}"
@@ -812,6 +813,7 @@ public static class ContentPackLoader
     /// <param name="appliedModVersions">The exact releases when opening an applied stack.</param>
     /// <param name="clientMods">The player's local presentation selection when restoring gameplay.</param>
     /// <param name="packVersion">The selected pack release when opening a new campaign.</param>
+    /// <param name="bundledPackOnly">Whether the selected pack must come from the installation's Packs folder.</param>
     /// <returns>The loaded content pack.</returns>
     private static ContentPack OpenPack(
         string absoluteContentRoot,
@@ -824,13 +826,15 @@ public static class ContentPackLoader
         bool requireValidSelection = false,
         IReadOnlyList<string> appliedModVersions = null,
         IReadOnlyList<ContentModDefinition> clientMods = null,
-        string packVersion = null
+        string packVersion = null,
+        bool bundledPackOnly = false
     )
     {
         IReadOnlyList<string> packRoots = ResolvePackRoots(
             absoluteContentRoot,
             packID,
-            saved?.PackVersion ?? (string.IsNullOrEmpty(packVersion) ? null : packVersion)
+            saved?.PackVersion ?? (string.IsNullOrEmpty(packVersion) ? null : packVersion),
+            bundledPackOnly: bundledPackOnly
         );
         string packRoot = packRoots[0];
         ContentPackDefinition pack = ContentDefinitionSerializer.Deserialize<ContentPackDefinition>(
@@ -1731,6 +1735,7 @@ public static class ContentPackLoader
     /// <param name="preparedRoots">Optional validated pack folders staged by an installation.</param>
     /// <param name="parentBindings">Optional parent selections prepared by the installation.</param>
     /// <param name="requiredVersions">Optional native requirements supplied by exact package dependencies.</param>
+    /// <param name="bundledPackOnly">Whether to select the top-level pack from the installation's Packs folder.</param>
     /// <returns>The absolute pack roots from the selected pack through its furthest ancestor.</returns>
     private static IReadOnlyList<string> ResolvePackRoots(
         string contentRootPath,
@@ -1740,7 +1745,8 @@ public static class ContentPackLoader
         IReadOnlyList<string> preparedRoots = null,
         IReadOnlyDictionary<(string ID, string Version), ContentPackDependency[]> parentBindings =
             null,
-        IReadOnlyDictionary<string, string> requiredVersions = null
+        IReadOnlyDictionary<string, string> requiredVersions = null,
+        bool bundledPackOnly = false
     )
     {
         Dictionary<string, List<(string Root, ContentPackDefinition Definition)>> packs =
@@ -1756,6 +1762,13 @@ public static class ContentPackLoader
         )
         {
             string candidateRoot = Path.GetDirectoryName(definitionPath);
+            if (
+                bundledPackOnly
+                && candidate.ID == packID
+                && Path.GetDirectoryName(candidateRoot)
+                    != Path.Combine(Path.GetFullPath(contentRootPath), _packsDirectoryName)
+            )
+                continue;
             if (string.IsNullOrWhiteSpace(candidate.ID))
             {
                 definitionIssues.Add($"'{definitionPath}' is missing its content-pack ID.");

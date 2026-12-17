@@ -1305,9 +1305,14 @@ namespace Rebellion.Gameplay
         /// <returns>True when the move can start.</returns>
         internal static bool CanStartTravel(IMovable unit, Planet destination)
         {
+            Planet origin = unit?.GetParentOfType<Planet>();
             if (
                 unit is not (CapitalShip or Fleet or Starfighter)
-                || unit.GetParentOfType<Planet>() == destination
+                || origin == destination
+                || (
+                    destination?.InstanceID is { Length: > 0 }
+                    && origin?.InstanceID == destination.InstanceID
+                )
                 || IsManufacturingDestinationChange(unit)
                 || unit.GetTransitMovement() != null
             )

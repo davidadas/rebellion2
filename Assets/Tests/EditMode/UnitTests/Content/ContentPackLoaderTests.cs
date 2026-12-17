@@ -709,6 +709,7 @@ namespace Rebellion.Tests.Content
         [TestCase("remembered")]
         [TestCase("selected")]
         [TestCase("stillAvailable")]
+        [TestCase("higherAuthoredRelease")]
         public void OpenActive_DefaultReleaseReplaced_RecoversOnlyAStaleVersion(string mode)
         {
             WithEmptyInstallation(root =>
@@ -738,6 +739,21 @@ namespace Rebellion.Tests.Content
                 doc.Save(packFile);
                 var clean = ContentPackLoader.OpenActive(original.ContentRootPath);
                 Assert.AreEqual(installed, clean.Definition.Version);
+                if (mode == "higherAuthoredRelease")
+                {
+                    var authored = TestPackFixture.Install(
+                        Path.Combine(root, "second-installation")
+                    );
+                    string mods = ContentFileResolver.ResolveModsRootPath(root);
+                    Directory.CreateDirectory(mods);
+                    string newer = Path.Combine(mods, "authored-release");
+                    Directory.Move(authored.PackRootPath, newer);
+                    string manifest = Path.Combine(newer, "pack.xml");
+                    var release = XDocument.Load(manifest);
+                    release.Root.Element("Version").Value = "2.0.0";
+                    release.Save(manifest);
+                    Assert.AreEqual("2.0.0", ContentPackLoader.OpenActive(root).Definition.Version);
+                }
                 string recovery = null;
                 var reopened = ContentPackLoader.OpenActive(
                     original.ContentRootPath,
@@ -750,7 +766,11 @@ namespace Rebellion.Tests.Content
                     settings.GetPackVersion
                 );
                 Assert.AreEqual(installed, reopened.Definition.Version, recovery);
-                Assert.AreEqual(mode is "selected" or "remembered", recovery != null);
+                Assert.AreEqual(
+                    mode is "selected" or "remembered" or "higherAuthoredRelease",
+                    recovery != null
+                );
+                Assert.AreEqual(original.PackRootPath, reopened.PackRootPath);
             });
         }
 

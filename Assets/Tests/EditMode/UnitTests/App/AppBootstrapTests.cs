@@ -122,6 +122,14 @@ namespace Rebellion.Tests.App
             string current = pack.Definition.Version;
             const string missing = "0.0.0";
             Assert.AreNotEqual(missing, current);
+            _modDirectory = Path.Combine(
+                ContentFileResolver.ResolveModsRootPath(pack.ContentRootPath),
+                "incomplete-release-" + Guid.NewGuid().ToString("N")
+            );
+            Directory.CreateDirectory(_modDirectory);
+            var shadow = XDocument.Load(Path.Combine(pack.PackRootPath, "pack.xml"));
+            shadow.Root.Element("Version").Value = "99.0.0";
+            shadow.Save(Path.Combine(_modDirectory, "pack.xml"));
             var content = new UserContentSettings();
             content.SetModLoadOrder(id, Array.Empty<string>(), packVersion: missing);
             if (explicitChoice)
@@ -137,6 +145,7 @@ namespace Rebellion.Tests.App
             ContentPack active = _bootstrap.GetContentPack();
             Assert.AreEqual(id, active.Definition.ID);
             Assert.AreEqual(current, active.Definition.Version);
+            Assert.AreEqual(pack.PackRootPath, active.PackRootPath);
             Assert.IsNotEmpty(_bootstrap.ContentRecoveryMessage);
             var manager = _bootstrap.GetUserSettingsManager();
             var settings = manager.Settings.Content;

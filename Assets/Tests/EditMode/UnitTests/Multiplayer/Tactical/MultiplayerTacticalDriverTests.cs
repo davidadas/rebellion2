@@ -26,15 +26,18 @@ namespace Rebellion.Tests.Multiplayer.Tactical
     [TestFixture]
     public sealed partial class MultiplayerTacticalDriverTests
     {
-        [TestCase(0, false, true)]
-        [TestCase(1, false, true)]
-        [TestCase(2, false, false)]
-        [TestCase(0, true, false)]
+        [TestCase(0, false, true, false)]
+        [TestCase(1, false, true, false)]
+        [TestCase(2, false, false, false)]
+        [TestCase(0, true, false, false)]
+        [TestCase(0, true, false, true)]
+        [TestCase(0, false, true, true)]
         [Category("RequiresMedia")]
-        public void Begin_UnarmedTransports_RequiresAnExitForManualCombat(
+        public void Begin_WithoutOperationalWeapons_RequiresAnExitForManualCombat(
             int disabledFleets,
             bool blockade,
-            bool canTakeCommand
+            bool canTakeCommand,
+            bool disarmedWarship
         )
         {
             var data = TestContent.Data;
@@ -55,13 +58,18 @@ namespace Rebellion.Tests.Multiplayer.Tactical
                     var game = simulation.Game;
                     var fleet = game.GetSceneNodeByInstanceID<Fleet>("fleet-0-" + id);
                     var original = fleet.GetChildren<CapitalShip>().Single();
-                    var ship = units.Create<CapitalShip>(
-                        id == "FNALL1" ? "ALCS004" : "CSEM002",
-                        id
-                    );
-                    ship.InstanceID = fleet.InstanceID + "-transport";
+                    bool disableWeapons = disarmedWarship && id == "FNEMP1";
+                    string shipType =
+                        id == "FNALL1" ? "ALCS004"
+                        : disableWeapons ? "CSEM006"
+                        : "CSEM002";
+                    var ship = units.Create<CapitalShip>(shipType, id);
+                    ship.InstanceID = fleet.InstanceID + "-ship";
                     ship.CurrentHullStrength = ship.MaxHullStrength;
-                    Assert.AreEqual(0, ship.GetHardpoints().Count);
+                    Assert.AreEqual(disableWeapons, ship.GetHardpoints().Count > 0);
+                    if (disableWeapons)
+                        foreach (var mount in ship.GetHardpoints())
+                            mount.CurrentHealth = 0;
                     if (index < disabledFleets)
                         foreach (var drive in ship.Hyperdrives)
                             drive.CurrentHealth = 0;
