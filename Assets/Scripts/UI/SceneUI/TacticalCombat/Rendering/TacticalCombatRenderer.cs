@@ -60,7 +60,6 @@ namespace Rebellion.Tactical.Rendering
         private float _distance;
         private bool _showPyro;
         private bool _highDetail;
-        private TacticalCombatDetailProjection _detailProjection;
         public Camera Camera => _battleCamera;
         public RenderTexture Target => _renderTarget;
 
@@ -360,10 +359,12 @@ namespace Rebellion.Tactical.Rendering
             public Transform Billboard { get; set; }
             public MeshRenderer FighterRenderer { get; set; }
             public Texture2D[] FighterTextures { get; set; }
+            public float DetailSize { get; set; }
+            public IReadOnlyList<LevelOfDetail> Levels { get; set; }
             public Transform[] ModelDetails { get; set; }
             public List<AnimationState> ModelAnimations { get; set; }
             public Dictionary<Hardpoint, TacticalCombatTurret> Turrets { get; set; }
-            public int DetailLevel { get; set; } = 1;
+            public int DetailLevel { get; set; }
             public TacticalCombatSelectionBox SelectionBox { get; set; }
             public Vector3? StationPosition { get; set; }
             public Vector3? ArrivalPosition { get; set; }

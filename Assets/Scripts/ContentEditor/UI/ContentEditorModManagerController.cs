@@ -138,6 +138,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
 
         view.ActivePackRequested += SetActivePack;
         view.LoadOrderRequested += ShowLoadOrder;
+        view.CleanupRequested += ReviewStorage;
         view.RefreshRequested += Refresh;
         view.ImportRequested += Import;
         view.CloseRequested += Close;
@@ -164,7 +165,9 @@ internal sealed class ContentEditorModManagerController : IDisposable
     /// <param name="refresh">Whether ordinary browsing should refresh community metadata.</param>
     internal void Show(bool showInstalled = true, bool refresh = true)
     {
-        recovery.Clear();
+        // Navigation must not invalidate the continuation of a removal, install or cleanup.
+        if (!IsBusy)
+            recovery.Clear();
         installedTab = showInstalled;
         view.Show();
         try
@@ -1346,6 +1349,99 @@ internal sealed class ContentEditorModManagerController : IDisposable
             : preferences.ActivePackID;
 
     /// <summary>
+    /// Scans the installation away from the UI thread before offering cleanup.
+    /// </summary>
+    private void ReviewStorage()
+    {
+        if (disposed || IsBusy || !installedTab)
+            return;
+
+        ModPackageStore.StorageCleanup preview = null;
+        recovery.Run(
+            async token =>
+            {
+                view.SetStatus("Checking mod storage…");
+                preview = await Task.Run(() => store.PreviewStorageCleanup(token), token);
+                token.ThrowIfCancellationRequested();
+            },
+            succeeded: () => ConfirmCleanup(preview),
+            retry: ReviewStorage
+        );
+    }
+
+    /// <summary>
+    /// Confirms the exact cleanup selection and reports the space actually reclaimed.
+    /// </summary>
+    /// <param name="preview">Cached archives and matching backups found during the scan.</param>
+    private void ConfirmCleanup(ModPackageStore.StorageCleanup preview)
+    {
+        if (preview.ArchiveCount + preview.BackupCount == 0)
+        {
+            view.SetStatus("No cached ZIPs or duplicate backups to clean up.");
+            return;
+        }
+
+        string archives =
+            preview.ArchiveCount == 1 ? "1 cached ZIP" : $"{preview.ArchiveCount} cached ZIPs";
+        string backups =
+            preview.BackupCount == 1
+                ? "1 duplicate backup"
+                : $"{preview.BackupCount} duplicate backups";
+        string selection =
+            preview.ArchiveCount == 0 ? backups
+            : preview.BackupCount == 0 ? archives
+            : $"{archives} and {backups}";
+        view.SetStatus(string.Empty);
+        confirm(
+            $"Free up {FormatSize(preview.Bytes)}?\n\nDelete {selection}. "
+                + "Installed mods, saves and unique recovery copies will stay in place.",
+            "Clean up",
+            () =>
+            {
+                recovery.Run(
+                    async token =>
+                    {
+                        view.SetStatus("Cleaning up mod storage…");
+                        ModPackageStore.StorageCleanup cleaned = await Task.Run(
+                            () => store.CleanStorage(preview, token),
+                            token
+                        );
+                        if (disposed)
+                            return;
+                        string status = $"Freed {FormatSize(cleaned.Bytes)} of mod storage.";
+                        if (
+                            cleaned.ArchiveCount < preview.ArchiveCount
+                            || cleaned.BackupCount < preview.BackupCount
+                        )
+                            status += token.IsCancellationRequested
+                                ? " Cleanup stopped before finishing."
+                                : " Some files changed or could not be removed.";
+                        view.SetStatus(status);
+                    },
+                    retry: ReviewStorage
+                );
+            },
+            preview.ArchiveCount > 0
+                ? "You may need to download or import a ZIP again to reinstall a mod."
+                : string.Empty
+        );
+    }
+
+    /// <summary>
+    /// Formats storage totals in binary units for the confirmation and completion message.
+    /// </summary>
+    /// <param name="bytes">Combined file size.</param>
+    /// <returns>The size with its unit.</returns>
+    private static string FormatSize(long bytes) =>
+        bytes switch
+        {
+            < 1024 => $"{bytes} B",
+            < 1024 * 1024 => $"{bytes / 1024d:0.#} KiB",
+            < 1024 * 1024 * 1024 => $"{bytes / 1048576d:0.#} MiB",
+            _ => $"{bytes / 1073741824d:0.##} GiB",
+        };
+
+    /// <summary>
     /// Confirms removal while keeping the exact selected package stable across the prompt.
     /// </summary>
     private void Uninstall()
@@ -1369,13 +1465,14 @@ internal sealed class ContentEditorModManagerController : IDisposable
             "Uninstall",
             () =>
                 recovery.Run(
-                    token =>
+                    async token =>
                     {
-                        token.ThrowIfCancellationRequested();
-                        store.Uninstall(current, protectedIDs());
+                        string[] inUse = protectedIDs();
+                        await Task.Run(() => store.Uninstall(current, inUse, token), token);
+                        if (disposed)
+                            return;
                         RefreshAfterRemoval(current.Content);
                         view.SetStatus(current.Name + " uninstalled.");
-                        return Task.CompletedTask;
                     },
                     retry: () => ConfirmUninstall(current)
                 ),
@@ -1435,16 +1532,17 @@ internal sealed class ContentEditorModManagerController : IDisposable
             "Delete existing copy",
             () =>
                 recovery.Run(
-                    token =>
+                    async token =>
                     {
-                        token.ThrowIfCancellationRequested();
-                        InstalledModContent[] removed = store.RemoveConflictingInstallation(
-                            conflict,
-                            protectedIDs()
+                        string[] inUse = protectedIDs();
+                        InstalledModContent[] removed = await Task.Run(
+                            () => store.RemoveConflictingInstallation(conflict, inUse, token),
+                            token
                         );
+                        if (disposed)
+                            return;
                         RefreshAfterRemoval(removed);
                         view.SetStatus(copy + " moved to recovery.");
-                        return Task.CompletedTask;
                     },
                     succeeded: retryInstall,
                     retry: () => ConfirmConflictRemoval(conflict, retryInstall)
@@ -1575,6 +1673,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
         iconRequest?.Dispose();
         view.ActivePackRequested -= SetActivePack;
         view.LoadOrderRequested -= ShowLoadOrder;
+        view.CleanupRequested -= ReviewStorage;
         view.RefreshRequested -= Refresh;
         view.ImportRequested -= Import;
         view.CloseRequested -= Close;

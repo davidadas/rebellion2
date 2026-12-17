@@ -14,6 +14,9 @@ public sealed class ContentEventFieldRow : MonoBehaviour
     private TextMeshProUGUI label;
 
     [SerializeField]
+    private HelpTooltipView help;
+
+    [SerializeField]
     private TMP_Dropdown dropdown;
 
     [SerializeField]
@@ -24,6 +27,9 @@ public sealed class ContentEventFieldRow : MonoBehaviour
 
     [SerializeField]
     private Button mode;
+
+    [SerializeField]
+    private Button previewAudio;
 
     [SerializeField]
     private LayoutElement layout;
@@ -40,6 +46,8 @@ public sealed class ContentEventFieldRow : MonoBehaviour
     /// <param name="reference">Whether an arbitrary authored ID is also accepted.</param>
     /// <param name="longText">Whether the input should support multiple lines.</param>
     /// <param name="change">Receives the next authored value.</param>
+    /// <param name="playAudio">Previews the selected audio value when the field identifies a clip.</param>
+    /// <param name="description">Contextual help for the field.</param>
     internal void Bind(
         string caption,
         string value,
@@ -47,19 +55,36 @@ public sealed class ContentEventFieldRow : MonoBehaviour
         IReadOnlyList<ContentEventReferences.Entry> choices,
         bool reference,
         bool longText,
-        Action<string> change
+        Action<string> change,
+        Action<string> playAudio = null,
+        string description = null
     )
     {
         label.text = caption;
         TMP_InputField text = longText ? multiline : input;
+        help.gameObject.SetActive(!string.IsNullOrWhiteSpace(description));
+        if (help.gameObject.activeSelf)
+            help.Configure(description, captionFont: label.font);
         layout.minHeight = layout.preferredHeight = longText ? 118 : 56;
         input.gameObject.SetActive(false);
         multiline.gameObject.SetActive(false);
         mode.gameObject.SetActive(reference);
-        if (reference)
+        previewAudio.gameObject.SetActive(playAudio != null);
+        if (reference || playAudio != null)
         {
-            SetModeInset((RectTransform)dropdown.transform);
-            SetModeInset((RectTransform)text.transform);
+            int inset =
+                playAudio == null
+                    ? 0
+                    : Mathf.CeilToInt(((RectTransform)previewAudio.transform).rect.width) + 5;
+            if (reference)
+            {
+                var modeRect = (RectTransform)mode.transform;
+                int width = Mathf.CeilToInt(modeRect.rect.width);
+                UILayout.SetTopRightRect(modeRect, inset, 20, width, 32);
+                inset += width + 5;
+            }
+            SetActionInset((RectTransform)dropdown.transform, inset);
+            SetActionInset((RectTransform)text.transform, inset);
         }
         bool useText = longText || choices.Count == 0;
         dropdown.gameObject.SetActive(!useText);
@@ -74,6 +99,19 @@ public sealed class ContentEventFieldRow : MonoBehaviour
         };
         options.AddRange(choices);
         string current = value;
+        if (playAudio != null)
+        {
+            previewAudio.interactable = !string.IsNullOrWhiteSpace(current);
+            text.onValueChanged.AddListener(edited =>
+                previewAudio.interactable = !string.IsNullOrWhiteSpace(edited)
+            );
+            previewAudio.onClick.AddListener(() =>
+            {
+                string selected = text.gameObject.activeSelf ? text.text : current;
+                if (!string.IsNullOrWhiteSpace(selected))
+                    playAudio(selected.Trim());
+            });
+        }
         int index = options.FindIndex(option => option.Id == (current ?? string.Empty));
         if (index < 0)
         {
@@ -88,6 +126,7 @@ public sealed class ContentEventFieldRow : MonoBehaviour
             if (chosen < 0 || chosen >= options.Count)
                 return;
             current = options[chosen].Id;
+            previewAudio.interactable = !string.IsNullOrWhiteSpace(current);
             text.SetTextWithoutNotify(current ?? string.Empty);
             change(current);
         });
@@ -162,9 +201,10 @@ public sealed class ContentEventFieldRow : MonoBehaviour
     }
 
     /// <summary>
-    /// Reserves room beside a reference selector for its ID-entry command.
+    /// Reserves room for the field's actions beside its input.
     /// </summary>
     /// <param name="control">The input or selector rectangle.</param>
-    private static void SetModeInset(RectTransform control) =>
-        control.offsetMax = new Vector2(-82, control.offsetMax.y);
+    /// <param name="inset">The width occupied by the actions.</param>
+    private static void SetActionInset(RectTransform control, int inset) =>
+        control.offsetMax = new Vector2(-inset, control.offsetMax.y);
 }

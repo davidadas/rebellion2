@@ -117,6 +117,8 @@ public sealed partial class ContentEventEditorView : UIBehaviour
     private EventScriptCatalog paletteCatalog;
     private ContentEventReferences references;
     private ContentAssets assets;
+    private ContentPackEditorProject currentProject;
+    private Action<string> previewAudio;
     private EventScriptAuthoring draft;
     private XElement selection;
     private CardReorderDrag orderDrag;
@@ -161,13 +163,15 @@ public sealed partial class ContentEventEditorView : UIBehaviour
     /// <param name="dialog">The workspace's confirmation dialog.</param>
     /// <param name="showSource">Whether the Advanced tab is selected.</param>
     /// <param name="top">The bottom of the shared inspector tabs.</param>
+    /// <param name="onPreviewAudio">Plays or stops a clip through the workspace's media preview.</param>
     internal void Show(
         ContentPackEditorProject project,
         ContentPackEditorRecord record,
         ContentAssets contentAssets,
         ActionDialogView dialog,
         bool showSource,
-        float top
+        float top,
+        Action<string> onPreviewAudio
     )
     {
         if (canvas == null)
@@ -175,6 +179,8 @@ public sealed partial class ContentEventEditorView : UIBehaviour
         Wire();
         confirmation = dialog;
         assets = contentAssets;
+        currentProject = project;
+        previewAudio = onPreviewAudio;
         references = new ContentEventReferences(project);
         if (catalog == null || project.ContentRootPath != contentRoot)
         {
@@ -994,14 +1000,12 @@ public sealed partial class ContentEventEditorView : UIBehaviour
 
         EventScriptSlot slot = new(container, catalog.Fields(container.Type));
         string query = paletteSearch.text.Trim();
-        var groups = MatchingOptions("GameEvent", slot, query)
-            .GroupBy(field => EventScriptNaming.Group(name, field.Name))
-            .ToArray();
+        var groups = ChoiceGroups("GameEvent", name, slot.Options, query);
         foreach (var group in groups)
         {
             if (group.Key != null)
                 Row(paletteScroll, group.Key, string.Empty, 27);
-            foreach (EventScriptField field in group)
+            foreach (var (title, field) in group)
             {
                 ContentEventPaletteButton item = Instantiate(
                     paletteTemplate,
@@ -1009,7 +1013,6 @@ public sealed partial class ContentEventEditorView : UIBehaviour
                 );
                 item.name = "Palette-" + field.Name;
                 item.gameObject.SetActive(true);
-                string title = EventScriptNaming.Option("GameEvent", name, field);
                 Color color = PhaseColor(name);
                 item.Configure(
                     title,
@@ -1342,26 +1345,48 @@ public sealed partial class ContentEventEditorView : UIBehaviour
         );
 
     /// <summary>
-    /// Searches a slot by its block titles, serialized names, and available groups.
+    /// Builds the same browse and search lists for the palette and inspector.
     /// </summary>
     /// <param name="owner">The type of block owning the slot.</param>
-    /// <param name="slot">The position whose options are displayed.</param>
-    /// <param name="query">The current search text.</param>
-    /// <returns>The matching declarations in schema order.</returns>
-    private static IEnumerable<EventScriptField> MatchingOptions(
+    /// <param name="slot">The name of the position receiving the choice.</param>
+    /// <param name="options">The choices available in this position.</param>
+    /// <param name="query">The trimmed search text.</param>
+    /// <returns>The visible choices, grouped only when a heading helps distinguish them.</returns>
+    private static IGrouping<string, (string Title, EventScriptField Field)>[] ChoiceGroups(
         string owner,
-        EventScriptSlot slot,
+        string slot,
+        IEnumerable<EventScriptField> options,
         string query
-    ) =>
-        slot.Options.Where(field =>
-            EventScriptNaming
-                .Option(owner, slot.Name, field)
-                .Contains(query, StringComparison.OrdinalIgnoreCase)
-            || field.Name.Contains(query, StringComparison.OrdinalIgnoreCase)
-            || EventScriptNaming
-                .Group(slot.Name, field.Name)
-                ?.Contains(query, StringComparison.OrdinalIgnoreCase) == true
-        );
+    )
+    {
+        var choices = options
+            .Select(field =>
+                (
+                    Field: field,
+                    Title: EventScriptNaming.Option(owner, slot, field),
+                    Topic: EventScriptNaming.Group(slot, field.Name)
+                )
+            )
+            .Where(choice =>
+                choice.Title.Contains(query, StringComparison.OrdinalIgnoreCase)
+                || choice.Field.Name.Contains(query, StringComparison.OrdinalIgnoreCase)
+                || choice.Topic?.Contains(query, StringComparison.OrdinalIgnoreCase) == true
+            )
+            .ToArray();
+        var topics = choices.ToLookup(choice => choice.Topic);
+        return choices
+            .OrderBy(
+                choice => choice.Topic != null || query.Length > 0 ? choice.Title : null,
+                StringComparer.OrdinalIgnoreCase
+            )
+            .GroupBy(
+                choice =>
+                    query.Length == 0 && topics[choice.Topic].Count() > 1 ? choice.Topic : null,
+                choice => (choice.Title, choice.Field)
+            )
+            .OrderBy(group => group.Key, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+    }
 
     /// <summary>
     /// Describes a slot's evaluation rule or the number of entries it requires.
@@ -1855,29 +1880,26 @@ public sealed partial class ContentEventEditorView : UIBehaviour
     private void RenderChoices(XElement owner, EventScriptSlot slot)
     {
         XElement parent = slot.Parent(owner);
-        EventScriptField[] options = MatchingOptions(
-                owner.Name.LocalName,
-                slot,
-                inspectorSearch.text.Trim()
-            )
-            .Where(field => slot.Repeats || !EventScriptSlot.HasEntry(parent, field))
-            .ToArray();
-        foreach (
-            var group in options.GroupBy(field => EventScriptNaming.Group(slot.Name, field.Name))
-        )
+        var groups = ChoiceGroups(
+            owner.Name.LocalName,
+            slot.Name,
+            slot.Options.Where(field => slot.Repeats || !EventScriptSlot.HasEntry(parent, field)),
+            inspectorSearch.text.Trim()
+        );
+        foreach (var group in groups)
         {
             if (group.Key != null)
                 Row(inspectorScroll, group.Key, string.Empty, 28);
-            foreach (EventScriptField field in group)
+            foreach (var (title, field) in group)
                 Row(
                     inspectorScroll,
-                    EventScriptNaming.Option(owner.Name.LocalName, slot.Name, field),
+                    title,
                     string.Empty,
                     38,
                     () => InsertBlock(owner, slot, field)
                 );
         }
-        if (options.Length == 0)
+        if (groups.Length == 0)
             Row(
                 inspectorScroll,
                 string.IsNullOrWhiteSpace(inspectorSearch.text)
@@ -2151,10 +2173,14 @@ public sealed partial class ContentEventEditorView : UIBehaviour
                     }
                     if (
                         node == message
-                        && field.Name == "RecipientFactionBinding"
-                        && string.IsNullOrWhiteSpace(value) != string.IsNullOrWhiteSpace(changed)
+                        && (
+                            field.Name == "RecipientFactionInstanceID"
+                            || field.Name == "RecipientFactionBinding"
+                                && string.IsNullOrWhiteSpace(value)
+                                    != string.IsNullOrWhiteSpace(changed)
+                        )
                     )
-                        RefreshMessageInspector(0);
+                        RefreshMessageInspector(InspectorOffset());
                     else if (
                         string.IsNullOrEmpty(changed)
                         && draft
@@ -2167,7 +2193,9 @@ public sealed partial class ContentEventEditorView : UIBehaviour
                     {
                         RefreshInspectorAfterSetting(message);
                     }
-                }
+                },
+                GetAudioPreview(node, type, field.Name),
+                EventScriptDescriptions.DescribeField(node, field)
             );
         }
     }
@@ -2179,6 +2207,7 @@ public sealed partial class ContentEventEditorView : UIBehaviour
     /// <param name="content">The nested inspector column, when supplied.</param>
     private void AddTextNodeField(XElement node, RectTransform content = null)
     {
+        bool audioPath = node.Name == "Path" && draft.TypeOf(node.Parent)?.Name == "PathListType";
         ContentEventFieldRow row = Instantiate(
             fieldTemplate,
             content ?? inspectorScroll.ScrollArea.ContentRoot
@@ -2197,8 +2226,41 @@ public sealed partial class ContentEventEditorView : UIBehaviour
                 WriteDraft();
                 if (EventScriptAuthoring.InlineOwner(node) == null)
                     canvas.SetSummary(node, changed);
-            }
+            },
+            audioPath ? previewAudio : null,
+            audioPath
+                ? "Choose a sound file the officer can use for this voice line."
+                : EventScriptDescriptions.Describe(node, ConnectionField(node))
         );
+    }
+
+    /// <summary>
+    /// Resolves audio fields using either their explicit file or the receiving faction's advisor theme.
+    /// </summary>
+    /// <param name="node">The inspected event block.</param>
+    /// <param name="type">Its schema type.</param>
+    /// <param name="field">The authored field name.</param>
+    /// <returns>The playback action when the editor can identify a clip.</returns>
+    private Action<string> GetAudioPreview(XElement node, XmlSchemaType type, string field)
+    {
+        if (
+            field == "AudioPath"
+            || field == "Path" && type.Name is "MessageAudioType" or "OfficerVoiceType"
+        )
+            return previewAudio;
+        if (type.Name != "AdvisorAnimationType" || field != "Audio")
+            return null;
+        XElement message = EventScriptAuthoring.InlineOwner(node);
+        string recipient = (string)message?.Attribute("RecipientFactionInstanceID");
+        if (string.IsNullOrWhiteSpace(recipient) || MessageRecipientBinding(message) != null)
+            return null;
+        StrategyAdvisorTheme advisor = ContentEditorPresentation
+            .GetFactionThemes(currentProject)
+            .FirstOrDefault(pair => pair.Theme.FactionInstanceID == recipient)
+            .Theme?.StrategyAdvisor;
+        return string.IsNullOrWhiteSpace(advisor?.AudioRoot)
+            ? null
+            : clip => previewAudio(advisor.GetAudioPath(clip));
     }
 
     /// <summary>
@@ -2706,6 +2768,7 @@ public sealed partial class ContentEventEditorView : UIBehaviour
     /// <param name="hover">The optional pointer enter and exit callback.</param>
     /// <param name="section">Whether the row labels a child collection.</param>
     /// <param name="content">The nested column receiving the row, when supplied.</param>
+    /// <param name="guidance">Optional help beside the row title.</param>
     private void Row(
         ScrollAreaLayout scroll,
         string caption,
@@ -2715,7 +2778,8 @@ public sealed partial class ContentEventEditorView : UIBehaviour
         (string, Action) first = default,
         Action<bool> hover = null,
         bool section = false,
-        RectTransform content = null
+        RectTransform content = null,
+        string guidance = null
     )
     {
         ContentEventEditorRow row = Instantiate(
@@ -2723,7 +2787,7 @@ public sealed partial class ContentEventEditorView : UIBehaviour
             content ?? scroll.ScrollArea.ContentRoot
         );
         row.gameObject.SetActive(true);
-        row.Bind(caption, detail, height, click, first, hover, section);
+        row.Bind(caption, detail, height, click, first, hover, section, guidance);
     }
 
     /// <summary>

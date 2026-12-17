@@ -156,29 +156,27 @@ public sealed class ContentPackEditorRecord
     /// <summary>
     /// Gets the ordered fighter images for an explicit detail level.
     /// </summary>
-    /// <param name="level">The serialized detail level.</param>
+    /// <param name="level">The selected LOD element.</param>
     /// <returns>The editable list of sprite paths.</returns>
-    internal ContentPackEditorField GetShipSpritePaths(string level)
+    internal ContentPackEditorField GetShipSpritePaths(XElement level)
     {
-        XElement model =
-            Element.Element(nameof(CapitalShip.Model)) ?? new XElement(nameof(CapitalShip.Model));
-        XElement paths = model.Element(level) ?? new XElement(level);
+        XElement paths =
+            level.Element(nameof(LevelOfDetail.SpritePaths))
+            ?? new XElement(nameof(LevelOfDetail.SpritePaths));
         return new ContentPackEditorField(
             this,
             paths,
             "Squadron sprites",
             attach: () =>
             {
-                if (model.Parent == null)
-                    Element.Add(model);
                 if (paths.Parent == null)
-                    model.Add(paths);
+                    level.Add(paths);
             },
             valueTypeOverride: typeof(List<string>),
             itemNameOverride: "Path",
             groupOverride: nameof(CapitalShip.Model),
-            parentOverride: model,
-            containerTypeOverride: typeof(ShipModel)
+            parentOverride: level,
+            containerTypeOverride: typeof(LevelOfDetail)
         );
     }
 

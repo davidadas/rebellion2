@@ -2769,6 +2769,62 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.IsTrue(project.Undo());
         }
 
+        [TestCase(420)]
+        [TestCase(1500)]
+        public void Render_MissionTiming_KeepsEachInputBesideItsCaption(int width)
+        {
+            ((RectTransform)view.transform).sizeDelta = new Vector2(width, 900);
+            Canvas.ForceUpdateCanvases();
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(navigation.Find("missions/Espionage"));
+            RenderSection("Rules");
+            Canvas.ForceUpdateCanvases();
+
+            foreach (
+                var (member, caption) in new[]
+                {
+                    ("Base", "Base ticks"),
+                    ("Spread", "Random additional ticks"),
+                }
+            )
+            {
+                TMP_Text label = view.GetComponentsInChildren<TMP_Text>()
+                    .Single(text => text.text == caption);
+                var input = view.GetComponentsInChildren<ContentEditorFieldView>()
+                    .Single(control =>
+                        control.Field?.MemberName == member
+                        && control.Field.XmlElement.Parent?.Parent?.Name == "TickRanges"
+                    )
+                    .GetComponentInChildren<TMP_InputField>();
+                RectTransform row = (RectTransform)label.transform.parent;
+                label.ForceMeshUpdate();
+                Bounds labelBounds = RectTransformUtility.CalculateRelativeRectTransformBounds(
+                    row,
+                    label.transform
+                );
+                float visibleRight = row.InverseTransformPoint(
+                    label.transform.TransformPoint(
+                        new Vector3(label.textInfo.lineInfo[0].maxAdvance, 0, 0)
+                    )
+                ).x;
+                if (label.GetComponentInChildren<HelpTooltipView>() is { } help)
+                    visibleRight = Mathf.Max(
+                        visibleRight,
+                        RectTransformUtility
+                            .CalculateRelativeRectTransformBounds(row, help.transform)
+                            .max.x
+                    );
+                Bounds inputBounds = RectTransformUtility.CalculateRelativeRectTransformBounds(
+                    row,
+                    input.transform
+                );
+                Assert.That(inputBounds.min.x - visibleRight, Is.InRange(4f, 16f), caption);
+                Assert.That(inputBounds.min.y, Is.LessThan(labelBounds.max.y), caption);
+                Assert.That(inputBounds.max.y, Is.GreaterThan(labelBounds.min.y), caption);
+            }
+        }
+
         [Test]
         public void Render_MissionRules_UsesOnlyItsOwnSettingsAndCenteredSuccessTable()
         {
@@ -3235,17 +3291,22 @@ namespace Rebellion.Tests.ContentEditor.UI
         [Test]
         public void Render_LowDetailModelPreview_ImportsIntoTheSharedModelPath()
         {
-            SelectRecord(
-                project
-                    .GetCatalogs()
-                    .First(catalog => catalog.Name == "Capital ships")
-                    .Records.First()
+            var record = project
+                .GetCatalogs()
+                .First(catalog => catalog.Name == "Capital ships")
+                .Records.First();
+            record.Element.SetElementValue("Model", null);
+            record.Element.Add(
+                XElement.Parse(
+                    "<Model><LevelOfDetails><LevelOfDetail><Scene>Near</Scene></LevelOfDetail><LevelOfDetail><Scene>Middle</Scene><MaxScreenHeight>0.2</MaxScreenHeight></LevelOfDetail><LevelOfDetail><Scene>Far</Scene><MaxScreenHeight>0.1</MaxScreenHeight></LevelOfDetail></LevelOfDetails></Model>"
+                )
             );
+            SelectRecord(record);
             RenderSection(ContentEditorContentSections.ModelSection);
-            TMP_Dropdown detail = view.GetComponentsInChildren<TMP_Dropdown>()
-                .Single(dropdown => dropdown.name == "CollectionSelection");
+            TMP_Dropdown detail = view.GetComponentInChildren<CollectionEditorView>()
+                .GetComponentInChildren<TMP_Dropdown>();
             CollectionAssert.AreEqual(
-                new[] { "High detail", "Medium detail", "Low detail" },
+                new[] { "LOD 0 (Near)", "LOD 1 (Middle)", "LOD 2 (Far)" },
                 detail.options.Select(option => option.text)
             );
             detail.value = 2;
@@ -3323,43 +3384,83 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .First(record => record.Kind == nameof(Starfighter));
             ShipModel artwork = TestContent
                 .Pack.GameData.Starfighters.First(unit =>
-                    unit.Model
-                        is {
-                            HighDetailSpritePaths: not null,
-                            MediumDetailSpritePaths: not null,
-                            LowDetailSpritePaths: not null,
-                        }
+                    unit.Model?.LevelOfDetails is { Count: > 0 } levels
+                    && levels.All(level => level.SpritePaths != null)
                 )
                 .Model;
             XElement model = XElement.Parse(SerializationHelper.Serialize(artwork));
             model.Name = nameof(Starfighter.Model);
+            model.Element(nameof(ShipModel.ModelPath))?.Remove();
             fighter.Element.Elements(model.Name).Remove();
             fighter.Element.Add(model);
             SelectRecord(fighter);
             RenderSection(ContentEditorContentSections.ModelSection);
-            TMP_Dropdown detail = view.GetComponentsInChildren<TMP_Dropdown>()
-                .Single(dropdown => dropdown.name == "CollectionSelection");
-            CollectionAssert.AreEqual(
-                new[] { "Near", "Middle", "Far" },
-                detail.options.Select(option => option.text)
-            );
-            string[] members =
-            {
-                nameof(ShipModel.HighDetailSpritePaths),
-                nameof(ShipModel.MediumDetailSpritePaths),
-                nameof(ShipModel.LowDetailSpritePaths),
-            };
-
-            for (int index = 0; index < members.Length; index++)
+            TMP_Dropdown detail = view.GetComponentInChildren<CollectionEditorView>()
+                .GetComponentInChildren<TMP_Dropdown>();
+            var levels = model.Element(nameof(ShipModel.LevelOfDetails)).Elements().ToArray();
+            Assert.AreEqual(levels.Length, detail.options.Count);
+            for (int index = 0; index < levels.Length; index++)
             {
                 detail.value = index;
-                XElement paths = model.Element(members[index]);
-                Assert.IsNotNull(paths, members[index]);
+                XElement paths = levels[index].Element(nameof(LevelOfDetail.SpritePaths));
+                Assert.IsNotNull(paths);
                 ContentEditorFieldView spriteField =
                     view.GetComponentsInChildren<ContentEditorFieldView>()
-                        .Single(field => field.Field?.MemberName == members[index]);
+                        .Single(field =>
+                            field.Field?.MemberName == nameof(LevelOfDetail.SpritePaths)
+                        );
                 Assert.AreSame(paths, spriteField.Field.XmlElement);
             }
+        }
+
+        [Test]
+        public void Render_FourthShipLevel_AppendsEditableCutoffAndScene()
+        {
+            var ship = project
+                .GetCatalogs()
+                .First(catalog => catalog.Name == "Capital ships")
+                .Records.First();
+            ship.Element.Elements("Model").Remove();
+            ship.Element.Add(
+                XElement.Parse(
+                    "<Model><LevelOfDetails><LevelOfDetail><Scene>A</Scene></LevelOfDetail><LevelOfDetail><Scene>B</Scene><MaxScreenHeight>0.3</MaxScreenHeight></LevelOfDetail><LevelOfDetail><Scene>C</Scene><MaxScreenHeight>0.1</MaxScreenHeight></LevelOfDetail></LevelOfDetails></Model>"
+                )
+            );
+            view.CollectionAddRequested += (collection, entry) =>
+            {
+                project.AddCollectionEntry(collection, entry);
+                view.Refresh();
+            };
+            SelectRecord(ship);
+            RenderSection(ContentEditorContentSections.ModelSection);
+            var picker = view.GetComponentInChildren<CollectionEditorView>();
+            picker
+                .GetComponentsInChildren<Button>()
+                .Single(button => button.GetComponentInChildren<TMP_Text>()?.text == "Add level")
+                .onClick.Invoke();
+            var fields = view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Select(control => control.Field)
+                .Where(field => field?.ContainerType == typeof(LevelOfDetail))
+                .ToArray();
+            project.SetField(
+                fields.Single(field => field.MemberName == nameof(LevelOfDetail.Scene)),
+                "Distant"
+            );
+            project.SetField(
+                fields.Single(field => field.MemberName == nameof(LevelOfDetail.MaxScreenHeight)),
+                "0.025"
+            );
+            XElement levels = ship.Element.Element("Model").Element("LevelOfDetails");
+            Assert.AreEqual(
+                "Distant",
+                levels.Elements("LevelOfDetail").Last().Element("Scene").Value
+            );
+            ShipModel model = ship.ReadShipModel();
+            CollectionAssert.AreEqual(
+                new[] { "A", "B", "C", "Distant" },
+                model.LevelOfDetails.Select(level => level.Scene)
+            );
+            Assert.AreEqual(0.025f, model.LevelOfDetails[3].MaxScreenHeight);
         }
 
         [UnityTest]
@@ -3369,11 +3470,24 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .GetCatalogs()
                 .First(catalog => catalog.Name == "Capital ships")
                 .Records.First();
-            ShipModel gunship = TestContent
-                .Pack.GameData.CapitalShips.Single(unit => unit.TypeID == "CSAL009")
-                .Model;
+            Rebellion.Tests.Content.ContentModelCacheTests.WriteTexturedDetails(
+                folder,
+                2,
+                "Distant"
+            );
+            assets = ownedAssets = new ContentAssets(
+                new ContentFileResolver(
+                    TestContent.Pack.ContentRootPath,
+                    folder,
+                    fallbackPackRootPaths: new[] { TestContent.Pack.PackRootPath }
+                )
+            );
             ship.Element.Elements("Model").Remove();
-            ship.Element.Add(new XElement("Model", new XElement("ModelPath", gunship.ModelPath)));
+            ship.Element.Add(
+                XElement.Parse(
+                    "<Model><ModelPath>Pack/triangle</ModelPath><LevelOfDetails><LevelOfDetail><Scene>Near</Scene></LevelOfDetail><LevelOfDetail><Scene>Middle</Scene><MaxScreenHeight>0.15</MaxScreenHeight></LevelOfDetail><LevelOfDetail><Scene>Far</Scene><MaxScreenHeight>0.05</MaxScreenHeight></LevelOfDetail><LevelOfDetail><Scene>Distant</Scene><MaxScreenHeight>0.01</MaxScreenHeight></LevelOfDetail></LevelOfDetails></Model>"
+                )
+            );
 
             ContentEditorShipModelPreview preview =
                 view.GetComponentInChildren<ContentEditorShipModelPreview>(true);
@@ -3401,13 +3515,13 @@ namespace Rebellion.Tests.ContentEditor.UI
                 yield return null;
             Assert.IsNotNull(preview.Texture);
             Assert.AreEqual(
-                "model-2090",
+                "DetailNode0",
                 camera.transform.parent.GetComponentsInChildren<MeshFilter>(true).Single().name
             );
 
-            view.GetComponentsInChildren<TMP_Dropdown>()
-                .Single(dropdown => dropdown.name == "CollectionSelection")
-                .value = 2;
+            view.GetComponentInChildren<CollectionEditorView>()
+                .GetComponentInChildren<TMP_Dropdown>()
+                .value = 3;
             deadline = Time.realtimeSinceStartup + 8f;
             while (
                 preview.Texture == null
@@ -3417,10 +3531,10 @@ namespace Rebellion.Tests.ContentEditor.UI
                 yield return null;
             Assert.IsNotNull(preview.Texture);
             Assert.AreEqual(
-                "model-2092",
+                "DetailNode3",
                 camera.transform.parent.GetComponentsInChildren<MeshFilter>(true).Single().name
             );
-            Assert.AreEqual(gunship.ModelPath, ship.GetShipModelPath().Value);
+            Assert.AreEqual("Pack/triangle", ship.GetShipModelPath().Value);
         }
 
         [TestCase(1250, true)]
@@ -4182,7 +4296,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
-        public void Render_DeprecatedTravelFields_ShowsModifierWithoutChangingTheDocument()
+        public void Render_GroupTravelModifier_ShowsScopeWithoutChangingTheDocument()
         {
             ContentPackEditorRecord trait = project
                 .GetCatalogs()
@@ -4191,10 +4305,9 @@ namespace Rebellion.Tests.ContentEditor.UI
             string id = trait.ID;
             project.SetXml(
                 ContentEditorXmlScope.Create(trait, null).Single(),
-                "<Trait ID=\""
-                    + id
-                    + "\"><PersonnelTravelTimePercent>50</PersonnelTravelTimePercent>"
-                    + "<SharesPersonnelTravelTimeModifier>true</SharesPersonnelTravelTimeModifier></Trait>"
+                $"<Trait ID=\"{id}\"><Modifiers>"
+                    + "<Modifier Stat=\"PersonnelTravelTime\" Percent=\"-50\" Scope=\"Group\"/>"
+                    + "</Modifiers></Trait>"
             );
             trait = project
                 .GetCatalogs()
@@ -4226,39 +4339,6 @@ namespace Rebellion.Tests.ContentEditor.UI
                     .ToArray()
             );
             Assert.AreEqual(before, trait.Catalog.Document.Text);
-        }
-
-        [Test]
-        public void Render_InvalidDeprecatedTravelValue_RetainsTheDocumentForCorrection()
-        {
-            ContentPackEditorRecord trait = project
-                .GetCatalogs()
-                .SelectMany(catalog => catalog.Records)
-                .First(record => record.Kind == "Trait");
-            string id = trait.ID;
-            XDocument document = XDocument.Parse(trait.Catalog.Document.Text);
-            document
-                .Root.Elements("Trait")
-                .Single(element => (string)element.Attribute("ID") == id)
-                .ReplaceWith(
-                    new XElement(
-                        "Trait",
-                        new XAttribute("ID", id),
-                        new XElement("PersonnelTravelTimePercent", "invalid")
-                    )
-                );
-            project.SetDocumentText(trait.Catalog.Document, document.ToString());
-            trait = project
-                .GetCatalogs()
-                .SelectMany(catalog => catalog.Records)
-                .Single(record => record.Kind == "Trait" && record.ID == id);
-
-            SelectRecord(trait);
-
-            StringAssert.Contains(
-                "<PersonnelTravelTimePercent>invalid</PersonnelTravelTimePercent>",
-                trait.Catalog.Document.Text
-            );
         }
 
         [Test]
@@ -7618,17 +7698,23 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.AreEqual("InvalidKind", building.GetField("BuildingType").Value);
         }
 
-        [TestCase(false)]
-        [TestCase(true)]
-        public void Render_WideMainPage_FillsTheInspectorViewport(bool faction)
+        [TestCase("Faction")]
+        [TestCase("CapitalShip")]
+        [TestCase("Mission artwork")]
+        [TestCase("Mission rules")]
+        public void Render_WideMainPage_FillsTheInspectorViewport(string page)
         {
             ((RectTransform)view.transform).sizeDelta = new Vector2(1400, 900);
             Canvas.ForceUpdateCanvases();
-            if (faction)
+            if (page != "CapitalShip")
             {
                 ContentEditorNavigation navigation = new();
                 navigation.Render(project.GetCatalogs());
-                SelectPage(navigation.Find("factions/Alliance"));
+                SelectPage(
+                    navigation.Find(page == "Faction" ? "factions/Alliance" : "missions/Diplomacy")
+                );
+                if (page.StartsWith("Mission", StringComparison.Ordinal))
+                    RenderSection(page == "Mission artwork" ? "General" : "Rules");
             }
             else
                 SelectRecord(
@@ -7642,10 +7728,16 @@ namespace Rebellion.Tests.ContentEditor.UI
             RectInt[] panels = scroll
                 .ContentRoot.GetComponentsInChildren<RawImage>()
                 .Where(image => image.name.StartsWith("TableRow", StringComparison.Ordinal))
+                .Where(image => image.transform.parent == scroll.ContentRoot)
                 .Select(image => UILayout.GetSourceRect(image.rectTransform))
+                .Where(rect => page != "Mission rules" || rect.x == 0)
+                .OrderBy(rect => rect.y)
                 .ToArray();
             Assert.That(panels, Is.Not.Empty);
             Assert.That(panels.All(panel => panel.xMin == 0), Is.True);
+            Assert.That(panels[0].y, Is.Zero);
+            for (int index = 1; index < panels.Length; index++)
+                Assert.That(panels[index].y - panels[index - 1].yMax, Is.EqualTo(12));
             Assert.That(
                 panels.All(panel => panel.xMax == Mathf.FloorToInt(scroll.ViewportWidth)),
                 Is.True

@@ -306,7 +306,31 @@ The preview and battle renderer support HDR emissive strength, anisotropy, sheen
 index of refraction, specular controls, clearcoat, and transmissive materials with volume and
 dispersion. The graphics **Bloom** setting controls the glow in battle. Clearcoat uses the base
 surface normal in the current render pipeline. Native GLB detail groups and separate detail scenes
-can both be used.
+can both be used. Within one GLB, reuse a texture reference across detail scenes to share its
+runtime texture when the sampler and color interpretation match. A detail scene can also use
+its own artwork, such as a baked hull texture for distant ships.
+
+For a ship with embedded GLB LODs, set only `ModelPath`. For separate scenes or fighter sprites,
+use **Detail levels** on the **Model** tab. The XML lists levels from highest to lowest detail.
+The first level has no cutoff. Each later `MaxScreenHeight` is the largest fraction of the
+viewport height at which to show that level. Combat measures the width, height, and length of the
+highest-detail artwork and uses its largest dimension for a consistent cutoff as the ship turns.
+For example, `0.04` means 4%. Cutoffs must be finite, positive, and strictly decrease.
+The final level remains visible at all smaller sizes. During export, the editor checks each ship's
+levels and verifies that every selected GLB scene contains mesh geometry.
+
+```xml
+<LevelOfDetails>
+  <LevelOfDetail><Scene>Near</Scene></LevelOfDetail>
+  <LevelOfDetail><Scene>Middle</Scene><MaxScreenHeight>0.15</MaxScreenHeight></LevelOfDetail>
+  <LevelOfDetail><Scene>Far</Scene><MaxScreenHeight>0.04</MaxScreenHeight></LevelOfDetail>
+</LevelOfDetails>
+```
+
+To add a fourth level, append a `LevelOfDetail` with a smaller cutoff and the new scene name. For a
+fighter sprite level, supply `SpritePaths` with one `Path` per squadron color in display order.
+An entry with no scene or sprites uses the default GLB scene. An entry can include both a scene and sprites. A matching scene takes priority. Reduced detail
+skips the highest level when the model has at least two.
 
 ### Planet artwork
 
@@ -380,6 +404,17 @@ when the active installation has a different version. For exported derived packs
 inherited releases available there or installed. Older derived packs without these version
 declarations continue to resolve their parents by ID.
 The mod manager retains intact replaced or removed releases for exact-version loading.
+If you reinstall and remove the same release, saves use the newly verified copy.
+If another program has the older copy open, the manager stores the verified copy beside it.
+Saves can use that copy immediately, even while the older one is locked.
+The manager keeps any different files from the previous copy in recovery.
+
+In the mod manager's **Library**, select **Clean up…** to see how much space you can free.
+Confirm to delete cached ZIPs and redundant backups. The manager compares each backup with
+another copy of the same release and keeps at least one copy of each distinct set of files.
+Cleanup skips read-only and locked files and leaves installed content and `Mods/.versions` alone.
+Canceling stops further work. Files already removed stay removed.
+If you reinstall a mod later, you may need to download or import its ZIP again.
 
 ## Officer trait modifiers
 
@@ -411,12 +446,8 @@ points are truncated toward zero after combining percentages. Force bonuses also
 rating, and combat injuries are subtracted after the bonuses. Stored ratings are never changed
 by traits. The same trait applies once even when granted by several events.
 
-Older modifier entries containing both attributes remain readable. The editor separates them
-into independent rows without changing their combined effect or marking the document edited.
-
-The deprecated `LeadershipBonusPercent` element remains readable and converts into
-`<Modifier Stat="Leadership" Percent="..."/>`. Serialization writes only the modifier form.
-Trait IDs and event-owned grants retain their existing save format.
+The editor displays a modifier with both attributes as two rows. This keeps both adjustments
+and leaves the document unchanged until you edit it.
 
 For `PersonnelTravelTime`, `Amount` changes the journey by ticks and `Percent` changes its duration
 by a percentage. For example, `Percent="-50"` halves the journey; `Amount="-2"` then removes two
@@ -427,8 +458,3 @@ duration down and applying flat tick changes. Existing minimum travel times stil
 affect an officer-only travel group. The group uses the fastest group-scoped result supplied by an
 officer in the group; mixed groups containing other unit types receive no personnel travel
 modifiers. `Self` is the default when `Scope` is omitted.
-
-The deprecated `PersonnelTravelTimePercent` element remains readable. A travel percentage of
-50 converts to `Stat="PersonnelTravelTime" Percent="-50"`. The deprecated
-`SharesPersonnelTravelTimeModifier` element selects `Group` when true and `Self` when false.
-Serialization writes only the modifier form.

@@ -483,6 +483,7 @@ internal static class ContentEventEditorPanelBuilder
         Assign(row, "select", select);
         Assign(row, "primary", primary);
         Assign(row, "title", title);
+        Assign(row, "help", BuildCaptionHelp(title));
         Assign(row, "detail", detail);
         Assign(row, "fill", surface.GetComponent<ContentEditorColorBinding>());
         Assign(row, "accent", accent);
@@ -520,7 +521,8 @@ internal static class ContentEventEditorPanelBuilder
         ContentEventFieldRow row = rect.gameObject.AddComponent<ContentEventFieldRow>();
 
         TextMeshProUGUI label = Label("Label", rect, "", 14, muted: true);
-        Top(label.rectTransform, 0, 18);
+        Top(label.rectTransform, 0, 18, 0, 20);
+        HelpTooltipView help = BuildCaptionHelp(label);
         TMP_Dropdown dropdown = Dropdown("Choice", rect);
         Top((RectTransform)dropdown.transform, 20, 32);
         TMP_InputField input = Input("Value", rect, "");
@@ -534,15 +536,32 @@ internal static class ContentEventEditorPanelBuilder
         AddInputScrollbar(multiline);
         Button mode = PlainButton("ReferenceMode", rect, "Edit ID");
         UILayout.SetTopRightRect((RectTransform)mode.transform, 0, 20, 77, 32);
+        Button play = PlainButton("PreviewAudio", rect, "Play/stop");
+        UILayout.SetTopRightRect((RectTransform)play.transform, 0, 20, 96, 32);
 
         Assign(row, "label", label);
+        Assign(row, "help", help);
         Assign(row, "dropdown", dropdown);
         Assign(row, "input", input);
         Assign(row, "multiline", multiline);
         Assign(row, "mode", mode);
+        Assign(row, "previewAudio", play);
         Assign(row, "layout", layout);
         rect.gameObject.SetActive(false);
         return row;
+    }
+
+    /// <summary>
+    /// Places the shared help marker inside its caption so it follows the rendered text.
+    /// </summary>
+    /// <param name="caption">The label that owns this marker.</param>
+    /// <returns>The inactive help target.</returns>
+    private static HelpTooltipView BuildCaptionHelp(TMP_Text caption)
+    {
+        HelpTooltipView help = HelpIcon(caption.transform);
+        Rect((RectTransform)help.transform, 0, 0, 16, 16);
+        Assign(help, "parentCaption", caption);
+        return help;
     }
 
     /// <summary>

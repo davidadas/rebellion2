@@ -17,6 +17,9 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
     private RectTransform panel;
 
     [SerializeField]
+    private Button _cleanupButton;
+
+    [SerializeField]
     private Button refreshButton;
 
     [SerializeField]
@@ -186,6 +189,7 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
 
     internal event Action<string, string> ActivePackRequested;
     internal event Action LoadOrderRequested;
+    internal event Action CleanupRequested;
     internal event Action RefreshRequested;
     internal event Action ImportRequested;
     internal event Action CloseRequested;
@@ -235,6 +239,7 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
             return;
         if (
             panel == null
+            || _cleanupButton == null
             || refreshButton == null
             || importButton == null
             || closeButton == null
@@ -287,6 +292,7 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
             throw new MissingReferenceException(name + " has incomplete mod-manager controls.");
         activePack.onValueChanged.AddListener(SelectActivePack);
         loadOrderButton.onClick.AddListener(RequestLoadOrder);
+        _cleanupButton.onClick.AddListener(RequestCleanup);
         refreshButton.onClick.AddListener(Refresh);
         importButton.onClick.AddListener(Import);
         closeButton.onClick.AddListener(Close);
@@ -508,6 +514,7 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
             installed ? null : (entry, _) => entry.ID == selectedPackageID
         );
         pageTitle.text = installed ? "Library" : "Browse";
+        _cleanupButton.gameObject.SetActive(installed && !browseLocked);
         defaultPackControls.SetActive(installed);
         search.gameObject.SetActive(!installed);
         sorting.gameObject.SetActive(!installed);
@@ -1009,6 +1016,7 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
         foreach (
             Button button in new[]
             {
+                _cleanupButton,
                 refreshButton,
                 importButton,
                 installButton,
@@ -1031,6 +1039,7 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
         activePack.interactable = !value && activePackReleases.Count > 0;
         loadOrderButton.interactable = activePack.interactable;
         closeButton.gameObject.SetActive(browseLocked);
+        _cleanupButton.gameObject.SetActive(library && !browseLocked);
         importButton.gameObject.SetActive(!browseLocked);
         refreshButton.GetComponentInChildren<TMP_Text>(true).text =
             value && !browseLocked && showRefresh ? "Refreshing…" : "Refresh";
@@ -1325,6 +1334,7 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
         {
             activePack.onValueChanged.RemoveListener(SelectActivePack);
             loadOrderButton.onClick.RemoveListener(RequestLoadOrder);
+            _cleanupButton.onClick.RemoveListener(RequestCleanup);
             refreshButton.onClick.RemoveListener(Refresh);
             importButton.onClick.RemoveListener(Import);
             closeButton.onClick.RemoveListener(Close);
@@ -1348,6 +1358,11 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
             ReleaseObject(texture);
         icons.Clear();
     }
+
+    /// <summary>
+    /// Requests a preview of the library's reclaimable storage.
+    /// </summary>
+    private void RequestCleanup() => CleanupRequested?.Invoke();
 
     /// <summary>
     /// Requests a fresh catalog.

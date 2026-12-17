@@ -454,6 +454,12 @@ namespace Rebellion.Tests.ContentEditor.EventScript
             XElement message = Card("SendMessage").Node;
             Assert.That(
                 Editor
+                    .GetComponentsInChildren<Button>()
+                    .Any(button => button.name == "PreviewAudio"),
+                Is.False
+            );
+            Assert.That(
+                Editor
                     .GetComponentsInChildren<ContentEventCard>()
                     .Select(card => card.Node)
                     .Intersect(message.Descendants()),
@@ -469,6 +475,84 @@ namespace Rebellion.Tests.ContentEditor.EventScript
                     .Any(dropdown => dropdown.name == "MessageSource-BackgroundImage"),
                 Is.True
             );
+        }
+
+        [Test]
+        public void Show_MessageFieldHelp_SitsBesideTheCaptionWhenResized()
+        {
+            OpenEvent();
+            ClickBlock("SendMessage");
+            var row = Editor
+                .GetComponentsInChildren<ContentEventFieldRow>()
+                .Single(item => item.name == "EventField-Subject");
+            var caption = row.transform.Find("Label").GetComponent<TMP_Text>();
+            var marker = (RectTransform)row.GetComponentInChildren<HelpTooltipView>().transform;
+            Canvas.ForceUpdateCanvases();
+            foreach (int width in new[] { 220, 420 })
+            {
+                ((RectTransform)row.transform).SetSizeWithCurrentAnchors(
+                    RectTransform.Axis.Horizontal,
+                    width
+                );
+                caption.ForceMeshUpdate();
+                Assert.That(
+                    marker.anchoredPosition.x,
+                    Is.EqualTo(
+                            caption.textInfo.lineInfo[0].maxAdvance
+                                - caption.rectTransform.rect.xMin
+                                + 4
+                        )
+                        .Within(1)
+                );
+            }
+        }
+
+        [TestCase("BackgroundAudio", true)]
+        [TestCase("OfficerVoice", false)]
+        public void Show_MessageAudioPath_PreviewsTheCurrentClip(string setting, bool attribute)
+        {
+            OpenEvent();
+            const string first = "Pack/Audio/first";
+            const string second = "Pack/Audio/second";
+            SetMessageDraft(message =>
+            {
+                message.Element(setting)?.Remove();
+                message.Add(
+                    new XElement(
+                        setting,
+                        attribute
+                            ? (XObject)new XAttribute("Path", first)
+                            : new XElement("Path", first)
+                    )
+                );
+            });
+            Choose("+ " + EventScriptNaming.Block(setting));
+            var row = Editor
+                .GetComponentsInChildren<ContentEventFieldRow>()
+                .Single(item => item.name == "EventField-Path");
+            Button play = row.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "PreviewAudio");
+            Canvas.ForceUpdateCanvases();
+            TMP_Text playLabel = play.GetComponentInChildren<TMP_Text>();
+            Assert.That(
+                playLabel.rectTransform.rect.width,
+                Is.GreaterThanOrEqualTo(playLabel.preferredWidth)
+            );
+            var requested = new System.Collections.Generic.List<string>();
+            view.PreviewRequested += (kind, address, _) =>
+            {
+                Assert.AreEqual(ContentPackEditorMediaType.Audio, kind);
+                requested.Add(address);
+            };
+            play.onClick.Invoke();
+            var input = row.GetComponentInChildren<TMP_InputField>();
+            input.text = "";
+            Assert.IsFalse(play.interactable);
+            input.text = second;
+            input.onEndEdit.Invoke(second);
+            Assert.IsTrue(play.interactable);
+            play.onClick.Invoke();
+            CollectionAssert.AreEqual(new[] { first, second }, requested);
         }
 
         [Test]
@@ -688,10 +772,19 @@ namespace Rebellion.Tests.ContentEditor.EventScript
         {
             ContentPackEditorRecord record = OpenEvent();
             ClickBlock("SendMessage");
+            Assert.That(
+                HeadingHelp("Conditional text"),
+                Does.Contain("Matching paragraphs appear in order")
+            );
             Choose("Conditional text", "Add");
+            Assert.That(HeadingHelp("Show when"), Does.StartWith("This paragraph always appears."));
             Field("Text").onEndEdit.Invoke("Send a second report when the officer is captured.");
             Choose("Show when", "Add");
             Choose("Is captured");
+            Assert.That(
+                HeadingHelp("Show when"),
+                Does.Contain("all the conditions below are true")
+            );
             TMP_Dropdown officer = Editor
                 .GetComponentsInChildren<ContentEventFieldRow>()
                 .Single(row => row.name == "EventField-OfficerInstanceID")
@@ -1017,6 +1110,56 @@ namespace Rebellion.Tests.ContentEditor.EventScript
         }
 
         [Test]
+        public void Show_ActionPalette_ShowsSingleActionsThenAlphabeticalTopics()
+        {
+            OpenEvent();
+            var palette = Editor
+                .GetComponentsInChildren<ScrollAreaLayout>()
+                .Single(scroll => scroll.name == "PaletteBlocks");
+            Assert.That(
+                palette.GetComponentsInChildren<ContentEventEditorRow>().Select(InspectorCaption),
+                Is.EqualTo(
+                    new[]
+                    {
+                        "Event logic",
+                        "Factions",
+                        "Officers",
+                        "Planets",
+                        "Presentation",
+                        "The Force",
+                        "Units",
+                    }
+                )
+            );
+            Assert.That(
+                palette
+                    .GetComponentsInChildren<ContentEventPaletteButton>()
+                    .Take(2)
+                    .Select(item => item.name),
+                Is.EqualTo(new[] { "Palette-CreateOffMapLocation", "Palette-TriggerDuel" })
+            );
+        }
+
+        [TestCase("Ownership", "ChangeOwner")]
+        [TestCase("Intelligence", "RevealToFaction")]
+        [TestCase("Video", "PlayVideo")]
+        public void Show_SearchingActions_FindsActionsForThatSubject(string category, string action)
+        {
+            OpenEvent();
+            Editor
+                .GetComponentsInChildren<TMP_InputField>()
+                .Single(input => input.name == "SearchPaletteBlocks")
+                .text = category;
+
+            Assert.That(
+                Editor
+                    .GetComponentsInChildren<ContentEventPaletteButton>()
+                    .Select(item => item.name),
+                Is.EquivalentTo(new[] { "Palette-" + action })
+            );
+        }
+
+        [Test]
         public void Show_PaletteSearch_AddsTheChosenActionToTheCanvas()
         {
             OpenEvent();
@@ -1048,6 +1191,24 @@ namespace Rebellion.Tests.ContentEditor.EventScript
             SelectTab("General");
             ClickBlock("If");
             Choose("Else · If false", "Add");
+            var search = Editor
+                .GetComponentsInChildren<TMP_InputField>()
+                .Single(input => input.name == "SearchInspectorChoices");
+            search.text = "presentation";
+            Assert.That(
+                InspectorRows().Select(InspectorCaption),
+                Is.EqualTo(
+                    new[]
+                    {
+                        "Clear display status",
+                        "Play video",
+                        "Send a message",
+                        "Set display name",
+                        "Set display status",
+                    }
+                )
+            );
+            search.text = string.Empty;
             Choose("Set node state");
 
             SelectTab("Advanced");
@@ -2725,6 +2886,28 @@ namespace Rebellion.Tests.ContentEditor.EventScript
         /// <returns>The visible caption.</returns>
         private static string InspectorCaption(ContentEventEditorRow row) =>
             row.GetComponentsInChildren<TMP_Text>().Single(text => text.name == "Title").text;
+
+        /// <summary>
+        /// Checks that the explanation is attached to its heading and only appears on hover.
+        /// </summary>
+        /// <param name="caption">The visible heading.</param>
+        /// <returns>The guidance bound to its help marker.</returns>
+        private string HeadingHelp(string caption)
+        {
+            var row = InspectorRows().Single(item => InspectorCaption(item) == caption);
+            var title = row.GetComponentsInChildren<TMP_Text>()
+                .Single(text => text.name == "Title");
+            var marker = title.GetComponentInChildren<HelpTooltipView>();
+            Assert.IsNotNull(marker);
+            string guidance = new UnityEditor.SerializedObject(marker)
+                .FindProperty("text")
+                .stringValue;
+            Assert.That(
+                Editor.GetComponentsInChildren<TMP_Text>().Select(label => label.text),
+                Does.Not.Contain(guidance)
+            );
+            return guidance;
+        }
 
         /// <summary>
         /// Activates an inspector row or its command button.

@@ -1387,9 +1387,14 @@ namespace Rebellion.Gameplay
         /// <returns>True when the move can start.</returns>
         internal static bool CanStartTravel(IMovable unit, Planet destination)
         {
+            Planet origin = unit?.GetParentOfType<Planet>();
             if (
                 unit is not (CapitalShip or Fleet or Starfighter)
-                || unit.GetParentOfType<Planet>() == destination
+                || origin == destination
+                || (
+                    destination?.InstanceID is { Length: > 0 }
+                    && origin?.InstanceID == destination.InstanceID
+                )
                 || IsManufacturingDestinationChange(unit)
                 || unit.GetTransitMovement() != null
             )
@@ -1421,7 +1426,7 @@ namespace Rebellion.Gameplay
         /// <param name="fleet">The fleet attempting to travel.</param>
         /// <param name="requireWorkingHyperdrive">Whether the fleet needs a rated drive of its own.</param>
         /// <returns>Whether the fleet meets the drive requirements for travel.</returns>
-        private static bool CanFleetTravel(Fleet fleet, bool requireWorkingHyperdrive)
+        internal static bool CanFleetTravel(Fleet fleet, bool requireWorkingHyperdrive)
         {
             bool hasWorkingHyperdrive = false;
             foreach (CapitalShip ship in fleet.GetOperationalCapitalShips())

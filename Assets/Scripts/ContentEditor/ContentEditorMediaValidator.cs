@@ -17,12 +17,14 @@ internal static class ContentEditorMediaValidator
     /// <param name="address">The scoped media address.</param>
     /// <param name="type">The field's declared media category.</param>
     /// <param name="cancellationToken">The requested cancellation.</param>
+    /// <param name="validateScenes">Checks any ship-specific scenes in the loaded GLB.</param>
     /// <returns>The completion of decoding or a descriptive validation failure.</returns>
     internal static async Task ValidateAsync(
         ContentFileResolver resolver,
         string address,
         ContentPackEditorMediaType type,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        Func<ContentModelCache, Task> validateScenes = null
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -39,7 +41,7 @@ internal static class ContentEditorMediaValidator
                     await ValidateAudioAsync(assets, address, cancellationToken);
                     break;
                 case ContentPackEditorMediaType.Model:
-                    await ValidateModelAsync(assets, address, cancellationToken);
+                    await ValidateModelAsync(assets, address, cancellationToken, validateScenes);
                     break;
                 case ContentPackEditorMediaType.Video:
                     await ValidateVideoAsync(assets.GetVideoUrl(address), cancellationToken);
@@ -96,11 +98,13 @@ internal static class ContentEditorMediaValidator
     /// <param name="assets">The isolated asset store owned by this validation.</param>
     /// <param name="address">The scoped model address.</param>
     /// <param name="cancellationToken">The requested cancellation.</param>
+    /// <param name="validateScenes">Checks any ship-specific scenes using the same model cache.</param>
     /// <returns>The completion of parsing and scene validation.</returns>
     private static async Task ValidateModelAsync(
         ContentAssets assets,
         string address,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        Func<ContentModelCache, Task> validateScenes
     )
     {
         GameObject host = new GameObject("Content validation model")
@@ -119,6 +123,8 @@ internal static class ContentEditorMediaValidator
                 host.transform,
                 cancellationToken
             );
+            if (validateScenes != null)
+                await validateScenes(models);
         }
         finally
         {

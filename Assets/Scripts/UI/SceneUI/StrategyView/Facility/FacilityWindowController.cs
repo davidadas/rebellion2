@@ -1009,12 +1009,12 @@ public sealed class FacilityWindowController
             current.ManufacturingDestinationID is string selectedId
             && findVisibleNode(selectedId) is ContainerNode selected
             && selected.GetOwnerInstanceID() == current.GetOwnerInstanceID()
-            && (selected as Planet ?? selected.GetParentOfType<Planet>()) is Planet selectedPlanet
+            && (
+                ReferenceEquals(selected, destinationPlanet)
+                || ReferenceEquals(selected, destination.GetParent())
+            )
         )
-        {
             destination = selected;
-            destinationPlanet = selectedPlanet;
-        }
 
         destinationPlanetId = destinationPlanet.InstanceID;
         destinationItemId = destination is Planet ? null : destination.InstanceID;

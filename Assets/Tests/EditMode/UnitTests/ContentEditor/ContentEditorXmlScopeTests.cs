@@ -254,12 +254,10 @@ namespace Rebellion.Tests.ContentEditor
             int count = catalog.Records.Count;
             ContentPackEditorRecord trait = project.AddTrait(catalog);
             Assert.AreEqual("Trait", trait.Kind);
-            Assert.IsNull(trait.Element.Element("PersonnelTravelTimePercent"));
             XElement modifier = trait.Element.Element("Modifiers").Elements("Modifier").Single();
             Assert.AreEqual("Leadership", modifier.Attribute("Stat")?.Value);
             Assert.AreEqual("0", modifier.Attribute("Amount")?.Value);
             Assert.IsNull(modifier.Attribute("Percent"));
-            Assert.IsNull(trait.Element.Element("LeadershipBonusPercent"));
             Assert.IsTrue(project.Undo());
             Assert.AreEqual(
                 count,

@@ -22,6 +22,9 @@ public sealed class ContentEventEditorRow : MonoBehaviour, IPointerEnterHandler,
     private TextMeshProUGUI title;
 
     [SerializeField]
+    private HelpTooltipView help;
+
+    [SerializeField]
     private TextMeshProUGUI detail;
 
     [SerializeField]
@@ -42,6 +45,7 @@ public sealed class ContentEventEditorRow : MonoBehaviour, IPointerEnterHandler,
     /// <param name="command">The optional command button.</param>
     /// <param name="onHover">The callback for entering or leaving the row.</param>
     /// <param name="section">Whether the row labels a list of child blocks.</param>
+    /// <param name="guidance">Optional help displayed beside the row title.</param>
     internal void Bind(
         string heading,
         string description,
@@ -49,10 +53,15 @@ public sealed class ContentEventEditorRow : MonoBehaviour, IPointerEnterHandler,
         Action onSelect,
         (string Caption, Action Invoke) command,
         Action<bool> onHover = null,
-        bool section = false
+        bool section = false,
+        string guidance = null
     )
     {
         title.text = heading;
+        bool hasHelp = !string.IsNullOrWhiteSpace(guidance);
+        if (hasHelp)
+            help.Configure(guidance, captionFont: title.font);
+        help.gameObject.SetActive(hasHelp);
         if (section)
             title.fontStyle |= FontStyles.Bold;
         detail.text = description;
@@ -75,7 +84,7 @@ public sealed class ContentEventEditorRow : MonoBehaviour, IPointerEnterHandler,
         }
         float right = command.Invoke == null ? -14f : -132f;
         title.rectTransform.offsetMin = new Vector2(12, hasDetail ? 22 : 2);
-        title.rectTransform.offsetMax = new Vector2(right, -2);
+        title.rectTransform.offsetMax = new Vector2(hasHelp ? right - 20 : right, -2);
         detail.rectTransform.offsetMax = new Vector2(right, detail.rectTransform.offsetMax.y);
     }
 

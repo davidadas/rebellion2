@@ -11,8 +11,14 @@ namespace Rebellion.Multiplayer.Tactical
         private void CheckDeadlines()
         {
             double now = Now();
-            if ((!_localReady || !_remoteReady) && now - _createdAt >= ReadinessTimeoutMilliseconds)
-                throw new TimeoutException("The peer did not finish preparing the shared battle.");
+            if (!_bothReadyAt.HasValue)
+            {
+                if (now - _createdAt >= ReadinessTimeoutMilliseconds)
+                    throw new TimeoutException(
+                        "The peer did not finish preparing the shared battle."
+                    );
+                return;
+            }
             if (
                 _terminalSequence != 0
                 && !_terminalAcknowledged
@@ -21,14 +27,10 @@ namespace Rebellion.Multiplayer.Tactical
                 throw new TimeoutException(
                     "The peer did not confirm final battle state and effects."
                 );
-            if (
-                _localReady
-                && _remoteReady
-                && now - _lastPeerActivity >= InactivityTimeoutMilliseconds
-            )
+            if (now - _lastPeerActivity >= InactivityTimeoutMilliseconds)
                 throw new TimeoutException("The shared battle peer stopped responding.");
             foreach (double submitted in _requestTimes.Values)
-                if (now - submitted >= InactivityTimeoutMilliseconds)
+                if (now - Math.Max(submitted, _bothReadyAt.Value) >= InactivityTimeoutMilliseconds)
                     throw new TimeoutException(
                         "A battle command was not confirmed before its deadline."
                     );

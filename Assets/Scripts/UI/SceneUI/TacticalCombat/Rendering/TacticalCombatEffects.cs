@@ -21,7 +21,6 @@ namespace Rebellion.Tactical.Rendering
         private readonly Mesh[] _meshes;
         private readonly Mesh _boltMesh;
         private readonly Mesh _beamMesh;
-        private Mesh _focusingEmitterMesh;
         private readonly Material[] _materials;
         private TacticalCombatEffectAnimation _firingEffect;
         private readonly Dictionary<Color, Material> _authoredMaterials = new();
@@ -404,28 +403,6 @@ namespace Rebellion.Tactical.Rendering
         }
 
         /// <summary>
-        /// Draws the stock beam and focusing emitter when a station has no authored effect.
-        /// </summary>
-        /// <param name="muzzle">The station's dish in encounter-local coordinates.</param>
-        /// <param name="target">The ship being struck.</param>
-        /// <param name="battleDepth">The deployment span used to size the emitter.</param>
-        internal void ShowDefaultSuperlaser(Vector3 muzzle, CombatUnit target, float battleDepth)
-        {
-            Beam beam = Acquire();
-            beam.Configure(
-                muzzle,
-                target,
-                _beamMesh,
-                _materials[1],
-                1,
-                TacticalCombatSession.SuperlaserTravelSeconds,
-                width: 0.01f
-            );
-            beam.ExtendFrom(() => muzzle, animation: null, camera: null, muzzleScale: 1);
-            beam.ShowFocusingEmitter(_focusingEmitterMesh ??= CreateFocusingEmitter(), battleDepth);
-        }
-
-        /// <summary>
         /// Reuses the unlit material for an authored weapon color.
         /// </summary>
         /// <param name="colorHex">The optional authored color.</param>
@@ -644,29 +621,6 @@ namespace Rebellion.Tactical.Rendering
         }
 
         /// <summary>
-        /// Builds the stock station's octagonal focusing emitter at unit size.
-        /// </summary>
-        /// <returns>The shared wireframe geometry.</returns>
-        private static Mesh CreateFocusingEmitter()
-        {
-            const int sides = 8;
-            Vector3[] vertices = new Vector3[sides + 1];
-            int[] faces = new int[sides * 4 + 1];
-            for (int side = 0; side < sides; side++)
-            {
-                float angle = side * Mathf.PI * 2 / sides;
-                vertices[side] = new Vector3(Mathf.Cos(angle), Mathf.Sin(angle), 0);
-                int start = side * 4;
-                faces[start] = 3;
-                faces[start + 1] = (side + 1) % sides;
-                faces[start + 2] = sides;
-                faces[start + 3] = side;
-            }
-            vertices[sides] = Vector3.forward;
-            return CreatePolygonMesh(vertices, faces);
-        }
-
-        /// <summary>
         /// Converts a counted polygon stream into wireframe edges without adding triangulation diagonals.
         /// </summary>
         /// <param name="vertices">The shared vertex positions.</param>
@@ -711,7 +665,6 @@ namespace Rebellion.Tactical.Rendering
                 UnityEngine.Object.Destroy(mesh);
             UnityEngine.Object.Destroy(_boltMesh);
             UnityEngine.Object.Destroy(_beamMesh);
-            UnityEngine.Object.Destroy(_focusingEmitterMesh);
             _firingEffect?.Dispose();
             foreach (Material material in _materials)
                 UnityEngine.Object.Destroy(material);
@@ -734,7 +687,6 @@ namespace Rebellion.Tactical.Rendering
             private Camera _muzzleCamera;
             private MeshRenderer _muzzleSprite;
             private GameObject _muzzle;
-            private GameObject _focusingEmitter;
             private float _muzzleDuration;
             private Vector3 _origin;
             private CombatUnit _target;
@@ -813,7 +765,6 @@ namespace Rebellion.Tactical.Rendering
                 _mesh.sharedMesh = mesh;
                 _renderer.sharedMaterial = material;
                 _renderer.enabled = true;
-                _focusingEmitter?.SetActive(false);
                 Root.transform.localPosition = origin;
                 Vector3 delta = TargetPosition - origin;
                 float extent =
@@ -823,37 +774,6 @@ namespace Rebellion.Tactical.Rendering
                 _mesh.transform.localScale = new Vector3(width, width, extent);
                 Root.transform.localRotation =
                     delta.sqrMagnitude > 0 ? Quaternion.LookRotation(delta) : Quaternion.identity;
-            }
-
-            /// <summary>
-            /// Draws the stock dish wireframe alongside the growing beam.
-            /// </summary>
-            /// <param name="mesh">The unit-sized dish wireframe.</param>
-            /// <param name="battleDepth">The deployment span used for the wireframe dimensions.</param>
-            public void ShowFocusingEmitter(Mesh mesh, float battleDepth)
-            {
-                if (_focusingEmitter == null)
-                {
-                    _focusingEmitter = new GameObject(
-                        "Focusing emitter",
-                        typeof(MeshFilter),
-                        typeof(MeshRenderer)
-                    );
-                    _focusingEmitter.layer = Root.layer;
-                    _focusingEmitter.transform.SetParent(Root.transform, false);
-                    _focusingEmitter.transform.localPosition = new Vector3(0, 0, -10);
-                    _focusingEmitter.GetComponent<MeshFilter>().sharedMesh = mesh;
-                    MeshRenderer renderer = _focusingEmitter.GetComponent<MeshRenderer>();
-                    renderer.sharedMaterial = _renderer.sharedMaterial;
-                    renderer.shadowCastingMode = ShadowCastingMode.Off;
-                    renderer.receiveShadows = false;
-                }
-                _focusingEmitter.transform.localScale = new Vector3(
-                    battleDepth * 0.06f,
-                    battleDepth * 0.06f,
-                    battleDepth * 0.15f
-                );
-                _focusingEmitter.SetActive(true);
             }
 
             /// <summary>

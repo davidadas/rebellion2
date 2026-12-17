@@ -20,6 +20,73 @@ internal static class EventScriptDescriptions
         ?? BlockDescription(node.Name.LocalName, field?.Type?.Name);
 
     /// <summary>
+    /// Explains a value in the context of its block, preferring the schema author's documentation.
+    /// </summary>
+    /// <param name="owner">The block containing the field.</param>
+    /// <param name="field">The selected field declaration.</param>
+    /// <returns>The field guidance, when available.</returns>
+    internal static string DescribeField(XElement owner, EventScriptField field) =>
+        Documentation(field.Annotation)
+        ?? Documentation(field.Type.Annotation)
+        ?? (owner.Name.LocalName, field.Name) switch
+        {
+            ("SendMessage", "Subject") => "The heading the recipient sees in the message list.",
+            ("SendMessage", "Body") =>
+                "The message starts with this text. Use {subject}, {relatedSubject}, {location}, or {faction} to insert their names.",
+            ("Section", "Text") =>
+                "Appended exactly as written when this paragraph's conditions pass. Include a leading space or line break if needed.",
+            ("SendMessage", "RecipientFactionInstanceID") =>
+                "The faction that receives this message.",
+            ("SendMessage", "RecipientFactionBinding") =>
+                "Use a faction identified by the running event as the recipient.",
+            ("SendMessage", "SubjectInstanceID" or "SubjectBinding") =>
+                "The object the message is about. Its name supplies {subject} in the text.",
+            ("SendMessage", "RelatedSubjectInstanceID" or "RelatedSubjectBinding") =>
+                "The second object in the message. Its name supplies {relatedSubject} in the text.",
+            ("SendMessage", "LocationInstanceID" or "LocationBinding") =>
+                "The planet named by {location}. If omitted, the game uses the subject's planet when available.",
+            ("SendMessage", "ShowSubjectImage") =>
+                "Use the subject officer's portrait when no overlay image is set.",
+            ("SendMessage", "Type") =>
+                "The category used for this message in the recipient's message list.",
+            ("BackgroundImage", "Path") => "The image behind the message text.",
+            ("BackgroundImage", "Key") =>
+                "Choose a background from the receiving faction's message artwork.",
+            ("BackgroundImage", "Binding") =>
+                "Use an image path supplied by the event when it runs.",
+            ("BackgroundAudio", "Binding") => "The event supplies the sound file when it runs.",
+            ("OverlayImage", "Path") => "The image drawn over the message background.",
+            ("BackgroundAudio", "Path") =>
+                "The sound played in the background when the message opens.",
+            ("OfficerVoice", "Path") => "The voice clip played when the message opens.",
+            ("OfficerVoice", "Preset") => "Use a voice line from the message subject's voice set.",
+            ("AdvisorNotification", "Preset") =>
+                "Use the receiving faction's advisor announcement for this kind of message. Expand Droid or Protocol to customize it.",
+            ("Droid" or "Protocol", "Animation") =>
+                "The animation name in the receiving faction's advisor artwork.",
+            ("Droid" or "Protocol", "AnimationPath") =>
+                "The folder that holds the animation frames, starting with frame-000.",
+            ("Droid" or "Protocol", "FrameCount") =>
+                "How many frames to play from that animation, starting at frame zero.",
+            ("Droid" or "Protocol", "Audio") =>
+                "A clip name under the receiving faction's advisor audio folder.",
+            ("Droid" or "Protocol", "AudioPath") =>
+                "The sound file to play with this advisor animation.",
+            ("Droid" or "Protocol", "DelayBeforeSeconds") =>
+                "How long to wait before this part of the announcement begins, in seconds.",
+            ("Protocol", "RequiresAnnouncementsEnabled") =>
+                "Only play this part if the player has advisor announcements enabled.",
+            ("Droid", "RequiresAnnouncementsEnabled") =>
+                "This setting only controls protocol announcements. The droid still plays.",
+            (_, "AudioPath") => "The content path of the sound to play.",
+            (_, "As") when field.Type.Name == "BindingNameType" =>
+                "Name this value so other blocks in the event can use it.",
+            _ when field.Type.Name == "BindingNameType" =>
+                "Use the named value supplied by this event when it runs.",
+            _ => null,
+        };
+
+    /// <summary>
     /// Reads plain text from a schema documentation annotation.
     /// </summary>
     /// <param name="annotation">An optional annotation on the element or type.</param>

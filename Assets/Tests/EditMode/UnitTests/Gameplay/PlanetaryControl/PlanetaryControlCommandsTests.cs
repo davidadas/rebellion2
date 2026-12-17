@@ -332,7 +332,9 @@ namespace Rebellion.Tests.Gameplay
 
         [TestCase(false)]
         [TestCase(true)]
-        public void TransferPlanet_CoreWorld_OnlyNotifiesThirdFactionAfterExploration(bool explored)
+        public void TransferPlanet_CoreWorld_NotifiesThirdFactionRegardlessOfExploration(
+            bool explored
+        )
         {
             Faction spectator = new() { InstanceID = "spectator" };
             _game.GetFactions().Add(spectator);
@@ -341,21 +343,8 @@ namespace Rebellion.Tests.Gameplay
                 _targetPlanet.AddVisitor(spectator.InstanceID);
 
             PlanetOwnershipChangedResult result = _commands.TransferPlanet(_targetPlanet, _empire);
-            FogOfWarRecorder recorder = new();
-            FogOfWarObserver observer = new(
-                _game,
-                new FogOfWarCommands(_game, recorder),
-                new FogOfWarQueries(_game),
-                recorder
-            );
-            observer.ProcessResults(new GameResult[] { result });
 
-            Assert.AreEqual(
-                explored,
-                result.ObserverFactionInstanceIDs.Contains(spectator.InstanceID)
-            );
-            Assert.AreEqual(explored, spectator.Fog.Snapshots.Count > 0);
-            Assert.AreEqual(explored, _targetPlanet.WasVisitedBy(spectator.InstanceID));
+            CollectionAssert.Contains(result.ObserverFactionInstanceIDs, spectator.InstanceID);
         }
 
         [Test]

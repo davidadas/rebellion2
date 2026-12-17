@@ -602,41 +602,6 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void AbortMission_DeprecatedTravelTrait_KeepsCommonReturnDuration()
-        {
-            var (game, context, officer, decoy, movement, missions) = BuildTravelMissionScene();
-            context.MissionTypeID = EspionageMission.MissionTypeID;
-            context.SelectedTarget = null;
-            ((Planet)context.Location).AddVisitor(officer.GetOwnerInstanceID());
-            Planet home = officer.GetParentOfType<Planet>();
-            OfficerTraitDefinition trait = SerializationHelper.Deserialize<OfficerTraitDefinition>(
-                "<Trait ID=\"travel\"><PersonnelTravelTimePercent>50</PersonnelTravelTimePercent>"
-                    + "<SharesPersonnelTravelTimeModifier>true</SharesPersonnelTravelTimeModifier></Trait>"
-            );
-            decoy.Traits.Add(trait.ID);
-            decoy.BindTraitDefinitions(
-                new Dictionary<string, OfficerTraitDefinition> { [trait.ID] = trait }
-            );
-            Assert.IsTrue(missions.InitiateMission(context));
-            Mission mission = game.GetSceneNodesByType<Mission>().Single();
-            int outboundTicks = officer.Movement.TransitTicks;
-            MovementTickProcessor processor = new MovementTickProcessor(movement);
-            for (int tick = 0; tick < outboundTicks; tick++)
-                processor.ProcessTick(game);
-            int expectedTicks = new MovementQueries(game).CalculateTransitTicks(
-                decoy,
-                (Planet)context.Location,
-                home
-            );
-
-            Assert.IsTrue(missions.AbortMission(mission.InstanceID));
-
-            Assert.AreEqual(expectedTicks, officer.Movement.TransitTicks);
-            Assert.AreEqual(expectedTicks, decoy.Movement.TransitTicks);
-            Assert.AreEqual(officer.Movement.MovementGroupID, decoy.Movement.MovementGroupID);
-        }
-
-        [Test]
         public void AbortMission_ReturnDestinationLost_KeepsPartyTogether()
         {
             var (game, context, officer, decoy, _, _) = BuildTravelMissionScene();

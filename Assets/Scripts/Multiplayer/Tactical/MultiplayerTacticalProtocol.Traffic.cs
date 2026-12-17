@@ -37,8 +37,8 @@ namespace Rebellion.Multiplayer.Tactical
                 switch (packet.Type)
                 {
                     case MultiplayerMessageType.TacticalReady:
-                        if (!_remoteReady)
-                            _lastPeerActivity = _lastStateAt = Now();
+                        if (_localReady && !_remoteReady)
+                            _bothReadyAt = _lastStateAt = _lastPeerActivity = Now();
                         _remoteReady = true;
                         break;
                     case MultiplayerMessageType.TacticalCommand:

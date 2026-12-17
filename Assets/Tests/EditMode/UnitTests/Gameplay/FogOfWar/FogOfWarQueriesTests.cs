@@ -27,10 +27,10 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void IsPlanetControlVisible_UnexploredCorePlanet_DoesNotRevealPoliticalChanges()
+        public void IsPlanetControlVisible_UnexploredWorld_OnlyCorePoliticsArePublic()
         {
-            Assert.IsFalse(_queries.IsPlanetControlVisible(_coruscant, _alliance));
-            Assert.IsTrue(_queries.IsPlanetControlVisible(_coruscant, _empire));
+            Assert.IsTrue(_queries.IsPlanetControlVisible(_coruscant, _alliance));
+            Assert.IsFalse(_queries.IsPlanetControlVisible(_tatooine, _alliance));
         }
 
         [Test]
@@ -278,19 +278,30 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void BuildFactionView_UnexploredOuterRimAndCore_BothHiddenWithoutSnapshot()
+        public void BuildFactionView_UnexploredCore_ShowsPoliticalStateWithoutRevealingUnits()
         {
+            _coruscant.PopularSupport[_alliance.InstanceID] = 35;
+            _coruscant.IsInUprising = true;
+            _game.AttachNode(CreateOfficer("HIDDEN", _empire), _coruscant);
+            _tatooine.PopularSupport[_alliance.InstanceID] = 45;
+            _tatooine.IsInUprising = true;
+
             GalaxyMap view = _queries.BuildFactionView(_alliance);
 
-            Assert.IsTrue(view.GetChildren<PlanetSector>().Any(s => s.InstanceID == "CORE_SECTOR"));
-            Assert.IsTrue(view.GetChildren<PlanetSector>().Any(s => s.InstanceID == "OUTERRIM"));
+            Planet core = view.GetChildren<Planet>(recursive: true)
+                .Single(planet => planet.InstanceID == _coruscant.InstanceID);
+            Assert.IsTrue(core.IsUnexploredView);
+            Assert.IsTrue(core.IsInUprising);
+            Assert.AreEqual(35, core.PopularSupport[_alliance.InstanceID]);
+            Assert.AreNotSame(_coruscant.PopularSupport, core.PopularSupport);
+            Assert.IsEmpty(core.GetChildren<Officer>());
+            Assert.IsFalse(_coruscant.WasVisitedBy(_alliance.InstanceID));
 
-            Planet viewCoruscant = view.GetChildren<PlanetSector>()
-                .First(s => s.InstanceID == "CORE_SECTOR")
-                .GetChildren<Planet>()
-                .First(p => p.InstanceID == "CORUSCANT");
-
-            Assert.AreEqual(0, viewCoruscant.GetChildren<Officer>().Count);
+            Planet rim = view.GetChildren<Planet>(recursive: true)
+                .Single(planet => planet.InstanceID == _tatooine.InstanceID);
+            Assert.IsTrue(rim.IsUnexploredView);
+            Assert.IsFalse(rim.IsInUprising);
+            Assert.IsEmpty(rim.PopularSupport);
         }
 
         [Test]
