@@ -122,7 +122,7 @@ namespace Rebellion.Tests.Tactical.Rendering
             Starfighter fighter = (Starfighter)
                 _pack
                     .GameData.Starfighters.First(unit =>
-                        unit.Model?.LODs?.FirstOrDefault()?.SpritePaths?.Count > 0
+                        unit.Model?.LevelOfDetails?.FirstOrDefault()?.SpritePaths?.Count > 0
                     )
                     .CreateCopy();
             fighter.Model.ModelPath = null;
@@ -135,13 +135,13 @@ namespace Rebellion.Tests.Tactical.Rendering
                 TacticalCombatRenderer.FindMissingParticipantArtwork(participants, models, assets)
             );
 
-            string fighterSprite = fighter.Model.LODs[0].SpritePaths[0];
-            fighter.Model.LODs[0].SpritePaths[0] = "Pack/missing-fighter-sprite";
+            string fighterSprite = fighter.Model.LevelOfDetails[0].SpritePaths[0];
+            fighter.Model.LevelOfDetails[0].SpritePaths[0] = "Pack/missing-fighter-sprite";
             Assert.That(
                 TacticalCombatRenderer.FindMissingParticipantArtwork(participants, models, assets),
                 Is.EqualTo(((BaseSceneNode)fighter, "Pack/missing-fighter-sprite"))
             );
-            fighter.Model.LODs[0].SpritePaths[0] = fighterSprite;
+            fighter.Model.LevelOfDetails[0].SpritePaths[0] = fighterSprite;
             defender.Model.ModelPath = "Pack/missing-combat-model";
             Assert.That(
                 TacticalCombatRenderer.FindMissingParticipantArtwork(participants, models, assets),
@@ -206,7 +206,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                     Model = new ShipModel
                     {
                         ModelPath = "Pack/fighter",
-                        LODs = new()
+                        LevelOfDetails = new()
                         {
                             new() { Scene = "Near" },
                             new()
@@ -813,7 +813,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                     "Each deployed capital ship must have one visible detail level."
                 );
                 Mesh[] meshes = Enumerable
-                    .Range(0, ((CapitalShip)unit.Unit).Model.LODs.Count)
+                    .Range(0, ((CapitalShip)unit.Unit).Model.LevelOfDetails.Count)
                     .Select(level =>
                         model
                             .Find($"Detail {level}")
@@ -1494,11 +1494,11 @@ namespace Rebellion.Tests.Tactical.Rendering
             CombatUnit fighter = encounter.Units.Single(unit => unit.IsFighter);
             ShipModel artwork = ((Starfighter)fighter.Unit).Model;
             // Reuse a distinct installed image so selecting the last level is observable.
-            string sprite = artwork.LODs[0].SpritePaths[0];
-            artwork.LODs.Add(
-                new ShipModelLOD
+            string sprite = artwork.LevelOfDetails[0].SpritePaths[0];
+            artwork.LevelOfDetails.Add(
+                new LevelOfDetail
                 {
-                    MaxScreenHeight = artwork.LODs[2].MaxScreenHeight / 2,
+                    MaxScreenHeight = artwork.LevelOfDetails[2].MaxScreenHeight / 2,
                     SpritePaths = new() { sprite },
                 }
             );
@@ -1524,7 +1524,7 @@ namespace Rebellion.Tests.Tactical.Rendering
             if (string.IsNullOrEmpty(artwork.ModelPath))
                 Assert.AreSame(
                     assets.GetTexture(
-                        artwork.LODs[0].SpritePaths[
+                        artwork.LevelOfDetails[0].SpritePaths[
                             encounter.GetRequestedGroup(fighter).FighterCategory
                         ]
                     ),
@@ -1554,7 +1554,7 @@ namespace Rebellion.Tests.Tactical.Rendering
 
             Assert.AreSame(
                 assets.GetTexture(
-                    ((Starfighter)fighter.Unit).Model.LODs[1].SpritePaths[
+                    ((Starfighter)fighter.Unit).Model.LevelOfDetails[1].SpritePaths[
                         encounter.GetRequestedGroup(fighter).FighterCategory
                     ]
                 ),

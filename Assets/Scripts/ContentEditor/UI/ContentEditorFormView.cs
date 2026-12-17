@@ -1888,7 +1888,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             selectedRecord,
             selectedRecord.Element,
             nameof(CapitalShip.Model),
-            nameof(ShipModel.LODs)
+            nameof(ShipModel.LevelOfDetails)
         );
         var entries = lods.Entries;
         if (entries.Count > 0)
@@ -1993,7 +1993,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 entries
                     .Select(
                         (entry, index) =>
-                            (string)entry.Element(nameof(ShipModelLOD.Scene))
+                            (string)entry.Element(nameof(LevelOfDetail.Scene))
                                 is { Length: > 0 } name
                                 ? $"LOD {index} ({name})"
                                 : $"LOD {index}"
@@ -2038,14 +2038,14 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                     ContentPackEditorField.CreateOptional(
                         selectedRecord,
                         level,
-                        nameof(ShipModelLOD.Scene),
+                        nameof(LevelOfDetail.Scene),
                         typeof(string),
                         "GLB scene"
                     ),
                     ContentPackEditorField.CreateOptional(
                         selectedRecord,
                         level,
-                        nameof(ShipModelLOD.MaxScreenHeight),
+                        nameof(LevelOfDetail.MaxScreenHeight),
                         typeof(float),
                         "Maximum screen height",
                         defaultValue: "0"
@@ -2053,7 +2053,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 }
             )
                 if (
-                    field.MemberName != nameof(ShipModelLOD.MaxScreenHeight)
+                    field.MemberName != nameof(LevelOfDetail.MaxScreenHeight)
                     || selectedModelDetail > 0
                 )
                     y += PlaceField(field, fieldCount++, left, y, contentWidth, 136);

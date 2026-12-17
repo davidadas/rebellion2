@@ -57,7 +57,7 @@ namespace Rebellion.Content
                 throw new InvalidOperationException(
                     $"The ship model has no scenes: {model.ModelPath}"
                 );
-            if (model?.LODs is not { Count: > 0 } levels)
+            if (model?.LevelOfDetails is not { Count: > 0 } levels)
                 return new (int?, IReadOnlyList<string>)[]
                 {
                     (names == null ? null : defaultIndex ?? 0, null),
@@ -67,7 +67,7 @@ namespace Rebellion.Content
             float previous = float.PositiveInfinity;
             for (int index = 0; index < levels.Count; index++)
             {
-                ShipModelLOD level = levels[index];
+                LevelOfDetail level = levels[index];
                 if (level == null || !float.IsFinite(level.MaxScreenHeight))
                     throw new InvalidDataException(
                         $"LOD {index} needs a finite maximum screen height."

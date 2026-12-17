@@ -4934,12 +4934,12 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <param name="index">The selected entry.</param>
     private void ConfirmCollectionRemove(ContentPackEditorCollection collection, int index) =>
         confirmation.Show(
-            collection.ItemType == typeof(ShipModelLOD) ? $"Remove LOD {index}?"
+            collection.ItemType == typeof(LevelOfDetail) ? $"Remove LOD {index}?"
                 : collection.ItemType == typeof(WeaponBank) ? "Remove this weapon bank?"
                 : collection.Name == "Modifiers" ? "Delete this modifier?"
                 : collection.ItemType == typeof(Hardpoint) ? "Delete this hardpoint?"
                 : "Delete this starting setup entry?",
-            collection.ItemType == typeof(ShipModelLOD) ? "Remove level"
+            collection.ItemType == typeof(LevelOfDetail) ? "Remove level"
                 : collection.ItemType == typeof(WeaponBank) ? "Remove bank"
                 : collection.Name == "Modifiers" ? "Delete modifier"
                 : collection.ItemType == typeof(Hardpoint) ? "Delete hardpoint"

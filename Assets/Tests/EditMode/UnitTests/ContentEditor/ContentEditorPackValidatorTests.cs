@@ -87,12 +87,12 @@ namespace Rebellion.Tests.ContentEditor
                 .Where(record => record.Kind == "CapitalShip")
                 .Take(2)
                 .ToArray();
-            SetShipLevels(project, ships[0], "<LOD><Scene>Near</Scene></LOD>");
+            SetShipLevels(project, ships[0], "<LevelOfDetail><Scene>Near</Scene></LevelOfDetail>");
             SetShipLevels(
                 project,
                 Records(project).Single(record => record.Key == ships[1].Key),
-                "<LOD><Scene>Near</Scene></LOD><LOD><MaxScreenHeight>0.15</MaxScreenHeight><Scene>Middle</Scene></LOD>"
-                    + $"<LOD><MaxScreenHeight>{cutoff}</MaxScreenHeight><Scene>{scene}</Scene></LOD>"
+                "<LevelOfDetail><Scene>Near</Scene></LevelOfDetail><LevelOfDetail><MaxScreenHeight>0.15</MaxScreenHeight><Scene>Middle</Scene></LevelOfDetail>"
+                    + $"<LevelOfDetail><MaxScreenHeight>{cutoff}</MaxScreenHeight><Scene>{scene}</Scene></LevelOfDetail>"
             );
 
             var issue = ContentEditorPackValidator.GetFieldErrors(project).Single();
@@ -110,7 +110,7 @@ namespace Rebellion.Tests.ContentEditor
             SetShipLevels(
                 project,
                 ship,
-                $"<LOD><Scene>Near</Scene><MaxScreenHeight>{cutoff}</MaxScreenHeight></LOD>"
+                $"<LevelOfDetail><Scene>Near</Scene><MaxScreenHeight>{cutoff}</MaxScreenHeight></LevelOfDetail>"
             );
             var issue = ContentEditorPackValidator.GetFieldErrors(project).Single();
             Assert.That(issue.Field.Record.Key, Is.EqualTo(ship.Key));
@@ -130,11 +130,11 @@ namespace Rebellion.Tests.ContentEditor
                 .Where(record => record.Kind == "CapitalShip")
                 .Take(2)
                 .ToArray();
-            SetShipLevels(project, ships[0], "<LOD><Scene>Near</Scene></LOD>");
+            SetShipLevels(project, ships[0], "<LevelOfDetail><Scene>Near</Scene></LevelOfDetail>");
             SetShipLevels(
                 project,
                 Records(project).Single(record => record.Key == ships[1].Key),
-                "<LOD><Scene>Near</Scene></LOD><LOD><MaxScreenHeight>0.15</MaxScreenHeight><Scene>Far</Scene></LOD>"
+                "<LevelOfDetail><Scene>Near</Scene></LevelOfDetail><LevelOfDetail><MaxScreenHeight>0.15</MaxScreenHeight><Scene>Far</Scene></LevelOfDetail>"
             );
             ContentPackEditorStorage.Save(project);
 
@@ -154,8 +154,8 @@ namespace Rebellion.Tests.ContentEditor
             SetShipLevels(
                 project,
                 Records(project).First(record => record.Kind == "Starfighter"),
-                "<LOD><Scene>Near</Scene></LOD><LOD><MaxScreenHeight>0.15</MaxScreenHeight><Scene>Sprite</Scene>"
-                    + "<SpritePaths><Path>Pack/hull.png</Path></SpritePaths></LOD>"
+                "<LevelOfDetail><Scene>Near</Scene></LevelOfDetail><LevelOfDetail><MaxScreenHeight>0.15</MaxScreenHeight><Scene>Sprite</Scene>"
+                    + "<SpritePaths><Path>Pack/hull.png</Path></SpritePaths></LevelOfDetail>"
             );
             ContentPackEditorStorage.Save(project);
 
@@ -839,7 +839,7 @@ namespace Rebellion.Tests.ContentEditor
             replacement.Element("Model")?.Remove();
             replacement.Add(
                 XElement.Parse(
-                    $"<Model><ModelPath>Pack/triangle</ModelPath><LODs>{levels}</LODs></Model>"
+                    $"<Model><ModelPath>Pack/triangle</ModelPath><LevelOfDetails>{levels}</LevelOfDetails></Model>"
                 )
             );
             project.SetXml(

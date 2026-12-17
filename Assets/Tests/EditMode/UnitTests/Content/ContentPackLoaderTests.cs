@@ -238,7 +238,7 @@ namespace Rebellion.Tests.Content
             static System.Collections.Generic.IEnumerable<string> ModelPaths(ShipModel model) =>
                 model == null
                     ? Enumerable.Empty<string>()
-                    : (model.LODs ?? new())
+                    : (model.LevelOfDetails ?? new())
                         .Select(level => level.SpritePaths)
                         .Where(detail => detail != null)
                         .SelectMany(detail => detail)
@@ -268,8 +268,9 @@ namespace Rebellion.Tests.Content
                             fighter.Model is { } artwork
                             && (
                                 !string.IsNullOrWhiteSpace(artwork.ModelPath)
-                                || artwork.LODs?.Any(level => level.SpritePaths is { Count: > 0 })
-                                    == true
+                                || artwork.LevelOfDetails?.Any(level =>
+                                    level.SpritePaths is { Count: > 0 }
+                                ) == true
                             )
                         )
                         .Select(fighter => fighter.TypeID)

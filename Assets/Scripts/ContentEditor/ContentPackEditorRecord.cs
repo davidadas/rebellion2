@@ -161,8 +161,8 @@ public sealed class ContentPackEditorRecord
     internal ContentPackEditorField GetShipSpritePaths(XElement level)
     {
         XElement paths =
-            level.Element(nameof(ShipModelLOD.SpritePaths))
-            ?? new XElement(nameof(ShipModelLOD.SpritePaths));
+            level.Element(nameof(LevelOfDetail.SpritePaths))
+            ?? new XElement(nameof(LevelOfDetail.SpritePaths));
         return new ContentPackEditorField(
             this,
             paths,
@@ -176,7 +176,7 @@ public sealed class ContentPackEditorRecord
             itemNameOverride: "Path",
             groupOverride: nameof(CapitalShip.Model),
             parentOverride: level,
-            containerTypeOverride: typeof(ShipModelLOD)
+            containerTypeOverride: typeof(LevelOfDetail)
         );
     }
 

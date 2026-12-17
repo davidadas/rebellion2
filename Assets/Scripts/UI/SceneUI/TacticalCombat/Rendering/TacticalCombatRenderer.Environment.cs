@@ -64,7 +64,7 @@ namespace Rebellion.Tactical.Rendering
                     )
                         return (participant, path);
 
-                    if (model?.LODs is not { Count: > 0 })
+                    if (model?.LevelOfDetails is not { Count: > 0 })
                     {
                         if (!hasModel)
                             return (participant, null);
@@ -313,7 +313,7 @@ namespace Rebellion.Tactical.Rendering
             if (details[0] is (null, null))
                 return false;
 
-            visual.Levels = model.LODs;
+            visual.Levels = model.LevelOfDetails;
             visual.ModelDetails = new Transform[details.Length];
             Transform[] modelRoots = new Transform[details.Length];
             if (fighterArt)

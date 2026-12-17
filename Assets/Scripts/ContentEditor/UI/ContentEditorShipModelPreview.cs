@@ -577,8 +577,8 @@ public sealed partial class ContentEditorShipModelPreview
     /// <returns>Whether both describe the same ordered levels.</returns>
     private static bool SameLevels(ShipModel first, ShipModel second)
     {
-        var before = first?.LODs;
-        var after = second?.LODs;
+        var before = first?.LevelOfDetails;
+        var after = second?.LevelOfDetails;
         if ((before?.Count ?? 0) != (after?.Count ?? 0))
             return false;
         for (int index = 0; index < (before?.Count ?? 0); index++)

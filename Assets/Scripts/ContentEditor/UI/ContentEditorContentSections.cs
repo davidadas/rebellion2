@@ -141,8 +141,9 @@ internal static class ContentEditorContentSections
     /// <returns>Whether the viewer provides its own picker for the field.</returns>
     internal static bool UsesShipModelPicker(ContentPackEditorField field) =>
         ContentPackEditorFieldMetadata.IsShipModelPath(field)
-        || field.ContainerType == typeof(ShipModelLOD)
-        || field.MemberName == nameof(ShipModel.LODs) && field.ContainerType == typeof(ShipModel);
+        || field.ContainerType == typeof(LevelOfDetail)
+        || field.MemberName == nameof(ShipModel.LevelOfDetails)
+            && field.ContainerType == typeof(ShipModel);
 
     /// <summary>
     /// Finds the installed component that owns a form field.
