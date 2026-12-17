@@ -639,11 +639,7 @@ public static class ContentPackEditorPrefabBuilder
         presentationScope.gameObject.SetActive(false);
         Assign(form, "presentationScopeRow", presentationScope.gameObject);
         Assign(form, "presentationScopeDropdown", scope);
-        Button missionReports = Button(
-            "MissionReportsToggle",
-            fields.ScrollArea.ContentRoot,
-            "Show reports"
-        );
+        Button missionReports = Button("MissionReportsToggle", fields.transform, "Show reports");
         missionReports.gameObject.SetActive(false);
         Assign(form, "missionReportsToggle", missionReports);
         Button removeMessage = PlainButton(

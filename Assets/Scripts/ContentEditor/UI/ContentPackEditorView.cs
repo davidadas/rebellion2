@@ -376,7 +376,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     internal event Action<bool> EditingModeChanged;
     public event Action<float, float> LayoutChanged;
     public event Action<ContentEditorPlayOptions> PlayRequested;
-    public event Action<ContentPackEditorField, string, Vector2Int?> PreviewRequested;
+    public event Action<ContentPackEditorMediaType, string, Vector2Int?> PreviewRequested;
     public event Action PreviewCancelled;
     internal event Action<ContentPackEditorRecord> DuplicateRequested;
     internal event Action<ContentPackEditorCatalog, string> AddUnitRequested;
@@ -3270,11 +3270,10 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         );
         foreach (Button tab in generationTabs)
             tab.gameObject.SetActive(generation);
-        (Button Tab, string Section)[] orderedTabs =
+        var tabs = new List<(Button Tab, string Section)>
         {
             (rulesTab, "Rules"),
             (propertiesTab, "General"),
-            (artworkTab, faction ? "Interfaces" : "Artwork"),
             (modelTab, ContentEditorContentSections.ModelSection),
             (componentsTab, ContentEditorContentSections.ComponentsSection),
             (colorsTab, "Colors"),
@@ -3283,18 +3282,17 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             (factionMessagesTab, "Messages"),
             (audioTab, "Audio"),
             (cutscenesTab, ContentEditorContentSections.CutscenesSection),
-            (missionsTab, "Missions"),
             (faction ? referenceTab : encyclopediaTab, "Encyclopedia"),
         };
-        var tabs = orderedTabs
-            .Concat(
-                generationTabs.Zip(
-                    GenerationSections,
-                    (tab, caption) => (Tab: tab, Section: caption)
-                )
-            )
-            .Append((Tab: advancedTab, Section: "Advanced"))
-            .ToArray();
+        tabs.AddRange(generationTabs.Zip(GenerationSections, (tab, caption) => (tab, caption)));
+        if (faction)
+        {
+            tabs.Add((artworkTab, "Interfaces"));
+            tabs.Add((missionsTab, "Missions"));
+        }
+        else
+            tabs.Insert(2, (artworkTab, "Artwork"));
+        tabs.Add((advancedTab, "Advanced"));
         foreach (var tab in tabs)
             if (!advancedEditing && !IsNormalSection(tab.Section))
                 tab.Tab.gameObject.SetActive(false);
@@ -3637,7 +3635,8 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             assets,
             confirmation,
             section == "Advanced",
-            inspectorTop
+            inspectorTop,
+            address => PreviewRequested?.Invoke(ContentPackEditorMediaType.Audio, address, null)
         );
         propertiesTab.interactable = eventEditor?.CanShowCanvas == true;
         if (!propertiesTab.interactable && section != "Advanced")
@@ -3653,7 +3652,11 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     private void PreviewMedia(ContentPackEditorField field, string address, Vector2Int? resolution)
     {
         if (!string.IsNullOrWhiteSpace(address))
-            PreviewRequested?.Invoke(field, address, resolution);
+            PreviewRequested?.Invoke(
+                field.MediaType,
+                field.IsMediaDirectory ? address : field.GetMediaAddress(address),
+                resolution
+            );
     }
 
     /// <summary>

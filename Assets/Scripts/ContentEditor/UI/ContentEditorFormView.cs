@@ -204,6 +204,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     private readonly Dictionary<GameObject, ContentPackEditorField> imageDropTargets = new();
 
     private readonly List<RawImage> tableRows = new List<RawImage>();
+    private int nextTableSurface;
 
     private ContentPackEditorProject project;
     private ContentAssets assets;
@@ -748,6 +749,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         }
         foreach (RawImage row in tableRows)
             row.gameObject.SetActive(false);
+        nextTableSurface = 0;
         foreach (ContentEditorColorPickerView picker in colorPickers)
             picker.Clear();
         foreach (ContentEditorCardView panel in inspectorCards)
@@ -1096,7 +1098,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             curveDropdown.ClearOptions();
             curveDropdown.AddOptions(grid.Columns.ToList());
             curveDropdown.SetValueWithoutNotify(selectedCurve);
-            UILayout.SetSourceRect(
+            SetFormRect(
                 (RectTransform)curveDropdown.transform,
                 Mathf.RoundToInt(x + 44),
                 Mathf.RoundToInt(y),
@@ -1135,7 +1137,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             previous = pointY;
         }
         points.Add(new Vector2(1, previous));
-        UILayout.SetSourceRect(
+        SetFormRect(
             (RectTransform)curveGraphic.transform,
             Mathf.RoundToInt(x + 44),
             Mathf.RoundToInt(y + 44),
@@ -1358,7 +1360,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         }
         if (
             section != ContentEditorContentSections.ModelSection
-            && collectionDropdown.transform.parent == modelCard?.transform
+            && collectionDropdown.transform.parent != fieldScroll.ScrollArea.ContentRoot
         )
             collectionDropdown.transform.SetParent(fieldScroll.ScrollArea.ContentRoot, false);
         if (
@@ -1403,6 +1405,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             image.gameObject.SetActive(false);
         foreach (RawImage row in tableRows)
             row.gameObject.SetActive(false);
+        nextTableSurface = 0;
         if (section != ContentEditorContentSections.ComponentsSection)
             foreach (ContentEditorCardView panel in inspectorCards)
                 panel.gameObject.SetActive(false);
@@ -1722,6 +1725,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// <param name="fieldIndex">The next reusable field control.</param>
     /// <param name="labelIndex">The next reusable heading.</param>
     /// <param name="imageIndex">The next reusable inline preview.</param>
+    /// <param name="left">The starting edge of the article fields within the form.</param>
     /// <returns>The first position below the article.</returns>
     private int PlaceEncyclopediaFields(
         IReadOnlyList<ContentPackEditorField> fields,
@@ -1729,7 +1733,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         float width,
         ref int fieldIndex,
         ref int labelIndex,
-        ref int imageIndex
+        ref int imageIndex,
+        float left = 0
     )
     {
         foreach (
@@ -1741,9 +1746,9 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             string help = group.Key is "Article image" or "Description"
                 ? group.First().HelpText
                 : null;
-            y += PlaceLabel(group.Key, labelIndex++, 4, y, width - 8, true, help) + 8;
+            y += PlaceLabel(group.Key, labelIndex++, left + 4, y, width - 8, true, help) + 8;
             if (group.Key == "Stats")
-                y = PlaceEncyclopediaStats(group, y, width, ref fieldIndex, ref labelIndex);
+                y = PlaceEncyclopediaStats(group, y, left, width, ref fieldIndex, ref labelIndex);
             else
                 foreach (ContentPackEditorField field in group)
                 {
@@ -1753,7 +1758,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                             y += PlaceLabel(
                                 "Background image",
                                 labelIndex++,
-                                4,
+                                left + 4,
                                 y,
                                 width - 8,
                                 false,
@@ -1775,7 +1780,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                         else
                             y = PlaceArtworkImagePreview(
                                 field,
-                                4,
+                                left + 4,
                                 y,
                                 width,
                                 440,
@@ -1788,7 +1793,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                     y += PlaceField(
                         field,
                         fieldIndex++,
-                        0,
+                        left,
                         y,
                         group.Key == "Article image" ? Mathf.Min(448, width) : width,
                         stacked ? 0 : Mathf.Min(244, width * 0.45f),
@@ -1805,6 +1810,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// </summary>
     /// <param name="fields">The authored stat members, retaining their list order and owners.</param>
     /// <param name="y">The first available vertical position.</param>
+    /// <param name="left">The left edge of the stat columns.</param>
     /// <param name="width">The available inspector width.</param>
     /// <param name="fieldIndex">The next reusable field control.</param>
     /// <param name="labelIndex">The next reusable column heading.</param>
@@ -1812,16 +1818,24 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     private int PlaceEncyclopediaStats(
         IEnumerable<ContentPackEditorField> fields,
         int y,
+        float left,
         float width,
         ref int fieldIndex,
         ref int labelIndex
     )
     {
         float labelWidth = (width - 12) * 0.6f;
-        int headingHeight = PlaceLabel("Stat", labelIndex++, 4, y, labelWidth - 8, false);
+        int headingHeight = PlaceLabel("Stat", labelIndex++, left + 4, y, labelWidth - 8, false);
         headingHeight = Mathf.Max(
             headingHeight,
-            PlaceLabel("Value", labelIndex++, labelWidth + 16, y, width - labelWidth - 24, false)
+            PlaceLabel(
+                "Value",
+                labelIndex++,
+                left + labelWidth + 16,
+                y,
+                width - labelWidth - 24,
+                false
+            )
         );
         y += headingHeight + 4;
         foreach (var row in fields.GroupBy(field => field.Container))
@@ -1833,7 +1847,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 int height = PlaceField(
                     field,
                     fieldIndex++,
-                    value ? labelWidth + 12 : 0,
+                    left + (value ? labelWidth + 12 : 0),
                     y,
                     value ? width - labelWidth - 12 : labelWidth,
                     0
@@ -5072,7 +5086,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         ContentEditorMissionPresentation presentation = ActiveMissionPresentation;
         RenderPresentationScope(
             scopes.Select(item => item.Caption).ToList(),
-            scopes.ToList().IndexOf(presentation)
+            scopes.ToList().IndexOf(presentation),
+            presentation?.Reports.Count > 0
         );
         if (presentation == null)
         {
@@ -5087,20 +5102,10 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             fieldScroll.SetContentHeight(height, !reflowingFields);
             return;
         }
-        int top = 8;
-        if (presentation.Reports.Count > 0)
-        {
-            missionReportsToggle.GetComponentInChildren<TMP_Text>().text = showMissionReports
-                ? "Show mission details"
-                : "Show reports";
-            UILayout.SetSourceRect((RectTransform)missionReportsToggle.transform, 4, top, 170, 34);
-            missionReportsToggle.gameObject.SetActive(true);
-            top += 44;
-        }
         if (IsMissionReportSection)
-            RenderMissionReportText(top);
+            RenderMissionReportText();
         else
-            RenderFactionMissionPresentation(top);
+            RenderFactionMissionPresentation();
     }
 
     /// <summary>
@@ -5128,7 +5133,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// </summary>
     /// <param name="options">The displayed faction scopes.</param>
     /// <param name="index">The selected scope, or minus one when every scope is disabled.</param>
-    private void RenderPresentationScope(List<string> options, int index)
+    /// <param name="hasReports">Whether the selected faction has mission outcomes to inspect.</param>
+    private void RenderPresentationScope(List<string> options, int index, bool hasReports)
     {
         if (!presentationScopeDropdown.options.Select(option => option.text).SequenceEqual(options))
         {
@@ -5138,11 +5144,22 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         presentationScopeDropdown.SetValueWithoutNotify(index);
         presentationScopeDropdown.RefreshShownValue();
         RectTransform scopeRow = (RectTransform)presentationScopeRow.transform;
-        scopeRow.SetSizeWithCurrentAnchors(
-            RectTransform.Axis.Horizontal,
-            Mathf.Clamp(((RectTransform)transform).rect.width - 8, 1, 332)
+        var controls = new List<(RectTransform Rect, float Width)> { (scopeRow, 332) };
+        if (hasReports)
+        {
+            missionReportsToggle.GetComponentInChildren<TMP_Text>().text = showMissionReports
+                ? "Show mission details"
+                : "Show reports";
+            controls.Add(((RectTransform)missionReportsToggle.transform, 170));
+        }
+        missionReportsToggle.gameObject.SetActive(hasReports);
+        float height = UILayout.ArrangeWrappingRow(
+            controls,
+            ((RectTransform)fieldScroll.transform).rect.width - 8,
+            32,
+            8
         );
-        fieldScroll.SetViewportInset(new Vector2(0, scopeRow.rect.height + 8));
+        fieldScroll.SetViewportInset(new Vector2(0, height + 8));
         presentationScopeRow.SetActive(true);
     }
 
@@ -5190,24 +5207,24 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// <summary>
     /// Shows a faction's two gameplay mission icons and its authored encyclopedia presentation.
     /// </summary>
-    /// <param name="top">The starting offset below the faction selector.</param>
-    private void RenderFactionMissionPresentation(int top)
+    private void RenderFactionMissionPresentation()
     {
         previewPane.SetActive(false);
         float width = fieldScroll.ScrollArea.ViewportWidth;
-        int y = top,
+        float left = _inspectorPadding;
+        float available = width - 2 * left;
+        int y = 0,
             fieldIndex = 0,
             imageIndex = 0,
-            labelIndex = 1,
-            panelIndex = 0;
+            labelIndex = 0;
         ContentEditorMissionPresentation presentation = ActiveMissionPresentation;
         ContentPackEditorField[] icons = presentation
             .Fields.Where(ContentEditorContentSections.IsFactionMissionIcon)
             .ToArray();
         if (icons.Length > 0)
         {
-            y = BeginArtworkPanel(ref panelIndex, "MissionIcons", y, width);
-            GetInspectorContentBounds(width, out float left, out float available);
+            y = _inspectorPadding;
+            y += PlaceLabel("Mission icons", labelIndex++, left + 4, y, available - 8, true);
             const int gap = 16;
             bool sideBySide = icons.Length == 2 && available >= 480;
             int columnWidth = Mathf.Min(
@@ -5237,7 +5254,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                     + PlaceField(icon, fieldIndex++, x, rowTop, columnWidth, 0, compact: true);
                 iconBottom = Mathf.Max(iconBottom, bottom);
             }
-            y = CompleteInspectorCard(top, iconBottom);
+            y = CompleteInspectorSection(0, width, iconBottom);
         }
         foreach (
             var article in presentation
@@ -5246,17 +5263,17 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         )
         {
             int start = y;
-            y = BeginArtworkPanel(ref panelIndex, "MissionEncyclopedia", y, width);
-            y += PlaceLabel("Encyclopedia", labelIndex++, 0, y, width, true) + 8;
+            y += _inspectorPadding;
+            y += PlaceLabel("Encyclopedia", labelIndex++, left + 4, y, available - 8, true);
             y = PlaceMissionArticle(
                 article.ToArray(),
                 y,
-                width,
+                available,
                 ref fieldIndex,
                 ref labelIndex,
                 ref imageIndex
             );
-            y = CompleteInspectorCard(start, y);
+            y = CompleteInspectorSection(start, width, y);
         }
         fieldScroll.SetContentHeight(y, !reflowingFields);
     }
@@ -5289,10 +5306,10 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         ref int imageIndex
     )
     {
-        GetInspectorContentBounds(width, out float left, out float available);
+        const float left = _inspectorPadding;
         const int gap = 16;
-        bool split = available >= 640;
-        float textWidth = split ? (available - gap) * 0.58f : available;
+        bool split = width >= 640;
+        float textWidth = split ? (width - gap) * 0.58f : width;
         int y = top;
         foreach (string member in new[] { "DisplayName", "Description" })
         {
@@ -5314,7 +5331,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             y += 8;
         }
         float imageX = split ? left + textWidth + gap : left;
-        float imageWidth = split ? available - textWidth - gap : available;
+        float imageWidth = split ? width - textWidth - gap : width;
         int imageTop = split ? top : y;
         foreach (
             ContentPackEditorField image in fields.Where(field =>
@@ -5382,18 +5399,18 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             width,
             ref fieldIndex,
             ref labelIndex,
-            ref imageIndex
+            ref imageIndex,
+            left
         );
     }
 
     /// <summary>
     /// Displays the shared report and the editor for an optional faction-specific copy.
     /// </summary>
-    /// <param name="top">The starting offset below the mission picker.</param>
-    private void RenderMissionReportText(int top = 4)
+    private void RenderMissionReportText()
     {
         previewPane.SetActive(false);
-        float width = Mathf.Min(1024, fieldScroll.ScrollArea.ViewportWidth);
+        float width = fieldScroll.ScrollArea.ViewportWidth;
         ContentEditorMissionReport[] reports = ActiveMissionPresentation.Reports.ToArray();
         int index = Math.Max(
             0,
@@ -5403,22 +5420,18 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         selectedMissionReportKey = selected.Key;
         int heading = 0,
             fieldIndex = 0;
-        int y = top;
-        y += PlaceLabel("Outcome", heading++, 4, y, width - 8, true);
-        int dropdownWidth = Mathf.FloorToInt(Mathf.Min(350, width - 8));
-        bool actionAlongside = width >= dropdownWidth + 256;
+        int y = _inspectorPadding;
+        const float left = _inspectorPadding;
+        float contentWidth = width - 2 * left;
+        y += PlaceLabel("Outcome", heading++, left + 4, y, contentWidth - 8, true);
+        int dropdownWidth = Mathf.FloorToInt(Mathf.Min(350, contentWidth));
+        bool actionAlongside = contentWidth >= dropdownWidth + 252;
         collectionDropdown.gameObject.SetActive(true);
         collectionDropdown.ClearOptions();
         collectionDropdown.AddOptions(reports.Select(report => report.Caption).ToList());
         collectionDropdown.SetValueWithoutNotify(index);
         collectionDropdown.RefreshShownValue();
-        UILayout.SetSourceRect(
-            (RectTransform)collectionDropdown.transform,
-            4,
-            y,
-            dropdownWidth,
-            34
-        );
+        SetFormRect((RectTransform)collectionDropdown.transform, left, y, dropdownWidth, 34);
 
         if (selected.Shared != null)
         {
@@ -5428,34 +5441,42 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             addMessageButton.GetComponentInChildren<TMP_Text>().text = customize
                 ? "Customize for this faction"
                 : "Use shared report";
-            UILayout.SetSourceRect(
+            SetFormRect(
                 (RectTransform)addMessageButton.transform,
-                actionAlongside ? dropdownWidth + 16 : 4,
+                actionAlongside ? left + dropdownWidth + 12 : left,
                 actionAlongside ? y : y + 42,
-                Mathf.FloorToInt(Mathf.Min(240, width - 8)),
+                Mathf.Min(240, contentWidth),
                 34
             );
             if (!actionAlongside)
                 y += 42;
         }
-        y += 48;
+        int reportTop = CompleteInspectorSection(0, width, y + 34);
+        y = reportTop + _inspectorPadding;
+        y += PlaceLabel(
+            selected.Custom == null ? "Shared report template" : "Faction report",
+            heading++,
+            left + 4,
+            y,
+            contentWidth - 8,
+            true
+        );
         if (selected.Custom == null)
         {
-            y += PlaceLabel("Shared report template", heading++, 4, y, width - 8, true);
             string subject = (string)selected.Shared.Element.Element("Subject");
             if (!string.IsNullOrEmpty(subject))
-                y += PlaceLabel(subject, heading++, 4, y, width - 8, true);
+                y += PlaceLabel(subject, heading++, left, y, contentWidth, true);
             string body = (string)selected.Shared.Element.Element("Body");
             if (!string.IsNullOrEmpty(body))
-                y += PlaceLabel(body, heading++, 4, y, width - 8, false);
+                y += PlaceLabel(body, heading++, left, y, contentWidth, false);
         }
         else
         {
             foreach (ContentPackEditorField field in selected.Fields)
             {
-                bool stacked = field.IsMultiline || width < 480;
+                bool stacked = field.IsMultiline || contentWidth < 480;
                 if (stacked)
-                    y += PlaceLabel(field.Caption, heading++, 4, y, width - 8, false);
+                    y += PlaceLabel(field.Caption, heading++, left, y, contentWidth, false);
                 int height =
                     field.MemberName is "Body" or "UnattributedBody" ? 112
                     : field.IsMultiline ? 80
@@ -5463,15 +5484,18 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 y += PlaceField(
                     field,
                     fieldIndex++,
-                    4,
+                    left,
                     y,
-                    width - 8,
-                    stacked ? 0 : Mathf.Min(280, width * 0.4f),
+                    contentWidth,
+                    stacked ? 0 : Mathf.Min(280, contentWidth * 0.4f),
                     height
                 );
             }
         }
-        fieldScroll.SetContentHeight(y + 12, !reflowingFields);
+        fieldScroll.SetContentHeight(
+            CompleteInspectorSection(reportTop, width, y),
+            !reflowingFields
+        );
     }
 
     /// <summary>
@@ -7018,7 +7042,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 if (Commit())
                     CollectionRemoveRequested?.Invoke(collection, entryIndex);
             });
-            UILayout.SetSourceRect(
+            SetFormRect(
                 (RectTransform)remove.transform,
                 Mathf.RoundToInt(x + innerWidth - removeWidth),
                 y + 4,
@@ -7504,7 +7528,10 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     {
         previewPane.SetActive(false);
         ContentEditorNumericGrid grid = probabilityGrid ??= new(fields, selectedPage?.MissionID);
-        float width = Mathf.Min(1100, fieldScroll.ScrollArea.ViewportWidth);
+        bool mission = selectedPage?.MissionID != null;
+        float panelWidth = fieldScroll.ScrollArea.ViewportWidth;
+        float left = mission ? _inspectorPadding : 0;
+        float width = mission ? panelWidth - 2 * left : Mathf.Min(1100, panelWidth);
         int y = 0,
             fieldIndex = 0,
             groupIndex = 0;
@@ -7522,27 +7549,30 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                     )
             )
         )
-            RenderSettings(
-                string.IsNullOrEmpty(group.Key) ? "Settings" : group.Key,
-                group,
-                width,
-                ref y,
-                ref fieldIndex,
-                ref groupIndex
-            );
+        {
+            string title = string.IsNullOrEmpty(group.Key) ? "Settings" : group.Key;
+            int start = y;
+            if (mission)
+                y += _inspectorPadding;
+            RenderSettings(title, group, left, width, ref y, ref fieldIndex, ref groupIndex);
+            y = mission ? CompleteInspectorSection(start, panelWidth, y) : y + 20;
+        }
         if (grid.Columns.Count > 0)
         {
+            int start = y;
+            float availableWidth = width;
+            if (mission)
+                y += _inspectorPadding;
             string keyCaption = grid.IsProbability ? "Score" : "Threshold";
             float keyWidth = Mathf.Ceil(groupTemplate.GetPreferredValues(keyCaption).x) + 16;
-            float availableWidth = width;
-            float tableWidth = Mathf.Min(width, keyWidth + 180 * grid.Columns.Count + 42);
+            float tableWidth = Mathf.Min(availableWidth, keyWidth + 180 * grid.Columns.Count + 42);
             bool sideCurve = grid.IsProbability && availableWidth - tableWidth >= 320;
             width = tableWidth;
             y +=
                 PlaceLabel(
                     grid.IsProbability ? "Probability tables" : "Lookup tables",
                     groupIndex++,
-                    4,
+                    left + 4,
                     y,
                     width - 8,
                     true
@@ -7553,32 +7583,46 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                         ? "Each score uses the preceding threshold. Blank cells have no entry."
                         : "Values by threshold. Blank cells have no entry.",
                     groupIndex++,
-                    4,
+                    left + 4,
                     y,
                     width - 8,
                     false
                 ) + 10;
             if (grid.IsProbability && !sideCurve)
-                y += RenderCurve(grid, 0, y, availableWidth, ref groupIndex) + 12;
+                y += RenderCurve(grid, left, y, availableWidth, ref groupIndex) + 12;
             scoreInput.gameObject.SetActive(true);
             addScoreButton.gameObject.SetActive(true);
-            UILayout.SetSourceRect((RectTransform)scoreInput.transform, 4, y, 110, 32);
-            UILayout.SetSourceRect((RectTransform)addScoreButton.transform, 124, y, 116, 32);
+            SetFormRect((RectTransform)scoreInput.transform, left + 4, y, 110, 32);
+            SetFormRect((RectTransform)addScoreButton.transform, left + 124, y, 116, 32);
             y += 44;
             int chartBottom = sideCurve
-                ? y + RenderCurve(grid, width + 20, y, availableWidth - width - 20, ref groupIndex)
+                ? y
+                    + RenderCurve(
+                        grid,
+                        left + width + 20,
+                        y,
+                        availableWidth - width - 20,
+                        ref groupIndex
+                    )
                 : 0;
             float scoreWidth = Mathf.Min(keyWidth, width * 0.5f);
             float cellWidth = (width - scoreWidth - 42) / grid.Columns.Count;
             int headerStart = groupIndex;
-            int headerHeight = PlaceLabel(keyCaption, groupIndex++, 4, y, scoreWidth - 8, true);
+            int headerHeight = PlaceLabel(
+                keyCaption,
+                groupIndex++,
+                left + 4,
+                y,
+                scoreWidth - 8,
+                true
+            );
             for (int column = 0; column < grid.Columns.Count; column++)
                 headerHeight = Mathf.Max(
                     headerHeight,
                     PlaceLabel(
                         grid.Columns[column] + (grid.IsProbability ? " (%)" : string.Empty),
                         groupIndex++,
-                        scoreWidth + column * cellWidth + 4,
+                        left + scoreWidth + column * cellWidth + 4,
                         y,
                         cellWidth - 8,
                         true
@@ -7597,23 +7641,14 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             int rowIndex = 0;
             foreach (int score in grid.Scores)
             {
-                while (tableRows.Count <= rowIndex)
-                    tableRows.Add(
-                        Instantiate(tableRowTemplate, fieldScroll.ScrollArea.ContentRoot)
-                    );
-                RawImage row = tableRows[rowIndex];
                 ContentEditorColorRole rowRole =
                     rowIndex % 2 == 0
                         ? ContentEditorColorRole.Panel
                         : ContentEditorColorRole.Background;
-                row.GetComponent<ContentEditorColorBinding>().SetRole(rowRole);
-                UILayout.SetSourceRect(row.rectTransform, 0, y, Mathf.FloorToInt(width), 44);
-                row.transform.SetAsFirstSibling();
-                row.gameObject.SetActive(true);
                 PlaceLabel(
                     score.ToString(CultureInfo.InvariantCulture),
                     groupIndex++,
-                    4,
+                    left + 4,
                     y + 6,
                     scoreWidth - 8,
                     false
@@ -7628,7 +7663,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                         PlaceField(
                             field,
                             fieldIndex++,
-                            scoreWidth + column * cellWidth,
+                            left + scoreWidth + column * cellWidth,
                             y,
                             cellWidth,
                             0,
@@ -7661,18 +7696,14 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                                 .ToArray()
                         );
                 });
-                UILayout.SetSourceRect(
-                    (RectTransform)remove.transform,
-                    Mathf.RoundToInt(width - 38),
-                    y + 6,
-                    34,
-                    32
-                );
-                UILayout.SetSourceRect(row.rectTransform, 0, y, Mathf.FloorToInt(width), rowHeight);
+                SetFormRect((RectTransform)remove.transform, left + width - 38, y + 6, 34, 32);
+                PlaceTableSurface(left, y, width, rowHeight, rowRole);
                 y += rowHeight;
                 rowIndex++;
             }
             y = Mathf.Max(y, chartBottom);
+            if (mission)
+                y = CompleteInspectorSection(start, panelWidth, y);
         }
         fieldScroll.SetContentHeight(y, !reflowingFields);
     }
@@ -7682,6 +7713,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// </summary>
     /// <param name="title">The contextual section heading.</param>
     /// <param name="settings">The existing authored properties.</param>
+    /// <param name="left">The left edge of the settings inside the form.</param>
     /// <param name="width">The available inspector width.</param>
     /// <param name="y">The next available row position.</param>
     /// <param name="fieldIndex">The next reusable input slot.</param>
@@ -7689,6 +7721,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     private void RenderSettings(
         string title,
         IEnumerable<ContentPackEditorField> settings,
+        float left,
         float width,
         ref int y,
         ref int fieldIndex,
@@ -7698,7 +7731,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         ContentPackEditorField[] fields = settings.ToArray();
         if (fields.Length == 0)
             return;
-        y += PlaceLabel(title, labelIndex++, 4, y, width - 8, true) + 10;
+        y += PlaceLabel(title, labelIndex++, left + 4, y, width - 8, true) + 10;
         int columns = Mathf.Clamp(Mathf.FloorToInt(width / 400), 1, 3);
         float columnWidth = width / columns;
         for (int start = 0; start < fields.Length; )
@@ -7706,8 +7739,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             if (!fields[start].IsNumber && !fields[start].IsBoolean)
             {
                 ContentPackEditorField text = fields[start++];
-                y += PlaceLabel(text.Caption, labelIndex++, 4, y, width - 8, false);
-                y += PlaceField(text, fieldIndex++, 0, y, width, 0);
+                y += PlaceLabel(text.Caption, labelIndex++, left + 4, y, width - 8, false);
+                y += PlaceField(text, fieldIndex++, left, y, width, 0);
                 continue;
             }
             int rowHeight = 44;
@@ -7730,27 +7763,36 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                         _ => field.Caption,
                     };
                 }
-                float x = column * columnWidth;
-                rowHeight = Mathf.Max(
-                    rowHeight,
-                    PlaceLabel(
-                        caption,
-                        labelIndex++,
-                        x + 4,
-                        y + 4,
-                        columnWidth - 124,
-                        false,
-                        field.HelpText
-                    ) + 8
+                float x = left + column * columnWidth;
+                const int fieldWidth = 100;
+                const int gap = 8;
+                float labelLeft = x + 4;
+                Vector2Int labelSize = LayoutLabel(
+                    caption,
+                    labelIndex++,
+                    labelLeft,
+                    y + 4,
+                    columnWidth - 16 - fieldWidth - gap,
+                    false,
+                    field.HelpText,
+                    fitToText: true
                 );
+                rowHeight = Mathf.Max(rowHeight, labelSize.y + 8);
                 rowHeight = Mathf.Max(
                     rowHeight,
-                    PlaceField(field, fieldIndex++, x + columnWidth - 116, y, 100, 0, 40)
+                    PlaceField(
+                        field,
+                        fieldIndex++,
+                        labelLeft + labelSize.x + gap,
+                        y,
+                        fieldWidth,
+                        0,
+                        40
+                    )
                 );
             }
             y += rowHeight;
         }
-        y += 20;
     }
 
     /// <summary>
@@ -7852,9 +7894,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 );
 
             float contentBottom = Mathf.Max(fieldsBottom, contentTop + artworkHeight);
-            int bottom = Mathf.CeilToInt(contentBottom) + _inspectorPadding;
-            PlaceInspectorPanel(top, width, bottom - top);
-            top = bottom + 12;
+            top = CompleteInspectorSection(top, width, Mathf.CeilToInt(contentBottom));
         }
         return top;
     }
@@ -8005,16 +8045,50 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// <param name="top">The top of the section.</param>
     /// <param name="width">The complete section width.</param>
     /// <param name="height">The height measured from the rendered fields.</param>
-    private void PlaceInspectorPanel(int top, float width, int height)
+    private void PlaceInspectorPanel(int top, float width, int height) =>
+        PlaceTableSurface(0, top, width, height, ContentEditorColorRole.Panel);
+
+    /// <summary>
+    /// Finishes a full-width section with its bottom padding and the gap before the next section.
+    /// </summary>
+    /// <param name="top">The section's top edge in the form.</param>
+    /// <param name="width">The full viewport width.</param>
+    /// <param name="contentBottom">The lower edge of the last field.</param>
+    /// <returns>The top edge of the next section.</returns>
+    private int CompleteInspectorSection(int top, float width, int contentBottom)
     {
-        RawImage panel = tableRows.FirstOrDefault(row => !row.gameObject.activeSelf);
-        if (panel == null)
-        {
-            panel = Instantiate(tableRowTemplate, fieldScroll.ScrollArea.ContentRoot);
-            tableRows.Add(panel);
-        }
-        panel.GetComponent<ContentEditorColorBinding>().SetRole(ContentEditorColorRole.Panel);
-        UILayout.SetSourceRect(panel.rectTransform, 0, top, Mathf.FloorToInt(width), height);
+        int bottom = contentBottom + _inspectorPadding;
+        PlaceInspectorPanel(top, width, bottom - top);
+        return bottom + 12;
+    }
+
+    /// <summary>
+    /// Places a pooled background behind its section's controls or numeric table row.
+    /// </summary>
+    /// <param name="left">The left edge in form coordinates.</param>
+    /// <param name="top">The top edge in form coordinates.</param>
+    /// <param name="width">The background width.</param>
+    /// <param name="height">The background height.</param>
+    /// <param name="role">The theme color used for the background.</param>
+    private void PlaceTableSurface(
+        float left,
+        int top,
+        float width,
+        int height,
+        ContentEditorColorRole role
+    )
+    {
+        if (nextTableSurface == tableRows.Count)
+            tableRows.Add(Instantiate(tableRowTemplate, fieldScroll.ScrollArea.ContentRoot));
+        RawImage panel = tableRows[nextTableSurface++];
+        panel.GetComponent<ContentEditorColorBinding>().SetRole(role);
+        UILayout.SetSourceRect(
+            panel.rectTransform,
+            Mathf.RoundToInt(left),
+            top,
+            Mathf.FloorToInt(width),
+            height
+        );
         panel.transform.SetAsFirstSibling();
         panel.gameObject.SetActive(true);
     }
@@ -8288,6 +8362,29 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         float width,
         bool heading,
         string helpText = null
+    ) => LayoutLabel(text, index, x, y, width, heading, helpText).y;
+
+    /// <summary>
+    /// Sizes the caption and its help marker, optionally leaving room for an adjacent control.
+    /// </summary>
+    /// <param name="text">The caption to display.</param>
+    /// <param name="index">The reusable label slot.</param>
+    /// <param name="x">The left edge of the label.</param>
+    /// <param name="y">The top of the label.</param>
+    /// <param name="width">The maximum space for the caption and its help marker.</param>
+    /// <param name="heading">Whether to use section typography.</param>
+    /// <param name="helpText">The optional explanation revealed on hover.</param>
+    /// <param name="fitToText">Whether to shrink the label to the width of its text.</param>
+    /// <returns>The space occupied by the caption and its help marker.</returns>
+    private Vector2Int LayoutLabel(
+        string text,
+        int index,
+        float x,
+        float y,
+        float width,
+        bool heading,
+        string helpText,
+        bool fitToText = false
     )
     {
         while (groupLabels.Count <= index)
@@ -8300,7 +8397,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         help.gameObject.SetActive(hasHelp);
         RectTransform helpRect = (RectTransform)help.transform;
         int helpSize = Mathf.RoundToInt(helpRect.rect.width);
-        float captionWidth = Mathf.Max(1, width - (hasHelp ? helpSize + 4 : 0));
+        int helpWidth = hasHelp ? helpSize + 4 : 0;
+        float captionWidth = Mathf.Max(1, width - helpWidth);
         label.raycastTarget = false;
         label.alignment = TextAlignmentOptions.TopLeft;
         label.fontSize = heading ? 17 : 14;
@@ -8309,6 +8407,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             .SetRole(heading ? ContentEditorColorRole.Accent : ContentEditorColorRole.Text);
         label.textWrappingMode = TextWrappingModes.Normal;
         label.overflowMode = TextOverflowModes.Overflow;
+        if (fitToText)
+            captionWidth = Mathf.Min(captionWidth, Mathf.Ceil(label.preferredWidth));
         int height = Mathf.Max(
             32,
             Mathf.CeilToInt(label.GetPreferredValues(text, captionWidth, float.PositiveInfinity).y)
@@ -8318,7 +8418,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         label.gameObject.SetActive(true);
         if (hasHelp)
             help.PositionBeside(label);
-        return height;
+        return new Vector2Int(Mathf.CeilToInt(captionWidth) + helpWidth, height);
     }
 
     /// <summary>
