@@ -15,10 +15,6 @@ const needs = job => typeof job.needs === 'string' ? [job.needs] : job.needs || 
 const environmentName = job => typeof job.environment === 'string'
   ? job.environment
   : job.environment?.name;
-const forkPullRequestCondition =
-  'github.event.pull_request.head.repo.full_name != github.repository';
-const trustedPullRequestCondition =
-  'github.event.pull_request.head.repo.full_name == github.repository';
 
 function dependsOn(jobName, required) {
   return needs(ci.jobs[jobName]).some(parent => parent === required || dependsOn(parent, required));
@@ -33,9 +29,11 @@ test('fork Unity execution depends on the required-reviewer gate', () => {
   assert.equal(ci.jobs['approve-pr'].outputs.base_sha, '${{ steps.approve.outputs.base_sha }}');
   assert.equal(ci.jobs['approve-pr'].outputs.head_repository, '${{ steps.approve.outputs.head_repository }}');
   assert.equal(ci.jobs['approve-pr'].permissions.checks, 'write');
-  assert.equal(ci.jobs['test-pr'].with.base_sha, '${{ needs.approve-pr.outputs.base_sha }}');
+  assert.equal(ci.jobs['approve-pr'].if, "needs.pr-plan.outputs.trusted_base_sha == ''");
+  assert.equal(ci.jobs['test-pr'].if, "!cancelled() && needs.pr-plan.result == 'success' && (needs.pr-plan.outputs.trusted_base_sha != '' || needs.approve-pr.result == 'success')");
+  assert.equal(ci.jobs['test-pr'].with.base_sha, '${{ needs.pr-plan.outputs.trusted_base_sha || needs.approve-pr.outputs.base_sha }}');
   assert.equal(ci.jobs['test-pr'].with.reviewed_head_sha, '${{ inputs.head_sha }}');
-  assert.equal(ci.jobs['test-pr'].with.reviewed_head_repository, '${{ needs.approve-pr.outputs.head_repository }}');
+  assert.equal(ci.jobs['test-pr'].with.reviewed_head_repository, '${{ needs.pr-plan.outputs.trusted_base_sha && github.repository || needs.approve-pr.outputs.head_repository }}');
 });
 
 test('metadata planning and result reporting never check out contributor code', () => {
@@ -49,24 +47,16 @@ test('metadata planning and result reporting never check out contributor code', 
   }
 });
 
-test('the pull_request_target dispatcher requests a protected workflow run only for fork PRs', () => {
-  assert.ok(dispatcher.on.pull_request_target);
-  assert.equal(dispatcher.jobs.request.if, forkPullRequestCondition);
+test('the dispatcher reads the protected workflow revision and only handles PR CI runs', () => {
+  assert.deepEqual(dispatcher.on, { workflow_run: { workflows: ['CI'], types: ['requested'] } });
+  assert.equal(dispatcher.jobs.request.if, "github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.path == '.github/workflows/unity-tests.yml'");
   const steps = dispatcher.jobs.request.steps;
-  assert.equal(steps.length, 1);
-  assert.equal(steps[0].uses, 'actions/github-script@v7');
-  assert.match(steps[0].with.script, /createWorkflowDispatch/);
-  assert.match(steps[0].with.script, /context.payload.repository.default_branch/);
+  assert.equal(steps.length, 2);
+  assert.equal(steps[0].uses, 'actions/checkout@v7');
+  assert.deepEqual(steps[0].with, { ref: '${{ github.workflow_sha }}', 'persist-credentials': false });
+  assert.equal(steps[1].uses, 'actions/github-script@v7');
+  assert.match(steps[1].with.script, /requestTests/);
   assert.equal(dispatcher.jobs.request.environment, undefined);
-});
-
-test('same-repository PRs run automatically from the protected workflow revision', () => {
-  const unity = dispatcher.jobs['trusted-test'];
-  assert.equal(unity.if, trustedPullRequestCondition);
-  assert.deepEqual(needs(unity), []);
-  assert.equal(unity.with.base_sha, '${{ github.event.pull_request.base.sha }}');
-  assert.equal(unity.with.reviewed_head_sha, '${{ github.event.pull_request.head.sha }}');
-  assert.equal(unity.with.reviewed_head_repository, '${{ github.event.pull_request.head.repo.full_name }}');
 });
 
 test('the shared runner prepares and verifies PR merges from exact base and head revisions', () => {
@@ -160,14 +150,13 @@ test('local and CI coverage include every assembly extracted from the game runti
 });
 
 test('PR runs omit the media checkout and content credentials', () => {
-  for (const job of [ci.jobs['test-pr'], dispatcher.jobs['trusted-test']]) {
-    assert.equal(job.uses, './.github/workflows/unity-test-runner.yml');
-    assert.equal(job.with.core_only, true);
-    assert.equal(job.with.media_sha, undefined);
-    assert.deepEqual(Object.keys(job.secrets).sort(), ['UNITY_EMAIL', 'UNITY_PASSWORD']);
-  }
+  const job = ci.jobs['test-pr'];
+  assert.equal(job.uses, './.github/workflows/unity-test-runner.yml');
+  assert.equal(job.with.core_only, true);
+  assert.equal(job.with.media_sha, undefined);
+  assert.deepEqual(Object.keys(job.secrets).sort(), ['UNITY_EMAIL', 'UNITY_PASSWORD']);
   assert.equal(dependsOn('test-pr', 'resolve-media'), false);
-  assert.deepEqual(Object.keys(dispatcher.jobs).sort(), ['request', 'trusted-test']);
+  assert.deepEqual(Object.keys(dispatcher.jobs), ['request']);
   const steps = runner.jobs.test.steps;
   for (const name of ['Checkout media (git only, no LFS)', 'Pull media LFS', 'Install media']) {
     assert.equal(steps.find(step => step.name === name).if, "inputs.media_sha != ''");
@@ -186,6 +175,7 @@ test('PR results require actual Unity execution and target the PR check', () => 
   const script = job.steps.find(step => step.uses === 'actions/github-script@v7');
   assert.equal(script.env.CHECK_ID, '${{ needs.pr-plan.outputs.check_id }}');
   assert.equal(script.env.TEST_RESULT, '${{ needs.test-pr.result }}');
+  assert.equal(script.env.APPROVAL_RESULT, "${{ needs.pr-plan.outputs.trusted_base_sha && 'not required' || needs.approve-pr.result }}");
 });
 
 test('fork pull_request jobs never receive repository or environment secrets', () => {
@@ -223,14 +213,6 @@ test('every CI secret-bearing job is restricted to a default-branch push or revi
   }
 });
 
-test('every dispatcher secret-bearing job is restricted to same-repository PRs', () => {
-  for (const [jobName, job] of Object.entries(dispatcher.jobs)) {
-    const definition = JSON.stringify(job);
-    if (!/secrets\.|"secrets":"inherit"/.test(definition)) continue;
-    assert.equal(
-      job.if,
-      trustedPullRequestCondition,
-      `${jobName} can receive secrets for a fork PR`,
-    );
-  }
+test('the dispatcher never uses Unity credentials or a deployment environment', () => {
+  assert.doesNotMatch(JSON.stringify(dispatcher.jobs), /secrets\.|"secrets"|"environment"/);
 });

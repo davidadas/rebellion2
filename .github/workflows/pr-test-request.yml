@@ -1,55 +1,27 @@
 name: Request PR tests
 
 on:
-  pull_request_target:
-    types: [opened, reopened, synchronize, ready_for_review]
-
-concurrency:
-  group: pr-test-request-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  workflow_run:
+    workflows: [CI]
+    types: [requested]
 
 permissions:
   actions: write
   contents: read
+  pull-requests: read
 
 jobs:
   request:
-    name: Request reviewed test run
-    if: github.event.pull_request.head.repo.full_name != github.repository
+    name: Request PR Unity tests
+    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.path == '.github/workflows/unity-tests.yml'
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
       - uses: actions/github-script@v7
         with:
           script: |
-            const pr = context.payload.pull_request;
-            if (!Number.isSafeInteger(pr.number) || pr.number <= 0 ||
-                !/^[a-f0-9]{40}$/.test(pr.head.sha)) {
-              throw new Error('Invalid pull request metadata.');
-            }
-            await github.rest.actions.createWorkflowDispatch({
-              ...context.repo,
-              workflow_id: 'unity-tests.yml',
-              ref: context.payload.repository.default_branch,
-              inputs: {
-                pull_request_number: String(pr.number),
-                head_sha: pr.head.sha,
-              },
-            });
-
-  trusted-test:
-    name: Test trusted PR
-    if: github.event.pull_request.head.repo.full_name == github.repository
-    uses: ./.github/workflows/unity-test-runner.yml
-    with:
-      base_sha: ${{ github.event.pull_request.base.sha }}
-      reviewed_head_sha: ${{ github.event.pull_request.head.sha }}
-      reviewed_head_repository: ${{ github.event.pull_request.head.repo.full_name }}
-      core_only: true
-      save_cache: false
-    secrets:
-      UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
-      UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
-    permissions:
-      checks: write
-      contents: read
-      pull-requests: write
+            const { requestTests } = require('./.github/scripts/pr-tests.cjs');
+            await requestTests({ github, context });
