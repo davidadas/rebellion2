@@ -1052,7 +1052,7 @@ public sealed class ContentPackEditorProject : IDisposable
         bool weaponBank = collection.ItemType == typeof(WeaponBank);
         entry ??= weaponBank
             ? ContentEditorUnitFactory.CreateWeaponBank(collection, Mod?.ID)
-            : ContentEditorGenerationFactory.Create(collection.ItemType);
+            : ContentEditorGenerationFactory.Create(collection.ItemType, collection.Entries);
         entry.Name = collection.ItemName;
         using (
             BeginEdit(
