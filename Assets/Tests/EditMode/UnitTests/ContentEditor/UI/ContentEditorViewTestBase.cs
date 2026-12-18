@@ -27,6 +27,15 @@ namespace Rebellion.Tests.ContentEditor.UI
         protected string folder;
 
         /// <summary>
+        /// Releases the textures and sprites loaded by this fixture.
+        /// </summary>
+        [OneTimeTearDown]
+        public void ReleaseFixtureAssets()
+        {
+            assets?.Dispose();
+        }
+
+        /// <summary>
         /// Opens a fixture-owned pack copy in the generated workspace.
         /// </summary>
         [SetUp]
@@ -39,7 +48,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 "content-editor-ui-" + Guid.NewGuid().ToString("N")
             );
             project = CreateProject(folder);
-            assets = TestContent.Assets;
+            assets ??= new ContentAssets(TestContent.Pack.FileResolver);
             view = UIComponentTestHelper.InstantiatePrefabComponent<ContentPackEditorView>(
                 "Assets/Prefabs/UI/ContentPackEditor/ContentPackEditorRoot.prefab"
             );

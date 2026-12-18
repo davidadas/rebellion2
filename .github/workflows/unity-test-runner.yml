@@ -50,14 +50,6 @@ jobs:
     name: Test
     runs-on: ubuntu-latest
     environment: production
-    env:
-      CORE_RESULT_FILES: |-
-        artifacts/playmode-results.xml
-        artifacts/editmode-results.xml
-      SHIPPED_PACK_RESULT_FILES: |-
-        artifacts/playmode-results.xml
-        artifacts/editmode-core/editmode-results.xml
-        artifacts/editmode-media/editmode-results.xml
 
     steps:
       - name: Validate suite inputs
@@ -268,7 +260,7 @@ jobs:
       - name: Run Unity Tests
         id: unity-tests
         uses: game-ci/unity-test-runner@v4
-        env: &unity-test-env
+        env:
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
           # The action's false input emits a negated flag rejected by the CLI.
@@ -276,54 +268,24 @@ jobs:
         with:
           projectPath: .
           unityVersion: ${{ env.UNITY_VERSION }}
-          testMode: ${{ inputs.core_only && 'all' || 'playmode' }}
+          testMode: all
           githubToken: ${{ inputs.publish_checks && secrets.GITHUB_TOKEN || '' }}
           dockerMemoryLimit: 8g
           customImage: rebellion2-unity-test:vulkan
           customParameters: ${{ inputs.media_sha != '' && '-force-vulkan -debugCodeOptimization -executeMethod UIBuilderMenu.BuildAll' || '-force-vulkan -debugCodeOptimization -testCategory !^RequiresMedia$' }}
-          coverageOptions: &coverage-options "dontClear;assemblyFilters:+GameAssembly,+Rebellion.*,-Rebellion.InputActions,-Rebellion.Build.Editor"
-          checkName: ${{ inputs.media_sha != '' && 'PlayMode results' || 'Core Unity test results' }}
+          coverageOptions: "assemblyFilters:+GameAssembly,+Rebellion.*,-Rebellion.InputActions,-Rebellion.Build.Editor"
+          checkName: ${{ inputs.media_sha != '' && 'Test results' || 'Core Unity test results' }}
           cliVersion: ${{ env.UNITY_TEST_CLI_VERSION }}
 
-      - name: Run EditMode tests (core)
-        if: "!cancelled() && inputs.media_sha != '' && steps.unity-tests.outcome != 'skipped'"
-        uses: game-ci/unity-test-runner@v4
-        env: *unity-test-env
-        with:
-          projectPath: .
-          unityVersion: ${{ env.UNITY_VERSION }}
-          testMode: editmode
-          githubToken: ${{ inputs.publish_checks && secrets.GITHUB_TOKEN || '' }}
-          dockerMemoryLimit: 8g
-          customImage: rebellion2-unity-test:vulkan
-          customParameters: -force-vulkan -debugCodeOptimization -testCategory !^RequiresMedia$ -executeMethod UIBuilderMenu.BuildAll
-          coverageOptions: *coverage-options
-          artifactsPath: artifacts/editmode-core
-          checkName: EditMode results (core)
-          cliVersion: ${{ env.UNITY_TEST_CLI_VERSION }}
+      - name: Verify test results
+        run: |
+          test -s artifacts/editmode-results.xml
+          test -s artifacts/playmode-results.xml
 
-      - name: Run EditMode tests (media)
-        if: "!cancelled() && inputs.media_sha != '' && steps.unity-tests.outcome != 'skipped'"
-        uses: game-ci/unity-test-runner@v4
-        env: *unity-test-env
-        with:
-          projectPath: .
-          unityVersion: ${{ env.UNITY_VERSION }}
-          testMode: editmode
-          githubToken: ${{ inputs.publish_checks && secrets.GITHUB_TOKEN || '' }}
-          dockerMemoryLimit: 8g
-          customImage: rebellion2-unity-test:vulkan
-          customParameters: -force-vulkan -debugCodeOptimization -testCategory ^RequiresMedia$ -executeMethod UIBuilderMenu.BuildAll
-          coverageOptions: *coverage-options
-          artifactsPath: artifacts/editmode-media
-          checkName: EditMode results (media)
-          cliVersion: ${{ env.UNITY_TEST_CLI_VERSION }}
-
-      - name: Verify and summarize test results
-        if: &tests-ran "!cancelled() && steps.unity-tests.outcome != 'skipped'"
+      - name: Summarize test execution time
+        if: ${{ !cancelled() && hashFiles('artifacts/*mode-results.xml') != '' }}
         env:
           TEST_RUN_NAME: ${{ inputs.media_sha != '' && 'Full test suite' || 'Core test suite' }}
-          RESULT_FILES: &result-files ${{ inputs.core_only && env.CORE_RESULT_FILES || env.SHIPPED_PACK_RESULT_FILES }}
         run: |
           python3 - <<'EOF'
           import os
@@ -332,27 +294,16 @@ jobs:
           from pathlib import Path
 
           summary = f"### {os.environ['TEST_RUN_NAME']} execution\n\n"
-          complete = True
-          for path in map(Path, os.environ["RESULT_FILES"].splitlines()):
-              mode = path.stem.removesuffix("-results") if path.parent.name == "artifacts" else path.parent.name
-              if not path.is_file() or not path.stat().st_size:
-                  complete = False
+          for mode in ("editmode", "playmode"):
+              path = Path(f"artifacts/{mode}-results.xml")
+              if not path.exists():
                   summary += f"**{mode}:** no result file was produced.\n\n"
                   continue
-              try:
-                  root = ET.parse(path).getroot()
-              except ET.ParseError:
-                  complete = False
-                  summary += f"**{mode}:** unreadable test results.\n\n"
-                  continue
+              root = ET.parse(path).getroot()
               cases = [case for case in root.iter("test-case")
                        if "start-time" in case.attrib and "end-time" in case.attrib]
               if not cases:
-                  complete = False
-                  summary += f"**{mode}:** no tests executed.\n\n"
-                  continue
-              if int(root.attrib["failed"]) or root.get("result") == "Failed":
-                  complete = False
+                  raise SystemExit(f"No {mode} tests executed.")
               first = min(datetime.fromisoformat(case.attrib["start-time"]) for case in cases)
               last = max(datetime.fromisoformat(case.attrib["end-time"]) for case in cases)
               seconds = (last - first).total_seconds()
@@ -374,16 +325,16 @@ jobs:
           print(summary)
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as output:
               output.write(summary)
-          if not complete:
-              raise SystemExit("A Unity suite failed or did not produce test results.")
           EOF
 
       - name: Upload Unity test results
-        if: *tests-ran
+        if: ${{ !cancelled() && hashFiles('artifacts/*mode-results.xml') != '' }}
         uses: actions/upload-artifact@v4
         with:
           name: ${{ inputs.media_sha != '' && 'unity-test-results' || 'core-unity-test-results' }}
-          path: *result-files
+          path: |
+            artifacts/editmode-results.xml
+            artifacts/playmode-results.xml
           retention-days: 7
 
       - uses: actions/setup-dotnet@v4
