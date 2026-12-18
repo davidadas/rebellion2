@@ -5067,7 +5067,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         };
 
     /// <summary>
-    /// Presents the three faction-owned unit backgrounds as compact preview-and-action cards.
+    /// Presents faction backgrounds as compact preview-and-action cards.
     /// </summary>
     private void RenderFactionDefaultBackgrounds()
     {
@@ -5123,13 +5123,18 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             {
                 ContentPackEditorField field = fields[rowStart + column];
                 float columnX = contentLeft + column * (columnWidth + gap);
+                bool victory =
+                    field.MemberName == nameof(FactionTheme.VictoryScreenBackgroundImagePath);
+                int previewWidth = victory
+                    ? Mathf.Min(imageWidth, Mathf.RoundToInt(imageHeight * 16f / 9f))
+                    : imageWidth;
                 PlaceArtworkComposition(
                     "DefaultBackground-" + field.MemberName,
                     Mathf.RoundToInt(columnX),
                     imageY,
-                    imageWidth,
+                    previewWidth,
                     imageHeight,
-                    new Vector2Int(1800, 900),
+                    victory ? new Vector2Int(1600, 900) : new Vector2Int(1800, 900),
                     null,
                     ResolveArtworkTexture(field),
                     Array.Empty<Texture2D>(),
@@ -5158,6 +5163,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             nameof(FactionArtworkDefaults.OfficerBackgroundImagePath) => "Officers",
             nameof(FactionArtworkDefaults.CapitalShipBackgroundImagePath) => "Capital ships",
             nameof(FactionArtworkDefaults.StarfighterBackgroundImagePath) => "Starfighters",
+            nameof(FactionTheme.VictoryScreenBackgroundImagePath) => "Victory screen",
             _ => field.Caption,
         };
 

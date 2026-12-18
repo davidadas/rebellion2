@@ -38,6 +38,8 @@ public class FactionTheme
 
     public string VictoryCutscenePath { get; set; }
 
+    public string VictoryScreenBackgroundImagePath { get; set; }
+
     public string DefeatCutscenePath { get; set; }
 
     public string HeadquartersDestroyedCutscenePath { get; set; }

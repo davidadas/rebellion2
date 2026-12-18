@@ -1103,6 +1103,8 @@ public static class StrategyViewPrefabBuilder
         AssignReference(galaxyMapView, "activeFilterLabel", activeFilterLabel);
         AssignReference(galaxyMapView, "planetSectorClusterPrefab", planetSectorClusterPrefab);
 
+        VictoryScreenView victoryScreen = VictoryScreenPrefabBuilder.Build(canvasObject.transform);
+        AssignReference(gameFlowController, "victoryScreen", victoryScreen);
         SaveGeneratedPrefabAsset(sceneRoot, _prefabPath);
         Object.DestroyImmediate(sceneRoot);
         AssetDatabase.SaveAssets();

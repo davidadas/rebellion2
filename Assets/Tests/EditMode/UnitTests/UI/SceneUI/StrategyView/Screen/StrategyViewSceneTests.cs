@@ -2,6 +2,10 @@ using System;
 using System.Linq;
 using System.Reflection;
 using NUnit.Framework;
+using Rebellion.Game;
+using Rebellion.Game.Factions;
+using Rebellion.Game.Results;
+using TMPro;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -68,6 +72,62 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Screen
 
                 Assert.IsNotNull(contentGroup);
                 Assert.AreSame(contentGroup, assignedGroup);
+            }
+            finally
+            {
+                PrefabUtility.UnloadPrefabContents(prefabRoot);
+            }
+        }
+
+        [Test]
+        public void AuthoredPrefab_VictoryScreen_RendersAndContinues()
+        {
+            GameObject prefabRoot = PrefabUtility.LoadPrefabContents(_prefabPath);
+            try
+            {
+                GameFlowController flow = prefabRoot.GetComponentInChildren<GameFlowController>(
+                    true
+                );
+                VictoryScreenView view = prefabRoot.GetComponentInChildren<VictoryScreenView>(true);
+                Assert.AreSame(
+                    view,
+                    typeof(GameFlowController)
+                        .GetField("victoryScreen", BindingFlags.Instance | BindingFlags.NonPublic)
+                        .GetValue(flow)
+                );
+                Assert.IsFalse(view.gameObject.activeSelf);
+                RawImage background = view.transform.Find("Background").GetComponent<RawImage>();
+                Assert.IsNotNull(background.texture);
+                Texture placeholder = background.texture;
+                UIComponentTestHelper.InvokeLifecycle(view, "Awake");
+                Faction winner = new Faction { InstanceID = "winner", DisplayName = "Alliance" };
+                GameRoot game = new GameRoot();
+                game.GetFactions().Add(winner);
+                VictorySummary summary = VictorySummary.Capture(
+                    game,
+                    new VictoryResult { Winner = winner, Tick = 42 }
+                );
+                int continued = 0;
+
+                view.Show(summary, Texture2D.whiteTexture, () => continued++);
+
+                Assert.IsTrue(view.gameObject.activeSelf);
+                Assert.AreSame(Texture2D.whiteTexture, background.texture);
+                Assert.AreEqual(
+                    "Alliance",
+                    view.transform.Find("SummaryPanel/Value0").GetComponent<TextMeshProUGUI>().text
+                );
+                Assert.AreEqual(
+                    "42",
+                    view.transform.Find("SummaryPanel/Value3").GetComponent<TextMeshProUGUI>().text
+                );
+                view.transform.Find("SummaryPanel/ContinueButton")
+                    .GetComponent<Button>()
+                    .onClick.Invoke();
+                Assert.AreEqual(1, continued);
+                Assert.IsFalse(view.gameObject.activeSelf);
+                view.Show(summary, null, () => continued++);
+                Assert.AreSame(placeholder, background.texture);
             }
             finally
             {

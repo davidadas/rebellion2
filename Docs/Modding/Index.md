@@ -268,6 +268,11 @@ it fullscreen at a supported resolution. Click during playback to return to the 
 Set **Faction icon** in the faction's **Identity** section to use the same image in the editor,
 save lists, and custom game presets.
 
+Use a faction's **Default backgrounds > Victory screen** image to replace the built-in
+victory summary background. A 16:9 image is recommended; leave the field empty to use
+the placeholder. The summary counts completed facilities on intact owned planets and
+shows officers currently held captive, rather than lifetime capture totals.
+
 In the Content Pack Editor, open a faction's **Colors** tab to set its primary
 color, selected menu text color, and individual interface tints. **Reset colors**
 restores the inherited or default colors for that theme.

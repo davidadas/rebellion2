@@ -6,7 +6,9 @@ using System.Threading.Tasks;
 using NUnit.Framework;
 using Rebellion.Game;
 using Rebellion.Game.Factions;
+using Rebellion.Game.Galaxy;
 using Rebellion.Game.Results;
+using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 using UnityEngine;
 
@@ -120,6 +122,83 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Screen
 
             Assert.AreEqual("alliance-defeat", path);
         }
+
+        [Test]
+        public void VictorySummary_CapturesOwnedFinishedFacilitiesAndCurrentCaptives()
+        {
+            GameRoot game = new GameRoot();
+            game.Summary.GalaxySize = GameSize.Small;
+            game.Summary.Difficulty = GameDifficulty.Hard;
+            game.Summary.Seed = -145;
+            game.Summary.CustomSettings = new CustomGameSettings();
+            game.CurrentTick = 99;
+            Faction player = new Faction { InstanceID = "player", DisplayName = "Alliance" };
+            Faction opponent = new Faction { InstanceID = "opponent" };
+            game.GetFactions().Add(player);
+            game.GetFactions().Add(opponent);
+            Planet owned = new Planet
+            {
+                InstanceID = "owned",
+                OwnerInstanceID = player.InstanceID,
+                IsColonized = true,
+                EnergyCapacity = 20,
+            };
+            Planet destroyed = new Planet
+            {
+                InstanceID = "destroyed",
+                OwnerInstanceID = player.InstanceID,
+                IsDestroyed = true,
+            };
+            player.AddOwnedUnit(owned);
+            player.AddOwnedUnit(destroyed);
+            owned.AddChild(Facility("yard", player.InstanceID, BuildingType.ConstructionFacility));
+            owned.AddChild(Facility("training", player.InstanceID, BuildingType.TrainingFacility));
+            owned.AddChild(Facility("shipyard", player.InstanceID, BuildingType.Shipyard));
+            Building unfinished = Facility("unfinished", player.InstanceID, BuildingType.Shipyard);
+            unfinished.ManufacturingStatus = ManufacturingStatus.Building;
+            owned.AddChild(unfinished);
+            Building enemy = Facility("enemy", player.InstanceID, BuildingType.Shipyard);
+            owned.AddChild(enemy);
+            enemy.OwnerInstanceID = opponent.InstanceID;
+            player.AddOwnedUnit(new Officer { IsCaptured = true });
+            player.AddOwnedUnit(
+                new Officer
+                {
+                    IsCaptured = true,
+                    IsKilled = true,
+                    IsEnabled = false,
+                }
+            );
+            opponent.AddOwnedUnit(new Officer { IsCaptured = true });
+            opponent.AddOwnedUnit(new Officer { IsCaptured = true });
+
+            VictorySummary summary = VictorySummary.Capture(
+                game,
+                new VictoryResult { Winner = player, Tick = 42 }
+            );
+
+            Assert.AreEqual("Alliance", summary.Faction);
+            Assert.AreEqual(GameSize.Small, summary.GalaxySize);
+            Assert.AreEqual(GameDifficulty.Hard, summary.Difficulty);
+            Assert.IsTrue(summary.IsCustomGame);
+            Assert.AreEqual(42, summary.Day);
+            Assert.AreEqual(-145, summary.Seed);
+            Assert.AreEqual(1, summary.Planets);
+            Assert.AreEqual(1, summary.ConstructionYards);
+            Assert.AreEqual(1, summary.TrainingFacilities);
+            Assert.AreEqual(1, summary.Shipyards);
+            Assert.AreEqual(1, summary.FriendlyCaptives);
+            Assert.AreEqual(2, summary.OpposingCaptives);
+        }
+
+        private static Building Facility(string id, string owner, BuildingType type) =>
+            new Building
+            {
+                InstanceID = id,
+                OwnerInstanceID = owner,
+                BuildingType = type,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+            };
 
         [Test]
         public void GetHeadquartersDestroyedCutscenePath_HeadquartersLost_ReturnsDefenderMovie()
