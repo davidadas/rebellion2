@@ -1207,6 +1207,7 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
 
         [TestCase(UserGameplayOption.PauseAfterEnemyBombardment)]
         [TestCase(UserGameplayOption.PauseWhenSpaceBattleBegins)]
+        [TestCase(UserGameplayOption.RunInBackground)]
         public void HandleGameplayToggle_OptionClicked_TogglesOption(UserGameplayOption option)
         {
             OptionsMenuView view = OpenAndRender();
