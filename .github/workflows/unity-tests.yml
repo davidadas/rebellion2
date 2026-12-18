@@ -318,7 +318,6 @@ jobs:
     outputs:
       check_id: ${{ steps.plan.outputs.check_id }}
       review_url: ${{ steps.plan.outputs.review_url }}
-      trusted_base_sha: ${{ steps.plan.outputs.trusted_base_sha }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -338,7 +337,6 @@ jobs:
   approve-pr:
     name: Review fork Unity tests
     needs: pr-plan
-    if: needs.pr-plan.outputs.trusted_base_sha == ''
     runs-on: ubuntu-latest
     environment:
       name: Fork PR tests
@@ -370,16 +368,13 @@ jobs:
               checkId: process.env.CHECK_ID });
 
   test-pr:
-    name: Test PR
-    needs: [pr-plan, approve-pr]
-    if: >-
-      !cancelled() && needs.pr-plan.result == 'success' &&
-      (needs.pr-plan.outputs.trusted_base_sha != '' || needs.approve-pr.result == 'success')
+    name: Test reviewed PR
+    needs: approve-pr
     uses: ./.github/workflows/unity-test-runner.yml
     with:
-      base_sha: ${{ needs.pr-plan.outputs.trusted_base_sha || needs.approve-pr.outputs.base_sha }}
+      base_sha: ${{ needs.approve-pr.outputs.base_sha }}
       reviewed_head_sha: ${{ inputs.head_sha }}
-      reviewed_head_repository: ${{ needs.pr-plan.outputs.trusted_base_sha && github.repository || needs.approve-pr.outputs.head_repository }}
+      reviewed_head_repository: ${{ needs.approve-pr.outputs.head_repository }}
       core_only: true
       publish_checks: false
       save_cache: false
@@ -406,7 +401,7 @@ jobs:
         env:
           CHECK_ID: ${{ needs.pr-plan.outputs.check_id }}
           TEST_RESULT: ${{ needs.test-pr.result }}
-          APPROVAL_RESULT: ${{ needs.pr-plan.outputs.trusted_base_sha && 'not required' || needs.approve-pr.result }}
+          APPROVAL_RESULT: ${{ needs.approve-pr.result }}
         with:
           script: |
             const { report } = require('./.github/scripts/pr-tests.cjs');

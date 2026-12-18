@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { parseRequest, requestTests, plan, approve, report } = require('./pr-tests.cjs');
+const { parseRequest, plan, approve, report } = require('./pr-tests.cjs');
 
 const HEAD = '1'.repeat(40);
 const BASE = '2'.repeat(40);
@@ -10,8 +10,8 @@ function fixture() {
   const outputs = {};
   const pull = {
     state: 'open',
-    base: { sha: BASE, repo: { id: 1, full_name: 'owner/game' } },
-    head: { sha: HEAD, ref: 'contributor-feature', repo: { id: 2, full_name: 'contributor/game' } },
+    base: { sha: BASE, repo: { full_name: 'owner/game' } },
+    head: { sha: HEAD, ref: 'contributor-feature', repo: { full_name: 'contributor/game' } },
   };
   const environment = { protection_rules: [{ type: 'required_reviewers', reviewers: [{ type: 'User', reviewer: { id: 1 } }] }] };
   const github = { rest: {
@@ -26,38 +26,6 @@ function fixture() {
     core: { setOutput: (key, value) => { outputs[key] = value; } },
     number: '7', headSha: HEAD, checkId: '23', calls, outputs, pull, environment };
 }
-
-for (const associated of [[], [{ number: 7 }]]) {
-  test(`CI routes the exact open PR with ${associated.length} associated PRs`, async () => {
-    const f = fixture();
-    const run = { head_sha: HEAD, head_branch: f.pull.head.ref, head_repository: { id: 2, owner: { login: 'contributor' } }, pull_requests: associated };
-    f.context.payload = { repository: { default_branch: 'master' }, workflow_run: run };
-    f.github.rest.actions = { createWorkflowDispatch: async input => f.calls.push(input) };
-    f.github.paginate = async (_, params) => {
-      assert.equal(params.head, 'contributor:contributor-feature');
-      assert.equal(params.state, 'open');
-      return [
-        { number: 7, head: f.pull.head },
-        { number: 8, head: { ...f.pull.head, sha: BASE } },
-        { number: 9, head: { ...f.pull.head, repo: { id: 1 } } },
-        { number: 10, head: { ...f.pull.head, ref: 'other-branch' } },
-      ];
-    };
-    await requestTests(f);
-    assert.deepEqual(f.calls, [{ ...f.context.repo, workflow_id: 'unity-tests.yml', ref: 'master',
-      inputs: { pull_request_number: '7', head_sha: HEAD } }]);
-  });
-}
-
-test('only a matching GitHub repository ID permits testing without fork approval', async () => {
-  const f = fixture();
-  f.pull.head.repo = f.pull.base.repo;
-  f.github.rest.repos.getEnvironment = async () => assert.fail('unexpected fork review');
-  await plan(f);
-  assert.equal(f.outputs.trusted_base_sha, BASE);
-  assert.equal(f.calls[0].head_sha, HEAD);
-  assert.equal(f.calls[0].output.title, 'Unity tests queued');
-});
 
 test('dispatch inputs reject malformed numbers and mutable refs', () => {
   for (const number of ['0', '-1', '1;echo hello', '1.1', '9007199254740992', '']) {
@@ -78,7 +46,6 @@ test('planning binds a pending check and review link to the exact PR head', asyn
   assert.equal(f.outputs.check_id, '23');
   assert.equal(f.outputs.review_url, `https://github.com/owner/game/pull/7/commits/${HEAD}`);
   assert.equal(f.outputs.base_sha, undefined);
-  assert.equal(f.outputs.trusted_base_sha, undefined);
 });
 
 test('an absent required-reviewer rule blocks planning without creating a check', async () => {
@@ -135,8 +102,6 @@ test('approval rejects an invalid check before exposing revisions to downstream 
 });
 
 for (const [testResult, approvalResult, conclusion] of [
-  ['success', 'not required', 'success'],
-  ['failure', 'not required', 'failure'],
   ['success', 'success', 'success'],
   ['skipped', 'success', 'failure'],
   ['skipped', 'failure', 'failure'],
