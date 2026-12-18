@@ -926,7 +926,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                     encounter.ConfigureSynchronizedReplica();
                 CombatUnit unit = encounter.GetUnit("ALCS008");
                 var ship = (CapitalShip)unit.Unit;
-                ship.Model.ModelPath = "Pack/triangle";
+                ship.Model = new ShipModel { ModelPath = "Pack/triangle" };
                 ship.Components.Hardpoints.Clear();
                 PresentationDriver driver = new(encounter);
                 yield return PrepareController(encounter, driver, resolver: resolver);
