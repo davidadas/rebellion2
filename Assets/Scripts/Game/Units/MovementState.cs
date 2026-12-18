@@ -225,6 +225,16 @@ namespace Rebellion.Game.Units
         public bool IsComplete() => _nextLeg == null && _ticksElapsed >= _transitTicks;
 
         /// <summary>
+        /// Determines whether dated transit intelligence places the unit at its final destination.
+        /// </summary>
+        /// <param name="currentTick">The current simulation tick.</param>
+        /// <returns>True when the known remaining journey has elapsed since observation.</returns>
+        public bool HasObservedArrival(int currentTick) =>
+            _isObservation
+            && _observedAtTick.HasValue
+            && (long)currentTick - _observedAtTick.Value >= Math.Max(0, TicksRemaining());
+
+        /// <summary>
         /// Gets the time remaining across the running and planned legs.
         /// </summary>
         /// <returns>The number of ticks until final arrival.</returns>

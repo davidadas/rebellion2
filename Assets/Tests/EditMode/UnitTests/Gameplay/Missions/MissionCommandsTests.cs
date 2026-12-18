@@ -6026,6 +6026,82 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(target.InstanceID, ((AbductionMission)mission).TargetOfficerInstanceID);
         }
 
+        [TestCase(SabotageMission.MissionTypeID)]
+        [TestCase(AbductionMission.MissionTypeID)]
+        public void InitiateMission_AssumedArrivedTarget_AllowsMissionButMissingTargetStillFails(
+            string missionTypeID
+        )
+        {
+            (
+                GameRoot game,
+                Planet origin,
+                Planet targetPlanet,
+                Officer participant,
+                Officer target,
+                MissionCommands missions
+            ) = BuildOfficerTargetMissionScene(friendlyTarget: false, capturedTarget: false);
+            IMovable movingTarget = target;
+            if (missionTypeID == SabotageMission.MissionTypeID)
+            {
+                Regiment regiment = EntityFactory.CreateRegiment("regiment", "rebels");
+                regiment.ManufacturingStatus = ManufacturingStatus.Delivering;
+                game.AttachNode(regiment, targetPlanet);
+                movingTarget = regiment;
+            }
+            movingTarget.Movement = TestMovement.Create(transitTicks: 20, ticksElapsed: 15);
+            Faction observer = game.GetFactionByOwnerInstanceID("empire");
+            new FogOfWarRecorder().RecordEspionageSnapshot(
+                observer,
+                targetPlanet,
+                targetPlanet.GetParentOfType<PlanetSector>(),
+                10
+            );
+            game.CurrentTick = 14;
+            FogOfWarQueries visibility = new(game);
+            Planet beforeArrival = visibility
+                .BuildFactionView(observer)
+                .GetChildren<Planet>(recursive: true)
+                .Single(planet => planet.InstanceID == targetPlanet.InstanceID);
+            Assert.IsFalse(
+                new MissionQueries(game).CanCreateMission(
+                    CreateContext(
+                        missionTypeID,
+                        participant,
+                        beforeArrival,
+                        selectedTarget: beforeArrival
+                            .GetChildren<IMovable>(recursive: true)
+                            .Single(unit => unit.InstanceID == movingTarget.InstanceID)
+                    )
+                )
+            );
+            game.DetachNode(movingTarget);
+            game.CurrentTick = 15;
+            Planet arrived = visibility
+                .BuildFactionView(observer)
+                .GetChildren<Planet>(recursive: true)
+                .Single(planet => planet.InstanceID == targetPlanet.InstanceID);
+
+            bool created = missions.InitiateMission(
+                CreateContext(
+                    missionTypeID,
+                    participant,
+                    arrived,
+                    selectedTarget: arrived
+                        .GetChildren<IMovable>(recursive: true)
+                        .Single(unit => unit.InstanceID == movingTarget.InstanceID)
+                )
+            );
+            participant.Movement = null;
+            List<GameResult> results = missions.ProcessMissionTick(game);
+
+            Assert.IsTrue(created);
+            MissionCompletedResult completed = results.OfType<MissionCompletedResult>().Single();
+            Assert.AreEqual(MissionOutcome.Failed, completed.Outcome);
+            Assert.AreEqual(MissionCompletionReason.TargetUnavailable, completed.CompletionReason);
+            Assert.IsEmpty(game.GetSceneNodesByType<Mission>());
+            Assert.IsNotNull(movingTarget.Movement);
+        }
+
         [Test]
         public void InitiateMission_StaleCompletedViewTarget_CreatesMissionFromObservedState()
         {

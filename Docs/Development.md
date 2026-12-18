@@ -24,3 +24,16 @@ The game, local builds, and media-dependent tests require access to `rebellion2-
 
 Keep development media private. Leave copied media, generated prefabs, and generated scenes
 out of Git.
+
+## Intelligence arrival estimates
+
+Units revealed in transit by espionage are assumed to have arrived once their
+reported remaining travel time has elapsed. The faction view then shows their
+normal unit state and permits applicable missions, including against delivered
+units and cargo aboard an arriving fleet. This projection uses each movement's
+original observation time, not a later unrelated planet report.
+
+Saved intelligence and live units remain unchanged. Undated legacy observations
+stay in transit until refreshed, and current visibility takes precedence over
+an inferred arrival. Missions still check the real target when they arrive and
+fail normally if it is absent or unavailable.

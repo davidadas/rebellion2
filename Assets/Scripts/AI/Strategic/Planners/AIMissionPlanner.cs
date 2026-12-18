@@ -908,14 +908,7 @@ namespace Rebellion.AI.Planners
             MovementState movement = ((IMovable)officer)?.GetTransitMovement();
             if (movement == null)
                 return officer;
-            if (!movement.IsObservation || !movement.ObservedAtTick.HasValue)
-                return null;
-
-            int observationAge = Math.Max(
-                0,
-                context.Game.CurrentTick - movement.ObservedAtTick.Value
-            );
-            if (movement.TicksRemaining() > observationAge)
+            if (!movement.HasObservedArrival(context.Game.CurrentTick))
                 return null;
 
             Officer arrived = officer.CreateCopy() as Officer;

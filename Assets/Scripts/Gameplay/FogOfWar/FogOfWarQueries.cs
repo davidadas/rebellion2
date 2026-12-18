@@ -174,7 +174,71 @@ namespace Rebellion.Gameplay
                 factionView.AddChild(viewSector);
             }
 
+            ApplyObservedArrivals(factionView, faction);
             return factionView;
+        }
+
+        /// <summary>
+        /// Projects dated arrivals on copied intelligence without advancing live units or stored reports.
+        /// </summary>
+        /// <param name="view">The completed faction view.</param>
+        /// <param name="faction">The faction receiving the projected arrivals.</param>
+        private void ApplyObservedArrivals(GalaxyMap view, Faction faction)
+        {
+            Dictionary<string, Planet> planets = view.GetChildren<Planet>(recursive: true)
+                .ToDictionary(planet => planet.InstanceID);
+            IMovable[] arrivals = view.GetChildren<IMovable>(recursive: true, includeDisabled: true)
+                .Where(unit => unit.Movement?.HasObservedArrival(_game.CurrentTick) == true)
+                .ToArray();
+            foreach (IMovable unit in arrivals)
+            {
+                MovementState movement = unit.Movement;
+                string destinationID =
+                    movement.NextLeg?.DestinationPlanetInstanceID
+                    ?? movement.DestinationPlanetInstanceID;
+                if (
+                    destinationID != null
+                    && planets.TryGetValue(destinationID, out Planet destination)
+                    && !destination.IsUnexploredView
+                    && unit.GetParent() is Planet previous
+                    && previous.InstanceID != destinationID
+                )
+                {
+                    previous.RemoveChild(unit);
+                    unit.SetParent(null);
+                    Planet liveDestination = _game.GetSceneNodeByInstanceID<Planet>(destinationID);
+                    if (
+                        !IsPlanetVisible(liveDestination, faction)
+                        && !destination
+                            .GetChildren<ISceneNode>(recursive: true, includeDisabled: true)
+                            .Any(existing => existing.InstanceID == unit.InstanceID)
+                    )
+                    {
+                        ISceneNode[] children = destination
+                            .GetChildren(includeDisabled: true)
+                            .Append(unit)
+                            .ToArray();
+                        destination.SetChildren(
+                            children.OfType<Fleet>(),
+                            children.OfType<Officer>(),
+                            children.OfType<Regiment>(),
+                            children.OfType<SpecialForces>(),
+                            children.OfType<Starfighter>(),
+                            children.OfType<Mission>(),
+                            children.OfType<Building>()
+                        );
+                        unit.SetParent(destination);
+                    }
+                }
+                unit.Movement = null;
+                if (
+                    unit is IManufacturable
+                    {
+                        ManufacturingStatus: ManufacturingStatus.Delivering
+                    } delivered
+                )
+                    delivered.ManufacturingStatus = ManufacturingStatus.Complete;
+            }
         }
 
         /// <summary>
@@ -564,7 +628,7 @@ namespace Rebellion.Gameplay
         /// <param name="viewPlanet">The faction-view planet receiving known incoming fleets.</param>
         /// <param name="snapshot">The latest intelligence snapshot, if any.</param>
         /// <param name="faction">The faction whose view is being built.</param>
-        private static void ApplyIncomingFleetIntelligence(
+        private void ApplyIncomingFleetIntelligence(
             Planet viewPlanet,
             PlanetSnapshot snapshot,
             Faction faction
@@ -582,6 +646,7 @@ namespace Rebellion.Gameplay
             foreach (
                 Fleet fleet in snapshot.Fleets.Where(fleet =>
                     fleet.Movement != null
+                    && !fleet.Movement.HasObservedArrival(_game.CurrentTick)
                     && viewPlanet
                         .GetChildren<Fleet>(includeDisabled: true)
                         .All(current => current.InstanceID != fleet.InstanceID)
