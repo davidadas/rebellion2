@@ -31,8 +31,8 @@ namespace Rebellion.Tests.ContentEditor.UI
             replacement.Element("Model")?.Remove();
             replacement.Add(
                 XElement.Parse(
-                    "<Model><LODs><LOD><Scene>Near</Scene></LOD><LOD><Scene>Far</Scene>"
-                        + "<MaxScreenHeight>0.15</MaxScreenHeight></LOD></LODs></Model>"
+                    "<Model><LevelOfDetails><LevelOfDetail><Scene>Near</Scene></LevelOfDetail><LevelOfDetail><Scene>Far</Scene>"
+                        + "<MaxScreenHeight>0.15</MaxScreenHeight></LevelOfDetail></LevelOfDetails></Model>"
                 )
             );
             ship = project.SetXml(

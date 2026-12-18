@@ -1057,7 +1057,7 @@ public sealed class ContentPackEditorProject : IDisposable
         using (
             BeginEdit(
                 weaponBank ? "Add weapon bank"
-                : collection.ItemType == typeof(ShipModelLOD) ? "Add ship detail level"
+                : collection.ItemType == typeof(LevelOfDetail) ? "Add ship detail level"
                 : "Add starting setup entry"
             )
         )
@@ -1289,7 +1289,7 @@ public sealed class ContentPackEditorProject : IDisposable
         using (
             BeginEdit(
                 collection.ItemType == typeof(WeaponBank) ? "Remove weapon bank"
-                : collection.ItemType == typeof(ShipModelLOD) ? "Remove ship detail level"
+                : collection.ItemType == typeof(LevelOfDetail) ? "Remove ship detail level"
                 : "Delete starting setup entry"
             )
         )

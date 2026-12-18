@@ -119,11 +119,11 @@ internal static class ContentPackEditorFieldMetadata
             "The size of the ship model in combat. 1 uses the model's original scale.",
         [(typeof(ShipModel), nameof(ShipModel.HyperspaceVariantOffset))] =
             "Selects a variation of the model's arrival and departure animations.",
-        [(typeof(ShipModelLOD), nameof(ShipModelLOD.Scene))] =
+        [(typeof(LevelOfDetail), nameof(LevelOfDetail.Scene))] =
             "The name of the GLB scene to use at this level.",
-        [(typeof(ShipModelLOD), nameof(ShipModelLOD.MaxScreenHeight))] =
+        [(typeof(LevelOfDetail), nameof(LevelOfDetail.MaxScreenHeight))] =
             "Switch to this level at or below this fraction of the viewport height. Each successive cutoff must be smaller.",
-        [(typeof(ShipModelLOD), nameof(ShipModelLOD.SpritePaths))] =
+        [(typeof(LevelOfDetail), nameof(LevelOfDetail.SpritePaths))] =
             "Squadron images in color order, used when this level has no matching mesh scene.",
         [(typeof(MovementCollisionCylinder), nameof(MovementCollisionCylinder.Diameter))] =
             "The full horizontal width of the cylinder that keeps moving ships apart.",
@@ -928,8 +928,8 @@ internal static class ContentPackEditorFieldMetadata
                     is nameof(ShipModel.BillboardImagePath)
                         or nameof(ShipModel.ConstructionBillboardImagePath)
                 )
-            || field.ContainerType == typeof(ShipModelLOD)
-                && field.MemberName == nameof(ShipModelLOD.SpritePaths)
+            || field.ContainerType == typeof(LevelOfDetail)
+                && field.MemberName == nameof(LevelOfDetail.SpritePaths)
         )
             return ContentPackEditorMediaType.Image;
 

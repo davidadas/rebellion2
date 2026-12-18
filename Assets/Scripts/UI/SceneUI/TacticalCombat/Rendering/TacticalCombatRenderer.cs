@@ -360,7 +360,7 @@ namespace Rebellion.Tactical.Rendering
             public MeshRenderer FighterRenderer { get; set; }
             public Texture2D[] FighterTextures { get; set; }
             public float DetailSize { get; set; }
-            public IReadOnlyList<ShipModelLOD> Levels { get; set; }
+            public IReadOnlyList<LevelOfDetail> Levels { get; set; }
             public Transform[] ModelDetails { get; set; }
             public List<AnimationState> ModelAnimations { get; set; }
             public Dictionary<Hardpoint, TacticalCombatTurret> Turrets { get; set; }

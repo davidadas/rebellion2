@@ -15,7 +15,7 @@ namespace Rebellion.Tactical.Rendering
         /// <param name="height">The projected size as a fraction of the viewport height.</param>
         /// <param name="highDetail">Whether the highest level is available.</param>
         /// <returns>The selected artwork index.</returns>
-        public static int Select(IReadOnlyList<ShipModelLOD> levels, float height, bool highDetail)
+        public static int Select(IReadOnlyList<LevelOfDetail> levels, float height, bool highDetail)
         {
             if (levels is not { Count: > 1 })
                 return 0;
