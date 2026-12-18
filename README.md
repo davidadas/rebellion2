@@ -66,12 +66,13 @@ combat, including multiplayer combat, remain in development.
 | Campaign AI | 100% |
 | Customizable campaigns | 100% |
 | Saved games and settings | 100% |
-| 3D tactical combat | 0% |
-| 3D tactical combat UI | 0% |
-| 3D tactical combat AI | 0% |
-| Multiplayer campaign | 100% |
-| 3D tactical combat multiplayer | 0% |
+| * 3D tactical combat | 100% |
+| * 3D tactical combat UI | 100% |
+| * 3D tactical combat AI | 100% |
+| Multiplayer | 100% |
 | Modding tools | 70% |
+
+\* This refers only to the original game's 3D combat. Note that the long term plan is to overhaul this and replace it with a more modernized RTS experience.
 
 ## Documentation
 
