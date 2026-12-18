@@ -140,6 +140,11 @@ public sealed class MissionsWindowView : MonoBehaviour, IPointerClickHandler
     internal event Action<MissionsWindowView, int, PointerEventData> MissionReleased;
 
     /// <summary>
+    /// Occurs when a pointer drop is received by the participant.
+    /// </summary>
+    internal event Action<MissionsWindowView, int, PointerEventData> ParticipantDropped;
+
+    /// <summary>
     /// Occurs when the participant is pressed.
     /// </summary>
     internal event Action<MissionsWindowView, int, PointerEventData> ParticipantPressed;
@@ -524,6 +529,7 @@ public sealed class MissionsWindowView : MonoBehaviour, IPointerClickHandler
                 participantsScrollArea.ContentRoot
             );
             row.name = $"MissionParticipantRow{participantRowViews.Count}";
+            row.Dropped += HandleParticipantRowDropped;
             row.Pressed += HandleParticipantRowPressed;
             row.Released += HandleParticipantRowReleased;
             participantRowViews.Add(row);
@@ -590,6 +596,15 @@ public sealed class MissionsWindowView : MonoBehaviour, IPointerClickHandler
             ParticipantPressed?.Invoke(this, row.Index, eventData);
     }
 
+    private void HandleParticipantRowDropped(
+        MissionParticipantRowView row,
+        PointerEventData eventData
+    )
+    {
+        if (row != null)
+            ParticipantDropped?.Invoke(this, row.Index, eventData);
+    }
+
     /// <summary>
     /// Forwards a participant-row release with its stable visual index.
     /// </summary>
@@ -631,6 +646,7 @@ public sealed class MissionsWindowView : MonoBehaviour, IPointerClickHandler
             if (row == null)
                 continue;
 
+            row.Dropped -= HandleParticipantRowDropped;
             row.Pressed -= HandleParticipantRowPressed;
             row.Released -= HandleParticipantRowReleased;
         }

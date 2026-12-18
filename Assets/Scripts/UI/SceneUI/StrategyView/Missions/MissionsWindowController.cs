@@ -178,6 +178,7 @@ public sealed class MissionsWindowController : IStrategyContextMenuProvider, ICo
         view.MissionDropped += HandleMissionDropped;
         view.MissionPressed += HandleMissionPressed;
         view.MissionReleased += HandleMissionReleased;
+        view.ParticipantDropped += HandleParticipantDropped;
         view.ParticipantPressed += HandleParticipantPressed;
         view.ParticipantReleased += HandleParticipantReleased;
         view.SurfaceClicked += HandleSurfaceClicked;
@@ -603,6 +604,16 @@ public sealed class MissionsWindowController : IStrategyContextMenuProvider, ICo
             TrySelectParticipantTarget(view, index);
     }
 
+    private void HandleParticipantDropped(
+        MissionsWindowView view,
+        int index,
+        PointerEventData eventData
+    )
+    {
+        if (eventData?.button == PointerEventData.InputButton.Left)
+            TrySelectParticipantTarget(view, index);
+    }
+
     /// <summary>
     /// Routes a Missions surface click into planet-level targeting.
     /// </summary>
@@ -646,6 +657,7 @@ public sealed class MissionsWindowController : IStrategyContextMenuProvider, ICo
         view.MissionDropped -= HandleMissionDropped;
         view.MissionPressed -= HandleMissionPressed;
         view.MissionReleased -= HandleMissionReleased;
+        view.ParticipantDropped -= HandleParticipantDropped;
         view.ParticipantPressed -= HandleParticipantPressed;
         view.ParticipantReleased -= HandleParticipantReleased;
         view.SurfaceClicked -= HandleSurfaceClicked;

@@ -31,6 +31,11 @@ public sealed class MissionParticipantRowView : MonoBehaviour
     private bool hasEntitySlotRect;
 
     /// <summary>
+    /// Occurs when a pointer drop is received by the participant.
+    /// </summary>
+    internal event Action<MissionParticipantRowView, PointerEventData> Dropped;
+
+    /// <summary>
     /// Occurs when the control is released.
     /// </summary>
     internal event Action<MissionParticipantRowView, PointerEventData> Released;
@@ -77,6 +82,7 @@ public sealed class MissionParticipantRowView : MonoBehaviour
     /// </summary>
     private void BindPointerGestures()
     {
+        pointerGestures.Dropped += HandleDropped;
         pointerGestures.Pressed += HandlePressed;
         pointerGestures.Released += HandleReleased;
     }
@@ -89,8 +95,14 @@ public sealed class MissionParticipantRowView : MonoBehaviour
         if (pointerGestures == null)
             return;
 
+        pointerGestures.Dropped -= HandleDropped;
         pointerGestures.Pressed -= HandlePressed;
         pointerGestures.Released -= HandleReleased;
+    }
+
+    private void HandleDropped(PointerEventData eventData)
+    {
+        Dropped?.Invoke(this, eventData);
     }
 
     /// <summary>

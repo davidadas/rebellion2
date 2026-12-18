@@ -14,6 +14,7 @@ using Rebellion.Gameplay;
 using Rebellion.PlayerRequests;
 using Rebellion.SceneGraph;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using GalaxyPlanetSector = Rebellion.Game.Galaxy.PlanetSector;
 
@@ -440,6 +441,100 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Windows
             };
 
             AssertEnemyFleetUnitDropOpensMission(target);
+        }
+
+        [Test]
+        public void DragOntoEnemyOfficerOnMission_OpensMissionCreateWindow()
+        {
+            DiplomacyMission mission = new DiplomacyMission
+            {
+                InstanceID = "enemy-mission",
+                OwnerInstanceID = _opponentFactionId,
+            };
+            Officer target = new Officer
+            {
+                InstanceID = "target-officer",
+                OwnerInstanceID = _opponentFactionId,
+                DisplayName = "Target Officer",
+            };
+            _game.AttachNode(mission, _destination.Planet);
+            _game.AttachNode(target, mission);
+
+            FactionThemes themes = new FactionThemes();
+            foreach (FactionTheme theme in TestContent.Data.FactionThemes)
+                themes.Add(theme);
+            themes.Add(new FactionTheme { FactionInstanceID = _opponentFactionId });
+            _uiContext = TestContent.CreateUIContext(
+                _game,
+                new FactionThemeLibrary(themes),
+                new EncyclopediaCatalog(Array.Empty<EncyclopediaEntry>())
+            );
+            TargetingController targeting = new TargetingController();
+            MissionsWindowController missions = new MissionsWindowController(
+                () => _uiContext,
+                _ => null,
+                targeting,
+                _windowLayer,
+                _windowManager,
+                (x, y) => new Vector2Int(x, y),
+                () => { }
+            );
+            missions.Initialize(new MissionCreateActions());
+            UIWindow missionsWindow = missions.Open(_destination, 0, 0, out _);
+            Assert.IsTrue(
+                _windowManager.TryGetWindowView(missionsWindow, out MissionsWindowView view)
+            );
+            missions.RenderWindow(view, missionsWindow, true);
+            MissionParticipantRowView row = view.GetComponentsInChildren<MissionParticipantRowView>(
+                    true
+                )
+                .Single(item => item.gameObject.activeSelf);
+            UIComponentTestHelper.InvokeLifecycle(row, "Awake");
+
+            Texture2D texture = new Texture2D(1, 1);
+            try
+            {
+                StrategyWindowItemDragController drag = new StrategyWindowItemDragController(
+                    targeting,
+                    new DragController(5),
+                    _ => Array.Empty<ISceneNode>(),
+                    ResolveNoPreview,
+                    _ => null,
+                    _controller
+                );
+                drag.StartCandidate(
+                    _officer,
+                    DragPreviewTestFactory.Create(texture, 20, 20, 0, 0),
+                    0,
+                    0
+                );
+                Assert.AreEqual(
+                    StrategyWindowItemDragStartResult.SourceDragStarted,
+                    drag.TryStartMoveDragFromCandidate(5, 0)
+                );
+
+                row.GetComponent<UIPointerGestureRelay>()
+                    .OnDrop(
+                        new PointerEventData(null) { button = PointerEventData.InputButton.Left }
+                    );
+                Assert.IsTrue(drag.TryHandleSourceDragPointerUp(null, 10, 10));
+
+                UIWindow window = _windowManager.Windows.Single(item => item.Modal);
+                Assert.IsTrue(
+                    _windowManager.TryGetWindowView(window, out MissionCreateWindowView missionView)
+                );
+                Assert.AreEqual("MissionCreateWindow-Target Officer", missionView.name);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(texture);
+            }
+
+            static bool ResolveNoPreview(UIWindow window, int x, int y, out DragPreview preview)
+            {
+                preview = null;
+                return false;
+            }
         }
 
         [Test]
@@ -1307,12 +1402,23 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Windows
                 .onClick.Invoke();
         }
 
-        private sealed class MissionCreateActions : IMissionCreateWindowActions
+        private sealed class MissionCreateActions
+            : IMissionCreateWindowActions,
+                IMissionsWindowActions
         {
             /// <summary>
             /// Opens mission create info.
             /// </summary>
             public void OpenMissionCreateInfo() { }
+
+            public void OpenAbortMissionConfirmWindow(
+                UIWindow sourceWindow,
+                string missionInstanceId
+            ) { }
+
+            public void OpenMissionsStatus(StrategyStatusTarget target) { }
+
+            public void OpenMissionsInfo(StrategyStatusTarget target) { }
         }
     }
 }
