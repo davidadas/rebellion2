@@ -3,7 +3,7 @@
 An open-source remake of the 1998 strategy game *Star Wars: Rebellion*, built with Unity and the
 improvements we have always wanted.
 
-<img width="3770" height="2110" alt="Rebellion 2 strategy view" src="https://github.com/user-attachments/assets/f3b454e3-aa88-4363-b8ba-19d2447acb2e" />
+<img width="3840" height="2160" alt="readme-main-menu" src="https://github.com/user-attachments/assets/3c55d6a7-cf64-4d92-bbf7-317739c0ad4b" />
 
 ## Download
 
