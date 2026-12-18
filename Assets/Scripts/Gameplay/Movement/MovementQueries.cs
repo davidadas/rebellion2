@@ -1282,7 +1282,7 @@ namespace Rebellion.Gameplay
 
         /// <summary>
         /// Returns whether a unit can cross interplanetary space under its own power.
-        /// A fleet needs a working hyperdrive and cannot include a ready ship with disabled drives.
+        /// A fleet needs a working hyperdrive on every completed ship accompanying it.
         /// </summary>
         /// <param name="unit">The unit attempting to travel.</param>
         /// <returns>True when the unit has a valid interplanetary movement source.</returns>
@@ -1318,8 +1318,12 @@ namespace Rebellion.Gameplay
             )
                 return true;
 
-            // Ships designed without a drive rating retain the strategic travel fallback.
-            return !HasDisabledHyperdrives(unit);
+            return unit switch
+            {
+                CapitalShip ship => ship.GetOperationalHyperdrive() > 0,
+                Fleet fleet => CanFleetTravel(fleet, requireWorkingHyperdrive: false),
+                _ => !HasDisabledHyperdrives(unit),
+            };
         }
 
         /// <summary>
@@ -1333,13 +1337,15 @@ namespace Rebellion.Gameplay
             {
                 CapitalShip ship => HasDisabledHyperdrives(ship.Components),
                 Starfighter fighter => HasDisabledHyperdrives(fighter.Components),
-                Fleet fleet => !CanFleetTravel(fleet, requireWorkingHyperdrive: false),
+                Fleet fleet => fleet
+                    .GetOperationalCapitalShips()
+                    .Any(ship => HasDisabledHyperdrives(ship.Components)),
                 _ => false,
             };
         }
 
         /// <summary>
-        /// Checks that no ready ship has lost every rated drive.
+        /// Checks that every completed ship accompanying the fleet has a working drive.
         /// </summary>
         /// <param name="fleet">The fleet attempting to travel.</param>
         /// <param name="requireWorkingHyperdrive">Whether the fleet needs a rated drive of its own.</param>
@@ -1347,13 +1353,16 @@ namespace Rebellion.Gameplay
         internal static bool CanFleetTravel(Fleet fleet, bool requireWorkingHyperdrive)
         {
             bool hasWorkingHyperdrive = false;
-            foreach (CapitalShip ship in fleet.GetOperationalCapitalShips())
+            foreach (CapitalShip ship in fleet.GetChildren<CapitalShip>())
             {
-                int hyperdrive = ship.GetOperationalHyperdrive();
                 if (
-                    hyperdrive == 0
-                    && ship.Components.GetHyperdriveRating(operationalOnly: false) > 0
+                    ship.ManufacturingStatus != ManufacturingStatus.Complete
+                    || ship.Movement != null
                 )
+                    continue;
+
+                int hyperdrive = ship.GetOperationalHyperdrive();
+                if (hyperdrive <= 0)
                     return false;
 
                 if (hyperdrive > 0 && ship.CurrentHullStrength > 0)

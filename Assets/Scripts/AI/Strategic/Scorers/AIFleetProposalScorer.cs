@@ -32,6 +32,7 @@ namespace Rebellion.AI.Scorers
                     or AIClearFleetOrderProposal
                     or AIFleetDefenseProposal
                     or AIFleetRoleProposal
+                    or AIFleetStationSeparationProposal
                     or AITransferUnitProposal
                     or AIOfficerCommandProposal;
         }
@@ -76,6 +77,7 @@ namespace Rebellion.AI.Scorers
                 AIClearFleetOrderProposal => 0,
                 AIFleetDefenseProposal defenseProposal => ScoreDefense(context, defenseProposal),
                 AIFleetRoleProposal => 0,
+                AIFleetStationSeparationProposal => 0,
                 AITransferUnitProposal transferProposal => ScoreUnitTransfer(
                     context,
                     transferProposal
