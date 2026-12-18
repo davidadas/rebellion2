@@ -427,6 +427,25 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Missions
             Assert.IsNull(_closedWindow);
         }
 
+        [Test]
+        public void TrySubmitActiveWindow_ActiveMissionWindow_SubmitsMission()
+        {
+            TaskCompletionSource<PlayerRequestOutcome> completion = new();
+            RecordingPlayerRequestDispatcher dispatcher = new(_ => completion.Task);
+            _controller = CreateController(dispatcher);
+            _controller.Initialize(_actions);
+            OpenWindow(out _);
+
+            Assert.IsTrue(_controller.TrySubmitActiveWindow());
+            Assert.AreEqual(1, dispatcher.Requests.Count);
+        }
+
+        [Test]
+        public void TrySubmitActiveWindow_NoMissionWindow_ReturnsFalse()
+        {
+            Assert.IsFalse(_controller.TrySubmitActiveWindow());
+        }
+
         /// <summary>
         /// Creates controller.
         /// </summary>

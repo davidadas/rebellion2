@@ -73,13 +73,16 @@ namespace Rebellion.Tests.AI.Fleets
             Assert.AreSame(donor, proposal.Unit.GetParent());
         }
 
-        [TestCase(false, false, true)]
-        [TestCase(false, true, false)]
-        [TestCase(true, false, true)]
-        [TestCase(true, true, false)]
+        [TestCase(false, false, false, true)]
+        [TestCase(false, true, false, false)]
+        [TestCase(false, false, true, false)]
+        [TestCase(true, false, false, true)]
+        [TestCase(true, true, false, false)]
+        [TestCase(true, false, true, false)]
         public void Execute_RemoteAttackReinforcement_RequiresWorkingDrive(
             bool remote,
             bool disabled,
+            bool noInstalledDrive,
             bool allowed
         )
         {
@@ -119,7 +122,9 @@ namespace Rebellion.Tests.AI.Fleets
             if (disabled)
                 foreach (var drive in ship.Hyperdrives)
                     drive.CurrentHealth = 0;
-            Assert.AreEqual(!disabled, ship.GetOperationalHyperdrive() > 0);
+            if (noInstalledDrive)
+                ship.Hyperdrive = 0;
+            Assert.AreEqual(!disabled && !noInstalledDrive, ship.GetOperationalHyperdrive() > 0);
             game.AttachNode(
                 AITestSceneBuilder.CreateCapitalShip("anchor", empire.InstanceID, 1),
                 sourceFleet

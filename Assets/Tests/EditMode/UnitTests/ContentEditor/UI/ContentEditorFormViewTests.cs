@@ -27,12 +27,21 @@ namespace Rebellion.Tests.ContentEditor.UI
         private string folder;
         private ContentPackEditorProject project;
         private ContentAssets assets;
-        private ContentAssets ownedAssets;
+        private ContentAssets fixtureAssets;
         private GameObject canvas;
         private ContentPackEditorRecord selectedRecord;
         private ContentEditorTreeNode selectedPage;
         private string section;
         private ContentEditorFormView view;
+
+        /// <summary>
+        /// Releases the textures and sprites loaded by this fixture.
+        /// </summary>
+        [OneTimeTearDown]
+        public void ReleaseFixtureAssets()
+        {
+            fixtureAssets?.Dispose();
+        }
 
         /// <summary>
         /// Creates independent document inputs without opening the editor window.
@@ -45,7 +54,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 "editor-form-" + Guid.NewGuid().ToString("N")
             );
             project = ContentEditorTestData.CreateProject(folder, TestContent.Pack);
-            assets = TestContent.Assets;
+            assets = fixtureAssets ??= new ContentAssets(TestContent.Pack.FileResolver);
             section = "General";
             selectedRecord = null;
             selectedPage = null;
@@ -78,7 +87,8 @@ namespace Rebellion.Tests.ContentEditor.UI
         {
             if (canvas != null)
                 UnityEngine.Object.DestroyImmediate(canvas);
-            ownedAssets?.Dispose();
+            if (assets != fixtureAssets)
+                assets?.Dispose();
             if (Directory.Exists(folder))
                 Directory.Delete(folder, true);
         }
@@ -2539,7 +2549,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             exit.SetElementValue(nameof(MainMenuControlLayout.ImagePath), null);
             exit.SetElementValue(nameof(MainMenuControlLayout.AnimationImagePath), animationPath);
             project.SetDocumentText(page.Record.Catalog.Document, document.ToString());
-            assets = ownedAssets = new ContentAssets(project.CreateResolver());
+            assets = new ContentAssets(project.CreateResolver());
             navigation.Render(project.GetCatalogs());
 
             SelectPage(navigation.Find(ContentEditorMainMenuSettings.PageKey));
@@ -3475,7 +3485,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 2,
                 "Distant"
             );
-            assets = ownedAssets = new ContentAssets(
+            assets = new ContentAssets(
                 new ContentFileResolver(
                     TestContent.Pack.ContentRootPath,
                     folder,
@@ -3992,7 +4002,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             UnityEngine.Object.DestroyImmediate(icon);
             project.SetField(trait.GetField("DisplayName"), "Seat Of Power");
             project.SetField(trait.GetField("DisplayImagePath"), address);
-            assets = ownedAssets = new ContentAssets(project.CreateResolver());
+            assets = new ContentAssets(project.CreateResolver());
 
             SelectRecord(trait);
 

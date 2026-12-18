@@ -15,6 +15,7 @@ using Rebellion.Game.Galaxy;
 using Rebellion.Game.Research;
 using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
+using Rebellion.Gameplay;
 using Rebellion.Tests.AI.Helpers;
 
 namespace Rebellion.Tests.AI.Fleets
@@ -538,6 +539,41 @@ namespace Rebellion.Tests.AI.Fleets
 
             Assert.AreEqual(expected, proposals.Any(proposal => proposal.Unit == spare));
             Assert.AreSame(order, donor.Order);
+        }
+
+        [Test]
+        public void Plan_MixedFleet_SeparatesStationAndPreservesMobileShips()
+        {
+            GameRoot game = AITestSceneBuilder.CreateGame(out Faction empire, out _);
+            PlanetSector sector = AITestSceneBuilder.AddSector(game, "system");
+            Planet planet = AITestSceneBuilder.AddPlanet(game, sector, "owned", empire.InstanceID);
+            Fleet fleet = AddBattleFleet(game, planet, empire.InstanceID, "fleet");
+            CapitalShip mobile = fleet.GetChildren<CapitalShip>().Single();
+            CapitalShip station = AITestSceneBuilder.CreateCapitalShip(
+                "station",
+                empire.InstanceID
+            );
+            station.Hyperdrive = 0;
+            game.AttachNode(station, fleet);
+            AITurnContext context = AITestSceneBuilder.CreateContext(game, empire);
+
+            List<AIProposal> proposals = new AIFleetPlanner().Plan(context);
+            AIFleetStationSeparationProposal proposal = proposals
+                .OfType<AIFleetStationSeparationProposal>()
+                .Single(item => item.Fleet == fleet);
+            Assert.IsFalse(MovementQueries.CanTravelBetweenPlanets(fleet));
+            Assert.IsTrue(proposal.CanExecute(context));
+            context.AddProposals(proposals);
+            new AIScoringPhase().Execute(context);
+            context.SetSelectedProposals(new AISelectionPhase().Select(context));
+            CollectionAssert.Contains(context.SelectedProposals, proposal);
+            new AIExecutionPhase().Execute(context);
+
+            Assert.AreSame(fleet, mobile.GetParent());
+            Assert.AreNotSame(fleet, station.GetParent());
+            Assert.AreSame(planet, station.GetParentOfType<Planet>());
+            Assert.IsTrue(MovementQueries.CanTravelBetweenPlanets(fleet));
+            Assert.IsFalse(proposal.CanExecute(context));
         }
 
         [Test]
@@ -2866,19 +2902,20 @@ namespace Rebellion.Tests.AI.Fleets
                     TargetPlanetId = headquarters.InstanceID,
                 };
             AITurnContext context = AITestSceneBuilder.CreateContext(game, empire);
-            Assert.AreEqual(!stranded, context.StrategicPlan.CanFleetDepart(nearFleet));
+            bool immobile = stranded || driveRating <= 0;
+            Assert.AreEqual(!immobile, context.StrategicPlan.CanFleetDepart(nearFleet));
 
             AIFleetDefenseProposal proposal = new AIFleetPlanner()
                 .Plan(context)
                 .OfType<AIFleetDefenseProposal>()
                 .Single();
 
-            Assert.AreSame(stranded ? farFleet : nearFleet, proposal.Fleet);
+            Assert.AreSame(immobile ? farFleet : nearFleet, proposal.Fleet);
             Assert.AreSame(headquarters, proposal.TargetPlanet);
             Assert.IsTrue(proposal.CanSelect(context));
             proposal.Execute(context);
             Assert.IsNotNull(proposal.Fleet.Movement);
-            if (stranded)
+            if (immobile)
                 Assert.IsNull(nearFleet.Movement);
         }
 

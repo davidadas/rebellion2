@@ -287,6 +287,26 @@ public sealed class MissionCreateWindowController
     }
 
     /// <summary>
+    /// Submits the active Mission Create window as if its OK button was pressed.
+    /// </summary>
+    /// <returns>True when the active window is a Mission Create window and the key was consumed.</returns>
+    public bool TrySubmitActiveWindow()
+    {
+        UIWindow window = windowManager.ActiveWindow;
+        if (
+            window == null
+            || !windowManager.CanInteractWithWindow(window)
+            || !windowManager.TryGetWindowView(window, out MissionCreateWindowView view)
+            || !sessions.TryGetValue(view, out MissionCreateWindowSession session)
+        )
+            return false;
+
+        if (session.Agents.Count > 0)
+            HandleConfirmRequested(view);
+        return true;
+    }
+
+    /// <summary>
     /// Subscribes to one authored Mission Create view exactly once.
     /// </summary>
     /// <param name="view">The Mission Create view to bind.</param>

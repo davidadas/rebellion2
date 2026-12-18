@@ -756,6 +756,37 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu
         }
 
         [Test]
+        public void Initialize_DuplicateStartingIntelligenceProfiles_UsesFirstAndDeduplicates()
+        {
+            GameSummary launched = null;
+            summary.CustomSettings = new CustomGameSettings
+            {
+                GenerationConfig = TestContent.Data.GenerationConfig.CreateCopy(),
+            };
+            summary.CustomSettings.GenerationConfig.StartingIntelligence =
+                new List<StartingIntelligenceProfile>
+                {
+                    null,
+                    new() { Difficulty = GameDifficulty.Easy, RevealAgents = false },
+                    new() { Difficulty = GameDifficulty.Easy, RevealAgents = true },
+                };
+            view.StartRequested += (_, configured) => launched = configured;
+
+            view.Initialize(TestContent.Pack, summary, optionsPrefab, null);
+            ApplyButton().onClick.Invoke();
+
+            IReadOnlyList<StartingIntelligenceProfile> profiles = launched
+                .CustomSettings
+                .GenerationConfig
+                .StartingIntelligence;
+            Assert.AreEqual(3, profiles.Count);
+            Assert.AreEqual(3, profiles.Select(profile => profile.Difficulty).Distinct().Count());
+            Assert.IsFalse(
+                profiles.Single(profile => profile.Difficulty == GameDifficulty.Easy).RevealAgents
+            );
+        }
+
+        [Test]
         public void RestoreDefaults_StartingIntelligence_RestoresPackSettings()
         {
             GameSummary launched = null;

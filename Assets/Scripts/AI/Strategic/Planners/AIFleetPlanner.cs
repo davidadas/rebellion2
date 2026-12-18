@@ -55,6 +55,13 @@ namespace Rebellion.AI.Planners
 
             foreach (Fleet fleet in context.Assessment.OwnedFleets)
             {
+                AIFleetStationSeparationProposal separation = new(fleet);
+                if (separation.CanSelect(context))
+                {
+                    proposals.Add(separation);
+                    continue;
+                }
+
                 if (!context.IsDecisionTick && fleet.Order == null)
                     continue;
 

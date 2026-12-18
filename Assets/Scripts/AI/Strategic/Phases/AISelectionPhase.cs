@@ -290,6 +290,7 @@ namespace Rebellion.AI.Phases
                     or AIColonizationCampaignProposal
                     or AIOrbitalEngagementProposal
                     or AIFleetRoleProposal
+                    or AIFleetStationSeparationProposal
                     or AITransferUnitProposal
                     or AIOfficerCommandProposal;
         }

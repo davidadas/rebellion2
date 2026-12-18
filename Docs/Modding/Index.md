@@ -283,6 +283,12 @@ Open a faction's **Messages** tab to find and edit its starting messages.
 In **Galaxy > Map markers**, choose a theme to edit the galaxy stars, unexplored marker, and
 faction headquarters badge. Find mission and research artwork under **Missions**.
 
+### Capital ship mobility
+
+Completed capital ships need an operational hyperdrive to travel between planets. Ships
+without a hyperdrive can still be delivered to their assigned destination after construction
+and transferred between fleets at that planet.
+
 ### Unit artwork
 
 In **Artwork**, the **Messages and encyclopedia** section holds the two 1800 × 900 images.

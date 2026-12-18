@@ -46,7 +46,7 @@ namespace Rebellion.Content
         /// <param name="names">The optional model's scene names in index order.</param>
         /// <param name="defaultIndex">The model's default scene index, if declared.</param>
         /// <returns>The chosen artwork in near-to-far order.</returns>
-        internal static (int? SceneIndex, IReadOnlyList<string> Sprites)[] SelectDetails(
+        public static (int? SceneIndex, IReadOnlyList<string> Sprites)[] SelectDetails(
             ShipModel model,
             bool allowSprites,
             IReadOnlyList<string> names = null,

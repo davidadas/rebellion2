@@ -56,13 +56,14 @@ namespace Rebellion.Tests.ContentEditor.UI
                 dialog.GetComponentsInChildren<TMP_Text>().Select(label => label.text),
                 Does.Contain("Remove LOD 1?")
             );
-            Assert.That(ship.Element.Descendants("LOD").Count(), Is.EqualTo(2));
+            Assert.That(ship.Element.Descendants("LevelOfDetail").Count(), Is.EqualTo(2));
             dialog
                 .GetComponentsInChildren<Button>()
                 .Single(button => button.GetComponentInChildren<TMP_Text>().text == "Remove level")
                 .onClick.Invoke();
             Assert.That(
-                ship.Element.Descendants("LOD").Select(level => (string)level.Element("Scene")),
+                ship.Element.Descendants("LevelOfDetail")
+                    .Select(level => (string)level.Element("Scene")),
                 Is.EqualTo(new[] { "Near" })
             );
         }

@@ -1259,6 +1259,11 @@ public sealed class StrategyController
             if (targetingController.IsTargeting)
                 HandleTargetingSubmit();
             else if (
+                missionCreateWindowController?.TrySubmitActiveWindow() == true
+                || constructionWindowController?.TrySubmitActiveWindow() == true
+            )
+                dirty = true;
+            else if (
                 ChatAvailable
                 && !strategyWindowManager.HasModalWindow()
                 && _appInputController?.ShortcutsSuppressed != true
