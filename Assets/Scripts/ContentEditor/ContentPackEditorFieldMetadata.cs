@@ -23,6 +23,8 @@ internal static class ContentPackEditorFieldMetadata
     {
         [(typeof(ShipComponent), nameof(ShipComponent.Health))] =
             "The part's health when fully repaired. A part at zero health is disabled.",
+        [(typeof(ShipComponent), nameof(ShipComponent.DisableBehavior))] =
+            "Choose whether this part can go offline during battle and whether it stays damaged afterward.",
         [(typeof(ShipComponent), nameof(ShipComponent.Targetable))] =
             "Reserved for attacks that can target individual parts.",
         [(typeof(ShipComponent), nameof(ShipComponent.ModelPath))] =

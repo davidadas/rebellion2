@@ -94,6 +94,7 @@ namespace Rebellion.Tactical
 
         /// <summary>
         /// Initializes the detached participant with its tactical registration and ship equipment.
+        /// Equipment enters with its campaign damage and squadrons retain their current size.
         /// </summary>
         /// <param name="unit">The battle participant being evaluated or updated.</param>
         /// <param name="side">The side identified by the encounter.</param>
@@ -103,8 +104,11 @@ namespace Rebellion.Tactical
             BaseSceneNode battleUnit = unit.Unit;
             CapitalShip ship = battleUnit as CapitalShip;
             Starfighter fighter = battleUnit as Starfighter;
-
             bool isFighter = fighter != null;
+            ShipComponentCollection equipment = isFighter ? fighter.Components : ship.Components;
+            foreach (ShipComponent part in equipment.EnumerateComponents())
+                part.CurrentHealth = part.GetCampaignHealth(isFighter);
+
             bool isBattleStation = ship?.CanDestroyPlanets == true;
             bool isUnderConstruction =
                 isBattleStation && ship.ManufacturingStatus != ManufacturingStatus.Complete;
@@ -137,7 +141,7 @@ namespace Rebellion.Tactical
                 tractorBeamPower,
                 damageControl
             );
-            if (!isFighter)
+            if (unit.ReceivesComponentDamage)
             {
                 // Existing weapon damage does not seed repair work; later weapon hits add events.
                 unit.DamageEventCount =

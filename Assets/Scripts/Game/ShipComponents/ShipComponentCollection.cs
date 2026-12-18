@@ -89,6 +89,22 @@ namespace Rebellion.Game.ShipComponents
         }
 
         /// <summary>
+        /// Reads the first rated drive available for campaign travel.
+        /// </summary>
+        /// <param name="isStarfighter">Whether the equipment belongs to a squadron.</param>
+        /// <returns>The surviving primary or backup rating, or zero.</returns>
+        internal int GetCampaignHyperdriveRating(bool isStarfighter)
+        {
+            foreach (ShipComponent part in Items)
+                if (
+                    part is Hyperdrive { Rating: > 0 } drive
+                    && (drive.GetCampaignHealth(isStarfighter) ?? drive.Health) > 0
+                )
+                    return drive.Rating;
+            return 0;
+        }
+
+        /// <summary>
         /// Reads one drive in authored order.
         /// </summary>
         /// <param name="index">The zero-based drive slot.</param>

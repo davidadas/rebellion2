@@ -91,7 +91,7 @@ namespace Rebellion.AI.Proposals
 
             if (currentPlanet?.InstanceID != TargetPlanet.InstanceID)
             {
-                if (!context.StrategicPlan.CanFleetDepart(Fleet))
+                if (!context.StrategicPlan.CanPrepareFleetDeparture(Fleet))
                     return;
 
                 if (context.Assessment.GetStrongestHostileFleetStrength(knownTarget) <= 0)
@@ -104,7 +104,11 @@ namespace Rebellion.AI.Proposals
                 }
 
                 Fleet.Order.Status = FleetOrderStatus.Readying;
-                context.Movement?.RequestMove(Fleet, TargetPlanet);
+                if (
+                    context.Movement != null
+                    && AIFleetMovement.PrepareDeparture(context, Fleet, TargetPlanet)
+                )
+                    context.Movement.RequestMove(Fleet, TargetPlanet);
                 return;
             }
 
@@ -213,7 +217,7 @@ namespace Rebellion.AI.Proposals
 
             return Fleet.Movement == null
                 && !Fleet.IsInCombat
-                && context.StrategicPlan.CanFleetDepart(Fleet)
+                && context.StrategicPlan.CanPrepareFleetDeparture(Fleet)
                 && context.GetAttackArrivalTicks(Fleet, knownTarget)
                     <= context.Game.Config.AI.FleetDeployment.LocalAttackMaximumTravelTicks
                 && context.Assessment.GetStrongestHostileFleetStrength(knownTarget) > 0

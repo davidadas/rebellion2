@@ -170,7 +170,7 @@ namespace Rebellion.AI.Planners
                 .Assessment.OwnedFleets.Where(fleet =>
                     fleet.Order?.OrderType == FleetOrderType.Defend
                     && fleet.Order.TargetPlanetId == headquarters.InstanceID
-                    && MovementQueries.CanStartTravel(fleet, headquarters)
+                    && context.CanPlanFleetTravel(fleet, headquarters)
                 )
                 .OrderByDescending(context.Assessment.GetFleetCombatValue)
                 .ThenBy(fleet => fleet.InstanceID)
@@ -306,7 +306,7 @@ namespace Rebellion.AI.Planners
                         !ship.HasRole(CapitalShipRole.Transport)
                         && context.Assessment.GetReadyCapitalShipCombatValue(ship) > 0
                     )
-                || !context.StrategicPlan.CanFleetDepart(fleet)
+                || !context.StrategicPlan.CanPrepareFleetDeparture(fleet)
             )
                 return false;
 
@@ -378,7 +378,7 @@ namespace Rebellion.AI.Planners
                     )
                 && (
                     context.Assessment.GetFleetPlanet(fleet)?.InstanceID == headquarters.InstanceID
-                    || context.StrategicPlan.CanFleetDepart(fleet)
+                    || context.StrategicPlan.CanPrepareFleetDeparture(fleet)
                 );
         }
 
@@ -393,7 +393,7 @@ namespace Rebellion.AI.Planners
             return context.Assessment.OwnedFleets.Any(fleet =>
                 fleet.Order?.OrderType == FleetOrderType.Defend
                 && fleet.Order.TargetPlanetId == targetPlanet.InstanceID
-                && MovementQueries.CanStartTravel(fleet, targetPlanet)
+                && context.CanPlanFleetTravel(fleet, targetPlanet)
             );
         }
 
@@ -535,7 +535,7 @@ namespace Rebellion.AI.Planners
             if (
                 currentPlanet != null
                 && context.Assessment.IsFactionHeadquarters(currentPlanet)
-                && !context.StrategicPlan.CanFleetDepart(fleet)
+                && !context.StrategicPlan.CanPrepareFleetDeparture(fleet)
             )
             {
                 proposals.Add(new AIClearFleetOrderProposal(fleet, order));
@@ -879,7 +879,7 @@ namespace Rebellion.AI.Planners
                 && !fleet.IsInCombat
                 && fleet.HasOperationalCapitalShips()
                 && context.Assessment.GetReadyFleetCombatValue(fleet) > 0
-                && context.StrategicPlan.CanFleetDepart(fleet);
+                && context.StrategicPlan.CanPrepareFleetDeparture(fleet);
         }
 
         /// <summary>
@@ -899,7 +899,7 @@ namespace Rebellion.AI.Planners
             Planet targetPlanet = context.Assessment.GetKnownPlanet(order.TargetPlanetId);
             if (IsKnownColonizationTarget(targetPlanet))
             {
-                if (MovementQueries.CanStartTravel(fleet, targetPlanet))
+                if (context.CanPlanFleetTravel(fleet, targetPlanet))
                     proposals.Add(new AIColonizationProposal(fleet, order.Status, targetPlanet));
                 else
                     proposals.Add(new AIClearFleetOrderProposal(fleet, order));
@@ -988,7 +988,7 @@ namespace Rebellion.AI.Planners
         )
         {
             Planet targetPlanet = context.Assessment.GetKnownPlanet(order.TargetPlanetId);
-            if (targetPlanet != null && !MovementQueries.CanStartTravel(fleet, targetPlanet))
+            if (targetPlanet != null && !context.CanPlanFleetTravel(fleet, targetPlanet))
             {
                 proposals.Add(new AIClearFleetOrderProposal(fleet, order));
                 return;
@@ -1012,7 +1012,7 @@ namespace Rebellion.AI.Planners
                 && fleet.HasOperationalCapitalShips()
                 && (
                     order.Status != FleetOrderStatus.Staging
-                    || context.StrategicPlan.CanFleetDepart(fleet)
+                    || context.StrategicPlan.CanPrepareFleetDeparture(fleet)
                 )
                 && !proposal.CanDefendAtArrival(context)
             )
@@ -1159,7 +1159,7 @@ namespace Rebellion.AI.Planners
                 && !fleet.IsInCombat
                 && fleet.HasOperationalCapitalShips()
                 && context.Assessment.GetReadyFleetCombatValue(fleet) > 0
-                && context.StrategicPlan.CanFleetDepart(fleet);
+                && context.StrategicPlan.CanPrepareFleetDeparture(fleet);
         }
 
         /// <summary>
@@ -1230,12 +1230,12 @@ namespace Rebellion.AI.Planners
             Fleet candidate
         )
         {
-            return MovementQueries.CanStartTravel(candidate, targetPlanet)
+            return context.CanPlanFleetTravel(candidate, targetPlanet)
                 && !context.Assessment.ColonizationOrderedFleets.Any(fleet =>
                     fleet != candidate
                     && fleet.Order?.TargetPlanetId == targetPlanet.InstanceID
                     && fleet.Order.OrderType == FleetOrderType.Colonize
-                    && MovementQueries.CanStartTravel(fleet, targetPlanet)
+                    && context.CanPlanFleetTravel(fleet, targetPlanet)
                 );
         }
 

@@ -18,6 +18,8 @@ namespace Rebellion.Gameplay
         private readonly List<ShipComponent>[] _parts = new List<ShipComponent>[_driveSystem + 1];
         private readonly int[] _levels = new int[_driveSystem];
         private readonly ShipComponentCollection _detachedParts;
+        private readonly bool _isStarfighter;
+        private readonly Dictionary<string, double> _initialHealth;
         private Dictionary<ShipComponent, double?> _changedHealth;
 
         /// <summary>
@@ -58,8 +60,21 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="components">The unit's installed components.</param>
         /// <param name="detached">Whether local damage must leave the campaign unit untouched.</param>
-        internal SpaceCombatComponentDamage(ShipComponentCollection components, bool detached)
+        /// <param name="isStarfighter">Whether the equipment belongs to a fighter squadron.</param>
+        /// <param name="battleHealth">Part health carried over from the tactical phase of this battle.</param>
+        internal SpaceCombatComponentDamage(
+            ShipComponentCollection components,
+            bool detached,
+            bool isStarfighter = false,
+            ComponentDamageResult[] battleHealth = null
+        )
         {
+            _isStarfighter = isStarfighter;
+            _initialHealth = battleHealth?.ToDictionary(
+                part => part.ComponentID,
+                part => part.CurrentHealth,
+                StringComparer.Ordinal
+            );
             if (detached)
             {
                 components.AssignMissingComponentIDs();
@@ -68,7 +83,15 @@ namespace Rebellion.Gameplay
 
             foreach (ShipComponent part in components.EnumerateComponents())
             {
-                if (GetSystem(part) is not int system || part.Health <= 0)
+                if (
+                    GetSystem(part) is not int system
+                    || part.Health <= 0
+                    || (
+                        !detached
+                        && part.GetDisableBehavior(isStarfighter)
+                            != ComponentDisableBehavior.UntilRepaired
+                    )
+                )
                     continue;
 
                 (_parts[system] ??= new()).Add(part);
@@ -101,8 +124,11 @@ namespace Rebellion.Gameplay
             {
                 // The resolver still uses these levels for target ordering within this encounter.
                 // With no installed part, there is no component health to carry back.
-                int levels = (int)Math.Round(Math.Min(multiplier, _maximumSystemDamageLevel));
-                _levels[index] = Math.Min(_levels[index] + levels, _maximumSystemDamageLevel);
+                if (!_isStarfighter)
+                {
+                    int levels = (int)Math.Round(Math.Min(multiplier, _maximumSystemDamageLevel));
+                    _levels[index] = Math.Min(_levels[index] + levels, _maximumSystemDamageLevel);
+                }
                 return;
             }
 
@@ -126,7 +152,7 @@ namespace Rebellion.Gameplay
             {
                 if (parts != null)
                     foreach (ShipComponent drive in parts)
-                        if ((GetHealth(drive) ?? drive.Health) > 0)
+                        if (drive.CanBeDisabled(_isStarfighter) && IsOperational(drive))
                         {
                             ChangeHealth(drive, -damage);
                             break;
@@ -142,7 +168,7 @@ namespace Rebellion.Gameplay
 
             int workingCount = 0;
             foreach (ShipComponent part in parts)
-                if ((GetHealth(part) ?? part.Health) > 0)
+                if (part.CanBeDisabled(_isStarfighter) && IsOperational(part))
                     workingCount++;
 
             if (workingCount == 0)
@@ -150,14 +176,14 @@ namespace Rebellion.Gameplay
 
             double damagePerPart = damage / workingCount;
             foreach (ShipComponent part in parts)
-                if ((GetHealth(part) ?? part.Health) > 0)
+                if (part.CanBeDisabled(_isStarfighter) && IsOperational(part))
                     ChangeHealth(part, -damagePerPart);
 
             _levels[index] = GetLevel(parts);
         }
 
         /// <summary>
-        /// Returns the new conditions of the parts damaged during the encounter.
+        /// Returns the changed conditions that are carried into the campaign.
         /// </summary>
         /// <returns>The changed component health, or null when every part retained its condition.</returns>
         internal ComponentDamageResult[] CaptureChanges()
@@ -165,19 +191,24 @@ namespace Rebellion.Gameplay
             if (!HasDamage)
                 return null;
 
-            ComponentDamageResult[] changes = new ComponentDamageResult[_changedHealth.Count];
-            int index = 0;
+            List<ComponentDamageResult> changes = null;
             foreach (ShipComponent part in _detachedParts.EnumerateComponents())
             {
-                if (!_changedHealth.TryGetValue(part, out double? health))
+                if (
+                    part.GetDisableBehavior(_isStarfighter)
+                        != ComponentDisableBehavior.UntilRepaired
+                    || !_changedHealth.TryGetValue(part, out double? health)
+                )
                     continue;
-                changes[index++] = new()
-                {
-                    ComponentID = part.ComponentID,
-                    CurrentHealth = health ?? part.Health,
-                };
+                (changes ??= new()).Add(
+                    new ComponentDamageResult
+                    {
+                        ComponentID = part.ComponentID,
+                        CurrentHealth = health ?? part.Health,
+                    }
+                );
             }
-            return changes;
+            return changes?.ToArray();
         }
 
         /// <summary>
@@ -197,7 +228,7 @@ namespace Rebellion.Gameplay
             var damage = new SpaceCombatComponentDamage(components, detached: false);
             int total =
                 damage._levels.Sum()
-                + (damage._parts[_driveSystem]?.Count(part => !part.IsOperational) ?? 0);
+                + (damage._parts[_driveSystem]?.Count(part => !damage.IsOperational(part)) ?? 0);
             if (random.NextInt(1, 101) > damageControl)
                 return;
             if (total > 0)
@@ -205,7 +236,10 @@ namespace Rebellion.Gameplay
 
             foreach (ShipComponent part in components.EnumerateComponents())
             {
-                if (!part.NeedsRepair)
+                if (
+                    part.GetCampaignHealth(isStarfighter: false) is not double health
+                    || health >= part.Health
+                )
                     continue;
                 int? system = GetSystem(part);
                 if (
@@ -240,7 +274,7 @@ namespace Rebellion.Gameplay
             }
 
             foreach (ShipComponent drive in _parts[_driveSystem])
-                if (!drive.IsOperational && ordinal-- == 0)
+                if (!IsOperational(drive) && ordinal-- == 0)
                 {
                     drive.CurrentHealth = null;
                     return;
@@ -284,6 +318,9 @@ namespace Rebellion.Gameplay
         /// <param name="change">The signed health change.</param>
         private void ChangeHealth(ShipComponent part, double change)
         {
+            if (!part.CanBeDisabled(_isStarfighter))
+                return;
+
             double previous = GetHealth(part) ?? part.Health;
             double health = Math.Clamp(previous + change, 0, part.Health);
             if (part is Hardpoint && (previous > 0) != (health > 0))
@@ -299,7 +336,20 @@ namespace Rebellion.Gameplay
         private double? GetHealth(ShipComponent part) =>
             _changedHealth != null && _changedHealth.TryGetValue(part, out double? health)
                 ? health
-                : part.CurrentHealth;
+                : GetStartingHealth(part);
+
+        /// <summary>
+        /// Reads health at the start of this phase, including battle-only damage from the previous phase.
+        /// </summary>
+        /// <param name="part">The installed component.</param>
+        /// <returns>The initial condition, or null for full health.</returns>
+        private double? GetStartingHealth(ShipComponent part) =>
+            part.GetDisableBehavior(_isStarfighter) == ComponentDisableBehavior.BattleOnly
+            && part.ComponentID != null
+            && _initialHealth != null
+            && _initialHealth.TryGetValue(part.ComponentID, out double pendingHealth)
+                ? pendingHealth
+                : part.GetCampaignHealth(_isStarfighter);
 
         /// <summary>
         /// Applies repairs directly and records only changed health during automatic battles.
@@ -310,7 +360,7 @@ namespace Rebellion.Gameplay
         {
             if (_detachedParts == null)
                 part.CurrentHealth = health;
-            else if (part.CurrentHealth == health)
+            else if (GetStartingHealth(part) == health)
                 _changedHealth?.Remove(part);
             else
                 (_changedHealth ??= new())[part] = health;

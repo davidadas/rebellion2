@@ -205,6 +205,7 @@ namespace Rebellion.AI.Proposals
         internal sealed class Candidate
         {
             internal IManufacturable Unit { get; }
+            internal bool IsStrandedCapitalShip { get; }
             internal IReadOnlyList<KeyValuePair<Requirement, double>> Contributions { get; }
 
             /// <summary>
@@ -218,6 +219,8 @@ namespace Rebellion.AI.Proposals
             )
             {
                 Unit = unit;
+                IsStrandedCapitalShip =
+                    unit is CapitalShip ship && MovementQueries.HasDisabledHyperdrives(ship);
                 Contributions = contributions;
             }
         }

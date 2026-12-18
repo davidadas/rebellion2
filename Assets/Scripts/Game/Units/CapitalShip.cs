@@ -85,7 +85,9 @@ namespace Rebellion.Game.Units
         private int _damageControl;
 
         internal bool HasDamagedComponents =>
-            Components.EnumerateComponents().Any(component => component.NeedsRepair);
+            Components
+                .EnumerateComponents()
+                .Any(component => component.NeedsCampaignRepair(isStarfighter: false));
 
         [PersistableIgnore]
         public ShipModel Model { get; set; }
@@ -512,7 +514,7 @@ namespace Rebellion.Game.Units
         /// </summary>
         /// <returns>The rating of the first usable drive, or zero when all drives are unavailable.</returns>
         public int GetOperationalHyperdrive() =>
-            Components.GetHyperdriveRating(operationalOnly: true);
+            Components.GetCampaignHyperdriveRating(isStarfighter: false);
 
         /// <summary>
         /// Default constructor used for deserialization.

@@ -419,7 +419,7 @@ namespace Rebellion.AI
                 fleet == null
                 || demand == null
                 || !HasCurrentHeadquartersAttackIntel(fleet, planet)
-                || !StrategicPlan.CanFleetDepart(fleet)
+                || !StrategicPlan.CanPrepareFleetDeparture(fleet)
                 || !fleet.HasOperationalCapitalShips()
             )
                 return false;
@@ -429,6 +429,21 @@ namespace Rebellion.AI
                 && combat >= demand.CombatStrength
                 && Assessment.GetFleetBombardmentStrength(fleet) >= demand.BombardmentStrength;
         }
+
+        /// <summary>
+        /// Checks whether a fleet can plan a local move or an interplanetary route that supports detachment.
+        /// </summary>
+        /// <param name="fleet">The owned fleet indexed for this turn.</param>
+        /// <param name="destination">The prospective destination.</param>
+        /// <returns>True when the route can proceed or be prepared with the assessed fleet composition.</returns>
+        internal bool CanPlanFleetTravel(Fleet fleet, Planet destination) =>
+            fleet != null
+            && destination != null
+            && (
+                Assessment.GetFleetPlanet(fleet)?.InstanceID == destination.InstanceID
+                || fleet.Movement != null
+                || Assessment.CanPlanFleetDeparture(fleet)
+            );
 
         /// <summary>
         /// Estimates the remaining journey to one fleet's prospective attack target.

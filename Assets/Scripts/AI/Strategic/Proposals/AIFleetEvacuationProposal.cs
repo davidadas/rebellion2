@@ -135,7 +135,7 @@ namespace Rebellion.AI.Proposals
                 fleet.RoleType != FleetRoleType.Battle
                 || fleet.Order?.OrderType == FleetOrderType.Defend
                 || context.Assessment.IsPriorityDefensePlanet(planet)
-                || !context.StrategicPlan.CanFleetDepart(fleet)
+                || !context.StrategicPlan.CanPrepareFleetDeparture(fleet)
             )
                 return false;
 
@@ -171,8 +171,7 @@ namespace Rebellion.AI.Proposals
         private bool IsStillValid(AITurnContext context)
         {
             return IsRequired(context, Fleet, CurrentPlanet)
-                && AIFleetMovement.CanReturnTo(context, Fleet, DestinationPlanet)
-                && AIFleetMovement.CanMove(context, Fleet, DestinationPlanet);
+                && AIFleetMovement.CanReturnTo(context, Fleet, DestinationPlanet);
         }
 
         /// <summary>
@@ -242,6 +241,10 @@ namespace Rebellion.AI.Proposals
             )
                 return null;
 
+            IReadOnlyList<ISceneNode> selection = GetDepartureSelection(fleet);
+            if (selection.Count == 0)
+                return null;
+
             Planet nearest = null;
             double nearestDistance = double.MaxValue;
             foreach (Planet candidate in context.Assessment.OwnedPlanets)
@@ -264,14 +267,14 @@ namespace Rebellion.AI.Proposals
                 )
                     continue;
 
-                if (!CanReturnTo(context, fleet, candidate))
+                if (!CanReturnTo(context, fleet, candidate, selection))
                     continue;
 
                 nearest = candidate;
                 nearestDistance = distance;
             }
 
-            return CanMove(context, fleet, nearest) ? nearest : null;
+            return nearest;
         }
 
         /// <summary>
@@ -280,8 +283,14 @@ namespace Rebellion.AI.Proposals
         /// <param name="context">The faction turn supplying movement and observed orbital forces.</param>
         /// <param name="fleet">The stationary fleet returning with its currently ready ships.</param>
         /// <param name="destination">The owned destination being considered.</param>
+        /// <param name="selection">The optional departure selection shared across destinations.</param>
         /// <returns>True when normal movement is valid and the ready force meets the arrival requirement.</returns>
-        internal static bool CanReturnTo(AITurnContext context, Fleet fleet, Planet destination)
+        internal static bool CanReturnTo(
+            AITurnContext context,
+            Fleet fleet,
+            Planet destination,
+            IReadOnlyList<ISceneNode> selection = null
+        )
         {
             if (
                 context?.Faction == null
@@ -303,7 +312,7 @@ namespace Rebellion.AI.Proposals
             )
                 return false;
 
-            IReadOnlyList<ISceneNode> selection = new ISceneNode[] { fleet };
+            selection ??= GetDepartureSelection(fleet);
             if (
                 !context.MovementQueries.TryGetSelectionTransitTicks(
                     selection,
@@ -329,30 +338,92 @@ namespace Rebellion.AI.Proposals
         }
 
         /// <summary>
-        /// Returns whether the normal owner-controlled movement command accepts the fleet order.
+        /// Builds the mobile selection once for an interplanetary return route.
+        /// </summary>
+        /// <param name="fleet">Fleet that would move.</param>
+        /// <returns>The fleet when it can travel together, or its ships that can depart after a split.</returns>
+        private static IReadOnlyList<ISceneNode> GetDepartureSelection(Fleet fleet)
+        {
+            if (MovementQueries.CanFleetTravel(fleet, requireWorkingHyperdrive: false))
+                return new ISceneNode[] { fleet };
+
+            var departure = GetDamageSeparation(fleet);
+            return departure is { } split ? split.Departing : Array.Empty<ISceneNode>();
+        }
+
+        /// <summary>
+        /// Frees a fleet held by disabled hyperdrives and defers departure until its new composition is assessed.
         /// </summary>
         /// <param name="context">The current AI turn context.</param>
-        /// <param name="fleet">Fleet that would move.</param>
-        /// <param name="destination">Requested destination planet.</param>
-        /// <returns>True when the same validation used by player fleet orders accepts the move.</returns>
-        internal static bool CanMove(AITurnContext context, Fleet fleet, Planet destination)
+        /// <param name="fleet">The fleet receiving the departure order.</param>
+        /// <param name="destination">The intended destination planet.</param>
+        /// <returns>True when the fleet can depart without changing its composition.</returns>
+        internal static bool PrepareDeparture(
+            AITurnContext context,
+            Fleet fleet,
+            Planet destination
+        )
         {
+            if (MovementQueries.CanStartTravel(fleet, destination))
+                return true;
+
+            Planet origin = fleet.GetParentOfType<Planet>();
+            string owner = context.Faction.InstanceID;
             if (
-                context?.Faction == null
+                origin == null
+                || fleet.IsInCombat
+                || fleet.GetOwnerInstanceID() != owner
                 || context.MovementQueries == null
-                || fleet == null
-                || fleet.Movement != null
-                || destination == null
+                || context
+                    .Game.GetSceneNodeByInstanceID<Planet>(destination.InstanceID)
+                    ?.CanAcceptChild(fleet) != true
             )
                 return false;
 
-            IReadOnlyList<ISceneNode> selection = new ISceneNode[] { fleet };
-            return context.MovementQueries.TryGetSelectionTransitTicks(
-                selection,
-                destination,
-                context.Faction.InstanceID,
-                out _
+            var departure = GetDamageSeparation(fleet);
+            if (
+                departure is not { } split
+                || !context.MovementQueries.TryGetSelectionTransitTicks(
+                    split.Departing,
+                    destination,
+                    owner,
+                    out _
+                )
+            )
+                return false;
+
+            context.Movement.DetachWithPassengerTransfers(
+                split.Stranded,
+                split.Departing,
+                origin,
+                owner
             );
+            return false;
+        }
+
+        /// <summary>
+        /// Divides a live fleet between ships that can travel and ships stranded by drive damage.
+        /// </summary>
+        /// <param name="fleet">The fleet preparing to leave.</param>
+        /// <returns>The two groups when a damage-driven separation is possible.</returns>
+        private static (
+            List<CapitalShip> Departing,
+            List<CapitalShip> Stranded
+        )? GetDamageSeparation(Fleet fleet)
+        {
+            List<CapitalShip> departing = new();
+            List<CapitalShip> stranded = new();
+            foreach (CapitalShip ship in fleet.GetOperationalCapitalShips())
+            {
+                if (MovementQueries.CanTravelBetweenPlanets(ship))
+                    departing.Add(ship);
+                else if (MovementQueries.HasDisabledHyperdrives(ship))
+                    stranded.Add(ship);
+                else
+                    return null;
+            }
+
+            return departing.Count > 0 && stranded.Count > 0 ? (departing, stranded) : null;
         }
 
         /// <summary>
@@ -370,6 +441,7 @@ namespace Rebellion.AI.Proposals
                 || fleet == null
                 || fleet.Movement != null
                 || destination == null
+                || !PrepareDeparture(context, fleet, destination)
             )
                 return false;
 

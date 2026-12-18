@@ -7,6 +7,7 @@ using Rebellion.AI.Proposals;
 using Rebellion.Game;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 using Rebellion.Tests.AI.Helpers;
@@ -162,6 +163,82 @@ namespace Rebellion.Tests.AI.Proposals
             proposal.Execute(_context);
 
             Assert.AreEqual(3, _planet.GetChildren<Regiment>().Count);
+        }
+
+        [TestCase(100, 0, true)]
+        [TestCase(100, 50, false)]
+        [TestCase(0, 0, false)]
+        public void Select_CapitalShipWithRatedHyperdrives_PrefersOnlyStrandedShip(
+            int primaryRating,
+            int backupRating,
+            bool shipFirst
+        )
+        {
+            CapitalShip ship = AttachShipWithDamagedDrive(primaryRating, backupRating);
+            _context = AITestSceneBuilder.CreateContext(_game, _faction);
+
+            AIMaintenanceRecoveryProposal proposal = SelectProposal();
+
+            Assert.That(
+                ReferenceEquals(proposal.SelectedUnits[0].Unit, ship),
+                Is.EqualTo(shipFirst)
+            );
+        }
+
+        [Test]
+        public void Select_StrandedShipWithPassengers_KeepsShip()
+        {
+            CapitalShip ship = AttachShipWithDamagedDrive(100, 0);
+            Officer passenger = EntityFactory.CreateOfficer("passenger", _faction.InstanceID);
+            _game.AttachNode(passenger, ship);
+            _context = AITestSceneBuilder.CreateContext(_game, _faction);
+
+            AIMaintenanceRecoveryProposal proposal = SelectProposal();
+
+            Assert.That(
+                proposal.SelectedUnits.Any(candidate => ReferenceEquals(candidate.Unit, ship)),
+                Is.False
+            );
+        }
+
+        [Test]
+        public void Select_StrandedShipProtectingHeadquarters_KeepsShip()
+        {
+            _faction.HQInstanceID = _planet.InstanceID;
+            _game.Config.AI.FleetDeployment.MinimumDefenseStrength = 100;
+            CapitalShip ship = AttachShipWithDamagedDrive(100, 0);
+            _context = AITestSceneBuilder.CreateContext(_game, _faction);
+
+            AIMaintenanceRecoveryProposal proposal = SelectProposal();
+
+            Assert.That(
+                proposal.SelectedUnits.Any(candidate => ReferenceEquals(candidate.Unit, ship)),
+                Is.False
+            );
+        }
+
+        /// <summary>
+        /// Attaches a ship with a disabled primary drive to a new friendly battle fleet.
+        /// </summary>
+        /// <param name="primaryRating">The rating of the disabled primary drive.</param>
+        /// <param name="backupRating">The rating of the working backup, or zero if absent.</param>
+        /// <returns>The ship attached to the fleet.</returns>
+        private CapitalShip AttachShipWithDamagedDrive(int primaryRating, int backupRating)
+        {
+            _game.Config.AI.Selection.MaintenanceRecovery.ReplacementCostWeight = 1;
+            Fleet fleet = EntityFactory.CreateFleet("fleet", _faction.InstanceID);
+            fleet.RoleType = FleetRoleType.Battle;
+            _game.AttachNode(fleet, _planet);
+            CapitalShip ship = AITestSceneBuilder.CreateCapitalShip("ship", _faction.InstanceID);
+            ship.ConstructionCost = 1000;
+            ship.MaintenanceCost = 20;
+            ship.Hyperdrives = new[]
+            {
+                new Hyperdrive { Rating = primaryRating, CurrentHealth = 0 },
+                new Hyperdrive { Rating = backupRating },
+            };
+            _game.AttachNode(ship, fleet);
+            return ship;
         }
 
         /// <summary>

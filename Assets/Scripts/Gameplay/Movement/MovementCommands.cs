@@ -575,6 +575,53 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
+        /// Moves ready passengers onto the departing ships and forms a separate fleet from the ships left behind.
+        /// </summary>
+        /// <param name="leavingBehind">The ships whose passengers should board the departing ships.</param>
+        /// <param name="departing">The ships available to accept passengers.</param>
+        /// <param name="planet">The common orbital location.</param>
+        /// <param name="ownerInstanceId">The faction controlling the ships and their passengers.</param>
+        internal void DetachWithPassengerTransfers(
+            IReadOnlyList<CapitalShip> leavingBehind,
+            IReadOnlyList<CapitalShip> departing,
+            Planet planet,
+            string ownerInstanceId
+        )
+        {
+            bool blockaded = BlockadeQueries.IsBlockadedFor(_game, planet, ownerInstanceId);
+            foreach (CapitalShip ship in leavingBehind)
+            {
+                foreach (IMovable unit in ship.GetChildren<IMovable>().ToArray())
+                {
+                    if (
+                        MovementQueries.GetMovementControlOwner(unit) != ownerInstanceId
+                        || unit.GetTransitMovement() != null
+                        || unit
+                            is IManufacturable
+                            {
+                                ManufacturingStatus: not ManufacturingStatus.Complete
+                            }
+                        || (blockaded && unit is Starfighter or Regiment)
+                    )
+                        continue;
+
+                    CapitalShip receiver = departing.FirstOrDefault(candidate =>
+                        candidate.CanAcceptChild(unit)
+                    );
+                    if (receiver == null)
+                        continue;
+
+                    MoveNode(unit, receiver, _pendingResults);
+                    _pendingResults.Add(
+                        new UnitPlacedResult { Unit = unit, Tick = _game.CurrentTick }
+                    );
+                }
+            }
+
+            new FleetCommands(_game).CreateFleet(leavingBehind, ownerInstanceId, _pendingResults);
+        }
+
+        /// <summary>
         /// Attempts to move one unit through normal movement validation.
         /// </summary>
         /// <param name="unit">The unit to move.</param>

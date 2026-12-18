@@ -2,7 +2,6 @@ using System;
 using System.Linq;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Units;
-using Rebellion.Gameplay;
 
 namespace Rebellion.AI.Proposals
 {
@@ -112,6 +111,9 @@ namespace Rebellion.AI.Proposals
                     return;
                 }
 
+                if (!AIFleetMovement.PrepareDeparture(context, Fleet, TargetPlanet))
+                    return;
+
                 if (context.Movement.TryRequestMove(Fleet, TargetPlanet))
                     Fleet.Order.Status = FleetOrderStatus.Readying;
                 else
@@ -172,7 +174,7 @@ namespace Rebellion.AI.Proposals
             if (
                 !IsOwnedBy(context, Fleet)
                 || TargetPlanet == null
-                || !MovementQueries.CanStartTravel(Fleet, TargetPlanet)
+                || !context.CanPlanFleetTravel(Fleet, TargetPlanet)
             )
                 return false;
 

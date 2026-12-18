@@ -1336,7 +1336,10 @@ namespace Rebellion.Gameplay
             return unit switch
             {
                 CapitalShip ship => HasDisabledHyperdrives(ship.Components),
-                Starfighter fighter => HasDisabledHyperdrives(fighter.Components),
+                Starfighter fighter => HasDisabledHyperdrives(
+                    fighter.Components,
+                    isStarfighter: true
+                ),
                 Fleet fleet => fleet
                     .GetOperationalCapitalShips()
                     .Any(ship => HasDisabledHyperdrives(ship.Components)),
@@ -1375,10 +1378,21 @@ namespace Rebellion.Gameplay
         /// Checks whether the ship has rated hyperdrives and all are disabled.
         /// </summary>
         /// <param name="components">The ship's equipment.</param>
+        /// <param name="isStarfighter">Whether the equipment belongs to a fighter squadron.</param>
         /// <returns>Whether disabling the drives has stranded the ship.</returns>
-        private static bool HasDisabledHyperdrives(ShipComponentCollection components) =>
-            components.GetHyperdriveRating(operationalOnly: true) == 0
-            && components.GetHyperdriveRating(operationalOnly: false) > 0;
+        private static bool HasDisabledHyperdrives(
+            ShipComponentCollection components,
+            bool isStarfighter = false
+        ) =>
+            components.GetCampaignHyperdriveRating(isStarfighter) == 0
+            && (
+                isStarfighter
+                    ? components.Items.Exists(part =>
+                        part is Hyperdrive { Rating: > 0, Health: > 0 }
+                        && part.GetCampaignHealth(isStarfighter: true) <= 0
+                    )
+                    : components.GetHyperdriveRating(operationalOnly: false) > 0
+            );
 
         /// <summary>
         /// Finds all safe carriers and planets controlled by the unit's movement owner, ordered
@@ -2165,7 +2179,9 @@ namespace Rebellion.Gameplay
 
             if (unit is Starfighter fighter)
             {
-                int hyperdrive = GetTravelHyperdrive(fighter.Components);
+                int hyperdrive = fighter.GetOperationalHyperdrive();
+                if (hyperdrive <= 0)
+                    hyperdrive = fighter.Components.GetHyperdriveRating(operationalOnly: false);
                 if (hyperdrive > 0)
                     return hyperdrive;
             }
@@ -2180,7 +2196,7 @@ namespace Rebellion.Gameplay
         /// <returns>The travel rating, or zero if the ship has no rated drive.</returns>
         private static int GetTravelHyperdrive(ShipComponentCollection components)
         {
-            int hyperdrive = components.GetHyperdriveRating(operationalOnly: true);
+            int hyperdrive = components.GetCampaignHyperdriveRating(isStarfighter: false);
             return hyperdrive > 0
                 ? hyperdrive
                 : components.GetHyperdriveRating(operationalOnly: false);

@@ -1,7 +1,8 @@
 using System;
-using System.Linq;
+using System.Collections.Generic;
 using Rebellion.Game.Combat;
 using Rebellion.Game.Results;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 
 namespace Rebellion.Tactical
@@ -130,17 +131,6 @@ namespace Rebellion.Tactical
 
                 if (unit.Unit is CapitalShip ship)
                 {
-                    ComponentDamageResult[] components = ship.GetInstalledComponents()
-                        .Where(part =>
-                            !string.IsNullOrWhiteSpace(part.ComponentID)
-                            && (part.Health > 0 || part.CurrentHealth.HasValue)
-                        )
-                        .Select(part => new ComponentDamageResult
-                        {
-                            ComponentID = part.ComponentID,
-                            CurrentHealth = part.CurrentHealth ?? part.Health,
-                        })
-                        .ToArray();
                     result.ShipDamage.Add(
                         new ShipDamageResult
                         {
@@ -148,7 +138,10 @@ namespace Rebellion.Tactical
                             ShipInstanceID = unit.InstanceID,
                             HullBefore = (int)unit.InitialHull,
                             HullAfter = GetCapitalResultHull(unit),
-                            ComponentDamage = components.Length == 0 ? null : components,
+                            ComponentDamage = CaptureComponentHealth(
+                                ship.GetInstalledComponents(),
+                                isStarfighter: false
+                            ),
                         }
                     );
                 }
@@ -166,6 +159,10 @@ namespace Rebellion.Tactical
                             FighterInstanceID = unit.InstanceID,
                             SquadsBefore = unit.InitialSquadronSize,
                             SquadsAfter = GetFighterResultCount(unit),
+                            ComponentDamage = CaptureComponentHealth(
+                                fighter.Components.EnumerateComponents(),
+                                isStarfighter: true
+                            ),
                         }
                     );
                     result.FighterRecovery.Add(
@@ -181,6 +178,30 @@ namespace Rebellion.Tactical
                 }
             }
             return result;
+        }
+
+        /// <summary>
+        /// Captures the final health of parts that can take damage, including parts repaired in battle.
+        /// </summary>
+        /// <param name="parts">The participant's installed parts.</param>
+        /// <param name="isStarfighter">Whether the parts belong to a fighter squadron.</param>
+        /// <returns>The final durable and battle-only component state.</returns>
+        private static ComponentDamageResult[] CaptureComponentHealth(
+            IEnumerable<ShipComponent> parts,
+            bool isStarfighter
+        )
+        {
+            List<ComponentDamageResult> health = null;
+            foreach (ShipComponent part in parts)
+                if (!string.IsNullOrEmpty(part.ComponentID) && part.CanBeDisabled(isStarfighter))
+                    (health ??= new()).Add(
+                        new ComponentDamageResult
+                        {
+                            ComponentID = part.ComponentID,
+                            CurrentHealth = part.CurrentHealth ?? part.Health,
+                        }
+                    );
+            return health?.ToArray();
         }
 
         /// <summary>

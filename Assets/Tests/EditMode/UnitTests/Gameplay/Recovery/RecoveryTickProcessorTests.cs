@@ -9,12 +9,55 @@ using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 using Rebellion.Util.Random;
+using Rebellion.Util.Serialization;
 
 namespace Rebellion.Tests.Gameplay
 {
     [TestFixture]
     public class RecoveryTickProcessorTests
     {
+        [TestCase(ComponentDisableBehavior.Never, 0)]
+        [TestCase(ComponentDisableBehavior.BattleOnly, 0)]
+        [TestCase(ComponentDisableBehavior.UntilRepaired, 10)]
+        public void ProcessTick_FighterComponentDamage_RepairsOnlyPersistentDamage(
+            ComponentDisableBehavior behavior,
+            double expectedHealth
+        )
+        {
+            (GameRoot game, Planet planet) = BuildScene();
+            game.Config.Recovery.NormalRepairIntervalTicks = 2;
+            game.CurrentTick = 1;
+            Starfighter fighter = EntityFactory.CreateStarfighter("fighter", "empire");
+            fighter.ManufacturingStatus = ManufacturingStatus.Complete;
+            fighter.MaxSquadronSize = 12;
+            fighter.CurrentSquadronSize = 12;
+            fighter.Components.Items.Add(
+                new Hyperdrive
+                {
+                    ComponentID = "drive",
+                    Rating = 80,
+                    CurrentHealth = 0,
+                    DisableBehavior = behavior,
+                }
+            );
+            game.AttachNode(fighter, planet);
+            RecoveryTickProcessor processor = new();
+            processor.ProcessTick(game);
+
+            Starfighter restored = SerializationHelper.Deserialize<Starfighter>(
+                SerializationHelper.Serialize(fighter)
+            );
+            game.DetachNode(fighter);
+            game.AttachNode(restored, planet);
+            game.CurrentTick = 3;
+            processor.ProcessTick(game);
+
+            Hyperdrive drive = restored.GetHyperdrive(0);
+            Assert.AreEqual(behavior, drive.DisableBehavior);
+            Assert.AreEqual(expectedHealth, drive.CurrentHealth);
+            Assert.AreEqual(12, restored.CurrentSquadronSize);
+        }
+
         [TestCase(79, 9)]
         [TestCase(80, 8)]
         [Category("RequiresMedia")]

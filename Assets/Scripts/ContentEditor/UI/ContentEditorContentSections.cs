@@ -337,6 +337,12 @@ internal static class ContentEditorContentSections
                 break;
         }
         yield return Field(nameof(ShipComponent.Health), typeof(double), "100", "Health");
+        yield return Field(
+            nameof(ShipComponent.DisableBehavior),
+            typeof(ComponentDisableBehavior),
+            ShipComponent.GetDefaultDisableBehavior(ship.Kind == nameof(Starfighter)).ToString(),
+            "Disable behavior"
+        );
         yield return Field(nameof(ShipComponent.Targetable), typeof(bool), "false", "Targetable");
 
         ContentPackEditorField Field(

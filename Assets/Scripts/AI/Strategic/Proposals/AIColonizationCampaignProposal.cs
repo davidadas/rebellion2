@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Units;
-using Rebellion.Gameplay;
 using Rebellion.SceneGraph;
 
 namespace Rebellion.AI.Proposals
@@ -95,7 +94,10 @@ namespace Rebellion.AI.Proposals
                 return;
             }
 
-            if (EntryPlanet == null)
+            if (
+                EntryPlanet == null
+                || !AIFleetMovement.PrepareDeparture(context, Fleet, EntryPlanet)
+            )
                 return;
 
             bool accepted =
@@ -145,12 +147,12 @@ namespace Rebellion.AI.Proposals
 
             if (UnexploredPlanets.Count > 0)
                 return EntryPlanet != null
-                    && MovementQueries.CanStartTravel(Fleet, EntryPlanet)
+                    && context.CanPlanFleetTravel(Fleet, EntryPlanet)
                     && UnexploredPlanets.All(planet => planet?.IsUnexploredView == true);
 
             return ColonyTarget == null
                 || !ColonyTarget.IsUnexploredView
-                    && MovementQueries.CanStartTravel(Fleet, ColonyTarget)
+                    && context.CanPlanFleetTravel(Fleet, ColonyTarget)
                     && !ColonyTarget.IsColonized
                     && !ColonyTarget.IsDestroyed
                     && string.IsNullOrEmpty(ColonyTarget.GetOwnerInstanceID());

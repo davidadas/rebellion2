@@ -27,6 +27,77 @@ namespace Rebellion.Tests.Gameplay
             CollectionAssert.AreEqual(GetResolvedShipHulls(first), GetResolvedShipHulls(second));
         }
 
+        [TestCase(ComponentDisableBehavior.Never, false)]
+        [TestCase(ComponentDisableBehavior.BattleOnly, true)]
+        public void Resolve_InteractiveDamage_DisablesEligibleWeaponsForTheRestOfTheEncounter(
+            ComponentDisableBehavior behavior,
+            bool expectedDisabled
+        )
+        {
+            Starfighter fighter = CreateFighter("fighter", 12, 10);
+            Hardpoint weapon = fighter.Components.Hardpoints.Single();
+            weapon.ComponentID = "laser";
+            weapon.DisableBehavior = behavior;
+            CapitalShip target = CreatePassiveTarget("target", 1000);
+            target.Hyperdrive = 80;
+            GameConfig.SpaceCombatConfig config = CreateConfig();
+            config.AutoResolveStagnationIterations = 1;
+
+            SpaceCombatResult result = CreateResolver(config, new FixedCombatRNG(100))
+                .Resolve(
+                    Array.Empty<CapitalShip>(),
+                    new[] { fighter },
+                    new[] { target },
+                    Array.Empty<Starfighter>(),
+                    attackerCanWithdraw: true,
+                    defenderCanWithdraw: true,
+                    attackerHasInitiative: true,
+                    battleHealth: new Dictionary<string, ComponentDamageResult[]>
+                    {
+                        [fighter.InstanceID] = new[]
+                        {
+                            new ComponentDamageResult { ComponentID = "laser", CurrentHealth = 0 },
+                        },
+                    }
+                );
+
+            Assert.AreEqual(expectedDisabled, GetShipOutcome(result, target).HullAfter == 1000);
+            Assert.That(result.FighterLosses, Is.Empty);
+            Assert.That(weapon.CurrentHealth, Is.Null);
+        }
+
+        [TestCase(ComponentDisableBehavior.Never, false)]
+        [TestCase(ComponentDisableBehavior.BattleOnly, false)]
+        [TestCase(ComponentDisableBehavior.UntilRepaired, true)]
+        public void Resolve_WeaponSubsystemHit_ExportsOnlyPersistentDamage(
+            ComponentDisableBehavior behavior,
+            bool expectedDamage
+        )
+        {
+            CapitalShip attacker = CreateShip("attacker", 100, 5);
+            Starfighter fighter = CreateFighter("fighter", 12, 0);
+            fighter.ShieldStrength = 0;
+            var weapon = new Hardpoint { ComponentID = "laser", DisableBehavior = behavior };
+            fighter.Components.Hardpoints.Add(weapon);
+
+            SpaceCombatResult result = ResolveSingleStep(
+                CreateConfig(),
+                new[] { attacker },
+                Array.Empty<Starfighter>(),
+                Array.Empty<CapitalShip>(),
+                new[] { fighter },
+                random: new FixedCombatRNG(75)
+            );
+
+            ComponentDamageResult change = result
+                .FighterLosses.SingleOrDefault()
+                ?.ComponentDamage?.SingleOrDefault();
+            Assert.AreEqual(expectedDamage, change != null);
+            if (expectedDamage)
+                Assert.That(change.CurrentHealth, Is.EqualTo(75));
+            Assert.That(weapon.CurrentHealth, Is.Null);
+        }
+
         [Test]
         public void Resolve_ExistingWeaponDamage_ReducesFireAndExportsChangedComponentHealth()
         {
@@ -2597,6 +2668,43 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(SpaceCombatResult.BattleOutcome.Attacker, result.Winner);
             Assert.IsTrue(result.WithdrawnUnits.Contains(planetDestroyer));
             Assert.AreEqual(4, result.IterationsCompleted);
+        }
+
+        [Test]
+        public void Resolve_PlanetDestroyerWithDisabledBattleOnlyDrive_DoesNotWithdraw()
+        {
+            GameConfig.SpaceCombatConfig config = CreateConfig();
+            config.AutoResolveStagnationIterations = 2;
+            config.PlanetDestroyerWithdrawalIterations = 3;
+            CapitalShip planetDestroyer = CreatePlanetDestroyer("planet-destroyer");
+            planetDestroyer.Hyperdrives = new[]
+            {
+                new Hyperdrive
+                {
+                    ComponentID = "drive",
+                    Rating = 80,
+                    DisableBehavior = ComponentDisableBehavior.BattleOnly,
+                },
+            };
+
+            SpaceCombatResult result = CreateResolver(config, new FixedCombatRNG(100))
+                .Resolve(
+                    Array.Empty<CapitalShip>(),
+                    new[] { CreateFighter("fighter", 12, 10) },
+                    new[] { planetDestroyer },
+                    Array.Empty<Starfighter>(),
+                    attackerCanWithdraw: false,
+                    defenderCanWithdraw: true,
+                    battleHealth: new Dictionary<string, ComponentDamageResult[]>
+                    {
+                        [planetDestroyer.InstanceID] = new[]
+                        {
+                            new ComponentDamageResult { ComponentID = "drive", CurrentHealth = 0 },
+                        },
+                    }
+                );
+
+            Assert.IsFalse(result.WithdrawnUnits.Contains(planetDestroyer));
         }
 
         [Test]

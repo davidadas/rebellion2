@@ -102,6 +102,7 @@ namespace Rebellion.Gameplay
         /// <param name="attackerUsesRetreatThreshold">Whether relative combat strength can trigger the attacker's retreat.</param>
         /// <param name="defenderUsesRetreatThreshold">Whether relative combat strength can trigger the defender's retreat.</param>
         /// <param name="airborneFighters">Squadrons already in flight when automatic combat begins.</param>
+        /// <param name="battleHealth">Components carried over from the interactive phase of the same battle.</param>
         /// <returns>The resolved tactical state for both forces.</returns>
         public SpaceCombatResult Resolve(
             IReadOnlyList<CapitalShip> attackerShips,
@@ -116,7 +117,8 @@ namespace Rebellion.Gameplay
             bool attackerHasInitiative = false,
             bool attackerUsesRetreatThreshold = true,
             bool defenderUsesRetreatThreshold = true,
-            ISet<Starfighter> airborneFighters = null
+            ISet<Starfighter> airborneFighters = null,
+            IReadOnlyDictionary<string, ComponentDamageResult[]> battleHealth = null
         )
         {
             CombatForce attacker = new CombatForce(
@@ -127,7 +129,8 @@ namespace Rebellion.Gameplay
                 attackerCommand,
                 shieldedPlanetDestroyers,
                 _random,
-                attackerUsesRetreatThreshold
+                attackerUsesRetreatThreshold,
+                battleHealth
             );
             CombatForce defender = new CombatForce(
                 defenderShips,
@@ -137,7 +140,8 @@ namespace Rebellion.Gameplay
                 defenderCommand,
                 shieldedPlanetDestroyers,
                 _random,
-                defenderUsesRetreatThreshold
+                defenderUsesRetreatThreshold,
+                battleHealth
             );
             attacker.InitializeGroups(_starfighterTypes, attackerHasInitiative, airborneFighters);
             defender.InitializeGroups(_starfighterTypes, !attackerHasInitiative, airborneFighters);
@@ -791,7 +795,7 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Records fighter losses for the campaign. Fighter component damage lasts for the battle.
+        /// Records lost craft and component damage that carries into the campaign.
         /// </summary>
         /// <param name="result">The result receiving fighter-loss records.</param>
         /// <param name="fighters">The resolved fighter squadrons.</param>
@@ -802,7 +806,10 @@ namespace Rebellion.Gameplay
         {
             foreach (StarfighterState fighter in fighters)
             {
-                if (fighter.CurrentSquadronSize >= fighter.InitialSquadronSize)
+                ComponentDamageResult[] damage = fighter.IsAlive
+                    ? fighter.ComponentDamage.CaptureChanges()
+                    : null;
+                if (fighter.CurrentSquadronSize >= fighter.InitialSquadronSize && damage == null)
                     continue;
 
                 result.FighterLosses.Add(
@@ -811,6 +818,7 @@ namespace Rebellion.Gameplay
                         Fighter = fighter.Fighter,
                         SquadsBefore = fighter.InitialSquadronSize,
                         SquadsAfter = fighter.CurrentSquadronSize,
+                        ComponentDamage = damage,
                     }
                 );
             }
@@ -995,6 +1003,7 @@ namespace Rebellion.Gameplay
             /// </param>
             /// <param name="random">The battle's random stream.</param>
             /// <param name="usesRetreatThreshold">Whether relative combat strength can trigger retreat.</param>
+            /// <param name="battleHealth">Part health carried over from the interactive phase.</param>
             internal CombatForce(
                 IReadOnlyList<CapitalShip> ships,
                 IReadOnlyList<Starfighter> fighters,
@@ -1003,7 +1012,8 @@ namespace Rebellion.Gameplay
                 SpaceCombatCommandModifiers command,
                 IReadOnlyCollection<CapitalShip> shieldedPlanetDestroyers,
                 IRandomNumberProvider random,
-                bool usesRetreatThreshold
+                bool usesRetreatThreshold,
+                IReadOnlyDictionary<string, ComponentDamageResult[]> battleHealth
             )
             {
                 _random = random;
@@ -1026,12 +1036,18 @@ namespace Rebellion.Gameplay
                         shieldedPlanetDestroyers?.Contains(ship) == true,
                         config.PlanetDestroyerSuperlaserRechargeIterations,
                         config.PlanetDestroyerAttackRunIterations,
-                        config.PlanetDestroyerWithdrawalIterations
+                        config.PlanetDestroyerWithdrawalIterations,
+                        GetBattleHealth(ship.InstanceID)
                     ))
                     .ToList();
                 Ships = (ships ?? Array.Empty<CapitalShip>())
                     .Where(ship => ship?.CanDestroyPlanets == false)
-                    .Select(ship => new CapitalShipState(ship, config, this))
+                    .Select(ship => new CapitalShipState(
+                        ship,
+                        config,
+                        this,
+                        GetBattleHealth(ship.InstanceID)
+                    ))
                     .ToList();
                 _admiralCarrier = Ships.Find(ship =>
                     ReferenceEquals(ship.Ship, command.AdmiralShip)
@@ -1056,7 +1072,8 @@ namespace Rebellion.Gameplay
                     .Select(fighter => new StarfighterState(
                         fighter,
                         config,
-                        starfighterCommandBonus
+                        starfighterCommandBonus,
+                        GetBattleHealth(fighter.InstanceID)
                     ))
                     .ToList();
                 Units = new List<TacticalUnit>(Ships.Count + Fighters.Count);
@@ -1064,6 +1081,11 @@ namespace Rebellion.Gameplay
                 Units.AddRange(Fighters);
                 CanWithdraw = canWithdraw;
                 Outcome = SpaceCombatResult.SideOutcome.Active;
+
+                ComponentDamageResult[] GetBattleHealth(string unitId) =>
+                    unitId != null && battleHealth?.TryGetValue(unitId, out var health) == true
+                        ? health
+                        : null;
             }
 
             /// <summary>
@@ -1732,10 +1754,17 @@ namespace Rebellion.Gameplay
             /// </summary>
             /// <param name="minimumManeuverRatio">The minimum maneuver value and multiplier.</param>
             /// <param name="components">The installed parts that take damage during combat.</param>
-            protected TacticalUnit(double minimumManeuverRatio, ShipComponentCollection components)
+            /// <param name="isStarfighter">Whether the equipment belongs to a fighter squadron.</param>
+            /// <param name="battleHealth">Starting state from the interactive phase of this encounter.</param>
+            protected TacticalUnit(
+                double minimumManeuverRatio,
+                ShipComponentCollection components,
+                bool isStarfighter,
+                ComponentDamageResult[] battleHealth
+            )
             {
                 _minimumManeuverRatio = minimumManeuverRatio;
-                ComponentDamage = new(components, detached: true);
+                ComponentDamage = new(components, detached: true, isStarfighter, battleHealth);
             }
 
             /// <summary>
@@ -1790,7 +1819,7 @@ namespace Rebellion.Gameplay
                 if (originalShields > 0)
                 {
                     float threshold = (float)Math.Max(100 / originalShields * layerDamage, 1);
-                    if (random.NextInt(0, 100) <= threshold)
+                    if (random.NextInt(0, 100) <= threshold && (layerDamage > 0 || !IsStarfighter))
                     {
                         // The original resolver makes this shield roll even with no incoming fire.
                         double shieldFactor =
@@ -1873,7 +1902,7 @@ namespace Rebellion.Gameplay
                 && !IsWithdrawing
                 && PendingSuperlaserTarget == null
                 && _superlaserRechargeIterationsRemaining <= 0;
-            internal bool CanWithdrawIndependently => Ship.GetOperationalHyperdrive() > 0;
+            internal bool CanWithdrawIndependently { get; }
             internal bool IsJumpReady => _jumpIterationsRemaining <= 0;
             internal int SuperlaserRechargeIterationsRemaining =>
                 _superlaserRechargeIterationsRemaining;
@@ -1892,16 +1921,26 @@ namespace Rebellion.Gameplay
             /// <param name="superlaserRechargeIterations">The delay between completed strikes.</param>
             /// <param name="attackRunIterations">The duration of a fighter attack run.</param>
             /// <param name="withdrawalIterations">The ship's withdrawal countdown.</param>
+            /// <param name="battleHealth">Component health from the interactive phase of this encounter.</param>
             internal PlanetDestroyerState(
                 CapitalShip ship,
                 bool isShielded,
                 int superlaserRechargeIterations,
                 int attackRunIterations,
-                int withdrawalIterations
+                int withdrawalIterations,
+                ComponentDamageResult[] battleHealth
             )
             {
                 Ship = ship ?? throw new ArgumentNullException(nameof(ship));
                 IsShielded = isShielded;
+                CanWithdrawIndependently =
+                    battleHealth == null
+                        ? ship.GetOperationalHyperdrive() > 0
+                        : new SpaceCombatComponentDamage(
+                            ship.Components,
+                            detached: true,
+                            battleHealth: battleHealth
+                        ).HasWorkingDrive;
                 _superlaserRechargeIterations = superlaserRechargeIterations;
                 _attackRunIterations = attackRunIterations;
                 _withdrawalIterations = withdrawalIterations;
@@ -2105,12 +2144,19 @@ namespace Rebellion.Gameplay
             /// <param name="ship">The ship entering combat.</param>
             /// <param name="config">The combat rules.</param>
             /// <param name="force">The force providing live tactical command presence.</param>
+            /// <param name="battleHealth">Component health from the interactive phase of this encounter.</param>
             internal CapitalShipState(
                 CapitalShip ship,
                 GameConfig.SpaceCombatConfig config,
-                CombatForce force
+                CombatForce force,
+                ComponentDamageResult[] battleHealth
             )
-                : base(config.AutoResolveMinimumManeuverRatio, ship.Components)
+                : base(
+                    config.AutoResolveMinimumManeuverRatio,
+                    ship.Components,
+                    isStarfighter: false,
+                    battleHealth
+                )
             {
                 Ship = ship;
                 InitialHull = Math.Max(ship.CurrentHullStrength, 0);
@@ -2229,7 +2275,7 @@ namespace Rebellion.Gameplay
             internal override double HullFraction =>
                 _hull / (_hullPerCraft * Math.Max(Fighter.MaxSquadronSize, 1));
             internal override double ShieldRechargeRate =>
-                _hull / _hullPerCraft * _shieldRechargePerCraft;
+                _hull / _hullPerCraft * _shieldRechargePerCraft * (1 - ShieldDamage * 0.25);
             internal override double ShieldRechargeRatio => ShieldRechargeRate > 0 ? 1 : 0;
             internal override double WeaponRechargeRate => _damage.GetRechargeRate(HullFraction);
             internal override bool HasLasers => _damage.HasLasers;
@@ -2254,7 +2300,7 @@ namespace Rebellion.Gameplay
             internal override double ManeuverRate =>
                 EngineDamage >= 4 ? 1 : Math.Min(Fighter.Agility + 1, 9);
             internal override bool IsOffField => AttackRunTarget != null || IsDocked;
-            internal bool HasTorpedoes => Fighter.Torpedoes > 0;
+            internal bool HasTorpedoes => _damage.TorpedoStrength > 0;
             internal int AttackRunTurnBudget => (int)ManeuverRate;
             internal PlanetDestroyerState AttackRunTarget { get; private set; }
 
@@ -2264,23 +2310,36 @@ namespace Rebellion.Gameplay
             /// <param name="fighter">The squadron entering combat.</param>
             /// <param name="config">The combat rules.</param>
             /// <param name="commandBonus">The Commander's attack-run bonus.</param>
+            /// <param name="battleHealth">Component health from the interactive phase of this encounter.</param>
             internal StarfighterState(
                 Starfighter fighter,
                 GameConfig.SpaceCombatConfig config,
-                double commandBonus
+                double commandBonus,
+                ComponentDamageResult[] battleHealth
             )
-                : base(config.AutoResolveMinimumManeuverRatio, fighter.Components)
+                : base(
+                    config.AutoResolveMinimumManeuverRatio,
+                    fighter.Components,
+                    isStarfighter: true,
+                    battleHealth
+                )
             {
                 Fighter = fighter;
                 InitialSquadronSize = Math.Max(fighter.CurrentSquadronSize, 0);
                 _hullPerCraft = (float)Math.Max(config.AutoResolveFighterHullPerCraft, 1);
                 _shieldRechargePerCraft = (float)
                     Math.Max(config.AutoResolveFighterShieldRechargePerCraft, 0);
-                _sublightSpeed = fighter.EffectiveSublightSpeed;
+                _sublightSpeed = fighter.MaximumVelocity?.Z ?? 0;
                 _hull = InitialSquadronSize * _hullPerCraft;
+                int shieldStrength = 0;
+                foreach (ShipComponent part in fighter.Components.Items)
+                    if (
+                        part is ShieldGenerator generator
+                        && ComponentDamage.IsOperational(generator)
+                    )
+                        shieldStrength += generator.Capacity.GetValueOrDefault();
                 _shieldCapacity =
-                    (double)Math.Max(fighter.ShieldStrength, 0)
-                    * Math.Max(fighter.MaxSquadronSize, 0);
+                    (double)Math.Max(shieldStrength, 0) * Math.Max(fighter.MaxSquadronSize, 0);
                 _shields = _shieldCapacity;
                 _commandBonus = Math.Max(commandBonus, 0);
                 _attackRunSelectionThresholdMultiplier = Math.Max(
@@ -2291,7 +2350,7 @@ namespace Rebellion.Gameplay
                     config.AttackRunTorpedoBudgetMultiplier,
                     0
                 );
-                _damage = new SpaceCombatDamageCalculator(fighter, config);
+                _damage = new SpaceCombatDamageCalculator(fighter, config, ComponentDamage);
             }
 
             /// <summary>
@@ -2302,7 +2361,7 @@ namespace Rebellion.Gameplay
             {
                 double sideBudget = Math.Min(Math.Max(_commandBonus + 1, 1), 9);
                 double torpedoBudget =
-                    Math.Max(Fighter.Torpedoes, 0)
+                    _damage.TorpedoStrength
                     * Math.Max(Fighter.MaxSquadronSize, 0)
                     * _attackRunTorpedoBudgetMultiplier;
                 return (int)((sideBudget + torpedoBudget) * _attackRunSelectionThresholdMultiplier);

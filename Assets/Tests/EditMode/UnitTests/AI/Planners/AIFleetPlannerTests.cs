@@ -641,8 +641,9 @@ namespace Rebellion.Tests.AI.Fleets
             Assert.IsEmpty(proposal.Ships);
         }
 
-        [Test]
-        public void Plan_WithIdleBattleFleetAndEnemyPlanet_AddsAttackProposal()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Plan_WithIdleBattleFleetAndEnemyPlanet_AddsAttackProposal(bool addDamagedShip)
         {
             GameRoot game = AITestSceneBuilder.CreateGame(out Faction empire, out Faction rebels);
             PlanetSector system = AITestSceneBuilder.AddSector(game, "sys1");
@@ -650,6 +651,18 @@ namespace Rebellion.Tests.AI.Fleets
             Planet enemy = AITestSceneBuilder.AddPlanet(game, system, "enemy", rebels.InstanceID);
             AITestSceneBuilder.RevealPlanet(game, empire, enemy);
             Fleet fleet = AddBattleFleet(game, owned, empire.InstanceID, "fleet");
+            if (addDamagedShip)
+            {
+                CapitalShip damaged = AITestSceneBuilder.CreateCapitalShip(
+                    "damaged",
+                    empire.InstanceID
+                );
+                damaged.Hyperdrives = new[]
+                {
+                    new Hyperdrive { Rating = 100, CurrentHealth = 0 },
+                };
+                game.AttachNode(damaged, fleet);
+            }
             AITurnContext context = AITestSceneBuilder.CreateContext(game, empire);
 
             List<AIProposal> proposals = new AIFleetPlanner().Plan(context);

@@ -36,6 +36,9 @@ namespace Rebellion.Tactical
             bool isRepair
         )
         {
+            if (!unit.ReceivesComponentDamage)
+                return;
+
             if (isRepair && unit.DamageEventCount == 0)
                 return;
 
@@ -53,7 +56,7 @@ namespace Rebellion.Tactical
             IReadOnlyList<ShipComponent> parts = GetSystemParts(unit, system);
             foreach (ShipComponent part in parts)
             {
-                if (!ProvidesSystem(part, system) || part.Health <= 0)
+                if (!ProvidesSystem(part, system) || !part.CanBeDisabled(unit.IsFighter))
                     continue;
 
                 double health = part.CurrentHealth ?? part.Health;
@@ -166,7 +169,11 @@ namespace Rebellion.Tactical
             for (int position = 0; position < unit.DriveSlotCount; position++)
             {
                 int index = isRepair ? unit.DriveSlotCount - 1 - position : position;
-                if (!unit.HasHyperdriveAt(index) || GetDrive(unit, index) is not { } drive)
+                if (
+                    !unit.HasHyperdriveAt(index)
+                    || GetDrive(unit, index) is not { } drive
+                    || !drive.CanBeDisabled(unit.IsFighter)
+                )
                     continue;
                 if (drive.IsOperational == isRepair)
                     continue;
@@ -186,6 +193,8 @@ namespace Rebellion.Tactical
             if (unit.IsFighter)
             {
                 double recharge = (double)unit.Hull * 0.025f / 8.0f;
+                if (unit.ReceivesComponentDamage)
+                    recharge *= 1 - 0.25f * GetDamage(unit, TacticalShipSystem.Shields);
                 unit.ShieldRechargeSample = (float)recharge;
                 return recharge;
             }
@@ -329,7 +338,7 @@ namespace Rebellion.Tactical
                 {
                     playSound?.Invoke(TacticalCombatImpactKind.Hull);
                     ImpactApplied?.Invoke(unit, weapon, TacticalCombatImpactKind.Hull, shot);
-                    if (!unit.IsFighter)
+                    if (unit.ReceivesComponentDamage)
                         RequestIonDisruption(unit, (float)-remainingShields, random);
                     return TacticalCombatImpactKind.Hull;
                 }
@@ -347,13 +356,13 @@ namespace Rebellion.Tactical
                 }
 
                 ImpactApplied?.Invoke(unit, weapon, TacticalCombatImpactKind.Hull, shot);
-                if (!unit.IsFighter)
+                if (unit.ReceivesComponentDamage)
                     RequestHullHitEvent(unit, previousHull, random);
                 return TacticalCombatImpactKind.Hull;
             }
 
             playSound?.Invoke(TacticalCombatImpactKind.Shield);
-            if (!unit.IsFighter)
+            if (unit.ReceivesComponentDamage)
             {
                 double progress =
                     100.0 / previousShields * ((double)previousShields - shieldCharge);

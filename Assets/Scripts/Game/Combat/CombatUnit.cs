@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
+using System.Linq;
 using System.Numerics;
 using Rebellion.Game.Results;
 using Rebellion.Game.ShipComponents;
@@ -214,6 +215,18 @@ namespace Rebellion.Game.Combat
         public bool IsAlive => Hull > 0;
 
         public bool HasHyperdrive => GetHyperdriveRatio() > 0;
+
+        private bool? _receivesComponentDamage;
+
+        /// <summary>
+        /// Gets whether ordinary hits may generate a subsystem event for this combatant.
+        /// </summary>
+        internal bool ReceivesComponentDamage =>
+            _receivesComponentDamage ??=
+                Unit is not Starfighter fighter
+                || fighter
+                    .Components.EnumerateComponents()
+                    .Any(part => part.CanBeDisabled(isStarfighter: true));
         public double HullFraction => (double)Hull / MaximumHull;
 
         internal float WeaponRechargeSample

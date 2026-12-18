@@ -55,6 +55,70 @@ namespace Rebellion.Tests.Tactical
             Assert.AreEqual(Vector3.Zero, unit.DesiredHeading);
         }
 
+        [TestCase(0, 0, CombatUnitStatus.Docked)]
+        [TestCase(80, 0, CombatUnitStatus.Active)]
+        [TestCase(0, 80, CombatUnitStatus.Active)]
+        public void InitializeUnit_CarrierFighter_DeploysWithInstalledDrive(
+            int primaryRating,
+            int backupRating,
+            CombatUnitStatus expected
+        )
+        {
+            CapitalShip carrier = new()
+            {
+                InstanceID = "carrier",
+                StarfighterCapacity = 1,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+            };
+            Starfighter fighter = new()
+            {
+                InstanceID = "fighter",
+                Hyperdrive = primaryRating,
+                BackupHyperdrive = backupRating,
+                MaxSquadronSize = 12,
+                CurrentSquadronSize = 12,
+            };
+            foreach (ShipComponent part in fighter.Components.Items)
+                part.CurrentHealth = 0;
+            carrier.AddChild(fighter);
+            fighter.SetParent(carrier);
+
+            CombatUnit unit = TacticalCombatDeployment.CreateUnit(fighter, CombatSide.Attacker, 1);
+
+            Assert.That(unit.Status, Is.EqualTo(expected));
+        }
+
+        [TestCase(null, 24)]
+        [TestCase(ComponentDisableBehavior.Never, 24)]
+        [TestCase(ComponentDisableBehavior.BattleOnly, 24)]
+        [TestCase(ComponentDisableBehavior.UntilRepaired, 0)]
+        public void InitializeUnit_FighterWithStoredWeaponDamage_UsesComponentPolicy(
+            ComponentDisableBehavior? behavior,
+            int weaponStrength
+        )
+        {
+            Starfighter fighter = new()
+            {
+                InstanceID = "fighter",
+                MaxSquadronSize = 12,
+                CurrentSquadronSize = 7,
+                LaserCannon = 2,
+                LaserRange = 20,
+            };
+            Hardpoint mount = fighter.Components.Hardpoints.Single();
+            mount.CurrentHealth = 0;
+            mount.DisableBehavior = behavior;
+
+            CombatUnit unit = TacticalCombatDeployment.CreateUnit(fighter, CombatSide.Defender, 1);
+
+            Assert.AreEqual(
+                weaponStrength,
+                unit.GetWeaponStrength(TacticalWeaponArc.Forward, HardpointWeaponType.LaserCannon)
+            );
+            Assert.AreEqual(7, unit.InitialSquadronSize);
+            Assert.That(mount.CurrentHealth, Is.Zero);
+        }
+
         [Test]
         public void Constructor_InstalledLaserWithZeroRange_ClassifiesArmedLaserDeployment()
         {

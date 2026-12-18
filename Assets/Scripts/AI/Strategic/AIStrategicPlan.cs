@@ -1954,14 +1954,27 @@ namespace Rebellion.AI
         /// </summary>
         /// <param name="fleet">The fleet.</param>
         /// <returns>True when the fleet depart condition is met; otherwise false.</returns>
-        public bool CanFleetDepart(Fleet fleet)
-        {
-            if (
-                fleet != null
-                && !MovementQueries.CanFleetTravel(fleet, requireWorkingHyperdrive: false)
-            )
-                return false;
+        public bool CanFleetDepart(Fleet fleet) =>
+            (
+                fleet == null
+                || MovementQueries.CanFleetTravel(fleet, requireWorkingHyperdrive: false)
+            ) && CanLeaveLocalDefense(fleet);
 
+        /// <summary>
+        /// Checks departure eligibility for orders that can detach damaged ships before moving.
+        /// </summary>
+        /// <param name="fleet">The owned fleet being assigned or advanced.</param>
+        /// <returns>True when the assessed mobile force may leave under this turn's defense allocation.</returns>
+        internal bool CanPrepareFleetDeparture(Fleet fleet) =>
+            _assessment.CanPlanFleetDeparture(fleet) && CanLeaveLocalDefense(fleet);
+
+        /// <summary>
+        /// Checks whether committing the fleet would violate the origin's defense allocation.
+        /// </summary>
+        /// <param name="fleet">The fleet being considered for departure.</param>
+        /// <returns>True when the remaining defense meets the commitment.</returns>
+        private bool CanLeaveLocalDefense(Fleet fleet)
+        {
             Planet planet = _assessment?.GetFleetPlanet(fleet);
             if (!_assessment.IsOwnedPlanet(planet))
                 return true;
