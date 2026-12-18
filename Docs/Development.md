@@ -55,3 +55,16 @@ The Create Mission planet preview displays the full-resolution `PlanetIconPath`
 artwork inside a centered 37 × 37 layout area. A 37 × 37 icon fills the area
 at its native size. Higher-resolution replacements fit the same area, preserving
 their aspect ratio and point sampling.
+
+## Intelligence arrival estimates
+
+Units revealed in transit by espionage are assumed to have arrived once their
+reported remaining travel time has elapsed. The faction view then shows their
+normal unit state and permits applicable missions, including against delivered
+units and cargo aboard an arriving fleet. This projection uses each movement's
+original observation time, not a later unrelated planet report.
+
+Saved intelligence and live units remain unchanged. Undated legacy observations
+stay in transit until refreshed, and current visibility takes precedence over
+an inferred arrival. Missions still check the real target when they arrive and
+fail normally if it is absent or unavailable.
