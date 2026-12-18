@@ -704,6 +704,71 @@ namespace Rebellion.Tests.AI.Fleets
             Assert.AreSame(hostile, proposal.CurrentPlanet);
         }
 
+        [Test]
+        public void Plan_FleetCannotCoverArrivalThreatWithoutStrandedShip_DoesNotEvacuate()
+        {
+            GameRoot game = AITestSceneBuilder.CreateFleetPlanningGame(
+                out Faction empire,
+                out Faction rebels
+            );
+            game.Config.AI.FleetDeployment.AttackStrengthPercentOfStrongestHostileFleet = 125;
+            PlanetSector system = AITestSceneBuilder.AddSector(game, "system");
+            Planet friendly = AITestSceneBuilder.AddPlanet(
+                game,
+                system,
+                "friendly",
+                empire.InstanceID,
+                positionX: 100
+            );
+            Planet hostile = AITestSceneBuilder.AddPlanet(
+                game,
+                system,
+                "hostile",
+                rebels.InstanceID
+            );
+            AddShield(game, hostile, "shield-1", rebels.InstanceID);
+            AddShield(game, hostile, "shield-2", rebels.InstanceID);
+            Fleet fleet = AddBattleFleet(
+                game,
+                hostile,
+                empire.InstanceID,
+                "fleet",
+                combatStrength: 100
+            );
+            CapitalShip stranded = AITestSceneBuilder.CreateCapitalShip(
+                "stranded",
+                empire.InstanceID,
+                1000
+            );
+            stranded.Hyperdrives = new[]
+            {
+                new Hyperdrive { Rating = 100, CurrentHealth = 0 },
+            };
+            game.AttachNode(stranded, fleet);
+            Fleet incoming = AddBattleFleet(
+                game,
+                friendly,
+                rebels.InstanceID,
+                "incoming",
+                combatStrength: 500
+            );
+            incoming.Movement = TestMovement.Create(transitTicks: 1);
+            AITestSceneBuilder.RevealPlanet(game, empire, friendly);
+            AITestSceneBuilder.RevealPlanet(game, empire, hostile);
+            AITurnContext context = AITestSceneBuilder.CreateContext(game, empire);
+
+            Assert.That(
+                new AIFleetPlanner()
+                    .Plan(context)
+                    .OfType<AIFleetEvacuationProposal>()
+                    .Where(proposal => proposal.Fleet == fleet),
+                Is.Empty
+            );
+            AIFleetEvacuationProposal attempt = new(fleet, hostile, friendly);
+            attempt.Execute(context);
+            Assert.That(stranded.GetParent(), Is.SameAs(fleet));
+        }
+
         [TestCase(FleetOrderType.Attack)]
         [TestCase(FleetOrderType.Colonize)]
         [TestCase(FleetOrderType.Defend)]

@@ -338,7 +338,7 @@ namespace Rebellion.Tactical
                 {
                     playSound?.Invoke(TacticalCombatImpactKind.Hull);
                     ImpactApplied?.Invoke(unit, weapon, TacticalCombatImpactKind.Hull, shot);
-                    if (unit.ReceivesComponentDamage)
+                    if (!unit.IsFighter)
                         RequestIonDisruption(unit, (float)-remainingShields, random);
                     return TacticalCombatImpactKind.Hull;
                 }

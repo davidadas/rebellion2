@@ -588,10 +588,43 @@ namespace Rebellion.Gameplay
             string ownerInstanceId
         )
         {
+            foreach (
+                var (unit, receiver) in PlanDeparturePassengerTransfers(
+                    leavingBehind,
+                    departing,
+                    planet,
+                    ownerInstanceId
+                )
+            )
+            {
+                MoveNode(unit, receiver, _pendingResults);
+                _pendingResults.Add(new UnitPlacedResult { Unit = unit, Tick = _game.CurrentTick });
+            }
+
+            new FleetCommands(_game).CreateFleet(leavingBehind, ownerInstanceId, _pendingResults);
+        }
+
+        /// <summary>
+        /// Projects passenger transfers onto departing ships in fleet and passenger order.
+        /// </summary>
+        /// <param name="leavingBehind">The stranded ships whose passengers can transfer.</param>
+        /// <param name="departing">The ships that can receive passengers.</param>
+        /// <param name="planet">The planet where the transfer takes place.</param>
+        /// <param name="ownerInstanceId">The faction commanding the movement.</param>
+        /// <returns>The accepted passenger placements.</returns>
+        internal List<(IMovable Unit, CapitalShip Receiver)> PlanDeparturePassengerTransfers(
+            IReadOnlyList<CapitalShip> leavingBehind,
+            IReadOnlyList<CapitalShip> departing,
+            Planet planet,
+            string ownerInstanceId
+        )
+        {
             bool blockaded = BlockadeQueries.IsBlockadedFor(_game, planet, ownerInstanceId);
+            List<(IMovable Unit, CapitalShip Receiver)> transfers = new();
+            Dictionary<CapitalShip, List<ISceneNode>> planned = new();
             foreach (CapitalShip ship in leavingBehind)
             {
-                foreach (IMovable unit in ship.GetChildren<IMovable>().ToArray())
+                foreach (IMovable unit in ship.GetChildren<IMovable>())
                 {
                     if (
                         MovementQueries.GetMovementControlOwner(unit) != ownerInstanceId
@@ -605,20 +638,27 @@ namespace Rebellion.Gameplay
                     )
                         continue;
 
-                    CapitalShip receiver = departing.FirstOrDefault(candidate =>
-                        candidate.CanAcceptChild(unit)
-                    );
-                    if (receiver == null)
-                        continue;
-
-                    MoveNode(unit, receiver, _pendingResults);
-                    _pendingResults.Add(
-                        new UnitPlacedResult { Unit = unit, Tick = _game.CurrentTick }
-                    );
+                    foreach (CapitalShip receiver in departing)
+                    {
+                        planned.TryGetValue(receiver, out List<ISceneNode> passengers);
+                        if (
+                            !receiver.CanAcceptChild(
+                                unit,
+                                passengers
+                                    ?? (IReadOnlyCollection<ISceneNode>)Array.Empty<ISceneNode>()
+                            )
+                        )
+                            continue;
+                        if (passengers == null)
+                            planned.Add(receiver, passengers = new());
+                        passengers.Add(unit);
+                        transfers.Add((unit, receiver));
+                        break;
+                    }
                 }
             }
 
-            new FleetCommands(_game).CreateFleet(leavingBehind, ownerInstanceId, _pendingResults);
+            return transfers;
         }
 
         /// <summary>

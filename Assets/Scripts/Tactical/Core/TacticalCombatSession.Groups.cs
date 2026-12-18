@@ -127,7 +127,19 @@ namespace Rebellion.Tactical
         /// </summary>
         /// <param name="members">The ordered members of one side.</param>
         /// <returns>The newly registered tactical group.</returns>
-        public TacticalCombatGroup CreateGroup(IReadOnlyList<CombatUnit> members)
+        public TacticalCombatGroup CreateGroup(IReadOnlyList<CombatUnit> members) =>
+            CreateGroup(members, TacticalCombatGroupKind.Command);
+
+        /// <summary>
+        /// Creates a requested group of the specified kind through the queued ownership transitions.
+        /// </summary>
+        /// <param name="members">The ordered members of one side.</param>
+        /// <param name="kind">The tactical group kind required by the requested orders.</param>
+        /// <returns>The newly registered tactical group.</returns>
+        private TacticalCombatGroup CreateGroup(
+            IReadOnlyList<CombatUnit> members,
+            TacticalCombatGroupKind kind
+        )
         {
             RequireSimulationAuthority();
             if (members == null || members.Count == 0)
@@ -156,7 +168,8 @@ namespace Rebellion.Tactical
             TacticalCombatGroup group = new(
                 ++_nextGroupID[(int)side],
                 first,
-                GetSide(side).Forward
+                GetSide(side).Forward,
+                kind
             );
             RegisterGroup(group);
             QueueCommand(new Command(CommandKind.CreateGroup, first, group: group));

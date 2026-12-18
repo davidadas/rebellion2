@@ -3656,6 +3656,64 @@ namespace Rebellion.Tests.Tactical
             Assert.IsNull(session.GetFighterGroup(session.PlayerSide, 0));
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void BeginWithdrawal_MixedFighterHyperdriveReadiness_HealthySquadronEscapes(
+            bool strandedLeads
+        )
+        {
+            Starfighter healthyType = new()
+            {
+                InstanceID = "healthy",
+                MaxSquadronSize = 12,
+                CurrentSquadronSize = 12,
+                Hyperdrive = 80,
+                SublightSpeed = 80,
+            };
+            Starfighter strandedType = (Starfighter)healthyType.CreateCopy();
+            strandedType.InstanceID = "stranded";
+            Hyperdrive drive = strandedType.Components.Items.OfType<Hyperdrive>().Single();
+            drive.DisableBehavior = ComponentDisableBehavior.UntilRepaired;
+            drive.CurrentHealth = 0;
+            CombatUnit healthy = TacticalCombatDeployment.CreateUnit(
+                healthyType,
+                CombatSide.Attacker,
+                1
+            );
+            CombatUnit stranded = TacticalCombatDeployment.CreateUnit(
+                strandedType,
+                CombatSide.Attacker,
+                2
+            );
+            CombatUnit enemy = TacticalCombatDeployment.CreateUnit(
+                CreateShip("enemy", 100, 0),
+                CombatSide.Defender,
+                1000001
+            );
+            CombatUnit[] members = strandedLeads
+                ? new[] { stranded, healthy }
+                : new[] { healthy, stranded };
+            TacticalCombatSession session = new(
+                new[] { healthy, stranded, enemy },
+                new[]
+                {
+                    new TacticalCombatGroup(10, members, Vector3.UnitZ),
+                    new TacticalCombatGroup(1000010, new[] { enemy }, -Vector3.UnitZ),
+                },
+                CreateSide(CombatSide.Attacker, 0, Vector3.UnitZ, hasWithdrawalDestination: true),
+                CreateSide(CombatSide.Defender, 1, -Vector3.UnitZ, hasWithdrawalDestination: true),
+                CombatSide.Attacker,
+                100,
+                new SystemRandomProvider(42),
+                TacticalCombatPlanner.Attach
+            );
+
+            Assert.That(session.BeginWithdrawal(CombatSide.Attacker), Is.True);
+            AdvanceSeconds(session, 120);
+
+            Assert.That(healthy.Status, Is.EqualTo(CombatUnitStatus.Withdrawn));
+        }
+
         [Test]
         public void BeginWithdrawal_PendingCapitalRegrouping_PreservesLatestDepartureOwnerAtDispatch()
         {

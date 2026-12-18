@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Xml.Linq;
 using NUnit.Framework;
 using Rebellion.Game.Encyclopedia;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 
 namespace Rebellion.Tests.Game.Units
@@ -107,6 +109,33 @@ namespace Rebellion.Tests.Game.Units
             Assert.IsNull(fighter.Role);
             Assert.IsNull(fighter.FormationOrder);
             Assert.AreEqual(int.MaxValue, fighter.GetFormationOrder());
+        }
+
+        [TestCase(ComponentDisableBehavior.Never, 20, 40)]
+        [TestCase(ComponentDisableBehavior.BattleOnly, 20, 40)]
+        [TestCase(ComponentDisableBehavior.UntilRepaired, 0, 0)]
+        public void Deserialize_SavedComponentHealth_UsesCampaignDamagePolicy(
+            ComponentDisableBehavior behavior,
+            int laserStrength,
+            int shieldStrength
+        )
+        {
+            Hardpoint laser = _starfighter.Components.Hardpoints.Single(mount =>
+                mount.Banks.Any(bank => bank.WeaponType == HardpointWeaponType.LaserCannon)
+            );
+            ShieldGenerator shield = _starfighter
+                .Components.Items.OfType<ShieldGenerator>()
+                .Single();
+            laser.DisableBehavior = behavior;
+            laser.CurrentHealth = 0;
+            shield.DisableBehavior = behavior;
+            shield.CurrentHealth = 0;
+            Starfighter loaded = SerializationHelper.Deserialize<Starfighter>(
+                SerializationHelper.Serialize(_starfighter)
+            );
+
+            Assert.That(loaded.LaserCannon, Is.EqualTo(laserStrength));
+            Assert.That(loaded.ShieldStrength, Is.EqualTo(shieldStrength));
         }
 
         [TestCase(null, 1)]

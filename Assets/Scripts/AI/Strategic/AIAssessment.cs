@@ -229,7 +229,7 @@ namespace Rebellion.AI
         );
         private readonly Dictionary<
             string,
-            (bool Mobile, bool Damaged, bool Stationary)
+            (int MobileRating, bool Damaged, bool Stationary)
         > _fleetDriveAvailability = new(StringComparer.Ordinal);
         private readonly Dictionary<string, int> _readyCapitalFirepowerByFleetId = new Dictionary<
             string,
@@ -2918,8 +2918,9 @@ namespace Rebellion.AI
             )
             {
                 var availability = _fleetDriveAvailability.GetValueOrDefault(fleetId);
-                if (capitalShip.GetOperationalHyperdrive() > 0)
-                    availability.Mobile = true;
+                int rating = capitalShip.GetOperationalHyperdrive();
+                if (rating > 0)
+                    availability.MobileRating = Math.Max(availability.MobileRating, rating);
                 else if (MovementQueries.HasDisabledHyperdrives(capitalShip))
                     availability.Damaged = true;
                 else
@@ -3952,7 +3953,19 @@ namespace Rebellion.AI
                 return false;
 
             var availability = _fleetDriveAvailability.GetValueOrDefault(fleet.InstanceID);
-            return !availability.Stationary && (!availability.Damaged || availability.Mobile);
+            return !availability.Stationary
+                && (!availability.Damaged || availability.MobileRating > 0);
+        }
+
+        /// <summary>
+        /// Reads the working rating of the slowest ship expected to depart after damage separation.
+        /// </summary>
+        /// <param name="fleet">The owned fleet indexed for this turn.</param>
+        /// <returns>The departing rating, or zero when no damage separation is possible.</returns>
+        internal int GetSplitFleetTravelRating(Fleet fleet)
+        {
+            var availability = _fleetDriveAvailability.GetValueOrDefault(fleet.InstanceID);
+            return availability.Damaged && !availability.Stationary ? availability.MobileRating : 0;
         }
 
         /// <summary>

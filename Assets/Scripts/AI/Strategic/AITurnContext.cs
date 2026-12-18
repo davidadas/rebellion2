@@ -459,7 +459,14 @@ namespace Rebellion.AI
 
             long arrivalTicks = fleet.Movement?.TicksRemaining() ?? 0;
             if (origin.InstanceID != planet.InstanceID)
-                arrivalTicks += MovementQueries.CalculateTransitTicks(fleet, origin, planet);
+            {
+                int splitRating =
+                    fleet.Movement == null ? Assessment.GetSplitFleetTravelRating(fleet) : 0;
+                arrivalTicks +=
+                    splitRating > 0
+                        ? MovementQueries.CalculateShipTransitTicks(origin, planet, splitRating)
+                        : MovementQueries.CalculateTransitTicks(fleet, origin, planet);
+            }
             return (int)Math.Min(int.MaxValue, arrivalTicks);
         }
 

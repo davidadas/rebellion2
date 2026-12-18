@@ -98,6 +98,37 @@ namespace Rebellion.Tests.Gameplay
             Assert.That(weapon.CurrentHealth, Is.Null);
         }
 
+        [TestCase(ComponentDisableBehavior.Never, false)]
+        [TestCase(ComponentDisableBehavior.BattleOnly, false)]
+        [TestCase(ComponentDisableBehavior.UntilRepaired, true)]
+        public void Resolve_ShieldOnlyHit_MarksOnlyPersistentDamageInReport(
+            ComponentDisableBehavior behavior,
+            bool damaged
+        )
+        {
+            CapitalShip attacker = CreateShip("attacker", 100, 5);
+            CapitalShip target = CreatePassiveTarget("target", 1000);
+            target.MaxShieldStrength = 100;
+            ShieldGenerator shield = target.Components.Items.OfType<ShieldGenerator>().First();
+            shield.DisableBehavior = behavior;
+
+            SpaceCombatResult result = ResolveSingleStep(
+                CreateConfig(),
+                new[] { attacker },
+                Array.Empty<Starfighter>(),
+                new[] { target },
+                Array.Empty<Starfighter>(),
+                random: new FixedCombatRNG(1)
+            );
+
+            Assert.That(
+                result
+                    .DefendingUnits.Single(unit => unit.Unit.InstanceID == target.InstanceID)
+                    .Damaged,
+                Is.EqualTo(damaged)
+            );
+        }
+
         [Test]
         public void Resolve_ExistingWeaponDamage_ReducesFireAndExportsChangedComponentHealth()
         {

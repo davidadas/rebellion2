@@ -1930,6 +1930,27 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
+        /// Times a ship group using its precomputed limiting drive rating.
+        /// </summary>
+        /// <param name="origin">The origin planet.</param>
+        /// <param name="destination">The destination planet.</param>
+        /// <param name="hyperdriveRating">The slowest departing ship's rating.</param>
+        /// <returns>The movement duration in ticks.</returns>
+        internal int CalculateShipTransitTicks(
+            Planet origin,
+            Planet destination,
+            int hyperdriveRating
+        ) =>
+            CalculateTransitTicks(
+                null,
+                origin.GetPosition(),
+                destination,
+                IsSameSector(origin, destination),
+                null,
+                hyperdriveRating
+            );
+
+        /// <summary>
         /// Calculates movement duration with a group-level personnel travel modifier.
         /// </summary>
         /// <param name="unit">The moving unit.</param>
@@ -2090,13 +2111,15 @@ namespace Rebellion.Gameplay
         /// <param name="destination">The destination planet.</param>
         /// <param name="sameSector">Whether the movement remains within one planet sector.</param>
         /// <param name="personnelGroup">The movement group, or null for an individual order.</param>
+        /// <param name="hyperdriveRating">A precomputed ship rating, or null to read the moving unit.</param>
         /// <returns>The movement duration in ticks.</returns>
         private int CalculateTransitTicks(
             IMovable unit,
             Point originPos,
             Planet destination,
             bool sameSector,
-            IReadOnlyList<IMovable> personnelGroup
+            IReadOnlyList<IMovable> personnelGroup,
+            int? hyperdriveRating = null
         )
         {
             int distance = (int)destination.GetRawDistanceTo(originPos);
@@ -2108,7 +2131,10 @@ namespace Rebellion.Gameplay
                 );
             }
 
-            int slowestHyperdriveRating = Math.Max(GetMovementHyperdrive(unit), 1);
+            int slowestHyperdriveRating = Math.Max(
+                hyperdriveRating ?? GetMovementHyperdrive(unit),
+                1
+            );
             int baseTicks = IntegerMath.ScaleByPercent(
                 (int)(distance / distanceDivisor),
                 slowestHyperdriveRating
@@ -2164,7 +2190,7 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="unit">The unit receiving the order.</param>
         /// <returns>The ship, fleet, or transport rating used to calculate travel time.</returns>
-        private int GetMovementHyperdrive(IMovable unit)
+        internal int GetMovementHyperdrive(IMovable unit)
         {
             int transportRating = _game.GetConfig().Movement.DefaultPersonnelHyperdrive;
             if (unit is Fleet fleet)

@@ -165,7 +165,7 @@ namespace Rebellion.Game.Units
             get =>
                 Components
                     .Items.OfType<ShieldGenerator>()
-                    .Where(generator => generator.IsOperational)
+                    .Where(generator => generator.IsOperationalInCampaign(isStarfighter: true))
                     .Sum(generator => generator.Capacity.GetValueOrDefault());
             set
             {
@@ -371,8 +371,8 @@ namespace Rebellion.Game.Units
         private int GetWeaponStrength(HardpointWeaponType type)
         {
             double strength = 0;
-            foreach (var (_, weapon) in Components.EnumerateWeaponBanks())
-                if (weapon.WeaponType == type)
+            foreach (var (mount, weapon) in Components.EnumerateWeaponBanks(operationalOnly: false))
+                if (weapon.WeaponType == type && mount.IsOperationalInCampaign(isStarfighter: true))
                     strength += weapon.VolleyDamage;
             return (int)strength;
         }
@@ -385,8 +385,8 @@ namespace Rebellion.Game.Units
         private int GetWeaponRange(HardpointWeaponType type)
         {
             int range = 0;
-            foreach (var (_, weapon) in Components.EnumerateWeaponBanks())
-                if (weapon.WeaponType == type)
+            foreach (var (mount, weapon) in Components.EnumerateWeaponBanks(operationalOnly: false))
+                if (weapon.WeaponType == type && mount.IsOperationalInCampaign(isStarfighter: true))
                     range = Math.Max(range, (int)weapon.Range);
             return range;
         }

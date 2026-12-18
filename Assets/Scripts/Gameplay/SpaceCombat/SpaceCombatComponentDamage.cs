@@ -39,9 +39,17 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Checks whether the detached encounter left any of its tracked parts damaged.
+        /// Checks whether any installed part remains damaged after the encounter.
         /// </summary>
-        internal bool HasDamage => _changedHealth is { Count: > 0 };
+        internal bool HasCampaignDamage =>
+            _detachedParts
+                .EnumerateComponents()
+                .Any(part =>
+                    part.GetDisableBehavior(_isStarfighter)
+                        == ComponentDisableBehavior.UntilRepaired
+                    && GetHealth(part) is double health
+                    && health < part.Health
+                );
 
         /// <summary>
         /// The current version of the set of working weapons.
@@ -188,7 +196,7 @@ namespace Rebellion.Gameplay
         /// <returns>The changed component health, or null when every part retained its condition.</returns>
         internal ComponentDamageResult[] CaptureChanges()
         {
-            if (!HasDamage)
+            if (_changedHealth is not { Count: > 0 })
                 return null;
 
             List<ComponentDamageResult> changes = null;

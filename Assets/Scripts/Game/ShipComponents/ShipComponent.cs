@@ -103,6 +103,14 @@ namespace Rebellion.Game.ShipComponents
                 : null;
 
         /// <summary>
+        /// Checks whether the part operates under its campaign damage policy.
+        /// </summary>
+        /// <param name="isStarfighter">Whether the part belongs to a fighter squadron.</param>
+        /// <returns>True when the part has positive campaign health.</returns>
+        internal bool IsOperationalInCampaign(bool isStarfighter) =>
+            (GetCampaignHealth(isStarfighter) ?? Health) > 0;
+
+        /// <summary>
         /// Checks whether damage carried into the campaign still needs repair.
         /// </summary>
         /// <param name="isStarfighter">Whether the part belongs to a fighter squadron.</param>

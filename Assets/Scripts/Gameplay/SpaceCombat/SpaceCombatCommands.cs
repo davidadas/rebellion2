@@ -1840,6 +1840,33 @@ namespace Rebellion.Gameplay
                 .SelectMany(SpaceCombatQueries.GetActiveCapitalShips)
                 .SelectMany(ship => ship.GetChildren<Officer>())
                 .ToList();
+            return GetCommandOfficers(fleetOfficers, planet, ownerInstanceId);
+        }
+
+        /// <summary>
+        /// Computes command ratings from officers aboard a projected departing force.
+        /// </summary>
+        /// <param name="officers">The officers who will be aboard after transfers.</param>
+        /// <param name="ownerInstanceId">The controlling faction.</param>
+        /// <returns>The selected officers' effective ratings.</returns>
+        internal static SpaceCombatCommandModifiers GetDepartingCommandModifiers(
+            IReadOnlyList<Officer> officers,
+            string ownerInstanceId
+        ) => CreateCommandModifiers(GetCommandOfficers(officers, null, ownerInstanceId));
+
+        /// <summary>
+        /// Selects command officers from the supplied fleet and planet personnel.
+        /// </summary>
+        /// <param name="fleetOfficers">The fleet's officer candidates in ship order.</param>
+        /// <param name="planet">The encounter planet, if its officers are eligible.</param>
+        /// <param name="ownerInstanceId">The controlling faction.</param>
+        /// <returns>The selected Admiral and Commander.</returns>
+        private static (Officer Admiral, Officer Commander) GetCommandOfficers(
+            IReadOnlyList<Officer> fleetOfficers,
+            Planet planet,
+            string ownerInstanceId
+        )
+        {
             Officer admiral = SelectBestCommandOfficer(
                 fleetOfficers,
                 OfficerRank.Admiral,

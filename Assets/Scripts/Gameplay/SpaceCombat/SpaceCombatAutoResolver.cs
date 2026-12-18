@@ -868,11 +868,11 @@ namespace Rebellion.Gameplay
         {
             return unit switch
             {
-                CapitalShipState ship => ship.CurrentHull < ship.Ship.MaxHullStrength
-                    || ship.ComponentDamage.HasDamage
-                    || ship.Ship.HasDamagedComponents,
+                CapitalShipState ship => GetCommittedHullStrength(ship) < ship.Ship.MaxHullStrength
+                    || ship.ComponentDamage.HasCampaignDamage,
                 StarfighterState fighter => fighter.CurrentSquadronSize
-                    < fighter.InitialSquadronSize,
+                    < fighter.InitialSquadronSize
+                    || fighter.ComponentDamage.HasCampaignDamage,
                 _ => false,
             };
         }

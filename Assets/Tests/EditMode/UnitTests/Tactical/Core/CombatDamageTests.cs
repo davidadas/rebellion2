@@ -968,6 +968,37 @@ namespace Rebellion.Tests.Tactical
             );
         }
 
+        [TestCase(ComponentDisableBehavior.Never)]
+        [TestCase(ComponentDisableBehavior.BattleOnly)]
+        [TestCase(ComponentDisableBehavior.UntilRepaired)]
+        public void ApplyHit_IonSpilloverOnFighter_DoesNotRequestDisruption(
+            ComponentDisableBehavior behavior
+        )
+        {
+            Starfighter fighter = new()
+            {
+                MaxSquadronSize = 12,
+                CurrentSquadronSize = 12,
+                LaserCannon = 2,
+            };
+            fighter.Components.Hardpoints.Single().DisableBehavior = behavior;
+            CombatUnit unit = TacticalCombatDeployment.CreateUnit(fighter, CombatSide.Attacker, 1);
+            List<TacticalSystemEvent> changes = new();
+            _damage.SystemChangeRequested += (_, change) => changes.Add(change);
+
+            _damage.ApplyHit(
+                unit,
+                HardpointWeaponType.IonCannon,
+                1,
+                1,
+                1,
+                new SequenceRandom(3),
+                null
+            );
+
+            Assert.That(changes, Is.Empty);
+        }
+
         [Test]
         public void Advance_InitialWeaponOnlyDamage_DoesNotRequestRepairsOrConsumeRandomDraws()
         {
