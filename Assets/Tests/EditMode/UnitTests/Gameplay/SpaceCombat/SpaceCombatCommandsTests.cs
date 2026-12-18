@@ -3831,8 +3831,11 @@ namespace Rebellion.Tests.Gameplay
             );
         }
 
-        [Test]
-        public void ResolvePendingRetreat_MixedHyperdrives_MovesOnlyShipWithWorkingDrive()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ResolvePendingRetreat_MixedHyperdrives_MovesOnlyShipWithWorkingDrive(
+            bool noInstalledDrive
+        )
         {
             GameRoot game = CreateGame();
             game.SetFactionController("empire", "player1", PlayerControllerType.Human);
@@ -3844,9 +3847,10 @@ namespace Rebellion.Tests.Gameplay
             CapitalShip withdrawingShip = ships[0];
             CapitalShip strandedShip = ships[1];
             withdrawingShip.Hyperdrive = 80;
-            strandedShip.Hyperdrive = 80;
-            foreach (Hyperdrive drive in strandedShip.Hyperdrives)
-                drive.CurrentHealth = 0;
+            strandedShip.Hyperdrive = noInstalledDrive ? 0 : 80;
+            if (!noInstalledDrive)
+                foreach (Hyperdrive drive in strandedShip.Hyperdrives)
+                    drive.CurrentHealth = 0;
             CreateFleet(game, "opponent", "alliance", combatPlanet, 1, 1000, 100);
             SpaceCombatCommands manager = MakeSpaceCombat(game);
 

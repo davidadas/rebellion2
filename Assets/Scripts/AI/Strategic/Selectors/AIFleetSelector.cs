@@ -158,6 +158,23 @@ namespace Rebellion.AI.Selectors
                 case AIFleetRoleProposal role:
                     Add(reservations, AISelectionReservationKind.FleetRole, role.Fleet?.InstanceID);
                     break;
+                case AIFleetStationSeparationProposal separation:
+                    Add(
+                        reservations,
+                        AISelectionReservationKind.FleetOrder,
+                        separation.Fleet?.InstanceID
+                    );
+                    Add(
+                        reservations,
+                        AISelectionReservationKind.FleetMovement,
+                        separation.Fleet?.InstanceID
+                    );
+                    Add(
+                        reservations,
+                        AISelectionReservationKind.FleetRole,
+                        separation.Fleet?.InstanceID
+                    );
+                    break;
                 case AITransferUnitProposal transfer:
                     AddTransferReservations(reservations, transfer);
                     break;
