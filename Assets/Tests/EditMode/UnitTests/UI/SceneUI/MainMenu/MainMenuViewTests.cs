@@ -121,6 +121,24 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu
             );
         }
 
+        [TestCase("EasyDifficultyToggle")]
+        [TestCase("MediumDifficultyToggle")]
+        [TestCase("HardDifficultyToggle")]
+        public void AuthoredPrefab_DifficultyDisplay_UsesSquareAtlasCrop(string toggle)
+        {
+            _prefabRoot.GetComponent<ModelPreviewAtlas>().Initialize();
+            RawImage icon = _prefabRoot
+                .transform.Find(
+                    $"UI/Canvas/Viewport/MainMenuControls/DifficultyGroup/{toggle}/Icon3D"
+                )
+                .GetComponent<RawImage>();
+
+            Assert.AreEqual(
+                icon.uvRect.width * icon.texture.width,
+                icon.uvRect.height * icon.texture.height
+            );
+        }
+
         [Test]
         public void AuthoredPrefab_IconAtlas_KeepsLocalLightsOutsideOtherImageCrops()
         {

@@ -140,25 +140,21 @@ public static class MainMenuPrefabBuilder
             1f,
             new Vector3(270f, 0f, 0f)
         ),
-        // Easy difficulty toggle -> the 3D X-Wing, replacing its spinning flipbook icon.
-        // Nose points left and slightly down; it barrel-rolls counter-clockwise on its long
-        // (nose-to-tail, X) axis. RT is landscape to fit the
-        // toggle without squashing.
+        // The three difficulty controls fill square displays. Keep the atlas crops square
+        // so a rotating model retains its proportions at every angle.
         new Face(
             "EasyDifficulty",
             "Assets/Art/Models/MainMenu/xwing.fbx",
             "Assets/Art/Models/MainMenu/XWing.renderTexture",
             "EasyDifficultyToggle",
             _difficultyTurnDegreesPerSecond,
-            Vector3.up, // vertical-axis turntable (basketball-on-a-finger), CCW
+            Vector3.up,
             1.05f,
-            new Vector3(90f, 180f, 0f), // upright, nose to screen-left at rest
-            new Vector3(-18f, 0f, 0f), // negative pitch looks down on it (birds-eye), not up
-            512,
-            360,
-            true
+            new Vector3(90f, 180f, 0f),
+            new Vector3(-18f, 0f, 0f),
+            textureSize: 360,
+            isToggle: true
         ),
-        // Medium difficulty toggle -> 3D Star Destroyer (upright side profile, vertical turntable).
         new Face(
             "MediumDifficulty",
             "Assets/Art/Models/MainMenu/stardestroyer.fbx",
@@ -166,17 +162,12 @@ public static class MainMenuPrefabBuilder
             "MediumDifficultyToggle",
             _difficultyTurnDegreesPerSecond,
             Vector3.up,
-            1.55f,
-            // The FBX imports tipped onto its back; -90 about X stands it deck-up and level.
+            1.1f,
             new Vector3(-90f, 0f, 0f),
-            // Negative pitch looks down on the deck (from above);
-            // a positive pitch looked up at the belly (worm's-eye).
             new Vector3(-18f, 0f, 0f),
-            512,
-            360,
-            true
+            textureSize: 360,
+            isToggle: true
         ),
-        // Hard difficulty toggle -> 3D Death Star (sphere, vertical turntable).
         new Face(
             "HardDifficulty",
             "Assets/Art/Models/MainMenu/deathstar.fbx",
@@ -185,14 +176,10 @@ public static class MainMenuPrefabBuilder
             _difficultyTurnDegreesPerSecond,
             Vector3.up,
             1.167f,
-            // Same tipped-on-its-back import; -90 about X brings a pole up so the trench sits
-            // horizontal and the superlaser dish faces front instead of looking down the pole.
             new Vector3(-90f, 0f, 0f),
-            // Negative pitch views from slightly above like the ships (subtle on a sphere).
             new Vector3(-10f, 0f, 0f),
-            512,
-            360,
-            true,
+            textureSize: 360,
+            isToggle: true,
             underLightIntensity: 2.5f
         ),
         new Face(
@@ -205,8 +192,7 @@ public static class MainMenuPrefabBuilder
             0.875f,
             Vector3.zero,
             new Vector3(-18f, 0f, 0f),
-            256,
-            256,
+            textureSize: 256,
             normalizeModel: true,
             pivotPosition: new Vector3(0.13642858f, 0.049285717f, 0f),
             localFillIntensity: 0.75f
@@ -2951,10 +2937,7 @@ public static class MainMenuPrefabBuilder
 
         public readonly Vector3 PivotPosition;
 
-        // Target aspect of the RenderTexture. Coins are square; the ship icon matches the flipbook
-        // it replaces (255x180 landscape) so it is not squashed when it fills the toggle.
-        public readonly int RtWidth;
-        public readonly int RtHeight;
+        public readonly int TextureSize;
 
         // When true the target is a Toggle (difficulty icon): only its own flipbook graphic is
         // replaced, leaving the selection overlay and toggle behaviour intact.
@@ -2980,8 +2963,7 @@ public static class MainMenuPrefabBuilder
         /// <param name="modelScale">The model scale.</param>
         /// <param name="tilt">The tilt.</param>
         /// <param name="pivotTilt">The pivot tilt.</param>
-        /// <param name="rtWidth">The rt width.</param>
-        /// <param name="rtHeight">The rt height.</param>
+        /// <param name="textureSize">The side length of the square icon texture in pixels.</param>
         /// <param name="isToggle">Whether is toggle.</param>
         /// <param name="underLightIntensity">The under light intensity.</param>
         /// <param name="normalizeModel">Whether to normalize the loaded model before applying its presentation scale.</param>
@@ -2997,8 +2979,7 @@ public static class MainMenuPrefabBuilder
             float modelScale,
             Vector3 tilt,
             Vector3 pivotTilt = default,
-            int rtWidth = 512,
-            int rtHeight = 512,
+            int textureSize = 512,
             bool isToggle = false,
             float underLightIntensity = 0f,
             bool normalizeModel = false,
@@ -3016,8 +2997,7 @@ public static class MainMenuPrefabBuilder
             Tilt = tilt;
             PivotTilt = pivotTilt;
             PivotPosition = pivotPosition;
-            RtWidth = rtWidth;
-            RtHeight = rtHeight;
+            TextureSize = textureSize;
             IsToggle = isToggle;
             UnderLightIntensity = underLightIntensity;
             LocalFillIntensity = localFillIntensity;
@@ -3049,8 +3029,7 @@ public static class MainMenuPrefabBuilder
 
             RenderTexture renderTexture = LoadOrCreateRenderTexture(
                 face.RenderTexturePath,
-                face.RtWidth,
-                face.RtHeight
+                face.TextureSize
             );
 
             ContentModelBinding model = BuildRig(iconRigs, renderTexture, face, i);
@@ -3135,11 +3114,7 @@ public static class MainMenuPrefabBuilder
                 "Icon rigs container not found; run InstallHqCitadel after InstallSpinning3DIcons."
             );
 
-        RenderTexture renderTexture = LoadOrCreateRenderTexture(
-            _citadelRenderTexturePath,
-            256,
-            256
-        );
+        RenderTexture renderTexture = LoadOrCreateRenderTexture(_citadelRenderTexturePath, 256);
         (AutoRotate citadelSpinner, ContentModelBinding citadelModel) = BuildCitadelRig(
             iconRigs.gameObject,
             renderTexture,
@@ -3337,10 +3312,9 @@ public static class MainMenuPrefabBuilder
     /// Loads an icon slot's RenderTexture asset, creating it if it does not yet exist.
     /// </summary>
     /// <param name="path">The RenderTexture asset path.</param>
-    /// <param name="width">The RenderTexture width.</param>
-    /// <param name="height">The RenderTexture height.</param>
+    /// <param name="size">The side length of the square render target in pixels.</param>
     /// <returns>The icon RenderTexture asset.</returns>
-    private static RenderTexture LoadOrCreateRenderTexture(string path, int width, int height)
+    private static RenderTexture LoadOrCreateRenderTexture(string path, int size)
     {
         string assetName = Path.GetFileNameWithoutExtension(path);
         RenderTexture existing = AssetDatabase.LoadAssetAtPath<RenderTexture>(path);
@@ -3349,16 +3323,16 @@ public static class MainMenuPrefabBuilder
             // Keep the serialized asset aligned with the builder's authored properties.
             if (
                 existing.name != assetName
-                || existing.width != width
-                || existing.height != height
+                || existing.width != size
+                || existing.height != size
                 || existing.antiAliasing != 1
                 || existing.useDynamicScale
             )
             {
                 existing.Release();
                 existing.name = assetName;
-                existing.width = width;
-                existing.height = height;
+                existing.width = size;
+                existing.height = size;
                 existing.antiAliasing = 1;
                 existing.useDynamicScale = false;
                 EditorUtility.SetDirty(existing);
@@ -3366,7 +3340,7 @@ public static class MainMenuPrefabBuilder
             return existing;
         }
 
-        RenderTexture created = new RenderTexture(width, height, 16, RenderTextureFormat.ARGB32)
+        RenderTexture created = new RenderTexture(size, size, 16, RenderTextureFormat.ARGB32)
         {
             name = assetName,
             antiAliasing = 1,
