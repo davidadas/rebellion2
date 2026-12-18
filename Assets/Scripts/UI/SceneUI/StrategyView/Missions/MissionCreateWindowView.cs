@@ -15,7 +15,7 @@ public sealed class MissionCreateWindowView
         IPointerClickHandler,
         IContentInitializable
 {
-    private const int _planetTargetPreviewSize = 37;
+    private const int _planetTargetPreviewSize = 56;
     private const int _titleImageCount = 2;
 
     private readonly List<MissionParticipantRowView> agentRowViews =
@@ -604,15 +604,22 @@ public sealed class MissionCreateWindowView
             RectInt slot = targetPreviewSlotRect;
             if (data.UsePlanetTargetPreview)
             {
+                int size = Mathf.Min(_planetTargetPreviewSize, Mathf.Min(slot.width, slot.height));
                 slot = new RectInt(
-                    slot.x + (slot.width - _planetTargetPreviewSize) / 2,
-                    slot.y + (slot.height - _planetTargetPreviewSize) / 2,
-                    _planetTargetPreviewSize,
-                    _planetTargetPreviewSize
+                    slot.x + (slot.width - size) / 2,
+                    slot.y + (slot.height - size) / 2,
+                    size,
+                    size
+                );
+                UILayout.SetCroppedImage(
+                    targetPreviewImage,
+                    targetTexture,
+                    new RectInt(0, 0, targetTexture.width, targetTexture.height),
+                    slot
                 );
             }
-
-            UILayout.SetCenteredImage(targetPreviewImage, targetTexture, slot);
+            else
+                UILayout.SetCenteredImage(targetPreviewImage, targetTexture, slot);
         }
 
         targetPreviewNameTextField.gameObject.SetActive(!string.IsNullOrEmpty(data.TargetName));

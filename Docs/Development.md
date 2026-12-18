@@ -24,3 +24,9 @@ The game, local builds, and media-dependent tests require access to `rebellion2-
 
 Keep development media private. Leave copied media, generated prefabs, and generated scenes
 out of Git.
+
+## Mission target artwork
+
+The Create Mission planet preview displays the full-resolution `PlanetIconPath`
+artwork in a centered, aspect-preserving 56-source-unit area. Legacy icons and
+higher-resolution replacements use the same display size and point sampling.
