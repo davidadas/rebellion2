@@ -62,14 +62,7 @@ public static class MainMenuPrefabBuilder
     private const string _multiplayerMaterialPath =
         "Assets/Prefabs/UI/MainMenu/MultiplayerAnimation.mat";
     private const string _planetPrefabPath = _planetAssetRoot + "/Planet.prefab";
-    private const string _terrestrialSurfaceMaterialPath =
-        _planetAssetRoot + "/Materials/TerrestrialSurface.mat";
-    private const string _terrestrialAtmosphereMaterialPath =
-        _planetAssetRoot + "/Materials/TerrestrialAtmosphere.mat";
-    private const string _thunderstormSurfaceMaterialPath =
-        _planetAssetRoot + "/Materials/PlanetSurface.mat";
-    private const string _thunderstormAtmosphereMaterialPath =
-        _planetAssetRoot + "/Materials/PlanetAtmosphere.mat";
+    private const string _pelagosMaterialPath = _planetAssetRoot + "/Materials/Pelagos.mat";
     private const string _stellarFlareMeshPath = _planetAssetRoot + "/Flare/PurpleFlareMesh.asset";
     private const string _stellarFlareMaterialPath =
         _planetAssetRoot + "/Flare/PurpleFlareMaterial.mat";
@@ -79,7 +72,10 @@ public static class MainMenuPrefabBuilder
     private const string _rigName = "PlanetRig";
     private const string _backdropName = "SpaceBackdrop";
     private const string _foregroundName = "Cockpit";
-    private static readonly Vector3 _planetRigOrigin = new Vector3(12000f, 12000f, 12000f);
+
+    // Keep this unit-radius scene behind the main camera and close to the origin.
+    // At large world coordinates projection rounding amplifies URP's subpixel TAA jitter.
+    private static readonly Vector3 _planetRigOrigin = new Vector3(0f, 0f, -8f);
 
     // Spinning 3D icon rigs.
     private const string _iconRigsName = "IconRigs"; // container for the lights and all icon rigs
@@ -2639,23 +2635,8 @@ public static class MainMenuPrefabBuilder
             _planetCompositeMaterialPath,
             _planetCompositeShaderName
         );
-        // Tilted and positioned in the windshield canopy; values tuned in the editor.
-        ApplyPlanetBackdropRect(planet.rectTransform);
-    }
-
-    /// <summary>
-    /// Applies the shared placement of the planet backdrop layer (globe and its atmosphere) so both
-    /// overlay the same region and stay aligned.
-    /// </summary>
-    /// <param name="rect">The RectTransform to place.</param>
-    private static void ApplyPlanetBackdropRect(RectTransform rect)
-    {
-        rect.anchorMin = new Vector2(0.5f, 0.5f);
-        rect.anchorMax = new Vector2(0.5f, 0.5f);
-        rect.pivot = new Vector2(0.5f, 0.5f);
-        rect.sizeDelta = new Vector2(3770.957f, 3526.246f);
-        rect.anchoredPosition = Vector2.zero;
-        rect.localRotation = Quaternion.identity;
+        // The camera renders the same 16:9 frame as the fitted cockpit and starfield.
+        FillParent(planet.rectTransform);
     }
 
     /// <summary>
@@ -2673,42 +2654,26 @@ public static class MainMenuPrefabBuilder
         pivot.transform.SetParent(rig.transform, false);
 
         const int planetLayer = PresentationLayers.MainMenuPlanet;
-        BuildStellarFlare(pivot.transform, planetLayer);
-        BuildPlanet(
-            pivot.transform,
-            "Terrestrial 02",
-            Vector3.zero,
-            Quaternion.identity,
-            2f,
-            _terrestrialSurfaceMaterialPath,
-            _terrestrialAtmosphereMaterialPath,
-            planetLayer
-        );
-        BuildPlanet(
-            pivot.transform,
-            "Thunderstorm Moon",
-            new Vector3(0.86f, 0.88f, 0.3f),
-            Quaternion.Euler(0f, -35f, 0f),
-            0.48f,
-            _thunderstormSurfaceMaterialPath,
-            _thunderstormAtmosphereMaterialPath,
-            planetLayer
-        );
+        BuildPelagos(pivot.transform, planetLayer);
         BuildPlanetSun(pivot.transform, planetLayer);
 
         GameObject cameraObject = new GameObject("Camera", typeof(Camera));
         cameraObject.transform.SetParent(rig.transform, false);
-        cameraObject.transform.localPosition = new Vector3(0f, 0f, -6f);
+        // Look across the day/night boundary with the horizon below the upper displays.
+        Quaternion orbit = Quaternion.Euler(0f, -19f, 0f);
+        cameraObject.transform.localPosition = orbit * (Vector3.back * 1.3f);
+        cameraObject.transform.localRotation = orbit * Quaternion.Euler(-38f, 0f, 5f);
         Camera camera = cameraObject.GetComponent<Camera>();
         camera.clearFlags = CameraClearFlags.SolidColor;
         camera.backgroundColor = new Color(0f, 0f, 0f, 0f);
-        camera.orthographic = true;
-        camera.orthographicSize = 3.25f;
-        camera.nearClipPlane = 0.1f;
+        camera.orthographic = false;
+        camera.fieldOfView = 54f;
+        camera.nearClipPlane = 0.02f;
         camera.farClipPlane = 50f;
         camera.cullingMask = 1 << planetLayer;
         camera.allowMSAA = false;
         camera.targetTexture = renderTexture;
+        BuildStellarFlare(camera.transform, planetLayer);
         UrpRenderTargetBuilder.ConfigureCamera(
             camera,
             includePlanetPostProcessing: true,
@@ -2719,7 +2684,7 @@ public static class MainMenuPrefabBuilder
     /// <summary>
     /// Builds the package-authored stellar flare that peeks over the primary planet.
     /// </summary>
-    /// <param name="parent">The planetary-system pivot that owns the flare.</param>
+    /// <param name="parent">The camera that keeps the flare in the upper left windshield.</param>
     /// <param name="layer">The isolated render layer used by the planet camera.</param>
     private static void BuildStellarFlare(Transform parent, int layer)
     {
@@ -2730,7 +2695,7 @@ public static class MainMenuPrefabBuilder
         );
         flare.layer = layer;
         flare.transform.SetParent(parent, false);
-        flare.transform.localPosition = new Vector3(-1.55f, 0.95f, 0.75f);
+        flare.transform.localPosition = new Vector3(-1.658f, 0.95f, 2.605f);
         flare.transform.localRotation = Quaternion.identity;
         flare.transform.localScale = Vector3.one * 0.11f;
 
@@ -2744,51 +2709,36 @@ public static class MainMenuPrefabBuilder
     }
 
     /// <summary>
-    /// Instantiates one authored planet body and applies its surface and atmosphere materials.
+    /// Builds the unit-radius Pelagos globe with its integrated atmosphere.
     /// </summary>
     /// <param name="parent">The planetary-system pivot that owns the body.</param>
-    /// <param name="name">The generated body's scene name.</param>
-    /// <param name="position">The body's local position within the planetary system.</param>
-    /// <param name="rotation">The body's local rotation.</param>
-    /// <param name="scale">The body's uniform local scale.</param>
-    /// <param name="surfaceMaterialPath">The authored surface-material asset path.</param>
-    /// <param name="atmosphereMaterialPath">The authored atmosphere-material asset path.</param>
     /// <param name="layer">The isolated render layer used by the planet camera.</param>
-    private static void BuildPlanet(
-        Transform parent,
-        string name,
-        Vector3 position,
-        Quaternion rotation,
-        float scale,
-        string surfaceMaterialPath,
-        string atmosphereMaterialPath,
-        int layer
-    )
+    private static void BuildPelagos(Transform parent, int layer)
     {
         GameObject prefab = LoadRequiredAsset<GameObject>(_planetPrefabPath);
         GameObject planet = (GameObject)PrefabUtility.InstantiatePrefab(prefab, parent);
-        planet.name = name;
-        planet.transform.localPosition = position;
-        planet.transform.localRotation = rotation;
-        planet.transform.localScale = Vector3.one * scale;
+        planet.name = "Pelagos";
+        planet.transform.localPosition = Vector3.zero;
+        planet.transform.localRotation = Quaternion.identity;
+        planet.transform.localScale = Vector3.one * 2f;
 
         MeshRenderer surfaceRenderer = planet.GetComponent<MeshRenderer>();
         if (surfaceRenderer == null)
             throw new InvalidOperationException($"{_planetPrefabPath} has no surface renderer.");
-        surfaceRenderer.sharedMaterial = LoadRequiredAsset<Material>(surfaceMaterialPath);
+        surfaceRenderer.sharedMaterial = LoadRequiredAsset<Material>(_pelagosMaterialPath);
 
         Transform atmosphere = planet.transform.Find("Atmosphere");
         MeshRenderer atmosphereRenderer = atmosphere?.GetComponent<MeshRenderer>();
         if (atmosphereRenderer == null)
             throw new InvalidOperationException($"{_planetPrefabPath} has no atmosphere renderer.");
-        atmosphereRenderer.sharedMaterial = LoadRequiredAsset<Material>(atmosphereMaterialPath);
+        atmosphereRenderer.enabled = false;
 
         foreach (Transform child in planet.GetComponentsInChildren<Transform>(true))
             child.gameObject.layer = layer;
     }
 
     /// <summary>
-    /// Builds the shared stellar light used by every body in the planet rig.
+    /// Builds the directional light for the isolated planet rig.
     /// </summary>
     /// <param name="parent">The planetary-system pivot that owns the light.</param>
     /// <param name="layer">The isolated render layer used by the planet camera.</param>
@@ -2817,21 +2767,22 @@ public static class MainMenuPrefabBuilder
     /// <returns>The planet RenderTexture asset.</returns>
     private static RenderTexture LoadOrCreateRenderTexture()
     {
-        const int size = 2048; // matches the ~1965px on-screen planet so the HD texture reads crisp
+        const int width = MainMenuLayout.ReferenceWidth;
+        const int height = MainMenuLayout.ReferenceHeight;
         RenderTexture existing = AssetDatabase.LoadAssetAtPath<RenderTexture>(_renderTexturePath);
         if (existing != null)
         {
             if (
-                existing.width != size
-                || existing.height != size
+                existing.width != width
+                || existing.height != height
                 || existing.format != RenderTextureFormat.ARGBHalf
                 || existing.antiAliasing != 1
                 || existing.useDynamicScale
             )
             {
                 existing.Release();
-                existing.width = size;
-                existing.height = size;
+                existing.width = width;
+                existing.height = height;
                 existing.format = RenderTextureFormat.ARGBHalf;
                 existing.antiAliasing = 1;
                 existing.useDynamicScale = false;
@@ -2840,7 +2791,7 @@ public static class MainMenuPrefabBuilder
             return existing;
         }
 
-        RenderTexture created = new RenderTexture(size, size, 16, RenderTextureFormat.ARGBHalf)
+        RenderTexture created = new RenderTexture(width, height, 16, RenderTextureFormat.ARGBHalf)
         {
             name = "Planet",
             antiAliasing = 1,

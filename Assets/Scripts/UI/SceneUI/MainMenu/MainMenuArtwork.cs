@@ -106,6 +106,14 @@ public sealed class MainMenuArtwork : UIBehaviour
                 else if (control.Graphic is RawImage rawImage && control.Model == null)
                     rawImage.texture = ContentBindings.RequireTexture(assets, path);
             }
+            else if (
+                control.ID == "Starfield"
+                && control.Graphic is RawImage { texture: Texture2D sky }
+            )
+            {
+                // Preserve the small star cores when the cockpit scales between resolutions.
+                sky.filterMode = FilterMode.Bilinear;
+            }
             if (control.Selection != null && !string.IsNullOrWhiteSpace(entry?.SelectionImagePath))
                 control.Selection.sprite = ContentBindings.RequireSprite(
                     assets,

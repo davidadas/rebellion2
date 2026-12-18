@@ -347,6 +347,22 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu
         }
 
         [Test]
+        public void ApplyImages_DefaultStarfield_FitsViewportAndUsesBilinearFiltering()
+        {
+            using ContentAssets assets = new(TestContent.Pack.FileResolver);
+            Transform viewport = _prefabRoot.transform.Find("UI/Canvas/Viewport");
+            ContentBindings.Apply(viewport.gameObject, assets);
+            viewport.GetComponent<MainMenuArtwork>().ApplyImages(assets);
+
+            RawImage sky = viewport.Find("SpaceBackdrop/Starfield").GetComponent<RawImage>();
+            Assert.AreEqual(FilterMode.Bilinear, sky.texture.filterMode);
+            Assert.AreEqual(
+                sky.texture.width * MainMenuLayout.ReferenceHeight,
+                sky.texture.height * MainMenuLayout.ReferenceWidth
+            );
+        }
+
+        [Test]
         public void AuthoredPrefab_ModelTurntables_UsePresentationSpeeds()
         {
             float[] speeds = _prefabRoot
@@ -387,55 +403,36 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu
         public void AuthoredPrefab_PlanetRig_UsesAuthoredPlanetarySystem()
         {
             Transform pivot = _prefabRoot.transform.Find("PlanetRig/Pivot");
-            Transform primaryPlanet = pivot.Find("Terrestrial 02");
-            Transform moon = pivot.Find("Thunderstorm Moon");
-            Transform flare = pivot.Find("Stellar Flare");
+            Transform primaryPlanet = pivot.Find("Pelagos");
+            Camera camera = _prefabRoot.transform.Find("PlanetRig/Camera").GetComponent<Camera>();
+            Transform flare = camera.transform.Find("Stellar Flare");
             RawImage planet = _prefabRoot
                 .transform.Find("UI/Canvas/Viewport/SpaceBackdrop/Planet")
                 .GetComponent<RawImage>();
 
             Assert.IsNotNull(primaryPlanet);
+            Assert.AreEqual(Vector2.zero, planet.rectTransform.anchorMin);
+            Assert.AreEqual(Vector2.one, planet.rectTransform.anchorMax);
+            Assert.AreEqual(Vector2.zero, planet.rectTransform.sizeDelta);
             Assert.AreEqual(Vector3.one * 2f, primaryPlanet.localScale);
             Material primarySurface = primaryPlanet.GetComponent<Renderer>().sharedMaterial;
             Assert.AreEqual(
-                "Assets/Art/MainMenu/Planet/Materials/TerrestrialSurface.mat",
+                "Assets/Art/MainMenu/Planet/Materials/Pelagos.mat",
                 AssetDatabase.GetAssetPath(primarySurface)
             );
-            Assert.AreEqual("FORGE3D/Planets HD/URP/Terrestrial", primarySurface.shader.name);
-            Assert.IsNotNull(primarySurface.GetTexture("_CloudsTop"));
-            Assert.IsNotNull(primarySurface.GetTexture("_LandMask"));
-            Assert.IsNotNull(primarySurface.GetTexture("_NormalMap"));
-            Assert.IsNotNull(primarySurface.GetTexture("_CityLightMap"));
+            Assert.AreEqual("Rebellion/Main Menu/Pelagos", primarySurface.shader.name);
+            Assert.IsNotNull(primarySurface.GetTexture("_Ground"));
+            Assert.IsNotNull(primarySurface.GetTexture("_Weather"));
+            Assert.IsNotNull(primarySurface.GetTexture("_Relief"));
+            Assert.IsNotNull(primarySurface.GetTexture("_Cities"));
+            Assert.AreNotEqual(0f, primarySurface.GetFloat("_RotationSpeed"));
+            Assert.AreNotEqual(0f, primarySurface.GetFloat("_CloudDrift"));
             Assert.Greater(primaryPlanet.GetComponent<MeshFilter>().sharedMesh.vertexCount, 1000);
+            Assert.IsFalse(primaryPlanet.Find("Atmosphere").GetComponent<Renderer>().enabled);
 
-            Transform primaryAtmosphere = primaryPlanet.Find("Atmosphere");
-            Material primaryAtmosphereMaterial = primaryAtmosphere
-                .GetComponent<Renderer>()
-                .sharedMaterial;
-            Assert.AreEqual(
-                "Assets/Art/MainMenu/Planet/Materials/TerrestrialAtmosphere.mat",
-                AssetDatabase.GetAssetPath(primaryAtmosphereMaterial)
-            );
-            Assert.AreEqual(
-                "FORGE3D/Planets HD/URP/Atmosphere",
-                primaryAtmosphereMaterial.shader.name
-            );
+            Assert.IsNull(pivot.Find("Thunderstorm Moon"));
 
-            Assert.IsNotNull(moon);
-            Assert.AreEqual(Vector3.one * 0.48f, moon.localScale);
-            Material moonSurface = moon.GetComponent<Renderer>().sharedMaterial;
-            Assert.AreEqual(
-                "Assets/Art/MainMenu/Planet/Materials/PlanetSurface.mat",
-                AssetDatabase.GetAssetPath(moonSurface)
-            );
-            Assert.AreEqual("FORGE3D/Planets HD/URP/Thunderstorm", moonSurface.shader.name);
-            Assert.AreEqual(
-                "Assets/Art/MainMenu/Planet/Materials/PlanetAtmosphere.mat",
-                AssetDatabase.GetAssetPath(
-                    moon.Find("Atmosphere").GetComponent<Renderer>().sharedMaterial
-                )
-            );
-
+            Assert.IsNotNull(flare);
             Assert.IsNotNull(flare.GetComponent<MeshFilter>().sharedMesh);
             Assert.IsNotNull(flare.GetComponent<MeshRenderer>().sharedMaterial);
 
@@ -444,11 +441,68 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu
             Assert.AreEqual(1f, sun.intensity);
             Assert.AreEqual(1 << 31, sun.cullingMask);
 
-            Camera camera = _prefabRoot.transform.Find("PlanetRig/Camera").GetComponent<Camera>();
+            Assert.AreSame(camera.targetTexture, planet.texture);
+            Assert.AreEqual(MainMenuLayout.ReferenceWidth, camera.targetTexture.width);
+            Assert.AreEqual(MainMenuLayout.ReferenceHeight, camera.targetTexture.height);
             Assert.IsTrue(camera.allowHDR);
             Assert.IsNotNull(camera.GetComponent<UniversalAdditionalCameraData>());
             Assert.IsNotNull(planet.material);
             Assert.AreEqual("Custom/PremultipliedTexture", planet.material.shader.name);
+        }
+
+        [Test]
+        public void AuthoredPrefab_OrbitalHorizon_SpansBothWindowsWithSkyAbove()
+        {
+            Transform rig = _prefabRoot.transform.Find("PlanetRig");
+            Camera camera = rig.Find("Camera").GetComponent<Camera>();
+            Transform planet = rig.Find("Pivot/Pelagos");
+            float radius = planet.lossyScale.x * 0.5f;
+
+            bool SeesSurface(float x, float y)
+            {
+                Ray ray = camera.ViewportPointToRay(new Vector3(x, y, 0f));
+                Vector3 toCenter = planet.position - ray.origin;
+                return Vector3.Dot(toCenter, ray.direction) > 0f
+                    && Vector3.Cross(toCenter, ray.direction).magnitude < radius;
+            }
+
+            Assert.IsFalse(camera.orthographic);
+            Assert.AreEqual(
+                1.3f * radius,
+                Vector3.Distance(planet.position, camera.transform.position),
+                0.002f
+            );
+            Assert.IsTrue(SeesSurface(0.05f, 0.35f));
+            Assert.IsTrue(SeesSurface(0.95f, 0.35f));
+            Assert.IsTrue(SeesSurface(0.5f, 0.65f));
+            Assert.IsFalse(SeesSurface(0.5f, 0.75f));
+        }
+
+        [Test]
+        public void AuthoredPrefab_TemporalJitter_ProjectsSubpixelOffsetsAccurately()
+        {
+            Transform rig = _prefabRoot.transform.Find("PlanetRig");
+            Camera camera = rig.Find("Camera").GetComponent<Camera>();
+            Transform planet = rig.Find("Pivot/Pelagos");
+            float halfWidth = camera.targetTexture.width * 0.5f;
+            float halfHeight = camera.targetTexture.height * 0.5f;
+
+            // Apply the jitter before the view and model matrices, as in the shader's MVP.
+            Vector2 ProjectCenter(Vector2 offset)
+            {
+                Vector3 shift = new Vector3(offset.x / halfWidth, offset.y / halfHeight, 0f);
+                Matrix4x4 mvp =
+                    Matrix4x4.Translate(shift)
+                    * camera.projectionMatrix
+                    * camera.worldToCameraMatrix
+                    * planet.localToWorldMatrix;
+                Vector3 center = mvp.MultiplyPoint(Vector3.zero);
+                return new Vector2(center.x * halfWidth, center.y * halfHeight);
+            }
+
+            Vector2 jitter = new Vector2(0.25f, -0.33f);
+            Vector2 projected = ProjectCenter(jitter) - ProjectCenter(Vector2.zero);
+            Assert.That(Vector2.Distance(projected, jitter), Is.LessThan(0.05f));
         }
 
         [Test]
