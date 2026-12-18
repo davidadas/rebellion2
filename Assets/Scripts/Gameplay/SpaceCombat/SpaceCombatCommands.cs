@@ -662,8 +662,8 @@ namespace Rebellion.Gameplay
                 );
                 result.AttackerRetreatPlanetInstanceID = attackerPlan.GetRetreatPlanetInstanceID();
                 result.DefenderRetreatPlanetInstanceID = defenderPlan.GetRetreatPlanetInstanceID();
-                CompleteFighterWithdrawal(attackerPlan);
-                CompleteFighterWithdrawal(defenderPlan);
+                CompleteFighterWithdrawal(result, attackerPlan, events);
+                CompleteFighterWithdrawal(result, defenderPlan, events);
                 if (airborne.Count != 0)
                 {
                     RecoverAirborneFighters(
@@ -1572,14 +1572,33 @@ namespace Rebellion.Gameplay
         /// <summary>
         /// Moves withdrawn fighters to their reserved destinations after losses are applied.
         /// </summary>
+        /// <param name="result">The encounter result receiving any failed departures.</param>
         /// <param name="plan">The reserved withdrawal plan.</param>
-        private void CompleteFighterWithdrawal(SpaceCombatWithdrawalPlan plan)
+        /// <param name="events">The committed combat events.</param>
+        private void CompleteFighterWithdrawal(
+            SpaceCombatResult result,
+            SpaceCombatWithdrawalPlan plan,
+            List<GameResult> events
+        )
         {
+            List<FighterLossResult> failed = null;
             foreach (
                 KeyValuePair<Starfighter, ContainerNode> assignment in plan.FighterDestinations
             )
             {
-                _movement.TryRequestMove(assignment.Key, assignment.Value);
+                if (!_movement.TryRequestMove(assignment.Key, assignment.Value))
+                    (failed ??= new()).Add(
+                        SpaceCombatWithdrawalResolver.RecordDestroyedFighter(result, assignment.Key)
+                    );
+            }
+            if (failed != null)
+            {
+                foreach (FighterLossResult loss in failed)
+                {
+                    plan.RemoveFighterDestination(loss.Fighter);
+                    result.WithdrawnUnits.Remove(loss.Fighter);
+                }
+                events.AddRange(ApplyFighterSquadronLosses(failed, result.Planet));
             }
 
             _movement.ApplyStarfighterCarrierAssignments(plan.FighterRecoveryAssignments);
@@ -1722,6 +1741,7 @@ namespace Rebellion.Gameplay
             SpaceCombatCommandModifiers defenderCommand = CreateCommandModifiers(
                 defenderCommandOfficers
             );
+            HashSet<Starfighter> carrierDependentWithdrawals = new();
             SpaceCombatResult result = _autoResolver.Resolve(
                 attackerShips,
                 attackerFighters,
@@ -1750,7 +1770,8 @@ namespace Rebellion.Gameplay
                     attackerOwnerInstanceId
                 ),
                 airborneFighters: airborne,
-                battleHealth: battleHealth
+                battleHealth: battleHealth,
+                carrierDependentWithdrawals: carrierDependentWithdrawals
             );
             IncludeCommandOfficers(result.AttackingUnits, attackerCommandOfficers);
             IncludeCommandOfficers(result.DefendingUnits, defenderCommandOfficers);
@@ -1771,7 +1792,8 @@ namespace Rebellion.Gameplay
                         attackerRetreated: true,
                         planet,
                         tacticallyWithdrawnUnits,
-                        airborne == null ? null : attackerFighters
+                        airborne == null ? null : attackerFighters,
+                        carrierDependentWithdrawals
                     )
                     : new SpaceCombatWithdrawalPlan();
             defenderWithdrawalPlan =
@@ -1783,7 +1805,8 @@ namespace Rebellion.Gameplay
                         attackerRetreated: false,
                         planet,
                         tacticallyWithdrawnUnits,
-                        airborne == null ? null : defenderFighters
+                        airborne == null ? null : defenderFighters,
+                        carrierDependentWithdrawals
                     )
                     : new SpaceCombatWithdrawalPlan();
             return result;
@@ -2089,8 +2112,8 @@ namespace Rebellion.Gameplay
         {
             bool wasBlockaded = BlockadeQueries.IsBlockaded(_game, result.Planet);
             List<GameResult> events = ApplyFighterResults(result);
-            CompleteFighterWithdrawal(attackerWithdrawalPlan);
-            CompleteFighterWithdrawal(defenderWithdrawalPlan);
+            CompleteFighterWithdrawal(result, attackerWithdrawalPlan, events);
+            CompleteFighterWithdrawal(result, defenderWithdrawalPlan, events);
             if (airborne is { Count: > 0 })
             {
                 HashSet<Starfighter> displaced = airborne.ToHashSet();

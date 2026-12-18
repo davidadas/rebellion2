@@ -10,6 +10,7 @@ using Rebellion.AI.Selectors;
 using Rebellion.Game;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Tests.AI.Helpers;
 
@@ -476,6 +477,34 @@ namespace Rebellion.Tests.AI.Fleets
 
             Assert.Greater(shorter, longer);
             Assert.Greater(longer, 0);
+        }
+
+        [Test]
+        public void Score_EngagementWithStrandedShip_UsesOnlyDepartingDriveRating()
+        {
+            AITurnContext context = CreateAttackTravelContext(out Fleet fleet, out Planet target);
+            context.Game.Config.AI.FleetDeployment.LocalAttackMaximumTravelTicks = 100;
+            target.PositionX = 40;
+            fleet.GetChildren<CapitalShip>().Single().Hyperdrive = 80;
+            CapitalShip stranded = AITestSceneBuilder.CreateCapitalShip(
+                "stranded",
+                context.Faction.InstanceID,
+                100
+            );
+            var drive = new Hyperdrive { Rating = 80, CurrentHealth = 0 };
+            stranded.Hyperdrives = new[] { drive };
+            context.Game.AttachNode(stranded, fleet);
+            AITestSceneBuilder.RevealPlanet(context.Game, context.Faction, target);
+            context = AITestSceneBuilder.CreateContext(context.Game, context.Faction);
+            var scorer = new AIFleetProposalScorer();
+            AIProposal proposal = CreateOffensiveProposal(context, fleet, target, engagement: true);
+            double score = scorer.Score(context, proposal);
+
+            drive.Rating = 220;
+            context = AITestSceneBuilder.CreateContext(context.Game, context.Faction);
+
+            Assert.That(score, Is.GreaterThan(0));
+            Assert.That(scorer.Score(context, proposal), Is.EqualTo(score));
         }
 
         [Test]

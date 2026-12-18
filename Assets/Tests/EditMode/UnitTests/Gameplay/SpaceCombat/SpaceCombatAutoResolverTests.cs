@@ -66,6 +66,47 @@ namespace Rebellion.Tests.Gameplay
             Assert.That(weapon.CurrentHealth, Is.Null);
         }
 
+        [Test]
+        public void Resolve_FighterDriveDisabledDuringEncounter_ReportsCarrierDependentWithdrawal()
+        {
+            CapitalShip attacker = CreateShip("attacker", 1000, 10);
+            CapitalShip carrier = CreatePassiveTarget("carrier", 100);
+            carrier.Hyperdrive = 80;
+            carrier.SublightSpeed = 80;
+            carrier.StarfighterCapacity = 1;
+            Starfighter dependent = CreateFighter("dependent", 12, 0);
+            dependent.Hyperdrive = 60;
+            dependent.SublightSpeed = 80;
+            Hyperdrive drive = dependent.Components.Items.OfType<Hyperdrive>().First();
+            drive.ComponentID = "drive";
+            drive.DisableBehavior = ComponentDisableBehavior.BattleOnly;
+            GameConfig.SpaceCombatConfig config = CreateConfig();
+            config.AutoResolveRetreatStrengthRatio = 100;
+            HashSet<Starfighter> needsCarrier = new();
+
+            SpaceCombatResult result = CreateResolver(config)
+                .Resolve(
+                    new[] { attacker },
+                    Array.Empty<Starfighter>(),
+                    new[] { carrier },
+                    new[] { dependent },
+                    attackerCanWithdraw: false,
+                    defenderCanWithdraw: true,
+                    battleHealth: new Dictionary<string, ComponentDamageResult[]>
+                    {
+                        [dependent.InstanceID] = new[]
+                        {
+                            new ComponentDamageResult { ComponentID = "drive", CurrentHealth = 0 },
+                        },
+                    },
+                    carrierDependentWithdrawals: needsCarrier
+                );
+
+            Assert.That(result.WithdrawnUnits, Does.Contain(dependent));
+            Assert.That(dependent.GetOperationalHyperdrive(), Is.EqualTo(60));
+            Assert.That(needsCarrier, Does.Contain(dependent));
+        }
+
         [TestCase(ComponentDisableBehavior.Never, false)]
         [TestCase(ComponentDisableBehavior.BattleOnly, false)]
         [TestCase(ComponentDisableBehavior.UntilRepaired, true)]

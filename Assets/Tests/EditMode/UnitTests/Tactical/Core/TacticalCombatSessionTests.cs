@@ -3714,6 +3714,78 @@ namespace Rebellion.Tests.Tactical
             Assert.That(healthy.Status, Is.EqualTo(CombatUnitStatus.Withdrawn));
         }
 
+        [TestCase(ComponentDisableBehavior.BattleOnly)]
+        [TestCase(ComponentDisableBehavior.UntilRepaired)]
+        public void Advance_HyperdriveLostAfterFighterBeginsWithdrawal_OrdersRecovery(
+            ComponentDisableBehavior policy
+        )
+        {
+            Starfighter type = new()
+            {
+                InstanceID = "fighter",
+                MaxSquadronSize = 12,
+                CurrentSquadronSize = 12,
+                Hyperdrive = 80,
+                SublightSpeed = 80,
+            };
+            type.Components.Items.OfType<Hyperdrive>().Single().DisableBehavior = policy;
+            CombatUnit fighter = TacticalCombatDeployment.CreateUnit(type, CombatSide.Attacker, 1);
+            CapitalShip carrierType = CreateShip("carrier", 100, 0);
+            carrierType.StarfighterCapacity = 1;
+            CombatUnit carrier = TacticalCombatDeployment.CreateUnit(
+                carrierType,
+                CombatSide.Attacker,
+                2
+            );
+            CombatUnit enemy = TacticalCombatDeployment.CreateUnit(
+                CreateShip("enemy", 100, 0),
+                CombatSide.Defender,
+                1000001
+            );
+            TacticalCombatSession session = new(
+                new[] { fighter, carrier, enemy },
+                new[]
+                {
+                    new TacticalCombatGroup(10, new[] { fighter }, Vector3.UnitZ),
+                    new TacticalCombatGroup(11, new[] { carrier }, Vector3.UnitZ),
+                    new TacticalCombatGroup(1000010, new[] { enemy }, -Vector3.UnitZ),
+                },
+                CreateSide(CombatSide.Attacker, 0, Vector3.UnitZ, hasWithdrawalDestination: true),
+                CreateSide(CombatSide.Defender, 1, -Vector3.UnitZ, hasWithdrawalDestination: true),
+                CombatSide.Attacker,
+                100,
+                new SystemRandomProvider(42),
+                TacticalCombatPlanner.Attach
+            );
+            Assert.That(session.BeginWithdrawal(CombatSide.Attacker), Is.True);
+            AdvanceSeconds(session, 4);
+
+            fighter.RestorePools(fighter.Hull, 0);
+            List<TacticalShipSystem> changed = new();
+            session.SystemChanged += (unit, change) =>
+            {
+                if (ReferenceEquals(unit, fighter))
+                    changed.Add(change.System);
+            };
+            session.Damage.ApplyHit(
+                fighter,
+                HardpointWeaponType.LaserCannon,
+                1,
+                1,
+                1,
+                new FixedRandom(100),
+                enemy.InstanceID
+            );
+            AdvanceSeconds(session, 12);
+
+            Assert.That(changed, Does.Contain(TacticalShipSystem.Hyperdrive));
+            Assert.That(fighter.HasHyperdrive, Is.False);
+            Assert.That(
+                session.GetGroup(fighter)?.ActiveOrder,
+                Is.EqualTo(TacticalCombatOrder.Recover)
+            );
+        }
+
         [Test]
         public void BeginWithdrawal_PendingCapitalRegrouping_PreservesLatestDepartureOwnerAtDispatch()
         {

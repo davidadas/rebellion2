@@ -237,6 +237,36 @@ namespace Rebellion.Tests.Tactical
             Assert.AreEqual(HardpointWeaponType.LaserCannon, shots.Single().Weapon);
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void AcquireTargets_BattleOnlyTorpedoDamage_UsesCurrentBattleHealth(bool newBattle)
+        {
+            CombatUnit source = CreateTorpedoFighter(10);
+            Starfighter fighter = (Starfighter)source.Unit;
+            Hardpoint launcher = fighter.Components.Hardpoints.Single(mount =>
+                mount.Banks.Any(bank => bank.WeaponType == HardpointWeaponType.TorpedoLauncher)
+            );
+            launcher.DisableBehavior = ComponentDisableBehavior.BattleOnly;
+            launcher.CurrentHealth = 0;
+            if (newBattle)
+                source = TacticalCombatDeployment.CreateUnit(fighter, CombatSide.Attacker, 2);
+            CombatUnit target = CreateCapitalUnit(0, 0, 0);
+            target.Position = new Vector3(0, 0, 10);
+            TacticalCombatGroup group = new(10, new[] { source }, Vector3.UnitZ);
+            group.SetTarget(target);
+            TacticalCombatSpatialIndex index = new(new[] { source, target });
+            TacticalCombatFireControl fireControl = new();
+            List<TacticalCombatShot> shots = new();
+            fireControl.ShotRequested += shots.Add;
+
+            fireControl.AcquireTargets(source, group, index, new FixedRandomProvider(new[] { 0d }));
+
+            Assert.That(
+                shots.Count(shot => shot.Weapon == HardpointWeaponType.TorpedoLauncher),
+                Is.EqualTo(newBattle ? 1 : 0)
+            );
+        }
+
         [TestCase(0f, 0)]
         [TestCase(5f, 0)]
         [TestCase(float.NaN, 100)]

@@ -125,8 +125,16 @@ namespace Rebellion.Game.Combat
             Unit is Starfighter fighter
                 ? fighter.CurrentSquadronSize * 8
                 : (Unit as CapitalShip)?.CurrentHullStrength ?? 0;
-        public float TorpedoRange => (Unit as Starfighter)?.TorpedoRange ?? 0;
-        public bool HasGravityWell => Unit is CapitalShip { HasGravityWell: true };
+        public float TorpedoRange =>
+            (Unit as Starfighter)?.GetWeaponRange(
+                HardpointWeaponType.TorpedoLauncher,
+                liveHealth: true
+            ) ?? 0;
+        public bool HasGravityWell =>
+            Unit is CapitalShip ship
+            && ship.Components.Items.Exists(part =>
+                part is GravityWellGenerator { IsOperational: true }
+            );
         public float CollisionRadius { get; internal set; }
         public float HalfHeight { get; internal set; }
         public Vector3 HullDimensions { get; internal set; }

@@ -111,13 +111,14 @@ namespace Rebellion.Tests.Game.Units
             Assert.AreEqual(int.MaxValue, fighter.GetFormationOrder());
         }
 
-        [TestCase(ComponentDisableBehavior.Never, 20, 40)]
-        [TestCase(ComponentDisableBehavior.BattleOnly, 20, 40)]
-        [TestCase(ComponentDisableBehavior.UntilRepaired, 0, 0)]
+        [TestCase(ComponentDisableBehavior.Never, 20, 40, 80)]
+        [TestCase(ComponentDisableBehavior.BattleOnly, 20, 40, 80)]
+        [TestCase(ComponentDisableBehavior.UntilRepaired, 0, 0, 0)]
         public void Deserialize_SavedComponentHealth_UsesCampaignDamagePolicy(
             ComponentDisableBehavior behavior,
             int laserStrength,
-            int shieldStrength
+            int shieldStrength,
+            int sublightSpeed
         )
         {
             Hardpoint laser = _starfighter.Components.Hardpoints.Single(mount =>
@@ -130,12 +131,16 @@ namespace Rebellion.Tests.Game.Units
             laser.CurrentHealth = 0;
             shield.DisableBehavior = behavior;
             shield.CurrentHealth = 0;
+            _starfighter.Components.Items.Add(
+                new SublightEngine { DisableBehavior = behavior, CurrentHealth = 0 }
+            );
             Starfighter loaded = SerializationHelper.Deserialize<Starfighter>(
                 SerializationHelper.Serialize(_starfighter)
             );
 
             Assert.That(loaded.LaserCannon, Is.EqualTo(laserStrength));
             Assert.That(loaded.ShieldStrength, Is.EqualTo(shieldStrength));
+            Assert.That(loaded.SublightSpeed, Is.EqualTo(sublightSpeed));
         }
 
         [TestCase(null, 1)]

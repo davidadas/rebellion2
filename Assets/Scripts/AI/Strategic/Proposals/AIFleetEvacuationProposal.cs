@@ -454,6 +454,23 @@ namespace Rebellion.AI.Proposals
         }
 
         /// <summary>
+        /// Estimates the ready strength of the current departing ships and their passengers.
+        /// </summary>
+        /// <param name="context">The current faction turn context.</param>
+        /// <param name="fleet">The fleet preparing to leave.</param>
+        /// <returns>The ready strength after separation, or the live force if it can leave intact.</returns>
+        internal static int GetDepartureCombatValue(AITurnContext context, Fleet fleet)
+        {
+            DamageSeparation split = GetDamageSeparation(fleet);
+            return split != null
+                ? GetDepartureCombatValue(context, fleet, split)
+                : SpaceCombatStrengthCalculator.GetFleetCombatValueAgainstCapitalShips(
+                    fleet,
+                    context.Game.Config.Combat.SpaceCombat
+                );
+        }
+
+        /// <summary>
         /// Frees a fleet held by disabled hyperdrives and defers departure until its new composition is assessed.
         /// </summary>
         /// <param name="context">The current AI turn context.</param>

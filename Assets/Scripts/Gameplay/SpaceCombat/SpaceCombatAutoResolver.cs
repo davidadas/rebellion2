@@ -103,6 +103,7 @@ namespace Rebellion.Gameplay
         /// <param name="defenderUsesRetreatThreshold">Whether relative combat strength can trigger the defender's retreat.</param>
         /// <param name="airborneFighters">Squadrons already in flight when automatic combat begins.</param>
         /// <param name="battleHealth">Components carried over from the interactive phase of the same battle.</param>
+        /// <param name="carrierDependentWithdrawals">Receives the departing squadrons whose battle state required a carrier.</param>
         /// <returns>The resolved tactical state for both forces.</returns>
         public SpaceCombatResult Resolve(
             IReadOnlyList<CapitalShip> attackerShips,
@@ -118,7 +119,8 @@ namespace Rebellion.Gameplay
             bool attackerUsesRetreatThreshold = true,
             bool defenderUsesRetreatThreshold = true,
             ISet<Starfighter> airborneFighters = null,
-            IReadOnlyDictionary<string, ComponentDamageResult[]> battleHealth = null
+            IReadOnlyDictionary<string, ComponentDamageResult[]> battleHealth = null,
+            ISet<Starfighter> carrierDependentWithdrawals = null
         )
         {
             CombatForce attacker = new CombatForce(
@@ -212,6 +214,15 @@ namespace Rebellion.Gameplay
                         ResolveStalledSide(second, first);
                 }
             }
+
+            if (carrierDependentWithdrawals != null)
+                foreach (StarfighterState fighter in attacker.Fighters.Concat(defender.Fighters))
+                    if (
+                        fighter.HasWithdrawn
+                        && fighter.DockedCarrier != null
+                        && !fighter.CanWithdrawIndependently
+                    )
+                        carrierDependentWithdrawals.Add(fighter.Fighter);
 
             return CreateResult(attacker, defender, iterationsCompleted);
         }

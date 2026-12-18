@@ -196,7 +196,7 @@ namespace Rebellion.Game.Units
         internal int HyperdriveSlotCount => Components.Items.Count(part => part is Hyperdrive);
 
         internal float EffectiveSublightSpeed =>
-            Components.GetSublightSpeed(MaximumVelocity?.Z ?? 0);
+            Components.GetSublightSpeed(MaximumVelocity?.Z ?? 0, isStarfighter: true);
 
         [PersistableIgnore(OnRead = true)]
         public int SublightSpeed
@@ -367,12 +367,17 @@ namespace Rebellion.Game.Units
         /// Sums installed weapons of one type into the classic per-craft attack rating.
         /// </summary>
         /// <param name="type">The weapon type to total.</param>
+        /// <param name="liveHealth">Whether to use damage from the active battle.</param>
         /// <returns>The combined per-craft volley strength.</returns>
-        private int GetWeaponStrength(HardpointWeaponType type)
+        internal int GetWeaponStrength(HardpointWeaponType type, bool liveHealth = false)
         {
             double strength = 0;
-            foreach (var (mount, weapon) in Components.EnumerateWeaponBanks(operationalOnly: false))
-                if (weapon.WeaponType == type && mount.IsOperationalInCampaign(isStarfighter: true))
+            foreach (
+                var (_, weapon) in Components.EnumerateWeaponBanks(
+                    campaignStarfighter: liveHealth ? null : true
+                )
+            )
+                if (weapon.WeaponType == type)
                     strength += weapon.VolleyDamage;
             return (int)strength;
         }
@@ -381,12 +386,17 @@ namespace Rebellion.Game.Units
         /// Reads the longest bank range used by the classic squadron rules.
         /// </summary>
         /// <param name="type">The weapon type being measured.</param>
+        /// <param name="liveHealth">Whether to use damage from the active battle.</param>
         /// <returns>The maximum authored range.</returns>
-        private int GetWeaponRange(HardpointWeaponType type)
+        internal int GetWeaponRange(HardpointWeaponType type, bool liveHealth = false)
         {
             int range = 0;
-            foreach (var (mount, weapon) in Components.EnumerateWeaponBanks(operationalOnly: false))
-                if (weapon.WeaponType == type && mount.IsOperationalInCampaign(isStarfighter: true))
+            foreach (
+                var (_, weapon) in Components.EnumerateWeaponBanks(
+                    campaignStarfighter: liveHealth ? null : true
+                )
+            )
+                if (weapon.WeaponType == type)
                     range = Math.Max(range, (int)weapon.Range);
             return range;
         }

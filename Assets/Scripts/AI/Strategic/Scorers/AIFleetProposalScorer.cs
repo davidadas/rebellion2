@@ -1496,8 +1496,7 @@ namespace Rebellion.AI.Scorers
             Planet targetPlanet
         )
         {
-            Planet currentPlanet = context.Assessment.GetFleetPlanet(fleet);
-            if (currentPlanet == null || targetPlanet == null)
+            if (context.Assessment.GetFleetPlanet(fleet) == null || targetPlanet == null)
                 return 0;
 
             GameConfig.AIConsiderationConfig utility = context
@@ -1510,14 +1509,7 @@ namespace Rebellion.AI.Scorers
             if (utility.Weight <= 0)
                 return 0;
 
-            int transitTicks =
-                currentPlanet.InstanceID == targetPlanet.InstanceID
-                    ? 0
-                    : context.MovementQueries.CalculateTransitTicks(
-                        fleet,
-                        currentPlanet,
-                        targetPlanet
-                    );
+            int transitTicks = context.GetAttackArrivalTicks(fleet, targetPlanet);
             double scale = Math.Max(1, utility.SaturationValue);
             return scale / (scale + Math.Max(0, transitTicks));
         }

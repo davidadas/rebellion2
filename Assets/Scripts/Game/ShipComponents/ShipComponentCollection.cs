@@ -21,16 +21,25 @@ namespace Rebellion.Game.ShipComponents
         /// </summary>
         /// <param name="arc">The optional ship-relative facing to include.</param>
         /// <param name="operationalOnly">Whether to skip disabled mounts.</param>
+        /// <param name="campaignStarfighter">The campaign equipment policy, or null for live combat health.</param>
         /// <returns>The installed mounts paired with their banks.</returns>
         internal IEnumerable<(Hardpoint Mount, WeaponBank Bank)> EnumerateWeaponBanks(
             TacticalWeaponArc? arc = null,
-            bool operationalOnly = true
+            bool operationalOnly = true,
+            bool? campaignStarfighter = null
         )
         {
             foreach (Hardpoint mount in Hardpoints)
             {
                 if (
-                    (operationalOnly && !mount.IsOperational)
+                    (
+                        operationalOnly
+                        && !(
+                            campaignStarfighter is bool fighter
+                                ? mount.IsOperationalInCampaign(fighter)
+                                : mount.IsOperational
+                        )
+                    )
                     || (arc.HasValue && mount.BatteryArc != arc.Value)
                     || mount.Banks is not { } banks
                 )
@@ -200,15 +209,16 @@ namespace Rebellion.Game.ShipComponents
         /// Gets the hull's forward speed while an installed engine can run.
         /// </summary>
         /// <param name="forwardSpeed">The hull's authored forward speed.</param>
+        /// <param name="isStarfighter">Whether the equipment belongs to a squadron.</param>
         /// <returns>The current forward sublight rating.</returns>
-        internal float GetSublightSpeed(float forwardSpeed)
+        internal float GetSublightSpeed(float forwardSpeed, bool isStarfighter)
         {
             bool hasEngine = false;
             foreach (ShipComponent component in Items)
             {
                 if (component is not SublightEngine engine)
                     continue;
-                if (engine.IsOperational)
+                if (engine.IsOperationalInCampaign(isStarfighter))
                     return forwardSpeed;
                 hasEngine = true;
             }

@@ -30,7 +30,7 @@ namespace Rebellion.AI.Selectors
         /// <returns>True when the proposal is valid and nonconflicting.</returns>
         internal bool TrySelect(AITurnContext context, AIProposal proposal)
         {
-            List<AISelectionReservation> reservations = GetReservations(proposal);
+            List<AISelectionReservation> reservations = GetReservations(context, proposal);
             bool resourcesAvailable = proposal is AITransferUnitProposal resourceTransfer
                 ? _state.CanReserveTransferResources(resourceTransfer, reservations)
                 : _state.CanReserve(reservations);
@@ -51,9 +51,13 @@ namespace Rebellion.AI.Selectors
         /// <summary>
         /// Returns typed reservations for a fleet-domain proposal.
         /// </summary>
+        /// <param name="context">The current faction turn.</param>
         /// <param name="proposal">Proposal to inspect.</param>
         /// <returns>Reservations required by the proposal.</returns>
-        private static List<AISelectionReservation> GetReservations(AIProposal proposal)
+        private static List<AISelectionReservation> GetReservations(
+            AITurnContext context,
+            AIProposal proposal
+        )
         {
             List<AISelectionReservation> reservations = new();
             switch (proposal)
@@ -149,11 +153,20 @@ namespace Rebellion.AI.Selectors
                         AISelectionReservationKind.FleetMovement,
                         engagement.Fleet?.InstanceID
                     );
-                    Add(
-                        reservations,
-                        AISelectionReservationKind.FleetEngagementTarget,
-                        engagement.TargetPlanet?.InstanceID
-                    );
+                    if (
+                        context?.RequiresSplitDeparture(engagement.Fleet, engagement.TargetPlanet)
+                            != true
+                        || context.CanWinOrbitalCombat(
+                            engagement.Fleet,
+                            engagement.TargetPlanet,
+                            projected: true
+                        )
+                    )
+                        Add(
+                            reservations,
+                            AISelectionReservationKind.FleetEngagementTarget,
+                            engagement.TargetPlanet?.InstanceID
+                        );
                     break;
                 case AIFleetRoleProposal role:
                     Add(reservations, AISelectionReservationKind.FleetRole, role.Fleet?.InstanceID);
