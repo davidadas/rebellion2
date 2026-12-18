@@ -252,9 +252,9 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Missions
             Assert.IsTrue(FindObject("TargetPreviewImage").activeSelf);
         }
 
-        [TestCase(37, 37, 222, 56)]
-        [TestCase(833, 833, 222, 56)]
-        [TestCase(74, 37, 236, 28)]
+        [TestCase(37, 37, 232, 37)]
+        [TestCase(833, 833, 232, 37)]
+        [TestCase(74, 37, 241, 18)]
         public void Render_PlanetTarget_FillsCenteredPreviewRegardlessOfResolution(
             int width,
             int height,
@@ -278,7 +278,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Missions
                 _view.Render(data);
 
                 Assert.AreEqual(
-                    new RectInt(105, expectedY, 56, expectedHeight),
+                    new RectInt(115, expectedY, 37, expectedHeight),
                     UILayout.GetSourceRect(
                         FindComponent<RawImage>("TargetPreviewImage").rectTransform
                     )

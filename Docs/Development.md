@@ -28,5 +28,6 @@ out of Git.
 ## Mission target artwork
 
 The Create Mission planet preview displays the full-resolution `PlanetIconPath`
-artwork in a centered, aspect-preserving 56-source-unit area. Legacy icons and
-higher-resolution replacements use the same display size and point sampling.
+artwork inside a centered 37 × 37 layout area. A 37 × 37 icon fills the area
+at its native size. Higher-resolution replacements fit the same area, preserving
+their aspect ratio and point sampling.

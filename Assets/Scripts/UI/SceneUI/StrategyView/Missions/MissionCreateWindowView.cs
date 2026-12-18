@@ -15,7 +15,7 @@ public sealed class MissionCreateWindowView
         IPointerClickHandler,
         IContentInitializable
 {
-    private const int _planetTargetPreviewSize = 56;
+    private const int _planetTargetPreviewSize = 37;
     private const int _titleImageCount = 2;
 
     private readonly List<MissionParticipantRowView> agentRowViews =
