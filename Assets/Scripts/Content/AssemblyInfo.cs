@@ -9,4 +9,3 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo("Rebellion.Multiplayer")]
 [assembly: InternalsVisibleTo("Rebellion.Gameplay")]
 [assembly: InternalsVisibleTo("Rebellion.Tactical.Core")]
-[assembly: InternalsVisibleTo("ContentPackEditorAssembly")]
