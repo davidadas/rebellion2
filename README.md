@@ -55,14 +55,12 @@ The installer verifies ownership automatically. You must own either *Star Wars: 
 
 ## Project status
 
-The single-player and multiplayer campaigns are fully playable. Modding tools and 3D tactical
-combat, including multiplayer combat, remain in development.
+The first phase of the project (parity with the original game + QoL upgrades) is complete and the game is fully playable. This includes multiplayer, a server browser for finding games, and 3D combat. The current focus is now on additional UI enhancements, additional mod support, and improvements to space combat.
 
 | Capability | Status |
 | --- | ---: |
 | Single-player campaign | 100% |
 | Campaign UI | 100% |
-| UI upscaling | 70% |
 | Campaign AI | 100% |
 | Customizable campaigns | 100% |
 | Saved games and settings | 100% |
@@ -70,7 +68,8 @@ combat, including multiplayer combat, remain in development.
 | * 3D tactical combat UI | 100% |
 | * 3D tactical combat AI | 100% |
 | Multiplayer | 100% |
-| Modding tools | 70% |
+| Modding tools | 90% |
+| UI upscaling | 70% |
 
 \* This refers only to the original game's 3D combat. Note that the long term plan is to overhaul this and replace it with a more modernized RTS experience.
 
