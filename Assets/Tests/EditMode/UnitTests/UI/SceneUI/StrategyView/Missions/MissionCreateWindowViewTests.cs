@@ -252,10 +252,17 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Missions
             Assert.IsTrue(FindObject("TargetPreviewImage").activeSelf);
         }
 
-        [Test]
-        public void Render_PlanetTarget_UsesOriginalCenteredSize()
+        [TestCase(37, 37, 232, 37)]
+        [TestCase(833, 833, 232, 37)]
+        [TestCase(74, 37, 241, 18)]
+        public void Render_PlanetTarget_FillsCenteredPreviewRegardlessOfResolution(
+            int width,
+            int height,
+            int expectedY,
+            int expectedHeight
+        )
         {
-            Texture2D planetTexture = new Texture2D(833, 833);
+            Texture2D planetTexture = new Texture2D(width, height);
             try
             {
                 MissionCreateWindowRenderData data = CreateRenderData(
@@ -271,10 +278,18 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Missions
                 _view.Render(data);
 
                 Assert.AreEqual(
-                    new RectInt(115, 232, 37, 37),
+                    new RectInt(115, expectedY, 37, expectedHeight),
                     UILayout.GetSourceRect(
                         FindComponent<RawImage>("TargetPreviewImage").rectTransform
                     )
+                );
+                Assert.AreSame(
+                    planetTexture,
+                    FindComponent<RawImage>("TargetPreviewImage").texture
+                );
+                Assert.AreEqual(
+                    new Rect(0, 0, 1, 1),
+                    FindComponent<RawImage>("TargetPreviewImage").uvRect
                 );
             }
             finally
