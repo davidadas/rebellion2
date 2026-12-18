@@ -277,6 +277,17 @@ jobs:
           checkName: ${{ inputs.media_sha != '' && 'Test results' || 'Core Unity test results' }}
           cliVersion: ${{ env.UNITY_TEST_CLI_VERSION }}
 
+      - name: Report Linux process termination
+        if: failure() && steps.unity-tests.outcome == 'failure'
+        run: |
+          if ! docker events --since 6h --until "$(date +%s)" --filter type=container \
+            --filter event=oom --filter event=kill --filter event=die \
+            --format '{{.Time}} {{.Actor.ID}} {{.Action}} signal={{index .Actor.Attributes "signal"}} exit={{index .Actor.Attributes "exitCode"}}'; then
+            echo "Docker event history is unavailable."
+          fi
+          sudo journalctl --dmesg --boot --no-pager --output=short-iso \
+            --grep='oom-kill:|[Oo]ut of memory: Killed process' || echo "No kernel OOM record was available."
+
       - name: Verify test results
         run: |
           test -s artifacts/editmode-results.xml
