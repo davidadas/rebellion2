@@ -7367,7 +7367,11 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 )
                 .ToArray(),
             index,
-            ContentEditorGenerationLayout.AddCaption(collection.Name)
+            ContentEditorGenerationLayout.AddCaption(collection.Name),
+            canAdd: ContentEditorGenerationFactory.CanCreate(
+                collection.ItemType,
+                collection.Entries
+            )
         );
         view.Selected += value =>
         {
@@ -7420,6 +7424,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// <param name="emptyCaption">The placeholder for a collection without entries.</param>
     /// <param name="removeCaption">The optional label for the removal action.</param>
     /// <param name="helpText">Optional guidance for the picker.</param>
+    /// <param name="canAdd">Whether the creation action is currently available.</param>
     /// <returns>The configured collection picker.</returns>
     private CollectionEditorView PlaceCollectionEditor(
         int slot,
@@ -7433,7 +7438,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         bool compact = false,
         string emptyCaption = "No entries",
         string removeCaption = null,
-        string helpText = null
+        string helpText = null,
+        bool canAdd = true
     )
     {
         while (setupCollections.Count <= slot)
@@ -7458,7 +7464,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             compact,
             emptyCaption,
             removeCaption,
-            helpText
+            helpText,
+            canAdd
         );
         return view;
     }
