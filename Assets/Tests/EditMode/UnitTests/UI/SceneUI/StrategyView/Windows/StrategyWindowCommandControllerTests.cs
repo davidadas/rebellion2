@@ -444,7 +444,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Windows
         }
 
         [Test]
-        public void DragOntoEnemyOfficerOnMission_OpensMissionCreateWindow()
+        public void TryHandleSourceDragPointerUp_EnemyOfficerOnActiveMission_OpensMissionCreateWindow()
         {
             DiplomacyMission mission = new DiplomacyMission
             {
@@ -530,7 +530,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Windows
                 UnityEngine.Object.DestroyImmediate(texture);
             }
 
-            static bool ResolveNoPreview(UIWindow window, int x, int y, out DragPreview preview)
+            static bool ResolveNoPreview(UIWindow _, int __, int ___, out DragPreview preview)
             {
                 preview = null;
                 return false;
@@ -1411,13 +1411,26 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Windows
             /// </summary>
             public void OpenMissionCreateInfo() { }
 
+            /// <summary>
+            /// Opens mission-abort confirmation.
+            /// </summary>
+            /// <param name="sourceWindow">The source Missions window.</param>
+            /// <param name="missionInstanceId">The mission to abort.</param>
             public void OpenAbortMissionConfirmWindow(
                 UIWindow sourceWindow,
                 string missionInstanceId
             ) { }
 
+            /// <summary>
+            /// Opens status for a Missions-window target.
+            /// </summary>
+            /// <param name="target">The target to inspect.</param>
             public void OpenMissionsStatus(StrategyStatusTarget target) { }
 
+            /// <summary>
+            /// Opens encyclopedia information for a Missions-window target.
+            /// </summary>
+            /// <param name="target">The target to inspect.</param>
             public void OpenMissionsInfo(StrategyStatusTarget target) { }
         }
     }

@@ -596,6 +596,11 @@ public sealed class MissionsWindowView : MonoBehaviour, IPointerClickHandler
             ParticipantPressed?.Invoke(this, row.Index, eventData);
     }
 
+    /// <summary>
+    /// Forwards a participant-row drop with its stable visual index.
+    /// </summary>
+    /// <param name="row">The row that received the drop.</param>
+    /// <param name="eventData">The pointer event.</param>
     private void HandleParticipantRowDropped(
         MissionParticipantRowView row,
         PointerEventData eventData

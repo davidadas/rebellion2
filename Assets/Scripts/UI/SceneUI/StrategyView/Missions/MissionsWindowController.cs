@@ -604,6 +604,12 @@ public sealed class MissionsWindowController : IStrategyContextMenuProvider, ICo
             TrySelectParticipantTarget(view, index);
     }
 
+    /// <summary>
+    /// Routes a drop over a mission participant into the active strategy targeting request.
+    /// </summary>
+    /// <param name="view">The source Missions view.</param>
+    /// <param name="index">The participant's active-role index.</param>
+    /// <param name="eventData">The pointer event.</param>
     private void HandleParticipantDropped(
         MissionsWindowView view,
         int index,

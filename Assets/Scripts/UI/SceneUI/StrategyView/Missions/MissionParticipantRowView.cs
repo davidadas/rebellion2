@@ -100,6 +100,10 @@ public sealed class MissionParticipantRowView : MonoBehaviour
         pointerGestures.Released -= HandleReleased;
     }
 
+    /// <summary>
+    /// Forwards a pointer drop with the owning mission participant row.
+    /// </summary>
+    /// <param name="eventData">The pointer event.</param>
     private void HandleDropped(PointerEventData eventData)
     {
         Dropped?.Invoke(this, eventData);
