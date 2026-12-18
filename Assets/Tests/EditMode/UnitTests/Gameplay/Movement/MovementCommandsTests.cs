@@ -340,7 +340,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ManufacturedStation_DeliversThenCannotLeaveDestination()
+        public void TryRequestMove_DeliveredStation_CannotLeaveDestination()
         {
             (GameRoot game, Planet origin, Planet destination, _, _, MovementCommands movement) =
                 BuildWaypointScene();
