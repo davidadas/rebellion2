@@ -64,7 +64,7 @@ public sealed class ContentModelCache : IDisposable
     /// </summary>
     /// <param name="address">The model's content address.</param>
     /// <returns>The available scene metadata, or null when it could not be read.</returns>
-    internal (IReadOnlyList<string> Names, int? DefaultIndex)? ReadSceneMetadata(string address)
+    public (IReadOnlyList<string> Names, int? DefaultIndex)? ReadSceneMetadata(string address)
     {
         ThrowIfDisposed();
         if (
@@ -84,7 +84,7 @@ public sealed class ContentModelCache : IDisposable
     /// <param name="sceneIndex">The scene to inspect.</param>
     /// <param name="cancellationToken">Cancels access to the model.</param>
     /// <returns>Whether the scene has geometry and was prepared.</returns>
-    internal async Task<bool> PreloadSceneAsync(
+    public async Task<bool> PreloadSceneAsync(
         string address,
         int sceneIndex,
         CancellationToken cancellationToken
