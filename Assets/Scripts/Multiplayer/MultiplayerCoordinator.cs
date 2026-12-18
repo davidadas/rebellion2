@@ -1179,6 +1179,18 @@ namespace Rebellion.Multiplayer
         }
 
         /// <summary>
+        /// Applies the game preference without interrupting an active online lifecycle.
+        /// </summary>
+        /// <param name="enabled">Whether the game should run without focus.</param>
+        public static void ApplyBackgroundPreference(bool enabled)
+        {
+            if (Instance != null && Instance._backgroundOwned)
+                Instance._previousRunInBackground = enabled;
+            else
+                Application.runInBackground = enabled;
+        }
+
+        /// <summary>
         /// Releases browser ownership while retaining background networking for an active session.
         /// </summary>
         public async void CloseBrowser()

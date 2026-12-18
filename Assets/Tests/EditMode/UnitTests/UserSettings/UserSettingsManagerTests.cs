@@ -16,6 +16,44 @@ namespace Rebellion.Tests.Managers
     [TestFixture]
     public sealed class UserSettingsManagerTests
     {
+        private bool _previousRunInBackground;
+
+        [SetUp]
+        public void SetUp()
+        {
+            _previousRunInBackground = Application.runInBackground;
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            Application.runInBackground = _previousRunInBackground;
+        }
+
+        [Test]
+        public void Load_BackgroundPreference_AppliesPersistedValue()
+        {
+            WithSettingsFile(path =>
+            {
+                UserSettingsManager settings = new UserSettingsManager(
+                    null,
+                    CreateDisplayManager(),
+                    null,
+                    path
+                );
+                Application.runInBackground = true;
+                settings.Load();
+                Assert.IsFalse(Application.runInBackground);
+
+                settings.Settings.Gameplay.RunInBackground = true;
+                settings.Save();
+                Application.runInBackground = false;
+
+                settings.Load();
+                Assert.IsTrue(Application.runInBackground);
+            });
+        }
+
         [Test]
         public void PreserveContentSelection_ForgottenPackVersion_DoesNotRestoreHistoricalMods()
         {
