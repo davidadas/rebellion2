@@ -24,3 +24,8 @@ The game, local builds, and media-dependent tests require access to `rebellion2-
 
 Keep development media private. Leave copied media, generated prefabs, and generated scenes
 out of Git.
+
+## Background audio
+
+When the game is running in the background, music and sound alerts continue without
+window focus. When background execution is disabled, music pauses on focus loss.

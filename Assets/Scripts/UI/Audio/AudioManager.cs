@@ -178,14 +178,13 @@ public sealed class AudioManager : MonoBehaviour
     }
 
     /// <summary>
-    /// Suspends active music when the application loses focus and schedules its restoration after
-    /// focus returns.
+    /// Suspends music on focus loss only when the application is not running in the background.
     /// </summary>
     /// <param name="hasFocus">Whether the application currently has focus.</param>
     private void OnApplicationFocus(bool hasFocus)
     {
         _applicationHasFocus = hasFocus;
-        if (!hasFocus)
+        if (!CanPlayMusic)
         {
             _resumeMusicOnNextUpdate = false;
             SuspendMusicForInterruption(false);
@@ -201,6 +200,14 @@ public sealed class AudioManager : MonoBehaviour
     /// </summary>
     private void Update()
     {
+        if (!CanPlayMusic && !_musicInterruption.IsSuspended)
+        {
+            _resumeMusicOnNextUpdate = false;
+            SuspendMusicForInterruption(false);
+        }
+        else if (!_applicationHasFocus && CanPlayMusic && _musicInterruption.IsSuspended)
+            _resumeMusicOnNextUpdate = true;
+
         if (_resumeMusicOnNextUpdate)
         {
             _resumeMusicOnNextUpdate = false;
@@ -263,7 +270,7 @@ public sealed class AudioManager : MonoBehaviour
     {
         _ = deviceWasChanged;
         SuspendMusicForInterruption(true);
-        if (_applicationHasFocus && _musicInterruption.IsSuspended)
+        if (CanPlayMusic && _musicInterruption.IsSuspended)
             _resumeMusicOnNextUpdate = true;
     }
 
@@ -758,7 +765,7 @@ public sealed class AudioManager : MonoBehaviour
     private void ResumeMusicAfterInterruption()
     {
         if (
-            !_applicationHasFocus
+            !CanPlayMusic
             || musicSource == null
             || !_musicInterruption.TryConsume(musicSource.clip, out int resumeTimeSamples)
         )
@@ -774,6 +781,8 @@ public sealed class AudioManager : MonoBehaviour
             musicSource.timeSamples = resumeTimeSamples;
         }
     }
+
+    private bool CanPlayMusic => _applicationHasFocus || Application.runInBackground;
 
     /// <summary>
     /// Stops the active playlist coroutine.
