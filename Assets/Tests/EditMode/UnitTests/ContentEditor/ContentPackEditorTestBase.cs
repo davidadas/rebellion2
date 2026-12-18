@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using NUnit.Framework;
 
@@ -37,6 +39,66 @@ namespace Rebellion.Tests.ContentEditor
             if (Directory.Exists(contentRoot))
                 Directory.Delete(Directory.GetParent(contentRoot).FullName, true);
         }
+
+        /// <summary>
+        /// Runs assertions while the fixture files can be read but cannot be replaced or deleted.
+        /// </summary>
+        /// <param name="paths">Existing files in the same temporary directory.</param>
+        /// <param name="verify">The operation and assertions requiring a write failure.</param>
+        protected static void WithWriteBlocked(string[] paths, Action verify)
+        {
+            if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            {
+                List<FileStream> readers = new();
+                try
+                {
+                    foreach (string path in paths)
+                        readers.Add(
+                            File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read)
+                        );
+                    verify();
+                }
+                finally
+                {
+                    foreach (FileStream reader in readers)
+                        reader.Dispose();
+                }
+                return;
+            }
+
+            string directory = paths
+                .Select(path => Path.GetDirectoryName(path))
+                .Distinct()
+                .Single();
+            Assert.AreEqual(0, SetDirectoryPermissions(directory, 320));
+            try
+            {
+                string probe = Path.Combine(directory, "permission-probe");
+                try
+                {
+                    File.WriteAllText(probe, "probe");
+                    File.Delete(probe);
+                    Assert.Ignore(
+                        "The filesystem permits writes despite the directory permission change."
+                    );
+                }
+                catch (UnauthorizedAccessException) { }
+                verify();
+            }
+            finally
+            {
+                Assert.AreEqual(0, SetDirectoryPermissions(directory, 448));
+            }
+        }
+
+        /// <summary>
+        /// Changes Unix permissions on the isolated test directory.
+        /// </summary>
+        /// <param name="path">The temporary fixture directory.</param>
+        /// <param name="mode">The Unix permission bits.</param>
+        /// <returns>Zero on success.</returns>
+        [DllImport("libc", EntryPoint = "chmod", SetLastError = true)]
+        private static extern int SetDirectoryPermissions(string path, uint mode);
 
         /// <summary>
         /// Captures an expected failure through the asynchronous authoring API.

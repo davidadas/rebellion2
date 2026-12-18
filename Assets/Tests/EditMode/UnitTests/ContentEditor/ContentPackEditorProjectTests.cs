@@ -2,7 +2,6 @@ using System;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Xml;
@@ -735,10 +734,6 @@ namespace Rebellion.Tests.ContentEditor
         [Test]
         public void DiscardChanges_LaterAssetCannotBeRemoved_RollsBackEarlierRestoreAndAllowsRetry()
         {
-            if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-                Assert.Ignore(
-                    "This test uses Unix directory permissions to inject a file-operation failure."
-                );
             (ContentPackEditorProject project, ContentPackEditorField field) =
                 CreateSavedArtworkProject();
             string image = Path.Combine(project.PackRootPath, field.Value[5..] + ".png");
@@ -747,33 +742,20 @@ namespace Rebellion.Tests.ContentEditor
             File.WriteAllBytes(source, new byte[] { 3 });
             string imported = ContentPackEditorStorage.ImportAsset(project, source);
             string copy = Path.Combine(project.PackRootPath, imported[5..]);
-            string directory = Path.GetDirectoryName(copy);
-            Assert.AreEqual(0, SetDirectoryPermissions(directory, 320));
-            try
-            {
-                string probe = Path.Combine(directory, "permission-probe");
-                try
+            WithWriteBlocked(
+                new[] { copy },
+                () =>
                 {
-                    File.WriteAllText(probe, "probe");
-                    File.Delete(probe);
-                    Assert.Ignore(
-                        "The filesystem permits writes despite the directory permission change."
+                    Exception failure = Assert.Catch(project.DiscardChanges);
+                    Assert.That(
+                        failure,
+                        Is.InstanceOf<IOException>().Or.InstanceOf<UnauthorizedAccessException>()
                     );
+                    CollectionAssert.AreEqual(new byte[] { 2 }, File.ReadAllBytes(image));
+                    Assert.IsTrue(File.Exists(copy));
+                    Assert.IsTrue(project.IsDirty);
                 }
-                catch (UnauthorizedAccessException) { }
-                Exception failure = Assert.Catch(project.DiscardChanges);
-                Assert.That(
-                    failure,
-                    Is.InstanceOf<IOException>().Or.InstanceOf<UnauthorizedAccessException>()
-                );
-                CollectionAssert.AreEqual(new byte[] { 2 }, File.ReadAllBytes(image));
-                Assert.IsTrue(File.Exists(copy));
-                Assert.IsTrue(project.IsDirty);
-            }
-            finally
-            {
-                Assert.AreEqual(0, SetDirectoryPermissions(directory, 448));
-            }
+            );
 
             project.DiscardChanges();
 
@@ -2850,15 +2832,6 @@ namespace Rebellion.Tests.ContentEditor
                 )
             );
         }
-
-        /// <summary>
-        /// Sets Unix permissions on a fixture-owned directory to exercise real storage failures.
-        /// </summary>
-        /// <param name="path">The temporary fixture directory.</param>
-        /// <param name="mode">The Unix permission bits.</param>
-        /// <returns>Zero when the directory permissions were changed.</returns>
-        [DllImport("libc", EntryPoint = "chmod", SetLastError = true)]
-        private static extern int SetDirectoryPermissions(string path, uint mode);
 
         /// <summary>
         /// Creates a saved image baseline for file-only edits and save/discard checks.

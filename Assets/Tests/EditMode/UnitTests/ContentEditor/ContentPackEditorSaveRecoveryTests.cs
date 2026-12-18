@@ -1,7 +1,6 @@
 using System;
 using System.IO;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Text;
 using System.Xml.Linq;
 using NUnit.Framework;
@@ -14,10 +13,6 @@ namespace Rebellion.Tests.ContentEditor
         [Test]
         public void Restore_MultiplePermissionFailures_AttemptsEveryFileAndRetainsBlockedRevisions()
         {
-            if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-                Assert.Ignore(
-                    "This test uses Unix directory permissions to block file replacement."
-                );
             using ContentPackEditorProject project = CreateLoadableProject();
             ContentPackEditorDocument first = CreateDocument(project, "first.xml", "<First />");
             string blocked = Path.Combine(project.PackRootPath, "blocked");
@@ -36,34 +31,23 @@ namespace Rebellion.Tests.ContentEditor
             recovery.Write(first);
             recovery.Write(second);
             recovery.Write(third);
-            Assert.AreEqual(0, SetDirectoryPermissions(blocked, 320));
-            try
-            {
-                string probe = Path.Combine(blocked, "probe");
-                try
+            WithWriteBlocked(
+                new[] { second.TargetPath, third.TargetPath },
+                () =>
                 {
-                    File.WriteAllText(probe, "probe");
-                    File.Delete(probe);
-                    Assert.Ignore("The filesystem permits writes despite the permission change.");
+                    IOException failure = Assert.Throws<IOException>(recovery.Restore);
+
+                    Assert.AreEqual(
+                        2,
+                        ((AggregateException)failure.InnerException).InnerExceptions.Count
+                    );
+                    Assert.AreEqual("<First />", File.ReadAllText(first.TargetPath));
+                    Assert.AreEqual(second.Text, File.ReadAllText(second.TargetPath));
+                    Assert.AreEqual(third.Text, File.ReadAllText(third.TargetPath));
+                    Assert.IsTrue(recovery.HasPendingRestores);
+                    Assert.IsTrue(Directory.Exists(recovery.DirectoryPath));
                 }
-                catch (UnauthorizedAccessException) { }
-
-                IOException failure = Assert.Throws<IOException>(recovery.Restore);
-
-                Assert.AreEqual(
-                    2,
-                    ((AggregateException)failure.InnerException).InnerExceptions.Count
-                );
-                Assert.AreEqual("<First />", File.ReadAllText(first.TargetPath));
-                Assert.AreEqual(second.Text, File.ReadAllText(second.TargetPath));
-                Assert.AreEqual(third.Text, File.ReadAllText(third.TargetPath));
-                Assert.IsTrue(recovery.HasPendingRestores);
-                Assert.IsTrue(Directory.Exists(recovery.DirectoryPath));
-            }
-            finally
-            {
-                Assert.AreEqual(0, SetDirectoryPermissions(blocked, 448));
-            }
+            );
 
             recovery.Restore();
 
@@ -287,14 +271,5 @@ namespace Rebellion.Tests.ContentEditor
             recovery.Write(document);
             return (document, recovery, saved);
         }
-
-        /// <summary>
-        /// Applies real directory permissions to exercise incomplete filesystem rollback.
-        /// </summary>
-        /// <param name="path">The owned fixture directory.</param>
-        /// <param name="mode">The Unix permission bits.</param>
-        /// <returns>Zero when the permission change succeeds.</returns>
-        [DllImport("libc", EntryPoint = "chmod", SetLastError = true)]
-        private static extern int SetDirectoryPermissions(string path, uint mode);
     }
 }
