@@ -1447,14 +1447,16 @@ namespace Rebellion.Gameplay
                         continue;
                     }
                     CapitalShipState carrier = fighter.OriginalCarrier;
-                    if (!CanRecover(carrier))
-                        carrier = Ships.Find(CanRecover);
-                    if (carrier != null)
+                    if (!CanRecover(carrier, fighter))
+                        carrier = Ships.Find(candidate => CanRecover(candidate, fighter));
+                    if (fighter.DockedCarrier != carrier)
                     {
+                        fighter.DockedCarrier?.DockedFighters.Remove(fighter);
                         fighter.DockedCarrier = carrier;
-                        carrier.DockedFighters.Add(fighter);
-                        fighter.FinishWithdrawal();
+                        carrier?.DockedFighters.Add(fighter);
                     }
+                    if (carrier != null)
+                        fighter.FinishWithdrawal();
                     else
                         RemoveDestroyedUnit(fighter);
                 }
@@ -1482,15 +1484,20 @@ namespace Rebellion.Gameplay
             }
 
             /// <summary>
-            /// Determines whether a present carrier has room to recover another squadron.
+            /// Determines whether a carrier can recover another squadron and leave with it.
             /// </summary>
             /// <param name="carrier">The potential recovery ship.</param>
+            /// <param name="fighter">The squadron that needs a berth.</param>
             /// <returns>Whether another squadron fits.</returns>
-            private static bool CanRecover(CapitalShipState carrier)
+            private static bool CanRecover(CapitalShipState carrier, StarfighterState fighter)
             {
                 return carrier?.IsAlive == true
                     && !carrier.HasWithdrawn
-                    && carrier.DockedFighters.Count < carrier.Ship.StarfighterCapacity;
+                    && carrier.CanWithdrawIndependently
+                    && (
+                        fighter.DockedCarrier == carrier
+                        || carrier.DockedFighters.Count < carrier.Ship.StarfighterCapacity
+                    );
             }
 
             /// <summary>
