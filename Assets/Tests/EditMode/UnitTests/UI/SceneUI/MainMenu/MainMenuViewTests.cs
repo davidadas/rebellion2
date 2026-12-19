@@ -329,6 +329,17 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu
         }
 
         [Test]
+        public void AuthoredPrefab_ExitConfirmation_RendersAboveCockpitLights()
+        {
+            Transform viewport = _prefabRoot.transform.Find("UI/Canvas/Viewport");
+            Transform lights = viewport.Find("CockpitLights");
+            Transform dialog = GetField<ConfirmationDialogView>("exitConfirmationDialog").transform;
+
+            Assert.AreSame(viewport, dialog.parent);
+            Assert.Greater(dialog.GetSiblingIndex(), lights.GetSiblingIndex());
+        }
+
+        [Test]
         public void AuthoredPrefab_CockpitBackdropAndControls_ShareFullCanvas()
         {
             Transform canvas = _prefabRoot.transform.Find("UI/Canvas");
@@ -795,7 +806,10 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu
             };
 
             trigger.OnPointerDown(pointer);
-            Assert.That(Quaternion.Angle(rest, hinge.localRotation), Is.GreaterThan(0f));
+            Assert.That(
+                Quaternion.Angle(Quaternion.Euler(-79f, 0f, 0f), hinge.localRotation),
+                Is.LessThan(0.1f)
+            );
             if (release == EventTriggerType.PointerExit)
                 trigger.OnPointerExit(pointer);
             else
@@ -844,54 +858,104 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu
         }
 
         [Test]
-        public void AuthoredPrefab_CockpitLights_PulseIndependentlyWithoutBlockingInput()
+        public void AuthoredPrefab_CockpitLights_SweepUpwardAtDifferentPhases()
         {
-            Transform lights = _prefabRoot.transform.Find(
-                "UI/Canvas/Viewport/Cockpit/CockpitLights"
-            );
+            Transform lights = _prefabRoot.transform.Find("UI/Canvas/Viewport/CockpitLights");
             AnimationClip track = lights
                 .GetComponent<Animator>()
                 .runtimeAnimatorController.animationClips.Single();
-            CanvasGroup port = lights.Find("Port outer strip").GetComponent<CanvasGroup>();
-            CanvasGroup starboard = lights
-                .Find("Starboard outer strip")
-                .GetComponent<CanvasGroup>();
-
-            track.SampleAnimation(lights.gameObject, 0f);
-            float initial = port.alpha;
-            track.SampleAnimation(lights.gameObject, 1f);
+            RawImage[] strips = lights
+                .GetComponentsInChildren<RawImage>()
+                .Where(image => image.name.EndsWith(" strip", StringComparison.Ordinal))
+                .ToArray();
 
             Assert.IsTrue(track.isLooping);
-            Assert.AreNotEqual(initial, port.alpha);
-            Assert.AreNotEqual(port.alpha, starboard.alpha);
-            Assert.IsFalse(
-                lights.GetComponentsInChildren<RawImage>().Any(image => image.raycastTarget)
-            );
+            Assert.AreEqual(4, strips.Length);
+            track.SampleAnimation(lights.gameObject, 0f);
+            float[] phases = strips.Select(strip => strip.uvRect.y).ToArray();
+            Assert.AreEqual(strips.Length, phases.Distinct().Count());
+            track.SampleAnimation(lights.gameObject, 1f);
+            for (int i = 0; i < strips.Length; i++)
+            {
+                Assert.AreEqual(TextureWrapMode.Repeat, strips[i].texture.wrapModeV);
+                Assert.Less(strips[i].uvRect.y, phases[i], strips[i].name);
+            }
         }
 
         [Test]
-        public void AuthoredPrefab_CockpitLights_EveryLampTurnsOffAndOn()
+        public void AuthoredPrefab_OverheadColorStrips_StayLit()
         {
-            Transform lights = _prefabRoot.transform.Find(
-                "UI/Canvas/Viewport/Cockpit/CockpitLights"
-            );
+            Transform lights = _prefabRoot.transform.Find("UI/Canvas/Viewport/CockpitLights");
             AnimationClip track = lights
                 .GetComponent<Animator>()
                 .runtimeAnimatorController.animationClips.Single();
-            RawImage[] lamps = lights.GetComponentsInChildren<RawImage>();
-            Assert.IsNotEmpty(lamps);
-            foreach (RawImage lamp in lamps)
+            var bindings = AnimationUtility.GetCurveBindings(track);
+            for (int i = 1; i <= 4; i++)
             {
-                Assert.IsNotNull(lamp.GetComponent<CanvasGroup>(), lamp.name);
+                foreach (string color in new[] { "green", "blue", "red" })
+                {
+                    string name = $"Overhead {i} {color} lens 1";
+                    RawImage lens = lights.Find(name).GetComponent<RawImage>();
+                    Assert.IsTrue(lens.enabled, name);
+                    Assert.Greater(lens.color.a, 0f, name);
+                    Assert.IsFalse(bindings.Any(binding => binding.path == name), name);
+                }
+            }
+        }
+
+        [Test]
+        public void AuthoredPrefab_ButtonLights_FadeOnAndOff()
+        {
+            Transform lights = _prefabRoot.transform.Find("UI/Canvas/Viewport/CockpitLights");
+            AnimationClip track = lights
+                .GetComponent<Animator>()
+                .runtimeAnimatorController.animationClips.Single();
+            CanvasGroup[] lamps = lights.GetComponentsInChildren<CanvasGroup>();
+            Assert.IsNotEmpty(lamps);
+            foreach (CanvasGroup lamp in lamps)
+            {
                 string path = AnimationUtility.CalculateTransformPath(lamp.transform, lights);
                 AnimationCurve curve = AnimationUtility.GetEditorCurve(
                     track,
                     EditorCurveBinding.FloatCurve(path, typeof(CanvasGroup), "m_Alpha")
                 );
                 Assert.IsNotNull(curve, lamp.name);
-                Assert.That(curve.keys.Min(key => key.value), Is.Zero.Within(0.001f), lamp.name);
-                Assert.That(curve.keys.Max(key => key.value), Is.GreaterThan(0f), lamp.name);
+                Keyframe[] keys = curve.keys;
+                Assert.That(keys.Min(key => key.value), Is.Zero.Within(0.001f), lamp.name);
+                Assert.That(keys.Max(key => key.value), Is.GreaterThan(0f), lamp.name);
+                for (int i = 1; i < keys.Length; i++)
+                    if (keys[i].value != keys[i - 1].value)
+                        Assert.GreaterOrEqual(keys[i].time - keys[i - 1].time, 1f, lamp.name);
             }
+        }
+
+        [Test]
+        public void AuthoredPrefab_ScreenReflections_DontBlockInput()
+        {
+            Transform viewport = _prefabRoot.transform.Find("UI/Canvas/Viewport");
+            Transform lights = viewport.Find("CockpitLights");
+            Assert.Greater(
+                lights.GetSiblingIndex(),
+                viewport.Find("MainMenuControls").GetSiblingIndex()
+            );
+            Assert.AreEqual(19, lights.Find("ScreenGlass").childCount);
+            Assert.IsFalse(
+                lights.GetComponentsInChildren<Graphic>().Any(image => image.raycastTarget)
+            );
+        }
+
+        [Test]
+        public void Move_ResizedCockpit_KeepsLightingAligned()
+        {
+            MainMenuArtwork artwork = _prefabRoot.GetComponentInChildren<MainMenuArtwork>(true);
+            MainMenuArtwork.Control cockpit = artwork.Controls.Single(item => item.ID == "Cockpit");
+            RectTransform lights = (RectTransform)artwork.transform.Find("CockpitLights");
+
+            cockpit.Move(new Vector2(37f, -23f));
+            cockpit.Resize(1280f, 720f);
+
+            Assert.AreEqual(cockpit.Target.anchoredPosition, lights.anchoredPosition);
+            Assert.AreEqual(cockpit.Target.rect.size, lights.rect.size);
         }
 
         [Test]
@@ -908,7 +972,7 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu
 
             artwork.Prepare(layout);
 
-            Assert.IsFalse(artwork.transform.Find("Cockpit/CockpitLights").gameObject.activeSelf);
+            Assert.IsFalse(artwork.transform.Find("CockpitLights").gameObject.activeSelf);
             Assert.IsFalse(GetField<MainMenuLever>("galaxyLever").gameObject.activeSelf);
         }
 

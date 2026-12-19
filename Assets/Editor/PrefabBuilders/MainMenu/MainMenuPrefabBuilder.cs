@@ -187,7 +187,7 @@ public static class MainMenuPrefabBuilder
             "NewGameSettingsButton",
             -_secondaryIconTurnDegreesPerSecond,
             Vector3.up,
-            0.875f,
+            0.77f,
             Vector3.zero,
             new Vector3(-18f, 0f, 0f),
             textureSize: 256,
@@ -210,7 +210,7 @@ public static class MainMenuPrefabBuilder
             RectTransform viewport = BuildBaseHierarchy(root);
             RebuildViewBindings(root);
             InstallPlanet(root, viewport);
-            InstallCockpit(root.transform, viewport);
+            InstallLeverRig(root.transform, viewport);
             Dictionary<string, ContentModelBinding> models = InstallSpinning3DIcons(
                 root,
                 root.transform
@@ -246,7 +246,7 @@ public static class MainMenuPrefabBuilder
         UrpRenderTargetBuilder.AddPlanetPostProcessingVolume(world.transform);
         RectTransform viewport = BuildViewport(root.transform);
         InstallPlanet(world, viewport);
-        InstallCockpit(world.transform, viewport);
+        InstallLeverRig(world.transform, viewport);
         Dictionary<string, ContentModelBinding> models = InstallSpinning3DIcons(
             root,
             world.transform
@@ -268,20 +268,12 @@ public static class MainMenuPrefabBuilder
     }
 
     /// <summary>
-    /// Installs the rig and light tracks shared by the playable cockpit and the layout preview.
+    /// Installs the lever rig shared by the playable cockpit and the layout preview.
     /// </summary>
     /// <param name="world">The parent of the isolated camera and hinges.</param>
     /// <param name="viewport">The screen-space controls for this menu instance.</param>
-    private static void InstallCockpit(Transform world, RectTransform viewport)
+    private static void InstallLeverRig(Transform world, RectTransform viewport)
     {
-        Transform cockpit = viewport.Find(_foregroundName);
-        GameObject lights = (GameObject)
-            PrefabUtility.InstantiatePrefab(
-                LoadRequiredAsset<GameObject>(_cockpitPath + "CockpitLights.prefab"),
-                cockpit
-            );
-        FillParent((RectTransform)lights.transform);
-
         GameObject rig = (GameObject)
             PrefabUtility.InstantiatePrefab(
                 LoadRequiredAsset<GameObject>(_cockpitPath + "LeverRig.prefab"),
@@ -304,9 +296,8 @@ public static class MainMenuPrefabBuilder
         );
         FillParent(plate.rectTransform);
         RawImage pull = NewRawImage(plate.transform, "Handle", target);
-        // The shared camera ends at deck X 1552, three quarters across the plate.
-        SetAnchoredRect(pull.rectTransform, Vector2.zero, new Vector2(0.75f, 1f));
-        pull.uvRect = LeverRegion(1432, 812, 1552, 972);
+        FillParent(pull.rectTransform);
+        pull.uvRect = LeverRegion(1432, 812, 1592, 972);
         MainMenuLever lever = exit.gameObject.AddComponent<MainMenuLever>();
         lever.Configure(rig.transform.Find("Exit/Handle"), plate.gameObject, 290f);
 
@@ -328,10 +319,10 @@ public static class MainMenuPrefabBuilder
     /// <returns>The texture region with an upward-facing vertical axis.</returns>
     private static Rect LeverRegion(float left, float top, float right, float bottom) =>
         Rect.MinMaxRect(
-            (left - 704f) / 848f,
-            (1000f - bottom) / 424f,
-            (right - 704f) / 848f,
-            (1000f - top) / 424f
+            (left - 704f) / 896f,
+            (1008f - bottom) / 448f,
+            (right - 704f) / 896f,
+            (1008f - top) / 448f
         );
 
     /// <summary>
@@ -363,6 +354,7 @@ public static class MainMenuPrefabBuilder
             ("VictoryConditionControl", "Victory condition", "Citadel", "Headquarters crosshair"),
             ("VictoryConditionText", "Victory label", null, null),
         };
+        Animator lights = viewport.Find("CockpitLights").GetComponent<Animator>();
         MainMenuArtwork artwork = viewport.gameObject.AddComponent<MainMenuArtwork>();
         artwork.Configure(
             items
@@ -395,12 +387,13 @@ public static class MainMenuPrefabBuilder
                         item.artworkName,
                         item.selectionName,
                         selection,
-                        backing
+                        backing,
+                        item.id == _foregroundName ? (RectTransform)lights.transform : null
                     );
                 })
                 .ToArray(),
             FindDeep(viewport, "Cockpit").GetComponent<Image>(),
-            FindDeep(viewport, "CockpitLights").GetComponent<Animator>(),
+            lights,
             FindDeep(viewport, "GalaxySizeLever").GetComponent<MainMenuLever>(),
             _faces.Select(face => (RectTransform)FindDeep(viewport, face.ButtonName)).ToArray()
         );
@@ -783,6 +776,13 @@ public static class MainMenuPrefabBuilder
         cockpit.raycastTarget = false;
 
         BuildControls(viewport.transform);
+        GameObject lights = (GameObject)
+            PrefabUtility.InstantiatePrefab(
+                LoadRequiredAsset<GameObject>(_cockpitPath + "CockpitLights.prefab"),
+                viewport.transform
+            );
+        FillParent((RectTransform)lights.transform);
+        BuildExitConfirmationDialog(viewport.transform);
         return viewportRect;
     }
 
@@ -1121,7 +1121,6 @@ public static class MainMenuPrefabBuilder
             new Vector2(0.72275f, 0.36911112f)
         );
         BuildVictoryConditionGroup(controls.transform);
-        BuildExitConfirmationDialog(controls.transform);
     }
 
     /// <summary>

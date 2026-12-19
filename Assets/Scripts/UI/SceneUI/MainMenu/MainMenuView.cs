@@ -720,7 +720,7 @@ public sealed class MainMenuView : MonoBehaviour
             data =>
             {
                 if (data is PointerEventData { button: PointerEventData.InputButton.Left })
-                    exitLever.TurnTo(-46f);
+                    exitLever.TurnTo(-79f);
             }
         );
         BindTrigger(exitTrigger, EventTriggerType.PointerUp, _ => exitLever.TurnTo(0f));

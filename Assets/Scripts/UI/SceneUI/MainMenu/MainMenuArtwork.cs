@@ -224,6 +224,9 @@ public sealed class MainMenuArtwork : UIBehaviour
         private Image bakedBacking;
 
         [SerializeField]
+        private RectTransform _lightingOverlay;
+
+        [SerializeField]
         private ContentModelBinding model;
 
         [SerializeField]
@@ -265,6 +268,7 @@ public sealed class MainMenuArtwork : UIBehaviour
         /// <param name="selectionName">The display name of the built-in selection overlay.</param>
         /// <param name="selection">The optional overlay used for this control's selected state.</param>
         /// <param name="bakedBacking">The original galaxy monitor backing, enabled when its art moves.</param>
+        /// <param name="lightingOverlay">The panel lighting drawn above the interactive controls.</param>
         public Control(
             RectTransform target,
             Graphic graphic,
@@ -273,7 +277,8 @@ public sealed class MainMenuArtwork : UIBehaviour
             string artworkName,
             string selectionName,
             Image selection,
-            Image bakedBacking
+            Image bakedBacking,
+            RectTransform lightingOverlay = null
         )
         {
             this.target = target;
@@ -284,6 +289,7 @@ public sealed class MainMenuArtwork : UIBehaviour
             this.selectionName = selectionName;
             this.selection = selection;
             this.bakedBacking = bakedBacking;
+            _lightingOverlay = lightingOverlay;
         }
 
         /// <summary>
@@ -295,6 +301,8 @@ public sealed class MainMenuArtwork : UIBehaviour
             authoredPosition ??= target.anchoredPosition;
             positionOffset = offset;
             target.anchoredPosition = authoredPosition.Value + offset;
+            if (_lightingOverlay != null)
+                _lightingOverlay.anchoredPosition = target.anchoredPosition;
             UpdateBakedVisibility();
         }
 
@@ -317,6 +325,8 @@ public sealed class MainMenuArtwork : UIBehaviour
         public void Resize(float? width, float? height)
         {
             UILayout.ApplySize(target, width, height);
+            if (_lightingOverlay != null)
+                _lightingOverlay.sizeDelta = target.sizeDelta;
             resized = width is > 0 || height is > 0;
             UpdateBakedVisibility();
         }

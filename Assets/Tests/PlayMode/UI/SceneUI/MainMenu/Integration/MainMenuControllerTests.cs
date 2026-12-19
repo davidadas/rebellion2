@@ -143,25 +143,25 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu.Integration
             Quaternion rest = handle.localRotation;
 
             trigger.OnPointerDown(pointer);
-            yield return new WaitForSecondsRealtime(0.3f);
-            Assert.That(Quaternion.Angle(rest, handle.localRotation), Is.EqualTo(46f).Within(0.1f));
+            yield return new WaitForSecondsRealtime(0.4f);
+            Assert.That(Quaternion.Angle(rest, handle.localRotation), Is.EqualTo(79f).Within(0.1f));
 
             trigger.OnPointerUp(pointer);
-            yield return new WaitForSecondsRealtime(0.3f);
+            yield return new WaitForSecondsRealtime(0.4f);
             Assert.That(Quaternion.Angle(rest, handle.localRotation), Is.LessThan(0.1f));
         }
 
         [UnityTest]
         public IEnumerator CockpitLights_InitializedMenu_AdvancesPanelLighting()
         {
-            CanvasGroup strip = _gameObject
-                .transform.Find("UI/Canvas/Viewport/Cockpit/CockpitLights/Port outer strip")
-                .GetComponent<CanvasGroup>();
-            float initial = strip.alpha;
+            RawImage strip = _gameObject
+                .transform.Find("UI/Canvas/Viewport/CockpitLights/Port outer strip")
+                .GetComponent<RawImage>();
+            float initial = strip.uvRect.y;
 
             yield return new WaitForSecondsRealtime(0.3f);
 
-            Assert.AreNotEqual(initial, strip.alpha);
+            Assert.AreNotEqual(initial, strip.uvRect.y);
         }
 
         [Test]
