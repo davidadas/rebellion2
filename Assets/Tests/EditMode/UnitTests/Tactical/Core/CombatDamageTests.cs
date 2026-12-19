@@ -425,6 +425,10 @@ namespace Rebellion.Tests.Tactical
         public void GetMovementRatio_LiveSupportDamageAndRestraint_UsesStoredEngineDenominator()
         {
             CombatUnit systems = CreateUnitWithPools(true, 96, 96, 0, 0, 0, 20, 0, 0, 1, 0);
+            ((Starfighter)systems.Unit)
+                .Components.Items.OfType<SublightEngine>()
+                .Single()
+                .DisableBehavior = ComponentDisableBehavior.BattleOnly;
             TacticalCombatDamage.ApplyComponentEvent(systems, TacticalShipSystem.Engines, false);
 
             Assert.AreEqual(1d, TacticalCombatMotion.GetMovementRatio(systems, 8, 4));
@@ -449,6 +453,9 @@ namespace Rebellion.Tests.Tactical
         )
         {
             CombatUnit systems = CreateUnitWithPools(isFighter, 100, 100, 0, 0, 0, 0, 5, 0, 1, 0);
+            if (systems.Unit is Starfighter fighter)
+                fighter.Components.Items.OfType<SublightEngine>().Single().DisableBehavior =
+                    ComponentDisableBehavior.BattleOnly;
             for (int index = 0; index < 3; index++)
                 TacticalCombatDamage.ApplyComponentEvent(
                     systems,
@@ -503,6 +510,23 @@ namespace Rebellion.Tests.Tactical
                 0x3feffffff2aaaab4L,
                 BitConverter.DoubleToInt64Bits(TacticalCombatDamage.GetShieldRechargeRatio(systems))
             );
+        }
+
+        [Test]
+        public void GetShieldRecharge_DisabledFighterShieldGenerator_ReturnsZero()
+        {
+            CombatUnit systems = CreateUnitWithPools(true, 96, 96, 12, 0, 0, 0, 0, 0, 1, 0);
+            ((Starfighter)systems.Unit).Components.Items.Add(
+                new ShieldGenerator { DisableBehavior = ComponentDisableBehavior.BattleOnly }
+            );
+            for (int index = 0; index < 4; index++)
+                TacticalCombatDamage.ApplyComponentEvent(
+                    systems,
+                    TacticalShipSystem.Shields,
+                    false
+                );
+
+            Assert.That(TacticalCombatDamage.GetShieldRecharge(systems), Is.Zero);
         }
 
         [Test]
@@ -912,6 +936,67 @@ namespace Rebellion.Tests.Tactical
             );
 
             Assert.AreEqual(92, systems.Hull);
+        }
+
+        [TestCase(null, 24)]
+        [TestCase(ComponentDisableBehavior.Never, 24)]
+        [TestCase(ComponentDisableBehavior.BattleOnly, 0)]
+        [TestCase(ComponentDisableBehavior.UntilRepaired, 0)]
+        public void ApplyHit_FighterWeaponDamage_RespectsDisableBehavior(
+            ComponentDisableBehavior? behavior,
+            int weaponStrength
+        )
+        {
+            Starfighter fighter = new()
+            {
+                MaxSquadronSize = 12,
+                CurrentSquadronSize = 12,
+                LaserCannon = 2,
+            };
+            fighter.Components.Hardpoints.Single().DisableBehavior = behavior;
+            CombatUnit unit = TacticalCombatDeployment.CreateUnit(fighter, CombatSide.Attacker, 1);
+            _damage.SystemChangeRequested += (target, change) =>
+                TacticalCombatDamage.ApplyComponentEvent(target, change.System, change.IsRepair);
+            SequenceRandom random = new(75, 75, 75, 75);
+
+            for (int hit = 0; hit < 4; hit++)
+                _damage.ApplyHit(unit, HardpointWeaponType.LaserCannon, 1, 1, 1, random, null);
+
+            Assert.AreEqual(
+                weaponStrength,
+                unit.GetWeaponStrength(TacticalWeaponArc.Forward, HardpointWeaponType.LaserCannon)
+            );
+        }
+
+        [TestCase(ComponentDisableBehavior.Never)]
+        [TestCase(ComponentDisableBehavior.BattleOnly)]
+        [TestCase(ComponentDisableBehavior.UntilRepaired)]
+        public void ApplyHit_IonSpilloverOnFighter_DoesNotRequestDisruption(
+            ComponentDisableBehavior behavior
+        )
+        {
+            Starfighter fighter = new()
+            {
+                MaxSquadronSize = 12,
+                CurrentSquadronSize = 12,
+                LaserCannon = 2,
+            };
+            fighter.Components.Hardpoints.Single().DisableBehavior = behavior;
+            CombatUnit unit = TacticalCombatDeployment.CreateUnit(fighter, CombatSide.Attacker, 1);
+            List<TacticalSystemEvent> changes = new();
+            _damage.SystemChangeRequested += (_, change) => changes.Add(change);
+
+            _damage.ApplyHit(
+                unit,
+                HardpointWeaponType.IonCannon,
+                1,
+                1,
+                1,
+                new SequenceRandom(3),
+                null
+            );
+
+            Assert.That(changes, Is.Empty);
         }
 
         [Test]

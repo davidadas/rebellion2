@@ -100,6 +100,7 @@ namespace Rebellion.AI
             (string Fleet, string Planet),
             AIAttackDemand
         > _fleetAttackDemands = new();
+        private Dictionary<Fleet, int> _departingFleetStrengths;
         private readonly Dictionary<string, int> _readyAttackActionTicks = new(
             StringComparer.Ordinal
         );
@@ -419,7 +420,7 @@ namespace Rebellion.AI
                 fleet == null
                 || demand == null
                 || !HasCurrentHeadquartersAttackIntel(fleet, planet)
-                || !StrategicPlan.CanFleetDepart(fleet)
+                || !StrategicPlan.CanPrepareFleetDeparture(fleet)
                 || !fleet.HasOperationalCapitalShips()
             )
                 return false;
@@ -429,6 +430,21 @@ namespace Rebellion.AI
                 && combat >= demand.CombatStrength
                 && Assessment.GetFleetBombardmentStrength(fleet) >= demand.BombardmentStrength;
         }
+
+        /// <summary>
+        /// Checks whether a fleet can plan a local move or an interplanetary route that supports detachment.
+        /// </summary>
+        /// <param name="fleet">The owned fleet indexed for this turn.</param>
+        /// <param name="destination">The prospective destination.</param>
+        /// <returns>True when the route can proceed or be prepared with the assessed fleet composition.</returns>
+        internal bool CanPlanFleetTravel(Fleet fleet, Planet destination) =>
+            fleet != null
+            && destination != null
+            && (
+                Assessment.GetFleetPlanet(fleet)?.InstanceID == destination.InstanceID
+                || fleet.Movement != null
+                || Assessment.CanPlanFleetDeparture(fleet)
+            );
 
         /// <summary>
         /// Estimates the remaining journey to one fleet's prospective attack target.
@@ -444,7 +460,14 @@ namespace Rebellion.AI
 
             long arrivalTicks = fleet.Movement?.TicksRemaining() ?? 0;
             if (origin.InstanceID != planet.InstanceID)
-                arrivalTicks += MovementQueries.CalculateTransitTicks(fleet, origin, planet);
+            {
+                int splitRating =
+                    fleet.Movement == null ? Assessment.GetSplitFleetTravelRating(fleet) : 0;
+                arrivalTicks +=
+                    splitRating > 0
+                        ? MovementQueries.CalculateShipTransitTicks(origin, planet, splitRating)
+                        : MovementQueries.CalculateTransitTicks(fleet, origin, planet);
+            }
             return (int)Math.Min(int.MaxValue, arrivalTicks);
         }
 
@@ -557,13 +580,70 @@ namespace Rebellion.AI
         /// </summary>
         /// <param name="fleet">The fleet to inspect.</param>
         /// <param name="targetPlanet">The target planet.</param>
+        /// <param name="projected">Whether an existing order may count committed reinforcements.</param>
+        /// <param name="refreshDeparture">Whether to recheck the live ships before departure.</param>
         /// <returns>True when ready combat strength satisfies the orbital demand.</returns>
-        internal bool CanWinOrbitalCombat(Fleet fleet, Planet targetPlanet)
+        internal bool CanWinOrbitalCombat(
+            Fleet fleet,
+            Planet targetPlanet,
+            bool projected = false,
+            bool refreshDeparture = false
+        )
         {
             int required = GetAttackDemand(targetPlanet, fleet)?.OrbitalStrength ?? 0;
             return required > 0
-                && fleet?.HasOperationalCapitalShips() == true
-                && Assessment.GetReadyFleetCombatValueAgainstCapitalShips(fleet) >= required;
+                && fleet != null
+                && GetOrbitalEngagementStrength(fleet, targetPlanet, projected, refreshDeparture)
+                    >= required;
+        }
+
+        /// <summary>
+        /// Checks whether this engagement needs a projected departure after separating damaged ships.
+        /// </summary>
+        /// <param name="fleet">The fleet being evaluated.</param>
+        /// <param name="target">The orbital engagement target.</param>
+        /// <returns>True when the target is remote and only part of the fleet can travel.</returns>
+        internal bool RequiresSplitDeparture(Fleet fleet, Planet target) =>
+            fleet != null
+            && target != null
+            && fleet.Movement == null
+            && Assessment.GetFleetPlanet(fleet)?.InstanceID != target.InstanceID
+            && Assessment.GetSplitFleetTravelRating(fleet) > 0;
+
+        /// <summary>
+        /// Reads the force that can reach the target using one split projection per turn.
+        /// </summary>
+        /// <param name="fleet">The fleet being evaluated.</param>
+        /// <param name="target">The orbital engagement target.</param>
+        /// <param name="projected">Whether an existing order may count committed reinforcements.</param>
+        /// <param name="refreshDeparture">Whether execution must check the current split composition.</param>
+        /// <returns>The capital-target combat value available for the engagement.</returns>
+        private int GetOrbitalEngagementStrength(
+            Fleet fleet,
+            Planet target,
+            bool projected = false,
+            bool refreshDeparture = false
+        )
+        {
+            if (RequiresSplitDeparture(fleet, target))
+            {
+                if (refreshDeparture)
+                    return AIFleetMovement.GetDepartureCombatValue(this, fleet);
+
+                _departingFleetStrengths ??= new();
+                if (!_departingFleetStrengths.TryGetValue(fleet, out int strength))
+                {
+                    strength = AIFleetMovement.GetDepartureCombatValue(this, fleet);
+                    _departingFleetStrengths.Add(fleet, strength);
+                }
+                return strength;
+            }
+
+            if (projected)
+                return Assessment.GetProjectedFleetCombatValueAgainstCapitalShips(fleet);
+            return fleet.HasOperationalCapitalShips()
+                ? Assessment.GetReadyFleetCombatValueAgainstCapitalShips(fleet)
+                : 0;
         }
 
         /// <summary>

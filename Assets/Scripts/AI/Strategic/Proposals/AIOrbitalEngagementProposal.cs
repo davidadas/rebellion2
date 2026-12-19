@@ -79,7 +79,12 @@ namespace Rebellion.AI.Proposals
             Planet knownTarget = context.Assessment.GetKnownPlanet(TargetPlanet.InstanceID);
             if (
                 context.Assessment.GetStrongestHostileFleetStrength(knownTarget) > 0
-                && !CanWinProjectedOrbitalCombat(context, knownTarget)
+                && !context.CanWinOrbitalCombat(
+                    Fleet,
+                    knownTarget,
+                    projected: true,
+                    refreshDeparture: true
+                )
             )
             {
                 if (currentPlanet?.GetOwnerInstanceID() == context.Faction.InstanceID)
@@ -91,7 +96,7 @@ namespace Rebellion.AI.Proposals
 
             if (currentPlanet?.InstanceID != TargetPlanet.InstanceID)
             {
-                if (!context.StrategicPlan.CanFleetDepart(Fleet))
+                if (!context.StrategicPlan.CanPrepareFleetDeparture(Fleet))
                     return;
 
                 if (context.Assessment.GetStrongestHostileFleetStrength(knownTarget) <= 0)
@@ -104,7 +109,11 @@ namespace Rebellion.AI.Proposals
                 }
 
                 Fleet.Order.Status = FleetOrderStatus.Readying;
-                context.Movement?.RequestMove(Fleet, TargetPlanet);
+                if (
+                    context.Movement != null
+                    && AIFleetMovement.PrepareDeparture(context, Fleet, TargetPlanet)
+                )
+                    context.Movement.RequestMove(Fleet, TargetPlanet);
                 return;
             }
 
@@ -213,40 +222,11 @@ namespace Rebellion.AI.Proposals
 
             return Fleet.Movement == null
                 && !Fleet.IsInCombat
-                && context.StrategicPlan.CanFleetDepart(Fleet)
+                && context.StrategicPlan.CanPrepareFleetDeparture(Fleet)
                 && context.GetAttackArrivalTicks(Fleet, knownTarget)
                     <= context.Game.Config.AI.FleetDeployment.LocalAttackMaximumTravelTicks
                 && context.Assessment.GetStrongestHostileFleetStrength(knownTarget) > 0
-                && CanWinOrbitalCombat(context, knownTarget);
-        }
-
-        /// <summary>
-        /// Returns whether ready fleet strength defeats known orbital defenders.
-        /// </summary>
-        /// <param name="context">The current AI turn context.</param>
-        /// <param name="targetPlanet">The known target.</param>
-        /// <returns>True when ready fleet strength is sufficient.</returns>
-        private bool CanWinOrbitalCombat(AITurnContext context, Planet targetPlanet)
-        {
-            int required = context.GetAttackDemand(targetPlanet, Fleet)?.OrbitalStrength ?? 0;
-            return required > 0
-                && Fleet?.HasOperationalCapitalShips() == true
-                && context.Assessment.GetReadyFleetCombatValueAgainstCapitalShips(Fleet)
-                    >= required;
-        }
-
-        /// <summary>
-        /// Returns whether projected fleet strength defeats known orbital defenders.
-        /// </summary>
-        /// <param name="context">The current AI turn context.</param>
-        /// <param name="targetPlanet">The known target.</param>
-        /// <returns>True when projected fleet strength is sufficient.</returns>
-        private bool CanWinProjectedOrbitalCombat(AITurnContext context, Planet targetPlanet)
-        {
-            int required = context.GetAttackDemand(targetPlanet, Fleet)?.OrbitalStrength ?? 0;
-            return required > 0
-                && context.Assessment.GetProjectedFleetCombatValueAgainstCapitalShips(Fleet)
-                    >= required;
+                && context.CanWinOrbitalCombat(Fleet, knownTarget);
         }
 
         /// <summary>

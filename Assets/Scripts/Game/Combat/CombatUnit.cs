@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
+using System.Linq;
 using System.Numerics;
 using Rebellion.Game.Results;
 using Rebellion.Game.ShipComponents;
@@ -124,8 +125,16 @@ namespace Rebellion.Game.Combat
             Unit is Starfighter fighter
                 ? fighter.CurrentSquadronSize * 8
                 : (Unit as CapitalShip)?.CurrentHullStrength ?? 0;
-        public float TorpedoRange => (Unit as Starfighter)?.TorpedoRange ?? 0;
-        public bool HasGravityWell => Unit is CapitalShip { HasGravityWell: true };
+        public float TorpedoRange =>
+            (Unit as Starfighter)?.GetWeaponRange(
+                HardpointWeaponType.TorpedoLauncher,
+                liveHealth: true
+            ) ?? 0;
+        public bool HasGravityWell =>
+            Unit is CapitalShip ship
+            && ship.Components.Items.Exists(part =>
+                part is GravityWellGenerator { IsOperational: true }
+            );
         public float CollisionRadius { get; internal set; }
         public float HalfHeight { get; internal set; }
         public Vector3 HullDimensions { get; internal set; }
@@ -214,6 +223,18 @@ namespace Rebellion.Game.Combat
         public bool IsAlive => Hull > 0;
 
         public bool HasHyperdrive => GetHyperdriveRatio() > 0;
+
+        private bool? _receivesComponentDamage;
+
+        /// <summary>
+        /// Gets whether ordinary hits may generate a subsystem event for this combatant.
+        /// </summary>
+        internal bool ReceivesComponentDamage =>
+            _receivesComponentDamage ??=
+                Unit is not Starfighter fighter
+                || fighter
+                    .Components.EnumerateComponents()
+                    .Any(part => part.CanBeDisabled(isStarfighter: true));
         public double HullFraction => (double)Hull / MaximumHull;
 
         internal float WeaponRechargeSample

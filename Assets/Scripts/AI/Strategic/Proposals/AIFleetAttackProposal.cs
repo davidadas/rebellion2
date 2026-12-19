@@ -294,7 +294,10 @@ namespace Rebellion.AI.Proposals
         /// <param name="liveTarget">The current scene-graph target.</param>
         private void MoveToTarget(AITurnContext context, Planet liveTarget)
         {
-            if (context.Movement == null)
+            if (
+                context.Movement == null
+                || !AIFleetMovement.PrepareDeparture(context, Fleet, liveTarget)
+            )
                 return;
 
             Fleet.Order.Status = FleetOrderStatus.Readying;

@@ -6,6 +6,16 @@ using Rebellion.Util.Serialization;
 namespace Rebellion.Game.ShipComponents
 {
     /// <summary>
+    /// Determines whether component damage is possible and how long it lasts.
+    /// </summary>
+    public enum ComponentDisableBehavior
+    {
+        Never,
+        BattleOnly,
+        UntilRepaired,
+    }
+
+    /// <summary>
     /// Base state shared by physical components installed on a ship.
     /// </summary>
     [PersistableObject]
@@ -23,6 +33,11 @@ namespace Rebellion.Game.ShipComponents
         /// Persisted health when the component differs from its authored full health.
         /// </summary>
         public double? CurrentHealth { get; set; }
+
+        /// <summary>
+        /// Overrides the damage policy of the unit that installs this part.
+        /// </summary>
+        public ComponentDisableBehavior? DisableBehavior { get; set; }
 
         public bool Targetable { get; set; }
 
@@ -54,6 +69,57 @@ namespace Rebellion.Game.ShipComponents
             componentType != typeof(DockingPort) && componentType != typeof(GravityWellGenerator);
 
         /// <summary>
+        /// Gets the default policy for parts without an override.
+        /// </summary>
+        /// <param name="isStarfighter">Whether the part belongs to a fighter squadron.</param>
+        /// <returns>The owning unit type's default behavior.</returns>
+        public static ComponentDisableBehavior GetDefaultDisableBehavior(bool isStarfighter) =>
+            isStarfighter ? ComponentDisableBehavior.Never : ComponentDisableBehavior.UntilRepaired;
+
+        /// <summary>
+        /// Resolves the part's damage policy using the owning unit's default when omitted.
+        /// </summary>
+        /// <param name="isStarfighter">Whether the part belongs to a fighter squadron.</param>
+        /// <returns>The effective damage policy.</returns>
+        internal ComponentDisableBehavior GetDisableBehavior(bool isStarfighter) =>
+            DisableBehavior ?? GetDefaultDisableBehavior(isStarfighter);
+
+        /// <summary>
+        /// Checks whether battle damage may change this part's health.
+        /// </summary>
+        /// <param name="isStarfighter">Whether the part belongs to a fighter squadron.</param>
+        /// <returns>True when the part has health and can take damage.</returns>
+        internal bool CanBeDisabled(bool isStarfighter) =>
+            Health > 0 && GetDisableBehavior(isStarfighter) != ComponentDisableBehavior.Never;
+
+        /// <summary>
+        /// Reads the damage that a part carries between battles.
+        /// </summary>
+        /// <param name="isStarfighter">Whether the part belongs to a fighter squadron.</param>
+        /// <returns>The carried health override, or null for full health.</returns>
+        internal double? GetCampaignHealth(bool isStarfighter) =>
+            GetDisableBehavior(isStarfighter) == ComponentDisableBehavior.UntilRepaired
+                ? CurrentHealth
+                : null;
+
+        /// <summary>
+        /// Checks whether the part operates under its campaign damage policy.
+        /// </summary>
+        /// <param name="isStarfighter">Whether the part belongs to a fighter squadron.</param>
+        /// <returns>True when the part has positive campaign health.</returns>
+        internal bool IsOperationalInCampaign(bool isStarfighter) =>
+            (GetCampaignHealth(isStarfighter) ?? Health) > 0;
+
+        /// <summary>
+        /// Checks whether damage carried into the campaign still needs repair.
+        /// </summary>
+        /// <param name="isStarfighter">Whether the part belongs to a fighter squadron.</param>
+        /// <returns>True when remaining campaign health is below full health.</returns>
+        internal bool NeedsCampaignRepair(bool isStarfighter) =>
+            NeedsRepair
+            && GetDisableBehavior(isStarfighter) == ComponentDisableBehavior.UntilRepaired;
+
+        /// <summary>
         /// Copies state shared by every ship component.
         /// </summary>
         /// <param name="copy">The destination component.</param>
@@ -62,6 +128,7 @@ namespace Rebellion.Game.ShipComponents
             copy.ComponentID = ComponentID;
             copy.Health = Health;
             copy.CurrentHealth = CurrentHealth;
+            copy.DisableBehavior = DisableBehavior;
             copy.Targetable = Targetable;
             copy.ModelNodePath = ModelNodePath;
             copy.ModelPath = ModelPath;

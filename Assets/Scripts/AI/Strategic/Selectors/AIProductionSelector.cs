@@ -60,7 +60,7 @@ namespace Rebellion.AI.Selectors
         }
 
         /// <summary>
-        /// Resolves a deficit-limited retirement set using marginal damage to cached requirements.
+        /// Resolves a deficit-limited retirement set, giving safe stranded ships first priority.
         /// </summary>
         /// <param name="context">The current faction turn.</param>
         /// <param name="proposal">The assessed retirement alternatives.</param>
@@ -107,18 +107,11 @@ namespace Rebellion.AI.Selectors
                         remaining
                     );
                     if (
-                        damage < bestDamage
-                        || damage == bestDamage
-                            && best != null
-                            && (
-                                candidate.Unit.GetMaintenanceCost() < best.Unit.GetMaintenanceCost()
-                                || candidate.Unit.GetMaintenanceCost()
-                                    == best.Unit.GetMaintenanceCost()
-                                    && string.CompareOrdinal(
-                                        candidate.Unit.InstanceID,
-                                        best.Unit.InstanceID
-                                    ) < 0
-                            )
+                        double.IsFinite(damage)
+                        && (
+                            best == null
+                            || IsPreferredRetirement(candidate, damage, best, bestDamage)
+                        )
                     )
                     {
                         best = candidate;
@@ -154,6 +147,36 @@ namespace Rebellion.AI.Selectors
             selectedProposal = proposal.WithSelection(selected);
             selectedProposal.SetScore(proposal.Score);
             return true;
+        }
+
+        /// <summary>
+        /// Ranks safe retirements by stranded status, marginal damage, maintenance cost, and unit ID.
+        /// </summary>
+        /// <param name="candidate">The safe retirement being evaluated.</param>
+        /// <param name="damage">The candidate's marginal damage per maintenance point saved.</param>
+        /// <param name="best">The best safe retirement found so far.</param>
+        /// <param name="bestDamage">The best retirement's marginal damage per point.</param>
+        /// <returns>True when the candidate should be retired first.</returns>
+        private static bool IsPreferredRetirement(
+            AIMaintenanceRecoveryProposal.Candidate candidate,
+            double damage,
+            AIMaintenanceRecoveryProposal.Candidate best,
+            double bestDamage
+        )
+        {
+            if (candidate.IsStrandedCapitalShip != best.IsStrandedCapitalShip)
+                return candidate.IsStrandedCapitalShip;
+
+            if (damage != bestDamage)
+                return damage < bestDamage;
+
+            int maintenance = candidate.Unit.GetMaintenanceCost();
+            int bestMaintenance = best.Unit.GetMaintenanceCost();
+            return maintenance < bestMaintenance
+                || (
+                    maintenance == bestMaintenance
+                    && string.CompareOrdinal(candidate.Unit.InstanceID, best.Unit.InstanceID) < 0
+                );
         }
 
         /// <summary>

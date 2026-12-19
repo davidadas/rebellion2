@@ -227,6 +227,10 @@ namespace Rebellion.AI
         private readonly Dictionary<string, int> _fleetCombatValues = new Dictionary<string, int>(
             StringComparer.Ordinal
         );
+        private readonly Dictionary<
+            string,
+            (int MobileRating, bool Damaged, bool Stationary)
+        > _fleetDriveAvailability = new(StringComparer.Ordinal);
         private readonly Dictionary<string, int> _readyCapitalFirepowerByFleetId = new Dictionary<
             string,
             int
@@ -2906,6 +2910,24 @@ namespace Rebellion.AI
                 || capitalShip.MaxHullStrength <= 0
                 || capitalShip.CurrentHullStrength > 0;
 
+            if (
+                includeProjected
+                && capitalShip.IsEnabled
+                && capitalShip.ManufacturingStatus == ManufacturingStatus.Complete
+                && capitalShip.Movement == null
+            )
+            {
+                var availability = _fleetDriveAvailability.GetValueOrDefault(fleetId);
+                int rating = capitalShip.GetOperationalHyperdrive();
+                if (rating > 0)
+                    availability.MobileRating = Math.Max(availability.MobileRating, rating);
+                else if (MovementQueries.HasDisabledHyperdrives(capitalShip))
+                    availability.Damaged = true;
+                else
+                    availability.Stationary = true;
+                _fleetDriveAvailability[fleetId] = availability;
+            }
+
             if (isReady)
             {
                 AddIndexedAmount(
@@ -3918,6 +3940,32 @@ namespace Rebellion.AI
                         _game.Config.Combat.Bombardment
                     )
             );
+        }
+
+        /// <summary>
+        /// Checks whether an owned fleet can plan to travel after leaving ships with damaged drives behind.
+        /// </summary>
+        /// <param name="fleet">The owned fleet indexed for this turn.</param>
+        /// <returns>True when the fleet can travel intact or can separate its damaged ships.</returns>
+        internal bool CanPlanFleetDeparture(Fleet fleet)
+        {
+            if (fleet == null)
+                return false;
+
+            var availability = _fleetDriveAvailability.GetValueOrDefault(fleet.InstanceID);
+            return !availability.Stationary
+                && (!availability.Damaged || availability.MobileRating > 0);
+        }
+
+        /// <summary>
+        /// Reads the working rating of the slowest ship expected to depart after damage separation.
+        /// </summary>
+        /// <param name="fleet">The owned fleet indexed for this turn.</param>
+        /// <returns>The departing rating, or zero when no damage separation is possible.</returns>
+        internal int GetSplitFleetTravelRating(Fleet fleet)
+        {
+            var availability = _fleetDriveAvailability.GetValueOrDefault(fleet.InstanceID);
+            return availability.Damaged && !availability.Stationary ? availability.MobileRating : 0;
         }
 
         /// <summary>

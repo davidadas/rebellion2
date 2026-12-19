@@ -46,6 +46,18 @@ namespace Rebellion.Gameplay
         internal double MaximumActiveRange => _maximumRange;
 
         /// <summary>
+        /// Gets the current torpedo strength available for an attack run.
+        /// </summary>
+        internal int TorpedoStrength
+        {
+            get
+            {
+                RefreshWeapons();
+                return (int)_torpedoes.Charge;
+            }
+        }
+
+        /// <summary>
         /// Captures a capital ship's charge ratings for one battle.
         /// </summary>
         /// <param name="ship">The firing ship.</param>
@@ -76,13 +88,16 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="fighter">The firing squadron.</param>
         /// <param name="config">The combat rules.</param>
+        /// <param name="componentDamage">Detached health of the squadron's mounts during combat.</param>
         internal SpaceCombatDamageCalculator(
             Starfighter fighter,
-            GameConfig.SpaceCombatConfig config
+            GameConfig.SpaceCombatConfig config,
+            SpaceCombatComponentDamage componentDamage = null
         )
         {
             _config = config;
             _components = fighter.Components;
+            _componentDamage = componentDamage;
             _isStarfighter = true;
             _craftPerSquadron = Math.Max(fighter.MaxSquadronSize, 0);
             _hullPerCraft = (float)Math.Max(config.AutoResolveFighterHullPerCraft, 1);
@@ -269,7 +284,9 @@ namespace Rebellion.Gameplay
                 if (lane < 0 || bank.VolleyDamage <= 0)
                     continue;
 
-                bool operational = _componentDamage?.IsOperational(mount) ?? mount.IsOperational;
+                bool operational =
+                    _componentDamage?.IsOperational(mount)
+                    ?? (mount.GetCampaignHealth(_isStarfighter) ?? mount.Health) > 0;
                 if (_isStarfighter && !operational)
                     continue;
 

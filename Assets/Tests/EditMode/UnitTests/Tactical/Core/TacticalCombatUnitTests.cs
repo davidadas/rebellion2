@@ -67,6 +67,8 @@ namespace Rebellion.Tests.Tactical
                 Hyperdrive = primary,
             };
             fighter.BackupHyperdrive = backup;
+            foreach (ShipComponent part in fighter.Components.Items)
+                part.DisableBehavior = ComponentDisableBehavior.BattleOnly;
             CombatUnit unit = TacticalCombatDeployment.CreateUnit(fighter, CombatSide.Attacker, 1);
             for (int index = 0; index < damaged; index++)
                 TacticalCombatDamage.ApplyComponentEvent(

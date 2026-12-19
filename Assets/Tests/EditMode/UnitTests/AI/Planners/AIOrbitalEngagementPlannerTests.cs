@@ -76,6 +76,44 @@ namespace Rebellion.Tests.AI.Fleets
         }
 
         [Test]
+        public void Plan_SlowerShipWithDisabledHyperdrive_UsesDepartingShipsForTravelLimit()
+        {
+            EngagementScenario scenario = CreateScenario(
+                friendlyStrength: 1000,
+                hostileStrength: 500
+            );
+            GameRoot game = scenario.Context.Game;
+            Faction faction = scenario.Context.Faction;
+            scenario.Origin.PositionX = 0;
+            scenario.Target.PositionX = 40;
+            game.Config.Movement.DistanceDivisor = 1;
+            game.Config.Movement.MinTransitTicks = 1;
+            game.Config.Movement.SameSectorMinTransitTicks = 1;
+            game.Config.AI.FleetDeployment.LocalAttackMaximumTravelTicks = 60;
+            scenario.FriendlyFleet.GetChildren<CapitalShip>().Single().Hyperdrive = 80;
+            CapitalShip stranded = AITestSceneBuilder.CreateCapitalShip(
+                "stranded",
+                faction.InstanceID,
+                500
+            );
+            stranded.Hyperdrives = new[]
+            {
+                new Hyperdrive { Rating = 220, CurrentHealth = 0 },
+            };
+            game.AttachNode(stranded, scenario.FriendlyFleet);
+            AITestSceneBuilder.RevealPlanet(game, faction, scenario.Target);
+            AITurnContext context = AITestSceneBuilder.CreateContext(game, faction);
+
+            Assert.That(
+                new AIOrbitalEngagementPlanner()
+                    .Plan(context)
+                    .OfType<AIOrbitalEngagementProposal>()
+                    .Count(),
+                Is.EqualTo(1)
+            );
+        }
+
+        [Test]
         public void Plan_WithStrongerKnownEnemyFleet_DoesNotAddEngagementProposal()
         {
             EngagementScenario scenario = CreateScenario(
@@ -89,6 +127,92 @@ namespace Rebellion.Tests.AI.Fleets
                 .Any();
 
             Assert.IsFalse(hasEngagement);
+        }
+
+        [Test]
+        public void Plan_OnlyStrandedShipsMakeFleetStrongEnough_RejectsRemoteEngagement()
+        {
+            EngagementScenario scenario = CreateScenario(
+                friendlyStrength: 100,
+                hostileStrength: 500
+            );
+            GameRoot game = scenario.Context.Game;
+            Faction faction = scenario.Context.Faction;
+            scenario.Target.PositionX = 10;
+            CapitalShip stranded = AITestSceneBuilder.CreateCapitalShip(
+                "stranded",
+                faction.InstanceID,
+                1000
+            );
+            stranded.Hyperdrives = new[]
+            {
+                new Hyperdrive { Rating = 80, CurrentHealth = 0 },
+            };
+            game.AttachNode(stranded, scenario.FriendlyFleet);
+            AITestSceneBuilder.RevealPlanet(game, faction, scenario.Target);
+            AITurnContext context = AITestSceneBuilder.CreateContext(game, faction);
+
+            Assert.That(
+                new AIOrbitalEngagementPlanner()
+                    .Plan(context)
+                    .OfType<AIOrbitalEngagementProposal>(),
+                Is.Empty
+            );
+        }
+
+        [Test]
+        public void Plan_ExistingEngagementTooWeakAfterSplit_AllowsAnotherFleetToEngage()
+        {
+            EngagementScenario scenario = CreateScenario(
+                friendlyStrength: 100,
+                hostileStrength: 500
+            );
+            GameRoot game = scenario.Context.Game;
+            Faction faction = scenario.Context.Faction;
+            scenario.Target.PositionX = 10;
+            CapitalShip stranded = AITestSceneBuilder.CreateCapitalShip(
+                "stranded",
+                faction.InstanceID,
+                1000
+            );
+            stranded.Hyperdrives = new[]
+            {
+                new Hyperdrive { Rating = 80, CurrentHealth = 0 },
+            };
+            game.AttachNode(stranded, scenario.FriendlyFleet);
+            scenario.FriendlyFleet.Order = new FleetOrder
+            {
+                OrderType = FleetOrderType.Engage,
+                Status = FleetOrderStatus.Readying,
+                TargetPlanetId = scenario.Target.InstanceID,
+                OriginPlanetId = scenario.Origin.InstanceID,
+            };
+            Fleet relief = AddBattleFleet(
+                game,
+                scenario.Origin,
+                "relief",
+                faction.InstanceID,
+                1500
+            );
+            AITestSceneBuilder.RevealPlanet(game, faction, scenario.Target);
+            AITurnContext context = AITestSceneBuilder.CreateContext(game, faction);
+            var proposals = new AIOrbitalEngagementPlanner()
+                .Plan(context)
+                .OfType<AIOrbitalEngagementProposal>()
+                .ToArray();
+            AIFleetSelector selector = new(new AISelectionState());
+            Assert.That(
+                selector.TrySelect(
+                    context,
+                    proposals.Single(proposal => proposal.Fleet == scenario.FriendlyFleet)
+                ),
+                Is.True
+            );
+
+            Assert.That(
+                selector.TrySelect(context, proposals.Single(proposal => proposal.Fleet == relief)),
+                Is.True
+            );
         }
 
         [Test]

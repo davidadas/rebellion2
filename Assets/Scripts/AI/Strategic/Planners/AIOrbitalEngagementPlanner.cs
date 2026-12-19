@@ -98,7 +98,7 @@ namespace Rebellion.AI.Planners
             Planet origin
         )
         {
-            if (origin == null || !context.StrategicPlan.CanFleetDepart(fleet))
+            if (origin == null || !context.StrategicPlan.CanPrepareFleetDeparture(fleet))
                 return Enumerable.Empty<Planet>();
 
             return context.Assessment.FactionViewPlanets.Where(target =>

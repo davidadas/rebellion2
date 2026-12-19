@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Rebellion.Game;
 using Rebellion.Game.ShipComponents;
@@ -49,6 +50,48 @@ namespace Rebellion.Gameplay
             return fleet
                 .GetChildren<CapitalShip>()
                 .Sum(ship => GetCapitalShipCombatValueAgainstCapitalShips(ship, config, modifiers));
+        }
+
+        /// <summary>
+        /// Estimates the capital-target strength carried away by a fleet after a split.
+        /// </summary>
+        /// <param name="ships">The departing capital ships.</param>
+        /// <param name="transfers">Passenger placements that fit aboard those ships.</param>
+        /// <param name="ownerInstanceId">The departing faction.</param>
+        /// <param name="config">The space-combat rules.</param>
+        /// <returns>The ready strength of the ships and passengers that can depart.</returns>
+        internal static int GetDepartingFleetCombatValue(
+            IReadOnlyList<CapitalShip> ships,
+            IReadOnlyList<(IMovable Unit, CapitalShip Receiver)> transfers,
+            string ownerInstanceId,
+            GameConfig.SpaceCombatConfig config
+        )
+        {
+            var transfersByReceiver = transfers.ToLookup(
+                transfer => transfer.Receiver,
+                transfer => transfer.Unit
+            );
+            List<Officer> officers = new();
+            foreach (CapitalShip ship in ships)
+            {
+                if (!SpaceCombatQueries.IsActiveCapitalShip(ship))
+                    continue;
+                officers.AddRange(ship.GetChildren<Officer>());
+                officers.AddRange(transfersByReceiver[ship].OfType<Officer>());
+            }
+
+            SpaceCombatCommandModifiers modifiers =
+                SpaceCombatCommands.GetDepartingCommandModifiers(officers, ownerInstanceId);
+            int strength = 0;
+            foreach (CapitalShip ship in ships)
+            {
+                strength += GetCapitalShipCombatValueAgainstCapitalShips(ship, config, modifiers);
+                if (ship.MaxHullStrength > 0 && ship.CurrentHullStrength <= 0)
+                    continue;
+                foreach (Starfighter fighter in transfersByReceiver[ship].OfType<Starfighter>())
+                    strength += GetReadyCarriedStarfighterCombatValue(fighter, config, modifiers);
+            }
+            return strength;
         }
 
         /// <summary>

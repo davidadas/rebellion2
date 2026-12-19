@@ -823,6 +823,9 @@ namespace Rebellion.Game.Results
 
         public int SquadsBefore { get; set; }
         public int SquadsAfter { get; set; }
+
+        [PersistableCollectionItem(Name = "Component")]
+        public ComponentDamageResult[] ComponentDamage { get; set; }
     }
 
     /// <summary>

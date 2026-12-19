@@ -5009,6 +5009,50 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsTrue(commands.HasPendingDecision);
         }
 
+        [TestCase(ComponentDisableBehavior.Never, false)]
+        [TestCase(ComponentDisableBehavior.BattleOnly, false)]
+        [TestCase(ComponentDisableBehavior.UntilRepaired, true)]
+        public void CompleteTacticalCombat_FighterWeaponDamage_CommitsOnlyPersistentDamage(
+            ComponentDisableBehavior behavior,
+            bool persists
+        )
+        {
+            (GameRoot game, SpaceCombatCommands commands, CapitalShip carrier) =
+                CreateTacticalEncounter();
+            carrier.StarfighterCapacity = 1;
+            Starfighter fighter = TacticalTestData.CreateFighter();
+            fighter.InstanceID = "equipment-test-fighter";
+            fighter.OwnerInstanceID = carrier.OwnerInstanceID;
+            fighter.ManufacturingStatus = ManufacturingStatus.Complete;
+            fighter.Hyperdrive = 60;
+            fighter.CurrentSquadronSize = fighter.MaxSquadronSize;
+            Hardpoint weapon = fighter.Components.Hardpoints.First();
+            weapon.DisableBehavior = behavior;
+            game.AttachNode(fighter, carrier);
+            TacticalCombatSession battle = commands.BeginTacticalCombat();
+            CombatUnit participant = battle.GetUnit(fighter.InstanceID);
+            for (int hit = 0; hit < 4; hit++)
+                TacticalCombatDamage.ApplyComponentEvent(
+                    participant,
+                    TacticalShipSystem.Weapons,
+                    false
+                );
+            CombatUnit opponent = battle.Units.Single(unit => unit.Side != battle.PlayerSide);
+            opponent.Destroy();
+            opponent.Status = CombatUnitStatus.Destroyed;
+            Assert.IsTrue(battle.RequestImmediateResult());
+            battle.Advance(0);
+
+            SpaceCombatResult result = commands
+                .CompleteTacticalCombat(battle)
+                .OfType<SpaceCombatResult>()
+                .Single();
+
+            Assert.That(weapon.CurrentHealth, Is.EqualTo(persists ? (double?)0 : null));
+            FighterLossResult loss = result.FighterLosses.Single(row => row.Fighter == fighter);
+            Assert.AreEqual(persists, loss.ComponentDamage != null);
+        }
+
         [Test]
         public void CompleteTacticalCombat_FinishedEncounter_CommitsLossesAndClearsPendingState()
         {

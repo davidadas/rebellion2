@@ -126,6 +126,7 @@ namespace Rebellion.Gameplay
         /// <param name="origin">The planet where withdrawal began.</param>
         /// <param name="tacticallyWithdrawnUnits">The units that escaped tactical combat.</param>
         /// <param name="participatingFighters">The captured squadrons if the battle continued from interactive combat.</param>
+        /// <param name="carrierDependentWithdrawals">The squadrons whose resolved state required carrier recovery.</param>
         /// <returns>The reserved strategic withdrawal plan.</returns>
         internal SpaceCombatWithdrawalPlan ResolveAutomaticWithdrawal(
             SpaceCombatResult result,
@@ -134,7 +135,8 @@ namespace Rebellion.Gameplay
             bool attackerRetreated,
             Planet origin,
             ISet<ISceneNode> tacticallyWithdrawnUnits,
-            IReadOnlyList<Starfighter> participatingFighters = null
+            IReadOnlyList<Starfighter> participatingFighters = null,
+            ISet<Starfighter> carrierDependentWithdrawals = null
         )
         {
             if (result == null)
@@ -145,7 +147,8 @@ namespace Rebellion.Gameplay
                 origin,
                 ownerInstanceId,
                 tacticallyWithdrawnUnits,
-                participatingFighters
+                participatingFighters,
+                carrierDependentWithdrawals
             );
             RecordWithdrawalOutcomes(
                 result,
@@ -358,25 +361,27 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="result">The result receiving the loss.</param>
         /// <param name="fighter">The fighter unable to complete withdrawal.</param>
-        private static void RecordDestroyedFighter(SpaceCombatResult result, Starfighter fighter)
+        /// <returns>The fighter's revised result.</returns>
+        internal static FighterLossResult RecordDestroyedFighter(
+            SpaceCombatResult result,
+            Starfighter fighter
+        )
         {
             FighterLossResult loss = result.FighterLosses.FirstOrDefault(candidate =>
                 candidate.Fighter == fighter
             );
             if (loss == null)
             {
-                result.FighterLosses.Add(
-                    new FighterLossResult
-                    {
-                        Fighter = fighter,
-                        SquadsBefore = fighter.CurrentSquadronSize,
-                        SquadsAfter = 0,
-                    }
-                );
-                return;
+                loss = new FighterLossResult
+                {
+                    Fighter = fighter,
+                    SquadsBefore = fighter.CurrentSquadronSize,
+                };
+                result.FighterLosses.Add(loss);
             }
 
             loss.SquadsAfter = 0;
+            return loss;
         }
     }
 }

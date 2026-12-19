@@ -78,6 +78,33 @@ namespace Rebellion.Tests.ContentEditor
             Assert.AreEqual("20", fields.Single(field => field.MemberName == "Range").Value);
         }
 
+        [TestCase("Starfighter", "Never")]
+        [TestCase("CapitalShip", "UntilRepaired")]
+        public void Inspector_ComponentDisableBehavior_UsesUnitDefaultAndWritesOverride(
+            string unitKind,
+            string expected
+        )
+        {
+            ContentPackEditorRecord ship = Create(
+                $"<{unitKind}s><{unitKind}><TypeID>SHIP</TypeID><Components>"
+                    + "<Hyperdrive ComponentID='drive'><Rating>80</Rating></Hyperdrive>"
+                    + $"</Components></{unitKind}></{unitKind}s>"
+            )
+                .Records.Single();
+            var part = ContentEditorContentSections.ReadShipComponents(ship).Single();
+            ContentPackEditorField field = ContentEditorContentSections
+                .ShipComponentFields(ship, part.Element, part.Component)
+                .Single(candidate => candidate.MemberName == nameof(ShipComponent.DisableBehavior));
+
+            Assert.AreEqual(expected, field.Value);
+            Assert.IsNull(part.Element.Element(nameof(ShipComponent.DisableBehavior)));
+            field.SetValue("BattleOnly");
+            Assert.AreEqual(
+                "BattleOnly",
+                part.Element.Element(nameof(ShipComponent.DisableBehavior))?.Value
+            );
+        }
+
         [TestCase("<Power>invalid</Power>", 20)]
         [TestCase("<UnknownSetting />", 0)]
         [TestCase("<Power>invalid</Power><UnknownSetting />", 0)]

@@ -131,7 +131,20 @@ namespace Rebellion.Tactical
             }
             else
             {
+                bool withdrawingWithDrive =
+                    change.System == TacticalShipSystem.Hyperdrive
+                    && !change.IsRepair
+                    && source.IsFighter
+                    && source.IsTargetable
+                    && GetSide(source.Side).IsWithdrawing
+                    && GetRequestedGroup(source)?.Order == TacticalCombatOrder.Withdraw
+                    && source.HasHyperdrive;
                 TacticalCombatDamage.ApplyComponentEvent(source, change.System, change.IsRepair);
+                if (withdrawingWithDrive && !source.HasHyperdrive)
+                    SetOrder(
+                        CreateGroup(new[] { source }, TacticalCombatGroupKind.Fighter),
+                        TacticalCombatOrder.Recover
+                    );
                 if (
                     !change.IsRepair
                     && change.System == TacticalShipSystem.TractorBeam

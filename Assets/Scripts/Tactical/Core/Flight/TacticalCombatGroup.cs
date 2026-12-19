@@ -89,22 +89,13 @@ namespace Rebellion.Tactical
         }
 
         /// <summary>
-        /// Creates a requested group whose first member joins the active roster at command dispatch.
-        /// </summary>
-        /// <param name="id">The battle-local group identifier.</param>
-        /// <param name="first">The requested leader.</param>
-        /// <param name="sideLane">The side's forward direction.</param>
-        internal TacticalCombatGroup(int id, CombatUnit first, Vector3 sideLane)
-            : this(id, first, sideLane, TacticalCombatGroupKind.Command) { }
-
-        /// <summary>
         /// Creates a group's marker and requested leader without assigning applied ownership.
         /// </summary>
         /// <param name="id">The battle-local group identifier.</param>
         /// <param name="first">The requested leader.</param>
         /// <param name="sideLane">The side's forward direction.</param>
         /// <param name="kind">The command or deployed fighter group kind.</param>
-        private TacticalCombatGroup(
+        internal TacticalCombatGroup(
             int id,
             CombatUnit first,
             Vector3 sideLane,

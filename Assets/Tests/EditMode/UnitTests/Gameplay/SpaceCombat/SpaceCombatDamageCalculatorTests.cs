@@ -356,6 +356,7 @@ namespace Rebellion.Tests.Gameplay
             components.Hardpoints.Add(
                 new Hardpoint
                 {
+                    DisableBehavior = ComponentDisableBehavior.UntilRepaired,
                     CurrentHealth = 0,
                     Banks = new()
                     {

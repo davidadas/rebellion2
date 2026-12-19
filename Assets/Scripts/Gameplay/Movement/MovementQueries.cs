@@ -1336,7 +1336,10 @@ namespace Rebellion.Gameplay
             return unit switch
             {
                 CapitalShip ship => HasDisabledHyperdrives(ship.Components),
-                Starfighter fighter => HasDisabledHyperdrives(fighter.Components),
+                Starfighter fighter => HasDisabledHyperdrives(
+                    fighter.Components,
+                    isStarfighter: true
+                ),
                 Fleet fleet => fleet
                     .GetOperationalCapitalShips()
                     .Any(ship => HasDisabledHyperdrives(ship.Components)),
@@ -1375,10 +1378,21 @@ namespace Rebellion.Gameplay
         /// Checks whether the ship has rated hyperdrives and all are disabled.
         /// </summary>
         /// <param name="components">The ship's equipment.</param>
+        /// <param name="isStarfighter">Whether the equipment belongs to a fighter squadron.</param>
         /// <returns>Whether disabling the drives has stranded the ship.</returns>
-        private static bool HasDisabledHyperdrives(ShipComponentCollection components) =>
-            components.GetHyperdriveRating(operationalOnly: true) == 0
-            && components.GetHyperdriveRating(operationalOnly: false) > 0;
+        private static bool HasDisabledHyperdrives(
+            ShipComponentCollection components,
+            bool isStarfighter = false
+        ) =>
+            components.GetCampaignHyperdriveRating(isStarfighter) == 0
+            && (
+                isStarfighter
+                    ? components.Items.Exists(part =>
+                        part is Hyperdrive { Rating: > 0, Health: > 0 }
+                        && part.GetCampaignHealth(isStarfighter: true) <= 0
+                    )
+                    : components.GetHyperdriveRating(operationalOnly: false) > 0
+            );
 
         /// <summary>
         /// Finds all safe carriers and planets controlled by the unit's movement owner, ordered
@@ -1916,6 +1930,27 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
+        /// Times a ship group using its precomputed limiting drive rating.
+        /// </summary>
+        /// <param name="origin">The origin planet.</param>
+        /// <param name="destination">The destination planet.</param>
+        /// <param name="hyperdriveRating">The slowest departing ship's rating.</param>
+        /// <returns>The movement duration in ticks.</returns>
+        internal int CalculateShipTransitTicks(
+            Planet origin,
+            Planet destination,
+            int hyperdriveRating
+        ) =>
+            CalculateTransitTicks(
+                null,
+                origin.GetPosition(),
+                destination,
+                IsSameSector(origin, destination),
+                null,
+                hyperdriveRating
+            );
+
+        /// <summary>
         /// Calculates movement duration with a group-level personnel travel modifier.
         /// </summary>
         /// <param name="unit">The moving unit.</param>
@@ -2076,13 +2111,15 @@ namespace Rebellion.Gameplay
         /// <param name="destination">The destination planet.</param>
         /// <param name="sameSector">Whether the movement remains within one planet sector.</param>
         /// <param name="personnelGroup">The movement group, or null for an individual order.</param>
+        /// <param name="hyperdriveRating">A precomputed ship rating, or null to read the moving unit.</param>
         /// <returns>The movement duration in ticks.</returns>
         private int CalculateTransitTicks(
             IMovable unit,
             Point originPos,
             Planet destination,
             bool sameSector,
-            IReadOnlyList<IMovable> personnelGroup
+            IReadOnlyList<IMovable> personnelGroup,
+            int? hyperdriveRating = null
         )
         {
             int distance = (int)destination.GetRawDistanceTo(originPos);
@@ -2094,7 +2131,10 @@ namespace Rebellion.Gameplay
                 );
             }
 
-            int slowestHyperdriveRating = Math.Max(GetMovementHyperdrive(unit), 1);
+            int slowestHyperdriveRating = Math.Max(
+                hyperdriveRating ?? GetMovementHyperdrive(unit),
+                1
+            );
             int baseTicks = IntegerMath.ScaleByPercent(
                 (int)(distance / distanceDivisor),
                 slowestHyperdriveRating
@@ -2150,7 +2190,7 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="unit">The unit receiving the order.</param>
         /// <returns>The ship, fleet, or transport rating used to calculate travel time.</returns>
-        private int GetMovementHyperdrive(IMovable unit)
+        internal int GetMovementHyperdrive(IMovable unit)
         {
             int transportRating = _game.GetConfig().Movement.DefaultPersonnelHyperdrive;
             if (unit is Fleet fleet)
@@ -2165,7 +2205,9 @@ namespace Rebellion.Gameplay
 
             if (unit is Starfighter fighter)
             {
-                int hyperdrive = GetTravelHyperdrive(fighter.Components);
+                int hyperdrive = fighter.GetOperationalHyperdrive();
+                if (hyperdrive <= 0)
+                    hyperdrive = fighter.Components.GetHyperdriveRating(operationalOnly: false);
                 if (hyperdrive > 0)
                     return hyperdrive;
             }
@@ -2180,7 +2222,7 @@ namespace Rebellion.Gameplay
         /// <returns>The travel rating, or zero if the ship has no rated drive.</returns>
         private static int GetTravelHyperdrive(ShipComponentCollection components)
         {
-            int hyperdrive = components.GetHyperdriveRating(operationalOnly: true);
+            int hyperdrive = components.GetCampaignHyperdriveRating(isStarfighter: false);
             return hyperdrive > 0
                 ? hyperdrive
                 : components.GetHyperdriveRating(operationalOnly: false);

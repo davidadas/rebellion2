@@ -248,7 +248,10 @@ namespace Rebellion.Tactical
             float strength = (float)(
                 (double)(
                     unit.Unit is Starfighter fighter
-                        ? fighter.Torpedoes * fighter.MaxSquadronSize
+                        ? fighter.GetWeaponStrength(
+                            HardpointWeaponType.TorpedoLauncher,
+                            liveHealth: true
+                        ) * fighter.MaxSquadronSize
                         : 0
                 ) * 0.53333336f
             );
@@ -892,14 +895,18 @@ namespace Rebellion.Tactical
                     && !target.IsFighter
                     && CanFireTorpedo(unit, target)
                 )
-                    ShotRequested?.Invoke(
-                        new TacticalCombatShot(
-                            unit,
-                            target,
-                            HardpointWeaponType.TorpedoLauncher,
-                            GetTorpedoDamage(unit)
-                        )
-                    );
+                {
+                    float torpedoDamage = GetTorpedoDamage(unit);
+                    if (torpedoDamage > 0)
+                        ShotRequested?.Invoke(
+                            new TacticalCombatShot(
+                                unit,
+                                target,
+                                HardpointWeaponType.TorpedoLauncher,
+                                torpedoDamage
+                            )
+                        );
+                }
             }
             else if (unit.GetBatteryMount(battery) is { Banks: { } banks } mount)
             {
