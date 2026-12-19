@@ -130,6 +130,34 @@ namespace Rebellion.Tactical
             QueueCommand(new Command(CommandKind.System, unit, null, default, change));
 
         /// <summary>
+        /// Settles durable effects of landed hits and completed repair rolls in command order.
+        /// </summary>
+        private void ApplyPendingComponentChanges()
+        {
+            List<Command> changes = null;
+            foreach (Queue<Command> bucket in _commands.Values)
+            {
+                int remaining = bucket.Count;
+                while (remaining-- > 0)
+                {
+                    Command command = bucket.Dequeue();
+                    if (
+                        command.Kind == CommandKind.System
+                        && command.Change.Kind != TacticalSystemEventKind.Disruption
+                    )
+                        (changes ??= new()).Add(command);
+                    else
+                        bucket.Enqueue(command);
+                }
+            }
+
+            if (changes != null)
+                foreach (Command command in changes)
+                    if (command.Source.IsAlive)
+                        ApplySystemChange(command.Source, command.Change);
+        }
+
+        /// <summary>
         /// Queues a launch request without changing a docked fighter during carrier enumeration.
         /// </summary>
         /// <param name="carrier">The launching carrier.</param>

@@ -5359,6 +5359,62 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreSame(fallback, mobile.GetParentOfType<Planet>());
         }
 
+        [TestCase(2000)]
+        [TestCase(1000)]
+        public void CompleteTacticalCombat_LateCapitalDriveHit_CommitsExactlyOnce(
+            int remainingEndingMilliseconds
+        )
+        {
+            (GameRoot game, SpaceCombatCommands commands, CapitalShip ship) =
+                CreateTacticalEncounter();
+            ship.Hyperdrives = new[]
+            {
+                new Hyperdrive { ComponentID = "primary-drive", Rating = 80 },
+                new Hyperdrive { ComponentID = "backup-drive", Rating = 120 },
+            };
+            ship.DamageControl = 0;
+            TacticalCombatSession battle = commands.BeginTacticalCombat();
+            CombatUnit survivor = battle.GetUnit(ship.InstanceID);
+            CombatUnit enemy = battle.Units.Single(unit => unit.Side != battle.PlayerSide);
+            battle.SetOrder(battle.GetGroup(survivor), TacticalCombatOrder.HoldFire);
+            enemy.Destroy();
+            enemy.Status = CombatUnitStatus.Destroyed;
+
+            for (int frame = 0; frame < 500 && !battle.IsComplete; frame++)
+            {
+                battle.Advance(50);
+                if (battle.IsComplete)
+                    break;
+                commands.CaptureTacticalCombat();
+                if (
+                    game.ActiveBattle.Resume.EndingMillisecondsRemaining
+                    == remainingEndingMilliseconds
+                )
+                    break;
+            }
+            Assert.AreEqual(
+                remainingEndingMilliseconds,
+                game.ActiveBattle.Resume.EndingMillisecondsRemaining
+            );
+            survivor.RestorePools(survivor.Hull, 0);
+            battle.Damage.ApplyHit(
+                survivor,
+                HardpointWeaponType.Turbolaser,
+                1,
+                1,
+                1,
+                new FixedRandomProvider(new[] { 0.999 }),
+                enemy.InstanceID
+            );
+
+            for (int frame = 0; frame < 100 && !battle.IsComplete; frame++)
+                battle.Advance(50);
+            commands.CompleteTacticalCombat(battle);
+
+            Assert.AreEqual(0, ship.Components.GetDrive(0).CurrentHealth);
+            Assert.AreEqual(120, ship.GetOperationalHyperdrive());
+        }
+
         [Test]
         public void CompleteTacticalCombat_UnchangedHull_EmitsNoHullDamageEvent()
         {

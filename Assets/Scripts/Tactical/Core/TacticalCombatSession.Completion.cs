@@ -340,6 +340,7 @@ namespace Rebellion.Tactical
         {
             if (IsComplete)
                 return;
+            ApplyPendingComponentChanges();
             IsComplete = true;
             Completed?.Invoke();
         }

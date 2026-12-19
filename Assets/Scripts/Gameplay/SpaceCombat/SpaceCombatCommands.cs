@@ -105,7 +105,13 @@ namespace Rebellion.Gameplay
                             TacticalShipSystem.Weapons
                         ) < 4
                             && HasHullDamagingBank(ship.Components),
-                        Starfighter fighter => fighter.LaserCannon > 0,
+                        Starfighter fighter => fighter
+                            .Components.EnumerateWeaponBanks(operationalOnly: false)
+                            .Any(pair =>
+                                pair.Mount.Health > 0
+                                && pair.Bank.WeaponType == HardpointWeaponType.LaserCannon
+                                && pair.Bank.VolleyDamage > 0
+                            ),
                         _ => false,
                     }
                 )

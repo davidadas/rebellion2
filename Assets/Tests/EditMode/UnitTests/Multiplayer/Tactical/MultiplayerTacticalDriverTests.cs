@@ -27,6 +27,66 @@ namespace Rebellion.Tests.Multiplayer.Tactical
     [TestFixture]
     public sealed partial class MultiplayerTacticalDriverTests
     {
+        [TestCase(0.0, false)]
+        [TestCase(0.5, true)]
+        [Category("RequiresMedia")]
+        public void Begin_FractionalFighterLaser_UsesUnroundedHullDamage(
+            double laserDamage,
+            bool canTakeCommand
+        )
+        {
+            const string fighterID = "fractional-laser-fighter";
+            using PeerPair peers = new("FNALL1");
+            foreach (var simulation in peers.Simulations)
+            {
+                var game = simulation.Game;
+                foreach (string owner in new[] { "FNALL1", "FNEMP1" })
+                {
+                    Fleet fleet = game.GetSceneNodeByInstanceID<Fleet>("fleet-0-" + owner);
+                    CapitalShip ship = fleet.GetChildren<CapitalShip>().Single();
+                    foreach (Starfighter squadron in ship.GetChildren<Starfighter>().ToArray())
+                        game.DeleteNode(squadron);
+                    ship.Components.Hardpoints.Clear();
+                    foreach (Hyperdrive drive in ship.Hyperdrives)
+                        drive.CurrentHealth = 0;
+                }
+
+                Starfighter fighter = TacticalTestData
+                    .CreateUnitFactory(game.Config)
+                    .Create<Starfighter>("SFAL02", "FNALL1");
+                fighter.InstanceID = fighterID;
+                fighter.MaxSquadronSize = 1;
+                fighter.CurrentSquadronSize = 1;
+                fighter.Hyperdrive = 0;
+                fighter.BackupHyperdrive = 0;
+                fighter.Components.Hardpoints.Clear();
+                fighter.LaserCannon = 1;
+                fighter.LaserRange = 300;
+                fighter.Components.Hardpoints.Single().Banks.Single().Projectile.Damage =
+                    laserDamage;
+                game.AttachNode(fighter, game.GetSceneNodeByInstanceID<Planet>("battle-0"));
+            }
+
+            peers.StartDay();
+
+            Assert.IsTrue(peers.HostCommands.TryGetPendingCombat(out var pending));
+            Assert.IsFalse(pending.AttackerCanRetreat || pending.DefenderCanRetreat);
+            Assert.AreEqual(canTakeCommand, peers.HostCommands.CanTakeCommand);
+            Assert.AreEqual(canTakeCommand, peers.GuestCommands.CanTakeCommand);
+            if (canTakeCommand)
+            {
+                peers.Begin(MultiplayerRole.Host);
+                CombatUnit deployed = peers.HostDriver.Session.GetUnit(fighterID);
+                Assert.AreEqual(
+                    laserDamage,
+                    deployed.GetWeaponStrength(
+                        TacticalWeaponArc.Forward,
+                        HardpointWeaponType.LaserCannon
+                    )
+                );
+            }
+        }
+
         [TestCase(0, false, true, null, false, false)]
         [TestCase(1, false, true, null, false, false)]
         [TestCase(2, false, false, null, false, false)]
