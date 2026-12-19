@@ -8027,6 +8027,46 @@ namespace Rebellion.Tests.ContentEditor.UI
             );
         }
 
+        [TestCase(680)]
+        [TestCase(1100)]
+        public void Render_OfficerTraitCheckbox_KeepsRanksTraitsAndScrollInPlace(int width)
+        {
+            ((RectTransform)view.transform).sizeDelta = new Vector2(width, 520);
+            var officer = project.AddUnit(project.GetCatalogs().First(c => c.Name == "Officers"));
+            SelectRecord(officer);
+            Canvas.ForceUpdateCanvases();
+            var scroll = view.GetComponent<ScrollAreaLayout>().ScrollArea;
+            ContentEditorFieldView Field(string member) =>
+                view.GetComponentsInChildren<ContentEditorFieldView>()
+                    .Single(row => row.Field?.MemberName == member);
+            RectInt Bounds(string member) =>
+                UILayout.GetSourceRect((RectTransform)Field(member).transform, scroll.ContentRoot);
+
+            RectInt ranks = Bounds(nameof(Officer.AllowedRanks));
+            RectInt traits = Bounds(nameof(Officer.Traits));
+            Assert.That(ranks.yMax, Is.LessThanOrEqualTo(traits.yMin));
+            scroll.AlignContentTop(traits.yMin - 110);
+            float offset = scroll.ContentRoot.anchoredPosition.y;
+            Assert.That(offset, Is.Positive);
+            var choice = Field(nameof(Officer.Traits))
+                .GetComponentsInChildren<UICheckboxView>()
+                .First();
+            UIComponentTestHelper.InvokeLifecycle(choice, "Awake");
+            foreach (bool check in new[] { true, false })
+            {
+                choice.GetComponent<Toggle>().isOn = check;
+                Assert.That(
+                    officer.GetField(nameof(Officer.Traits)).Values.Any(),
+                    Is.EqualTo(check)
+                );
+                view.Render(project, assets, officer, null, "General", rebind: false);
+                Canvas.ForceUpdateCanvases();
+                Assert.That(Bounds(nameof(Officer.AllowedRanks)), Is.EqualTo(ranks));
+                Assert.That(Bounds(nameof(Officer.Traits)), Is.EqualTo(traits));
+                Assert.That(scroll.ContentRoot.anchoredPosition.y, Is.EqualTo(offset).Within(0.1f));
+            }
+        }
+
         [Test]
         public void Render_RecruitingFactions_UsesNamedCheckboxesAndStoresTheSelectedID()
         {
