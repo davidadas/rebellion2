@@ -48,6 +48,22 @@ public sealed class ContentEditorArtworkWindowPreview
     internal const string MissionResponsePanelName = "Mission response";
     public const string PlanetHeaderWindowName = "PlanetWindowShell";
 
+    internal const string AdvisorObjectivesPanel = "Objectives";
+
+    internal static readonly (
+        string Name,
+        BattleAlertPanel Panel,
+        BattleResultCategory Category,
+        bool Planetary
+    )[] BattleResultPanels =
+    {
+        ("Fleet losses", BattleAlertPanel.FirstForces, BattleResultCategory.CapitalShips, false),
+        ("Fleet personnel", BattleAlertPanel.FirstForces, BattleResultCategory.Personnel, false),
+        ("Planetary losses", BattleAlertPanel.FirstForces, BattleResultCategory.Troops, true),
+        ("Planetary personnel", BattleAlertPanel.FirstForces, BattleResultCategory.Personnel, true),
+        ("Direct forces", BattleAlertPanel.SystemAssets, BattleResultCategory.CapitalShips, false),
+    };
+
     internal static readonly (
         string Name,
         string Subject,
@@ -212,7 +228,10 @@ public sealed class ContentEditorArtworkWindowPreview
     internal static string GetPreviewWindowName(string panel) =>
         panel is MissionChoicesPanel or MissionParticipantsPanel ? MissionCreateWindowName
         : panel is MissionResponsePanelName or MessagesIndexPanelName ? MessagesWindowName
-        : panel == ContentEditorContentSections.CombatResultsCategory ? "BattleAlertWindow"
+        : panel == AdvisorObjectivesPanel ? "AdvisorReportWindow"
+        : panel == ContentEditorContentSections.CombatResultsCategory
+        || BattleResultPanels.Any(entry => entry.Name == panel)
+            ? "BattleAlertWindow"
         : FinderPanels.Any(entry => entry.Name == panel) ? FinderWindowName
         : panel;
 

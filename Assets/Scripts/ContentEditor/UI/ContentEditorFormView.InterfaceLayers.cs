@@ -261,6 +261,15 @@ public sealed partial class ContentEditorFormView
             var binding = controls[0];
             if (controls.Any(item => declared.Contains((RectTransform)item.transform)))
                 continue;
+            // The same prefab contains separate report modes and both sides of a battle alert.
+            if (
+                selectedPage.InterfaceCategory
+                    is "Advisor"
+                        or "Combat"
+                        or ContentEditorContentSections.CombatResultsCategory
+                && !binding.gameObject.activeInHierarchy
+            )
+                continue;
             var target = binding.GetComponent<ContentEditorArtworkEditTarget>();
             var existing = controls
                 .Select(control => control.GetComponent<ContentEditorArtworkEditTarget>())

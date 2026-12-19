@@ -5085,6 +5085,48 @@ namespace Rebellion.Tests.ContentEditor.UI
             "EncyclopediaDetailWindow",
             "Article"
         )]
+        [TestCase(
+            ContentEditorContentSections.CombatResultsCategory,
+            "BattleAlert",
+            "ResultFrameImagePath",
+            "BattleAlertWindow",
+            "Fleet losses"
+        )]
+        [TestCase(
+            ContentEditorContentSections.CombatResultsCategory,
+            "BattleAlert",
+            "ResultFrameImagePath",
+            "BattleAlertWindow",
+            "Fleet personnel"
+        )]
+        [TestCase(
+            ContentEditorContentSections.CombatResultsCategory,
+            "BattleAlert",
+            "ResultFrameImagePath",
+            "BattleAlertWindow",
+            "Planetary losses"
+        )]
+        [TestCase(
+            ContentEditorContentSections.CombatResultsCategory,
+            "BattleAlert",
+            "ResultFrameImagePath",
+            "BattleAlertWindow",
+            "Planetary personnel"
+        )]
+        [TestCase(
+            ContentEditorContentSections.CombatResultsCategory,
+            "BattleAlert",
+            "ResultFrameImagePath",
+            "BattleAlertWindow",
+            "Direct forces"
+        )]
+        [TestCase(
+            "Advisor",
+            "AdvisorReport",
+            "BackgroundImagePath",
+            "AdvisorReportWindow",
+            "Objectives"
+        )]
         public void Render_InterfaceWindow_AllVisibleControlsHaveMovableResizableTargets(
             string category,
             string themeName,
@@ -5277,7 +5319,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             "Fleet list row / Disabled hyperdrive badge image"
         )]
         [TestCase(
-            "Combat",
+            ContentEditorContentSections.CombatResultsCategory,
             "BattleAlert",
             "BattleAlertWindow/ResultFleetDestroyedHeaderTextField",
             "Result fleet destroyed header text"
@@ -5309,7 +5351,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                         themeName == "MissionCreate" ? "TitleImagePath"
                             : themeName == "Fleet" ? "BannerImagePath"
                             : themeName == "Finder" ? "SystemFinderBackgroundImagePath"
-                            : "FrameImagePath",
+                            : "ResultFrameImagePath",
                         "Pack/Factions/Alliance/Strategy/Messages/Images/advice"
                     )
                 )
@@ -5317,6 +5359,21 @@ namespace Rebellion.Tests.ContentEditor.UI
             var theme = page.RelatedRecords.Single(record => record.Catalog.Faction == "Alliance");
             string before = theme.Catalog.Document.Text;
             SelectPage(page);
+            if (category == ContentEditorContentSections.CombatResultsCategory)
+            {
+                var panel = view.GetComponentsInChildren<TMP_Dropdown>()
+                    .Single(item => item.name == "InterfacePanel");
+                int losses = panel.options.FindIndex(option => option.text == "Fleet losses");
+                Assert.That(losses, Is.GreaterThanOrEqualTo(0));
+                panel.value = losses;
+                var graphic = view.GetComponentInChildren<BattleAlertWindowView>()
+                    .GetComponentsInChildren<InterfaceLayerBinding>()
+                    .Single(binding => binding.ID == id);
+                Assert.That(
+                    graphic.GetComponent<ContentEditorArtworkEditTarget>().CanResize,
+                    Is.True
+                );
+            }
             var picker = view.GetComponentsInChildren<TMP_Dropdown>()
                 .Single(item => item.name == "InterfaceElement");
             int index = picker.options.FindIndex(option =>
@@ -5350,6 +5407,128 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(layer.PositionOffset.X, Is.EqualTo(12));
             Assert.That(layer.PositionOffset.Width, Is.EqualTo(37));
             Assert.That(layer.Order, Is.Null);
+        }
+
+        [Test]
+        public void Render_AdvisorObjectivesPanel_EditsTheObjectiveRowOnTheCanvas()
+        {
+            SelectPage(
+                ConfigureInterfaceWindow(
+                    "Advisor",
+                    new XElement(
+                        "AdvisorReport",
+                        new XElement(
+                            "BackgroundImagePath",
+                            "Pack/Factions/Alliance/Strategy/Messages/Images/advice"
+                        ),
+                        new XElement(
+                            "Objectives",
+                            new XElement(
+                                "AdvisorObjectiveTheme",
+                                new XElement("TrueText", "Hold the capital"),
+                                new XElement("FalseText", "Recover the capital")
+                            )
+                        )
+                    )
+                )
+            );
+            var panel = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(item => item.name == "InterfacePanel");
+            int objectives = panel.options.FindIndex(option => option.text == "Objectives");
+            Assert.That(objectives, Is.GreaterThanOrEqualTo(0));
+            panel.value = objectives;
+            var label = view.GetComponentInChildren<AdvisorReportWindowView>()
+                .GetComponentsInChildren<TMP_Text>()
+                .Single(item => item.text == "Hold the capital");
+            var handle = label.GetComponent<ContentEditorArtworkEditTarget>();
+            Assert.That(handle.CanMove && handle.CanResize, Is.True);
+            Assert.That(
+                GetInterfaceElementPicker()
+                    .options.Any(option => option.text.Contains("Overview row /")),
+                Is.False
+            );
+        }
+
+        [Test]
+        public void Render_PendingCombat_OnlyShowsResultHeadingsAfterBattle()
+        {
+            SelectPage(
+                ConfigureInterfaceWindow(
+                    "Combat",
+                    new XElement(
+                        "BattleAlert",
+                        new XElement(
+                            "FrameImagePath",
+                            "Pack/Factions/Alliance/Strategy/Messages/Images/advice"
+                        )
+                    )
+                )
+            );
+            Assert.That(
+                GetInterfaceElementPicker()
+                    .options.Any(option =>
+                        option.text.EndsWith(
+                            "Result fleet destroyed header text",
+                            StringComparison.Ordinal
+                        )
+                    ),
+                Is.False
+            );
+
+            var state = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(item => item.name == "InterfaceState");
+            int disabled = state.options.FindIndex(option => option.text == "Disabled");
+            Assert.That(disabled, Is.GreaterThanOrEqualTo(0));
+            state.value = disabled;
+            var reason = view.GetComponentInChildren<BattleAlertWindowView>()
+                .GetComponentsInChildren<TMP_Text>()
+                .Single(item => item.text == "3D combat is unavailable for these forces.");
+            Assert.That(reason.GetComponent<ContentEditorArtworkEditTarget>().CanResize, Is.True);
+        }
+
+        [TestCase("Target image area", "Window preview")]
+        [TestCase("Foil odds text", "Window preview")]
+        [TestCase("Dropdown frame top image", "Mission choices")]
+        public void Render_SelectingAMissionFieldFromPersonnel_ShowsItsPane(
+            string caption,
+            string expectedPanel
+        )
+        {
+            SelectPage(
+                ConfigureInterfaceWindow(
+                    ContentEditorContentSections.MissionCreateCategory,
+                    new XElement(
+                        "MissionCreate",
+                        new XElement(
+                            "TitleImagePath",
+                            "Pack/Factions/Alliance/Strategy/UI/Windows/Missions/missioncreate-title"
+                        )
+                    )
+                )
+            );
+            var panel = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(item => item.name == "InterfacePanel");
+            panel.value = panel.options.FindIndex(option => option.text == "Agents and decoys");
+            var window = view.GetComponentInChildren<MissionCreateWindowView>();
+            var target = window.LayoutRegions[nameof(MissionCreateWindowLayout.TargetImageArea)];
+            Assert.That(window.IsRegionVisible(target.Control), Is.False);
+
+            var elements = GetInterfaceElementPicker();
+            int index = elements.options.FindIndex(option =>
+                option.text.EndsWith(caption, StringComparison.Ordinal)
+            );
+            Assert.That(index, Is.GreaterThanOrEqualTo(0), caption);
+            elements.value = index;
+
+            Assert.That(panel.options[panel.value].text, Is.EqualTo(expectedPanel));
+            Assert.That(window.IsRegionVisible(target.Control), Is.True);
+            var dropdown = window.LayoutRegions[
+                nameof(MissionCreateWindowLayout.MissionDropdownArea)
+            ];
+            Assert.That(
+                window.IsRegionVisible(dropdown.Control),
+                Is.EqualTo(expectedPanel == "Mission choices")
+            );
         }
 
         [TestCase(true)]
@@ -5537,6 +5716,16 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .GetComponentsInChildren<RawImage>()
                 .Single(control => control.name == "AgentsHeaderImage");
             Assert.That(image.texture, Is.SameAs(assets.GetTexture(header)));
+
+            var panel = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(item => item.name == "InterfacePanel");
+            Assert.That(panel.options[panel.value].text, Is.EqualTo("Agents and decoys"));
+            panel.value = panel.options.FindIndex(option => option.text == "Mission choices");
+            var window = view.GetComponentInChildren<MissionCreateWindowView>();
+            var dropdown = window.LayoutRegions[
+                nameof(MissionCreateWindowLayout.MissionDropdownArea)
+            ];
+            Assert.That(window.IsRegionVisible(dropdown.Control), Is.True);
         }
 
         [TestCase("missions/Diplomacy", "Mission setup icon", "LargeImagePath")]

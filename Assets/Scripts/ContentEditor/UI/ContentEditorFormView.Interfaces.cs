@@ -573,7 +573,7 @@ public sealed partial class ContentEditorFormView
             .SelectMany(element => element)
             .ToArray();
         bool hasDisabledState =
-            category == "Status window"
+            category is "Status window" or "Combat"
             || buttonArtworkControls.Any(control => control.Button.Disabled != null)
             || artworkFields.Any(field =>
                 field.MemberName == "DisabledImagePath" && ResolveArtworkTexture(field) != null
@@ -827,6 +827,17 @@ public sealed partial class ContentEditorFormView
         IReadOnlyList<string> windows = selectedPage.InterfaceCategory switch
         {
             "Planet sector" => new[] { "SectorPreview" },
+            "Advisor" => new[]
+            {
+                "AdvisorReportWindow",
+                ContentEditorArtworkWindowPreview.AdvisorObjectivesPanel,
+            },
+            ContentEditorContentSections.CombatResultsCategory => artworkWindowPreview
+                .GetWindowNames(selectedPage.InterfaceCategory)
+                .Concat(
+                    ContentEditorArtworkWindowPreview.BattleResultPanels.Select(entry => entry.Name)
+                )
+                .ToArray(),
             ContentEditorContentSections.MissionCreateCategory => new[]
             {
                 ContentEditorArtworkWindowPreview.MissionCreateWindowName,
@@ -1838,22 +1849,26 @@ public sealed partial class ContentEditorFormView
             { } button
         )
             nextPanel = GetBuiltInButtonPanel(button.Button, nextPanel);
+        if (selectedPage.InterfaceCategory == ContentEditorContentSections.MissionCreateCategory)
+            nextPanel = GetMissionCreatePanel(
+                interfaceElements[index],
+                region.Control,
+                region.Member,
+                nextPanel
+            );
         if (
-            selectedPage.InterfaceCategory == ContentEditorContentSections.MissionCreateCategory
-            && layerCaptions.TryGetValue(interfaceElements[index][0].Container, out var layer)
+            selectedPage.InterfaceCategory == ContentEditorContentSections.CombatResultsCategory
+            && interfaceElements[index][0].IsMedia
+            && !artworkWindowPreview
+                .GetComponentsInChildren<ContentEditorArtworkEditTarget>()
+                .Any(target => RepresentsInterfaceElement(target, interfaceElements[index]))
         )
-        {
-            var control = artworkWindowPreview
-                .GetComponentsInChildren<InterfaceLayerBinding>(true)
-                .FirstOrDefault(binding => binding.ID == layer.ID);
-            if (control != null)
-            {
-                if (control.GetComponentInParent<MissionParticipantRowView>(true) != null)
-                    nextPanel = ContentEditorArtworkWindowPreview.MissionParticipantsPanel;
-                else if (control.GetComponentInParent<StrategyDropdownItemView>(true) != null)
-                    nextPanel = ContentEditorArtworkWindowPreview.MissionChoicesPanel;
-            }
-        }
+            nextPanel = ContentEditorContentSections.CombatResultsCategory;
+        if (
+            selectedPage.InterfaceCategory == "Advisor"
+            && interfaceElements[index][0].ContainerType == typeof(AdvisorObjectiveTheme)
+        )
+            nextPanel = ContentEditorArtworkWindowPreview.AdvisorObjectivesPanel;
         if (nextPanel != interfaceWindowName)
         {
             interfaceWindowName = nextPanel;
@@ -1890,6 +1905,49 @@ public sealed partial class ContentEditorFormView
         RefreshInterfacePreview();
         RenderInterfaceProperties();
         interfaceElementSelector.LoadSelectedImage();
+    }
+
+    /// <summary>
+    /// Opens the mission pane containing the selected control, including pooled row templates.
+    /// </summary>
+    /// <param name="fields">The selected element's settings.</param>
+    /// <param name="control">The control for a named layout region, when present.</param>
+    /// <param name="member">The named layout member.</param>
+    /// <param name="panel">The current preview panel.</param>
+    /// <returns>The panel displaying the selection.</returns>
+    private string GetMissionCreatePanel(
+        ContentPackEditorField[] fields,
+        RectTransform control,
+        string member,
+        string panel
+    )
+    {
+        if (member == nameof(MissionCreateWindowLayout.PersonnelTabArea))
+            return ContentEditorArtworkWindowPreview.MissionParticipantsPanel;
+        if (member == nameof(MissionCreateWindowLayout.MissionTabArea))
+            return ContentEditorArtworkWindowPreview.MissionCreateWindowName;
+        var window = artworkWindowPreview.GetComponentInChildren<MissionCreateWindowView>(true);
+        if (
+            fields[0].Container != null
+            && layerCaptions.TryGetValue(fields[0].Container, out var layer)
+        )
+            control = (RectTransform)
+                window
+                    .GetComponentsInChildren<InterfaceLayerBinding>(true)
+                    .FirstOrDefault(binding => binding.ID == layer.ID)
+                    ?.transform;
+        control ??= GetInterfaceSharedControl(fields)?.Image?.rectTransform;
+        if (control == null)
+            return panel;
+        return window.GetControlPane(control) switch
+        {
+            (_, true) => ContentEditorArtworkWindowPreview.MissionChoicesPanel,
+            (MissionCreateWindowTab.Mission, _) =>
+                ContentEditorArtworkWindowPreview.MissionCreateWindowName,
+            (MissionCreateWindowTab.Personnel, _) =>
+                ContentEditorArtworkWindowPreview.MissionParticipantsPanel,
+            _ => panel,
+        };
     }
 
     /// <summary>

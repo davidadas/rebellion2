@@ -487,20 +487,6 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
             MissionCreateWindowTheme windowTheme = theme.StrategyWindows?.MissionCreate;
             MissionCreateWindowTab activeTab =
                 previewPanel == ContentEditorArtworkWindowPreview.MissionParticipantsPanel
-                || selectedField?.Container?.Element(nameof(WindowBackgroundArtwork.ID))?.Value
-                    == MissionCreateWindowView.PersonnelBackgroundID
-                || selectedField?.MemberName
-                    is nameof(MissionCreateWindowTheme.AgentsHeaderImagePath)
-                        or nameof(MissionCreateWindowTheme.DecoysHeaderImagePath)
-                || selectedField?.Container?.Name.LocalName
-                    is nameof(MissionCreateWindowTheme.PersonnelTab)
-                        or nameof(MissionCreateWindowLayout.PersonnelTabArea)
-                        or nameof(MissionCreateWindowLayout.AgentsHeaderArea)
-                        or nameof(MissionCreateWindowLayout.DecoysHeaderArea)
-                        or nameof(MissionCreateWindowLayout.AgentsListArea)
-                        or nameof(MissionCreateWindowLayout.DecoysListArea)
-                        or nameof(MissionCreateWindowLayout.MoveToDecoysButtonArea)
-                        or nameof(MissionCreateWindowLayout.MoveToAgentsButtonArea)
                     ? MissionCreateWindowTab.Personnel
                     : MissionCreateWindowTab.Mission;
             ContentPackEditorRecord targetPlanet = content.GetFirstPlanet();
@@ -518,9 +504,7 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
                     0,
                     0,
                     activeTab,
-                    previewPanel == ContentEditorArtworkWindowPreview.MissionChoicesPanel
-                        || selectedField?.Container?.Name.LocalName
-                            == nameof(MissionCreateWindowLayout.MissionDropdownArea),
+                    previewPanel == ContentEditorArtworkWindowPreview.MissionChoicesPanel,
                     !showDisabled,
                     GetTexture(assets, windowTheme?.TitleImagePath) ?? title,
                     "Diplomatic mission",
@@ -628,9 +612,24 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
         if (window.TryGetComponent(out BattleAlertWindowView battleAlert))
         {
             BattleAlertWindowTheme windowTheme = theme.StrategyWindows?.BattleAlert;
-            if (previewPanel == ContentEditorContentSections.CombatResultsCategory)
+            var resultPanel = ContentEditorArtworkWindowPreview.BattleResultPanels.FirstOrDefault(
+                entry => entry.Name == previewPanel
+            );
+            if (
+                previewPanel == ContentEditorContentSections.CombatResultsCategory
+                || resultPanel.Name != null
+            )
             {
-                RenderBattleResult(battleAlert, content, theme, assets, selectedField);
+                RenderBattleResult(
+                    battleAlert,
+                    content,
+                    theme,
+                    assets,
+                    resultPanel.Name == null ? selectedField : null,
+                    resultPanel.Name == null
+                        ? null
+                        : (resultPanel.Panel, resultPanel.Category, resultPanel.Planetary)
+                );
                 return;
             }
             battleAlert.ApplyLayout(windowTheme?.Layout);
@@ -672,8 +671,11 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
                     {
                         CreateBattleButton(windowTheme?.RetreatButton, assets),
                         CreateBattleButton(windowTheme?.AutoResolveButton, assets),
-                        CreateBattleButton(windowTheme?.TakeCommandButton, assets),
-                    }
+                        CreateBattleButton(windowTheme?.TakeCommandButton, assets, !showDisabled),
+                    },
+                    takeCommandUnavailableReason: showDisabled
+                        ? "3D combat is unavailable for these forces."
+                        : null
                 )
             );
             return;
@@ -863,27 +865,44 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
             AdvisorReportWindowTheme windowTheme = theme.StrategyWindows?.AdvisorReport;
             advisor.ApplyLayout(windowTheme?.Layout);
             Texture2D galaxy = GetTexture(assets, windowTheme?.GalaxyImagePath);
+            bool objectives =
+                previewPanel == ContentEditorArtworkWindowPreview.AdvisorObjectivesPanel;
+            var rows = objectives
+                ? (
+                    windowTheme?.Objectives?.AsEnumerable()
+                    ?? Enumerable.Empty<AdvisorObjectiveTheme>()
+                )
+                    .Where(objective => objective != null)
+                    .Select(objective => new AdvisorReportRowRenderData(
+                        GetTexture(assets, objective.ImagePath),
+                        string.IsNullOrEmpty(objective.TrueText)
+                            ? objective.FalseText
+                            : objective.TrueText,
+                        string.Empty
+                    ))
+                    .DefaultIfEmpty(new AdvisorReportRowRenderData(null, "Objective", string.Empty))
+                : new[]
+                {
+                    content.GetFirst("CapitalShip"),
+                    content.GetFirst("Starfighter"),
+                    content.GetFirst("Regiment"),
+                }
+                    .Where(unit => unit.SmallTexture != null)
+                    .Select(unit => new AdvisorReportRowRenderData(
+                        unit.SmallTexture,
+                        "001",
+                        unit.MaintenanceCost.ToString("D4")
+                    ))
+                    .DefaultIfEmpty(new AdvisorReportRowRenderData(null, "001", "0000"));
             advisor.Render(
                 new AdvisorReportWindowRenderData(
                     0,
                     0,
-                    AdvisorReportMode.GalaxyOverview,
+                    objectives ? AdvisorReportMode.Objectives : AdvisorReportMode.GalaxyOverview,
                     GetTexture(assets, windowTheme?.BackgroundImagePath),
                     galaxy,
-                    "Galaxy overview",
-                    new[]
-                    {
-                        content.GetFirst("CapitalShip"),
-                        content.GetFirst("Starfighter"),
-                        content.GetFirst("Regiment"),
-                    }
-                        .Where(unit => unit.SmallTexture != null)
-                        .Select(unit => new AdvisorReportRowRenderData(
-                            unit.SmallTexture,
-                            "001",
-                            unit.MaintenanceCost.ToString("D4")
-                        ))
-                        .ToArray()
+                    objectives ? "Objectives" : "Galaxy overview",
+                    rows.ToArray()
                 )
             );
             return;
@@ -1537,16 +1556,18 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
     /// </summary>
     /// <param name="theme">The battle control artwork.</param>
     /// <param name="assets">The working pack's resolved artwork.</param>
+    /// <param name="interactable">Whether the action is available.</param>
     /// <returns>The complete battle-alert control presentation.</returns>
     private static BattleAlertButtonRenderData CreateBattleButton(
         WindowButtonImageTheme theme,
-        ContentAssets assets
+        ContentAssets assets,
+        bool interactable = true
     )
     {
         return new BattleAlertButtonRenderData(
-            true,
-            GetTexture(assets, theme?.UpImagePath),
-            GetTexture(assets, theme?.DownImagePath),
+            interactable,
+            GetTexture(assets, interactable ? theme?.UpImagePath : theme?.DisabledImagePath),
+            interactable ? GetTexture(assets, theme?.DownImagePath) : null,
             GetSourceRect(theme?.SourceLayout)
         );
     }
@@ -1559,12 +1580,14 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
     /// <param name="theme">The selected faction theme.</param>
     /// <param name="assets">The working pack's resolved artwork.</param>
     /// <param name="field">The artwork being edited.</param>
+    /// <param name="preview">The result view explicitly chosen in the panel picker.</param>
     private static void RenderBattleResult(
         BattleAlertWindowView view,
         ContentEditorArtworkPreviewContent content,
         FactionTheme theme,
         ContentAssets assets,
-        ContentPackEditorField field
+        ContentPackEditorField field,
+        (BattleAlertPanel Panel, BattleResultCategory Category, bool Planetary)? preview
     )
     {
         BattleAlertWindowTheme artwork = theme.StrategyWindows?.BattleAlert;
@@ -1629,6 +1652,8 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
                             ) => BattleAlertPanel.FirstForces,
             _ => BattleAlertPanel.Summary,
         };
+        if (preview.HasValue)
+            (panel, category, planetary) = preview.Value;
         bool detail = panel is BattleAlertPanel.FirstForces or BattleAlertPanel.SecondForces;
         bool firstVictorious =
             control

@@ -369,11 +369,31 @@ public sealed class MissionCreateWindowView
     /// <returns>Whether the region belongs on the visible pane.</returns>
     public bool IsRegionVisible(RectTransform control)
     {
-        if (control == dropdownRoot)
+        var (tab, requiresDropdown) = GetControlPane(control);
+        if (requiresDropdown)
             return dropdownRoot.gameObject.activeInHierarchy;
-        if (control.IsChildOf(missionSelectionRoot))
-            return missionSelectionRoot.gameObject.activeSelf;
-        return !control.IsChildOf(personnelRoot) || personnelRoot.gameObject.activeSelf;
+        return tab switch
+        {
+            MissionCreateWindowTab.Mission => missionSelectionRoot.gameObject.activeSelf,
+            MissionCreateWindowTab.Personnel => personnelRoot.gameObject.activeSelf,
+            _ => true,
+        };
+    }
+
+    /// <summary>
+    /// Identifies the tab and dropdown state needed to display a control or its row template.
+    /// </summary>
+    /// <param name="control">The control in this window.</param>
+    /// <returns>The required tab and whether its dropdown must open. Shared controls have no required tab.</returns>
+    public (MissionCreateWindowTab? Tab, bool RequiresDropdown) GetControlPane(Transform control)
+    {
+        if (control.IsChildOf(dropdownRoot) || control.IsChildOf(dropdownItemRowTemplate.transform))
+            return (MissionCreateWindowTab.Mission, true);
+        if (control.IsChildOf(missionSelectionRoot) || control == backgroundImage.transform)
+            return (MissionCreateWindowTab.Mission, false);
+        if (control.IsChildOf(personnelRoot) || control == personnelBackgroundImage.transform)
+            return (MissionCreateWindowTab.Personnel, false);
+        return (null, false);
     }
 
     /// <summary>
