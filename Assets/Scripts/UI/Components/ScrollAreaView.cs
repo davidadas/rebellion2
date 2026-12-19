@@ -207,13 +207,7 @@ public sealed class ScrollAreaView : MonoBehaviour
     {
         VerifyRequiredReferences();
         RectTransform root = (RectTransform)transform;
-        if (!sourceLayout.HasValue)
-        {
-            sourceLayout = UILayout.GetSourceRect(root);
-            sourceViewportLayout = UILayout.GetSourceRect(ScrollRoot);
-            sourceScrollbarLayout = UILayout.GetSourceRect((RectTransform)scrollbar.transform);
-        }
-        RectInt original = sourceLayout.Value;
+        RectInt original = GetSourceLayout();
         int minimumWidth =
             minimumViewportWidth > 0
                 ? Mathf.Max(1, minimumViewportWidth + original.width - sourceViewportLayout.width)
@@ -228,8 +222,33 @@ public sealed class ScrollAreaView : MonoBehaviour
                     Mathf.Max(1, layout.Height)
                 );
         UILayout.SetSourceRect(root, area.x, area.y, area.width, area.height);
-        int widthChange = area.width - original.width;
-        int heightChange = area.height - original.height;
+        FitSourceContents(area.size);
+    }
+
+    /// <summary>
+    /// Captures the authored margins before a window or an interface layer resizes the list.
+    /// </summary>
+    /// <returns>The bounds of the original scroll area.</returns>
+    private RectInt GetSourceLayout()
+    {
+        if (!sourceLayout.HasValue)
+        {
+            sourceLayout = UILayout.GetSourceRect((RectTransform)transform);
+            sourceViewportLayout = UILayout.GetSourceRect(ScrollRoot);
+            sourceScrollbarLayout = UILayout.GetSourceRect((RectTransform)scrollbar.transform);
+        }
+        return sourceLayout.Value;
+    }
+
+    /// <summary>
+    /// Fits the viewport and scrollbar to the list as one block, preserving the authored margins.
+    /// </summary>
+    /// <param name="size">The new outer dimensions in source pixels.</param>
+    internal void FitSourceContents(Vector2Int size)
+    {
+        RectInt original = GetSourceLayout();
+        int widthChange = size.x - original.width;
+        int heightChange = size.y - original.height;
         SetLayout(
             sourceViewportLayout.position,
             new Vector2(

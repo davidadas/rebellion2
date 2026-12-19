@@ -72,7 +72,7 @@ public sealed class InterfaceLayerBinding : MonoBehaviour
             return;
         var rect = (RectTransform)transform;
         rect.anchoredPosition = ReadSource(rect.anchoredPosition, placedPosition, previousPosition);
-        rect.sizeDelta = ReadSource(rect.sizeDelta, placedSize, previousSize);
+        SetSize(rect, ReadSource(rect.sizeDelta, placedSize, previousSize));
         appliedBounds = false;
     }
 
@@ -140,12 +140,25 @@ public sealed class InterfaceLayerBinding : MonoBehaviour
             previousPosition
             + new Vector2(placement.x, -placement.y)
             + Vector2.Scale(size - previousSize, new Vector2(rect.pivot.x, rect.pivot.y - 1));
-        if (rect.sizeDelta != size)
-            rect.sizeDelta = size;
+        SetSize(rect, size);
         if (rect.anchoredPosition != position)
             rect.anchoredPosition = position;
         placedPosition = rect.anchoredPosition;
         placedSize = rect.sizeDelta;
+    }
+
+    /// <summary>
+    /// Resizes an authored control and lets a scroll area fit its viewport and scrollbar.
+    /// </summary>
+    /// <param name="rect">The control being resized.</param>
+    /// <param name="size">The new size relative to its anchors.</param>
+    private static void SetSize(RectTransform rect, Vector2 size)
+    {
+        if (rect.sizeDelta == size)
+            return;
+        if (rect.TryGetComponent(out ScrollAreaView scroll))
+            scroll.FitSourceContents(Vector2Int.RoundToInt(rect.rect.size + size - rect.sizeDelta));
+        rect.sizeDelta = size;
     }
 
     /// <summary>

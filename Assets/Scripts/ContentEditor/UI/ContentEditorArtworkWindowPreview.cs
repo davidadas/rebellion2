@@ -189,6 +189,7 @@ public sealed class ContentEditorArtworkWindowPreview
     private RectTransform dragSpace;
     private ContentEditorArtworkEditTarget hoveredTarget;
     private readonly List<ContentPackEditorField> renderedFields = new();
+    private readonly List<CanvasGroup> listsWithSuspendedInput = new();
 
     /// <summary>
     /// Raised when editable artwork is intentionally opened from the composed window.
@@ -835,6 +836,10 @@ public sealed class ContentEditorArtworkWindowPreview
         macMagnification?.Detach();
         if (zoomToolbar != null)
             zoomToolbar.gameObject.SetActive(false);
+        foreach (CanvasGroup group in listsWithSuspendedInput)
+            if (group != null)
+                group.blocksRaycasts = true;
+        listsWithSuspendedInput.Clear();
         renderedFields.Clear();
         activeCategory = null;
         activeWindowName = null;
@@ -958,6 +963,29 @@ public sealed class ContentEditorArtworkWindowPreview
     }
 
     /// <summary>
+    /// Identifies controls laid out by a list and the detached templates used to populate it.
+    /// </summary>
+    /// <param name="control">The control being inspected.</param>
+    /// <param name="surface">The root of the gameplay preview.</param>
+    /// <returns>True when the enclosing list owns this control's placement.</returns>
+    internal static bool IsListDetail(Transform control, Transform surface)
+    {
+        for (
+            var parent = control.parent;
+            parent != null && parent != surface;
+            parent = parent.parent
+        )
+            if (
+                parent.TryGetComponent<ScrollAreaView>(out _)
+                || parent.TryGetComponent<ScrollRect>(out _)
+                    && parent.GetComponentInParent<TMP_Dropdown>(true) != null
+                || parent.name is "LayoutTemplates" or "ResultLayoutTemplates"
+            )
+                return true;
+        return false;
+    }
+
+    /// <summary>
     /// Adds hover-outline and double-click editing to every active image backed by a pack field.
     /// </summary>
     /// <param name="window">The rendered gameplay surface.</param>
@@ -977,6 +1005,23 @@ public sealed class ContentEditorArtworkWindowPreview
         ContentEditorArtworkPreviewContent content
     )
     {
+        // In layout mode a drag anywhere on a list belongs to the preview, even over a row
+        // button or scrollbar. Other previews keep their normal list interaction.
+        if (SelectOnSingleClick)
+            foreach (var scroll in window.GetComponentsInChildren<ScrollRect>(true))
+            {
+                var area = scroll.GetComponentInParent<ScrollAreaView>(true);
+                // Finder's tab strip can scroll when it overflows. Its tabs are authored buttons.
+                if (area == null && scroll.GetComponentInParent<TMP_Dropdown>(true) == null)
+                    continue;
+                var list = area != null ? area.gameObject : scroll.gameObject;
+                if (!list.TryGetComponent(out CanvasGroup group))
+                    group = list.AddComponent<CanvasGroup>();
+                if (!group.blocksRaycasts)
+                    continue;
+                group.blocksRaycasts = false;
+                listsWithSuspendedInput.Add(group);
+            }
         Dictionary<string, ContentPackEditorField> fieldsByAddress = new(StringComparer.Ordinal);
         foreach (ContentPackEditorField field in surfaceFields)
             RegisterFieldAddress(field, assets, fieldsByAddress);
@@ -999,7 +1044,11 @@ public sealed class ContentEditorArtworkWindowPreview
         bool status = window.TryGetComponent<StatusWindowView>(out _);
         foreach (RawImage image in window.GetComponentsInChildren<RawImage>(true))
         {
-            if (!image.gameObject.activeInHierarchy || !image.enabled)
+            if (
+                !image.gameObject.activeInHierarchy
+                || !image.enabled
+                || SelectOnSingleClick && IsListDetail(image.transform, window)
+            )
                 continue;
             if (status && image.TryGetComponent<RawImagePressVisual>(out _))
                 continue;

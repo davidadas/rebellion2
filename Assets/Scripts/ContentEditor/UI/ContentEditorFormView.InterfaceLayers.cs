@@ -188,8 +188,7 @@ public sealed partial class ContentEditorFormView
     }
 
     /// <summary>
-    /// Gives each remaining graphic one editable rectangle. Instances of a repeated row share
-    /// the prefab control's identity and use the same fields in the picker and on the canvas.
+    /// Adds layout fields for the remaining controls, including whole scroll areas.
     /// </summary>
     /// <param name="surface">The preview subtree being edited.</param>
     /// <param name="record">The pack or faction that owns layout overrides.</param>
@@ -246,8 +245,10 @@ public sealed partial class ContentEditorFormView
                 .GetComponentsInChildren<InterfaceLayerBinding>(true)
                 .Where(binding =>
                     binding.ID != null
+                    && !ContentEditorArtworkWindowPreview.IsListDetail(binding.transform, surface)
                     && (
-                        binding.TryGetComponent<Graphic>(out _)
+                        binding.TryGetComponent<ScrollAreaView>(out _)
+                        || binding.TryGetComponent<Graphic>(out _)
                         || binding.TryGetComponent<Selectable>(out _)
                         || binding.TryGetComponent<ScrollRect>(out _)
                     )
@@ -260,6 +261,12 @@ public sealed partial class ContentEditorFormView
                 .ToArray();
             var binding = controls[0];
             if (controls.Any(item => declared.Contains((RectTransform)item.transform)))
+                continue;
+            // A dropdown's authored rectangle already moves its embedded list.
+            if (
+                binding.TryGetComponent<ScrollAreaView>(out _)
+                && declared.Any(region => binding.transform.IsChildOf(region))
+            )
                 continue;
             // The same prefab contains separate report modes and both sides of a battle alert.
             if (

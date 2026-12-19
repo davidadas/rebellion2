@@ -141,6 +141,63 @@ namespace Rebellion.Tests.UI.Components
         }
 
         [Test]
+        public void Apply_InterfaceLayer_ResizesTheListContentsAndRestoresTheirMargins()
+        {
+            var rect = (RectTransform)_scrollArea.transform;
+            UILayout.SetSourceRect(rect, 7, 8, 112, 52);
+            _scrollArea.SetLayout(
+                new Vector2(1, 2),
+                new Vector2(100, 50),
+                new Vector2(102, 2),
+                new Vector2(10, 50)
+            );
+            _scrollArea.SetContentHeight(500, 20, true);
+            var layer = _rootObject.AddComponent<InterfaceLayerBinding>();
+            layer.Configure("Window/Results");
+            InterfaceLayerBinding.Apply(
+                _rootObject,
+                new[]
+                {
+                    new InterfaceLayer
+                    {
+                        ID = layer.ID,
+                        PositionOffset = new SourcePointLayout
+                        {
+                            X = 5,
+                            Y = 7,
+                            Width = 152,
+                            Height = 72,
+                        },
+                    },
+                }
+            );
+            Canvas.ForceUpdateCanvases();
+            Assert.That(UILayout.GetSourceRect(rect), Is.EqualTo(new RectInt(12, 15, 152, 72)));
+            Assert.That(
+                UILayout.GetSourceRect(_viewportRoot).size,
+                Is.EqualTo(new Vector2Int(140, 70))
+            );
+            Assert.That(
+                UILayout.GetSourceRect(_contentRoot).size,
+                Is.EqualTo(new Vector2Int(140, 500))
+            );
+            Assert.That(
+                UILayout.GetSourceRect((RectTransform)_scrollbar.transform),
+                Is.EqualTo(new RectInt(142, 2, 10, 70))
+            );
+            InterfaceLayerBinding.Apply(_rootObject, null, restoreDefaults: true);
+            Assert.That(UILayout.GetSourceRect(rect), Is.EqualTo(new RectInt(7, 8, 112, 52)));
+            Assert.That(
+                UILayout.GetSourceRect(_viewportRoot).size,
+                Is.EqualTo(new Vector2Int(100, 50))
+            );
+            Assert.That(
+                UILayout.GetSourceRect((RectTransform)_scrollbar.transform),
+                Is.EqualTo(new RectInt(102, 2, 10, 50))
+            );
+        }
+
+        [Test]
         public void SetLayout_Bounds_AppliesViewportScrollbarAndChildGeometry()
         {
             _scrollArea.SetLayout(
