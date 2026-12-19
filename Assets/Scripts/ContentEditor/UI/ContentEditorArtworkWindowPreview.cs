@@ -42,6 +42,9 @@ public sealed class ContentEditorArtworkWindowPreview
     internal const string FinderWindowName = "FinderWindow";
     internal const string MessagesWindowName = "MessagesWindow";
     public const string MessagesIndexPanelName = "MessagesIndexPanel";
+    internal const string MissionChoicesPanel = "Mission choices";
+    internal const string MissionParticipantsPanel = "Agents and decoys";
+    internal const string MissionCreateWindowName = "MissionCreateWindow";
     internal const string MissionResponsePanelName = "Mission response";
     public const string PlanetHeaderWindowName = "PlanetWindowShell";
 
@@ -207,7 +210,8 @@ public sealed class ContentEditorArtworkWindowPreview
     /// <param name="panel">The selected preview panel.</param>
     /// <returns>The prefab name that owns the panel's controls.</returns>
     internal static string GetPreviewWindowName(string panel) =>
-        panel is MissionResponsePanelName or MessagesIndexPanelName ? MessagesWindowName
+        panel is MissionChoicesPanel or MissionParticipantsPanel ? MissionCreateWindowName
+        : panel is MissionResponsePanelName or MessagesIndexPanelName ? MessagesWindowName
         : panel == ContentEditorContentSections.CombatResultsCategory ? "BattleAlertWindow"
         : FinderPanels.Any(entry => entry.Name == panel) ? FinderWindowName
         : panel;
@@ -1111,37 +1115,21 @@ public sealed class ContentEditorArtworkWindowPreview
                     ),
                 };
             if (
-                placements.Count == 0
-                && releasedField?.Group == nameof(FactionTheme.GalaxyBackground)
+                releasedField?.Group == nameof(FactionTheme.GalaxyBackground)
                 && releasedField.MemberName == nameof(GalaxyBackground.ImagePath)
             )
             {
-                XElement position =
-                    owner.Element(nameof(GalaxyBackground.SourcePosition))
-                    ?? new XElement(nameof(GalaxyBackground.SourcePosition));
-                ContentPackEditorField x = ContentPackEditorField.CreateOptional(
-                    releasedField.Record,
-                    position,
-                    "X",
-                    typeof(int),
-                    attachOwner: () =>
-                    {
-                        if (position.Parent == null)
-                            owner.Add(position);
-                    }
-                );
-                ContentPackEditorField y = ContentPackEditorField.CreateOptional(
-                    releasedField.Record,
-                    position,
-                    "Y",
-                    typeof(int),
-                    attachOwner: () =>
-                    {
-                        if (position.Parent == null)
-                            owner.Add(position);
-                    }
-                );
-                placements = new[] { new ContentEditorArtworkPlacement(x, y) };
+                RectInt rect = UILayout.GetSourceRect(image.rectTransform);
+                placements = new[]
+                {
+                    ContentEditorArtworkPlacement.CreatePoint(
+                        releasedField.Record,
+                        owner,
+                        nameof(GalaxyBackground.SourcePosition),
+                        rect.position,
+                        size: rect.size
+                    ),
+                };
             }
             if (placements.Count == 0 && owner != null)
             {
@@ -1985,11 +1973,19 @@ public sealed class ContentEditorArtworkWindowPreview
                     candidate.Target.IsSelectedForPlacement
                     && CanDragArtwork(candidate.Target)
                     && (
-                        fromPress
-                        || candidate.Target.GetResizeEdges(position, camera) != Vector2Int.zero
+                        candidate.Target.GetResizeEdges(position, camera) != Vector2Int.zero
+                        || fromPress
+                            && candidate.Target.IsContentRegion
+                            && !candidate.Target.IsLayerPlacement
                     )
                 )
                 .ThenBy(candidate => candidate.Target.IsBackdrop)
+                .ThenByDescending(candidate =>
+                    candidate.OnArtwork && candidate.Target.IsTextPlacement
+                )
+                .ThenByDescending(candidate =>
+                    candidate.Target.HasSeparateHitArea && !candidate.OnArtwork
+                )
                 .ThenByDescending(candidate =>
                     candidate.OnArtwork && (!fromPress || CanDragArtwork(candidate.Target))
                 )
@@ -2000,7 +1996,9 @@ public sealed class ContentEditorArtworkWindowPreview
                     Rect rect = ((RectTransform)candidate.Target.transform).rect;
                     return rect.width * rect.height;
                 })
-                .ThenByDescending(candidate => candidate.Target.GetComponent<Graphic>().depth)
+                .ThenByDescending(candidate =>
+                    candidate.Target.GetComponent<Graphic>()?.depth ?? -1
+                )
                 .ThenBy(candidate =>
                 {
                     Rect rect = ((RectTransform)candidate.Target.transform).rect;

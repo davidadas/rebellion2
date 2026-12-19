@@ -1200,7 +1200,10 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// <param name="field">The authoring field.</param>
     private void HandleFieldChanged(ContentPackEditorField field)
     {
-        if (field.ContainerType == typeof(InterfaceLayer))
+        if (
+            field.ContainerType == typeof(InterfaceLayer)
+            || field.Container?.Parent?.Name == nameof(InterfaceLayer)
+        )
         {
             if (mainMenuPreview != null)
                 ApplyInterfaceLayerOverrides(mainMenuPreview.gameObject);
@@ -6133,6 +6136,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// </summary>
     private void RenderMainMenu()
     {
+        ClearInterfaceLayerFields();
         previewPane.SetActive(false);
         var factions = ContentEditorMainMenuSettings.GetLaunchFactions(project);
         string layoutName = nameof(ContentPackDefinition.MainMenuLayout);

@@ -1062,7 +1062,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             CollectionAssert.AreEquivalent(
                 new[]
                 {
-                    "BlackWindowUnderlayImage",
+                    ContentEditorArtworkWindowPreview.PlanetHeaderWindowName,
                     "TitleImage",
                     "OpenSectorButtonImage",
                     "MinimizeButtonImage",
@@ -1966,6 +1966,38 @@ namespace Rebellion.Tests.ContentEditor.UI
             RenderForm();
 
             Assert.That(fleet.LayoutRegions[member].Bounds.position, Is.EqualTo(initial + delta));
+        }
+
+        [Test]
+        public void Render_FleetShipRowIcon_SelectsTheSharedIconLayout()
+        {
+            project = ContentPackEditorStorage.CreateInFolder(
+                TestContent.Pack.ContentRootPath,
+                TestContent.Pack.Definition.ID,
+                Path.Combine(folder, "fleet-inspector"),
+                "fleet-inspector",
+                "Fleet inspector",
+                "1.0.0"
+            );
+            var navigation = new ContentEditorNavigation();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(
+                navigation.Find(ContentEditorContentSections.GetInterfacePageKey("Fleet window"))
+            );
+            var preview = view.GetComponentInChildren<ContentEditorArtworkWindowPreview>();
+            var ship = preview
+                .GetComponentsInChildren<FleetListRowView>()
+                .First(row => row.IsCapitalShip);
+            var icon = ship
+                .transform.Find("IconImage")
+                .GetComponent<ContentEditorArtworkEditTarget>();
+            Assert.That(preview.TrySelectArtwork(icon.Field), Is.True);
+            var members = view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Where(element =>
+                    element.Field?.Container?.Name == nameof(FleetWindowLayout.ListIconOffset)
+                )
+                .Select(element => element.Field.MemberName);
+            Assert.That(members, Is.SupersetOf(new[] { "X", "Y", "Width", "Height" }));
         }
 
         [Test]
@@ -4986,6 +5018,421 @@ namespace Rebellion.Tests.ContentEditor.UI
             );
         }
 
+        [TestCase("Missions", "Missions", "SelectionImagePath", "MissionsWindow")]
+        [TestCase(
+            ContentEditorContentSections.MissionCreateCategory,
+            "MissionCreate",
+            "TitleImagePath",
+            "MissionCreateWindow"
+        )]
+        [TestCase("Fleet window", "Fleet", "BannerImagePath", "FleetWindow")]
+        [TestCase("Defense window", "Defense", "SelectionImagePath", "DefenseWindow")]
+        [TestCase(
+            ContentEditorContentSections.FacilitiesCategory,
+            "Facility",
+            "SelectionImagePath",
+            "FacilityWindow"
+        )]
+        [TestCase(
+            ContentEditorContentSections.ConstructionCategory,
+            "Facility",
+            "SelectionImagePath",
+            "ConstructionWindow"
+        )]
+        [TestCase("Messages", "Messages", "SelectionImagePath", "MessagesWindow")]
+        [TestCase("Status window", "Status", "BackgroundImagePath", "StatusWindow")]
+        [TestCase("Advisor", "AdvisorReport", "BackgroundImagePath", "AdvisorReportWindow")]
+        [TestCase("Combat", "BattleAlert", "FrameImagePath", "BattleAlertWindow")]
+        [TestCase(
+            ContentEditorContentSections.CombatResultsCategory,
+            "BattleAlert",
+            "ResultFrameImagePath",
+            "BattleAlertWindow"
+        )]
+        [TestCase("Encyclopedia", "Encyclopedia", "OverlayFrameImagePath", "EncyclopediaWindow")]
+        [TestCase(
+            ContentEditorContentSections.FinderCategory,
+            "Finder",
+            "SystemFinderBackgroundImagePath",
+            "FinderWindow"
+        )]
+        [TestCase(
+            ContentEditorContentSections.MissionCreateCategory,
+            "MissionCreate",
+            "TitleImagePath",
+            "MissionCreateWindow",
+            "Agents and decoys"
+        )]
+        [TestCase(
+            ContentEditorContentSections.MissionCreateCategory,
+            "MissionCreate",
+            "TitleImagePath",
+            "MissionCreateWindow",
+            "Mission choices"
+        )]
+        [TestCase(
+            "Messages",
+            "Messages",
+            "SelectionImagePath",
+            "MessagesWindow",
+            "Mission response"
+        )]
+        [TestCase("Messages", "Messages", "SelectionImagePath", "MessagesWindow", "Message list")]
+        [TestCase(
+            "Encyclopedia",
+            "Encyclopedia",
+            "OverlayFrameImagePath",
+            "EncyclopediaDetailWindow",
+            "Article"
+        )]
+        public void Render_InterfaceWindow_AllVisibleControlsHaveMovableResizableTargets(
+            string category,
+            string themeName,
+            string artworkName,
+            string windowName,
+            string panel = null
+        )
+        {
+            var page = ConfigureInterfaceWindow(
+                category,
+                new XElement(
+                    themeName,
+                    new XElement(
+                        artworkName,
+                        "Pack/Factions/Alliance/Strategy/Messages/Images/advice"
+                    )
+                )
+            );
+            SelectPage(page);
+            if (panel != null)
+            {
+                var picker = view.GetComponentsInChildren<TMP_Dropdown>()
+                    .Single(item => item.name == "InterfacePanel");
+                int index = picker.options.FindIndex(option => option.text == panel);
+                Assert.That(index, Is.GreaterThanOrEqualTo(0), panel);
+                picker.value = index;
+            }
+            var preview = view.GetComponentInChildren<ContentEditorArtworkWindowPreview>();
+            Assert.That(preview, Is.Not.Null, category);
+            var window = preview.transform.Find(windowName);
+            AssertEditableInterfaceControls(window, category);
+        }
+
+        [TestCase(ContentEditorContentSections.PlanetWindowHeaderPageKey, "PlanetWindowShell")]
+        [TestCase(ContentEditorContentSections.PlanetSectorWindowPageKey, "Sector")]
+        [TestCase(ContentEditorContentSections.ConfirmationWindowPageKey, "ConfirmationDialog")]
+        [TestCase("interfaces/surfaces/strategy-view", "StrategyView")]
+        [TestCase("interfaces/surfaces/galactic-information-display", "GalacticInformationDisplay")]
+        [TestCase(ContentEditorContentSections.ConfirmationWindowPageKey, "ConfirmDialogWindow")]
+        [TestCase("interfaces/surfaces/finder/fleet-finder", "FinderWindow")]
+        [TestCase("interfaces/surfaces/finder/ship-finder", "FinderWindow")]
+        [TestCase("interfaces/surfaces/finder/troop-finder", "FinderWindow")]
+        [TestCase("interfaces/surfaces/finder/officer-finder", "FinderWindow")]
+        [TestCase("interfaces/surfaces/finder/special-forces-finder", "FinderWindow")]
+        public void Render_InterfaceSurface_AllVisibleControlsHaveMovableResizableTargets(
+            string key,
+            string surface
+        )
+        {
+            if (surface == "GalacticInformationDisplay")
+            {
+                ConfigureGalacticInformationDisplay();
+                key = ContentEditorContentSections.GetInterfacePageKey(
+                    ContentEditorContentSections.GalacticInformationDisplayCategory
+                );
+            }
+            var navigation = new ContentEditorNavigation();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(navigation.Find(key));
+            if (surface == "ConfirmDialogWindow")
+            {
+                var picker = view.GetComponentsInChildren<TMP_Dropdown>()
+                    .Single(item => item.name == "InterfacePanel");
+                picker.value = picker.options.FindIndex(option =>
+                    option.text == "Strategy command"
+                );
+            }
+            Transform window =
+                surface == "Sector"
+                    ? view.GetComponentInChildren<PlanetSectorWindowView>().transform
+                    : view.GetComponentInChildren<ContentEditorArtworkWindowPreview>()
+                        .transform.Find(surface);
+            Assert.That(window, Is.Not.Null, surface);
+            AssertEditableInterfaceControls(window, surface);
+        }
+
+        [Test]
+        public void Render_MainMenu_AllLaunchControlsAndArtworkHaveMovableResizableTargets()
+        {
+            var navigation = new ContentEditorNavigation();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(navigation.Find(ContentEditorMainMenuSettings.PageKey));
+            var preview = view.GetComponentInChildren<ContentEditorMainMenuPreview>();
+            var controls = preview
+                .LaunchControls.Concat(preview.EditableControls.Select(control => control.Target))
+                .Concat(
+                    preview
+                        .EditableControls.Where(control => control.Selection != null)
+                        .Select(control => control.Selection.rectTransform)
+                )
+                .ToArray();
+            Assert.That(controls, Is.Not.Empty);
+            var missing = controls
+                .Where(control =>
+                    control
+                        .Find("Artwork edit target")
+                        ?.GetComponent<ContentEditorArtworkEditTarget>()
+                        is not { CanMove: true, CanResize: true }
+                )
+                .Select(control => control.name);
+            Assert.That(missing, Is.Empty);
+        }
+
+        /// <summary>
+        /// Verifies each rendered graphic or input control has an editor target on its own rectangle or its dedicated layout region.
+        /// </summary>
+        /// <param name="window">The live gameplay hierarchy in the editor preview.</param>
+        /// <param name="category">The surface being inspected.</param>
+        private static void AssertEditableInterfaceControls(Transform window, string category)
+        {
+            var separateHandles = window
+                .GetComponentsInChildren<ContentEditorArtworkEditTarget>()
+                .Where(handle => handle.CanMove && handle.CanResize)
+                .Select(handle => handle.name)
+                .ToHashSet();
+            var owner = window
+                .GetComponents<MonoBehaviour>()
+                .FirstOrDefault(component =>
+                    component.GetType().GetProperty("LayoutRegions") != null
+                );
+            var regions =
+                owner?.GetType().GetProperty("LayoutRegions").GetValue(owner)
+                as IReadOnlyDictionary<string, WindowLayoutRegion>;
+            var controlsWithHandles = (regions ?? new Dictionary<string, WindowLayoutRegion>())
+                .Where(pair => separateHandles.Contains("InterfaceRegion-" + pair.Key))
+                .Select(pair => pair.Value.Control)
+                .ToHashSet();
+            if (
+                window.TryGetComponent(out ConfirmationDialogView confirmation)
+                && separateHandles.Contains(
+                    "InterfaceRegion-" + nameof(ContentPackDefinition.ConfirmationMessageArea)
+                )
+            )
+                controlsWithHandles.Add(confirmation.MessageAreaTransform);
+            var visible = window
+                .GetComponentsInChildren<RectTransform>()
+                .Where(control =>
+                    control.TryGetComponent(out Graphic graphic)
+                        && graphic.enabled
+                        && graphic is not TMP_SubMeshUI
+                    || control.TryGetComponent<Selectable>(out _)
+                    || control.TryGetComponent<ScrollRect>(out _)
+                )
+                .Where(control =>
+                {
+                    for (Transform parent = control; parent != window; parent = parent.parent)
+                        if (parent.name is "ContentEditorArtworkHoverFrame" or "ResizeGrips")
+                            return false;
+                    return control != window;
+                })
+                .ToArray();
+            Assert.That(visible, Is.Not.Empty, category);
+            var missing = visible
+                .Where(control =>
+                    !controlsWithHandles.Contains(control)
+                    && control.GetComponent<ContentEditorArtworkEditTarget>()
+                        is not { CanMove: true, CanResize: true }
+                )
+                .Select(control =>
+                    control.GetComponent<InterfaceLayerBinding>()?.ID
+                    ?? control.parent.name + "/" + control.name
+                )
+                .Distinct()
+                .ToArray();
+            Assert.That(missing, Is.Empty, string.Join("\n", missing));
+        }
+
+        [TestCase(
+            ContentEditorContentSections.MissionCreateCategory,
+            "MissionCreate",
+            "MissionCreateWindow/MissionSelection/SelectedMissionImage/MissionOddsOverlay/FoilOddsTextField",
+            "Foil odds text"
+        )]
+        [TestCase(
+            ContentEditorContentSections.MissionCreateCategory,
+            "MissionCreate",
+            "MissionCreateParticipantRow/NameTextField",
+            "Mission create participant row / Name text"
+        )]
+        [TestCase(
+            ContentEditorContentSections.MissionCreateCategory,
+            "MissionCreate",
+            "MissionCreateWindow/LayoutTemplates/DropdownItemRowTemplate/ItemTextField",
+            "Dropdown item row / Item text"
+        )]
+        [TestCase(
+            "Fleet window",
+            "Fleet",
+            "FleetWindow/FleetListScrollArea/ScrollRect/Viewport/Content/FleetListRowTemplate/DisabledHyperdriveBadgeImage",
+            "Fleet list row / Disabled hyperdrive badge image"
+        )]
+        [TestCase(
+            "Combat",
+            "BattleAlert",
+            "BattleAlertWindow/ResultFleetDestroyedHeaderTextField",
+            "Result fleet destroyed header text"
+        )]
+        [TestCase(
+            "Fleet window",
+            "Fleet",
+            "FleetWindow/DetailItemsScrollArea/ScrollRect/Viewport/Content/FleetDetailItemTemplate/DisabledHyperdriveBadgeImage",
+            "Fleet detail item / Disabled hyperdrive badge image"
+        )]
+        [TestCase(
+            ContentEditorContentSections.FinderCategory,
+            "Finder",
+            "FinderWindow/RowsScrollArea/ScrollRect/Viewport/Content/RowTemplate/CountColumnSlot0TextField",
+            "Rows scroll area / Row / Count column slot0 text"
+        )]
+        public void Render_InterfaceChildPlacement_SavesAndLoadsTheSelectedPrefabControl(
+            string category,
+            string themeName,
+            string id,
+            string caption
+        )
+        {
+            var page = ConfigureInterfaceWindow(
+                category,
+                new XElement(
+                    themeName,
+                    new XElement(
+                        themeName == "MissionCreate" ? "TitleImagePath"
+                            : themeName == "Fleet" ? "BannerImagePath"
+                            : themeName == "Finder" ? "SystemFinderBackgroundImagePath"
+                            : "FrameImagePath",
+                        "Pack/Factions/Alliance/Strategy/Messages/Images/advice"
+                    )
+                )
+            );
+            var theme = page.RelatedRecords.Single(record => record.Catalog.Faction == "Alliance");
+            string before = theme.Catalog.Document.Text;
+            SelectPage(page);
+            var picker = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(item => item.name == "InterfaceElement");
+            int index = picker.options.FindIndex(option =>
+                option.text.EndsWith(caption, StringComparison.Ordinal)
+            );
+            Assert.That(index, Is.GreaterThanOrEqualTo(0), id);
+            picker.value = index;
+            Assert.That(theme.Catalog.Document.Text, Is.EqualTo(before));
+            var fields = view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Select(control => control.Field)
+                .Where(field => field?.ContainerType == typeof(SourcePointLayout))
+                .ToArray();
+            Assert.That(
+                fields.Select(field => field.MemberName),
+                Is.EquivalentTo(new[] { "X", "Y", "Width", "Height" })
+            );
+            project.SetField(fields.Single(field => field.MemberName == "X"), "12");
+            project.SetField(fields.Single(field => field.MemberName == "Width"), "37");
+            ContentPackEditorStorage.Save(project);
+            using var reopened = ContentPackEditorStorage.OpenFolder(
+                TestContent.Pack.ContentRootPath,
+                project.PackRootPath
+            );
+            var saved = reopened
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .Single(record => record.Key == theme.Key);
+            var layer = ContentEditorPresentation
+                .GetFactionTheme(saved)
+                .InterfaceLayers.Single(entry => entry.ID == id);
+            Assert.That(layer.PositionOffset.X, Is.EqualTo(12));
+            Assert.That(layer.PositionOffset.Width, Is.EqualTo(37));
+            Assert.That(layer.Order, Is.Null);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void Render_MissionParticipantPortrait_DraggingPersistsTheRowTemplateLayout(
+            bool resize
+        )
+        {
+            var page = ConfigureInterfaceWindow(
+                ContentEditorContentSections.MissionCreateCategory,
+                new XElement(
+                    "MissionCreate",
+                    new XElement(
+                        "TitleImagePath",
+                        "Pack/Factions/Alliance/Strategy/Messages/Images/advice"
+                    )
+                )
+            );
+            SelectPage(page);
+            var panel = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(item => item.name == "InterfacePanel");
+            panel.value = panel.options.FindIndex(option => option.text == "Agents and decoys");
+            var preview = view.GetComponentInChildren<ContentEditorArtworkWindowPreview>();
+            const string id = "MissionCreateParticipantRow/EntityImage";
+            var targets = preview
+                .GetComponentsInChildren<InterfaceLayerBinding>()
+                .Where(item => item.ID == id)
+                .ToArray();
+            Assert.That(targets.Length, Is.GreaterThan(0));
+            var target = targets[0].GetComponent<ContentEditorArtworkEditTarget>();
+            Assert.That(target.CanResize, Is.True);
+            var rect = (RectTransform)target.transform;
+            Canvas.ForceUpdateCanvases();
+            Vector2 origin = rect.anchoredPosition;
+            Vector2 corner = new(rect.rect.xMax - 1, rect.rect.yMin + 1);
+            Vector2 Screen(Vector2 point) =>
+                RectTransformUtility.WorldToScreenPoint(null, rect.TransformPoint(point));
+            var drag = new PointerEventData(null)
+            {
+                button = PointerEventData.InputButton.Left,
+                pressPosition = Screen(resize ? corner : rect.rect.center),
+            };
+            int width = Mathf.RoundToInt(rect.rect.width);
+            Assert.That(target.BeginMove(drag), Is.True);
+            var changes = target.CompleteMove(new Vector2Int(7, 5));
+            using (project.BeginEdit("Resize participant portraits"))
+                foreach (var change in changes)
+                    project.SetField(
+                        change.Field,
+                        change.Value.ToString(CultureInfo.InvariantCulture)
+                    );
+            var theme = page.RelatedRecords.Single(record => record.Catalog.Faction == "Alliance");
+            var layer = ContentEditorPresentation
+                .GetFactionTheme(theme)
+                .InterfaceLayers.Single(entry => entry.ID == id);
+            if (resize)
+                Assert.That(layer.PositionOffset.Width, Is.EqualTo(width + 7));
+            else
+                Assert.That(layer.PositionOffset.ToVector2Int(), Is.EqualTo(new Vector2Int(7, 5)));
+            InterfaceLayerBinding.Apply(preview.gameObject, null, new[] { layer });
+            Assert.That(
+                targets.All(item =>
+                    Mathf.RoundToInt(((RectTransform)item.transform).rect.width)
+                    == width + (resize ? 7 : 0)
+                ),
+                Is.True
+            );
+            if (!resize)
+                Assert.That(rect.anchoredPosition, Is.EqualTo(origin + new Vector2(7, -5)));
+            Assert.That(project.Undo(), Is.True);
+            Assert.That(
+                ContentEditorPresentation
+                    .GetFactionTheme(
+                        project
+                            .GetCatalogs()
+                            .SelectMany(catalog => catalog.Records)
+                            .Single(record => record.Key == theme.Key)
+                    )
+                    .InterfaceLayers.Any(entry => entry.ID == id),
+                Is.False
+            );
+        }
+
         [TestCase("Close button area", "CloseButtonImage")]
         [TestCase("Mission tab area", "MissionTabButtonImage")]
         [TestCase("Personnel tab area", "PersonnelTabButtonImage")]
@@ -5629,7 +6076,7 @@ namespace Rebellion.Tests.ContentEditor.UI
 
             Assert.That(
                 elements.options.Select(option => option.text),
-                Is.EquivalentTo(
+                Is.SupersetOf(
                     new[]
                     {
                         "Background override",

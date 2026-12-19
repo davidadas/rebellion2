@@ -274,8 +274,6 @@ public sealed class ContentEditorMainMenuPreview
                 artwork.Controls[controlIndex].Resize(width, height);
             else
                 UILayout.ApplySize(targets[slot], width, height);
-            if (targets[slot].name is "Planet" or "Starfield")
-                continue;
             hotspots[slot] ??= CreateHotspot(targets[slot]);
             ContentPackEditorField field = media[slot] ?? placements[slot].XField;
             hotspots[slot]
@@ -406,10 +404,13 @@ public sealed class ContentEditorMainMenuPreview
                 )
             )
                 continue;
-            int candidateDepth =
-                targets[slot].name == "Cockpit"
-                    ? int.MinValue
-                    : hotspot.GetComponent<Graphic>().depth;
+            int candidateDepth = targets[slot].name switch
+            {
+                "Starfield" => int.MinValue,
+                "Cockpit" => int.MinValue + 1,
+                "Planet" => int.MinValue + 2,
+                _ => hotspot.GetComponent<Graphic>().depth,
+            };
             if (best < 0 || candidateDepth > depth)
             {
                 best = slot;

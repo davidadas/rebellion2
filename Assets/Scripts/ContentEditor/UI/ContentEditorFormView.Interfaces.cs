@@ -361,10 +361,12 @@ public sealed partial class ContentEditorFormView
             is { } previous
             ? GetInterfaceElementKey(previous)
             : null;
+        ClearInterfaceLayerFields();
         if (interfaceSelectionOwner != selectedPage.Key)
         {
             interfaceSelectionOwner = selectedPage.Key;
             selectedElement = null;
+            interfacePreviewContext = null;
             interfaceElementIndex = 0;
             interfaceWindowName = null;
             interfacePropertiesOnly = false;
@@ -531,6 +533,7 @@ public sealed partial class ContentEditorFormView
                 interfaceElements = interfaceElements.Append(region.Fields).ToArray();
         }
         PrepareBuiltInButtonArtwork(category);
+        authoredInterfaceElements = interfaceElements;
         if (selectedElement != null)
         {
             int retained = Array.FindIndex(
@@ -641,14 +644,38 @@ public sealed partial class ContentEditorFormView
             inspectorWidth - 8,
             36
         );
+        fieldScroll.SetViewportInset(new Vector2(inspectorX, inspectorTop + 44));
+        if (showPreview)
+            UILayout.SetSourceRect(interfaceCanvas, 4, canvasTop, canvasWidth - 8, canvasHeight);
+        interfaceCanvas.gameObject.SetActive(showPreview);
+        interfaceElementGroup.gameObject.SetActive(columns || interfacePropertiesOnly);
+        interfaceHint.gameObject.SetActive(showPreview);
+        fieldScroll.ScrollArea.ScrollRoot.gameObject.SetActive(columns || interfacePropertiesOnly);
+        UILayout.SetSourceRect(
+            interfaceHint.rectTransform,
+            8,
+            canvasTop + canvasHeight + 4,
+            canvasWidth - 16,
+            30
+        );
+        RefreshInterfacePreview(selectedElement);
+        RenderInterfaceProperties();
+        interfaceElementSelector.LoadSelectedImage();
+        if (!columns && !interfacePropertiesOnly)
+            fieldScroll.SetContentHeight(0);
+    }
+
+    /// <summary>
+    /// Refreshes the element picker with the current preview controls and selection.
+    /// </summary>
+    private void UpdateInterfaceElementOptions()
+    {
         var thumbnails = interfaceElements
             .Select(fields =>
                 (
                     Address: GetInterfaceElementThumbnailAddress(fields)
-                        ?? backgrounds
-                            .FirstOrDefault(binding =>
-                                binding.WindowBackgroundID == GetInterfaceBackgroundID(fields[0])
-                            )
+                        ?? GetInterfaceSharedControl(fields)
+                            ?.Image?.GetComponent<ContentTextureBinding>()
                             ?.Address,
                     Artwork: GetInterfaceElementArtwork(fields),
                     Color: IsSectorBackgroundColor(fields[0])
@@ -683,25 +710,6 @@ public sealed partial class ContentEditorFormView
         interfaceElementSelector.SetValueWithoutNotify(interfaceElementIndex);
         interfaceElementSelector.RefreshShownValue();
         interfaceElementSelector.interactable = interfaceElements.Length > 0;
-        fieldScroll.SetViewportInset(new Vector2(inspectorX, inspectorTop + 44));
-        if (showPreview)
-            UILayout.SetSourceRect(interfaceCanvas, 4, canvasTop, canvasWidth - 8, canvasHeight);
-        interfaceCanvas.gameObject.SetActive(showPreview);
-        interfaceElementGroup.gameObject.SetActive(columns || interfacePropertiesOnly);
-        interfaceHint.gameObject.SetActive(showPreview);
-        fieldScroll.ScrollArea.ScrollRoot.gameObject.SetActive(columns || interfacePropertiesOnly);
-        UILayout.SetSourceRect(
-            interfaceHint.rectTransform,
-            8,
-            canvasTop + canvasHeight + 4,
-            canvasWidth - 16,
-            30
-        );
-        RefreshInterfacePreview();
-        RenderInterfaceProperties();
-        interfaceElementSelector.LoadSelectedImage();
-        if (!columns && !interfacePropertiesOnly)
-            fieldScroll.SetContentHeight(0);
     }
 
     /// <summary>
@@ -819,6 +827,12 @@ public sealed partial class ContentEditorFormView
         IReadOnlyList<string> windows = selectedPage.InterfaceCategory switch
         {
             "Planet sector" => new[] { "SectorPreview" },
+            ContentEditorContentSections.MissionCreateCategory => new[]
+            {
+                ContentEditorArtworkWindowPreview.MissionCreateWindowName,
+                ContentEditorArtworkWindowPreview.MissionChoicesPanel,
+                ContentEditorArtworkWindowPreview.MissionParticipantsPanel,
+            },
             ContentEditorContentSections.GalacticInformationDisplayCategory
                 when GetInterfaceTheme()
                     ?.Element.Element(nameof(FactionTheme.GalacticInformationDisplay))
@@ -873,11 +887,18 @@ public sealed partial class ContentEditorFormView
     /// <returns>The control's readable name.</returns>
     private string GetInterfaceElementName(ContentPackEditorField[] fields)
     {
+        if (
+            fields[0].Container != null
+            && layerCaptions.TryGetValue(fields[0].Container, out var layer)
+        )
+            return layer.Caption;
         InterfaceSharedControl shared = GetInterfaceSharedControl(fields);
         if (shared != null)
             return shared.Caption + " (shared)";
         if (GetButtonArtworkAddress(fields[0]) != null)
-            return buttonArtworkControls.Find(control => control.Element == fields)?.Button.Caption
+            return buttonArtworkControls
+                    .Find(control => control.Element[0] == fields[0])
+                    ?.Button.Caption
                 ?? fields[0].Caption;
         XElement element = fields[0].Container;
         if (IsFinderBackground(fields[0]))
@@ -981,7 +1002,7 @@ public sealed partial class ContentEditorFormView
             .Artwork
         ?? GetInterfaceSharedControl(fields)?.Image
         ?? buttonArtworkControls
-            .Find(control => control.Element == fields)
+            .Find(control => control.Element[0] == fields[0])
             ?.Images.FirstOrDefault();
 
     /// <summary>
@@ -1033,8 +1054,13 @@ public sealed partial class ContentEditorFormView
     /// </summary>
     /// <param name="fields">The settings belonging to the control.</param>
     /// <returns>The control's path relative to its owning record.</returns>
-    private static string GetInterfaceElementKey(ContentPackEditorField[] fields)
+    private string GetInterfaceElementKey(ContentPackEditorField[] fields)
     {
+        if (
+            fields[0].Container != null
+            && layerCaptions.TryGetValue(fields[0].Container, out var layer)
+        )
+            return layer.ID;
         if (IsFinderFactionTab(fields[0]))
             return nameof(FinderWindowTheme.SystemsButton) + "/" + fields[0].Record.Key;
         if (GetInterfaceBackgroundID(fields[0]) is string background)
@@ -1052,7 +1078,7 @@ public sealed partial class ContentEditorFormView
             field.ContainerType == typeof(SourceRectLayout)
             && field.MemberName == nameof(SourceRectLayout.X)
         );
-        if (rectangle != null)
+        if (rectangle != null && !layerCaptions.ContainsKey(rectangle.Container))
             return "Layout/" + rectangle.Container.Name.LocalName;
         if (
             fields[0].Record.Kind == "ContentPack"
@@ -1109,7 +1135,8 @@ public sealed partial class ContentEditorFormView
     /// <summary>
     /// Refreshes the canvas while keeping the selected property's controls and drafts intact.
     /// </summary>
-    private void RefreshInterfacePreview()
+    /// <param name="retainedKey">The control to keep selected while rebuilding the element list.</param>
+    private void RefreshInterfacePreview(string retainedKey = null)
     {
         ContentPackEditorRecord theme = GetInterfaceTheme();
         if ((theme == null && !IsPackInterface) || !interfaceWorkspace.gameObject.activeSelf)
@@ -1125,12 +1152,25 @@ public sealed partial class ContentEditorFormView
         ContentPackEditorField selected = interfaceElements
             .ElementAtOrDefault(interfaceElementIndex)
             ?.FirstOrDefault();
+        if (selected != null)
+        {
+            retainedKey ??= GetInterfaceElementKey(interfaceElements[interfaceElementIndex]);
+            if (
+                selected.Container != null && layerCaptions.ContainsKey(selected.Container)
+                || retainedKey != GetInterfaceElementKey(interfaceElements[interfaceElementIndex])
+                    && interfacePreviewContext != null
+            )
+                selected = interfacePreviewContext;
+            else
+                interfacePreviewContext = selected;
+        }
         string category = selectedPage.InterfaceCategory;
-        if (interfaceElements.Length == 0)
+        if (interfaceElements.Length == 0 && interfaceWindowName == "Artwork")
         {
             artworkWindowPreview.Clear();
             artworkSectorPreview.Clear();
             interfaceAssetPreview.gameObject.SetActive(false);
+            UpdateInterfaceElementOptions();
             interfaceHint.text = "No artwork settings for this faction.";
             return;
         }
@@ -1167,15 +1207,6 @@ public sealed partial class ContentEditorFormView
                 ),
                 assets
             );
-            int colorOption = Array.FindIndex(
-                interfaceElements,
-                element => IsSectorBackgroundColor(element[0])
-            );
-            if (colorOption >= 0)
-            {
-                interfaceElementSelector.options[colorOption].color = GetSectorBackgroundColor();
-                interfaceElementSelector.RefreshShownValue();
-            }
             ContentPackEditorRecord sample = GetInterfacePreviewSector(catalogs);
             if (sample != null)
                 artworkSectorPreview.Render(
@@ -1274,6 +1305,29 @@ public sealed partial class ContentEditorFormView
         if (sector || window)
         {
             ApplyInterfaceLayerOverrides(interfaceCanvas.gameObject, theme);
+            Transform surface = sector
+                ? artworkSectorPreview.transform
+                : artworkWindowPreview.transform.Find(
+                    ContentEditorArtworkWindowPreview.GetPreviewWindowName(interfaceWindowName)
+                );
+            BindRemainingInterfaceControls(
+                surface,
+                IsPackInterface ? GetInterfaceLayerManifest() : theme
+            );
+            int retained = Array.FindIndex(
+                interfaceElements,
+                element => GetInterfaceElementKey(element) == retainedKey
+            );
+            interfaceElementIndex = Mathf.Clamp(
+                retained >= 0 ? retained : interfaceElementIndex,
+                0,
+                Math.Max(0, interfaceElements.Length - 1)
+            );
+            if (interfaceElements.Length == 0)
+            {
+                UpdateInterfaceElementOptions();
+                return;
+            }
             ContentPackEditorField[] edited = interfaceElements[interfaceElementIndex];
             bool layoutSelected =
                 window
@@ -1291,9 +1345,9 @@ public sealed partial class ContentEditorFormView
                 );
             }
         }
+        UpdateInterfaceElementOptions();
         interfaceHint.text =
-            sector ? "Select an element to edit its artwork or placement."
-            : window ? "Select a control. Scroll to zoom; drag empty space to pan."
+            sector || window ? "Drag a control to move it. Drag an edge or corner to resize."
             : theme == null ? "Select an element to edit shared artwork."
             : GetInterfaceScopeName(theme) + " artwork · choose an element to inspect.";
     }
@@ -1366,6 +1420,17 @@ public sealed partial class ContentEditorFormView
             region.Fields.Any(field => fields.Any(candidate => SameField(field, candidate)))
         );
         ContentPackEditorField[] regionFields = selectedRegion.Fields;
+        if (
+            regionFields == null
+            && fields.Any(field =>
+                field.Container != null && layerCaptions.ContainsKey(field.Container)
+            )
+        )
+            regionFields = fields
+                .Where(field =>
+                    field.Container != null && layerCaptions.ContainsKey(field.Container)
+                )
+                .ToArray();
         bool region = regionFields != null;
         bool statusWindow = selectedPage.InterfaceCategory == "Status window";
         if (statusWindow)
@@ -1541,7 +1606,7 @@ public sealed partial class ContentEditorFormView
             && sharedControl == null
             && !(statusWindow && region)
             && !buttonArtworkControls.Any(control =>
-                control.Element == fields
+                control.Element[0] == fields[0]
                 && control.Images.Any(image => image.gameObject.activeInHierarchy)
             )
             && !fields.Any(field => rendered.Any(candidate => SameField(field, candidate)))
@@ -1767,10 +1832,28 @@ public sealed partial class ContentEditorFormView
             _ => interfaceWindowName,
         };
         if (
-            buttonArtworkControls.Find(control => control.Element == interfaceElements[index]) is
+            buttonArtworkControls.Find(control =>
+                control.Element[0] == interfaceElements[index][0]
+            ) is
             { } button
         )
             nextPanel = GetBuiltInButtonPanel(button.Button, nextPanel);
+        if (
+            selectedPage.InterfaceCategory == ContentEditorContentSections.MissionCreateCategory
+            && layerCaptions.TryGetValue(interfaceElements[index][0].Container, out var layer)
+        )
+        {
+            var control = artworkWindowPreview
+                .GetComponentsInChildren<InterfaceLayerBinding>(true)
+                .FirstOrDefault(binding => binding.ID == layer.ID);
+            if (control != null)
+            {
+                if (control.GetComponentInParent<MissionParticipantRowView>(true) != null)
+                    nextPanel = ContentEditorArtworkWindowPreview.MissionParticipantsPanel;
+                else if (control.GetComponentInParent<StrategyDropdownItemView>(true) != null)
+                    nextPanel = ContentEditorArtworkWindowPreview.MissionChoicesPanel;
+            }
+        }
         if (nextPanel != interfaceWindowName)
         {
             interfaceWindowName = nextPanel;
@@ -1784,7 +1867,11 @@ public sealed partial class ContentEditorFormView
             string background = GetInterfaceBackgroundID(interfaceElements[index][0]);
             if (background != null && GetInterfacePanels().Contains(background))
                 interfaceWindowName = background;
-            else if (background == null && selectedPage.InterfaceCategory == "Encyclopedia")
+            else if (
+                background == null
+                && !layerCaptions.ContainsKey(interfaceElements[index][0].Container)
+                && selectedPage.InterfaceCategory == "Encyclopedia"
+            )
                 interfaceWindowName =
                     ContentEditorArtworkWindowPreview.EncyclopediaDetailWindowName;
             interfaceWindowSelector.SetValueWithoutNotify(
@@ -2904,6 +2991,13 @@ public sealed partial class ContentEditorFormView
         artworkWindowPreview.SetPlayback(strategyPreviewPlaying);
         ApplyInterfaceLayerOverrides(artworkWindowPreview.gameObject, theme);
 
+        ClearInterfaceLayerFields();
+        var extraControls = BindLayerControls(
+                artworkWindowPreview.transform.Find("StrategyView"),
+                theme,
+                new()
+            )
+            .ToArray();
         var targets =
             artworkWindowPreview.GetComponentsInChildren<ContentEditorArtworkEditTarget>();
         var artwork = targets
@@ -2936,7 +3030,12 @@ public sealed partial class ContentEditorFormView
                 null,
                 layerTarget: (RectTransform)target.transform
             ));
-        PlaceScreenArtworkRows(rows.Concat(counters), top, width, ref label);
+        var additional = extraControls.Select(control => new InterfaceArtworkRow(
+            layerCaptions[control.Bounds[0].Container].Caption,
+            layerTarget: (RectTransform)control.Layer.transform,
+            bounds: control.Bounds
+        ));
+        PlaceScreenArtworkRows(rows.Concat(counters).Concat(additional), top, width, ref label);
     }
 
     /// <summary>
@@ -3222,6 +3321,7 @@ public sealed partial class ContentEditorFormView
         public IReadOnlyList<string> Sections { get; }
         public string BuiltInAddress { get; }
         public RectTransform LayerTarget { get; }
+        public ContentPackEditorField[] Bounds { get; }
 
         /// <summary>
         /// Defines one authored asset slot or read-only preview.
@@ -3234,6 +3334,7 @@ public sealed partial class ContentEditorFormView
         /// <param name="sections">The group headings above the slot.</param>
         /// <param name="builtInAddress">The default file available for preview.</param>
         /// <param name="layerTarget">The visible control organized by the draw-order setting.</param>
+        /// <param name="bounds">The position and size of a control without a dedicated layout setting.</param>
         public InterfaceArtworkRow(
             string caption,
             ContentPackEditorField field = null,
@@ -3242,7 +3343,8 @@ public sealed partial class ContentEditorFormView
             Texture2D stockTexture = null,
             IReadOnlyList<string> sections = null,
             string builtInAddress = null,
-            RectTransform layerTarget = null
+            RectTransform layerTarget = null,
+            ContentPackEditorField[] bounds = null
         )
         {
             Caption = caption;
@@ -3253,6 +3355,7 @@ public sealed partial class ContentEditorFormView
             StockTexture = stockTexture;
             Sections = sections ?? Array.Empty<string>();
             LayerTarget = layerTarget ?? liveGraphic?.rectTransform;
+            Bounds = bounds;
         }
     }
 
@@ -3288,6 +3391,12 @@ public sealed partial class ContentEditorFormView
             && row.LayerTarget.TryGetComponent(out InterfaceLayerBinding binding)
                 ? GetInterfaceLayerField(layerOwner, binding)
                 : null;
+        if (row.Bounds != null)
+        {
+            artworkFieldTops[row.Bounds[0].XmlElement] = y;
+            foreach (ContentPackEditorField coordinate in row.Bounds)
+                y += PlaceField(coordinate, fieldIndex++, 4, y, width - 8, 132) + 4;
+        }
         if (field == null && drawOrder != null)
             return y + PlaceField(drawOrder, fieldIndex++, 4, y, width - 8, 132) + 12;
 

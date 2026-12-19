@@ -8063,16 +8063,15 @@ public static class StrategyViewPrefabBuilder
         bool includeWindowControls = false
     )
     {
-        PlanetSectorPlanetView template = CreatePlanetSectorPlanetObject()
-            .GetComponent<PlanetSectorPlanetView>();
-        GameObject window = CreatePlanetSectorWindowObject("SectorPreview", template);
+        PlanetSectorPlanetView planetPrefab = LoadPrefabComponent<PlanetSectorPlanetView>(
+            _planetSectorPlanetPrefabPath
+        );
+        GameObject window = CreatePlanetSectorWindowObject("SectorPreview", planetPrefab);
         window.transform.SetParent(parent, false);
         InterfaceLayerPrefabBuilder.BindChildren(
             window.transform,
             Path.GetFileNameWithoutExtension(_planetSectorWindowPrefabPath)
         );
-        template.transform.SetParent(window.transform, false);
-        template.gameObject.SetActive(false);
         Object.DestroyImmediate(window.GetComponent<UIWindow>());
         if (!includeWindowControls)
         {
@@ -8102,7 +8101,9 @@ public static class StrategyViewPrefabBuilder
             _planetWindowWidth,
             _planetWindowHeight
         );
-        CreateBlackWindowUnderlay(shell.transform, _planetWindowWidth, _planetWindowHeight);
+        RawImage backdrop = shell.AddComponent<RawImage>();
+        backdrop.color = Color.black;
+        backdrop.raycastTarget = false;
         (RawImage _, TextMeshProUGUI caption) = CreatePlanetWindowHeader(
             shell.GetComponent<UIWindow>(),
             _planetWindowWidth,
@@ -8612,7 +8613,10 @@ public static class StrategyViewPrefabBuilder
 
         AssignReference(view, "sectorNameTextField", sectorNameTextField);
         AssignReference(view, "planetsRoot", planets.GetComponent<RectTransform>());
-        AssignReference(view, "planetPrefab", planetPrefab);
+        GameObject template = (GameObject)
+            PrefabUtility.InstantiatePrefab(planetPrefab.gameObject, window.transform);
+        template.SetActive(false);
+        AssignReference(view, "planetPrefab", template.GetComponent<PlanetSectorPlanetView>());
         AssignFloat(view, "sectorCoordinateRange", _sectorCoordinateRange);
         AssignFloat(view, "sectorCoordinateScaleX", _sectorCoordinateScaleX);
         AssignFloat(view, "sectorCoordinateScaleY", _sectorCoordinateScaleY);

@@ -54,6 +54,8 @@ public sealed class ContentEditorArtworkEditTarget
     private bool editorSelected;
     private bool guidesVisible = true;
 
+    private bool positionsUseTopLeft;
+    private InterfaceLayerBinding draggedLayer;
     private bool moving;
     private Vector2 movementOrigin;
     private Vector2 sizeOrigin;
@@ -87,6 +89,11 @@ public sealed class ContentEditorArtworkEditTarget
     /// Gets whether this image has authored source coordinates that can be moved.
     /// </summary>
     internal bool CanMove => placements.Count > 0;
+    internal bool CanResize => dimensions != null;
+
+    internal bool IsLayerPlacement => positionsUseTopLeft;
+    internal bool IsTextPlacement => placementText != null;
+    internal bool HasSeparateHitArea => interactionArea != null;
 
     internal bool IsEditorSelected => editorSelected;
 
@@ -192,7 +199,7 @@ public sealed class ContentEditorArtworkEditTarget
         if (releasedValue == null && hoverValue == null && placementBindings?.Count is not > 0)
             throw new ArgumentNullException(nameof(releasedValue));
         Graphic graphic = GetComponent<Graphic>();
-        if (graphic == null)
+        if (graphic == null && placementBindings?.Count is not > 0)
             throw new InvalidOperationException("An artwork binding requires a Graphic component.");
 
         UnbindTextGeometry();
@@ -204,15 +211,20 @@ public sealed class ContentEditorArtworkEditTarget
                 ? null
                 : onOpened ?? throw new ArgumentNullException(nameof(onOpened));
         RawImage image = graphic as RawImage;
-        originalRaycastTarget ??= graphic.raycastTarget;
-        graphic.raycastTarget = true;
+        if (graphic != null)
+        {
+            originalRaycastTarget ??= graphic.raycastTarget;
+            graphic.raycastTarget = true;
+        }
         releasedTexture = image?.texture;
         hoverTexture = previewHoverTexture;
         interactionArea = pointerInteractionArea;
         this.requiresPress = requiresPress;
         placements = placementBindings ?? Array.Empty<ContentEditorArtworkPlacement>();
         movementBounds = bounds;
-        dimensions = placements.Count == 1 ? placements[0].Size : null;
+        dimensions = placements
+            .Select(position => position.Size)
+            .FirstOrDefault(size => size != null);
         placementOrigins = Array.Empty<Vector2Int>();
         moving = false;
         CalculateFrameAnchors(image, releasedContentBounds, out frameAnchorMin, out frameAnchorMax);
@@ -249,10 +261,12 @@ public sealed class ContentEditorArtworkEditTarget
     /// <param name="placement">The control's editable position.</param>
     /// <param name="onOpened">Opens the position fields when the control has no artwork fields.</param>
     /// <param name="size">The control's editable width and height, when supported.</param>
+    /// <param name="useTopLeft">Whether the saved coordinates describe the top-left corner rather than the pivot.</param>
     internal void BindControlPlacement(
         ContentEditorArtworkPlacement placement,
         Action<ContentPackEditorField> onOpened,
-        ContentEditorArtworkPlacement size = null
+        ContentEditorArtworkPlacement size = null,
+        bool useTopLeft = false
     )
     {
         if (Field == null)
@@ -268,7 +282,30 @@ public sealed class ContentEditorArtworkEditTarget
         else
             placements = new[] { placement };
         dimensions = size;
+        positionsUseTopLeft = useTopLeft;
         IsContentRegion = true;
+    }
+
+    /// <summary>
+    /// Gives another instance of a pooled control the same layout and inspector selection.
+    /// </summary>
+    /// <param name="source">The bound instance of this control.</param>
+    /// <param name="onOpened">Opens the selected element in the inspector.</param>
+    internal void BindRepeatedPlacement(
+        ContentEditorArtworkEditTarget source,
+        Action<ContentPackEditorField> onOpened
+    )
+    {
+        if (Field == null)
+        {
+            var field = source.Field ?? source.placements[0].XField;
+            Bind(field, field, onOpened, default, default, null, source.placements);
+        }
+        else
+            placements = source.placements;
+        dimensions = source.dimensions;
+        positionsUseTopLeft = source.positionsUseTopLeft;
+        IsContentRegion = source.IsContentRegion;
     }
 
     /// <summary>
@@ -373,7 +410,17 @@ public sealed class ContentEditorArtworkEditTarget
                     pointer.pressEventCamera ?? pointer.enterEventCamera
                 );
         dragPlacements =
-            resizeEdges == Vector2Int.zero ? placements : new[] { placements[0], dimensions };
+            resizeEdges == Vector2Int.zero
+                ? placements
+                : placements
+                    .Concat(
+                        placements
+                            .Select(position => position.Size)
+                            .Append(dimensions)
+                            .Where(size => size != null)
+                            .Distinct()
+                    )
+                    .ToArray();
         dragTarget = target ?? (RectTransform)transform;
         visibleSizeOrigin = Vector2Int.RoundToInt(dragTarget.rect.size);
         List<Vector2Int> origins = new(dragPlacements.Count);
@@ -408,6 +455,8 @@ public sealed class ContentEditorArtworkEditTarget
         previewDelta = Vector2Int.zero;
         previewAspectLocked = false;
         moving = true;
+        draggedLayer = dragTarget.GetComponent<InterfaceLayerBinding>();
+        draggedLayer?.SetPreviewDragging(true);
         return true;
     }
 
@@ -458,18 +507,22 @@ public sealed class ContentEditorArtworkEditTarget
                 ContentEditorArtworkPlacement placement = dragPlacements[index];
                 Vector2Int origin = placementOrigins[index];
                 Vector2Int offset =
-                    placement == dimensions ? size : GetAnchorOffset(position, size);
+                    !placements.Contains(placement) ? Vector2Int.Max(Vector2Int.one - origin, size)
+                    : positionsUseTopLeft ? position
+                    : GetAnchorOffset(position, size);
                 if (resizeEdges == Vector2Int.zero || offset.x != 0)
                     AddPlacementChange(changes, placement.XField, checked(origin.x + offset.x));
                 if (resizeEdges == Vector2Int.zero || offset.y != 0)
                     AddPlacementChange(changes, placement.YField, checked(origin.y + offset.y));
             }
         }
-        if (resizeEdges != Vector2Int.zero)
+        if (resizeEdges != Vector2Int.zero || positionsUseTopLeft)
             CancelMove();
         else
         {
             moving = false;
+            draggedLayer?.SetPreviewDragging(false);
+            draggedLayer = null;
             placementOrigins = Array.Empty<Vector2Int>();
         }
         return changes;
@@ -716,6 +769,8 @@ public sealed class ContentEditorArtworkEditTarget
             if (dimensions != null)
                 dragTarget.sizeDelta = sizeOrigin;
         }
+        draggedLayer?.SetPreviewDragging(false);
+        draggedLayer = null;
         moving = false;
         placementOrigins = Array.Empty<Vector2Int>();
     }
@@ -934,16 +989,52 @@ public sealed class ContentEditorArtworkEditTarget
     /// <returns>True when either the artwork or its grab area contains the point.</returns>
     internal bool TryHitScreenPoint(Vector2 position, Camera camera, out bool onArtwork)
     {
+        if (
+            IsLayerPlacement
+            && !IsSelectedForPlacement
+            && GetComponent<Graphic>() is { } graphic
+            && (
+                !graphic.enabled
+                || graphic.color.a <= 0f
+                || graphic is RawImage { texture: null }
+                || graphic is TMP_Text text && string.IsNullOrWhiteSpace(text.text)
+            )
+        )
+        {
+            onArtwork = false;
+            return false;
+        }
         onArtwork = ContainsArtworkPoint(position, camera);
-        return onArtwork
-            || (
-                interactionArea != null
-                && RectTransformUtility.RectangleContainsScreenPoint(
+        if (
+            !onArtwork
+            && (
+                interactionArea == null
+                || !RectTransformUtility.RectangleContainsScreenPoint(
                     interactionArea,
                     position,
                     camera
                 )
-            );
+            )
+        )
+            return false;
+        for (Transform parent = transform.parent; parent != null; parent = parent.parent)
+        {
+            if (
+                parent.TryGetComponent<ContentEditorArtworkWindowPreview>(out _)
+                || parent.TryGetComponent<ContentEditorSectorPreview>(out _)
+            )
+                break;
+            if (
+                parent.TryGetComponent(out RectMask2D mask)
+                && mask.isActiveAndEnabled
+                && !mask.IsRaycastLocationValid(position, camera)
+            )
+            {
+                onArtwork = false;
+                return false;
+            }
+        }
+        return true;
     }
 
     /// <summary>
@@ -1013,6 +1104,7 @@ public sealed class ContentEditorArtworkEditTarget
         selectionOnly = false;
         editorSelected = false;
         IsContentRegion = false;
+        positionsUseTopLeft = false;
         opened = null;
         placements = Array.Empty<ContentEditorArtworkPlacement>();
         dimensions = null;

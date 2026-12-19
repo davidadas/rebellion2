@@ -59,6 +59,35 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.PlanetSector
         }
 
         [Test]
+        public void Render_PlanetsCreatedAfterTheWindowIsThemed_UseTheEditedPlanetImageSize()
+        {
+            var layer = new InterfaceLayer
+            {
+                ID = "PlanetSectorPlanet/PlanetImage",
+                PositionOffset = new SourcePointLayout { Width = 23, Height = 17 },
+            };
+            InterfaceLayerBinding.Apply(_rootObject, new[] { layer });
+            _view.Render(
+                new PlanetSectorWindowRenderData(
+                    "Sesswenna",
+                    new[]
+                    {
+                        CreatePlanet(0, Vector2Int.zero, "Coruscant"),
+                        CreatePlanet(1, new Vector2Int(100, 80), "Corellia"),
+                    }
+                )
+            );
+            Canvas.ForceUpdateCanvases();
+            var planets = GetPlanetViews();
+            Assert.That(planets, Has.Count.EqualTo(2));
+            foreach (var planet in planets)
+                Assert.That(
+                    GetPlanetField<RawImage>(planet, "planetImage").rectTransform.rect.size,
+                    Is.EqualTo(new Vector2(23, 17))
+                );
+        }
+
+        [Test]
         public void Render_MultiplePlanets_AppliesTitleProjectionAndStableViewNames()
         {
             PlanetSectorPlanetRenderData first = CreatePlanet(0, new Vector2Int(0, 0), "Coruscant");

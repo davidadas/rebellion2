@@ -3,7 +3,7 @@ using Rebellion.Util.Serialization;
 using UnityEngine;
 
 /// <summary>
-/// Changes the draw order of one authored control within its existing parent.
+/// Overrides the placement or draw order of a control within its existing parent.
 /// </summary>
 [PersistableObject]
 public sealed class InterfaceLayer
@@ -12,7 +12,15 @@ public sealed class InterfaceLayer
     [XmlAttribute]
     public string ID { get; set; }
 
-    public int Order { get; set; }
+    public int? Order { get; set; }
+
+    public SourcePointLayout PositionOffset { get; set; }
+
+    /// <summary>
+    /// Keeps the inherited draw order when a mod changes only placement.
+    /// </summary>
+    /// <returns>Whether an order is specified.</returns>
+    public bool ShouldSerializeOrder() => Order.HasValue;
 }
 
 /// <summary>

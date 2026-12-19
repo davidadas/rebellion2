@@ -486,7 +486,8 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
         {
             MissionCreateWindowTheme windowTheme = theme.StrategyWindows?.MissionCreate;
             MissionCreateWindowTab activeTab =
-                selectedField?.Container?.Element(nameof(WindowBackgroundArtwork.ID))?.Value
+                previewPanel == ContentEditorArtworkWindowPreview.MissionParticipantsPanel
+                || selectedField?.Container?.Element(nameof(WindowBackgroundArtwork.ID))?.Value
                     == MissionCreateWindowView.PersonnelBackgroundID
                 || selectedField?.MemberName
                     is nameof(MissionCreateWindowTheme.AgentsHeaderImagePath)
@@ -517,8 +518,9 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
                     0,
                     0,
                     activeTab,
-                    selectedField?.Container?.Name.LocalName
-                        == nameof(MissionCreateWindowLayout.MissionDropdownArea),
+                    previewPanel == ContentEditorArtworkWindowPreview.MissionChoicesPanel
+                        || selectedField?.Container?.Name.LocalName
+                            == nameof(MissionCreateWindowLayout.MissionDropdownArea),
                     !showDisabled,
                     GetTexture(assets, windowTheme?.TitleImagePath) ?? title,
                     "Diplomatic mission",
@@ -1074,15 +1076,10 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
         GalaxyBackground factionBackground = theme.GalaxyBackground;
         PlanetIcons icons = factionBackground?.PlanetIcons;
         Texture2D backgroundTexture = GetTexture(assets, mapBackground?.ImagePath);
-        RectInt? backgroundBounds =
-            backgroundTexture == null
-                ? null
-                : new RectInt(
-                    mapBackground?.SourcePosition?.X ?? 0,
-                    mapBackground?.SourcePosition?.Y ?? 0,
-                    UILayout.ToSourceUnits(backgroundTexture.width),
-                    UILayout.ToSourceUnits(backgroundTexture.height)
-                );
+        RectInt? backgroundBounds = GalaxyMapProjector.GetBackgroundBounds(
+            backgroundTexture,
+            mapBackground?.SourcePosition
+        );
         Texture2D headquarters = GetTexture(
             assets,
             theme.PlanetOverlayTheme?.GalaxyHeadquartersImagePath
