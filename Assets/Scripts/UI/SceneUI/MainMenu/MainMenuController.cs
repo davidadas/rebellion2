@@ -18,7 +18,7 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
     private const string _selectSfxPath = "Application/MainMenu/Audio/select";
     private const string _factionSelectSfxPath = "Application/MainMenu/Audio/faction-select";
     private const string _departureSfxPath = "Application/MainMenu/Audio/hyperspace-departure";
-    private const float _takeoffDelay = 0.5f;
+    private const double _takeoffDelay = 0.2;
 
     [SerializeField]
     private MainMenuView view;

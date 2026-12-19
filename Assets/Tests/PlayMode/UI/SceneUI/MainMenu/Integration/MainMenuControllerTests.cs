@@ -84,13 +84,13 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu.Integration
         }
 
         [UnityTest]
-        public IEnumerator StartGameRequested_FactionSelected_TakesOffAfterHalfASecond()
+        public IEnumerator StartGameRequested_FactionSelected_TakesOffAfter200Milliseconds()
         {
             Transform camera = _gameObject.transform.Find("PlanetRig/Camera");
             Vector3 position = camera.localPosition;
             Quaternion rotation = camera.localRotation;
             string factionId = TestContent.Pack.Scenario.PlayableFactionIDs[0];
-            double takeoffTime = Time.unscaledTimeAsDouble + 0.5;
+            double takeoffTime = Time.unscaledTimeAsDouble + 0.2;
             _view.GetFactionButton(factionId).GetComponent<Button>().onClick.Invoke();
 
             while (Time.unscaledTimeAsDouble < takeoffTime)
