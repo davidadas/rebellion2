@@ -82,6 +82,10 @@ namespace Rebellion.AI.Planners
             (string ProducerPlanetId, string DestinationId, string ProductTypeId, int Quantity),
             int
         > _reinforcementArrivalTicks = new();
+        private readonly Dictionary<
+            (Planet Producer, ManufacturingType Type, int ConstructionCost, int Quantity),
+            int
+        > _reinforcementCompletionTicks = new();
 
         /// <summary>
         /// Returns production proposals for the current AI turn.
@@ -976,6 +980,7 @@ namespace Rebellion.AI.Planners
             _fleetHasTorpedoStarfighters.Clear();
             _hullBuildEligibility.Clear();
             _reinforcementArrivalTicks.Clear();
+            _reinforcementCompletionTicks.Clear();
         }
 
         /// <summary>
@@ -1013,12 +1018,7 @@ namespace Rebellion.AI.Planners
             List<AIProposal> proposals
         )
         {
-            if (
-                demand.Kind
-                is AIProductionDemandKind.FleetCapitalShip
-                    or AIProductionDemandKind.FleetSeedCapitalShip
-                    or AIProductionDemandKind.ColonizationFleetSeedCapitalShip
-            )
+            if (IsFleetCapitalShipDemand(demand))
             {
                 AddFleetCapitalShipProposal(context, demand, proposals);
                 return;
@@ -1188,14 +1188,6 @@ namespace Rebellion.AI.Planners
                 Planet producer in FindProducerPlanets(context, demand, preferred.GetReference(), 1)
             )
             {
-                if (
-                    producer
-                        .GetManufacturingQueue()
-                        .TryGetValue(ManufacturingType.Ship, out List<IManufacturable> queue)
-                    && queue.Any(item => item?.IsManufacturingComplete() == false)
-                )
-                    continue;
-
                 Technology product = CanBuildCapitalShip(
                     context,
                     producer,
@@ -1265,15 +1257,7 @@ namespace Rebellion.AI.Planners
         {
             IManufacturable hull = technology.GetReference();
             return FindProducerPlanets(context, demand, hull, 1)
-                .Where(producer =>
-                    CanBuildCapitalShip(context, producer, hull)
-                    && (
-                        !producer
-                            .GetManufacturingQueue()
-                            .TryGetValue(ManufacturingType.Ship, out var queue)
-                        || queue.All(item => item?.IsManufacturingComplete() != false)
-                    )
-                )
+                .Where(producer => CanBuildCapitalShip(context, producer, hull))
                 .Select(producer => new AIManufactureProposal(
                     demand.WithQuantity(1),
                     producer,
@@ -1942,6 +1926,17 @@ namespace Rebellion.AI.Planners
         }
 
         /// <summary>
+        /// Checks if a fleet order needs an idle capital ship producer.
+        /// </summary>
+        /// <param name="demand">The production demand being planned.</param>
+        /// <returns>True when the demand requires one available capital ship.</returns>
+        private static bool IsFleetCapitalShipDemand(AIProductionDemand demand) =>
+            demand.Kind
+                is AIProductionDemandKind.FleetCapitalShip
+                    or AIProductionDemandKind.FleetSeedCapitalShip
+                    or AIProductionDemandKind.ColonizationFleetSeedCapitalShip;
+
+        /// <summary>
         /// Returns the comparable production or defensive capability of a building.
         /// </summary>
         /// <param name="config">AI selection configuration.</param>
@@ -2520,6 +2515,7 @@ namespace Rebellion.AI.Planners
             if (_producerPlanets.TryGetValue(key, out List<Planet> producers))
                 return producers;
 
+            bool requiresIdleShipyard = IsFleetCapitalShipDemand(demand);
             IEnumerable<Planet> eligibleProducers = context.Assessment.OwnedPlanets.Where(planet =>
                 demand.UsesIdleShipyardCapacity
                 || demand.Kind == AIProductionDemandKind.IdleSpecialForces
@@ -2533,6 +2529,13 @@ namespace Rebellion.AI.Planners
             );
             eligibleProducers = eligibleProducers.Where(producer =>
                 CanUseProducerForDemand(context, producer, demand)
+                && (
+                    !requiresIdleShipyard
+                    || !producer
+                        .GetManufacturingQueue()
+                        .TryGetValue(ManufacturingType.Ship, out var queue)
+                    || queue.All(item => item?.IsManufacturingComplete() != false)
+                )
                 && (
                     !demand.IsProductionFiller
                     || ManufacturingQueries.GetManufacturingOrder(
@@ -2622,9 +2625,27 @@ namespace Rebellion.AI.Planners
             if (_reinforcementArrivalTicks.TryGetValue(key, out int cachedTicks))
                 return cachedTicks;
 
-            int manufacturingTicks =
-                ManufacturingQueries.EstimateAppendedCompletionTicks(producer, product, quantity)
-                ?? int.MaxValue;
+            var completionKey = (
+                producer,
+                product.GetManufacturingType(),
+                product.GetConstructionCost(),
+                quantity
+            );
+            if (
+                !_reinforcementCompletionTicks.TryGetValue(
+                    completionKey,
+                    out int manufacturingTicks
+                )
+            )
+            {
+                manufacturingTicks =
+                    ManufacturingQueries.EstimateAppendedCompletionTicks(
+                        producer,
+                        product,
+                        quantity
+                    ) ?? int.MaxValue;
+                _reinforcementCompletionTicks.Add(completionKey, manufacturingTicks);
+            }
             if (manufacturingTicks == int.MaxValue || context.MovementQueries == null)
                 return CacheReinforcementArrival(key, int.MaxValue);
 
@@ -2749,15 +2770,18 @@ namespace Rebellion.AI.Planners
             if (planet == null)
                 return false;
 
-            return planet.IsColonized
-                && !planet.IsDestroyed
-                && (
-                    planet.GetAvailableManufacturingCapacity(manufacturingType) > 0
-                    || context.Assessment.GetReplaceableManufacturingOrder(
-                        planet,
-                        manufacturingType
-                    ) != null
-                );
+            if (!planet.IsColonized || planet.IsDestroyed)
+                return false;
+
+            int queued = planet
+                .GetManufacturingQueue()
+                .TryGetValue(manufacturingType, out var queue)
+                ? queue.Count
+                : 0;
+            return context.Assessment.GetPlanetProductionFacilityCount(planet, manufacturingType)
+                    > queued
+                || context.Assessment.GetReplaceableManufacturingOrder(planet, manufacturingType)
+                    != null;
         }
 
         /// <summary>

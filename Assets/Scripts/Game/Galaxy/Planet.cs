@@ -873,7 +873,7 @@ namespace Rebellion.Game.Galaxy
                 return 0;
             }
 
-            return GetProductionFacilities(type).Count;
+            return GetProductionFacilityCount(type);
         }
 
         /// <summary>
@@ -883,7 +883,14 @@ namespace Rebellion.Game.Galaxy
         /// <returns>The number of active production facilities.</returns>
         public int GetProductionFacilityCount(ManufacturingType type)
         {
-            return GetProductionFacilities(type).Count;
+            if (IsDestroyed)
+                return 0;
+
+            int count = 0;
+            foreach (Building building in _buildings)
+                if (IsActiveProductionFacility(building, type))
+                    count++;
+            return count;
         }
 
         /// <summary>
@@ -897,15 +904,22 @@ namespace Rebellion.Game.Galaxy
                 return new List<Building>();
 
             return _buildings
-                .Where(building =>
-                    building.GetProductionType() == type
-                    && building.GetManufacturingStatus() == ManufacturingStatus.Complete
-                    && building.Movement == null
-                    && building.GetProcessRate() > 0
-                )
+                .Where(building => IsActiveProductionFacility(building, type))
                 .OrderBy(building => building.GetProcessRate())
                 .ToList();
         }
+
+        /// <summary>
+        /// Determines whether a building currently supplies a production lane.
+        /// </summary>
+        /// <param name="building">The building to check.</param>
+        /// <param name="type">The manufacturing lane being assessed.</param>
+        /// <returns>True for a complete, stationary facility with a positive cycle length.</returns>
+        private static bool IsActiveProductionFacility(Building building, ManufacturingType type) =>
+            building.GetProductionType() == type
+            && building.GetManufacturingStatus() == ManufacturingStatus.Complete
+            && building.Movement == null
+            && building.GetProcessRate() > 0;
 
         /// <summary>
         /// Retrieves the number of completed production facilities that can still accept additional queued work.
@@ -914,7 +928,7 @@ namespace Rebellion.Game.Galaxy
         /// <returns>The number of available production-capacity slots.</returns>
         public int GetAvailableManufacturingCapacity(ManufacturingType type)
         {
-            int completedFacilityCount = GetProductionFacilities(type).Count;
+            int completedFacilityCount = GetProductionFacilityCount(type);
 
             int queuedCount = ManufacturingQueue.TryGetValue(
                 type,
