@@ -107,7 +107,9 @@ Assets/Art/Models/MainMenu/
 /Assets/Art/ContentEditor/
 /Assets/Art/ContentEditor.meta
 
-# App icon lives in private rebellion2-media, not here
+# Desktop icons are installed from rebellion2-media. GameIcon is the previous location.
+/Assets/Art/Branding/
+/Assets/Art/Branding.meta
 /Assets/GameIcon/
 /Assets/GameIcon.meta
 
