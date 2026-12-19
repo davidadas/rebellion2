@@ -7,6 +7,7 @@ using TMPro;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.Experimental.Rendering;
 using UnityEngine.Rendering.Universal;
 using UnityEngine.UI;
 
@@ -110,6 +111,10 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu
 
             Assert.IsNotNull(_prefabRoot.GetComponent<ModelPreviewAtlas>());
             Assert.IsFalse(atlas.enabled);
+            Assert.AreEqual(GraphicsFormat.R8G8B8A8_UNorm, source.targetTexture.graphicsFormat);
+            Assert.AreEqual(GraphicsFormat.D16_UNorm, source.targetTexture.depthStencilFormat);
+            Assert.AreEqual(1, source.targetTexture.antiAliasing);
+            Assert.AreEqual(TextureWrapMode.Clamp, source.targetTexture.wrapMode);
             Assert.AreEqual(
                 source.targetTexture.graphicsFormat,
                 atlas.targetTexture.graphicsFormat
