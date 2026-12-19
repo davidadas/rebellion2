@@ -1,8 +1,10 @@
 """Stage CI media on Windows and Unix hosts, preserving Unity metadata."""
 
 import argparse
+from filecmp import cmp
 from pathlib import Path
 import shutil
+import tempfile
 
 
 def excluded(path, exclude_metadata):
@@ -41,6 +43,39 @@ def copy_tree(source, destination, *, mirror, exclude_metadata):
             shutil.copy2(child, target)
 
 
+def retire_game_icons(media, assets):
+    legacy = assets / "GameIcon"
+    branding = assets / "Art/Branding"
+    source = media / "UnityAssets/Art/Branding"
+    if not legacy.is_dir() or not source.is_dir():
+        return
+    if legacy.resolve() != assets.resolve() / legacy.name:
+        raise ValueError(f"Cannot migrate icons through a linked directory: {legacy}")
+
+    backup = None
+    for name in ("rebellion2_icon.png", "rebellion2_editor_icon.png"):
+        if not (source / name).is_file():
+            continue
+        previous = [path for path in (legacy / name, legacy / (name + ".meta")) if path.is_file()]
+        if all(
+            (branding / path.name).is_file() and cmp(path, branding / path.name, shallow=False)
+            for path in previous
+        ):
+            for path in previous:
+                path.unlink()
+        else:
+            if backup is None:
+                settings = assets.parent / "UserSettings"
+                settings.mkdir(exist_ok=True)
+                backup = Path(tempfile.mkdtemp(prefix="previous-game-icons-", dir=settings))
+                print(f"Saving previous local icon files to {backup}")
+            for path in previous:
+                path.rename(backup / path.name)
+    if not any(legacy.iterdir()):
+        legacy.rmdir()
+        legacy.with_suffix(".meta").unlink(missing_ok=True)
+
+
 def install_build_media(media, assets):
     media, assets = Path(media), Path(assets)
     schema = media / "Content/Application/Schemas/game-config.xsd"
@@ -54,6 +89,7 @@ def install_build_media(media, assets):
         copy_tree(
             source, destination, mirror=mirror, exclude_metadata=exclude_metadata
         )
+    retire_game_icons(media, assets)
 
 
 def main():

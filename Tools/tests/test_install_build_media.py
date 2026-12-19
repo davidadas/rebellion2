@@ -78,6 +78,53 @@ class InstallBuildMediaTests(unittest.TestCase):
 
         self.assertEqual([], list(self.assets.rglob(".DS_Store")))
 
+    def test_install_build_media_retires_previous_icons_on_repeated_setup(self):
+        icons = ("rebellion2_icon.png", "rebellion2_editor_icon.png")
+        for name in icons:
+            self.write(self.media, "UnityAssets/Art/Branding/" + name, name)
+            self.write(self.media, "UnityAssets/Art/Branding/" + name + ".meta", "release guid")
+            self.write(self.assets, "GameIcon/" + name, name)
+            self.write(self.assets, "GameIcon/" + name + ".meta", "release guid")
+        self.write(self.assets, "GameIcon.meta", "previous folder guid")
+
+        stager.install_build_media(self.media, self.assets)
+        stager.install_build_media(self.media, self.assets)
+
+        self.assertFalse((self.assets / "GameIcon").exists())
+        self.assertFalse((self.assets / "GameIcon.meta").exists())
+        self.assertFalse((self.assets.parent / "UserSettings").exists())
+        for name in icons:
+            self.assertEqual(name, (self.assets / "Art/Branding" / name).read_text())
+            self.assertEqual(
+                "release guid", (self.assets / "Art/Branding" / (name + ".meta")).read_text()
+            )
+
+    def test_install_build_media_keeps_unrelated_files_in_previous_icon_folder(self):
+        icon = "rebellion2_icon.png"
+        self.write(self.media, "UnityAssets/Art/Branding/" + icon, "icon")
+        self.write(self.assets, "GameIcon/" + icon, "icon")
+        self.write(self.assets, "GameIcon/other.png", "keep")
+        self.write(self.assets, "GameIcon.meta", "keep guid")
+
+        stager.install_build_media(self.media, self.assets)
+
+        self.assertEqual("keep", (self.assets / "GameIcon/other.png").read_text())
+        self.assertEqual("keep guid", (self.assets / "GameIcon.meta").read_text())
+
+    def test_install_build_media_saves_edited_icons_outside_assets(self):
+        icon = "rebellion2_icon.png"
+        self.write(self.media, "UnityAssets/Art/Branding/" + icon, "official")
+        self.write(self.assets, "GameIcon/" + icon, "local edit")
+        self.write(self.assets, "GameIcon/" + icon + ".meta", "locally generated guid")
+
+        stager.install_build_media(self.media, self.assets)
+        stager.install_build_media(self.media, self.assets)
+
+        backup, = (self.assets.parent / "UserSettings").glob("previous-game-icons-*")
+        self.assertEqual("local edit", (backup / icon).read_text())
+        self.assertEqual("locally generated guid", (backup / (icon + ".meta")).read_text())
+        self.assertEqual("official", (self.assets / "Art/Branding" / icon).read_text())
+
     def test_install_build_media_rejects_missing_schema_before_changing_assets(self):
         (self.media / "Content/Application/Schemas/game-config.xsd").unlink()
         self.write(self.assets, "Content/keep.xml", "existing")
