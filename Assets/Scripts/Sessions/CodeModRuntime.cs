@@ -4,7 +4,6 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Security.Cryptography;
-using Rebellion.Gameplay;
 
 namespace Rebellion.Modding
 {
@@ -118,7 +117,8 @@ namespace Rebellion.Modding
     /// </summary>
     internal static class CodeModRuntime
     {
-        private static readonly List<ModContext> contexts = new();
+        private static readonly List<ModContext> _contexts = new();
+        internal static IReadOnlyList<ModContext> Contexts => _contexts;
         internal static string Identity { get; private set; } = string.Empty;
 
         /// <summary>
@@ -129,8 +129,19 @@ namespace Rebellion.Modding
         {
             if (mods.Count == 0)
                 return;
-            if (contexts.Count != 0)
+            if (_contexts.Count != 0)
                 throw new InvalidOperationException("Restart the game to change code mods.");
+            _contexts.AddRange(Load(mods));
+            Identity = CodeMod.Identity(mods);
+        }
+
+        /// <summary>
+        /// Loads approved assemblies and initializes their entry points before campaign binding.
+        /// </summary>
+        /// <param name="mods">The approved code in load order.</param>
+        /// <returns>The initialized contexts in the same order.</returns>
+        internal static IReadOnlyList<ModContext> Load(IReadOnlyList<CodeMod> mods)
+        {
             Type harmony = Assembly
                 .LoadFrom(ModRuntimePaths.HarmonyPath)
                 .GetType("HarmonyLib.Harmony", true);
@@ -163,13 +174,12 @@ namespace Rebellion.Modding
             {
                 try
                 {
-                    ((IGameMod)Activator.CreateInstance(mod.Entry)).Initialize(mod.Context);
+                    mod.Context.Initialize((IGameMod)Activator.CreateInstance(mod.Entry));
                     object patcher = Activator.CreateInstance(
                         harmony,
                         "rebellion2." + mod.Context.ID
                     );
                     patchAll.Invoke(patcher, new object[] { mod.Entry.Assembly });
-                    contexts.Add(mod.Context);
                 }
                 catch (Exception error)
                 {
@@ -178,18 +188,7 @@ namespace Rebellion.Modding
                     );
                 }
             }
-            Identity = CodeMod.Identity(mods);
-        }
-
-        /// <summary>
-        /// Attaches mod handlers to each new or restored campaign.
-        /// </summary>
-        /// <param name="session">The campaign session.</param>
-        /// <param name="disconnect">Subscription cleanup managed by the session.</param>
-        internal static void Connect(GameSession session, List<Action> disconnect)
-        {
-            foreach (ModContext context in contexts)
-                context.Connect(session, disconnect);
+            return pending.Select(mod => mod.Context).ToArray();
         }
     }
 }

@@ -3,11 +3,24 @@ using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using NUnit.Framework;
+using Rebellion.Game;
+using Rebellion.Modding;
 
 namespace Rebellion.Tests.ContentEditor
 {
     public sealed class ContentEditorCodeProjectTests : ContentPackEditorTestBase
     {
+        [Test]
+        public void Create_NewProject_LeavesModInitializerEmpty()
+        {
+            using var mod = CreateMod();
+            var code = new ContentEditorCodeProject(mod);
+            code.Create();
+
+            string source = File.ReadAllText(Path.Combine(code.Source, "Mod.cs"));
+            Assert.That(source, Does.Match(@"Initialize\s*\(\s*ModContext\s+\w+\s*\)\s*\{\s*\}"));
+        }
+
         [Test]
         public void Create_ExistingSources_PreservesUserEdits()
         {
@@ -89,6 +102,76 @@ namespace Rebellion.Tests.ContentEditor
             Assert.That(issues, Has.Count.EqualTo(1));
             Assert.That(issues[0].Message, Does.Contain("one public IGameMod"));
             Assert.That(File.ReadAllText(code.Output), Is.EqualTo("previous"));
+        }
+
+        [Test]
+        public async Task BuildAsync_CompiledHarmonyMod_RestoresPatchedValueOnReloadAsync()
+        {
+            using var mod = CreateMod("probe-" + System.Guid.NewGuid().ToString("N"));
+            var code = new ContentEditorCodeProject(mod);
+            code.Create();
+            File.WriteAllText(
+                Path.Combine(code.Source, "Mod.cs"),
+                @"using HarmonyLib;
+using Rebellion.Modding;
+using System.Runtime.CompilerServices;
+
+[HarmonyPatch(typeof(Mod), nameof(Mod.Probe))]
+public sealed class Mod : IGameMod
+{
+    public void Initialize(ModContext context)
+    {
+        context.OnGameLoaded(game =>
+        {
+            if (context.Data.TryGet(game, ""value"", out var value))
+                context.Data.Set(game, ""restored"", value);
+            else
+                context.Data.Set(game, ""value"", Probe());
+        });
+        context.OnGameUnloaded(game => context.Data.Set(game, ""unloaded"", ""yes""));
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static string Probe() => ""unpatched"";
+
+    [HarmonyPostfix]
+    public static void Postfix(ref string __result) => __result = ""patched"";
+}"
+            );
+            await BuildStarterAsync(code);
+            var contexts = CodeModRuntime.Load(new[] { new CodeMod(mod.Mod, code.Output) });
+            var context = contexts[0];
+            Assert.IsNull(context.Game);
+            string root = Directory.GetParent(contentRoot).FullName;
+            var pack = TestPackFixture.Install(Path.Combine(root, "game-content"));
+            var saves = new SaveGameManager(Path.Combine(root, "saves"));
+            var manager = new GameSessionManager(pack, saves, mods: contexts);
+            var game = new GameRoot
+            {
+                Summary = new GameSummary
+                {
+                    PackID = pack.Definition.ID,
+                    PackVersion = pack.Definition.Version,
+                    ScenarioID = pack.Scenario.ID,
+                },
+            };
+            try
+            {
+                manager.StartGame(game);
+                Assert.AreSame(game, context.Game);
+                saves.SaveGameData(game, "checkpoint");
+                Assert.IsTrue(await manager.LoadGameAsync("checkpoint"));
+                Assert.AreNotSame(game, context.Game);
+                Assert.AreSame(manager.GetActiveGame(), context.Game);
+                Assert.IsTrue(context.Data.TryGet(game, "unloaded", out _));
+                Assert.IsTrue(context.Data.TryGet(context.Game, "restored", out string saved));
+                Assert.AreEqual("patched", saved);
+            }
+            finally
+            {
+                manager.EndGame();
+            }
+            Assert.IsNull(context.Game);
         }
 
         [Test]

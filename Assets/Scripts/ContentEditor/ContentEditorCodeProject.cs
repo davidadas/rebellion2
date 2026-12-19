@@ -21,24 +21,15 @@ using Rebellion.Util.Serialization;
 internal sealed class ContentEditorCodeProject
 {
     private const string _starter =
-        @"using Rebellion.Game.Results;
-using Rebellion.Game.Units;
-using Rebellion.Modding;
+        @"using Rebellion.Modding;
 
 public sealed class Mod : IGameMod
 {
     /// <summary>
-    /// Remember the last planet reached by each fighter squadron.
+    /// Initializes the mod once at startup.
     /// </summary>
     /// <param name=""context"">Storage and campaign callbacks for this mod.</param>
-    public void Initialize(ModContext context)
-    {
-        context.Observe<UnitArrivedResult>((_, arrival) =>
-        {
-            if (arrival.Unit is Starfighter squadron && arrival.Destination != null)
-                context.Data.Set(squadron, ""lastPlanet"", arrival.Destination.InstanceID);
-        });
-    }
+    public void Initialize(ModContext context) { }
 }
 ";
     private const string _projectName = "RebellionMod.csproj";

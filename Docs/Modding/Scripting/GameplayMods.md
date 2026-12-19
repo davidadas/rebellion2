@@ -14,10 +14,21 @@ additional package references do not participate in toolkit builds. Only the com
 
 Provide one public, parameterless `IGameMod` implementation. The game calls
 `Initialize(ModContext mod)` once on startup and applies the assembly's Harmony patches. The game
-supplies Harmony. Register result observers during initialization. Each new or restored session
-attaches them to its own result bus. Each callback receives the current `GameRoot` and the result.
-Keep campaign state on the campaign or its nodes. Test Harmony patches after game updates,
-especially when targeting internal methods.
+supplies Harmony. Test patches after game updates, especially when targeting internal methods.
+
+Register callbacks only inside `Initialize`. Later registrations throw. At startup `mod.Game` is
+null. The game manages subscriptions across campaign changes.
+
+- `mod.OnGameLoaded(game => ...)` runs for a new campaign, a loaded save or a replacement
+  during resync. Rebuild temporary state here. Avoid granting rewards again on reload.
+- `mod.Observe<T>((game, result) => ...)` receives each settled result of type `T`.
+- `mod.OnGameUnloaded(game => ...)` runs after observers detach. Release references here.
+  `mod.Game` still refers to the outgoing campaign until cleanup finishes.
+- `mod.Log(message)` writes a log entry tagged with the mod ID.
+
+Single-player callback errors are logged and later callbacks still run. Changes made before
+the error remain in effect. In multiplayer, load and result errors propagate to the session
+owner. Cleanup errors are logged in either mode. These safeguards apply only to these callbacks.
 
 Code runs with the player's file and network privileges. Only approve code from authors you trust.
 Changed DLLs require fresh approval and a restart. Multiplayer checks the ordered gameplay DLL
