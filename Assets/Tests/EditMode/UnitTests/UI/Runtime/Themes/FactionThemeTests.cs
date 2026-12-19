@@ -90,6 +90,44 @@ namespace Rebellion.Tests.UI.Runtime.Themes
         }
 
         [Test]
+        public void Deserialize_DeprecatedChatPresentation_LoadsAsStoryPresentation()
+        {
+            const string xml =
+                @"
+                <FactionTheme>
+                  <TacticalHUDLayout>
+                    <MessageNotifications>
+                      <StrategyHudMessageNotificationTheme>
+                        <MessageType>Chat</MessageType>
+                        <Tab>Chat</Tab>
+                      </StrategyHudMessageNotificationTheme>
+                    </MessageNotifications>
+                  </TacticalHUDLayout>
+                  <StrategyWindows>
+                    <Messages>
+                      <ChatButton><UpImagePath>story.png</UpImagePath></ChatButton>
+                      <ChatCommandButton><UpImagePath>unused.png</UpImagePath></ChatCommandButton>
+                    </Messages>
+                  </StrategyWindows>
+                </FactionTheme>
+                ";
+            using StringReader reader = new StringReader(xml);
+
+            FactionTheme theme = (FactionTheme)
+                new GameSerializer(typeof(FactionTheme)).Deserialize(reader);
+
+            Assert.AreEqual(
+                MessagesTab.Story,
+                theme.TacticalHUDLayout.MessageNotifications.Single().Tab
+            );
+            Assert.AreEqual(
+                Rebellion.Game.Messages.MessageType.Chat,
+                theme.TacticalHUDLayout.MessageNotifications.Single().MessageType
+            );
+            Assert.AreEqual("story.png", theme.StrategyWindows.Messages.StoryButton.UpImagePath);
+        }
+
+        [Test]
         public void Deserialize_MainMenuMedallionModelPath_PreservesContentAddress()
         {
             using StringReader reader = new StringReader(
