@@ -781,30 +781,135 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu
             Assert.AreEqual("Application/MainMenu/Audio/select", cue);
         }
 
-        [Test]
-        public void ExitLever_PointerPress_ShowsAndRestoresPressedVisual()
+        [TestCase(EventTriggerType.PointerUp)]
+        [TestCase(EventTriggerType.PointerExit)]
+        public void ExitLever_PointerReleasedOrLeaves_RestoresRestingPose(EventTriggerType release)
         {
             _view.InitializeContent(TestContent.Assets);
-            Button exitButton = GetField<Button>("exitButton");
-            GameObject pressedImage = GetField<GameObject>("exitPressedImage");
-            Image defaultImage = exitButton.targetGraphic as Image;
-            UISpriteAnimation animation = exitButton.GetComponent<UISpriteAnimation>();
+            EventTrigger trigger = GetField<Button>("exitButton").GetComponent<EventTrigger>();
+            Transform hinge = _prefabRoot.transform.Find("LeverRig/Exit/Handle");
+            Quaternion rest = hinge.localRotation;
             PointerEventData pointer = new(EventSystem.current)
             {
                 button = PointerEventData.InputButton.Left,
             };
-            Sprite released = defaultImage.sprite;
 
-            animation.OnPointerDown(pointer);
-            Assert.AreSame(
-                TestContent.Assets.GetSprite("Application/MainMenu/UI/ui_mainmenu_exit_pressed"),
-                defaultImage.sprite
+            trigger.OnPointerDown(pointer);
+            Assert.That(Quaternion.Angle(rest, hinge.localRotation), Is.GreaterThan(0f));
+            if (release == EventTriggerType.PointerExit)
+                trigger.OnPointerExit(pointer);
+            else
+                trigger.OnPointerUp(pointer);
+
+            Assert.That(Quaternion.Angle(rest, hinge.localRotation), Is.Zero);
+        }
+
+        [Test]
+        public void GalaxySizeLever_RepeatedClicks_ReversesAtBothEnds()
+        {
+            _view.RenderGalaxySize(GameSize.Large);
+            Button lever = GetField<MainMenuLever>("galaxyLever").GetComponent<Button>();
+            var sizes = new System.Collections.Generic.List<GameSize>();
+            _view.GalaxySizeSelected += sizes.Add;
+
+            for (int click = 0; click < 4; click++)
+                lever.onClick.Invoke();
+
+            CollectionAssert.AreEqual(
+                new[] { GameSize.Medium, GameSize.Small, GameSize.Medium, GameSize.Large },
+                sizes
             );
-            Assert.IsFalse(pressedImage.activeSelf);
+        }
 
-            animation.OnPointerUp(pointer);
-            Assert.AreSame(released, defaultImage.sprite);
-            Assert.IsFalse(pressedImage.activeSelf);
+        [TestCase(GameSize.Small, GameSize.Large)]
+        [TestCase(GameSize.Large, GameSize.Small)]
+        public void GalaxySizeLever_MiddleSelectedDirectly_ContinuesTowardOtherEnd(
+            GameSize start,
+            GameSize expected
+        )
+        {
+            _view.RenderGalaxySize(start);
+            Transform hinge = _prefabRoot.transform.Find("LeverRig/Galaxy/Handle");
+            Toggle middle = _prefabRoot
+                .GetComponentsInChildren<Toggle>(true)
+                .Single(toggle => toggle.name == "MediumGalaxyToggle");
+            middle.isOn = true;
+            Assert.That(Quaternion.Angle(Quaternion.identity, hinge.localRotation), Is.Zero);
+            GameSize? selected = null;
+            _view.GalaxySizeSelected += size => selected = size;
+
+            GetField<MainMenuLever>("galaxyLever").GetComponent<Button>().onClick.Invoke();
+
+            Assert.AreEqual(expected, selected);
+        }
+
+        [Test]
+        public void AuthoredPrefab_CockpitLights_PulseIndependentlyWithoutBlockingInput()
+        {
+            Transform lights = _prefabRoot.transform.Find(
+                "UI/Canvas/Viewport/Cockpit/CockpitLights"
+            );
+            AnimationClip track = lights
+                .GetComponent<Animator>()
+                .runtimeAnimatorController.animationClips.Single();
+            CanvasGroup port = lights.Find("Port outer strip").GetComponent<CanvasGroup>();
+            CanvasGroup starboard = lights
+                .Find("Starboard outer strip")
+                .GetComponent<CanvasGroup>();
+
+            track.SampleAnimation(lights.gameObject, 0f);
+            float initial = port.alpha;
+            track.SampleAnimation(lights.gameObject, 1f);
+
+            Assert.IsTrue(track.isLooping);
+            Assert.AreNotEqual(initial, port.alpha);
+            Assert.AreNotEqual(port.alpha, starboard.alpha);
+            Assert.IsFalse(
+                lights.GetComponentsInChildren<RawImage>().Any(image => image.raycastTarget)
+            );
+        }
+
+        [Test]
+        public void AuthoredPrefab_CockpitLights_EveryLampTurnsOffAndOn()
+        {
+            Transform lights = _prefabRoot.transform.Find(
+                "UI/Canvas/Viewport/Cockpit/CockpitLights"
+            );
+            AnimationClip track = lights
+                .GetComponent<Animator>()
+                .runtimeAnimatorController.animationClips.Single();
+            RawImage[] lamps = lights.GetComponentsInChildren<RawImage>();
+            Assert.IsNotEmpty(lamps);
+            foreach (RawImage lamp in lamps)
+            {
+                Assert.IsNotNull(lamp.GetComponent<CanvasGroup>(), lamp.name);
+                string path = AnimationUtility.CalculateTransformPath(lamp.transform, lights);
+                AnimationCurve curve = AnimationUtility.GetEditorCurve(
+                    track,
+                    EditorCurveBinding.FloatCurve(path, typeof(CanvasGroup), "m_Alpha")
+                );
+                Assert.IsNotNull(curve, lamp.name);
+                Assert.That(curve.keys.Min(key => key.value), Is.Zero.Within(0.001f), lamp.name);
+                Assert.That(curve.keys.Max(key => key.value), Is.GreaterThan(0f), lamp.name);
+            }
+        }
+
+        [Test]
+        public void Prepare_ReplacedCockpit_HidesPanelSpecificLightsAndSelector()
+        {
+            MainMenuArtwork artwork = _prefabRoot.GetComponentInChildren<MainMenuArtwork>(true);
+            MainMenuLayout layout = new()
+            {
+                Controls = new()
+                {
+                    new MainMenuControlLayout { ID = "Cockpit", ImagePath = "Pack/Deck" },
+                },
+            };
+
+            artwork.Prepare(layout);
+
+            Assert.IsFalse(artwork.transform.Find("Cockpit/CockpitLights").gameObject.activeSelf);
+            Assert.IsFalse(GetField<MainMenuLever>("galaxyLever").gameObject.activeSelf);
         }
 
         [Test]
@@ -865,6 +970,9 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu
                 GetField<Button>("exitButton").GetComponent<UISpriteAnimation>().IsAnimated
             );
             Assert.Contains("Pack/Animations/Exit", contentAssets.RequestedTextures);
+            Assert.IsFalse(
+                GetField<Button>("exitButton").transform.Find("ExitPlate").gameObject.activeSelf
+            );
         }
 
         [Test]

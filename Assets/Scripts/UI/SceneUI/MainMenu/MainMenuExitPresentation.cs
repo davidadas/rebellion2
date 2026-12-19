@@ -3,7 +3,7 @@ using UnityEngine;
 using UnityEngine.UI;
 
 /// <summary>
-/// Configures the main-menu Exit control from built-in or pack-provided sprite artwork.
+/// Configures the main-menu Exit control from the mechanical lever or pack-provided artwork.
 /// </summary>
 public static class MainMenuExitPresentation
 {
@@ -36,12 +36,12 @@ public static class MainMenuExitPresentation
     }
 
     /// <summary>
-    /// Configures one Exit image as the default animation, a pack animation, or a static image.
+    /// Selects the mounted lever, a pack animation, or a static Exit image.
     /// </summary>
     /// <param name="image">The image displayed by the Exit control.</param>
     /// <param name="contentAssets">The active content source.</param>
     /// <param name="layout">The optional pack override for the Exit control.</param>
-    /// <returns>The animation component controlling the image.</returns>
+    /// <returns>The sprite animation when using image artwork, otherwise null.</returns>
     public static UISpriteAnimation Configure(
         Image image,
         IContentAssetSource contentAssets,
@@ -61,6 +61,16 @@ public static class MainMenuExitPresentation
                 "The exit control cannot define both a static image and an animation image."
             );
         }
+
+        MainMenuLever lever = image.GetComponent<MainMenuLever>();
+        bool useLever =
+            !staticOverride
+            && !animationOverride
+            && string.IsNullOrWhiteSpace(layout?.PressedImagePath);
+        lever.SetVisible(useLever);
+        image.color = useLever ? Color.clear : Color.white;
+        if (useLever)
+            return null;
 
         (string animationAddress, string pressedAddress) = GetArtworkAddresses(layout);
         Texture2D animationSheet =

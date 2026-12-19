@@ -10,6 +10,7 @@ using Rebellion.UI.SceneUI.MainMenu.Multiplayer;
 using TMPro;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.TestTools;
 using UnityEngine.UI;
 using Object = UnityEngine.Object;
@@ -129,16 +130,38 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu.Integration
         }
 
         [UnityTest]
-        public IEnumerator ExitLever_InitializedMenu_AdvancesAnimation()
+        public IEnumerator ExitLever_PressAndRelease_MovesAndReturnsTheHandle()
         {
-            Image lever = _gameObject
-                .GetComponentsInChildren<Image>(true)
-                .Single(image => image.name == "ExitButton");
-            Sprite initial = lever.sprite;
+            Transform handle = _gameObject.transform.Find("LeverRig/Exit/Handle");
+            EventTrigger trigger = _gameObject
+                .transform.Find("UI/Canvas/Viewport/MainMenuControls/ExitButton")
+                .GetComponent<EventTrigger>();
+            PointerEventData pointer = new(EventSystem.current)
+            {
+                button = PointerEventData.InputButton.Left,
+            };
+            Quaternion rest = handle.localRotation;
 
-            yield return new WaitForSecondsRealtime(0.1f);
+            trigger.OnPointerDown(pointer);
+            yield return new WaitForSecondsRealtime(0.3f);
+            Assert.That(Quaternion.Angle(rest, handle.localRotation), Is.EqualTo(46f).Within(0.1f));
 
-            Assert.AreNotSame(initial, lever.sprite);
+            trigger.OnPointerUp(pointer);
+            yield return new WaitForSecondsRealtime(0.3f);
+            Assert.That(Quaternion.Angle(rest, handle.localRotation), Is.LessThan(0.1f));
+        }
+
+        [UnityTest]
+        public IEnumerator CockpitLights_InitializedMenu_AdvancesPanelLighting()
+        {
+            CanvasGroup strip = _gameObject
+                .transform.Find("UI/Canvas/Viewport/Cockpit/CockpitLights/Port outer strip")
+                .GetComponent<CanvasGroup>();
+            float initial = strip.alpha;
+
+            yield return new WaitForSecondsRealtime(0.3f);
+
+            Assert.AreNotEqual(initial, strip.alpha);
         }
 
         [Test]

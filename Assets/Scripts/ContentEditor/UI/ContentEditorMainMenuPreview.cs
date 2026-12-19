@@ -135,7 +135,10 @@ public sealed class ContentEditorMainMenuPreview
         MainMenuArtwork menuArtwork = still.viewport.GetComponent<MainMenuArtwork>();
         ContentBindings.Apply(still.viewport.gameObject, assets);
         menuArtwork.Prepare(layout);
+        menuArtwork.SetLightingPlayback(false);
         menuArtwork.ApplyImages(assets);
+        still.artwork = menuArtwork;
+        still.ConfigureExitPresentation(assets, layout);
         foreach (RawImage image in still.viewport.GetComponentsInChildren<RawImage>(true))
             if (image.texture is RenderTexture)
                 image.enabled = false;
@@ -195,6 +198,7 @@ public sealed class ContentEditorMainMenuPreview
         viewport.anchoredPosition = Vector2.zero;
         viewport.sizeDelta = referenceResolution;
         artwork.Prepare(controlArtwork, applyLayoutPositions: false);
+        artwork.SetLightingPlayback(false);
         if (!Application.isPlaying)
             ConfigureExitPresentation(assets, controlArtwork);
         foreach (Graphic graphic in viewport.GetComponentsInChildren<Graphic>(true))
@@ -239,6 +243,7 @@ public sealed class ContentEditorMainMenuPreview
     internal void SetPlayback(bool playing)
     {
         IsPlaying = playing;
+        artwork?.SetLightingPlayback(playing);
         if (exitAnimation != null)
             exitAnimation.enabled = playing;
         if (renderCameras == null)
@@ -752,7 +757,8 @@ public sealed class ContentEditorMainMenuPreview
             assets,
             controlArtwork?.FindControl(exit.ID)
         );
-        exitAnimation.enabled = IsPlaying;
+        if (exitAnimation != null)
+            exitAnimation.enabled = IsPlaying;
     }
 
     /// <summary>

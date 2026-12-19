@@ -23,6 +23,12 @@ public sealed class MainMenuArtwork : UIBehaviour
     [SerializeField]
     private Image cockpit;
 
+    [SerializeField]
+    private Animator cockpitLights;
+
+    [SerializeField]
+    private MainMenuLever galaxyLever;
+
     private MainMenuLayout layout;
     private bool applyLayoutPositions;
 
@@ -46,15 +52,21 @@ public sealed class MainMenuArtwork : UIBehaviour
     /// </summary>
     /// <param name="targets">The authored menu controls in drawing order.</param>
     /// <param name="background">The cockpit texture containing the default galaxy artwork.</param>
+    /// <param name="lighting">The indicator and light-strip animation on the stock panel.</param>
+    /// <param name="selector">The size selector mounted in the stock panel.</param>
     /// <param name="factionButtons">The two launch buttons sharing the viewport.</param>
     public void Configure(
         Control[] targets,
         Image background,
+        Animator lighting,
+        MainMenuLever selector,
         RectTransform[] factionButtons = null
     )
     {
         controls = targets;
         cockpit = background;
+        cockpitLights = lighting;
+        galaxyLever = selector;
         launchControls = factionButtons;
     }
 
@@ -67,6 +79,10 @@ public sealed class MainMenuArtwork : UIBehaviour
     {
         layout = value;
         this.applyLayoutPositions = applyLayoutPositions;
+        bool stockPanel = string.IsNullOrWhiteSpace(layout?.FindControl("Cockpit")?.ImagePath);
+        cockpitLights.gameObject.SetActive(stockPanel);
+        galaxyLever.SetVisible(stockPanel);
+        galaxyLever.gameObject.SetActive(stockPanel);
         foreach (Control control in controls)
         {
             string path = layout?.FindControl(control.ID)?.ModelPath;
@@ -74,6 +90,15 @@ public sealed class MainMenuArtwork : UIBehaviour
                 control.Model.SetAddress(path, normalize: true);
         }
         ApplyPositions();
+    }
+
+    /// <summary>
+    /// Holds or resumes the cockpit lighting with the layout editor's playback controls.
+    /// </summary>
+    /// <param name="playing">Whether the light tracks should advance.</param>
+    public void SetLightingPlayback(bool playing)
+    {
+        cockpitLights.speed = playing ? 1f : 0f;
     }
 
     /// <summary>

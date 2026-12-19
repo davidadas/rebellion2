@@ -29,6 +29,8 @@ public static class MainMenuPrefabBuilder
 
     // Prefab + authored-asset paths.
     private const string _prefabPath = "Assets/Prefabs/UI/MainMenu/MainMenuRoot.prefab";
+    private const string _cockpitPath = "Assets/Art/MainMenu/Cockpit/";
+    internal const string IconPreviewPath = _cockpitPath + "IconPreview.png";
     private const string _standardVictorySpriteAddress =
         "Application/MainMenu/UI/ui_mainmenu_hq_icon";
     private const string _victoryTextFontPath =
@@ -208,6 +210,7 @@ public static class MainMenuPrefabBuilder
             RectTransform viewport = BuildBaseHierarchy(root);
             RebuildViewBindings(root);
             InstallPlanet(root, viewport);
+            InstallCockpit(root.transform, viewport);
             Dictionary<string, ContentModelBinding> models = InstallSpinning3DIcons(
                 root,
                 root.transform
@@ -243,6 +246,7 @@ public static class MainMenuPrefabBuilder
         UrpRenderTargetBuilder.AddPlanetPostProcessingVolume(world.transform);
         RectTransform viewport = BuildViewport(root.transform);
         InstallPlanet(world, viewport);
+        InstallCockpit(world.transform, viewport);
         Dictionary<string, ContentModelBinding> models = InstallSpinning3DIcons(
             root,
             world.transform
@@ -262,6 +266,73 @@ public static class MainMenuPrefabBuilder
         );
         return preview;
     }
+
+    /// <summary>
+    /// Installs the rig and light tracks shared by the playable cockpit and the layout preview.
+    /// </summary>
+    /// <param name="world">The parent of the isolated camera and hinges.</param>
+    /// <param name="viewport">The screen-space controls for this menu instance.</param>
+    private static void InstallCockpit(Transform world, RectTransform viewport)
+    {
+        Transform cockpit = viewport.Find(_foregroundName);
+        GameObject lights = (GameObject)
+            PrefabUtility.InstantiatePrefab(
+                LoadRequiredAsset<GameObject>(_cockpitPath + "CockpitLights.prefab"),
+                cockpit
+            );
+        FillParent((RectTransform)lights.transform);
+
+        GameObject rig = (GameObject)
+            PrefabUtility.InstantiatePrefab(
+                LoadRequiredAsset<GameObject>(_cockpitPath + "LeverRig.prefab"),
+                world
+            );
+        RenderTexture target = rig.GetComponentInChildren<Camera>(true).targetTexture;
+
+        RectTransform selector = (RectTransform)FindDeep(viewport, "GalaxySizeLever");
+        RawImage switchImage = NewRawImage(selector, "Handle", target);
+        FillParent(switchImage.rectTransform);
+        switchImage.uvRect = LeverRegion(728, 598, 801, 693);
+        MainMenuLever galaxy = selector.gameObject.AddComponent<MainMenuLever>();
+        galaxy.Configure(rig.transform.Find("Galaxy/Handle"), switchImage.gameObject, 360f);
+
+        RectTransform exit = (RectTransform)FindDeep(viewport, "ExitButton");
+        RawImage plate = NewRawImage(
+            exit,
+            "ExitPlate",
+            LoadRequiredAsset<Texture2D>(_cockpitPath + "ExitPlate.png")
+        );
+        FillParent(plate.rectTransform);
+        RawImage pull = NewRawImage(plate.transform, "Handle", target);
+        // The shared camera ends at deck X 1552, three quarters across the plate.
+        SetAnchoredRect(pull.rectTransform, Vector2.zero, new Vector2(0.75f, 1f));
+        pull.uvRect = LeverRegion(1432, 812, 1552, 972);
+        MainMenuLever lever = exit.gameObject.AddComponent<MainMenuLever>();
+        lever.Configure(rig.transform.Find("Exit/Handle"), plate.gameObject, 290f);
+
+        MainMenuView view = world.GetComponentInChildren<MainMenuView>(true);
+        if (view != null)
+        {
+            AssignReference(view, "galaxyLever", galaxy);
+            AssignReference(view, "exitLever", lever);
+        }
+    }
+
+    /// <summary>
+    /// Converts deck coordinates to the matching portion of the shared, cropped lever camera.
+    /// </summary>
+    /// <param name="left">The left deck coordinate.</param>
+    /// <param name="top">The upper deck coordinate.</param>
+    /// <param name="right">The right deck coordinate.</param>
+    /// <param name="bottom">The lower deck coordinate.</param>
+    /// <returns>The texture region with an upward-facing vertical axis.</returns>
+    private static Rect LeverRegion(float left, float top, float right, float bottom) =>
+        Rect.MinMaxRect(
+            (left - 704f) / 848f,
+            (1000f - bottom) / 424f,
+            (right - 704f) / 848f,
+            (1000f - top) / 424f
+        );
 
     /// <summary>
     /// Binds the visible controls and backgrounds to their shared gameplay and editor layout.
@@ -329,6 +400,8 @@ public static class MainMenuPrefabBuilder
                 })
                 .ToArray(),
             FindDeep(viewport, "Cockpit").GetComponent<Image>(),
+            FindDeep(viewport, "CockpitLights").GetComponent<Animator>(),
+            FindDeep(viewport, "GalaxySizeLever").GetComponent<MainMenuLever>(),
             _faces.Select(face => (RectTransform)FindDeep(viewport, face.ButtonName)).ToArray()
         );
         InterfaceLayerPrefabBuilder.BindChildren(viewport, "MainMenu");
@@ -482,10 +555,6 @@ public static class MainMenuPrefabBuilder
             FindRequiredComponent<Button>(root, "LoadGameButton");
         serializedView.FindProperty("exitButton").objectReferenceValue =
             FindRequiredComponent<Button>(root, "ExitButton");
-        serializedView.FindProperty("exitPressedImage").objectReferenceValue =
-            FindRequiredComponent<Button>(root, "ExitButton")
-                .transform.Find("PressedImage")
-                .gameObject;
         serializedView.FindProperty("exitConfirmationDialog").objectReferenceValue =
             FindRequiredComponent<ConfirmationDialogView>(root, "ConfirmDialog");
         serializedView.FindProperty("creditsButton").objectReferenceValue =
@@ -546,6 +615,7 @@ public static class MainMenuPrefabBuilder
             ("SmallGalaxyToggle", EventTriggerType.PointerUp, _galaxySizeSelectSfxPath),
             ("MediumGalaxyToggle", EventTriggerType.PointerUp, _galaxySizeSelectSfxPath),
             ("LargeGalaxyToggle", EventTriggerType.PointerUp, _galaxySizeSelectSfxPath),
+            ("GalaxySizeLever", EventTriggerType.PointerUp, _galaxySizeSelectSfxPath),
             ("ExitButton", EventTriggerType.PointerDown, _exitSelectSfxPath),
             ("CreditsButton", EventTriggerType.PointerUp, _selectSfxPath),
             ("LeftFactionLaunchButton", EventTriggerType.PointerUp, _factionSelectSfxPath),
@@ -1032,6 +1102,7 @@ public static class MainMenuPrefabBuilder
 
         BuildDifficultyGroup(controls.transform);
         BuildGalaxySizeGroup(controls.transform);
+        BuildGalaxyLever(controls.transform);
         BuildExitButton(controls.transform);
         BuildCreditsButton(controls.transform);
         BuildNewGameSettingsButton(controls.transform);
@@ -1097,26 +1168,32 @@ public static class MainMenuPrefabBuilder
         );
         buttonObject.layer = 5;
         PerspectiveImage image = buttonObject.GetComponent<PerspectiveImage>();
-        Rect bounds = new Rect(0.1722801f, 0.05278285f, 0.065058485f, 0.13881326f);
-        UIQuadrilateral corners = new UIQuadrilateral(
-            new Vector2(0.026555566f, -2.6678687e-11f),
-            new Vector2(8.031459e-11f, 0.97144955f),
-            new Vector2(0.9871366f, 1.0000001f),
-            new Vector2(1f, 0.042613905f)
+        SetAnchoredRect(
+            image.rectTransform,
+            new Vector2(223f / 1792f, 55f / 1008f),
+            new Vector2(333f / 1792f, 176f / 1008f)
         );
-        UIQuadrilateral surface = new UIQuadrilateral(
+        UIQuadrilateral screen = new UIQuadrilateral(
+            new Vector2(0.07f, 0.003f),
+            new Vector2(0.005f, 0.892f),
+            new Vector2(0.966f, 0.996f),
+            new Vector2(0.996f, 0.166f)
+        );
+        // Each frame already contains a tilted image. Map its visible edges onto the glass.
+        UIQuadrilateral artwork = new UIQuadrilateral(
             new Vector2(12f / 51f, 0),
             new Vector2(0, 42f / 61f),
             new Vector2(40f / 51f, 1),
             new Vector2(1, 22f / 61f)
         );
-        image.rectTransform.anchorMin = bounds.min;
-        image.rectTransform.anchorMax = bounds.max;
-        image.rectTransform.offsetMin = image.rectTransform.offsetMax = Vector2.zero;
-        image.rectTransform.localRotation = Quaternion.identity;
-        image.Configure(corners, surface.Transform(corners.ToMatrix()));
+        Matrix4x4 projection = screen.ToMatrix() * artwork.ToMatrix().inverse;
+        image.Configure(UIQuadrilateral.Unit.Transform(projection), screen);
         image.material = LoadOrCreateMaterial(_multiplayerMaterialPath, "UI/Crisp Sprite");
-        SetBoundSprite(image, "Application/MainMenu/UI/ui_mainmenu_multiplayer_icon");
+        SetBoundSprite(
+            image,
+            "Application/MainMenu/UI/ui_mainmenu_multiplayer_icon",
+            previewAddress: "Application/MainMenu/UI/ui_mainmenu_multiplayer_08"
+        );
         Button button = buttonObject.GetComponent<Button>();
         button.transition = Selectable.Transition.SpriteSwap;
         button.targetGraphic = image;
@@ -1313,6 +1390,32 @@ public static class MainMenuPrefabBuilder
     }
 
     /// <summary>
+    /// Adds the selector beside the three galaxy displays without changing their toggle group.
+    /// </summary>
+    /// <param name="parent">The control surface of the cockpit.</param>
+    private static void BuildGalaxyLever(Transform parent)
+    {
+        GameObject selector = NewChild(
+            "GalaxySizeLever",
+            parent,
+            typeof(Image),
+            typeof(Button),
+            typeof(EventTrigger)
+        );
+        selector.layer = 5;
+        SetAnchoredRect(
+            (RectTransform)selector.transform,
+            new Vector2(728f / 1792f, 315f / 1008f),
+            new Vector2(801f / 1792f, 410f / 1008f)
+        );
+        Image hitArea = selector.GetComponent<Image>();
+        hitArea.color = Color.clear;
+        Button button = selector.GetComponent<Button>();
+        button.targetGraphic = hitArea;
+        button.transition = Selectable.Transition.None;
+    }
+
+    /// <summary>
     /// Authors one galaxy-size toggle with its transparent hit graphic and selection overlay.
     /// </summary>
     /// <param name="parent">The galaxy-size group transform.</param>
@@ -1402,8 +1505,8 @@ public static class MainMenuPrefabBuilder
         RectTransform rect = buttonObject.GetComponent<RectTransform>();
         SetAnchoredRect(
             rect,
-            new Vector2(0.7641539f, 0.011382718f),
-            new Vector2(0.84987485f, 0.16755562f)
+            new Vector2(1432f / 1792f, 36f / 1008f),
+            new Vector2(1592f / 1792f, 196f / 1008f)
         );
         rect.pivot = new Vector2(1f, 1f);
 
@@ -1412,13 +1515,7 @@ public static class MainMenuPrefabBuilder
         button.transition = Selectable.Transition.ColorTint;
         button.targetGraphic = image;
 
-        // The exit-button controller is assigned to the animator by RebuildViewBindings.
-
-        GameObject pressed = BuildPressedImage(
-            buttonObject.transform,
-            "Application/MainMenu/UI/ui_mainmenu_exit_pressed"
-        );
-        pressed.GetComponent<RectTransform>().pivot = new Vector2(1f, 1f);
+        image.color = Color.clear;
 
         AddPointerTrigger(
             buttonObject.GetComponent<EventTrigger>(),
@@ -1532,10 +1629,11 @@ public static class MainMenuPrefabBuilder
     /// installation content.
     /// </summary>
     /// <param name="image">The image whose sprite is authored and bound.</param>
-    /// <param name="address">The content address resolved at author time and runtime.</param>
-    private static void SetBoundSprite(Image image, string address)
+    /// <param name="address">The content address restored at runtime.</param>
+    /// <param name="previewAddress">An optional representative animation frame for Edit Mode.</param>
+    private static void SetBoundSprite(Image image, string address, string previewAddress = null)
     {
-        image.sprite = LoadSprite(address);
+        image.sprite = LoadSprite(previewAddress ?? address);
         ContentSpriteBinding binding = image.gameObject.AddComponent<ContentSpriteBinding>();
         binding.SetAddress(address);
     }
@@ -1934,9 +2032,6 @@ public static class MainMenuPrefabBuilder
             audioCues
         );
         SerializedObject serializedView = new SerializedObject(view);
-        serializedView.FindProperty("exitPressedImage").objectReferenceValue = exitButton
-            .transform.Find("PressedImage")
-            .gameObject;
         serializedView.FindProperty("exitConfirmationDialog").objectReferenceValue =
             FindRequiredComponent<ConfirmationDialogView>(root, "ConfirmDialog");
         serializedView.ApplyModifiedPropertiesWithoutUndo();
@@ -3182,6 +3277,9 @@ public static class MainMenuPrefabBuilder
         MainMenuController menu = root.GetComponentInChildren<MainMenuController>(true);
         if (menu == null)
             return;
+        // The GLB models are loaded only at runtime. Show their resting poses when editing.
+        renderer.Display(LoadRequiredAsset<Texture2D>(IconPreviewPath));
+
         SerializedObject controller = new SerializedObject(menu);
         controller.FindProperty("_iconPreviews").objectReferenceValue = renderer;
         controller.ApplyModifiedPropertiesWithoutUndo();
