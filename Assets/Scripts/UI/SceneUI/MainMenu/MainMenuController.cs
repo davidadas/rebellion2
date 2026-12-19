@@ -16,7 +16,9 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
 {
     private const string _creditsVideoPath = "Application/Credits/Videos/credits";
     private const string _selectSfxPath = "Application/MainMenu/Audio/select";
+    private const string _factionSelectSfxPath = "Application/MainMenu/Audio/faction-select";
     private const string _departureSfxPath = "Application/MainMenu/Audio/hyperspace-departure";
+    private const float _takeoffDelay = 0.5f;
 
     [SerializeField]
     private MainMenuView view;
@@ -55,6 +57,7 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
     private float creditsMusicFadeDuration = 0.5f;
 
     private GameVictoryCondition currentVictoryCondition;
+    private double? _takeoffTime;
     private Canvas mainMenuCanvas;
     private OptionsMenuController optionsMenuController;
     private bool optionsDirty;
@@ -217,6 +220,7 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
     private void OnDisable()
     {
         _menuReady = false;
+        _takeoffTime = null;
         _departure?.Restore();
         if (_appBootstrap != null)
             _appBootstrap.LoadStarting -= HandleLoadStarting;
@@ -345,7 +349,7 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
     }
 
     /// <summary>
-    /// Applies the requested faction selection and starts a new game.
+    /// Locks in the faction and plays its selection cue before takeoff.
     /// </summary>
     /// <param name="factionId">The configured faction identifier.</param>
     private void HandleStartGameRequested(string factionId)
@@ -354,8 +358,9 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
             return;
         SelectFaction(factionId);
         _departure.Begin(view.GetFactionButton(factionId));
+        PlayAudioCue(_factionSelectSfxPath);
+        _takeoffTime = Time.unscaledTimeAsDouble + _takeoffDelay;
         AudioManager.EnsureExists().FadeOutMusic(0.7f);
-        PlayAudioCue(_departureSfxPath);
     }
 
     /// <summary>
@@ -415,10 +420,19 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
     }
 
     /// <summary>
-    /// Updates the Options menu.
+    /// Starts the flight after the selection chime rings or updates the open menu.
     /// </summary>
     private void Update()
     {
+        if (_takeoffTime is double takeoffTime)
+        {
+            if (Time.unscaledTimeAsDouble < takeoffTime)
+                return;
+
+            _takeoffTime = null;
+            PlayAudioCue(_departureSfxPath);
+        }
+
         if (_departure?.IsActive == true)
         {
             if (_departure.Advance(Time.unscaledDeltaTime))

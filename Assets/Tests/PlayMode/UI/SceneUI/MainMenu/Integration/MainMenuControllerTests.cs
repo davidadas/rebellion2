@@ -84,6 +84,27 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu.Integration
         }
 
         [UnityTest]
+        public IEnumerator StartGameRequested_FactionSelected_TakesOffAfterHalfASecond()
+        {
+            Transform camera = _gameObject.transform.Find("PlanetRig/Camera");
+            Vector3 position = camera.localPosition;
+            Quaternion rotation = camera.localRotation;
+            string factionId = TestContent.Pack.Scenario.PlayableFactionIDs[0];
+            double takeoffTime = Time.unscaledTimeAsDouble + 0.5;
+            _view.GetFactionButton(factionId).GetComponent<Button>().onClick.Invoke();
+
+            while (Time.unscaledTimeAsDouble < takeoffTime)
+            {
+                Assert.AreEqual(position, camera.localPosition);
+                Assert.That(Quaternion.Angle(rotation, camera.localRotation), Is.LessThan(0.01f));
+                yield return null;
+            }
+
+            yield return null;
+            Assert.AreNotEqual(position, camera.localPosition);
+        }
+
+        [UnityTest]
         public IEnumerator StartGameRequested_ReenabledMenu_UsesReplacementBootstrap()
         {
             MainMenuController controller = _view.GetComponent<MainMenuController>();

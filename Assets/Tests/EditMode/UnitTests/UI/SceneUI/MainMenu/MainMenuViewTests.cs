@@ -656,6 +656,22 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu
             Assert.AreEqual(expected, selected);
         }
 
+        [TestCase("FNEMP1")]
+        [TestCase("FNALL1")]
+        public void FactionLaunchButtons_ReleaseWithoutClick_DoesNotPlaySelectionCue(string id)
+        {
+            int cueCount = 0;
+            _view.AudioCueRequested += _ => cueCount++;
+
+            ExecuteEvents.Execute(
+                _view.GetFactionButton(id).gameObject,
+                new PointerEventData(EventSystem.current),
+                ExecuteEvents.pointerUpHandler
+            );
+
+            Assert.AreEqual(0, cueCount);
+        }
+
         [Test]
         public void FactionLaunchButtons_Click_RaiseConfiguredFactionIDs()
         {

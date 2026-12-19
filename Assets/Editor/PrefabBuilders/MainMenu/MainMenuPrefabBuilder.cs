@@ -47,8 +47,7 @@ public static class MainMenuPrefabBuilder
     // Resource paths for the SFX cues authored on pointer event triggers.
     private const string _selectSfxPath = "Application/MainMenu/Audio/select";
     private const string _galaxySizeSelectSfxPath = "Application/MainMenu/Audio/galaxysize-select";
-    private const string _factionSelectSfxPath = "Application/MainMenu/Audio/faction-select";
-    private const string _exitSelectSfxPath = _factionSelectSfxPath;
+    private const string _exitSelectSfxPath = "Application/MainMenu/Audio/faction-select";
 
     private const float _medallionTurnDegreesPerSecond = 240f;
     private const float _difficultyTurnDegreesPerSecond = 180f;
@@ -611,8 +610,6 @@ public static class MainMenuPrefabBuilder
             ("GalaxySizeLever", EventTriggerType.PointerUp, _galaxySizeSelectSfxPath),
             ("ExitButton", EventTriggerType.PointerDown, _exitSelectSfxPath),
             ("CreditsButton", EventTriggerType.PointerUp, _selectSfxPath),
-            ("LeftFactionLaunchButton", EventTriggerType.PointerUp, _factionSelectSfxPath),
-            ("RightFactionLaunchButton", EventTriggerType.PointerUp, _factionSelectSfxPath),
             ("VictoryConditionButton", EventTriggerType.PointerUp, _selectSfxPath),
             ("VictoryConditionIcon", EventTriggerType.PointerUp, _selectSfxPath),
             ("NewGameSettingsButton", EventTriggerType.PointerUp, _selectSfxPath),
@@ -1685,7 +1682,7 @@ public static class MainMenuPrefabBuilder
     }
 
     /// <summary>
-    /// Authors one faction launch button, its animator, and its 3D-icon RawImage placeholder.
+    /// Authors the clickable area for a faction medallion.
     /// </summary>
     /// <param name="parent">The MainMenuControls transform.</param>
     /// <param name="name">The button object name.</param>
@@ -1698,20 +1695,12 @@ public static class MainMenuPrefabBuilder
         Vector2 anchorMax
     )
     {
-        GameObject buttonObject = NewChild(
-            name,
-            parent,
-            typeof(RectTransform),
-            typeof(Button),
-            typeof(EventTrigger)
-        );
+        GameObject buttonObject = NewChild(name, parent, typeof(RectTransform), typeof(Button));
         buttonObject.layer = 5;
         SetAnchoredRect(buttonObject.GetComponent<RectTransform>(), anchorMin, anchorMax);
 
         Button button = buttonObject.GetComponent<Button>();
         button.transition = Selectable.Transition.None;
-
-        AddPointerUpTrigger(buttonObject.GetComponent<EventTrigger>());
     }
 
     /// <summary>
