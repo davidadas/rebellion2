@@ -87,6 +87,14 @@ public sealed class MissionsWindowView : MonoBehaviour, IPointerClickHandler
     public IReadOnlyDictionary<string, WindowLayoutRegion> LayoutRegions =>
         new Dictionary<string, WindowLayoutRegion>
         {
+            [nameof(MissionsWindowLayout.TitleArea)] = UILayout.GetLayoutRegion(
+                titleImage.rectTransform,
+                transform
+            ),
+            [nameof(MissionsWindowLayout.CaptionArea)] = UILayout.GetLayoutRegion(
+                captionTextField.rectTransform,
+                transform
+            ),
             [nameof(MissionsWindowLayout.MissionListArea)] = UILayout.GetLayoutRegion(
                 (RectTransform)missionListScrollArea.transform,
                 transform
@@ -209,6 +217,12 @@ public sealed class MissionsWindowView : MonoBehaviour, IPointerClickHandler
             layout?.TargetTitleArea == null
                 ? targetTitleOverflow.Value
                 : TextOverflowModes.Ellipsis;
+        UILayout.ApplySourceLayout(titleImage.rectTransform, layout?.TitleArea, layoutDefaults);
+        UILayout.ApplySourceLayout(
+            captionTextField.rectTransform,
+            layout?.CaptionArea,
+            layoutDefaults
+        );
         missionListScrollArea.ApplySourceLayout(layout?.MissionListArea);
         participantsScrollArea.ApplySourceLayout(layout?.ParticipantListArea);
         if (!layoutDefaults.ContainsKey(targetImage.rectTransform))

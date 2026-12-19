@@ -150,6 +150,20 @@ public class MissionCreateWindowTheme
 [PersistableObject]
 public class MissionCreateWindowLayout
 {
+    public SourceRectLayout LeftTitleArea { get; set; }
+    public SourceRectLayout RightTitleArea { get; set; }
+    public SourceRectLayout CaptionArea { get; set; }
+    public SourceRectLayout MissionImageArea { get; set; }
+    public SourceRectLayout MissionOddsArea { get; set; }
+    public SourceRectLayout MissionDropdownArea { get; set; }
+    public SourceRectLayout MissionNameArea { get; set; }
+    public SourceRectLayout TargetTitleArea { get; set; }
+    public SourceRectLayout TargetNameArea { get; set; }
+    public SourceRectLayout AgentsHeaderArea { get; set; }
+    public SourceRectLayout DecoysHeaderArea { get; set; }
+    public SourceRectLayout TargetImageArea { get; set; }
+    public SourceRectLayout AgentsListArea { get; set; }
+    public SourceRectLayout DecoysListArea { get; set; }
     public SourceRectLayout CloseButtonArea { get; set; }
     public SourceRectLayout MissionTabArea { get; set; }
     public SourceRectLayout PersonnelTabArea { get; set; }
@@ -211,6 +225,8 @@ public class StatusWindowLayout
 [PersistableObject]
 public class MissionsWindowLayout
 {
+    public SourceRectLayout TitleArea { get; set; }
+    public SourceRectLayout CaptionArea { get; set; }
     public SourceRectLayout MissionListArea { get; set; }
     public SourceRectLayout ParticipantListArea { get; set; }
     public SourceRectLayout TargetImageArea { get; set; }

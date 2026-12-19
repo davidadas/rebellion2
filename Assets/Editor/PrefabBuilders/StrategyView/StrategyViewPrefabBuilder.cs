@@ -3349,19 +3349,21 @@ public static class StrategyViewPrefabBuilder
         SetSourceRect(dropdown, 36, 176, 197, 114);
         Image dropdownFill = CreateImage("DropdownFrameFillImage", dropdown);
         dropdownFill.color = new Color32(12, 15, 18, 255);
-        SetSourceRect(dropdownFill.rectTransform, 1, 1, 195, 112);
+        UILayout.SetStretch(dropdownFill.rectTransform);
+        dropdownFill.rectTransform.offsetMin = Vector2.one;
+        dropdownFill.rectTransform.offsetMax = -Vector2.one;
         Image dropdownTop = CreateImage("DropdownFrameTopImage", dropdown);
         dropdownTop.color = Color.white;
-        SetSourceRect(dropdownTop.rectTransform, 0, 0, 197, 1);
+        UILayout.SetTopStretchRect(dropdownTop.rectTransform, 0, 0, 0, 1);
         Image dropdownBottom = CreateImage("DropdownFrameBottomImage", dropdown);
         dropdownBottom.color = Color.white;
-        SetSourceRect(dropdownBottom.rectTransform, 0, 113, 197, 1);
+        UILayout.SetBottomStretchRect(dropdownBottom.rectTransform, 0, 0, 0, 1);
         Image dropdownLeft = CreateImage("DropdownFrameLeftImage", dropdown);
         dropdownLeft.color = Color.white;
-        SetSourceRect(dropdownLeft.rectTransform, 0, 0, 1, 114);
+        UILayout.SetLeftStretchRect(dropdownLeft.rectTransform, 0, 0, 0, 1);
         Image dropdownRight = CreateImage("DropdownFrameRightImage", dropdown);
         dropdownRight.color = Color.white;
-        SetSourceRect(dropdownRight.rectTransform, 196, 0, 1, 114);
+        UILayout.SetRightStretchRect(dropdownRight.rectTransform, 0, 0, 0, 1);
 
         string[] dropdownBackgroundNames =
         {
@@ -3377,7 +3379,11 @@ public static class StrategyViewPrefabBuilder
                 0,
                 i * 61
             );
-            SetSourceRect(dropdownBackground.rectTransform, 0, i * 61, 197, i == 0 ? 61 : 53);
+            RectTransform panel = dropdownBackground.rectTransform;
+            const float split = 53f / 114f;
+            panel.anchorMin = new Vector2(0, i == 0 ? split : 0);
+            panel.anchorMax = new Vector2(1, i == 0 ? 1 : split);
+            panel.offsetMin = panel.offsetMax = Vector2.zero;
         }
 
         ScrollAreaView dropdownScrollArea = CreateScrollAreaView(
@@ -3547,6 +3553,7 @@ public static class StrategyViewPrefabBuilder
         AssignReference(view, "selectedMissionNameTextField", selectedMissionName);
         AssignReference(view, "selectedMissionOddsOverlay", selectedMissionOddsOverlay);
         AssignReference(view, "missionOddsCheckbox", missionOddsCheckbox);
+        AssignReference(view, "targetLabelTextField", targetLabel);
         AssignReference(view, "targetPreviewImage", targetPreview);
         AssignReference(view, "targetPreviewNameTextField", targetPreviewName);
         AssignReference(view, "dropdownRoot", dropdown);

@@ -95,6 +95,9 @@ public sealed class MissionCreateWindowView
     private UICheckboxView missionOddsCheckbox;
 
     [SerializeField]
+    private TextMeshProUGUI targetLabelTextField;
+
+    [SerializeField]
     private RawImage targetPreviewImage;
 
     [SerializeField]
@@ -171,17 +174,68 @@ public sealed class MissionCreateWindowView
         MissionCreateWindowRenderData.TabCount
     ];
     private RectInt targetPreviewSlotRect;
+    private SourceRectLayout targetImageArea;
+    private bool showingPlanetTarget;
+    private int? authoredOddsHeight;
+    private RectInt? authoredDropdownScrollArea;
     private readonly Dictionary<RectTransform, RectInt> layoutDefaults = new();
 
     /// <summary>
     /// Gets the source rectangles and graphics for the window's editable controls.
     /// </summary>
-    public IReadOnlyDictionary<string, WindowLayoutRegion> LayoutRegions =>
-        GetControlLayouts(null)
-            .ToDictionary(
-                control => control.Member,
-                control => UILayout.GetLayoutRegion(control.Rect, transform)
+    public IReadOnlyDictionary<string, WindowLayoutRegion> LayoutRegions
+    {
+        get
+        {
+            var regions = GetControlLayouts(null)
+                .ToDictionary(
+                    control => control.Member,
+                    control => UILayout.GetLayoutRegion(control.Rect, transform)
+                );
+            RectTransform odds = (RectTransform)selectedMissionOddsOverlay.transform;
+            RectInt oddsBounds = UILayout.GetSourceRect(odds, transform);
+            // The default odds strip stretches across the mission icon.
+            if (odds.anchorMin.x != odds.anchorMax.x)
+                oddsBounds = new RectInt(
+                    UILayout.GetSourceRect(selectedMissionImage.rectTransform, transform).position,
+                    Vector2Int.RoundToInt(odds.rect.size)
+                );
+            regions[nameof(MissionCreateWindowLayout.MissionOddsArea)] = new(
+                oddsBounds,
+                control: odds
             );
+            regions[nameof(MissionCreateWindowLayout.MissionDropdownArea)] =
+                UILayout.GetLayoutRegion(dropdownRoot, transform);
+            regions[nameof(MissionCreateWindowLayout.TargetImageArea)] = new(
+                GetTargetImageSlot(),
+                control: targetPreviewImage.rectTransform
+            );
+            regions[nameof(MissionCreateWindowLayout.AgentsListArea)] = UILayout.GetLayoutRegion(
+                (RectTransform)agentsScrollArea.transform,
+                transform
+            );
+            regions[nameof(MissionCreateWindowLayout.DecoysListArea)] = UILayout.GetLayoutRegion(
+                (RectTransform)decoysScrollArea.transform,
+                transform
+            );
+            return regions;
+        }
+    }
+
+    /// <summary>
+    /// Reports whether the current workflow pane contains the given editable control.
+    /// Empty artwork and personnel slots remain available in their pane.
+    /// </summary>
+    /// <param name="control">The control from this window's layout regions.</param>
+    /// <returns>Whether the region belongs on the visible pane.</returns>
+    public bool IsRegionVisible(RectTransform control)
+    {
+        if (control == dropdownRoot)
+            return dropdownRoot.gameObject.activeInHierarchy;
+        if (control.IsChildOf(missionSelectionRoot))
+            return missionSelectionRoot.gameObject.activeSelf;
+        return !control.IsChildOf(personnelRoot) || personnelRoot.gameObject.activeSelf;
+    }
 
     /// <summary>
     /// Occurs when a cancel request is raised.
@@ -331,11 +385,54 @@ public sealed class MissionCreateWindowView
         foreach (var control in GetControlLayouts(layout))
             UILayout.ApplySourceLayout(control.Rect, control.Area, layoutDefaults, transform);
 
-        RectInt dropdown = UILayout.ApplySourceLayout(dropdownRoot, null, layoutDefaults);
-        RectTransform button = dropdownButtonImage.rectTransform;
-        Vector2Int offset =
-            UILayout.GetSourceRect(button).position - layoutDefaults[button].position;
-        UILayout.SetSourcePosition(dropdownRoot, dropdown.x + offset.x, dropdown.y + offset.y);
+        targetImageArea = layout?.TargetImageArea;
+        agentsScrollArea.ApplySourceLayout(layout?.AgentsListArea);
+        decoysScrollArea.ApplySourceLayout(layout?.DecoysListArea);
+        RectTransform odds = (RectTransform)selectedMissionOddsOverlay.transform;
+        authoredOddsHeight ??= Mathf.RoundToInt(odds.rect.height);
+        if (layout?.MissionOddsArea != null)
+            UILayout.ApplySourceLayout(odds, layout.MissionOddsArea, layoutDefaults, transform);
+        else
+            UILayout.SetTopStretchRect(odds, 0, 0, 0, authoredOddsHeight.Value);
+
+        ApplyDropdownLayout(layout?.MissionDropdownArea);
+    }
+
+    /// <summary>
+    /// Keeps the popup attached to its button until a pack places it independently.
+    /// </summary>
+    /// <param name="layout">The popup's optional bounds in the window.</param>
+    private void ApplyDropdownLayout(SourceRectLayout layout)
+    {
+        authoredDropdownScrollArea ??= UILayout.GetSourceRect(
+            (RectTransform)dropdownScrollArea.transform
+        );
+        RectInt dropdown = UILayout.ApplySourceLayout(
+            dropdownRoot,
+            layout,
+            layoutDefaults,
+            transform
+        );
+        if (layout == null)
+        {
+            RectTransform button = dropdownButtonImage.rectTransform;
+            Vector2Int offset =
+                UILayout.GetSourceRect(button).position - layoutDefaults[button].position;
+            UILayout.SetSourcePosition(dropdownRoot, dropdown.x + offset.x, dropdown.y + offset.y);
+            dropdownScrollArea.ApplySourceLayout(null);
+            return;
+        }
+        RectInt scroll = authoredDropdownScrollArea.Value;
+        scroll.size += dropdown.size - layoutDefaults[dropdownRoot].size;
+        dropdownScrollArea.ApplySourceLayout(
+            new SourceRectLayout
+            {
+                X = scroll.x,
+                Y = scroll.y,
+                Width = scroll.width,
+                Height = scroll.height,
+            }
+        );
     }
 
     /// <summary>
@@ -349,6 +446,51 @@ public sealed class MissionCreateWindowView
         SourceRectLayout Area
     )> GetControlLayouts(MissionCreateWindowLayout layout)
     {
+        yield return (
+            nameof(MissionCreateWindowLayout.LeftTitleArea),
+            titleImages[0].rectTransform,
+            layout?.LeftTitleArea
+        );
+        yield return (
+            nameof(MissionCreateWindowLayout.RightTitleArea),
+            titleImages[1].rectTransform,
+            layout?.RightTitleArea
+        );
+        yield return (
+            nameof(MissionCreateWindowLayout.CaptionArea),
+            titleTextField.rectTransform,
+            layout?.CaptionArea
+        );
+        yield return (
+            nameof(MissionCreateWindowLayout.MissionImageArea),
+            selectedMissionImage.rectTransform,
+            layout?.MissionImageArea
+        );
+        yield return (
+            nameof(MissionCreateWindowLayout.MissionNameArea),
+            selectedMissionNameTextField.rectTransform,
+            layout?.MissionNameArea
+        );
+        yield return (
+            nameof(MissionCreateWindowLayout.TargetTitleArea),
+            targetLabelTextField.rectTransform,
+            layout?.TargetTitleArea
+        );
+        yield return (
+            nameof(MissionCreateWindowLayout.TargetNameArea),
+            targetPreviewNameTextField.rectTransform,
+            layout?.TargetNameArea
+        );
+        yield return (
+            nameof(MissionCreateWindowLayout.AgentsHeaderArea),
+            agentsHeaderImage.rectTransform,
+            layout?.AgentsHeaderArea
+        );
+        yield return (
+            nameof(MissionCreateWindowLayout.DecoysHeaderArea),
+            decoysHeaderImage.rectTransform,
+            layout?.DecoysHeaderArea
+        );
         yield return (
             nameof(MissionCreateWindowLayout.CloseButtonArea),
             closeButtonImage.rectTransform,
@@ -598,19 +740,13 @@ public sealed class MissionCreateWindowView
 
         Texture targetTexture =
             data.TargetTexture ?? (data.UsePlanetTargetPreview ? planetTargetPreviewTexture : null);
+        showingPlanetTarget = data.UsePlanetTargetPreview;
         targetPreviewImage.gameObject.SetActive(targetTexture != null);
         if (targetTexture != null)
         {
-            RectInt slot = targetPreviewSlotRect;
-            if (data.UsePlanetTargetPreview)
+            RectInt slot = GetTargetImageSlot();
+            if (showingPlanetTarget || targetImageArea != null)
             {
-                int size = Mathf.Min(_planetTargetPreviewSize, Mathf.Min(slot.width, slot.height));
-                slot = new RectInt(
-                    slot.x + (slot.width - size) / 2,
-                    slot.y + (slot.height - size) / 2,
-                    size,
-                    size
-                );
                 UILayout.SetCroppedImage(
                     targetPreviewImage,
                     targetTexture,
@@ -627,6 +763,31 @@ public sealed class MissionCreateWindowView
             UILayout.SetTextContent(targetPreviewNameTextField, data.TargetName);
 
         RenderDropdown(data.DropdownOpen, data.DropdownItems);
+    }
+
+    /// <summary>
+    /// Resolves the target slot before fitting the current portrait into it.
+    /// </summary>
+    /// <returns>The editable target rectangle in the mission pane.</returns>
+    private RectInt GetTargetImageSlot()
+    {
+        if (targetImageArea != null)
+            return new RectInt(
+                targetImageArea.X,
+                targetImageArea.Y,
+                Mathf.Max(1, targetImageArea.Width),
+                Mathf.Max(1, targetImageArea.Height)
+            );
+        RectInt slot = targetPreviewSlotRect;
+        if (!showingPlanetTarget)
+            return slot;
+        int size = Mathf.Min(_planetTargetPreviewSize, Mathf.Min(slot.width, slot.height));
+        return new RectInt(
+            slot.x + (slot.width - size) / 2,
+            slot.y + (slot.height - size) / 2,
+            size,
+            size
+        );
     }
 
     /// <summary>
@@ -1095,6 +1256,8 @@ public sealed class MissionCreateWindowView
             throw new MissingReferenceException($"{name}/SelectedMissionOddsOverlay is missing.");
         if (missionOddsCheckbox == null)
             throw new MissingReferenceException($"{name}/MissionOddsCheckbox is missing.");
+        if (targetLabelTextField == null)
+            throw new MissingReferenceException($"{name}/TargetLabelTextField is missing.");
         if (targetPreviewImage == null)
             throw new MissingReferenceException($"{name}/TargetPreviewImage is missing.");
         if (targetPreviewNameTextField == null)

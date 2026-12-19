@@ -77,6 +77,30 @@ public static class UILayout
     }
 
     /// <summary>
+    /// Places a tab relative to its prefab slot and restores each unconfigured dimension.
+    /// </summary>
+    /// <param name="target">The tab's image and hit area.</param>
+    /// <param name="slot">The original rectangle for this tab.</param>
+    /// <param name="offset">The configured offset from the slot.</param>
+    /// <param name="size">The configured dimensions in source units.</param>
+    /// <returns>The displayed tab rectangle.</returns>
+    internal static RectInt ApplyTabSlot(
+        RectTransform target,
+        RectInt slot,
+        Vector2Int offset,
+        Vector2Int size
+    )
+    {
+        slot.position += offset;
+        if (size.x > 0)
+            slot.width = size.x;
+        if (size.y > 0)
+            slot.height = size.y;
+        SetSourceRect(target, slot.x, slot.y, slot.width, slot.height);
+        return slot;
+    }
+
+    /// <summary>
     /// Applies an optional source rectangle and restores the authored bounds when it is unset.
     /// </summary>
     /// <param name="target">The region being laid out.</param>
@@ -149,7 +173,7 @@ public static class UILayout
     }
 
     /// <summary>
-    /// Offsets an image from its authored position without changing its size or anchors.
+    /// Applies an artwork offset and optional dimensions using the authored anchors.
     /// </summary>
     /// <param name="image">The visual to position, when present.</param>
     /// <param name="offset">The optional displacement in source coordinates.</param>
@@ -166,6 +190,7 @@ public static class UILayout
         if (!defaults.TryGetValue(rect, out Vector2 original))
             defaults.Add(rect, original = rect.anchoredPosition);
         rect.anchoredPosition = original + new Vector2(offset?.X ?? 0, -(offset?.Y ?? 0));
+        ApplyPointSize(rect, offset);
     }
 
     /// <summary>
