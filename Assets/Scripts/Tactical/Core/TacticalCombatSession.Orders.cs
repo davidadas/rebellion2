@@ -227,6 +227,7 @@ namespace Rebellion.Tactical
             if (!CanRequestImmediateResult)
                 return;
             SuspendDirectCommands();
+            ApplyPendingComponentChanges();
             _ending.FinishWithoutAssessment();
             Complete();
         }

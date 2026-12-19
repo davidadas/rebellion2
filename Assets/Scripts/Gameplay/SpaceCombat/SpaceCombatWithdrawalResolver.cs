@@ -226,7 +226,7 @@ namespace Rebellion.Gameplay
 
         /// <summary>
         /// Checks the reported drive health before the outcome is committed. A drive omitted
-        /// from the component changes retains its current condition.
+        /// from the component changes uses its campaign condition.
         /// </summary>
         /// <param name="damage">The final state bound to the campaign ship.</param>
         /// <returns>True if any rated drive will be operational.</returns>
@@ -239,7 +239,11 @@ namespace Rebellion.Gameplay
                 ComponentDamageResult state = damage.ComponentDamage?.FirstOrDefault(change =>
                     change.ComponentID == drive.ComponentID
                 );
-                if (state == null ? drive.IsOperational : state.CurrentHealth > 0)
+                if (
+                    state == null
+                        ? drive.IsOperationalInCampaign(isStarfighter: false)
+                        : state.CurrentHealth > 0
+                )
                     return true;
             }
             return false;

@@ -287,6 +287,21 @@ namespace Rebellion.Tactical
         private void AssignSurvivors()
         {
             _directCommandsSuspended = true;
+            bool[] carrierDependentSurvivors = new bool[_sides.Length];
+            foreach (CombatUnit fighter in _registeredMobileUnits)
+            {
+                if (
+                    !fighter.IsTargetable
+                    || fighter.Unit is not Starfighter squadron
+                    || squadron.GetOperationalHyperdrive() > 0
+                    || TacticalCombatDamage.GetDamage(fighter, TacticalShipSystem.Hyperdrive) == 0
+                )
+                    continue;
+
+                carrierDependentSurvivors[(int)fighter.Side] = true;
+                AssignSurvivor(fighter);
+            }
+
             foreach (CombatUnit fighter in _registeredMobileUnits)
             {
                 if (
@@ -300,34 +315,42 @@ namespace Rebellion.Tactical
                     )
                 )
                     continue;
-                bool attached = false;
-                foreach (CombatUnit carrier in _registeredMobileUnits)
-                {
-                    if (
-                        !carrier.IsFighter
-                        && carrier.Side == fighter.Side
-                        && (
-                            carrier.IsActiveDisplayObject
-                            || carrier.Status
-                                is CombatUnitStatus.EnteringHyperspace
-                                    or CombatUnitStatus.AwaitingWithdrawal
-                                    or CombatUnitStatus.Withdrawn
-                        )
-                        && TryAssignSurvivor(fighter, _carriers[carrier.InstanceID])
-                    )
-                    {
-                        attached = true;
-                        break;
-                    }
-                }
                 if (
-                    !attached
-                    && GetSide(fighter.Side).FactionIndex == 1
-                    && BattleStation != null
-                    && (BattleStation.IsOperational || BattleStation.HasDeparted)
+                    carrierDependentSurvivors[(int)fighter.Side]
+                    && fighter.Status is CombatUnitStatus.Docked or CombatUnitStatus.Recovered
                 )
-                    TryAssignSurvivor(fighter, _carriers[BattleStation.Unit.InstanceID]);
+                    continue;
+                AssignSurvivor(fighter);
             }
+        }
+
+        /// <summary>
+        /// Assigns an available berth using the encounter's carrier and station order.
+        /// </summary>
+        /// <param name="fighter">The squadron being assigned a berth.</param>
+        private void AssignSurvivor(CombatUnit fighter)
+        {
+            foreach (CombatUnit carrier in _registeredMobileUnits)
+                if (
+                    !carrier.IsFighter
+                    && carrier.Side == fighter.Side
+                    && (
+                        carrier.IsActiveDisplayObject
+                        || carrier.Status
+                            is CombatUnitStatus.EnteringHyperspace
+                                or CombatUnitStatus.AwaitingWithdrawal
+                                or CombatUnitStatus.Withdrawn
+                    )
+                    && TryAssignSurvivor(fighter, _carriers[carrier.InstanceID])
+                )
+                    return;
+
+            if (
+                GetSide(fighter.Side).FactionIndex == 1
+                && BattleStation != null
+                && (BattleStation.IsOperational || BattleStation.HasDeparted)
+            )
+                TryAssignSurvivor(fighter, _carriers[BattleStation.Unit.InstanceID]);
         }
 
         /// <summary>

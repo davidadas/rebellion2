@@ -96,6 +96,8 @@ namespace Rebellion.AI.Proposals
 
             if (
                 EntryPlanet == null
+                || context.RequiresSplitDeparture(Fleet, EntryPlanet)
+                    && !context.CanCarryColonists(Fleet, EntryPlanet, refresh: true)
                 || !AIFleetMovement.PrepareDeparture(context, Fleet, EntryPlanet)
             )
                 return;
@@ -148,6 +150,10 @@ namespace Rebellion.AI.Proposals
             if (UnexploredPlanets.Count > 0)
                 return EntryPlanet != null
                     && context.CanPlanFleetTravel(Fleet, EntryPlanet)
+                    && (
+                        !context.RequiresSplitDeparture(Fleet, EntryPlanet)
+                        || context.CanCarryColonists(Fleet, EntryPlanet)
+                    )
                     && UnexploredPlanets.All(planet => planet?.IsUnexploredView == true);
 
             return ColonyTarget == null

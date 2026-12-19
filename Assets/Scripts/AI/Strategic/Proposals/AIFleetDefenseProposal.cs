@@ -59,6 +59,8 @@ namespace Rebellion.AI.Proposals
         /// <param name="context">The current AI turn context.</param>
         public override void Execute(AITurnContext context)
         {
+            if (Fleet != null && TargetPlanet != null)
+                context?.GetDefenseDeparture(Fleet, TargetPlanet, refresh: true);
             if (!CanExecute(context))
             {
                 ClearOrder();
@@ -165,7 +167,8 @@ namespace Rebellion.AI.Proposals
             )
                 return true;
 
-            if (!context.StrategicPlan.CanDefend(Fleet, TargetPlanet))
+            AIFleetDeparture departure = context.GetDefenseDeparture(Fleet, TargetPlanet);
+            if (!context.StrategicPlan.CanDefend(Fleet, TargetPlanet, departure?.GetCombatValue()))
                 return false;
 
             int arrivalTicks = context.GetAttackArrivalTicks(Fleet, TargetPlanet);
@@ -179,8 +182,10 @@ namespace Rebellion.AI.Proposals
                 hostileStrength,
                 context.Game.Config.AI.FleetDeployment.AttackStrengthPercentOfStrongestHostileFleet
             );
-            return context.Assessment.GetReadyFleetCombatValueAgainstCapitalShips(Fleet)
-                >= requiredStrength;
+            return (
+                    departure?.CombatStrength
+                    ?? context.Assessment.GetReadyFleetCombatValueAgainstCapitalShips(Fleet)
+                ) >= requiredStrength;
         }
 
         /// <summary>

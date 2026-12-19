@@ -130,6 +130,32 @@ namespace Rebellion.Tactical
             QueueCommand(new Command(CommandKind.System, unit, null, default, change));
 
         /// <summary>
+        /// Commits component changes already raised by landed hits and completed repair rolls.
+        /// </summary>
+        private void ApplyPendingComponentChanges()
+        {
+            List<Command> applied = new();
+            foreach (Queue<Command> bucket in _commands.Values)
+            {
+                int remaining = bucket.Count;
+                while (remaining-- > 0)
+                {
+                    Command command = bucket.Dequeue();
+                    if (
+                        command.Kind == CommandKind.System
+                        && command.Change.Kind != TacticalSystemEventKind.Disruption
+                    )
+                        applied.Add(command);
+                    else
+                        bucket.Enqueue(command);
+                }
+            }
+
+            foreach (Command command in applied)
+                ApplySystemChange(command.Source, command.Change);
+        }
+
+        /// <summary>
         /// Queues a launch request without changing a docked fighter during carrier enumeration.
         /// </summary>
         /// <param name="carrier">The launching carrier.</param>
@@ -462,7 +488,18 @@ namespace Rebellion.Tactical
             {
                 if (!fighter.IsTargetable)
                     continue;
-                if (!_recoveries.TryGetValue(fighter, out TacticalCombatCarrier.Recovery recovery))
+                bool needsEscapingCarrier = NeedsEscapingCarrier(fighter);
+                _recoveries.TryGetValue(fighter, out TacticalCombatCarrier.Recovery recovery);
+                if (
+                    needsEscapingCarrier
+                    && recovery != null
+                    && !CanEscapeWithFighters(recovery.Carrier.Unit)
+                )
+                {
+                    ReleaseRecovery(fighter);
+                    recovery = null;
+                }
+                if (recovery == null)
                 {
                     if (
                         fighter.CarrierID != null
@@ -470,6 +507,7 @@ namespace Rebellion.Tactical
                             fighter.CarrierID,
                             out TacticalCombatCarrier linked
                         )
+                        && (!needsEscapingCarrier || CanEscapeWithFighters(linked.Unit))
                     )
                         recovery = linked.ReserveRecovery(fighter);
                     bool full = true;
@@ -480,6 +518,7 @@ namespace Rebellion.Tactical
                                 && !candidate.IsBattleStation
                                 && candidate.Side == fighter.Side
                                 && candidate.IsTargetable
+                                && (!needsEscapingCarrier || CanEscapeWithFighters(candidate))
                             )
                             {
                                 TacticalCombatCarrier candidateCarrier = _carriers[
@@ -523,6 +562,26 @@ namespace Rebellion.Tactical
                     QueueCommand(new Command(CommandKind.Recover, recovery.Carrier.Unit, fighter));
             }
         }
+
+        /// <summary>
+        /// Checks whether a withdrawing fighter has lost its installed jump capability.
+        /// </summary>
+        /// <param name="fighter">The fighter seeking recovery.</param>
+        /// <returns>True when drive damage requires boarding a ship that can escape.</returns>
+        private bool NeedsEscapingCarrier(CombatUnit fighter) =>
+            GetSide(fighter.Side).IsWithdrawing
+            && !fighter.HasHyperdrive
+            && TacticalCombatDamage.GetDamage(fighter, TacticalShipSystem.Hyperdrive) > 0;
+
+        /// <summary>
+        /// Checks whether a recovery host will be able to carry its fighters out of combat.
+        /// </summary>
+        /// <param name="carrier">The potential carrier.</param>
+        /// <returns>True when the host can carry its fighters through withdrawal.</returns>
+        private bool CanEscapeWithFighters(CombatUnit carrier) =>
+            carrier.IsBattleStation
+                ? BattleStation?.IsOperational == true
+                : carrier.IsTargetable && CheckWithdrawalReadiness(carrier);
 
         /// <summary>
         /// Gets the assigned bay's entrance from the carrier's current pose.
@@ -739,7 +798,11 @@ namespace Rebellion.Tactical
                         recovery.BeginApproach();
                     break;
                 case CommandKind.Recover:
-                    if (target.IsTargetable && _carriers[source.InstanceID].Recover(target))
+                    if (
+                        target.IsTargetable
+                        && (!NeedsEscapingCarrier(target) || CanEscapeWithFighters(source))
+                        && _carriers[source.InstanceID].Recover(target)
+                    )
                     {
                         RemoveFromGroup(target);
                         _spatial.Update(target);

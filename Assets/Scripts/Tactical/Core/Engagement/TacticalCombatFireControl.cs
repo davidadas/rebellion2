@@ -897,7 +897,7 @@ namespace Rebellion.Tactical
                 )
                 {
                     float torpedoDamage = GetTorpedoDamage(unit);
-                    if (torpedoDamage > 0)
+                    if (torpedoDamage != 0 || !HasOnlyDisabledTorpedoLaunchers(unit))
                         ShotRequested?.Invoke(
                             new TacticalCombatShot(
                                 unit,
@@ -948,6 +948,32 @@ namespace Rebellion.Tactical
                         );
             }
             unit.DischargeBattery(battery, spent);
+        }
+
+        /// <summary>
+        /// Checks whether all installed torpedo launchers have been disabled by component damage.
+        /// </summary>
+        /// <param name="unit">The firing squadron.</param>
+        /// <returns>True when component damage shut down the installed launchers.</returns>
+        private static bool HasOnlyDisabledTorpedoLaunchers(CombatUnit unit)
+        {
+            if (unit.Unit is not Starfighter fighter)
+                return false;
+
+            bool hasDisabledLauncher = false;
+            foreach (Hardpoint mount in fighter.Components.Hardpoints)
+            {
+                if (
+                    mount.Banks?.Exists(bank =>
+                        bank.WeaponType == HardpointWeaponType.TorpedoLauncher
+                    ) != true
+                )
+                    continue;
+                if (mount.IsOperational)
+                    return false;
+                hasDisabledLauncher |= mount.CanBeDisabled(isStarfighter: true);
+            }
+            return hasDisabledLauncher;
         }
 
         /// <summary>

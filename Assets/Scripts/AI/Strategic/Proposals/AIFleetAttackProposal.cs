@@ -147,6 +147,7 @@ namespace Rebellion.AI.Proposals
 
             if (!isAtTarget)
             {
+                context.GetFleetDeparture(Fleet, TargetPlanet, refresh: true);
                 if (!CanLaunch(context))
                 {
                     Fleet.Order.Status = FleetOrderStatus.Building;

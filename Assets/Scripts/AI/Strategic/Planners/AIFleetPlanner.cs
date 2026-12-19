@@ -264,7 +264,11 @@ namespace Rebellion.AI.Planners
                 .Assessment.OwnedFleets.Where(fleet =>
                     !assignedFleets.Contains(fleet)
                     && CanAssignPlanetDefense(context, fleet)
-                    && context.StrategicPlan.CanDefend(fleet, targetPlanet)
+                    && context.StrategicPlan.CanDefend(
+                        fleet,
+                        targetPlanet,
+                        context.GetDefenseDeparture(fleet, targetPlanet)?.GetCombatValue()
+                    )
                 )
                 .Select(fleet => new AIFleetDefenseProposal(fleet, targetPlanet))
                 .Where(proposal => proposal.CanSelect(context))
@@ -899,7 +903,13 @@ namespace Rebellion.AI.Planners
             Planet targetPlanet = context.Assessment.GetKnownPlanet(order.TargetPlanetId);
             if (IsKnownColonizationTarget(targetPlanet))
             {
-                if (context.CanPlanFleetTravel(fleet, targetPlanet))
+                if (
+                    context.CanPlanFleetTravel(fleet, targetPlanet)
+                    && (
+                        !context.RequiresSplitDeparture(fleet, targetPlanet)
+                        || context.CanCarryColonists(fleet, targetPlanet)
+                    )
+                )
                     proposals.Add(new AIColonizationProposal(fleet, order.Status, targetPlanet));
                 else
                     proposals.Add(new AIClearFleetOrderProposal(fleet, order));
@@ -1139,8 +1149,14 @@ namespace Rebellion.AI.Planners
         private HashSet<string> GetActiveAttackTargetIds(AITurnContext context)
         {
             return context
-                .Assessment.AttackOrderedFleets.Select(fleet => fleet.Order?.TargetPlanetId)
-                .Where(targetPlanetId => !string.IsNullOrEmpty(targetPlanetId))
+                .Assessment.AttackOrderedFleets.Where(fleet =>
+                    !string.IsNullOrEmpty(fleet.Order?.TargetPlanetId)
+                    && context.CanClaimAttackTarget(
+                        fleet,
+                        context.Assessment.GetKnownPlanet(fleet.Order.TargetPlanetId)
+                    )
+                )
+                .Select(fleet => fleet.Order.TargetPlanetId)
                 .ToHashSet(StringComparer.Ordinal);
         }
 
@@ -1231,11 +1247,16 @@ namespace Rebellion.AI.Planners
         )
         {
             return context.CanPlanFleetTravel(candidate, targetPlanet)
+                && (
+                    !context.RequiresSplitDeparture(candidate, targetPlanet)
+                    || context.CanCarryColonists(candidate, targetPlanet)
+                )
                 && !context.Assessment.ColonizationOrderedFleets.Any(fleet =>
                     fleet != candidate
                     && fleet.Order?.TargetPlanetId == targetPlanet.InstanceID
                     && fleet.Order.OrderType == FleetOrderType.Colonize
                     && context.CanPlanFleetTravel(fleet, targetPlanet)
+                    && context.CanCarryColonists(fleet, targetPlanet)
                 );
         }
 

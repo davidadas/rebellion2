@@ -619,6 +619,54 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
+        public void HandleResults_FullSquadronWithDamagedDrive_SchedulesRepairFromArrivalTick()
+        {
+            (GameRoot game, Planet planet) = BuildScene();
+            Fleet fleet = EntityFactory.CreateFleet("fleet", "empire");
+            CapitalShip carrier = new()
+            {
+                InstanceID = "carrier",
+                OwnerInstanceID = "empire",
+                StarfighterCapacity = 1,
+            };
+            Starfighter squadron = EntityFactory.CreateStarfighter("squadron", "empire");
+            squadron.ManufacturingStatus = ManufacturingStatus.Complete;
+            squadron.MaxSquadronSize = squadron.CurrentSquadronSize = 12;
+            Hyperdrive drive = new()
+            {
+                Rating = 80,
+                CurrentHealth = 0,
+                DisableBehavior = ComponentDisableBehavior.UntilRepaired,
+            };
+            squadron.Components.Items.Add(drive);
+            game.AttachNode(fleet, planet);
+            game.AttachNode(carrier, fleet);
+            game.AttachNode(squadron, carrier);
+            game.AttachNode(
+                new Building
+                {
+                    InstanceID = "shipyard",
+                    OwnerInstanceID = "empire",
+                    BuildingType = BuildingType.Shipyard,
+                    ManufacturingStatus = ManufacturingStatus.Complete,
+                },
+                planet
+            );
+            using RecoveryObserver observer = new(game);
+            observer.HandleResults(
+                new[]
+                {
+                    new UnitArrivedResult { Unit = fleet, Tick = 4 },
+                }
+            );
+            game.CurrentTick = 6;
+
+            new RecoveryTickProcessor().ProcessTick(game);
+
+            Assert.That(drive.CurrentHealth, Is.EqualTo(10));
+        }
+
+        [Test]
         public void HandleResults_DamagedShipArrivesAtFriendlyShipyard_UsesFastInterval()
         {
             (GameRoot game, Planet planet) = BuildScene();

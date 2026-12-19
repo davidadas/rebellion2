@@ -458,16 +458,25 @@ namespace Rebellion.AI.Proposals
         /// </summary>
         /// <param name="context">The current faction turn context.</param>
         /// <param name="fleet">The fleet preparing to leave.</param>
-        /// <returns>The ready strength after separation, or the live force if it can leave intact.</returns>
-        internal static int GetDepartureCombatValue(AITurnContext context, Fleet fleet)
+        /// <returns>The departing force, or null when the fleet does not need to separate.</returns>
+        internal static AIFleetDeparture ProjectDeparture(AITurnContext context, Fleet fleet)
         {
             DamageSeparation split = GetDamageSeparation(fleet);
-            return split != null
-                ? GetDepartureCombatValue(context, fleet, split)
-                : SpaceCombatStrengthCalculator.GetFleetCombatValueAgainstCapitalShips(
-                    fleet,
-                    context.Game.Config.Combat.SpaceCombat
-                );
+            if (split == null)
+                return null;
+            var transfers = context.Movement.PlanDeparturePassengerTransfers(
+                split.Stranded,
+                split.Departing,
+                fleet.GetParentOfType<Planet>(),
+                context.Faction.InstanceID
+            );
+            return new AIFleetDeparture(
+                fleet,
+                split.Departing,
+                transfers,
+                context.Game.Config.Combat,
+                context.Assessment
+            );
         }
 
         /// <summary>

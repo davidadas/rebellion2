@@ -199,6 +199,11 @@ namespace Rebellion.AI
             int
         > _bombardmentStrengthAfterDefenseFire =
             new Dictionary<(string FleetId, string PlanetId), int>();
+        private Dictionary<string, (long Shield, long Hull)> _departureDefenseFire;
+        private Dictionary<
+            string,
+            PlanetaryAssaultResolver.AssaultDefense
+        > _departureAssaultDefenses;
         private readonly Dictionary<string, int> _planetDefenseThreatStrengths = new Dictionary<
             string,
             int
@@ -3941,6 +3946,37 @@ namespace Rebellion.AI
                     )
             );
         }
+
+        /// <summary>
+        /// Reuses the known planetary volley for all projected fleets targeting this planet.
+        /// </summary>
+        /// <param name="planet">The faction-visible planet being evaluated.</param>
+        /// <returns>Shield and hull damage from its active weapons.</returns>
+        internal (long Shield, long Hull) GetDepartureDefenseFire(Planet planet) =>
+            GetOrAdd(
+                _departureDefenseFire ??= new(StringComparer.Ordinal),
+                planet.InstanceID,
+                () =>
+                    BombardmentQueries.GetDefenseFireDamage(planet, _game.Config.Combat.Bombardment)
+            );
+
+        /// <summary>
+        /// Reuses the known ground defenders for all projected fleets targeting this planet.
+        /// </summary>
+        /// <param name="planet">The faction-visible planet being evaluated.</param>
+        /// <returns>The defenders used to estimate assault outcomes.</returns>
+        internal PlanetaryAssaultResolver.AssaultDefense GetDepartureAssaultDefense(
+            Planet planet
+        ) =>
+            GetOrAdd(
+                _departureAssaultDefenses ??= new(StringComparer.Ordinal),
+                planet.InstanceID,
+                () =>
+                    PlanetaryAssaultResolver.GetAssaultDefense(
+                        planet,
+                        _game.Config.Combat.PlanetaryAssault
+                    )
+            );
 
         /// <summary>
         /// Checks whether an owned fleet can plan to travel after leaving ships with damaged drives behind.

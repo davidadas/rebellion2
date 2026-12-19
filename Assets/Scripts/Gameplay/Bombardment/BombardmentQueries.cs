@@ -194,18 +194,7 @@ namespace Rebellion.Gameplay
             List<Building> weapons = GetActiveDefenseWeapons(planet).ToList();
             if (weapons.Count == 0)
                 return GetBombardmentStrength(attackers, config);
-
-            int multiplier = GetDefenseFireMultiplier(planet, config);
-            long shieldDamage = 0;
-            long hullDamage = 0;
-            foreach (Building weapon in weapons)
-            {
-                long damage = Math.Max(0L, (long)weapon.WeaponPower * multiplier);
-                if (weapon.DefenseWeaponEffect == DefenseWeaponEffect.ShieldDamage)
-                    shieldDamage += damage;
-                else if (weapon.DefenseWeaponEffect == DefenseWeaponEffect.HullDamage)
-                    hullDamage += damage;
-            }
+            var (shieldDamage, hullDamage) = GetDefenseFireDamage(planet, config, weapons);
 
             long total = 0;
             foreach (Fleet fleet in attackers)
@@ -217,12 +206,12 @@ namespace Rebellion.Gameplay
                         .Where(IsActiveBombardmentUnit)
                 )
                 {
-                    long remainingShield = Math.Max(
-                        0L,
-                        GetEffectiveShieldStrength(ship) - shieldDamage
+                    long minimumHull = GetHullAfterDefenseFire(
+                        ship.CurrentHullStrength,
+                        GetEffectiveShieldStrength(ship),
+                        shieldDamage,
+                        hullDamage
                     );
-                    long maximumHullDamage = Math.Max(0L, hullDamage - remainingShield);
-                    long minimumHull = (long)ship.CurrentHullStrength - maximumHullDamage;
                     if (minimumHull <= 0)
                         return 0;
                     fleetStrength += ScaleByCondition(
@@ -244,6 +233,48 @@ namespace Rebellion.Gameplay
             }
             return (int)Math.Clamp(total, 0, int.MaxValue);
         }
+
+        /// <summary>
+        /// Totals the shield and hull damage from one concentrated defensive volley.
+        /// </summary>
+        /// <param name="planet">The planet supplying the defenses.</param>
+        /// <param name="config">The bombardment rules.</param>
+        /// <param name="weapons">The active defensive weapons when already collected.</param>
+        /// <returns>The combined shield and hull damage.</returns>
+        internal static (long Shield, long Hull) GetDefenseFireDamage(
+            Planet planet,
+            GameConfig.BombardmentConfig config,
+            IEnumerable<Building> weapons = null
+        )
+        {
+            long shieldDamage = 0;
+            long hullDamage = 0;
+            int multiplier = GetDefenseFireMultiplier(planet, config);
+            foreach (Building weapon in weapons ?? GetActiveDefenseWeapons(planet))
+            {
+                long damage = Math.Max(0L, (long)weapon.WeaponPower * multiplier);
+                if (weapon.DefenseWeaponEffect == DefenseWeaponEffect.ShieldDamage)
+                    shieldDamage += damage;
+                else if (weapon.DefenseWeaponEffect == DefenseWeaponEffect.HullDamage)
+                    hullDamage += damage;
+            }
+            return (shieldDamage, hullDamage);
+        }
+
+        /// <summary>
+        /// Bounds a capital ship's hull after the planet concentrates its defensive fire on it.
+        /// </summary>
+        /// <param name="hull">The ship's current hull.</param>
+        /// <param name="shields">The ship's effective shields.</param>
+        /// <param name="shieldDamage">Shield damage in the volley.</param>
+        /// <param name="hullDamage">Hull damage in the volley.</param>
+        /// <returns>The minimum hull remaining after the volley.</returns>
+        internal static long GetHullAfterDefenseFire(
+            int hull,
+            int shields,
+            long shieldDamage,
+            long hullDamage
+        ) => hull - Math.Max(0L, hullDamage - Math.Max(0L, shields - shieldDamage));
 
         /// <summary>
         /// Returns complete stationary planetary weapons in their current building order.

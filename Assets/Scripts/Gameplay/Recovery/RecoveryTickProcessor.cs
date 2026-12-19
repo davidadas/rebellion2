@@ -285,7 +285,7 @@ namespace Rebellion.Gameplay
                 foreach (Starfighter squadron in GetArrivingSquadrons(result?.Unit))
                 {
                     if (
-                        squadron.HasLosses()
+                        (squadron.HasLosses() || squadron.HasDamagedComponents)
                         && squadron.ManufacturingStatus == ManufacturingStatus.Complete
                     )
                         fighterArrivals[squadron] = result.Tick;
@@ -308,16 +308,36 @@ namespace Rebellion.Gameplay
                 RecoveryLocationRules.BuildShipyardIndex(_game);
             foreach ((Starfighter squadron, int arrivalTick) in fighterArrivals)
             {
-                int interval = FighterRecoveryRules.GetReplacementInterval(
-                    _game,
-                    squadron,
-                    shipyardLocations
-                );
+                if (squadron.HasLosses())
+                {
+                    int interval = FighterRecoveryRules.GetReplacementInterval(
+                        _game,
+                        squadron,
+                        shipyardLocations
+                    );
+                    if (
+                        squadron.NextReplacementTick <= 0
+                        || squadron.ReplacementIntervalTicks != interval
+                    )
+                        squadron.ScheduleReplacement(arrivalTick, interval);
+                }
+
                 if (
-                    squadron.NextReplacementTick <= 0
-                    || squadron.ReplacementIntervalTicks != interval
+                    squadron.HasDamagedComponents
+                    && ((IMovable)squadron).GetTransitMovement() == null
                 )
-                    squadron.ScheduleReplacement(arrivalTick, interval);
+                {
+                    int interval = ShipRecoveryRules.GetRepairInterval(
+                        _game,
+                        squadron,
+                        shipyardLocations
+                    );
+                    if (
+                        squadron.NextComponentRepairTick <= 0
+                        || squadron.ComponentRepairIntervalTicks != interval
+                    )
+                        squadron.ScheduleComponentRepair(arrivalTick, interval);
+                }
             }
 
             foreach ((CapitalShip ship, int arrivalTick) in shipArrivals)
@@ -331,7 +351,7 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Enumerates depleted squadrons carried by one arriving unit.
+        /// Enumerates squadrons carried by one arriving unit.
         /// </summary>
         /// <param name="unit">The unit that completed transit.</param>
         /// <returns>The arriving fighter squadrons.</returns>

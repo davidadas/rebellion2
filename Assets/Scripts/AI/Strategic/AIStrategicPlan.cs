@@ -1686,13 +1686,14 @@ namespace Rebellion.AI
         /// </summary>
         /// <param name="fleet">Candidate defense fleet.</param>
         /// <param name="planet">Planet to defend.</param>
+        /// <param name="departingStrength">The ready combat value when ships must stay behind.</param>
         /// <returns>True when the fleet is sufficient.</returns>
-        public bool CanDefend(Fleet fleet, Planet planet)
+        public bool CanDefend(Fleet fleet, Planet planet, int? departingStrength = null)
         {
             int required = GetDefenseStrength(planet);
             return required > 0
-                && fleet?.HasOperationalCapitalShips() == true
-                && _assessment.GetReadyFleetCombatValue(fleet) >= required;
+                && (departingStrength.HasValue || fleet?.HasOperationalCapitalShips() == true)
+                && (departingStrength ?? _assessment.GetReadyFleetCombatValue(fleet)) >= required;
         }
 
         /// <summary>

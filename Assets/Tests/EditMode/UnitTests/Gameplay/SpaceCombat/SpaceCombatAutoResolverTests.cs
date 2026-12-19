@@ -66,14 +66,22 @@ namespace Rebellion.Tests.Gameplay
             Assert.That(weapon.CurrentHealth, Is.Null);
         }
 
-        [Test]
-        public void Resolve_FighterDriveDisabledDuringEncounter_ReportsCarrierDependentWithdrawal()
+        [TestCase(true)]
+        [TestCase(false)]
+        public void Resolve_FighterDriveDisabledDuringEncounter_WithdrawsWithMobileCarrier(
+            bool strandedFirst
+        )
         {
             CapitalShip attacker = CreateShip("attacker", 1000, 10);
             CapitalShip carrier = CreatePassiveTarget("carrier", 100);
             carrier.Hyperdrive = 80;
             carrier.SublightSpeed = 80;
             carrier.StarfighterCapacity = 1;
+            CapitalShip stranded = CreatePassiveTarget("stranded", 100);
+            stranded.Hyperdrive = 80;
+            stranded.Components.Items.OfType<Hyperdrive>().Single().CurrentHealth = 0;
+            stranded.SublightSpeed = 80;
+            stranded.StarfighterCapacity = 1;
             Starfighter dependent = CreateFighter("dependent", 12, 0);
             dependent.Hyperdrive = 60;
             dependent.SublightSpeed = 80;
@@ -88,7 +96,7 @@ namespace Rebellion.Tests.Gameplay
                 .Resolve(
                     new[] { attacker },
                     Array.Empty<Starfighter>(),
-                    new[] { carrier },
+                    strandedFirst ? new[] { stranded, carrier } : new[] { carrier, stranded },
                     new[] { dependent },
                     attackerCanWithdraw: false,
                     defenderCanWithdraw: true,
@@ -103,6 +111,8 @@ namespace Rebellion.Tests.Gameplay
                 );
 
             Assert.That(result.WithdrawnUnits, Does.Contain(dependent));
+            Assert.That(result.WithdrawnUnits, Does.Contain(carrier));
+            CollectionAssert.DoesNotContain(result.WithdrawnUnits, stranded);
             Assert.That(dependent.GetOperationalHyperdrive(), Is.EqualTo(60));
             Assert.That(needsCarrier, Does.Contain(dependent));
         }

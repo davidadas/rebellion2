@@ -86,11 +86,7 @@ namespace Rebellion.AI.Proposals
 
             if (
                 Fleet.GetParentOfType<Planet>()?.InstanceID != TargetPlanet.InstanceID
-                && context.Assessment.GetReadyFleetRegimentCount(Fleet)
-                    < Math.Max(
-                        1,
-                        context.Game.Config.AI.FleetDeployment.ColonizationFleetMinimumRegimentCount
-                    )
+                && !context.CanCarryColonists(Fleet, TargetPlanet, refresh: true)
             )
             {
                 Fleet.Order.Status = FleetOrderStatus.Staging;
@@ -175,6 +171,8 @@ namespace Rebellion.AI.Proposals
                 !IsOwnedBy(context, Fleet)
                 || TargetPlanet == null
                 || !context.CanPlanFleetTravel(Fleet, TargetPlanet)
+                || context.RequiresSplitDeparture(Fleet, TargetPlanet)
+                    && !context.CanCarryColonists(Fleet, TargetPlanet)
             )
                 return false;
 

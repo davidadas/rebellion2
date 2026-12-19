@@ -1044,6 +1044,43 @@ namespace Rebellion.Tests.Tactical
         }
 
         [Test]
+        public void ApplyHit_ProtectedShield_DoesNotCreateAWeaponRepairOpportunity()
+        {
+            CombatUnit systems = CreateSystems(initialDamage: ship =>
+            {
+                TacticalTestData.DamageComponents(ship, TacticalShipSystem.Weapons, 4);
+                foreach (ShieldGenerator shield in ship.Components.Items.OfType<ShieldGenerator>())
+                    shield.DisableBehavior = ComponentDisableBehavior.Never;
+            });
+            List<TacticalSystemEvent> events = new();
+            _damage.SystemChangeRequested += (_, change) =>
+            {
+                events.Add(change);
+                TacticalCombatDamage.ApplyComponentEvent(systems, change.System, change.IsRepair);
+            };
+
+            _damage.ApplyHit(
+                systems,
+                HardpointWeaponType.LaserCannon,
+                1,
+                1,
+                1,
+                new SequenceRandom(0),
+                null
+            );
+            _damage.AdvanceSystems(systems, 50000, new SequenceRandom(1, 1));
+
+            Assert.That(
+                events.Select(change => change.System),
+                Is.EqualTo(new[] { TacticalShipSystem.Shields })
+            );
+            Assert.That(
+                TacticalCombatDamage.GetDamage(systems, TacticalShipSystem.Weapons),
+                Is.EqualTo(4)
+            );
+        }
+
+        [Test]
         public void Advance_SaturatedWeaponHit_AdmitsOneRepairForNewDamageEvent()
         {
             CombatUnit systems = CreateSystems(initialDamage: ship =>

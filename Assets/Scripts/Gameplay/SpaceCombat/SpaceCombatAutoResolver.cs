@@ -1479,9 +1479,13 @@ namespace Rebellion.Gameplay
                         fighter.FinishWithdrawal();
                         continue;
                     }
+                    bool driveDisabled =
+                        !fighter.ComponentDamage.HasWorkingDrive
+                        && fighter.Fighter.Components.GetHyperdriveRating(operationalOnly: false)
+                            > 0;
                     CapitalShipState carrier = fighter.OriginalCarrier;
-                    if (!CanRecover(carrier))
-                        carrier = Ships.Find(CanRecover);
+                    if (!CanRecover(carrier, driveDisabled))
+                        carrier = Ships.Find(candidate => CanRecover(candidate, driveDisabled));
                     if (carrier != null)
                     {
                         fighter.DockedCarrier = carrier;
@@ -1515,14 +1519,16 @@ namespace Rebellion.Gameplay
             }
 
             /// <summary>
-            /// Determines whether a present carrier has room to recover another squadron.
+            /// Determines whether a carrier can recover a squadron during withdrawal.
             /// </summary>
             /// <param name="carrier">The potential recovery ship.</param>
+            /// <param name="requiresDeparture">Whether a disabled fighter drive requires an escaping carrier.</param>
             /// <returns>Whether another squadron fits.</returns>
-            private static bool CanRecover(CapitalShipState carrier)
+            private static bool CanRecover(CapitalShipState carrier, bool requiresDeparture)
             {
                 return carrier?.IsAlive == true
                     && !carrier.HasWithdrawn
+                    && (!requiresDeparture || carrier.CanWithdrawIndependently)
                     && carrier.DockedFighters.Count < carrier.Ship.StarfighterCapacity;
             }
 

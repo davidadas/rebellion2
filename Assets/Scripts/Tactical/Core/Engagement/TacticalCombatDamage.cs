@@ -36,7 +36,7 @@ namespace Rebellion.Tactical
             bool isRepair
         )
         {
-            if (!unit.ReceivesComponentDamage)
+            if (!unit.ReceivesComponentDamage || IsProtectedSystem(unit, system))
                 return;
 
             if (isRepair && unit.DamageEventCount == 0)
@@ -64,6 +64,39 @@ namespace Rebellion.Tactical
                 health = Math.Clamp(health + (isRepair ? delta : -delta), 0, part.Health);
                 part.CurrentHealth = health < part.Health ? health : null;
             }
+        }
+
+        /// <summary>
+        /// Checks whether every installed part of a system is protected by its damage policy.
+        /// </summary>
+        /// <param name="unit">The affected participant.</param>
+        /// <param name="system">The system receiving the event.</param>
+        /// <returns>True when the system has installed parts and all are protected.</returns>
+        private static bool IsProtectedSystem(CombatUnit unit, TacticalShipSystem system)
+        {
+            bool hasProtectedPart = false;
+            if (system == TacticalShipSystem.Hyperdrive)
+            {
+                for (int index = 0; index < unit.DriveSlotCount; index++)
+                {
+                    if (!unit.HasHyperdriveAt(index) || GetDrive(unit, index) is not { } drive)
+                        continue;
+                    if (drive.GetDisableBehavior(unit.IsFighter) != ComponentDisableBehavior.Never)
+                        return false;
+                    hasProtectedPart = true;
+                }
+                return hasProtectedPart;
+            }
+
+            foreach (ShipComponent part in GetSystemParts(unit, system))
+            {
+                if (!ProvidesSystem(part, system))
+                    continue;
+                if (part.GetDisableBehavior(unit.IsFighter) != ComponentDisableBehavior.Never)
+                    return false;
+                hasProtectedPart = true;
+            }
+            return hasProtectedPart;
         }
 
         /// <summary>

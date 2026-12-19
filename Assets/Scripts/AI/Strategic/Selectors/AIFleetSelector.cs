@@ -88,7 +88,7 @@ namespace Rebellion.AI.Selectors
                     );
                     break;
                 case AIFleetAttackProposal attack:
-                    AddAttackReservations(reservations, attack);
+                    AddAttackReservations(context, reservations, attack);
                     break;
                 case AIFleetDefenseProposal defense:
                     bool continuingDefense =
@@ -199,9 +199,11 @@ namespace Rebellion.AI.Selectors
         /// <summary>
         /// Adds attack-proposal reservations.
         /// </summary>
+        /// <param name="context">The current faction turn.</param>
         /// <param name="reservations">Reservation list to update.</param>
         /// <param name="proposal">Attack proposal.</param>
         private static void AddAttackReservations(
+            AITurnContext context,
             List<AISelectionReservation> reservations,
             AIFleetAttackProposal proposal
         )
@@ -218,7 +220,10 @@ namespace Rebellion.AI.Selectors
                 );
                 return;
             }
-            if (proposal.OrderType != FleetOrderType.Attack)
+            if (
+                proposal.OrderType != FleetOrderType.Attack
+                || !context.CanClaimAttackTarget(proposal.Fleet, proposal.TargetPlanet)
+            )
                 return;
             Add(reservations, AISelectionReservationKind.FleetAttack, proposal.Fleet.InstanceID);
             Add(

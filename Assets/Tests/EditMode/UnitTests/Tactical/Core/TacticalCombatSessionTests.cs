@@ -3716,7 +3716,7 @@ namespace Rebellion.Tests.Tactical
 
         [TestCase(ComponentDisableBehavior.BattleOnly)]
         [TestCase(ComponentDisableBehavior.UntilRepaired)]
-        public void Advance_HyperdriveLostAfterFighterBeginsWithdrawal_OrdersRecovery(
+        public void Advance_HyperdriveLostAfterFighterBeginsWithdrawal_RecoversOnMobileCarrier(
             ComponentDisableBehavior policy
         )
         {
@@ -3730,6 +3730,14 @@ namespace Rebellion.Tests.Tactical
             };
             type.Components.Items.OfType<Hyperdrive>().Single().DisableBehavior = policy;
             CombatUnit fighter = TacticalCombatDeployment.CreateUnit(type, CombatSide.Attacker, 1);
+            CapitalShip strandedType = CreateShip("stranded", 100, 0);
+            strandedType.Components.Items.OfType<Hyperdrive>().Single().CurrentHealth = 0;
+            strandedType.StarfighterCapacity = 1;
+            CombatUnit stranded = TacticalCombatDeployment.CreateUnit(
+                strandedType,
+                CombatSide.Attacker,
+                0
+            );
             CapitalShip carrierType = CreateShip("carrier", 100, 0);
             carrierType.StarfighterCapacity = 1;
             CombatUnit carrier = TacticalCombatDeployment.CreateUnit(
@@ -3743,11 +3751,12 @@ namespace Rebellion.Tests.Tactical
                 1000001
             );
             TacticalCombatSession session = new(
-                new[] { fighter, carrier, enemy },
+                new[] { fighter, stranded, carrier, enemy },
                 new[]
                 {
                     new TacticalCombatGroup(10, new[] { fighter }, Vector3.UnitZ),
                     new TacticalCombatGroup(11, new[] { carrier }, Vector3.UnitZ),
+                    new TacticalCombatGroup(12, new[] { stranded }, Vector3.UnitZ),
                     new TacticalCombatGroup(1000010, new[] { enemy }, -Vector3.UnitZ),
                 },
                 CreateSide(CombatSide.Attacker, 0, Vector3.UnitZ, hasWithdrawalDestination: true),
@@ -3759,9 +3768,12 @@ namespace Rebellion.Tests.Tactical
             );
             Assert.That(session.BeginWithdrawal(CombatSide.Attacker), Is.True);
             AdvanceSeconds(session, 4);
+            fighter.CarrierID = stranded.InstanceID;
 
             fighter.RestorePools(fighter.Hull, 0);
             List<TacticalShipSystem> changed = new();
+            List<string> recoveryHosts = new();
+            session.FighterRecovered += unit => recoveryHosts.Add(unit.CarrierID);
             session.SystemChanged += (unit, change) =>
             {
                 if (ReferenceEquals(unit, fighter))
@@ -3776,14 +3788,15 @@ namespace Rebellion.Tests.Tactical
                 new FixedRandom(100),
                 enemy.InstanceID
             );
-            AdvanceSeconds(session, 12);
+            for (int second = 0; second < 25 && recoveryHosts.Count == 0; second++)
+            {
+                fighter.Position = carrier.Position - new Vector3(0, carrier.HalfHeight, 0);
+                AdvanceSeconds(session, 1);
+            }
 
             Assert.That(changed, Does.Contain(TacticalShipSystem.Hyperdrive));
             Assert.That(fighter.HasHyperdrive, Is.False);
-            Assert.That(
-                session.GetGroup(fighter)?.ActiveOrder,
-                Is.EqualTo(TacticalCombatOrder.Recover)
-            );
+            Assert.That(recoveryHosts, Is.EqualTo(new[] { carrier.InstanceID }));
         }
 
         [Test]
