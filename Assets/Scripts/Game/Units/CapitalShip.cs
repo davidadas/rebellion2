@@ -85,9 +85,7 @@ namespace Rebellion.Game.Units
         private int _damageControl;
 
         internal bool HasDamagedComponents =>
-            Components
-                .EnumerateComponents()
-                .Any(component => component.NeedsCampaignRepair(isStarfighter: false));
+            Components.EnumerateComponents().Any(component => component.NeedsRepair);
 
         [PersistableIgnore]
         public ShipModel Model { get; set; }
@@ -272,7 +270,7 @@ namespace Rebellion.Game.Units
             get =>
                 Components
                     .Items.OfType<ShieldGenerator>()
-                    .Where(generator => generator.IsOperationalInCampaign(isStarfighter: false))
+                    .Where(generator => generator.IsOperational)
                     .Sum(generator => generator.Capacity.GetValueOrDefault());
             set
             {
@@ -289,7 +287,7 @@ namespace Rebellion.Game.Units
             get =>
                 Components
                     .Items.OfType<ShieldGenerator>()
-                    .Where(generator => generator.IsOperationalInCampaign(isStarfighter: false))
+                    .Where(generator => generator.IsOperational)
                     .Sum(generator => generator.RechargeRate.GetValueOrDefault());
             set
             {
@@ -314,7 +312,7 @@ namespace Rebellion.Game.Units
         }
 
         internal float EffectiveSublightSpeed =>
-            Components.GetSublightSpeed(MaximumVelocity?.Z ?? 0, isStarfighter: false);
+            Components.GetSublightSpeed(MaximumVelocity?.Z ?? 0);
 
         [PersistableIgnore(OnRead = true)]
         public int SublightSpeed
@@ -340,7 +338,7 @@ namespace Rebellion.Game.Units
             get =>
                 Components
                     .Items.OfType<StarfighterBay>()
-                    .Where(bay => bay.IsOperationalInCampaign(isStarfighter: false))
+                    .Where(bay => bay.IsOperational)
                     .Sum(bay => bay.Capacity);
             set
             {
@@ -384,8 +382,7 @@ namespace Rebellion.Game.Units
         {
             get =>
                 Components.Items.Exists(component =>
-                    component is GravityWellGenerator
-                    && component.IsOperationalInCampaign(isStarfighter: false)
+                    component is GravityWellGenerator { IsOperational: true }
                 );
             set
             {
@@ -490,9 +487,7 @@ namespace Rebellion.Game.Units
         public int GetWeaponStrength(HardpointWeaponType weapon, TacticalWeaponArc arc)
         {
             double strength = 0;
-            foreach (
-                var (_, bank) in Components.EnumerateWeaponBanks(arc, campaignStarfighter: false)
-            )
+            foreach (var (_, bank) in Components.EnumerateWeaponBanks(arc))
                 if (bank.WeaponType == weapon)
                     strength += bank.VolleyDamage;
             return (int)strength;
@@ -506,7 +501,7 @@ namespace Rebellion.Game.Units
         internal int GetWeaponRange(HardpointWeaponType weapon)
         {
             int range = 0;
-            foreach (var (_, bank) in Components.EnumerateWeaponBanks(campaignStarfighter: false))
+            foreach (var (_, bank) in Components.EnumerateWeaponBanks())
                 if (bank.WeaponType == weapon)
                     range = Math.Max(range, (int)bank.Range);
             return range;
@@ -517,7 +512,7 @@ namespace Rebellion.Game.Units
         /// </summary>
         /// <returns>The rating of the first usable drive, or zero when all drives are unavailable.</returns>
         public int GetOperationalHyperdrive() =>
-            Components.GetCampaignHyperdriveRating(isStarfighter: false);
+            Components.GetHyperdriveRating(operationalOnly: true);
 
         /// <summary>
         /// Default constructor used for deserialization.
@@ -746,8 +741,7 @@ namespace Rebellion.Game.Units
             strengths.Clear();
             foreach (
                 (Hardpoint mount, WeaponBank bank) in Components.EnumerateWeaponBanks(
-                    operationalOnly: operationalOnly,
-                    campaignStarfighter: false
+                    operationalOnly: operationalOnly
                 )
             )
                 if (bank.WeaponType == weapon)

@@ -82,7 +82,7 @@ namespace Rebellion.AI.Proposals
             if (context.Movement == null)
                 return;
 
-            if (!context.StrategicPlan.CanPrepareFleetDeparture(Fleet))
+            if (!context.StrategicPlan.CanPrepareFleetDeparture(Fleet, context))
             {
                 Fleet.Order.Status = FleetOrderStatus.Staging;
                 return;
@@ -154,7 +154,7 @@ namespace Rebellion.AI.Proposals
             if (
                 Fleet.Order?.Status == FleetOrderStatus.Staging
                 && context.Assessment.GetFleetPlanet(Fleet)?.InstanceID != TargetPlanet.InstanceID
-                && !context.StrategicPlan.CanPrepareFleetDeparture(Fleet)
+                && !context.StrategicPlan.CanPrepareFleetDeparture(Fleet, context)
             )
                 return false;
 

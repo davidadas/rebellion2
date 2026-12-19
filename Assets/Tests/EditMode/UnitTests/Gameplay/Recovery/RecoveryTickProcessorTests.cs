@@ -9,85 +9,12 @@ using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 using Rebellion.Util.Random;
-using Rebellion.Util.Serialization;
 
 namespace Rebellion.Tests.Gameplay
 {
     [TestFixture]
     public class RecoveryTickProcessorTests
     {
-        [TestCase(ComponentDisableBehavior.Never, 0)]
-        [TestCase(ComponentDisableBehavior.BattleOnly, 0)]
-        [TestCase(ComponentDisableBehavior.UntilRepaired, 10)]
-        public void ProcessTick_FighterComponentDamage_RepairsOnlyPersistentDamage(
-            ComponentDisableBehavior behavior,
-            double expectedHealth
-        )
-        {
-            (GameRoot game, Planet planet) = BuildScene();
-            game.Config.Recovery.NormalRepairIntervalTicks = 2;
-            game.CurrentTick = 1;
-            Starfighter fighter = EntityFactory.CreateStarfighter("fighter", "empire");
-            fighter.ManufacturingStatus = ManufacturingStatus.Complete;
-            fighter.MaxSquadronSize = 12;
-            fighter.CurrentSquadronSize = 12;
-            fighter.Components.Items.Add(
-                new Hyperdrive
-                {
-                    ComponentID = "drive",
-                    Rating = 80,
-                    CurrentHealth = 0,
-                    DisableBehavior = behavior,
-                }
-            );
-            game.AttachNode(fighter, planet);
-            RecoveryTickProcessor processor = new();
-            processor.ProcessTick(game);
-
-            Starfighter restored = SerializationHelper.Deserialize<Starfighter>(
-                SerializationHelper.Serialize(fighter)
-            );
-            game.DetachNode(fighter);
-            game.AttachNode(restored, planet);
-            game.CurrentTick = 3;
-            processor.ProcessTick(game);
-
-            Hyperdrive drive = restored.GetHyperdrive(0);
-            Assert.AreEqual(behavior, drive.DisableBehavior);
-            Assert.AreEqual(expectedHealth, drive.CurrentHealth);
-            Assert.AreEqual(12, restored.CurrentSquadronSize);
-        }
-
-        [TestCase(1d)]
-        [TestCase(100d)]
-        public void ProcessTick_TenComponentRepairPulses_ClearsRepairs(double maximumHealth)
-        {
-            (GameRoot game, Planet planet) = BuildScene();
-            game.Config.Recovery.NormalRepairIntervalTicks = 2;
-            Starfighter fighter = EntityFactory.CreateStarfighter("fighter", "empire");
-            fighter.ManufacturingStatus = ManufacturingStatus.Complete;
-            fighter.MaxSquadronSize = fighter.CurrentSquadronSize = 12;
-            Hyperdrive drive = new()
-            {
-                Rating = 80,
-                Health = maximumHealth,
-                CurrentHealth = 0,
-                DisableBehavior = ComponentDisableBehavior.UntilRepaired,
-            };
-            fighter.Components.Items.Add(drive);
-            game.AttachNode(fighter, planet);
-            RecoveryTickProcessor processor = new();
-
-            for (int pulse = 0; pulse <= 10; pulse++)
-            {
-                game.CurrentTick = 1 + 2 * pulse;
-                processor.ProcessTick(game);
-            }
-
-            Assert.That(drive.CurrentHealth, Is.Null);
-            Assert.That(fighter.NextComponentRepairTick, Is.Zero);
-        }
-
         [TestCase(79, 9)]
         [TestCase(80, 8)]
         [Category("RequiresMedia")]
@@ -646,54 +573,6 @@ namespace Rebellion.Tests.Gameplay
             new RecoveryTickProcessor().ProcessTick(game);
 
             Assert.AreEqual(80, ship.CurrentHullStrength);
-        }
-
-        [Test]
-        public void HandleResults_FullSquadronWithDamagedDrive_SchedulesRepairFromArrivalTick()
-        {
-            (GameRoot game, Planet planet) = BuildScene();
-            Fleet fleet = EntityFactory.CreateFleet("fleet", "empire");
-            CapitalShip carrier = new()
-            {
-                InstanceID = "carrier",
-                OwnerInstanceID = "empire",
-                StarfighterCapacity = 1,
-            };
-            Starfighter squadron = EntityFactory.CreateStarfighter("squadron", "empire");
-            squadron.ManufacturingStatus = ManufacturingStatus.Complete;
-            squadron.MaxSquadronSize = squadron.CurrentSquadronSize = 12;
-            Hyperdrive drive = new()
-            {
-                Rating = 80,
-                CurrentHealth = 0,
-                DisableBehavior = ComponentDisableBehavior.UntilRepaired,
-            };
-            squadron.Components.Items.Add(drive);
-            game.AttachNode(fleet, planet);
-            game.AttachNode(carrier, fleet);
-            game.AttachNode(squadron, carrier);
-            game.AttachNode(
-                new Building
-                {
-                    InstanceID = "shipyard",
-                    OwnerInstanceID = "empire",
-                    BuildingType = BuildingType.Shipyard,
-                    ManufacturingStatus = ManufacturingStatus.Complete,
-                },
-                planet
-            );
-            using RecoveryObserver observer = new(game);
-            observer.HandleResults(
-                new[]
-                {
-                    new UnitArrivedResult { Unit = fleet, Tick = 4 },
-                }
-            );
-            game.CurrentTick = 6;
-
-            new RecoveryTickProcessor().ProcessTick(game);
-
-            Assert.That(drive.CurrentHealth, Is.EqualTo(10));
         }
 
         [Test]

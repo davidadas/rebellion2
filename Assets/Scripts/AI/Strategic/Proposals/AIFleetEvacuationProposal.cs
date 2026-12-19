@@ -135,7 +135,7 @@ namespace Rebellion.AI.Proposals
                 fleet.RoleType != FleetRoleType.Battle
                 || fleet.Order?.OrderType == FleetOrderType.Defend
                 || context.Assessment.IsPriorityDefensePlanet(planet)
-                || !context.StrategicPlan.CanPrepareFleetDeparture(fleet)
+                || !context.StrategicPlan.CanPrepareFleetDeparture(fleet, context)
             )
                 return false;
 
@@ -473,6 +473,7 @@ namespace Rebellion.AI.Proposals
             return new AIFleetDeparture(
                 fleet,
                 split.Departing,
+                split.Stranded,
                 transfers,
                 context.Game.Config.Combat,
                 context.Assessment

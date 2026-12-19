@@ -234,13 +234,6 @@ public sealed class GameDataCatalog
                     ? component.GetType().Name
                     : component.ComponentID;
                 if (
-                    component.DisableBehavior is ComponentDisableBehavior behavior
-                    && !Enum.IsDefined(typeof(ComponentDisableBehavior), behavior)
-                )
-                    throw new InvalidDataException(
-                        $"Ship '{typeID}' component '{componentName}' has an invalid disable behavior."
-                    );
-                if (
                     !double.IsFinite(component.Health)
                     || component.Health <= 0
                     || component.CurrentHealth is double health

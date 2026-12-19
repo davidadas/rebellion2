@@ -44,43 +44,6 @@ namespace Rebellion.Tests.Game.Units
             };
         }
 
-        [TestCase(ComponentDisableBehavior.Never, 20, 50, 2, 15)]
-        [TestCase(ComponentDisableBehavior.BattleOnly, 20, 50, 2, 15)]
-        [TestCase(ComponentDisableBehavior.UntilRepaired, 0, 0, 0, 0)]
-        public void Deserialize_StoredSystemDamage_UsesCampaignPolicy(
-            ComponentDisableBehavior policy,
-            int weapons,
-            int shields,
-            int capacity,
-            int speed
-        )
-        {
-            CapitalShip ship = new()
-            {
-                MaxShieldStrength = 50,
-                StarfighterCapacity = 2,
-                SublightSpeed = 15,
-            };
-            ship.Components.Items.Add(new SublightEngine());
-            ship.SetPrimaryWeapon(HardpointWeaponType.Turbolaser, 20, 0, 0, 0, 100);
-            foreach (ShipComponent part in ship.Components.EnumerateComponents())
-            {
-                part.DisableBehavior = policy;
-                part.CurrentHealth = 0;
-            }
-            CapitalShip loaded = SerializationHelper.Deserialize<CapitalShip>(
-                SerializationHelper.Serialize(ship)
-            );
-
-            Assert.That(
-                loaded.GetWeaponStrength(HardpointWeaponType.Turbolaser, TacticalWeaponArc.Forward),
-                Is.EqualTo(weapons)
-            );
-            Assert.That(loaded.MaxShieldStrength, Is.EqualTo(shields));
-            Assert.That(loaded.StarfighterCapacity, Is.EqualTo(capacity));
-            Assert.That(loaded.SublightSpeed, Is.EqualTo(speed));
-        }
-
         [Test]
         public void SerializeAndCopy_Superlaser_PreservesIndependentPresentation()
         {

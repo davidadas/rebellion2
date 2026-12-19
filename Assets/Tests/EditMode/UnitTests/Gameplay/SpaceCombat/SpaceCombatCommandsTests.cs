@@ -3301,7 +3301,7 @@ namespace Rebellion.Tests.Gameplay
         [TestCase(false)]
         [TestCase(true)]
         public void Resolve_SurvivingCarrierWithOccupiedBay_LandsDisplacedFighterOnFriendlyPlanet(
-            bool damagedDrive
+            bool hasHyperdrive
         )
         {
             (
@@ -3327,14 +3327,8 @@ namespace Rebellion.Tests.Gameplay
                 game,
                 destroyedCarrier,
                 "displaced",
-                damagedDrive ? 60 : 0
+                hasHyperdrive ? 60 : 0
             );
-            if (damagedDrive)
-            {
-                Hyperdrive drive = displaced.GetHyperdrive(0);
-                drive.DisableBehavior = ComponentDisableBehavior.UntilRepaired;
-                drive.CurrentHealth = 0;
-            }
             Starfighter resident = AttachWithdrawalFighter(game, survivor, "resident", 60);
             Fleet enemy = combat.GetChildren<Fleet>().Single(candidate => candidate != fleet);
             enemy.GetChildren<CapitalShip>().Single().ShieldRechargeRate = 0;
@@ -5024,50 +5018,6 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsTrue(commands.HasPendingDecision);
         }
 
-        [TestCase(ComponentDisableBehavior.Never, false)]
-        [TestCase(ComponentDisableBehavior.BattleOnly, false)]
-        [TestCase(ComponentDisableBehavior.UntilRepaired, true)]
-        public void CompleteTacticalCombat_FighterWeaponDamage_CommitsOnlyPersistentDamage(
-            ComponentDisableBehavior behavior,
-            bool persists
-        )
-        {
-            (GameRoot game, SpaceCombatCommands commands, CapitalShip carrier) =
-                CreateTacticalEncounter();
-            carrier.StarfighterCapacity = 1;
-            Starfighter fighter = TacticalTestData.CreateFighter();
-            fighter.InstanceID = "equipment-test-fighter";
-            fighter.OwnerInstanceID = carrier.OwnerInstanceID;
-            fighter.ManufacturingStatus = ManufacturingStatus.Complete;
-            fighter.Hyperdrive = 60;
-            fighter.CurrentSquadronSize = fighter.MaxSquadronSize;
-            Hardpoint weapon = fighter.Components.Hardpoints.First();
-            weapon.DisableBehavior = behavior;
-            game.AttachNode(fighter, carrier);
-            TacticalCombatSession battle = commands.BeginTacticalCombat();
-            CombatUnit participant = battle.GetUnit(fighter.InstanceID);
-            for (int hit = 0; hit < 4; hit++)
-                TacticalCombatDamage.ApplyComponentEvent(
-                    participant,
-                    TacticalShipSystem.Weapons,
-                    false
-                );
-            CombatUnit opponent = battle.Units.Single(unit => unit.Side != battle.PlayerSide);
-            opponent.Destroy();
-            opponent.Status = CombatUnitStatus.Destroyed;
-            Assert.IsTrue(battle.RequestImmediateResult());
-            battle.Advance(0);
-
-            SpaceCombatResult result = commands
-                .CompleteTacticalCombat(battle)
-                .OfType<SpaceCombatResult>()
-                .Single();
-
-            Assert.That(weapon.CurrentHealth, Is.EqualTo(persists ? (double?)0 : null));
-            FighterLossResult loss = result.FighterLosses.Single(row => row.Fighter == fighter);
-            Assert.AreEqual(persists, loss.ComponentDamage != null);
-        }
-
         [Test]
         public void CompleteTacticalCombat_FinishedEncounter_CommitsLossesAndClearsPendingState()
         {
@@ -5157,58 +5107,6 @@ namespace Rebellion.Tests.Gameplay
                 game.GetSceneNodeByInstanceID<CapitalShip>(attacker.InstanceID)
             );
             Assert.Throws<InvalidOperationException>(() => commands.CompleteTacticalCombat(battle));
-        }
-
-        [TestCase(true)]
-        [TestCase(false)]
-        public void CompleteTacticalCombat_ImmediateResultWithLandedDriveHit_PreservesDamage(
-            bool dispatched
-        )
-        {
-            (GameRoot game, SpaceCombatCommands commands, CapitalShip carrier) =
-                CreateTacticalEncounter();
-            carrier.StarfighterCapacity = 1;
-            Starfighter fighter = TacticalTestData.CreateFighter("SFEM01");
-            fighter.InstanceID = "drive-hit";
-            fighter.OwnerInstanceID = carrier.OwnerInstanceID;
-            fighter.ManufacturingStatus = ManufacturingStatus.Complete;
-            fighter.Hyperdrive = 1;
-            fighter.LaserCannon = 0;
-            Hyperdrive drive = fighter.GetHyperdrive(0);
-            drive.ComponentID = "drive";
-            drive.DisableBehavior = ComponentDisableBehavior.UntilRepaired;
-            game.AttachNode(fighter, carrier);
-            TacticalCombatSession battle = commands.BeginTacticalCombat();
-            battle.SetOrder(
-                battle.GetGroup(battle.GetUnit(carrier.InstanceID)),
-                TacticalCombatOrder.HoldFire
-            );
-            CombatUnit victim = battle.GetUnit(fighter.InstanceID);
-            CombatUnit enemy = battle.Units.Single(unit => unit.Side != battle.PlayerSide);
-            victim.RestorePools(victim.Hull, 0);
-            battle.Damage.ApplyHit(
-                victim,
-                HardpointWeaponType.LaserCannon,
-                1,
-                1,
-                1,
-                new FixedRandomProvider(new[] { 0.999 }),
-                enemy.InstanceID
-            );
-            if (dispatched)
-                for (
-                    int frame = 0;
-                    frame < 200 && !battle.IsComplete && victim.HasHyperdrive;
-                    frame++
-                )
-                    battle.Advance(50);
-            Assert.That(victim.HasHyperdrive, Is.EqualTo(!dispatched));
-
-            Assert.IsTrue(battle.RequestImmediateResult());
-            battle.Advance(0);
-            commands.CompleteTacticalCombat(battle);
-
-            Assert.That(fighter.GetHyperdrive(0).CurrentHealth, Is.Zero);
         }
 
         [Test]
@@ -5391,18 +5289,10 @@ namespace Rebellion.Tests.Gameplay
             );
         }
 
-        [TestCase(true, true, false, false)]
-        [TestCase(false, true, false, false)]
-        [TestCase(true, false, false, false)]
-        [TestCase(false, false, false, false)]
-        [TestCase(true, false, true, false)]
-        [TestCase(false, false, true, false)]
-        [TestCase(true, false, true, true)]
+        [TestCase(true)]
+        [TestCase(false)]
         public void CompleteTacticalCombat_ContestedRecoveryBay_ReservesItForCarrierDependentFighter(
-            bool mobileFirst,
-            bool immediate,
-            bool queuedDriveHit,
-            bool reloadDuringEnding
+            bool mobileFirst
         )
         {
             (GameRoot game, SpaceCombatCommands commands, CapitalShip carrier) =
@@ -5423,9 +5313,7 @@ namespace Rebellion.Tests.Gameplay
             mobile.InstanceID = "mobile-fighter";
             dependent.InstanceID = "dependent-fighter";
             mobile.Hyperdrive = 1;
-            dependent.Hyperdrive = immediate ? 0 : 1;
-            if (!immediate)
-                dependent.GetHyperdrive(0).DisableBehavior = ComponentDisableBehavior.UntilRepaired;
+            dependent.Hyperdrive = 0;
             foreach (
                 Starfighter fighter in mobileFirst
                     ? new[] { mobile, dependent }
@@ -5434,7 +5322,6 @@ namespace Rebellion.Tests.Gameplay
             {
                 fighter.OwnerInstanceID = carrier.OwnerInstanceID;
                 fighter.ManufacturingStatus = ManufacturingStatus.Complete;
-                fighter.MaxSquadronSize = 12;
                 fighter.CurrentSquadronSize = fighter.MaxSquadronSize;
                 fighter.LaserCannon = 0;
                 fighter.Torpedoes = 0;
@@ -5459,193 +5346,17 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(CombatUnitStatus.Active, mobileUnit.Status);
             Assert.AreEqual(CombatUnitStatus.Active, dependentUnit.Status);
             CombatUnit enemy = battle.Units.Single(unit => unit.Side != battle.PlayerSide);
-            if (queuedDriveHit && !reloadDuringEnding)
-            {
-                dependentUnit.RestorePools(dependentUnit.Hull, 0);
-                battle.Damage.ApplyHit(
-                    dependentUnit,
-                    HardpointWeaponType.LaserCannon,
-                    1,
-                    1,
-                    1,
-                    new FixedRandomProvider(new[] { 0.999 }),
-                    enemy.InstanceID
-                );
-                Assert.That(dependentUnit.HasHyperdrive, Is.True);
-            }
-            else if (!immediate && !queuedDriveHit)
-            {
-                TacticalCombatDamage.ApplyComponentEvent(
-                    dependentUnit,
-                    TacticalShipSystem.Hyperdrive,
-                    false
-                );
-                dependentUnit.ApplyHullLoss(8);
-            }
             enemy.Destroy();
             enemy.Status = CombatUnitStatus.Destroyed;
             launchCarrier.Destroy();
             launchCarrier.Status = CombatUnitStatus.Destroyed;
-            if (immediate)
-            {
-                Assert.IsTrue(battle.RequestImmediateResult());
-                battle.Advance(0);
-            }
-            else
-            {
-                if (reloadDuringEnding)
-                {
-                    for (int frame = 0; frame < 240 && battle.CanRequestImmediateResult; frame++)
-                        battle.Advance(50);
-                    Assert.That(battle.CanRequestImmediateResult, Is.False);
-                    Assert.That(mobileUnit.Status, Is.EqualTo(CombatUnitStatus.Docked));
-                    dependentUnit.RestorePools(dependentUnit.Hull, 0);
-                    battle.Damage.ApplyHit(
-                        dependentUnit,
-                        HardpointWeaponType.LaserCannon,
-                        1,
-                        1,
-                        1,
-                        new FixedRandomProvider(new[] { 0.999 }),
-                        enemy.InstanceID
-                    );
-                    Assert.That(dependentUnit.HasHyperdrive, Is.True);
-                    commands.CaptureTacticalCombat();
-                    game.ActiveBattle = SerializationHelper.Deserialize<ActiveBattle>(
-                        SerializationHelper.Serialize(game.ActiveBattle)
-                    );
-                    commands = CreateTacticalCommands(game);
-                    Assert.That(commands.RestoreSavedTacticalCombat(), Is.True);
-                    battle = commands.ActiveTacticalCombat;
-                    battle.IsPaused = false;
-                }
-                for (int frame = 0; frame < 1000 && !battle.IsComplete; frame++)
-                    battle.Advance(50);
-            }
+            Assert.IsTrue(battle.RequestImmediateResult());
+            battle.Advance(0);
 
             commands.CompleteTacticalCombat(battle);
 
             Assert.AreSame(replacement, dependent.GetParent());
             Assert.AreSame(fallback, mobile.GetParentOfType<Planet>());
-            Assert.That(dependent.CurrentSquadronSize, Is.EqualTo(immediate ? 12 : 11));
-            Assert.That(mobile.CurrentSquadronSize, Is.EqualTo(12));
-        }
-
-        [Test]
-        public void CompleteTacticalCombat_FighterHitOnFinalEndingTick_CommitsQueuedDriveDamage()
-        {
-            (GameRoot game, SpaceCombatCommands commands, CapitalShip carrier) =
-                CreateTacticalEncounter();
-            carrier.StarfighterCapacity = 1;
-            Starfighter fighter = TacticalTestData.CreateFighter("SFEM01");
-            fighter.InstanceID = "drive-hit";
-            fighter.OwnerInstanceID = carrier.OwnerInstanceID;
-            fighter.Hyperdrive = 1;
-            fighter.LaserCannon = 0;
-            Hyperdrive drive = fighter.GetHyperdrive(0);
-            drive.ComponentID = "drive";
-            drive.DisableBehavior = ComponentDisableBehavior.UntilRepaired;
-            game.AttachNode(fighter, carrier);
-            TacticalCombatSession battle = commands.BeginTacticalCombat();
-            battle.SetOrder(
-                battle.GetGroup(battle.GetUnit(carrier.InstanceID)),
-                TacticalCombatOrder.HoldFire
-            );
-            CombatUnit victim = battle.GetUnit(fighter.InstanceID);
-            CombatUnit enemy = battle.Units.Single(unit => unit.Side != battle.PlayerSide);
-            for (int frame = 0; frame < 1000 && victim.Status == CombatUnitStatus.Docked; frame++)
-                battle.Advance(50);
-            enemy.Destroy();
-            enemy.Status = CombatUnitStatus.Destroyed;
-            for (int frame = 0; frame < 500 && !battle.IsComplete; frame++)
-            {
-                battle.Advance(50);
-                if (battle.IsComplete)
-                    break;
-                commands.CaptureTacticalCombat();
-                if (game.ActiveBattle.Resume.EndingMillisecondsRemaining == 1000)
-                    break;
-            }
-            Assert.That(game.ActiveBattle.Resume.EndingMillisecondsRemaining, Is.EqualTo(1000));
-            victim.RestorePools(victim.Hull, 0);
-            battle.Damage.ApplyHit(
-                victim,
-                HardpointWeaponType.LaserCannon,
-                1,
-                1,
-                1,
-                new FixedRandomProvider(new[] { 0.999 }),
-                enemy.InstanceID
-            );
-            Assert.That(victim.HasHyperdrive, Is.True);
-
-            for (int frame = 0; frame < 40 && !battle.IsComplete; frame++)
-                battle.Advance(50);
-            commands.CompleteTacticalCombat(battle);
-
-            Assert.That(fighter.GetHyperdrive(0).CurrentHealth, Is.Zero);
-        }
-
-        [Test]
-        public void CompleteTacticalCombat_QueuedFighterDriveHitAtJump_ReportsOnlyActualDepartures()
-        {
-            (GameRoot game, SpaceCombatCommands commands, CapitalShip ship) =
-                CreateTacticalEncounter();
-            Planet origin = ship.GetParentOfType<Planet>();
-            origin.OwnerInstanceID = ship.OwnerInstanceID;
-            (Planet home, _) = CreatePlanet(game, "withdrawal-home", ship.OwnerInstanceID);
-            Starfighter fighter = TacticalTestData.CreateFighter("SFEM01");
-            fighter.InstanceID = "withdrawing-fighter";
-            fighter.OwnerInstanceID = ship.OwnerInstanceID;
-            fighter.Hyperdrive = 80;
-            fighter.SublightSpeed = 80;
-            fighter.LaserCannon = 0;
-            fighter.GetHyperdrive(0).DisableBehavior = ComponentDisableBehavior.UntilRepaired;
-            game.AttachNode(fighter, origin);
-            TacticalCombatSession battle = commands.BeginTacticalCombat();
-            CombatUnit enemy = battle.Units.Single(unit => unit.Side != battle.PlayerSide);
-            CombatUnit victim = battle.GetUnit(fighter.InstanceID);
-            battle.SetOrder(
-                battle.GetGroup(battle.GetUnit(ship.InstanceID)),
-                TacticalCombatOrder.HoldFire
-            );
-            Assert.That(battle.BeginWithdrawal(battle.PlayerSide), Is.True);
-            for (
-                int frame = 0;
-                frame < 2400
-                    && victim.Status != CombatUnitStatus.PreparingHyperspace
-                    && !battle.IsComplete;
-                frame++
-            )
-                battle.Advance(50);
-            Assert.That(victim.Status, Is.EqualTo(CombatUnitStatus.PreparingHyperspace));
-            victim.RestorePools(victim.Hull, 0);
-            battle.Damage.ApplyHit(
-                victim,
-                HardpointWeaponType.LaserCannon,
-                1,
-                1,
-                1,
-                new FixedRandomProvider(new[] { 0.999 }),
-                enemy.InstanceID
-            );
-            Assert.That(victim.HasHyperdrive, Is.True);
-
-            for (int frame = 0; frame < 2400 && !battle.IsComplete; frame++)
-                battle.Advance(50);
-            SpaceCombatResult result = commands
-                .CompleteTacticalCombat(battle)
-                .OfType<SpaceCombatResult>()
-                .Single();
-
-            CollectionAssert.AreEqual(new[] { ship }, result.WithdrawnUnits);
-            Assert.That(
-                ship.GetParentOfType<Fleet>().Movement?.DestinationPlanetInstanceID,
-                Is.EqualTo(home.InstanceID)
-            );
-            Assert.That(fighter.CurrentSquadronSize, Is.Zero);
-            new SpaceCombatTickProcessor(commands).ProcessTick(game);
-            Assert.That(commands.HasPendingDecision, Is.False);
         }
 
         [Test]
@@ -5728,42 +5439,6 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsNull(game.GetSceneNodeByInstanceID<CapitalShip>(ship.InstanceID));
             Assert.IsNull(game.GetSceneNodeByInstanceID<Fleet>(fleet.InstanceID));
             Assert.IsNull(fleet.Movement);
-        }
-
-        [Test]
-        public void CompleteTacticalCombat_ProtectedDriveWithStoredZeroHealth_PreservesEscapedShip()
-        {
-            (GameRoot game, SpaceCombatCommands commands, CapitalShip ship) =
-                CreateTacticalEncounter();
-            (Planet destination, _) = CreatePlanet(game, "withdrawal-home", "FNEMP1");
-            Fleet fleet = ship.GetParentOfType<Fleet>();
-            ship.Hyperdrives = new[]
-            {
-                new Hyperdrive
-                {
-                    Rating = 1,
-                    CurrentHealth = 0,
-                    DisableBehavior = ComponentDisableBehavior.Never,
-                },
-            };
-            int originalHull = ship.CurrentHullStrength;
-            TacticalCombatSession battle = commands.BeginTacticalCombat();
-            Assert.IsTrue(battle.BeginWithdrawal(battle.PlayerSide));
-            for (int frame = 0; frame < 6000 && !battle.IsComplete; frame++)
-                battle.Advance(50);
-            Assert.IsTrue(battle.HasDeparted(battle.GetUnit(ship.InstanceID)));
-
-            SpaceCombatResult result = commands
-                .CompleteTacticalCombat(battle)
-                .OfType<SpaceCombatResult>()
-                .Single();
-
-            CollectionAssert.AreEqual(new[] { ship }, result.WithdrawnUnits);
-            Assert.That(ship.CurrentHullStrength, Is.EqualTo(originalHull));
-            Assert.That(
-                fleet.Movement?.DestinationPlanetInstanceID,
-                Is.EqualTo(destination.InstanceID)
-            );
         }
 
         [Test]

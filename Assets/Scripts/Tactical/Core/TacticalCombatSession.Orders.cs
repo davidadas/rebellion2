@@ -227,7 +227,6 @@ namespace Rebellion.Tactical
             if (!CanRequestImmediateResult)
                 return;
             SuspendDirectCommands();
-            ApplyPendingComponentChanges();
             _ending.FinishWithoutAssessment();
             Complete();
         }
@@ -386,27 +385,12 @@ namespace Rebellion.Tactical
                     && group.AttackRun != null
                 )
                     RequestAttackRunState(group.AttackRun, TacticalCombatAttackRunState.Cancelled);
-                bool leadHasHyperdrive = group.Members[0].HasHyperdrive;
-                if (group.Members.Any(fighter => fighter.HasHyperdrive != leadHasHyperdrive))
-                {
-                    CombatUnit[] departing = group
-                        .Members.Where(fighter => fighter.HasHyperdrive)
-                        .ToArray();
-                    foreach (CombatUnit fighter in departing)
-                        ReleaseRecovery(fighter);
-                    SetOrder(group, TacticalCombatOrder.Recover);
-                    SetOrder(
-                        CreateGroup(departing, TacticalCombatGroupKind.Fighter),
-                        TacticalCombatOrder.Withdraw
-                    );
-                }
-                else
-                    SetOrder(
-                        group,
-                        leadHasHyperdrive
-                            ? TacticalCombatOrder.Withdraw
-                            : TacticalCombatOrder.Recover
-                    );
+                SetOrder(
+                    group,
+                    group.Members[0].HasHyperdrive
+                        ? TacticalCombatOrder.Withdraw
+                        : TacticalCombatOrder.Recover
+                );
             }
             foreach (CombatUnit unit in _registeredMobileUnits)
             {

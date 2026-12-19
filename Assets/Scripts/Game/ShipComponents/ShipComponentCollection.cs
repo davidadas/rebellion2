@@ -21,25 +21,16 @@ namespace Rebellion.Game.ShipComponents
         /// </summary>
         /// <param name="arc">The optional ship-relative facing to include.</param>
         /// <param name="operationalOnly">Whether to skip disabled mounts.</param>
-        /// <param name="campaignStarfighter">The campaign equipment policy, or null for live combat health.</param>
         /// <returns>The installed mounts paired with their banks.</returns>
         internal IEnumerable<(Hardpoint Mount, WeaponBank Bank)> EnumerateWeaponBanks(
             TacticalWeaponArc? arc = null,
-            bool operationalOnly = true,
-            bool? campaignStarfighter = null
+            bool operationalOnly = true
         )
         {
             foreach (Hardpoint mount in Hardpoints)
             {
                 if (
-                    (
-                        operationalOnly
-                        && !(
-                            campaignStarfighter is bool fighter
-                                ? mount.IsOperationalInCampaign(fighter)
-                                : mount.IsOperational
-                        )
-                    )
+                    (operationalOnly && !mount.IsOperational)
                     || (arc.HasValue && mount.BatteryArc != arc.Value)
                     || mount.Banks is not { } banks
                 )
@@ -92,22 +83,6 @@ namespace Rebellion.Game.ShipComponents
                 if (
                     part is Hyperdrive { Rating: > 0 } drive
                     && (!operationalOnly || drive.IsOperational)
-                )
-                    return drive.Rating;
-            return 0;
-        }
-
-        /// <summary>
-        /// Reads the first rated drive available for campaign travel.
-        /// </summary>
-        /// <param name="isStarfighter">Whether the equipment belongs to a squadron.</param>
-        /// <returns>The surviving primary or backup rating, or zero.</returns>
-        internal int GetCampaignHyperdriveRating(bool isStarfighter)
-        {
-            foreach (ShipComponent part in Items)
-                if (
-                    part is Hyperdrive { Rating: > 0 } drive
-                    && (drive.GetCampaignHealth(isStarfighter) ?? drive.Health) > 0
                 )
                     return drive.Rating;
             return 0;
@@ -209,16 +184,16 @@ namespace Rebellion.Game.ShipComponents
         /// Gets the hull's forward speed while an installed engine can run.
         /// </summary>
         /// <param name="forwardSpeed">The hull's authored forward speed.</param>
-        /// <param name="isStarfighter">Whether the equipment belongs to a squadron.</param>
+        /// <param name="useCurrentHealth">Whether damage can reduce the installed movement rating.</param>
         /// <returns>The current forward sublight rating.</returns>
-        internal float GetSublightSpeed(float forwardSpeed, bool isStarfighter)
+        internal float GetSublightSpeed(float forwardSpeed, bool useCurrentHealth = true)
         {
             bool hasEngine = false;
             foreach (ShipComponent component in Items)
             {
                 if (component is not SublightEngine engine)
                     continue;
-                if (engine.IsOperationalInCampaign(isStarfighter))
+                if ((useCurrentHealth ? engine.CurrentHealth ?? engine.Health : engine.Health) > 0)
                     return forwardSpeed;
                 hasEngine = true;
             }

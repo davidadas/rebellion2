@@ -1448,6 +1448,37 @@ namespace Rebellion.Tests.AI.Fleets
         }
 
         [Test]
+        public void Score_OrdinaryDefenseWithStrandedShip_IgnoresStrandedDriveRating()
+        {
+            AITurnContext context = CreateDefenseContext(out Fleet fleet, out Planet target);
+            context.Game.Config.AI.FleetDeployment.DefenseUtility.TravelTime.Weight = 0.5;
+            target.PositionX = 50;
+            CapitalShip mobile = fleet.GetChildren<CapitalShip>().Single();
+            mobile.Hyperdrive = 100;
+            CapitalShip stranded = AITestSceneBuilder.CreateCapitalShip(
+                "stranded-defender",
+                fleet.OwnerInstanceID
+            );
+            stranded.Hyperdrive = 80;
+            stranded.Hyperdrives.Single().CurrentHealth = 0;
+            context.Game.AttachNode(stranded, fleet);
+            var scorer = new AIFleetProposalScorer();
+            var proposal = new AIFleetDefenseProposal(fleet, target);
+            double before = scorer.Score(
+                AITestSceneBuilder.CreateContext(context.Game, context.Faction),
+                proposal
+            );
+
+            stranded.Hyperdrive = 600;
+            double after = scorer.Score(
+                AITestSceneBuilder.CreateContext(context.Game, context.Faction),
+                proposal
+            );
+
+            Assert.AreEqual(before, after);
+        }
+
+        [Test]
         public void Score_DefenseAlreadyAtDestination_DoesNotApplyTravelCost()
         {
             AITurnContext context = CreateDefenseContext(out Fleet fleet, out Planet target);

@@ -201,42 +201,6 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void GetWithdrawalPlan_BattleDriveLossBeforeCampaignDamageIsCommitted_ReservesCarrierBay()
-        {
-            (GameRoot game, Planet planet, Fleet fleet, SpaceCombatQueries queries) =
-                CreateScenario();
-            CreatePlanet(game, "home", owner: "alliance");
-            CapitalShip carrier = fleet.GetChildren<CapitalShip>().Single();
-            carrier.StarfighterCapacity = 1;
-            Starfighter mobile = new()
-            {
-                InstanceID = "mobile",
-                OwnerInstanceID = "alliance",
-                ManufacturingStatus = ManufacturingStatus.Complete,
-                MaxSquadronSize = 12,
-                CurrentSquadronSize = 12,
-                Hyperdrive = 60,
-            };
-            Starfighter dependent = (Starfighter)mobile.CreateCopy();
-            dependent.InstanceID = "dependent";
-            dependent.Components.Items.OfType<Hyperdrive>().Single().DisableBehavior =
-                ComponentDisableBehavior.UntilRepaired;
-            game.AttachNode(mobile, carrier);
-            game.AttachNode(dependent, planet);
-
-            SpaceCombatWithdrawalPlan plan = queries.GetWithdrawalPlan(
-                new[] { fleet },
-                planet,
-                "alliance",
-                new HashSet<ISceneNode> { carrier, mobile, dependent },
-                carrierDependentWithdrawals: new HashSet<Starfighter> { dependent }
-            );
-
-            Assert.That(plan.FighterRecoveryAssignments[dependent], Is.SameAs(carrier));
-            Assert.That(plan.FighterDestinations.ContainsKey(mobile), Is.True);
-        }
-
-        [Test]
         public void CanRetreatForces_NonHyperdriveFleetWithCarriedHyperdriveFighter_ReturnsTrue()
         {
             (GameRoot game, Planet planet, Fleet fleet, SpaceCombatQueries queries) =

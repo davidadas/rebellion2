@@ -326,7 +326,7 @@ namespace Rebellion.AI.Planners
                         !ship.HasRole(CapitalShipRole.Transport)
                         && context.Assessment.GetReadyCapitalShipCombatValue(ship) > 0
                     )
-                || !context.StrategicPlan.CanPrepareFleetDeparture(fleet)
+                || !context.StrategicPlan.CanPrepareFleetDeparture(fleet, context)
             )
                 return false;
 
@@ -406,7 +406,7 @@ namespace Rebellion.AI.Planners
                     )
                 && (
                     context.Assessment.GetFleetPlanet(fleet)?.InstanceID == headquarters.InstanceID
-                    || context.StrategicPlan.CanPrepareFleetDeparture(fleet)
+                    || context.StrategicPlan.CanPrepareFleetDeparture(fleet, context)
                 );
         }
 
@@ -563,7 +563,7 @@ namespace Rebellion.AI.Planners
             if (
                 currentPlanet != null
                 && context.Assessment.IsFactionHeadquarters(currentPlanet)
-                && !context.StrategicPlan.CanPrepareFleetDeparture(fleet)
+                && !context.StrategicPlan.CanPrepareFleetDeparture(fleet, context)
             )
             {
                 proposals.Add(new AIClearFleetOrderProposal(fleet, order));
@@ -907,7 +907,7 @@ namespace Rebellion.AI.Planners
                 && !fleet.IsInCombat
                 && fleet.HasOperationalCapitalShips()
                 && context.Assessment.GetReadyFleetCombatValue(fleet) > 0
-                && context.StrategicPlan.CanPrepareFleetDeparture(fleet);
+                && context.StrategicPlan.CanPrepareFleetDeparture(fleet, context);
         }
 
         /// <summary>
@@ -1046,7 +1046,7 @@ namespace Rebellion.AI.Planners
                 && fleet.HasOperationalCapitalShips()
                 && (
                     order.Status != FleetOrderStatus.Staging
-                    || context.StrategicPlan.CanPrepareFleetDeparture(fleet)
+                    || context.StrategicPlan.CanPrepareFleetDeparture(fleet, context)
                 )
                 && !proposal.CanDefendAtArrival(context)
             )
@@ -1199,7 +1199,7 @@ namespace Rebellion.AI.Planners
                 && !fleet.IsInCombat
                 && fleet.HasOperationalCapitalShips()
                 && context.Assessment.GetReadyFleetCombatValue(fleet) > 0
-                && context.StrategicPlan.CanPrepareFleetDeparture(fleet);
+                && context.StrategicPlan.CanPrepareFleetDeparture(fleet, context);
         }
 
         /// <summary>

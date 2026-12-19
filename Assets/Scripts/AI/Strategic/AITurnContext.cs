@@ -453,7 +453,7 @@ namespace Rebellion.AI
                 fleet == null
                 || demand == null
                 || !HasCurrentHeadquartersAttackIntel(fleet, planet)
-                || !StrategicPlan.CanPrepareFleetDeparture(fleet)
+                || !StrategicPlan.CanPrepareFleetDeparture(fleet, this)
             )
                 return false;
 
@@ -689,9 +689,21 @@ namespace Rebellion.AI
             Fleet fleet,
             Planet target,
             bool refresh = false
-        )
+        ) => RequiresSplitDeparture(fleet, target) ? GetSplitDeparture(fleet, refresh) : null;
+
+        /// <summary>
+        /// Shares the projected ships and transfers for a split across the turn's decisions.
+        /// </summary>
+        /// <param name="fleet">The stationary fleet under consideration.</param>
+        /// <param name="refresh">Whether to recheck the live composition.</param>
+        /// <returns>The projected split, or null when separate departure is unavailable.</returns>
+        internal AIFleetDeparture GetSplitDeparture(Fleet fleet, bool refresh = false)
         {
-            if (!RequiresSplitDeparture(fleet, target))
+            if (
+                fleet == null
+                || fleet.Movement != null
+                || Assessment.GetSplitFleetTravelRating(fleet) <= 0
+            )
                 return null;
 
             _fleetDepartures ??= new();

@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using System.Linq;
 using System.Numerics;
 using Rebellion.Content;
 using Rebellion.Game.Combat;
@@ -28,7 +27,7 @@ namespace Rebellion.Tactical
                 Queue<Command> bucket = entries.Current.Value;
                 _commands.Remove(time);
                 while (bucket.Count > 0)
-                    ApplyCommand(bucket.Dequeue(), remainingCommands: bucket);
+                    ApplyCommand(bucket.Dequeue());
             }
         }
 
@@ -129,50 +128,6 @@ namespace Rebellion.Tactical
         /// <param name="change">The requested mutation.</param>
         private void QueueSystemChange(CombatUnit unit, TacticalSystemEvent change) =>
             QueueCommand(new Command(CommandKind.System, unit, null, default, change));
-
-        /// <summary>
-        /// Commits component changes already raised by landed hits and completed repair rolls.
-        /// </summary>
-        /// <param name="fightersOnly">Whether to settle fighter component effects at a normal ending.</param>
-        /// <param name="departingFighter">When supplied, only settles this fighter's pending drive effects.</param>
-        /// <param name="remainingCommands">The commands still in the current dispatch bucket.</param>
-        private void ApplyPendingComponentChanges(
-            bool fightersOnly = false,
-            CombatUnit departingFighter = null,
-            Queue<Command> remainingCommands = null
-        )
-        {
-            List<Command> applied = new();
-            IEnumerable<Queue<Command>> pending = _commands.Values;
-            if (remainingCommands != null)
-                pending = pending.Prepend(remainingCommands);
-            foreach (Queue<Command> bucket in pending)
-            {
-                int remaining = bucket.Count;
-                while (remaining-- > 0)
-                {
-                    Command command = bucket.Dequeue();
-                    if (
-                        command.Kind == CommandKind.System
-                        && command.Change.Kind != TacticalSystemEventKind.Disruption
-                        && (!fightersOnly || command.Source.IsFighter)
-                        && (
-                            departingFighter == null
-                            || (
-                                ReferenceEquals(command.Source, departingFighter)
-                                && command.Change.System == TacticalShipSystem.Hyperdrive
-                            )
-                        )
-                    )
-                        applied.Add(command);
-                    else
-                        bucket.Enqueue(command);
-                }
-            }
-
-            foreach (Command command in applied)
-                ApplySystemChange(command.Source, command.Change);
-        }
 
         /// <summary>
         /// Queues a launch request without changing a docked fighter during carrier enumeration.
@@ -507,18 +462,7 @@ namespace Rebellion.Tactical
             {
                 if (!fighter.IsTargetable)
                     continue;
-                bool needsEscapingCarrier = NeedsEscapingCarrier(fighter);
-                _recoveries.TryGetValue(fighter, out TacticalCombatCarrier.Recovery recovery);
-                if (
-                    needsEscapingCarrier
-                    && recovery != null
-                    && !CanEscapeWithFighters(recovery.Carrier.Unit)
-                )
-                {
-                    ReleaseRecovery(fighter);
-                    recovery = null;
-                }
-                if (recovery == null)
+                if (!_recoveries.TryGetValue(fighter, out TacticalCombatCarrier.Recovery recovery))
                 {
                     if (
                         fighter.CarrierID != null
@@ -526,7 +470,6 @@ namespace Rebellion.Tactical
                             fighter.CarrierID,
                             out TacticalCombatCarrier linked
                         )
-                        && (!needsEscapingCarrier || CanEscapeWithFighters(linked.Unit))
                     )
                         recovery = linked.ReserveRecovery(fighter);
                     bool full = true;
@@ -537,7 +480,6 @@ namespace Rebellion.Tactical
                                 && !candidate.IsBattleStation
                                 && candidate.Side == fighter.Side
                                 && candidate.IsTargetable
-                                && (!needsEscapingCarrier || CanEscapeWithFighters(candidate))
                             )
                             {
                                 TacticalCombatCarrier candidateCarrier = _carriers[
@@ -583,26 +525,6 @@ namespace Rebellion.Tactical
         }
 
         /// <summary>
-        /// Checks whether a withdrawing fighter has lost its installed jump capability.
-        /// </summary>
-        /// <param name="fighter">The fighter seeking recovery.</param>
-        /// <returns>True when drive damage requires boarding a ship that can escape.</returns>
-        private bool NeedsEscapingCarrier(CombatUnit fighter) =>
-            GetSide(fighter.Side).IsWithdrawing
-            && !fighter.HasHyperdrive
-            && TacticalCombatDamage.GetDamage(fighter, TacticalShipSystem.Hyperdrive) > 0;
-
-        /// <summary>
-        /// Checks whether a recovery host will be able to carry its fighters out of combat.
-        /// </summary>
-        /// <param name="carrier">The potential carrier.</param>
-        /// <returns>True when the host can carry its fighters through withdrawal.</returns>
-        private bool CanEscapeWithFighters(CombatUnit carrier) =>
-            carrier.IsBattleStation
-                ? BattleStation?.IsOperational == true
-                : carrier.IsTargetable && CheckWithdrawalReadiness(carrier);
-
-        /// <summary>
         /// Gets the assigned bay's entrance from the carrier's current pose.
         /// </summary>
         /// <param name="fighter">The approaching fighter squadron.</param>
@@ -644,12 +566,7 @@ namespace Rebellion.Tactical
         /// </summary>
         /// <param name="command">The due command.</param>
         /// <param name="dueMilliseconds">Scheduled time for a command on the independent weapon clock.</param>
-        /// <param name="remainingCommands">The commands scheduled alongside this one in the current dispatch bucket.</param>
-        private void ApplyCommand(
-            Command command,
-            double dueMilliseconds = 0,
-            Queue<Command> remainingCommands = null
-        )
+        private void ApplyCommand(Command command, double dueMilliseconds = 0)
         {
             CombatUnit source = command.Source;
             CombatUnit target = command.Target;
@@ -822,11 +739,7 @@ namespace Rebellion.Tactical
                         recovery.BeginApproach();
                     break;
                 case CommandKind.Recover:
-                    if (
-                        target.IsTargetable
-                        && (!NeedsEscapingCarrier(target) || CanEscapeWithFighters(source))
-                        && _carriers[source.InstanceID].Recover(target)
-                    )
+                    if (target.IsTargetable && _carriers[source.InstanceID].Recover(target))
                     {
                         RemoveFromGroup(target);
                         _spatial.Update(target);
@@ -842,17 +755,12 @@ namespace Rebellion.Tactical
                 case CommandKind.Hyperspace:
                     if (!IsActiveDisplayObject(source))
                         break;
-                    if (source.IsFighter && source.ReceivesComponentDamage)
-                        ApplyPendingComponentChanges(
-                            departingFighter: source,
-                            remainingCommands: remainingCommands
-                        );
                     if (CheckWithdrawalReadiness(source))
                     {
                         source.Status = CombatUnitStatus.EnteringHyperspace;
                         _spatial.Update(source);
                     }
-                    else if (!NeedsEscapingCarrier(source))
+                    else
                         Scuttle(source);
                     break;
                 case CommandKind.Withdraw:

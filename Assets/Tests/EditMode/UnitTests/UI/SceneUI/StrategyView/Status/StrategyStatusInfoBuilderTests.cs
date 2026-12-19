@@ -7,7 +7,6 @@ using Rebellion.Game.Factions;
 using Rebellion.Game.FogOfWar;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Missions;
-using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 using Rebellion.SceneGraph;
@@ -488,47 +487,6 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Status
             Assert.AreEqual("32:48", info.Rows.Single(row => row.Left == "Torpedoes:").Right);
             CollectionAssert.IsEmpty(info.Images);
             CollectionAssert.AreEqual(new[] { starfighter }, info.ImageItems);
-        }
-
-        [Test]
-        public void Build_FullStarfighterWithDisabledComponents_ShowsWorkingRatingsAndRepairDay()
-        {
-            Starfighter fighter = new()
-            {
-                InstanceID = "fighter",
-                OwnerInstanceID = _ownerId,
-                ManufacturingStatus = ManufacturingStatus.Complete,
-                MaxSquadronSize = 12,
-                CurrentSquadronSize = 12,
-                Hyperdrive = 60,
-                LaserCannon = 10,
-            };
-            foreach (ShipComponent part in fighter.Components.EnumerateComponents())
-            {
-                part.DisableBehavior = ComponentDisableBehavior.UntilRepaired;
-                part.CurrentHealth = 0;
-            }
-            fighter.ScheduleComponentRepair(100, 2);
-            _game.AttachNode(fighter, _planet);
-
-            StrategyStatusInfo info = _builder.Build(new StrategyStatusTarget(_mapPlanet, fighter));
-
-            Assert.That(
-                info.Rows.Single(row => row.Left == "Squadron Size:").Right,
-                Is.EqualTo("12:12")
-            );
-            Assert.That(
-                info.Rows.Single(row => row.Left == "Hyperdrive Rating:").Right,
-                Is.EqualTo("0:60")
-            );
-            Assert.That(
-                info.Rows.Single(row => row.Left == "Laser Rating:").Right,
-                Is.EqualTo("0:120")
-            );
-            Assert.That(
-                info.Rows.Single(row => row.Left == "Estimated Component Repair Completion:").Right,
-                Is.EqualTo("Day 120")
-            );
         }
 
         [Test]

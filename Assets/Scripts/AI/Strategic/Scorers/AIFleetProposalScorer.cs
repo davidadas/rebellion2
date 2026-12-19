@@ -397,17 +397,12 @@ namespace Rebellion.AI.Scorers
             {
                 if (utility.TravelTime.Weight > 0)
                 {
-                    Planet origin = context.Assessment.GetFleetPlanet(proposal.Fleet);
-                    if (origin == null || proposal.TargetPlanet == null)
+                    int transitTicks = context.GetAttackArrivalTicks(
+                        proposal.Fleet,
+                        proposal.TargetPlanet
+                    );
+                    if (transitTicks == int.MaxValue)
                         return 0;
-                    int transitTicks =
-                        origin.InstanceID == proposal.TargetPlanet.InstanceID
-                            ? 0
-                            : context.MovementQueries.CalculateTransitTicks(
-                                proposal.Fleet,
-                                origin,
-                                proposal.TargetPlanet
-                            );
                     score.AddCost(
                         AIUtility.Fulfillment(transitTicks, utility.TravelTime),
                         utility.TravelTime

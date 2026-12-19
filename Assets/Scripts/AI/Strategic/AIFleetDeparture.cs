@@ -16,6 +16,7 @@ namespace Rebellion.AI
     {
         private readonly Fleet _fleet;
         private readonly IReadOnlyList<CapitalShip> _ships;
+        private readonly IReadOnlyList<CapitalShip> _stranded;
         private readonly IReadOnlyList<(IMovable Unit, CapitalShip Receiver)> _transfers;
         private readonly GameConfig.CombatConfig _config;
         private readonly AIAssessment _assessment;
@@ -30,6 +31,7 @@ namespace Rebellion.AI
         private int _regimentCount;
         private int _regimentStrength;
         private int _totalCombatValue;
+        private int _remainingCombatValue;
 
         internal int CombatStrength { get; }
 
@@ -44,16 +46,28 @@ namespace Rebellion.AI
         }
 
         /// <summary>
+        /// Reads the combat value of stranded ships and any squadrons that stay aboard.
+        /// </summary>
+        /// <returns>The local strength left after detachment and passenger transfers.</returns>
+        internal int GetRemainingCombatValue()
+        {
+            AssessPassengers();
+            return _remainingCombatValue;
+        }
+
+        /// <summary>
         /// Captures the departing ships and placements from the movement command's passenger rules.
         /// </summary>
         /// <param name="fleet">The live fleet preparing to leave.</param>
         /// <param name="ships">The capital ships that can travel.</param>
+        /// <param name="stranded">The capital ships that stay at the origin.</param>
         /// <param name="transfers">Passage assignments for displaced passengers.</param>
         /// <param name="config">The combat rules for the evaluation.</param>
         /// <param name="assessment">The turn's shared target assessment.</param>
         internal AIFleetDeparture(
             Fleet fleet,
             IReadOnlyList<CapitalShip> ships,
+            IReadOnlyList<CapitalShip> stranded,
             IReadOnlyList<(IMovable Unit, CapitalShip Receiver)> transfers,
             GameConfig.CombatConfig config,
             AIAssessment assessment
@@ -61,6 +75,7 @@ namespace Rebellion.AI
         {
             _fleet = fleet;
             _ships = ships;
+            _stranded = stranded;
             _transfers = transfers;
             _config = config;
             _assessment = assessment;
@@ -225,6 +240,18 @@ namespace Rebellion.AI
                             break;
                     }
                 }
+            }
+
+            HashSet<Starfighter> relocatedFighters = _transfers
+                .Select(placement => placement.Unit)
+                .OfType<Starfighter>()
+                .ToHashSet();
+            foreach (CapitalShip ship in _stranded)
+            {
+                _remainingCombatValue += ship.GetCombatValue();
+                foreach (ISceneNode passenger in existing[ship])
+                    if (passenger is Starfighter fighter && !relocatedFighters.Contains(fighter))
+                        _remainingCombatValue += fighter.GetCombatValue();
             }
 
             string owner = _fleet.GetOwnerInstanceID();

@@ -129,19 +129,7 @@ namespace Rebellion.Tests.Multiplayer
                     },
                     FighterLosses = new()
                     {
-                        new()
-                        {
-                            FighterInstanceID = "fighter",
-                            SquadsAfter = 5,
-                            ComponentDamage = new[]
-                            {
-                                new ComponentDamageResult
-                                {
-                                    ComponentID = "fighter-drive",
-                                    CurrentHealth = 0,
-                                },
-                            },
-                        },
+                        new() { FighterInstanceID = "fighter", SquadsAfter = 5 },
                     },
                     FighterRecovery = new()
                     {
@@ -162,11 +150,6 @@ namespace Rebellion.Tests.Multiplayer
             Assert.AreEqual(50, restored.Result.ShipDamage[0].ComponentDamage[0].CurrentHealth);
             CollectionAssert.AreEqual(new[] { "ship" }, restored.Result.WithdrawnUnitInstanceIDs);
             Assert.AreEqual(5, restored.Result.FighterLosses[0].SquadsAfter);
-            Assert.AreEqual(
-                "fighter-drive",
-                restored.Result.FighterLosses[0].ComponentDamage[0].ComponentID
-            );
-            Assert.AreEqual(0, restored.Result.FighterLosses[0].ComponentDamage[0].CurrentHealth);
             Assert.AreEqual("ship", restored.Result.FighterRecovery[0].CarrierInstanceID);
             Assert.AreEqual(request.Result.Winner, restored.Result.Winner);
             Assert.AreEqual(request.Result.AttackerOutcome, restored.Result.AttackerOutcome);

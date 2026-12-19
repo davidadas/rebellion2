@@ -248,10 +248,7 @@ namespace Rebellion.Tactical
             float strength = (float)(
                 (double)(
                     unit.Unit is Starfighter fighter
-                        ? fighter.GetWeaponStrength(
-                            HardpointWeaponType.TorpedoLauncher,
-                            liveHealth: true
-                        ) * fighter.MaxSquadronSize
+                        ? fighter.Torpedoes * fighter.MaxSquadronSize
                         : 0
                 ) * 0.53333336f
             );
@@ -895,18 +892,14 @@ namespace Rebellion.Tactical
                     && !target.IsFighter
                     && CanFireTorpedo(unit, target)
                 )
-                {
-                    float torpedoDamage = GetTorpedoDamage(unit);
-                    if (torpedoDamage != 0 || !HasOnlyDisabledTorpedoLaunchers(unit))
-                        ShotRequested?.Invoke(
-                            new TacticalCombatShot(
-                                unit,
-                                target,
-                                HardpointWeaponType.TorpedoLauncher,
-                                torpedoDamage
-                            )
-                        );
-                }
+                    ShotRequested?.Invoke(
+                        new TacticalCombatShot(
+                            unit,
+                            target,
+                            HardpointWeaponType.TorpedoLauncher,
+                            GetTorpedoDamage(unit)
+                        )
+                    );
             }
             else if (unit.GetBatteryMount(battery) is { Banks: { } banks } mount)
             {
@@ -948,32 +941,6 @@ namespace Rebellion.Tactical
                         );
             }
             unit.DischargeBattery(battery, spent);
-        }
-
-        /// <summary>
-        /// Checks whether all installed torpedo launchers have been disabled by component damage.
-        /// </summary>
-        /// <param name="unit">The firing squadron.</param>
-        /// <returns>True when component damage shut down the installed launchers.</returns>
-        private static bool HasOnlyDisabledTorpedoLaunchers(CombatUnit unit)
-        {
-            if (unit.Unit is not Starfighter fighter)
-                return false;
-
-            bool hasDisabledLauncher = false;
-            foreach (Hardpoint mount in fighter.Components.Hardpoints)
-            {
-                if (
-                    mount.Banks?.Exists(bank =>
-                        bank.WeaponType == HardpointWeaponType.TorpedoLauncher
-                    ) != true
-                )
-                    continue;
-                if (mount.IsOperational)
-                    return false;
-                hasDisabledLauncher |= mount.CanBeDisabled(isStarfighter: true);
-            }
-            return hasDisabledLauncher;
         }
 
         /// <summary>

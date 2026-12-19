@@ -126,7 +126,6 @@ namespace Rebellion.Gameplay
         /// <param name="origin">The planet where withdrawal began.</param>
         /// <param name="tacticallyWithdrawnUnits">The units that escaped tactical combat.</param>
         /// <param name="participatingFighters">The captured squadrons if the battle continued from interactive combat.</param>
-        /// <param name="carrierDependentWithdrawals">The squadrons whose resolved state required carrier recovery.</param>
         /// <returns>The reserved strategic withdrawal plan.</returns>
         internal SpaceCombatWithdrawalPlan ResolveAutomaticWithdrawal(
             SpaceCombatResult result,
@@ -135,8 +134,7 @@ namespace Rebellion.Gameplay
             bool attackerRetreated,
             Planet origin,
             ISet<ISceneNode> tacticallyWithdrawnUnits,
-            IReadOnlyList<Starfighter> participatingFighters = null,
-            ISet<Starfighter> carrierDependentWithdrawals = null
+            IReadOnlyList<Starfighter> participatingFighters = null
         )
         {
             if (result == null)
@@ -147,8 +145,7 @@ namespace Rebellion.Gameplay
                 origin,
                 ownerInstanceId,
                 tacticallyWithdrawnUnits,
-                participatingFighters,
-                carrierDependentWithdrawals
+                participatingFighters
             );
             RecordWithdrawalOutcomes(
                 result,
@@ -226,7 +223,7 @@ namespace Rebellion.Gameplay
 
         /// <summary>
         /// Checks the reported drive health before the outcome is committed. A drive omitted
-        /// from the component changes uses its campaign condition.
+        /// from the component changes retains its current condition.
         /// </summary>
         /// <param name="damage">The final state bound to the campaign ship.</param>
         /// <returns>True if any rated drive will be operational.</returns>
@@ -239,11 +236,7 @@ namespace Rebellion.Gameplay
                 ComponentDamageResult state = damage.ComponentDamage?.FirstOrDefault(change =>
                     change.ComponentID == drive.ComponentID
                 );
-                if (
-                    state == null
-                        ? drive.IsOperationalInCampaign(isStarfighter: false)
-                        : state.CurrentHealth > 0
-                )
+                if (state == null ? drive.IsOperational : state.CurrentHealth > 0)
                     return true;
             }
             return false;

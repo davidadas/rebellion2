@@ -88,6 +88,58 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(expected, MovementQueries.CanTravelBetweenPlanets(ship));
         }
 
+        [TestCase(null)]
+        [TestCase("officer")]
+        [TestCase("special forces")]
+        public void DetachWithPassengerTransfers_CapturedOfficer_RequiresEscortOnTransfer(
+            string escortType
+        )
+        {
+            (GameRoot game, Planet planet, _, _, MovementCommands movement) = BuildScene();
+            Fleet fleet = EntityFactory.CreateFleet("split-escort-fleet", "empire");
+            game.AttachNode(fleet, planet);
+            CapitalShip stranded = new()
+            {
+                InstanceID = "stranded",
+                OwnerInstanceID = "empire",
+                ManufacturingStatus = ManufacturingStatus.Complete,
+            };
+            CapitalShip departing = new()
+            {
+                InstanceID = "departing",
+                OwnerInstanceID = "empire",
+                ManufacturingStatus = ManufacturingStatus.Complete,
+            };
+            game.AttachNode(stranded, fleet);
+            game.AttachNode(departing, fleet);
+            Officer prisoner = EntityFactory.CreateOfficer("prisoner", "rebels");
+            prisoner.IsCaptured = true;
+            prisoner.CaptorInstanceID = "empire";
+            game.AttachNode(prisoner, stranded);
+
+            if (escortType == "officer")
+                game.AttachNode(EntityFactory.CreateOfficer("escort", "empire"), stranded);
+            else if (escortType == "special forces")
+                game.AttachNode(
+                    new SpecialForces
+                    {
+                        InstanceID = "escort",
+                        OwnerInstanceID = "empire",
+                        ManufacturingStatus = ManufacturingStatus.Complete,
+                    },
+                    stranded
+                );
+
+            movement.DetachWithPassengerTransfers(
+                new[] { stranded },
+                new[] { departing },
+                planet,
+                "empire"
+            );
+
+            Assert.AreSame(escortType == null ? stranded : departing, prisoner.GetParent());
+        }
+
         [Test]
         public void RecoverStarfighters_FullCarrierExchange_UsesFinalCapacity()
         {
@@ -370,81 +422,24 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreSame(destination, station.GetParentOfType<Planet>());
         }
 
-        [TestCase(80, 200, 0, 16)]
-        [TestCase(80, 200, 100, 16)]
-        [TestCase(0, 200, 0, 40)]
-        [TestCase(0, 0, 0, 20)]
-        public void TryRequestMove_CarrierlessFighter_UsesConfiguredOrStandardTravelRating(
-            int primaryRating,
-            int backupRating,
-            int backupHealth,
-            int expectedTicks
-        )
+        [Test]
+        public void TryRequestMove_StarfighterWithStoredDriveDamage_UsesAuthoredPrimary()
         {
             (GameRoot game, Planet origin, Planet destination, _, _, MovementCommands movement) =
                 BuildWaypointScene();
-            destination.PositionX = 100;
-            destination.PositionY = 0;
             Starfighter fighter = EntityFactory.CreateStarfighter("fighter", "empire");
             fighter.ManufacturingStatus = ManufacturingStatus.Complete;
-            fighter.Hyperdrive = primaryRating;
-            if (primaryRating > 0)
-                fighter.GetHyperdrive(0).CurrentHealth = 0;
-            if (backupRating > 0)
-            {
-                fighter.BackupHyperdrive = backupRating;
-                fighter.GetHyperdrive(1).CurrentHealth = backupHealth;
-            }
+            fighter.Hyperdrive = 100;
+            fighter.BackupHyperdrive = 200;
             game.AttachNode(fighter, origin);
             Starfighter[] selection = { fighter };
             MovementQueries queries = new(game);
-            Assert.IsTrue(
-                queries.TryGetSelectionTransitTicks(
-                    selection,
-                    destination,
-                    "empire",
-                    out int estimatedTicks
-                )
-            );
-            Assert.AreEqual(expectedTicks, estimatedTicks);
+            Assert.IsTrue(queries.TryGetTransitTicks(selection, destination, out int primaryTicks));
+
+            fighter.GetHyperdrive(0).CurrentHealth = 0;
+            fighter.GetHyperdrive(1).CurrentHealth = 0;
             Assert.IsTrue(movement.TryRequestMove(selection, destination, "empire"));
-            Assert.AreEqual(expectedTicks, fighter.Movement.TransitTicks);
-        }
-
-        [TestCase(ComponentDisableBehavior.Never, false, true)]
-        [TestCase(ComponentDisableBehavior.BattleOnly, false, true)]
-        [TestCase(ComponentDisableBehavior.UntilRepaired, false, false)]
-        [TestCase(ComponentDisableBehavior.UntilRepaired, true, true)]
-        public void TryRequestMove_FighterWithDisabledDrive_RequiresBackupWhenDamagePersists(
-            ComponentDisableBehavior behavior,
-            bool workingBackup,
-            bool expected
-        )
-        {
-            (GameRoot game, Planet origin, Planet destination, _, _, MovementCommands movement) =
-                BuildWaypointScene();
-            Starfighter fighter = EntityFactory.CreateStarfighter("fighter", "empire");
-            fighter.ManufacturingStatus = ManufacturingStatus.Complete;
-            fighter.Components.Items.Add(
-                new Hyperdrive
-                {
-                    Rating = 80,
-                    CurrentHealth = 0,
-                    DisableBehavior = behavior,
-                }
-            );
-            if (workingBackup)
-                fighter.Components.Items.Add(new Hyperdrive { Rating = 120 });
-            game.AttachNode(fighter, origin);
-
-            CaptureWarnings(() =>
-                Assert.AreEqual(
-                    expected,
-                    movement.TryRequestMove(new[] { fighter }, destination, "empire")
-                )
-            );
-
-            Assert.AreSame(expected ? destination : origin, fighter.GetParent());
+            Assert.AreEqual(primaryTicks, fighter.Movement.TransitTicks);
         }
 
         [TestCase(false)]

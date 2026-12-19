@@ -160,15 +160,13 @@ namespace Rebellion.Gameplay
         /// eligible to attempt withdrawal.
         /// </param>
         /// <param name="participatingFighters">The captured combat squadrons when their campaign hosts no longer describe the roster.</param>
-        /// <param name="carrierDependentWithdrawals">The squadrons whose resolved state required carrier recovery.</param>
         /// <returns>The reserved withdrawal plan.</returns>
         internal SpaceCombatWithdrawalPlan CreatePlan(
             IReadOnlyList<Fleet> fleets,
             Planet planet,
             string ownerInstanceId,
             ISet<ISceneNode> eligibleUnits = null,
-            IReadOnlyList<Starfighter> participatingFighters = null,
-            ISet<Starfighter> carrierDependentWithdrawals = null
+            IReadOnlyList<Starfighter> participatingFighters = null
         )
         {
             SpaceCombatWithdrawalPlan plan = new SpaceCombatWithdrawalPlan();
@@ -190,8 +188,7 @@ namespace Rebellion.Gameplay
                 planet,
                 eligibleShips,
                 participatingFighters,
-                eligibleFighters,
-                carrierDependentWithdrawals
+                eligibleFighters
             );
             return plan;
         }
@@ -304,35 +301,27 @@ namespace Rebellion.Gameplay
         /// <param name="eligibleShips">The eligible carriers in stable participation order.</param>
         /// <param name="participatingFighters">Every active fighter participating in combat.</param>
         /// <param name="eligibleFighters">The fighters eligible to complete withdrawal.</param>
-        /// <param name="carrierDependentWithdrawals">The squadrons whose resolved state required carrier recovery.</param>
         private void AddFighterDestinations(
             SpaceCombatWithdrawalPlan plan,
             Planet planet,
             IReadOnlyList<CapitalShip> eligibleShips,
             IReadOnlyList<Starfighter> participatingFighters,
-            IReadOnlyList<Starfighter> eligibleFighters,
-            ISet<Starfighter> carrierDependentWithdrawals = null
+            IReadOnlyList<Starfighter> eligibleFighters
         )
         {
             List<Starfighter> recoveryOrder = (participatingFighters ?? Array.Empty<Starfighter>())
-                .OrderBy(fighter =>
-                    CanTravelIndependently(fighter, carrierDependentWithdrawals) ? 1 : 0
-                )
+                .OrderBy(fighter => fighter.GetOperationalHyperdrive() > 0 ? 1 : 0)
                 .ToList();
             Dictionary<Starfighter, CapitalShip> recoveryAssignments = GetRecoveryAssignments(
                 eligibleShips.Where(plan.Contains),
                 recoveryOrder,
-                (eligibleFighters ?? Array.Empty<Starfighter>()).ToHashSet(),
-                carrierDependentWithdrawals
+                (eligibleFighters ?? Array.Empty<Starfighter>()).ToHashSet()
             );
             foreach (KeyValuePair<Starfighter, CapitalShip> assignment in recoveryAssignments)
                 plan.AddFighterRecovery(assignment.Key, assignment.Value);
 
             List<Starfighter> mobileFighters = (eligibleFighters ?? Array.Empty<Starfighter>())
-                .Where(fighter =>
-                    CanTravelIndependently(fighter, carrierDependentWithdrawals)
-                    && !plan.Contains(fighter)
-                )
+                .Where(fighter => fighter.GetOperationalHyperdrive() > 0 && !plan.Contains(fighter))
                 .ToList();
             IReadOnlyList<ContainerNode> destinations =
                 mobileFighters.Count == 0
@@ -399,13 +388,11 @@ namespace Rebellion.Gameplay
         /// <param name="carriers">The surviving carriers eligible to receive fighters.</param>
         /// <param name="participatingFighters">The fighters whose carrier assignments are being resolved.</param>
         /// <param name="recoverableFighters">Fighters eligible for carrier recovery.</param>
-        /// <param name="carrierDependentWithdrawals">The squadrons whose resolved state required carrier recovery.</param>
         /// <returns>Carrier assignments for every fighter that fits in the reserved bays.</returns>
         internal static Dictionary<Starfighter, CapitalShip> GetRecoveryAssignments(
             IEnumerable<CapitalShip> carriers,
             IReadOnlyList<Starfighter> participatingFighters,
-            ISet<Starfighter> recoverableFighters,
-            ISet<Starfighter> carrierDependentWithdrawals = null
+            ISet<Starfighter> recoverableFighters
         )
         {
             List<CapitalShip> availableCarriers = (carriers ?? Enumerable.Empty<CapitalShip>())
@@ -418,8 +405,7 @@ namespace Rebellion.Gameplay
                     GetAvailableRecoveryCapacity(
                         carrier,
                         participatingFighters,
-                        recoverableFighters,
-                        carrierDependentWithdrawals
+                        recoverableFighters
                     )
             );
             Dictionary<Starfighter, CapitalShip> assignments =
@@ -431,7 +417,7 @@ namespace Rebellion.Gameplay
                     Starfighter fighter in carrier
                         .GetChildren<Starfighter>()
                         .Where(fighter =>
-                            !CanTravelIndependently(fighter, carrierDependentWithdrawals)
+                            fighter.GetOperationalHyperdrive() <= 0
                             && recoverableFighters?.Contains(fighter) == true
                         )
                 )
@@ -529,37 +515,22 @@ namespace Rebellion.Gameplay
         /// <param name="carrier">The carrier receiving displaced fighters.</param>
         /// <param name="participatingFighters">The fighters whose previous carrier bays may be released.</param>
         /// <param name="recoverableFighters">Fighters eligible for carrier recovery.</param>
-        /// <param name="carrierDependentWithdrawals">The squadrons whose resolved state required carrier recovery.</param>
         /// <returns>The number of bays available for displaced fighters.</returns>
         private static int GetAvailableRecoveryCapacity(
             CapitalShip carrier,
             IReadOnlyList<Starfighter> participatingFighters,
-            ISet<Starfighter> recoverableFighters,
-            ISet<Starfighter> carrierDependentWithdrawals
+            ISet<Starfighter> recoverableFighters
         )
         {
             int releasedCapacity = (participatingFighters ?? Array.Empty<Starfighter>()).Count(
                 fighter =>
                     ReferenceEquals(fighter?.GetParentOfType<CapitalShip>(), carrier)
                     && (
-                        CanTravelIndependently(fighter, carrierDependentWithdrawals)
+                        fighter.GetOperationalHyperdrive() > 0
                         || !(recoverableFighters?.Contains(fighter) ?? false)
                     )
             );
             return Math.Max(carrier.GetExcessStarfighterCapacity() + releasedCapacity, 0);
         }
-
-        /// <summary>
-        /// Checks whether the squadron can escape under its own power.
-        /// </summary>
-        /// <param name="fighter">The withdrawing squadron.</param>
-        /// <param name="carrierDependentWithdrawals">The squadrons that could only escape in a carrier.</param>
-        /// <returns>True when the squadron can leave without reserving a berth.</returns>
-        private static bool CanTravelIndependently(
-            Starfighter fighter,
-            ISet<Starfighter> carrierDependentWithdrawals
-        ) =>
-            carrierDependentWithdrawals?.Contains(fighter) != true
-            && fighter.GetOperationalHyperdrive() > 0;
     }
 }

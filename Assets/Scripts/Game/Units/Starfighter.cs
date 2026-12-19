@@ -59,18 +59,6 @@ namespace Rebellion.Game.Units
         [PersistableMember(Name = nameof(ReplacementIntervalTicks))]
         private int _replacementIntervalTicks;
 
-        [PersistableMember]
-        internal int NextComponentRepairTick { get; private set; }
-
-        [PersistableMember]
-        internal int ComponentRepairIntervalTicks { get; private set; }
-
-        internal bool HasDamagedComponents =>
-            Components.Items.Exists(static part => part.NeedsCampaignRepair(isStarfighter: true))
-            || Components.Hardpoints.Exists(static part =>
-                part.NeedsCampaignRepair(isStarfighter: true)
-            );
-
         [PersistableMember(Name = nameof(DetectionRating))]
         private int _detectionRating;
 
@@ -165,7 +153,7 @@ namespace Rebellion.Game.Units
             get =>
                 Components
                     .Items.OfType<ShieldGenerator>()
-                    .Where(generator => generator.IsOperationalInCampaign(isStarfighter: true))
+                    .Where(generator => generator.Health > 0)
                     .Sum(generator => generator.Capacity.GetValueOrDefault());
             set
             {
@@ -196,7 +184,7 @@ namespace Rebellion.Game.Units
         internal int HyperdriveSlotCount => Components.Items.Count(part => part is Hyperdrive);
 
         internal float EffectiveSublightSpeed =>
-            Components.GetSublightSpeed(MaximumVelocity?.Z ?? 0, isStarfighter: true);
+            Components.GetSublightSpeed(MaximumVelocity?.Z ?? 0, useCurrentHealth: false);
 
         [PersistableIgnore(OnRead = true)]
         public int SublightSpeed
@@ -340,7 +328,10 @@ namespace Rebellion.Game.Units
         /// </summary>
         /// <returns>The working drive rating, or zero when the squadron needs transport.</returns>
         internal int GetOperationalHyperdrive() =>
-            Components.GetCampaignHyperdriveRating(isStarfighter: true);
+            Components.Items.FirstOrDefault(part => part is Hyperdrive { Rating: > 0, Health: > 0 })
+                is Hyperdrive drive
+                ? drive.Rating
+                : 0;
 
         /// <summary>
         /// Assigns the rating of one installed hyperdrive.
@@ -367,23 +358,12 @@ namespace Rebellion.Game.Units
         /// Sums installed weapons of one type into the classic per-craft attack rating.
         /// </summary>
         /// <param name="type">The weapon type to total.</param>
-        /// <param name="liveHealth">Whether to use damage from the active battle.</param>
-        /// <param name="operationalOnly">Whether to exclude disabled mounts.</param>
         /// <returns>The combined per-craft volley strength.</returns>
-        internal int GetWeaponStrength(
-            HardpointWeaponType type,
-            bool liveHealth = false,
-            bool operationalOnly = true
-        )
+        private int GetWeaponStrength(HardpointWeaponType type)
         {
             double strength = 0;
-            foreach (
-                var (_, weapon) in Components.EnumerateWeaponBanks(
-                    operationalOnly: operationalOnly,
-                    campaignStarfighter: liveHealth ? null : true
-                )
-            )
-                if (weapon.WeaponType == type)
+            foreach (var (mount, weapon) in Components.EnumerateWeaponBanks(operationalOnly: false))
+                if (mount.Health > 0 && weapon.WeaponType == type)
                     strength += weapon.VolleyDamage;
             return (int)strength;
         }
@@ -392,17 +372,12 @@ namespace Rebellion.Game.Units
         /// Reads the longest bank range used by the classic squadron rules.
         /// </summary>
         /// <param name="type">The weapon type being measured.</param>
-        /// <param name="liveHealth">Whether to use damage from the active battle.</param>
         /// <returns>The maximum authored range.</returns>
-        internal int GetWeaponRange(HardpointWeaponType type, bool liveHealth = false)
+        private int GetWeaponRange(HardpointWeaponType type)
         {
             int range = 0;
-            foreach (
-                var (_, weapon) in Components.EnumerateWeaponBanks(
-                    campaignStarfighter: liveHealth ? null : true
-                )
-            )
-                if (weapon.WeaponType == type)
+            foreach (var (mount, weapon) in Components.EnumerateWeaponBanks(operationalOnly: false))
+                if (mount.Health > 0 && weapon.WeaponType == type)
                     range = Math.Max(range, (int)weapon.Range);
             return range;
         }
@@ -462,8 +437,6 @@ namespace Rebellion.Game.Units
             copy.DetectionRating = DetectionRating;
             copy.Bombardment = Bombardment;
             copy.Components = Components.CreateCopy();
-            copy.NextComponentRepairTick = NextComponentRepairTick;
-            copy.ComponentRepairIntervalTicks = ComponentRepairIntervalTicks;
             ((IManufacturable)this).CopyManufacturingStateTo(copy);
             copy.Movement = Movement?.CreateCopy();
         }
@@ -473,12 +446,6 @@ namespace Rebellion.Game.Units
         /// </summary>
         /// <returns>True if CurrentSquadronSize is below MaxSquadronSize.</returns>
         public bool HasLosses() => CurrentSquadronSize < MaxSquadronSize;
-
-        /// <summary>
-        /// Checks whether the squadron needs replacement craft or component repairs.
-        /// </summary>
-        /// <returns>True while the squadron has losses or persistent damage.</returns>
-        internal bool IsDamaged() => HasLosses() || HasDamagedComponents;
 
         /// <summary>
         /// Reads the design's formation order, defaulting to its assigned role.
@@ -515,26 +482,6 @@ namespace Rebellion.Game.Units
         {
             NextReplacementTick = 0;
             ReplacementIntervalTicks = 0;
-        }
-
-        /// <summary>
-        /// Schedules the next campaign repair pulse for this squadron's equipment.
-        /// </summary>
-        /// <param name="currentTick">The current campaign tick.</param>
-        /// <param name="intervalTicks">The ticks between repair pulses.</param>
-        internal void ScheduleComponentRepair(int currentTick, int intervalTicks)
-        {
-            NextComponentRepairTick = currentTick + intervalTicks;
-            ComponentRepairIntervalTicks = intervalTicks;
-        }
-
-        /// <summary>
-        /// Clears the timetable for equipment repairs.
-        /// </summary>
-        internal void ClearComponentRepairSchedule()
-        {
-            NextComponentRepairTick = 0;
-            ComponentRepairIntervalTicks = 0;
         }
 
         /// <summary>

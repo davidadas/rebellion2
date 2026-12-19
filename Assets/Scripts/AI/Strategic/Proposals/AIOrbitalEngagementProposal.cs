@@ -96,7 +96,7 @@ namespace Rebellion.AI.Proposals
 
             if (currentPlanet?.InstanceID != TargetPlanet.InstanceID)
             {
-                if (!context.StrategicPlan.CanPrepareFleetDeparture(Fleet))
+                if (!context.StrategicPlan.CanPrepareFleetDeparture(Fleet, context))
                     return;
 
                 if (context.Assessment.GetStrongestHostileFleetStrength(knownTarget) <= 0)
@@ -222,7 +222,7 @@ namespace Rebellion.AI.Proposals
 
             return Fleet.Movement == null
                 && !Fleet.IsInCombat
-                && context.StrategicPlan.CanPrepareFleetDeparture(Fleet)
+                && context.StrategicPlan.CanPrepareFleetDeparture(Fleet, context)
                 && context.GetAttackArrivalTicks(Fleet, knownTarget)
                     <= context.Game.Config.AI.FleetDeployment.LocalAttackMaximumTravelTicks
                 && context.Assessment.GetStrongestHostileFleetStrength(knownTarget) > 0

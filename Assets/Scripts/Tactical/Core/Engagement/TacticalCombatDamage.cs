@@ -36,10 +36,7 @@ namespace Rebellion.Tactical
             bool isRepair
         )
         {
-            if (!unit.ReceivesComponentDamage || IsProtectedSystem(unit, system))
-                return;
-
-            if (isRepair && unit.DamageEventCount == 0)
+            if (unit.IsFighter || (isRepair && unit.DamageEventCount == 0))
                 return;
 
             if (isRepair)
@@ -56,7 +53,7 @@ namespace Rebellion.Tactical
             IReadOnlyList<ShipComponent> parts = GetSystemParts(unit, system);
             foreach (ShipComponent part in parts)
             {
-                if (!ProvidesSystem(part, system) || !part.CanBeDisabled(unit.IsFighter))
+                if (!ProvidesSystem(part, system) || part.Health <= 0)
                     continue;
 
                 double health = part.CurrentHealth ?? part.Health;
@@ -64,39 +61,6 @@ namespace Rebellion.Tactical
                 health = Math.Clamp(health + (isRepair ? delta : -delta), 0, part.Health);
                 part.CurrentHealth = health < part.Health ? health : null;
             }
-        }
-
-        /// <summary>
-        /// Checks whether every installed part of a system is protected by its damage policy.
-        /// </summary>
-        /// <param name="unit">The affected participant.</param>
-        /// <param name="system">The system receiving the event.</param>
-        /// <returns>True when the system has installed parts and all are protected.</returns>
-        private static bool IsProtectedSystem(CombatUnit unit, TacticalShipSystem system)
-        {
-            bool hasProtectedPart = false;
-            if (system == TacticalShipSystem.Hyperdrive)
-            {
-                for (int index = 0; index < unit.DriveSlotCount; index++)
-                {
-                    if (!unit.HasHyperdriveAt(index) || GetDrive(unit, index) is not { } drive)
-                        continue;
-                    if (drive.GetDisableBehavior(unit.IsFighter) != ComponentDisableBehavior.Never)
-                        return false;
-                    hasProtectedPart = true;
-                }
-                return hasProtectedPart;
-            }
-
-            foreach (ShipComponent part in GetSystemParts(unit, system))
-            {
-                if (!ProvidesSystem(part, system))
-                    continue;
-                if (part.GetDisableBehavior(unit.IsFighter) != ComponentDisableBehavior.Never)
-                    return false;
-                hasProtectedPart = true;
-            }
-            return hasProtectedPart;
         }
 
         /// <summary>
@@ -119,7 +83,31 @@ namespace Rebellion.Tactical
                 return disabled;
             }
 
-            IReadOnlyList<ShipComponent> parts = GetSystemParts(unit, system);
+            return GetDamage(GetSystemParts(unit, system), system);
+        }
+
+        /// <summary>
+        /// Projects installed capital-ship health onto the tactical damage scale.
+        /// </summary>
+        /// <param name="ship">The ship whose equipment has yet to deploy.</param>
+        /// <param name="system">The weapon or sublight system being assessed.</param>
+        /// <returns>The number of quarter-strength reductions.</returns>
+        internal static uint GetDeploymentDamage(CapitalShip ship, TacticalShipSystem system) =>
+            GetDamage(
+                system == TacticalShipSystem.Weapons
+                    ? ship.Components.Hardpoints
+                    : ship.Components.Items,
+                system
+            );
+
+        /// <summary>
+        /// Calculates system damage from all parts supplying that system.
+        /// </summary>
+        /// <param name="parts">The available equipment.</param>
+        /// <param name="system">The system being assessed.</param>
+        /// <returns>The number of quarter-strength reductions.</returns>
+        private static uint GetDamage(IReadOnlyList<ShipComponent> parts, TacticalShipSystem system)
+        {
             double damage = 0;
             int count = 0;
             for (int index = 0; index < parts.Count; index++)
@@ -202,11 +190,7 @@ namespace Rebellion.Tactical
             for (int position = 0; position < unit.DriveSlotCount; position++)
             {
                 int index = isRepair ? unit.DriveSlotCount - 1 - position : position;
-                if (
-                    !unit.HasHyperdriveAt(index)
-                    || GetDrive(unit, index) is not { } drive
-                    || !drive.CanBeDisabled(unit.IsFighter)
-                )
+                if (!unit.HasHyperdriveAt(index) || GetDrive(unit, index) is not { } drive)
                     continue;
                 if (drive.IsOperational == isRepair)
                     continue;
@@ -226,8 +210,6 @@ namespace Rebellion.Tactical
             if (unit.IsFighter)
             {
                 double recharge = (double)unit.Hull * 0.025f / 8.0f;
-                if (unit.ReceivesComponentDamage)
-                    recharge *= 1 - 0.25f * GetDamage(unit, TacticalShipSystem.Shields);
                 unit.ShieldRechargeSample = (float)recharge;
                 return recharge;
             }
@@ -389,13 +371,13 @@ namespace Rebellion.Tactical
                 }
 
                 ImpactApplied?.Invoke(unit, weapon, TacticalCombatImpactKind.Hull, shot);
-                if (unit.ReceivesComponentDamage)
+                if (!unit.IsFighter)
                     RequestHullHitEvent(unit, previousHull, random);
                 return TacticalCombatImpactKind.Hull;
             }
 
             playSound?.Invoke(TacticalCombatImpactKind.Shield);
-            if (unit.ReceivesComponentDamage)
+            if (!unit.IsFighter)
             {
                 double progress =
                     100.0 / previousShields * ((double)previousShields - shieldCharge);

@@ -3614,11 +3614,13 @@ namespace Rebellion.Tests.AI.Fleets
             Assert.AreSame(targetPlanet, proposal.TargetPlanet);
         }
 
-        [TestCase(0)]
-        [TestCase(100)]
-        [TestCase(1000)]
+        [TestCase(0, 80)]
+        [TestCase(100, 80)]
+        [TestCase(1000, 80)]
+        [TestCase(1000, 1000)]
         public void Plan_WithInboundHostileFleet_DispatchesDefenseBeforeArrival(
-            int mixedCombatStrength
+            int mixedCombatStrength,
+            int strandedDriveRating
         )
         {
             GameRoot game = AITestSceneBuilder.CreateGame(out Faction empire, out Faction rebels);
@@ -3674,6 +3676,7 @@ namespace Rebellion.Tests.AI.Fleets
                     empire.InstanceID,
                     combatStrength: 900
                 );
+                stranded.Hyperdrives.Single().Rating = strandedDriveRating;
                 stranded.Hyperdrives.Single().CurrentHealth = 0;
                 game.AttachNode(stranded, mixed);
             }
@@ -3696,6 +3699,54 @@ namespace Rebellion.Tests.AI.Fleets
             Assert.That(
                 proposal.Fleet.Movement?.TicksRemaining(),
                 Is.LessThan(hostileFleet.Movement.TicksRemaining())
+            );
+        }
+
+        [TestCase(false, 1500, true)]
+        [TestCase(true, 1500, true)]
+        [TestCase(false, 100, false)]
+        [TestCase(true, 100, false)]
+        public void CanPrepareFleetDeparture_WithStrandedHeadquartersDefense_RequiresEnoughLocalStrength(
+            bool detached,
+            int strandedStrength,
+            bool shouldDispatch
+        )
+        {
+            GameRoot game = AITestSceneBuilder.CreateGame(out Faction empire, out _);
+            game.Config.AI.FleetDeployment.MinimumDefenseStrength = 1000;
+            PlanetSector sector = AITestSceneBuilder.AddSector(game, "split-guard");
+            Planet headquarters = AITestSceneBuilder.AddPlanet(
+                game,
+                sector,
+                "home",
+                empire.InstanceID,
+                positionX: 2
+            );
+            headquarters.IsHeadquarters = true;
+            empire.HQInstanceID = headquarters.InstanceID;
+            Fleet mobile = AddBattleFleet(game, headquarters, empire.InstanceID, "mobile", 1500);
+            Fleet local = mobile;
+            if (detached)
+            {
+                local = EntityFactory.CreateFleet("local", empire.InstanceID);
+                game.AttachNode(local, headquarters);
+            }
+            CapitalShip stranded = AITestSceneBuilder.CreateCapitalShip(
+                "guard",
+                empire.InstanceID,
+                strandedStrength
+            );
+            stranded.Hyperdrives.Single().CurrentHealth = 0;
+            game.AttachNode(stranded, local);
+            AITurnContext context = AITestSceneBuilder.CreateContext(game, empire);
+
+            Assert.AreEqual(
+                1000,
+                context.StrategicPlan.GetHeadquartersDefenseStrength(headquarters)
+            );
+            Assert.AreEqual(
+                shouldDispatch,
+                context.StrategicPlan.CanPrepareFleetDeparture(mobile, context)
             );
         }
 

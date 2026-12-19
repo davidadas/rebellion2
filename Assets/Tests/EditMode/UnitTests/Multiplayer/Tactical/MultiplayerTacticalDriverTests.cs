@@ -27,25 +27,25 @@ namespace Rebellion.Tests.Multiplayer.Tactical
     [TestFixture]
     public sealed partial class MultiplayerTacticalDriverTests
     {
-        [TestCase(0, false, true, null, null)]
-        [TestCase(1, false, true, null, null)]
-        [TestCase(2, false, false, null, null)]
-        [TestCase(0, true, false, null, null)]
-        [TestCase(0, true, false, HardpointWeaponType.None, null)]
-        [TestCase(0, false, true, HardpointWeaponType.None, null)]
-        [TestCase(0, true, false, HardpointWeaponType.IonCannon, null)]
-        [TestCase(0, false, true, HardpointWeaponType.IonCannon, null)]
-        [TestCase(0, true, true, HardpointWeaponType.Turbolaser, null)]
-        [TestCase(2, false, false, null, ComponentDisableBehavior.UntilRepaired)]
-        [TestCase(2, false, true, null, ComponentDisableBehavior.Never)]
-        [TestCase(2, false, true, null, ComponentDisableBehavior.BattleOnly)]
+        [TestCase(0, false, true, null, false, false)]
+        [TestCase(1, false, true, null, false, false)]
+        [TestCase(2, false, false, null, false, false)]
+        [TestCase(0, true, false, null, false, false)]
+        [TestCase(0, true, false, HardpointWeaponType.None, false, false)]
+        [TestCase(0, false, true, HardpointWeaponType.None, false, false)]
+        [TestCase(0, true, false, HardpointWeaponType.IonCannon, false, false)]
+        [TestCase(0, false, true, HardpointWeaponType.IonCannon, false, false)]
+        [TestCase(0, true, true, HardpointWeaponType.Turbolaser, false, false)]
+        [TestCase(0, true, false, HardpointWeaponType.Turbolaser, true, false)]
+        [TestCase(0, false, false, null, false, true)]
         [Category("RequiresMedia")]
         public void Begin_WithoutHullDamage_RequiresAnExitForManualCombat(
             int disabledFleets,
             bool blockade,
             bool canTakeCommand,
             HardpointWeaponType? warshipWeapon,
-            ComponentDisableBehavior? bomberLaserPolicy
+            bool weaponsAtMinimumHealth,
+            bool enginesFullyDamaged
         )
         {
             var data = TestContent.Data;
@@ -95,6 +95,25 @@ namespace Rebellion.Tests.Multiplayer.Tactical
                         foreach (var drive in ship.Hyperdrives)
                             drive.CurrentHealth = 0;
                     Assert.AreEqual(index >= disabledFleets, ship.GetOperationalHyperdrive() > 0);
+                    if (hasWarship && weaponsAtMinimumHealth)
+                        foreach (
+                            var mount in ship.Components.Hardpoints.Where(mount =>
+                                mount.IsOperational
+                            )
+                        )
+                            mount.CurrentHealth = mount.Health / 20;
+                    if (enginesFullyDamaged)
+                    {
+                        ship.Components.Items.RemoveAll(part => part is SublightEngine);
+                        ship.Components.Items.Add(
+                            new SublightEngine
+                            {
+                                ComponentID = "disabled-engine",
+                                CurrentHealth = 0,
+                            }
+                        );
+                    }
+
                     if (blockade)
                     {
                         var home = game.GetSceneNodeByInstanceID<Planet>("home-" + id);
@@ -111,25 +130,6 @@ namespace Rebellion.Tests.Multiplayer.Tactical
                         Assert.IsTrue(BlockadeQueries.IsBlockadedFor(game, home, id));
                     }
                     game.AttachNode(ship, fleet);
-                    if (bomberLaserPolicy.HasValue && id == "FNEMP1")
-                    {
-                        ship.StarfighterCapacity = 1;
-                        Starfighter bomber = units.Create<Starfighter>("SFEM02", id);
-                        bomber.InstanceID = "bomber";
-                        bomber.CurrentSquadronSize = bomber.MaxSquadronSize;
-                        Assert.That(bomber.Torpedoes, Is.GreaterThan(0));
-                        foreach (Hardpoint mount in bomber.Components.Hardpoints)
-                            if (
-                                mount.Banks.Any(bank =>
-                                    bank.WeaponType == HardpointWeaponType.LaserCannon
-                                )
-                            )
-                            {
-                                mount.DisableBehavior = bomberLaserPolicy.Value;
-                                mount.CurrentHealth = 0;
-                            }
-                        game.AttachNode(bomber, ship);
-                    }
                     game.DeleteNode(original);
                 }
             }

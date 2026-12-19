@@ -1965,16 +1965,18 @@ namespace Rebellion.AI
         /// Checks departure eligibility for orders that can detach damaged ships before moving.
         /// </summary>
         /// <param name="fleet">The owned fleet being assigned or advanced.</param>
+        /// <param name="context">The current turn's cached departure projections.</param>
         /// <returns>True when the assessed mobile force may leave under this turn's defense allocation.</returns>
-        internal bool CanPrepareFleetDeparture(Fleet fleet) =>
-            _assessment.CanPlanFleetDeparture(fleet) && CanLeaveLocalDefense(fleet);
+        internal bool CanPrepareFleetDeparture(Fleet fleet, AITurnContext context) =>
+            _assessment.CanPlanFleetDeparture(fleet) && CanLeaveLocalDefense(fleet, context);
 
         /// <summary>
         /// Checks whether committing the fleet would violate the origin's defense allocation.
         /// </summary>
         /// <param name="fleet">The fleet being considered for departure.</param>
+        /// <param name="context">The turn context when this order can split the fleet.</param>
         /// <returns>True when the remaining defense meets the commitment.</returns>
-        private bool CanLeaveLocalDefense(Fleet fleet)
+        private bool CanLeaveLocalDefense(Fleet fleet, AITurnContext context = null)
         {
             Planet planet = _assessment?.GetFleetPlanet(fleet);
             if (!_assessment.IsOwnedPlanet(planet))
@@ -1991,7 +1993,13 @@ namespace Rebellion.AI
                 .GetFriendlyFleets(planet)
                 .Where(candidate => candidate != fleet && candidate.Movement == null)
                 .Sum(_assessment.GetFleetCombatValue);
-            return remainingStrength >= commitment.RequiredStrength;
+            if (remainingStrength >= commitment.RequiredStrength)
+                return true;
+
+            AIFleetDeparture departure = context?.GetSplitDeparture(fleet);
+            return departure != null
+                && departure.GetRemainingCombatValue()
+                    >= commitment.RequiredStrength - remainingStrength;
         }
 
         /// <summary>

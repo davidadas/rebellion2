@@ -51,8 +51,9 @@ namespace Rebellion.Tests.Tactical
 
         [TestCase(0, 1, 0, true)]
         [TestCase(1, 1, 1, true)]
-        [TestCase(1, 1, 2, false)]
-        public void Constructor_FighterDriveDamage_RetainsBackupAvailability(
+        [TestCase(1, 1, 2, true)]
+        [TestCase(0, 0, 2, false)]
+        public void ApplyComponentEvent_FighterDrives_PreservesAuthoredAvailability(
             int primary,
             int backup,
             int damaged,
@@ -67,8 +68,6 @@ namespace Rebellion.Tests.Tactical
                 Hyperdrive = primary,
             };
             fighter.BackupHyperdrive = backup;
-            foreach (ShipComponent part in fighter.Components.Items)
-                part.DisableBehavior = ComponentDisableBehavior.BattleOnly;
             CombatUnit unit = TacticalCombatDeployment.CreateUnit(fighter, CombatSide.Attacker, 1);
             for (int index = 0; index < damaged; index++)
                 TacticalCombatDamage.ApplyComponentEvent(

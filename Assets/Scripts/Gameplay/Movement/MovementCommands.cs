@@ -622,6 +622,7 @@ namespace Rebellion.Gameplay
             bool blockaded = BlockadeQueries.IsBlockadedFor(_game, planet, ownerInstanceId);
             List<(IMovable Unit, CapitalShip Receiver)> transfers = new();
             Dictionary<CapitalShip, List<ISceneNode>> planned = new();
+            List<Officer> captives = null;
             foreach (CapitalShip ship in leavingBehind)
             {
                 foreach (IMovable unit in ship.GetChildren<IMovable>())
@@ -638,27 +639,51 @@ namespace Rebellion.Gameplay
                     )
                         continue;
 
-                    foreach (CapitalShip receiver in departing)
-                    {
-                        planned.TryGetValue(receiver, out List<ISceneNode> passengers);
-                        if (
-                            !receiver.CanAcceptChild(
-                                unit,
-                                passengers
-                                    ?? (IReadOnlyCollection<ISceneNode>)Array.Empty<ISceneNode>()
-                            )
-                        )
-                            continue;
-                        if (passengers == null)
-                            planned.Add(receiver, passengers = new());
-                        passengers.Add(unit);
-                        transfers.Add((unit, receiver));
-                        break;
-                    }
+                    if (unit is Officer { IsCaptured: true } captive)
+                        (captives ??= new()).Add(captive);
+                    else
+                        TryAssign(unit);
                 }
             }
 
+            if (captives != null)
+                foreach (Officer captive in captives)
+                    TryAssign(captive);
             return transfers;
+
+            /// <summary>
+            /// Reserves a placement, including a moving escort for any captive.
+            /// </summary>
+            /// <param name="unit">The passenger being assigned to a departing ship.</param>
+            void TryAssign(IMovable unit)
+            {
+                foreach (CapitalShip receiver in departing)
+                {
+                    planned.TryGetValue(receiver, out List<ISceneNode> passengers);
+                    if (
+                        unit is Officer { IsCaptured: true } captive
+                        && (
+                            passengers == null
+                            || !MovementQueries.HasEscortForCapturedOfficer(captive, passengers)
+                        )
+                    )
+                        continue;
+
+                    if (
+                        !receiver.CanAcceptChild(
+                            unit,
+                            passengers ?? (IReadOnlyCollection<ISceneNode>)Array.Empty<ISceneNode>()
+                        )
+                    )
+                        continue;
+
+                    if (passengers == null)
+                        planned.Add(receiver, passengers = new());
+                    passengers.Add(unit);
+                    transfers.Add((unit, receiver));
+                    return;
+                }
+            }
         }
 
         /// <summary>

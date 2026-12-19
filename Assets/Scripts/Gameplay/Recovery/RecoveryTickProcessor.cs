@@ -1,9 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Rebellion.Game;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Results;
-using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.SceneGraph;
 
@@ -80,17 +80,6 @@ namespace Rebellion.Gameplay
     /// </summary>
     internal static class FighterRecoveryRules
     {
-        private const double _repairPulseTolerance = 1e-12;
-
-        /// <summary>
-        /// Checks whether a repair pulse has restored a component to its full rating.
-        /// </summary>
-        /// <param name="health">The health after the pulse.</param>
-        /// <param name="maximum">The component's full health.</param>
-        /// <returns>True when only numerical rounding remains.</returns>
-        internal static bool IsFullyRepaired(double health, double maximum) =>
-            health >= maximum * (1 - _repairPulseTolerance);
-
         /// <summary>
         /// Returns the replacement interval currently available to a squadron.
         /// </summary>
@@ -147,39 +136,6 @@ namespace Rebellion.Gameplay
             long firstPulse = Math.Max((long)currentTick, squadron.NextReplacementTick);
             return firstPulse + (missingFighters - 1L) * squadron.ReplacementIntervalTicks;
         }
-
-        /// <summary>
-        /// Estimates when the last damaged component will reach full health at a stationary stop.
-        /// </summary>
-        /// <param name="squadron">The squadron whose repair schedule is inspected.</param>
-        /// <param name="currentTick">The current game day.</param>
-        /// <returns>The completion day, or null when repairs are not scheduled.</returns>
-        internal static long? EstimateComponentCompletionTick(Starfighter squadron, int currentTick)
-        {
-            if (
-                squadron.ManufacturingStatus != ManufacturingStatus.Complete
-                || ((IMovable)squadron).GetTransitMovement() != null
-                || squadron.NextComponentRepairTick <= 0
-                || squadron.ComponentRepairIntervalTicks <= 0
-            )
-                return null;
-
-            long pulses = 0;
-            foreach (ShipComponent part in squadron.Components.EnumerateComponents())
-                if (part.NeedsCampaignRepair(isStarfighter: true) && part.Health > 0)
-                    pulses = Math.Max(
-                        Math.Max(1, pulses),
-                        (long)
-                            Math.Ceiling(
-                                (1 - part.CurrentHealth.Value / part.Health - _repairPulseTolerance)
-                                    / ShipRecoveryRules.ComponentRepairFraction
-                            )
-                    );
-            return pulses == 0
-                ? null
-                : Math.Max((long)currentTick, squadron.NextComponentRepairTick)
-                    + (pulses - 1) * squadron.ComponentRepairIntervalTicks;
-        }
     }
 
     /// <summary>
@@ -199,15 +155,15 @@ namespace Rebellion.Gameplay
             ship.IsDamaged() || ship.HasDamagedComponents;
 
         /// <summary>
-        /// Returns the repair interval currently available to a ship or squadron.
+        /// Returns the repair interval currently available to a capital ship.
         /// </summary>
         /// <param name="game">The active game state and recovery configuration.</param>
-        /// <param name="ship">The unit whose repair interval is required.</param>
+        /// <param name="ship">The capital ship whose repair interval is required.</param>
         /// <param name="shipyardLocations">The indexed locations of operational shipyards.</param>
         /// <returns>The positive number of ticks between repair pulses.</returns>
         internal static int GetRepairInterval(
             GameRoot game,
-            IMovable ship,
+            CapitalShip ship,
             ISet<(string PlanetInstanceId, string OwnerInstanceId)> shipyardLocations
         )
         {
@@ -329,7 +285,7 @@ namespace Rebellion.Gameplay
                 foreach (Starfighter squadron in GetArrivingSquadrons(result?.Unit))
                 {
                     if (
-                        (squadron.HasLosses() || squadron.HasDamagedComponents)
+                        squadron.HasLosses()
                         && squadron.ManufacturingStatus == ManufacturingStatus.Complete
                     )
                         fighterArrivals[squadron] = result.Tick;
@@ -352,36 +308,16 @@ namespace Rebellion.Gameplay
                 RecoveryLocationRules.BuildShipyardIndex(_game);
             foreach ((Starfighter squadron, int arrivalTick) in fighterArrivals)
             {
-                if (squadron.HasLosses())
-                {
-                    int interval = FighterRecoveryRules.GetReplacementInterval(
-                        _game,
-                        squadron,
-                        shipyardLocations
-                    );
-                    if (
-                        squadron.NextReplacementTick <= 0
-                        || squadron.ReplacementIntervalTicks != interval
-                    )
-                        squadron.ScheduleReplacement(arrivalTick, interval);
-                }
-
+                int interval = FighterRecoveryRules.GetReplacementInterval(
+                    _game,
+                    squadron,
+                    shipyardLocations
+                );
                 if (
-                    squadron.HasDamagedComponents
-                    && ((IMovable)squadron).GetTransitMovement() == null
+                    squadron.NextReplacementTick <= 0
+                    || squadron.ReplacementIntervalTicks != interval
                 )
-                {
-                    int interval = ShipRecoveryRules.GetRepairInterval(
-                        _game,
-                        squadron,
-                        shipyardLocations
-                    );
-                    if (
-                        squadron.NextComponentRepairTick <= 0
-                        || squadron.ComponentRepairIntervalTicks != interval
-                    )
-                        squadron.ScheduleComponentRepair(arrivalTick, interval);
-                }
+                    squadron.ScheduleReplacement(arrivalTick, interval);
             }
 
             foreach ((CapitalShip ship, int arrivalTick) in shipArrivals)
@@ -395,7 +331,7 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Enumerates squadrons carried by one arriving unit.
+        /// Enumerates depleted squadrons carried by one arriving unit.
         /// </summary>
         /// <param name="unit">The unit that completed transit.</param>
         /// <returns>The arriving fighter squadrons.</returns>
@@ -446,7 +382,7 @@ namespace Rebellion.Gameplay
 
             HealOfficers(game, config, results);
             RepairShips(game, results, ref shipyardLocations);
-            RecoverSquadrons(game, results, ref shipyardLocations);
+            ReplaceSquadronLosses(game, results, ref shipyardLocations);
 
             return results;
         }
@@ -571,139 +507,82 @@ namespace Rebellion.Gameplay
             && ((IMovable)ship).GetTransitMovement() == null;
 
         /// <summary>
-        /// Advances replacement craft and persistent equipment repairs using one squadron scan.
+        /// Replaces one lost fighter when each depleted squadron's replacement timer expires.
+        /// Friendly operational shipyards shorten the interval between replacement pulses.
+        /// Emits a result only when the squadron is back to full strength.
         /// </summary>
         /// <param name="game">The game state being advanced.</param>
         /// <param name="results">Collection to append replacement results to.</param>
         /// <param name="shipyardLocations">The lazily built shipyard index shared by recovery phases.</param>
-        private static void RecoverSquadrons(
+        private static void ReplaceSquadronLosses(
             GameRoot game,
             List<GameResult> results,
             ref HashSet<(string PlanetInstanceId, string OwnerInstanceId)> shipyardLocations
         )
         {
-            foreach (Starfighter squadron in game.GetSceneNodesByType<Starfighter>())
-            {
-                if (squadron.ManufacturingStatus != ManufacturingStatus.Complete)
-                {
-                    squadron.ClearReplacementSchedule();
-                    squadron.ClearComponentRepairSchedule();
-                    continue;
-                }
-
-                if (squadron.HasLosses())
-                {
-                    shipyardLocations ??= RecoveryLocationRules.BuildShipyardIndex(game);
-                    ReplaceSquadronLosses(game, squadron, shipyardLocations, results);
-                }
-                else
-                {
-                    squadron.ClearReplacementSchedule();
-                }
-
-                if (
-                    squadron.HasDamagedComponents
-                    && ((IMovable)squadron).GetTransitMovement() == null
-                )
-                {
-                    shipyardLocations ??= RecoveryLocationRules.BuildShipyardIndex(game);
-                    RepairSquadronComponents(game, squadron, shipyardLocations);
-                }
-                else
-                    squadron.ClearComponentRepairSchedule();
-            }
-        }
-
-        /// <summary>
-        /// Replaces one craft when a squadron's replacement timer expires.
-        /// </summary>
-        /// <param name="game">The campaign providing the current tick and recovery settings.</param>
-        /// <param name="squadron">The depleted squadron.</param>
-        /// <param name="shipyardLocations">The indexed friendly repair facilities.</param>
-        /// <param name="results">The results receiving the completed replacement event.</param>
-        private static void ReplaceSquadronLosses(
-            GameRoot game,
-            Starfighter squadron,
-            ISet<(string PlanetInstanceId, string OwnerInstanceId)> shipyardLocations,
-            ICollection<GameResult> results
-        )
-        {
-            int interval = FighterRecoveryRules.GetReplacementInterval(
-                game,
-                squadron,
-                shipyardLocations
-            );
-            if (squadron.NextReplacementTick <= 0 || squadron.ReplacementIntervalTicks != interval)
-            {
-                squadron.ScheduleReplacement(game.CurrentTick, interval);
-                return;
-            }
-
-            if (game.CurrentTick < squadron.NextReplacementTick)
-                return;
-
-            int before = squadron.CurrentSquadronSize;
-            squadron.ReplaceFighters(1);
-            if (squadron.HasLosses())
-            {
-                squadron.ScheduleReplacement(game.CurrentTick, interval);
-                return;
-            }
-
-            squadron.ClearReplacementSchedule();
-            results.Add(
-                new FighterDamageResult
-                {
-                    Fighter = squadron,
-                    OldSize = before,
-                    NewSize = squadron.CurrentSquadronSize,
-                    Tick = game.CurrentTick,
-                }
-            );
-        }
-
-        /// <summary>
-        /// Restores a repair pulse of health to equipment with persistent battle damage.
-        /// </summary>
-        /// <param name="game">The campaign providing the current tick and recovery settings.</param>
-        /// <param name="squadron">The stationary squadron receiving repairs.</param>
-        /// <param name="shipyardLocations">The indexed friendly repair facilities.</param>
-        private static void RepairSquadronComponents(
-            GameRoot game,
-            Starfighter squadron,
-            ISet<(string PlanetInstanceId, string OwnerInstanceId)> shipyardLocations
-        )
-        {
-            int interval = ShipRecoveryRules.GetRepairInterval(game, squadron, shipyardLocations);
+            List<Starfighter> squadrons = game.GetSceneNodesByType<Starfighter>();
             if (
-                squadron.NextComponentRepairTick <= 0
-                || squadron.ComponentRepairIntervalTicks != interval
+                !squadrons.Any(squadron =>
+                    squadron.HasLosses()
+                    && squadron.ManufacturingStatus == ManufacturingStatus.Complete
+                )
             )
             {
-                squadron.ScheduleComponentRepair(game.CurrentTick, interval);
+                foreach (Starfighter squadron in squadrons)
+                    squadron.ClearReplacementSchedule();
                 return;
             }
 
-            if (game.CurrentTick < squadron.NextComponentRepairTick)
-                return;
-
-            foreach (ShipComponent part in squadron.Components.EnumerateComponents())
+            shipyardLocations ??= RecoveryLocationRules.BuildShipyardIndex(game);
+            foreach (Starfighter squadron in squadrons)
             {
-                if (!part.NeedsCampaignRepair(isStarfighter: true))
+                if (
+                    !squadron.HasLosses()
+                    || squadron.ManufacturingStatus != ManufacturingStatus.Complete
+                )
+                {
+                    squadron.ClearReplacementSchedule();
+                    continue;
+                }
+
+                int interval = FighterRecoveryRules.GetReplacementInterval(
+                    game,
+                    squadron,
+                    shipyardLocations
+                );
+                if (
+                    squadron.NextReplacementTick <= 0
+                    || squadron.ReplacementIntervalTicks != interval
+                )
+                {
+                    squadron.ScheduleReplacement(game.CurrentTick, interval);
+                    continue;
+                }
+
+                if (game.CurrentTick < squadron.NextReplacementTick)
                     continue;
 
-                double health =
-                    part.CurrentHealth.Value
-                    + part.Health * ShipRecoveryRules.ComponentRepairFraction;
-                part.CurrentHealth = FighterRecoveryRules.IsFullyRepaired(health, part.Health)
-                    ? null
-                    : health;
-            }
+                int before = squadron.CurrentSquadronSize;
+                squadron.ReplaceFighters(1);
 
-            if (squadron.HasDamagedComponents)
-                squadron.ScheduleComponentRepair(game.CurrentTick, interval);
-            else
-                squadron.ClearComponentRepairSchedule();
+                if (!squadron.HasLosses())
+                {
+                    squadron.ClearReplacementSchedule();
+                    results.Add(
+                        new FighterDamageResult
+                        {
+                            Fighter = squadron,
+                            OldSize = before,
+                            NewSize = squadron.CurrentSquadronSize,
+                            Tick = game.CurrentTick,
+                        }
+                    );
+                }
+                else
+                {
+                    squadron.ScheduleReplacement(game.CurrentTick, interval);
+                }
+            }
         }
     }
 }
