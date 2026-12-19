@@ -125,11 +125,11 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu
             );
 
             _departure.Begin(_view.GetFactionButton("FNEMP1"));
-            Assert.IsFalse(_departure.Advance(3.8f));
-            Assert.AreEqual(Color.clear, fade.color);
-            Assert.IsFalse(_departure.Advance(0.4f));
+            Assert.IsFalse(_departure.Advance(3.4f));
+            Assert.AreEqual(0f, fade.color.a, 0.001f);
+            Assert.IsFalse(_departure.Advance(0.6f));
             Assert.AreEqual(0.5f, fade.color.a, 0.001f);
-            Assert.IsTrue(_departure.Advance(0.4f));
+            Assert.IsTrue(_departure.Advance(0.6f));
             Assert.AreEqual(Color.black, fade.color);
             Assert.IsFalse(_departure.Advance(2f));
             Assert.AreEqual(Color.black, fade.color);

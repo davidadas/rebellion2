@@ -10,7 +10,7 @@ public sealed class MainMenuDeparture : MonoBehaviour
     private const float _yaw = 54f;
     private const float _turnDuration = 2.1f;
     private const float _duration = 4.6f;
-    private const float _fadeDuration = 0.8f;
+    private const float _fadeDuration = 1.2f;
     private static readonly int _skyRotation = Shader.PropertyToID("_SkyRotation");
     private static readonly int _jumpRotation = Shader.PropertyToID("_JumpRotation");
     private static readonly int _flight = Shader.PropertyToID("_Flight");
