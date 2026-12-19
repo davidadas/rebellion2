@@ -16,9 +16,13 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
 {
     private const string _creditsVideoPath = "Application/Credits/Videos/credits";
     private const string _selectSfxPath = "Application/MainMenu/Audio/select";
+    private const string _departureSfxPath = "Application/MainMenu/Audio/hyperspace-departure";
 
     [SerializeField]
     private MainMenuView view;
+
+    [SerializeField]
+    private MainMenuDeparture _departure;
 
     [SerializeField]
     private ModelPreviewAtlas _iconPreviews;
@@ -71,8 +75,9 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
     private bool HasAcceptedMultiplayerDocuments =>
         _legalDocumentsView.Agreement.IsAccepted(_appBootstrap.GetUserSettingsManager().Settings);
 
-    private bool IsStartupConsentBlocking =>
-        _legalDocumentsView?.IsVisible == true
+    private bool IsMenuBlocked =>
+        _departure?.IsActive == true
+        || _legalDocumentsView?.IsVisible == true
         || _analyticsConsentView?.IsVisible == true
         || _confirmationWindow != null;
 
@@ -88,13 +93,10 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
                 throw new MissingReferenceException($"{name} has no main-menu view.");
         }
 
-        _appBootstrap = AppBootstrap.EnsureExists();
-        _appBootstrap.LoadStarting += HandleLoadStarting;
-        ContentPack contentPack = _appBootstrap.GetContentPack();
-        GameLaunchContext.Reset(contentPack);
+        AppBootstrap bootstrap = AppBootstrap.EnsureExists();
+        GameLaunchContext.Reset(bootstrap.GetContentPack());
         currentVictoryCondition = GameLaunchContext.Summary.VictoryCondition;
-        _multiplayerCoordinator = AppBootstrap.EnsureExists().GetMultiplayerCoordinator();
-        _multiplayerCoordinator.Disconnect();
+        bootstrap.GetMultiplayerCoordinator().Disconnect();
 
         if (view == null)
             return;
@@ -115,7 +117,10 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
         if (view == null)
             return;
 
-        _appInputController = AppBootstrap.EnsureExists().GetInputController();
+        _appBootstrap = AppBootstrap.EnsureExists();
+        _appBootstrap.LoadStarting += HandleLoadStarting;
+        _multiplayerCoordinator = _appBootstrap.GetMultiplayerCoordinator();
+        _appInputController = _appBootstrap.GetInputController();
         _appInputController?.SetContext(InputContext.Menu);
         if (_appInputController != null)
             _appInputController.OptionsMenuRequested += HandleOptionsMenuRequested;
@@ -212,6 +217,9 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
     private void OnDisable()
     {
         _menuReady = false;
+        _departure?.Restore();
+        if (_appBootstrap != null)
+            _appBootstrap.LoadStarting -= HandleLoadStarting;
         if (_multiplayerCoordinator != null)
             _multiplayerCoordinator.StateChanged -= HandleMultiplayerStateChanged;
         if (_reconnecting)
@@ -254,12 +262,6 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
     /// </summary>
     private void OnDestroy()
     {
-        if (_appBootstrap != null)
-        {
-            _appBootstrap.LoadStarting -= HandleLoadStarting;
-            _appBootstrap = null;
-        }
-
         if (optionsMenuController == null)
             return;
 
@@ -281,7 +283,7 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
     /// </summary>
     private void HandleOptionsMenuRequested()
     {
-        if (mainMenuCanvas?.enabled != true || IsStartupConsentBlocking)
+        if (mainMenuCanvas?.enabled != true || IsMenuBlocked)
             return;
 
         if (TryCancel())
@@ -302,7 +304,7 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
     /// <param name="factionId">The configured faction identifier.</param>
     internal void SelectFaction(string factionId)
     {
-        if (IsStartupConsentBlocking)
+        if (IsMenuBlocked)
             return;
         GameLaunchContext.Summary.PlayerFactionID = factionId;
     }
@@ -313,7 +315,7 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
     /// <param name="size">The selected galaxy size.</param>
     internal void SelectGalaxySize(GameSize size)
     {
-        if (IsStartupConsentBlocking)
+        if (IsMenuBlocked)
             return;
         GameLaunchContext.Summary.GalaxySize = size;
     }
@@ -324,7 +326,7 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
     /// <param name="condition">The selected victory condition.</param>
     internal void SelectVictoryCondition(GameVictoryCondition condition)
     {
-        if (IsStartupConsentBlocking)
+        if (IsMenuBlocked)
             return;
         currentVictoryCondition = condition;
         GameLaunchContext.Summary.VictoryCondition = condition;
@@ -337,7 +339,7 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
     /// <param name="difficulty">The selected difficulty.</param>
     internal void SelectGameDifficulty(GameDifficulty difficulty)
     {
-        if (IsStartupConsentBlocking)
+        if (IsMenuBlocked)
             return;
         GameLaunchContext.Summary.Difficulty = difficulty;
     }
@@ -348,10 +350,12 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
     /// <param name="factionId">The configured faction identifier.</param>
     private void HandleStartGameRequested(string factionId)
     {
-        if (IsStartupConsentBlocking)
+        if (IsMenuBlocked)
             return;
         SelectFaction(factionId);
-        StartGame();
+        _departure.Begin(view.GetFactionButton(factionId));
+        AudioManager.EnsureExists().FadeOutMusic(0.7f);
+        PlayAudioCue(_departureSfxPath);
     }
 
     /// <summary>
@@ -370,7 +374,7 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
     /// </summary>
     private void HandleVictoryConditionToggleRequested()
     {
-        if (IsStartupConsentBlocking)
+        if (IsMenuBlocked)
             return;
         SelectVictoryCondition(
             currentVictoryCondition == GameVictoryCondition.Conquest
@@ -393,7 +397,7 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
     /// </summary>
     private void ShowCredits()
     {
-        if (IsStartupConsentBlocking)
+        if (IsMenuBlocked)
             return;
         AudioManager.EnsureExists().FadeOutMusic(creditsMusicFadeDuration);
         AppBootstrap.EnsureExists().GetCutsceneManager().Play(_creditsVideoPath, OnCreditsFinished);
@@ -404,7 +408,7 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
     /// </summary>
     private void OpenSaveLoadMenu()
     {
-        if (IsStartupConsentBlocking)
+        if (IsMenuBlocked)
             return;
         PlayAudioCue(_selectSfxPath);
         OpenOptions(OptionsMenuTab.SaveLoad);
@@ -415,6 +419,13 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
     /// </summary>
     private void Update()
     {
+        if (_departure?.IsActive == true)
+        {
+            if (_departure.Advance(Time.unscaledDeltaTime))
+                StartGame();
+            return;
+        }
+
         bool open =
             optionsMenuController?.IsOpen == true
             || _newGameSettingsWindow != null
@@ -467,11 +478,7 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
     /// <param name="tab">The page to show initially.</param>
     private void OpenOptions(OptionsMenuTab tab)
     {
-        if (
-            _analyticsConsentView.IsVisible
-            || _newGameSettingsWindow != null
-            || _multiplayerWindow != null
-        )
+        if (IsMenuBlocked || _newGameSettingsWindow != null || _multiplayerWindow != null)
             return;
         EnsureOptionsController();
         if (optionsMenuController == null)
@@ -616,6 +623,9 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
     /// <param name="summary">The configured launch summary.</param>
     private void StartCustomGame(ContentPack contentPack, GameSummary summary)
     {
+        if (IsMenuBlocked)
+            return;
+
         currentVictoryCondition = summary.VictoryCondition;
         if (_appBootstrap.GetContentPack().MatchesContentIdentity(summary))
         {
@@ -658,7 +668,7 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
     private void OpenMultiplayerMenu()
     {
         if (
-            IsStartupConsentBlocking
+            IsMenuBlocked
             || _multiplayerWindow != null
             || _newGameSettingsWindow != null
             || optionsMenuController?.IsOpen == true
@@ -816,7 +826,7 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
             || !_multiplayerCoordinator.HasRecovery
             || _multiplayerCoordinator.IsSigningIn
             || _multiplayerCoordinator.IsConnecting
-            || IsStartupConsentBlocking
+            || IsMenuBlocked
             || optionsMenuController?.IsOpen == true
             || _newGameSettingsWindow != null
             || view.OptionsWindowManager.Windows.Any(window =>
@@ -1096,7 +1106,7 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
     /// </summary>
     private void ExitApplication()
     {
-        if (IsStartupConsentBlocking)
+        if (IsMenuBlocked)
             return;
         QuitApplication();
     }
@@ -1140,16 +1150,36 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
     /// </summary>
     private void StartGame()
     {
-        if (IsStartupConsentBlocking)
-            return;
         GameLaunchContext.IsLoadGame = false;
         GameLaunchContext.SaveFileName = null;
         GameLaunchContext.PlayIntroCutscene = !GameLaunchContext.IsMultiplayer;
 
         // Start a new game session.
-        AppBootstrap.Instance.GetGameSessionManager()?.EndGame();
+        _appBootstrap.GetGameSessionManager()?.EndGame();
 
         AudioManager.EnsureExists().StopMusic();
-        AppBootstrap.Instance.LoadScene("StrategyView");
+        if (!_appBootstrap.LoadScene("StrategyView", HandleLaunchFailure))
+            RestoreMenu();
+    }
+
+    /// <summary>
+    /// Reports the load error and makes the cockpit usable again.
+    /// </summary>
+    /// <param name="exception">The scene transition failure.</param>
+    private void HandleLaunchFailure(Exception exception)
+    {
+        GameLogger.LogException(exception);
+        RestoreMenu();
+    }
+
+    /// <summary>
+    /// Returns the camera, input and soundtrack to their menu state.
+    /// </summary>
+    private void RestoreMenu()
+    {
+        _departure.Restore();
+        AudioManager
+            .EnsureExists()
+            .PlayTrack(GetMenuMusicPath(_appBootstrap.GetContentPack().Definition), true);
     }
 }

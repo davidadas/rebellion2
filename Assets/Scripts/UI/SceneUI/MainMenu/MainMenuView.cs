@@ -572,6 +572,19 @@ public sealed class MainMenuView : MonoBehaviour
     }
 
     /// <summary>
+    /// Finds the medallion assigned to a faction by the active scenario.
+    /// </summary>
+    /// <param name="factionId">The selected faction identifier.</param>
+    /// <returns>The button after applying the content pack's placement.</returns>
+    internal RectTransform GetFactionButton(string factionId)
+    {
+        FactionLaunchBinding binding = factionLaunchBindings.First(item =>
+            item.FactionId == factionId
+        );
+        return (RectTransform)binding.Button.transform;
+    }
+
+    /// <summary>
     /// Verifies that all required authored controls and presentation references are assigned.
     /// </summary>
     private void VerifyReferences()

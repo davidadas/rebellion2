@@ -62,8 +62,7 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu.Integration
             if (Application.isPlaying)
             {
                 Object.Destroy(_gameObject);
-                if (AppBootstrap.Instance != null)
-                    Object.Destroy(AppBootstrap.Instance.gameObject);
+                DestroyBootstrap();
                 if (MultiplayerCoordinator.Instance != null)
                     Object.Destroy(MultiplayerCoordinator.Instance.gameObject);
                 yield return null;
@@ -82,6 +81,23 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu.Integration
                 SessionState.EraseString(_settingsBackupKey);
             }
             GameLaunchContext.Reset(TestContent.Pack);
+        }
+
+        [UnityTest]
+        public IEnumerator StartGameRequested_ReenabledMenu_UsesReplacementBootstrap()
+        {
+            MainMenuController controller = _view.GetComponent<MainMenuController>();
+            controller.enabled = false;
+            DestroyBootstrap();
+            yield return null;
+
+            AppBootstrap.EnsureExists(TestContent.Pack);
+            controller.enabled = true;
+            string factionId = TestContent.Pack.Scenario.PlayableFactionIDs[1];
+            _view.GetFactionButton(factionId).GetComponent<Button>().onClick.Invoke();
+
+            Assert.AreEqual(factionId, GameLaunchContext.Summary.PlayerFactionID);
+            Assert.IsTrue(_gameObject.GetComponentInChildren<MainMenuDeparture>().IsActive);
         }
 
         [Test]
@@ -248,7 +264,7 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu.Integration
             _accept.onClick.Invoke();
             _settings.Save();
             Object.Destroy(_gameObject);
-            Object.Destroy(AppBootstrap.Instance.gameObject);
+            DestroyBootstrap();
             Object.Destroy(MultiplayerCoordinator.Instance.gameObject);
             yield return null;
 
@@ -322,6 +338,16 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu.Integration
                 yield return null;
             Assert.IsTrue(canvas.enabled, "The main-menu controller did not finish starting.");
             Assert.IsFalse(_documents.IsVisible);
+        }
+
+        /// <summary>
+        /// Stops pending menu music before Unity disables the bootstrap's audio sources.
+        /// </summary>
+        private static void DestroyBootstrap()
+        {
+            AudioManager.Instance?.StopMusic();
+            if (AppBootstrap.Instance != null)
+                Object.Destroy(AppBootstrap.Instance.gameObject);
         }
 
         /// <summary>

@@ -209,7 +209,7 @@ public static class MainMenuPrefabBuilder
             UrpRenderTargetBuilder.AddPlanetPostProcessingVolume(root.transform);
             RectTransform viewport = BuildBaseHierarchy(root);
             RebuildViewBindings(root);
-            InstallPlanet(root, viewport);
+            InstallPlanet(root, viewport, FindRequiredComponent<MainMenuController>(root));
             InstallLeverRig(root.transform, viewport);
             Dictionary<string, ContentModelBinding> models = InstallSpinning3DIcons(
                 root,
@@ -2674,11 +2674,16 @@ public static class MainMenuPrefabBuilder
     /// </summary>
     /// <param name="root">The prefab root.</param>
     /// <param name="viewport">The shared menu viewport that receives the backdrop.</param>
-    private static void InstallPlanet(GameObject root, RectTransform viewport)
+    /// <param name="controller">The playable menu controller, omitted for the layout preview.</param>
+    private static void InstallPlanet(
+        GameObject root,
+        RectTransform viewport,
+        MainMenuController controller = null
+    )
     {
         RenderTexture rt = LoadOrCreateRenderTexture();
 
-        BuildPlanetRig(root, rt);
+        Camera camera = BuildPlanetRig(root, rt);
 
         // The cockpit image is on the root Canvas GameObject itself -> the backmost layer of
         // that canvas, so nothing under it can render behind it (and a separate canvas did not
@@ -2731,6 +2736,28 @@ public static class MainMenuPrefabBuilder
         );
         // The camera renders the same 16:9 frame as the fitted cockpit and starfield.
         FillParent(planet.rectTransform);
+
+        if (controller == null)
+            return;
+
+        RawImage fade = NewRawImage(viewport.parent, "DepartureFade", null);
+        FillParent(fade.rectTransform);
+        fade.color = Color.clear;
+
+        MainMenuDeparture departure = backdrop.AddComponent<MainMenuDeparture>();
+        AssignReference(departure, "_planetCamera", camera);
+        AssignReference(departure, "_flare", camera.transform.Find("Stellar Flare"));
+        AssignReference(departure, "_starfield", stars);
+        AssignReference(departure, "_planet", planet);
+        AssignReference(departure, "_cockpit", fgImage);
+        AssignReference(departure, "_fade", fade);
+        AssignReference(departure, "_controls", viewport.gameObject.AddComponent<CanvasGroup>());
+        AssignReference(
+            departure,
+            "_shader",
+            LoadRequiredAsset<Shader>("Assets/Shaders/UI/MainMenuDeparture.shader")
+        );
+        AssignReference(controller, "_departure", departure);
     }
 
     /// <summary>
@@ -2738,7 +2765,8 @@ public static class MainMenuPrefabBuilder
     /// </summary>
     /// <param name="root">The prefab root to parent the rig under.</param>
     /// <param name="renderTexture">The texture the rig camera renders into.</param>
-    private static void BuildPlanetRig(GameObject root, RenderTexture renderTexture)
+    /// <returns>The perspective camera rendering the planet.</returns>
+    private static Camera BuildPlanetRig(GameObject root, RenderTexture renderTexture)
     {
         GameObject rig = new GameObject(_rigName);
         rig.transform.SetParent(root.transform, false);
@@ -2773,6 +2801,7 @@ public static class MainMenuPrefabBuilder
             includePlanetPostProcessing: true,
             antialiasing: AntialiasingMode.SubpixelMorphologicalAntiAliasing
         );
+        return camera;
     }
 
     /// <summary>
