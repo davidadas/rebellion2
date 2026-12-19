@@ -710,8 +710,11 @@ namespace Rebellion.AI
         /// <param name="target">The prospective target.</param>
         /// <returns>True when an intact fleet or a sufficient departing force can claim the target.</returns>
         internal bool CanClaimAttackTarget(Fleet fleet, Planet target) =>
-            !RequiresSplitDeparture(fleet, target)
-            || HasAttackNavalReadiness(fleet, target, GetAttackDemand(target, fleet));
+            CanPlanFleetTravel(fleet, target)
+            && (
+                !RequiresSplitDeparture(fleet, target)
+                || HasAttackNavalReadiness(fleet, target, GetAttackDemand(target, fleet))
+            );
 
         /// <summary>
         /// Checks whether a fleet can take enough ready troops to a remote colony.
@@ -739,20 +742,14 @@ namespace Rebellion.AI
         }
 
         /// <summary>
-        /// Returns a split fleet's departing force for ordinary remote defense.
+        /// Returns the strength a fleet can actually bring to a defense target.
         /// </summary>
         /// <param name="fleet">The prospective defender.</param>
         /// <param name="target">The threatened planet.</param>
-        /// <param name="refresh">Whether to recheck the force before moving.</param>
-        /// <returns>The potential arrival force, or null when the default defense assessment applies.</returns>
-        internal AIFleetDeparture GetDefenseDeparture(
-            Fleet fleet,
-            Planet target,
-            bool refresh = false
-        ) =>
-            Assessment.IsPriorityDefensePlanet(target)
-                ? null
-                : GetFleetDeparture(fleet, target, refresh);
+        /// <returns>The strength of the ships and passengers that can reach the target.</returns>
+        internal int GetDefenseCombatValue(Fleet fleet, Planet target) =>
+            GetFleetDeparture(fleet, target)?.GetCombatValue()
+            ?? Assessment.GetFleetCombatValue(fleet);
 
         /// <summary>
         /// Reads the force that can reach the target using one split projection per turn.

@@ -485,11 +485,13 @@ namespace Rebellion.AI.Proposals
         /// <param name="context">The current AI turn context.</param>
         /// <param name="fleet">The fleet receiving the departure order.</param>
         /// <param name="destination">The intended destination planet.</param>
-        /// <returns>True when the fleet can depart without changing its composition.</returns>
+        /// <param name="departAfterSplit">Whether to revalidate travel immediately after detaching stranded ships.</param>
+        /// <returns>True when the fleet can depart in this decision.</returns>
         internal static bool PrepareDeparture(
             AITurnContext context,
             Fleet fleet,
-            Planet destination
+            Planet destination,
+            bool departAfterSplit = false
         )
         {
             if (MovementQueries.CanStartTravel(fleet, destination))
@@ -526,7 +528,7 @@ namespace Rebellion.AI.Proposals
                 origin,
                 owner
             );
-            return false;
+            return departAfterSplit && MovementQueries.CanStartTravel(fleet, destination);
         }
 
         /// <summary>

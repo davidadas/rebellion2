@@ -80,6 +80,17 @@ namespace Rebellion.Gameplay
     /// </summary>
     internal static class FighterRecoveryRules
     {
+        private const double _repairPulseTolerance = 1e-12;
+
+        /// <summary>
+        /// Checks whether a repair pulse has restored a component to its full rating.
+        /// </summary>
+        /// <param name="health">The health after the pulse.</param>
+        /// <param name="maximum">The component's full health.</param>
+        /// <returns>True when only numerical rounding remains.</returns>
+        internal static bool IsFullyRepaired(double health, double maximum) =>
+            health >= maximum * (1 - _repairPulseTolerance);
+
         /// <summary>
         /// Returns the replacement interval currently available to a squadron.
         /// </summary>
@@ -135,6 +146,39 @@ namespace Rebellion.Gameplay
             );
             long firstPulse = Math.Max((long)currentTick, squadron.NextReplacementTick);
             return firstPulse + (missingFighters - 1L) * squadron.ReplacementIntervalTicks;
+        }
+
+        /// <summary>
+        /// Estimates when the last damaged component will reach full health at a stationary stop.
+        /// </summary>
+        /// <param name="squadron">The squadron whose repair schedule is inspected.</param>
+        /// <param name="currentTick">The current game day.</param>
+        /// <returns>The completion day, or null when repairs are not scheduled.</returns>
+        internal static long? EstimateComponentCompletionTick(Starfighter squadron, int currentTick)
+        {
+            if (
+                squadron.ManufacturingStatus != ManufacturingStatus.Complete
+                || ((IMovable)squadron).GetTransitMovement() != null
+                || squadron.NextComponentRepairTick <= 0
+                || squadron.ComponentRepairIntervalTicks <= 0
+            )
+                return null;
+
+            long pulses = 0;
+            foreach (ShipComponent part in squadron.Components.EnumerateComponents())
+                if (part.NeedsCampaignRepair(isStarfighter: true) && part.Health > 0)
+                    pulses = Math.Max(
+                        Math.Max(1, pulses),
+                        (long)
+                            Math.Ceiling(
+                                (1 - part.CurrentHealth.Value / part.Health - _repairPulseTolerance)
+                                    / ShipRecoveryRules.ComponentRepairFraction
+                            )
+                    );
+            return pulses == 0
+                ? null
+                : Math.Max((long)currentTick, squadron.NextComponentRepairTick)
+                    + (pulses - 1) * squadron.ComponentRepairIntervalTicks;
         }
     }
 
@@ -651,7 +695,9 @@ namespace Rebellion.Gameplay
                 double health =
                     part.CurrentHealth.Value
                     + part.Health * ShipRecoveryRules.ComponentRepairFraction;
-                part.CurrentHealth = health >= part.Health ? null : health;
+                part.CurrentHealth = FighterRecoveryRules.IsFullyRepaired(health, part.Health)
+                    ? null
+                    : health;
             }
 
             if (squadron.HasDamagedComponents)

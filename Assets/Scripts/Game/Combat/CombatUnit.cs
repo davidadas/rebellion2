@@ -143,6 +143,10 @@ namespace Rebellion.Game.Combat
         public Vector3 Velocity { get; internal set; }
         public CombatUnitStatus Status { get; internal set; }
         public string CarrierID { get; internal set; }
+
+        [PersistableMember]
+        internal CombatUnitStatus? ProvisionalRecoveryStatus { get; set; }
+
         public float HyperspaceMilliseconds { get; internal set; }
         public float TractorRestraint { get; internal set; }
 

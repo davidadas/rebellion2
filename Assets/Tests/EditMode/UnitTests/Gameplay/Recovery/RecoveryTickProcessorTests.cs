@@ -58,6 +58,36 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(12, restored.CurrentSquadronSize);
         }
 
+        [TestCase(1d)]
+        [TestCase(100d)]
+        public void ProcessTick_TenComponentRepairPulses_ClearsRepairs(double maximumHealth)
+        {
+            (GameRoot game, Planet planet) = BuildScene();
+            game.Config.Recovery.NormalRepairIntervalTicks = 2;
+            Starfighter fighter = EntityFactory.CreateStarfighter("fighter", "empire");
+            fighter.ManufacturingStatus = ManufacturingStatus.Complete;
+            fighter.MaxSquadronSize = fighter.CurrentSquadronSize = 12;
+            Hyperdrive drive = new()
+            {
+                Rating = 80,
+                Health = maximumHealth,
+                CurrentHealth = 0,
+                DisableBehavior = ComponentDisableBehavior.UntilRepaired,
+            };
+            fighter.Components.Items.Add(drive);
+            game.AttachNode(fighter, planet);
+            RecoveryTickProcessor processor = new();
+
+            for (int pulse = 0; pulse <= 10; pulse++)
+            {
+                game.CurrentTick = 1 + 2 * pulse;
+                processor.ProcessTick(game);
+            }
+
+            Assert.That(drive.CurrentHealth, Is.Null);
+            Assert.That(fighter.NextComponentRepairTick, Is.Zero);
+        }
+
         [TestCase(79, 9)]
         [TestCase(80, 8)]
         [Category("RequiresMedia")]

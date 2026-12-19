@@ -231,23 +231,23 @@ namespace Rebellion.AI.Planners
                     unit => unit is CapitalShip ship && ship.HasGravityWell ? 1 : 0
                 );
             }
-            Planet headquarters = context.Assessment.FactionHeadquarters;
-            if (headquarters != null)
+            var orbitalDefenders = units
+                .Where(unit =>
+                    unit is CapitalShip or Starfighter
+                    && unit.GetManufacturingStatus() == ManufacturingStatus.Complete
+                    && unit is IMovable movable
+                    && movable.GetTransitMovement() == null
+                    && unit.GetParentOfType<Fleet>() != null
+                )
+                .ToLookup(unit => unit.GetParentOfType<Planet>()?.InstanceID);
+            foreach (Planet planet in context.Assessment.OwnedPlanets)
             {
-                List<IManufacturable> guards = units
-                    .Where(unit =>
-                        unit.GetParentOfType<Fleet>() is Fleet fleet
-                        && fleet.GetParentOfType<Planet>() == headquarters
-                        && fleet.Movement == null
-                        && unit.GetManufacturingStatus() == ManufacturingStatus.Complete
-                        && unit is IMovable movable
-                        && movable.GetTransitMovement() == null
-                    )
-                    .ToList();
-                double minimum = context.StrategicPlan.GetDefenseStrength(headquarters);
+                int minimum = context.StrategicPlan.GetDefenseStrength(planet);
+                if (minimum <= 0)
+                    continue;
                 AddRequirement(
                     contributions,
-                    guards,
+                    orbitalDefenders[planet.InstanceID],
                     minimum,
                     config.DefenseWeight,
                     GetCombatValue,
@@ -450,7 +450,7 @@ namespace Rebellion.AI.Planners
         /// <param name="capitalIncludesFighters">Whether the capital-ship measure includes its fighter children.</param>
         private static void AddRequirement(
             Dictionary<IManufacturable, List<KeyValuePair<Requirement, double>>> contributions,
-            List<IManufacturable> supply,
+            IEnumerable<IManufacturable> supply,
             double target,
             double weight,
             Func<IManufacturable, double> measure,

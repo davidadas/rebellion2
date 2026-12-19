@@ -392,7 +392,7 @@ public sealed class StatusWindowController
         bool isDamaged = ship switch
         {
             CapitalShip capitalShip => capitalShip.IsDamaged(),
-            Starfighter starfighter => starfighter.HasLosses(),
+            Starfighter starfighter => starfighter.IsDamaged(),
             _ => false,
         };
         Texture2D damage = isDamaged ? uiContext.GetTexture(ship.DamagedImagePath) : null;

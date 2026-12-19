@@ -165,14 +165,25 @@ namespace Rebellion.AI.Planners
             );
             if (headquarters == null)
                 return null;
+            bool blockaded = BlockadeQueries.IsBlockadedFor(
+                context.Game,
+                headquarters,
+                context.Faction.InstanceID
+            );
 
             List<Fleet> assignedFleets = context
                 .Assessment.OwnedFleets.Where(fleet =>
                     fleet.Order?.OrderType == FleetOrderType.Defend
                     && fleet.Order.TargetPlanetId == headquarters.InstanceID
                     && context.CanPlanFleetTravel(fleet, headquarters)
+                    && (
+                        !blockaded
+                        || fleet.Movement != null
+                        || context.Assessment.GetFleetPlanet(fleet)?.InstanceID
+                            == headquarters.InstanceID
+                    )
                 )
-                .OrderByDescending(context.Assessment.GetFleetCombatValue)
+                .OrderByDescending(fleet => context.GetDefenseCombatValue(fleet, headquarters))
                 .ThenBy(fleet => fleet.InstanceID)
                 .ToList();
             if (assignedFleets.Count > 0)
@@ -202,7 +213,12 @@ namespace Rebellion.AI.Planners
             if (inboundFleet != null)
                 return inboundFleet;
 
-            Fleet fleet = FindHeadquartersDefenseFleet(context, headquarters, requiredDefense);
+            Fleet fleet = FindHeadquartersDefenseFleet(
+                context,
+                headquarters,
+                requiredDefense,
+                blockaded
+            );
             if (fleet != null)
                 proposals.Add(new AIFleetDefenseProposal(fleet, headquarters));
 
@@ -267,7 +283,7 @@ namespace Rebellion.AI.Planners
                     && context.StrategicPlan.CanDefend(
                         fleet,
                         targetPlanet,
-                        context.GetDefenseDeparture(fleet, targetPlanet)?.GetCombatValue()
+                        context.GetFleetDeparture(fleet, targetPlanet)?.GetCombatValue()
                     )
                 )
                 .Select(fleet => new AIFleetDefenseProposal(fleet, targetPlanet))
@@ -325,20 +341,28 @@ namespace Rebellion.AI.Planners
         /// <param name="context">The current AI turn context.</param>
         /// <param name="headquarters">The headquarters planet.</param>
         /// <param name="requiredDefense">The required defense strength.</param>
+        /// <param name="blockaded">Whether only fleets already defending headquarters are eligible.</param>
         /// <returns>The selected fleet, or null when none is available.</returns>
         private static Fleet FindHeadquartersDefenseFleet(
             AITurnContext context,
             Planet headquarters,
-            int requiredDefense
+            int requiredDefense,
+            bool blockaded
         )
         {
             List<Fleet> candidates = context
                 .Assessment.OwnedFleets.Where(fleet =>
-                    CanAssignHeadquartersDefense(context, fleet, headquarters)
+                    (
+                        !blockaded
+                        || context.Assessment.GetFleetPlanet(fleet)?.InstanceID
+                            == headquarters.InstanceID
+                    ) && CanAssignHeadquartersDefense(context, fleet, headquarters)
                 )
                 .ToList();
             Fleet sufficientFleet = candidates
-                .Where(fleet => context.Assessment.GetFleetCombatValue(fleet) >= requiredDefense)
+                .Where(fleet =>
+                    context.GetDefenseCombatValue(fleet, headquarters) >= requiredDefense
+                )
                 .OrderByDescending(fleet =>
                     AIFleetProposalScorer.ScoreDefenseAssignment(context, fleet, headquarters)
                 )
@@ -348,7 +372,7 @@ namespace Rebellion.AI.Planners
                 return sufficientFleet;
 
             return candidates
-                .OrderByDescending(context.Assessment.GetFleetCombatValue)
+                .OrderByDescending(fleet => context.GetDefenseCombatValue(fleet, headquarters))
                 .ThenByDescending(fleet =>
                     AIFleetProposalScorer.ScoreDefenseTravelEfficiency(context, fleet, headquarters)
                 )

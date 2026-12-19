@@ -101,7 +101,7 @@ namespace Rebellion.Gameplay
                         CapitalShip { CanDestroyPlanets: true } station =>
                             station.ManufacturingStatus == ManufacturingStatus.Complete,
                         CapitalShip ship => HasHullDamagingBank(ship.Components),
-                        Starfighter fighter => HasHullDamagingBank(fighter.Components),
+                        Starfighter fighter => fighter.LaserCannon > 0,
                         _ => false,
                     }
                 )
@@ -124,7 +124,7 @@ namespace Rebellion.Gameplay
         /// <returns>Whether any operational bank delivers positive hull damage.</returns>
         private static bool HasHullDamagingBank(ShipComponentCollection components) =>
             components
-                .EnumerateWeaponBanks()
+                .EnumerateWeaponBanks(campaignStarfighter: false)
                 .Any(pair =>
                     pair.Bank.WeaponType
                         is not (HardpointWeaponType.None or HardpointWeaponType.IonCannon)

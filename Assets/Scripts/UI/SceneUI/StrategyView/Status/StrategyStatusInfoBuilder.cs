@@ -4,6 +4,7 @@ using System.Linq;
 using Rebellion.Game;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Missions;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 using Rebellion.SceneGraph;
@@ -313,11 +314,20 @@ internal sealed class StrategyStatusInfoBuilder
             starfighter.GetDisplayName()
         );
         int laserRating = starfighter.LaserCannon * Math.Max(starfighter.CurrentSquadronSize, 0);
-        int maxLaserRating = starfighter.LaserCannon * Math.Max(starfighter.MaxSquadronSize, 0);
+        int maxSize = Math.Max(starfighter.MaxSquadronSize, 0);
+        int maxLaserRating =
+            starfighter.GetWeaponStrength(HardpointWeaponType.LaserCannon, operationalOnly: false)
+            * maxSize;
         int ionRating = starfighter.IonCannon * Math.Max(starfighter.CurrentSquadronSize, 0);
-        int maxIonRating = starfighter.IonCannon * Math.Max(starfighter.MaxSquadronSize, 0);
+        int maxIonRating =
+            starfighter.GetWeaponStrength(HardpointWeaponType.IonCannon, operationalOnly: false)
+            * maxSize;
         int torpedoRating = starfighter.Torpedoes * Math.Max(starfighter.CurrentSquadronSize, 0);
-        int maxTorpedoRating = starfighter.Torpedoes * Math.Max(starfighter.MaxSquadronSize, 0);
+        int maxTorpedoRating =
+            starfighter.GetWeaponStrength(
+                HardpointWeaponType.TorpedoLauncher,
+                operationalOnly: false
+            ) * maxSize;
 
         AddAttachedRow(info, target, starfighter);
         if (starfighter.ManufacturingStatus == ManufacturingStatus.Building)
@@ -332,9 +342,25 @@ internal sealed class StrategyStatusInfoBuilder
                 FormatStatusRatio(starfighter.CurrentSquadronSize, starfighter.MaxSquadronSize)
             )
         );
+        if (starfighter.HasDamagedComponents)
+            info.Rows.Add(
+                new StrategyStatusRow(
+                    "Damaged Components:",
+                    starfighter
+                        .Components.EnumerateComponents()
+                        .Count(part => part.NeedsCampaignRepair(isStarfighter: true))
+                        .ToString()
+                )
+            );
         AddEstimatedRepairCompletionRow(info, starfighter);
+        int workingDrive = starfighter.GetOperationalHyperdrive();
         info.Rows.Add(
-            new StrategyStatusRow("Hyperdrive Rating:", starfighter.Hyperdrive.ToString())
+            new StrategyStatusRow(
+                "Hyperdrive Rating:",
+                starfighter.GetHyperdrive(0)?.NeedsCampaignRepair(isStarfighter: true) == true
+                    ? FormatStatusRatio(workingDrive, starfighter.Hyperdrive)
+                    : starfighter.Hyperdrive.ToString()
+            )
         );
         info.Rows.Add(
             new StrategyStatusRow("Max Shield Strength:", starfighter.ShieldStrength.ToString())
@@ -892,6 +918,17 @@ internal sealed class StrategyStatusInfoBuilder
                 new StrategyStatusRow("Estimated Repair Completion:", $"Day {completionTick.Value}")
             );
         }
+        if (
+            item is Starfighter squadron
+            && FighterRecoveryRules.EstimateComponentCompletionTick(squadron, currentTick)
+                is long componentCompletion
+        )
+            info.Rows.Add(
+                new StrategyStatusRow(
+                    "Estimated Component Repair Completion:",
+                    $"Day {componentCompletion}"
+                )
+            );
     }
 
     /// <summary>

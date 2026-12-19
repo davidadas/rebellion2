@@ -866,8 +866,11 @@ namespace Rebellion.Tests.AI.Fleets
             Assert.AreSame(expected.TargetPlanet, selected.TargetPlanet);
         }
 
-        [Test]
-        public void Plan_OnlyStrandedShipsMeetAttackDemand_LeavesTargetForMobileFleet()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Plan_OnlyStrandedShipsMeetAttackDemand_LeavesTargetForMobileFleet(
+            bool existingFullyStrandedOrder
+        )
         {
             GameRoot game = AITestSceneBuilder.CreateGame(out Faction empire, out Faction rebels);
             PlanetSector sector = AITestSceneBuilder.AddSector(game, "sector");
@@ -905,6 +908,17 @@ namespace Rebellion.Tests.AI.Fleets
                 new Hyperdrive { Rating = 80, CurrentHealth = 0 },
             };
             game.AttachNode(stranded, mixed);
+            if (existingFullyStrandedOrder)
+            {
+                foreach (CapitalShip ship in mixed.GetChildren<CapitalShip>())
+                    ship.Hyperdrives.Single().CurrentHealth = 0;
+                mixed.Order = new FleetOrder
+                {
+                    OrderType = FleetOrderType.Attack,
+                    Status = FleetOrderStatus.Building,
+                    TargetPlanetId = target.InstanceID,
+                };
+            }
             Fleet mobile = AddBattleFleet(
                 game,
                 far,
@@ -921,7 +935,7 @@ namespace Rebellion.Tests.AI.Fleets
             var selected = new AISelectionPhase()
                 .Select(context)
                 .OfType<AIFleetAttackProposal>()
-                .Single();
+                .Single(proposal => proposal.Fleet != mixed);
 
             Assert.That(selected.Fleet, Is.SameAs(mobile));
             Assert.That(selected.TargetPlanet.InstanceID, Is.EqualTo(target.InstanceID));
@@ -3161,7 +3175,7 @@ namespace Rebellion.Tests.AI.Fleets
         }
 
         [Test]
-        public void Plan_WithHostileFleetAtHeadquarters_AddsSufficientDefenseFleetProposal()
+        public void Plan_WithBlockadedHeadquarters_HoldsRemoteDefenders()
         {
             GameRoot game = AITestSceneBuilder.CreateGame(out Faction empire, out Faction rebels);
             game.Config.AI.FleetDeployment.MinimumDefenseStrength = 1000;
@@ -3205,21 +3219,86 @@ namespace Rebellion.Tests.AI.Fleets
                 empire.InstanceID
             );
             AddBattleFleet(game, nearPlanet, empire.InstanceID, "near-fleet", combatStrength: 1000);
-            Fleet sufficientFleet = AddBattleFleet(
+            AddBattleFleet(game, farPlanet, empire.InstanceID, "far-fleet", combatStrength: 3000);
+            AITurnContext context = AITestSceneBuilder.CreateContext(game, empire);
+
+            Assert.That(
+                new AIFleetPlanner().Plan(context).OfType<AIFleetDefenseProposal>(),
+                Is.Empty
+            );
+        }
+
+        [Test]
+        public void Plan_HeadquartersThreatWithMixedFleet_SendsSufficientMobileDefender()
+        {
+            GameRoot game = AITestSceneBuilder.CreateGame(out Faction empire, out Faction rebels);
+            game.Config.AI.FleetDeployment.MinimumDefenseStrength = 1000;
+            PlanetSector sector = AITestSceneBuilder.AddSector(game, "sector");
+            Planet headquarters = AITestSceneBuilder.AddPlanet(
                 game,
-                farPlanet,
+                sector,
+                "hq",
+                empire.InstanceID
+            );
+            headquarters.IsHeadquarters = true;
+            empire.HQInstanceID = headquarters.InstanceID;
+            Fleet enemy = AddBattleFleet(
+                game,
+                headquarters,
+                rebels.InstanceID,
+                "enemy",
+                combatStrength: 500
+            );
+            enemy.Movement = TestMovement.Create(transitTicks: 6);
+            Planet near = AITestSceneBuilder.AddPlanet(
+                game,
+                sector,
+                "near",
                 empire.InstanceID,
-                "far-fleet",
-                combatStrength: 3000
+                positionX: 3
+            );
+            Planet far = AITestSceneBuilder.AddPlanet(
+                game,
+                sector,
+                "far",
+                empire.InstanceID,
+                positionX: 5
+            );
+            Fleet mixed = AddBattleFleet(
+                game,
+                near,
+                empire.InstanceID,
+                "mixed",
+                combatStrength: 100
+            );
+            CapitalShip stranded = AITestSceneBuilder.CreateCapitalShip(
+                "stranded",
+                empire.InstanceID,
+                combatStrength: 900
+            );
+            stranded.Hyperdrives.Single().CurrentHealth = 0;
+            game.AttachNode(stranded, mixed);
+            Fleet mobile = AddBattleFleet(
+                game,
+                far,
+                empire.InstanceID,
+                "mobile",
+                combatStrength: 1300
             );
             AITurnContext context = AITestSceneBuilder.CreateContext(game, empire);
 
-            AIFleetDefenseProposal proposal = new AIFleetPlanner()
+            var defense = new AIFleetPlanner()
                 .Plan(context)
                 .OfType<AIFleetDefenseProposal>()
                 .Single();
+            defense.Execute(context);
 
-            Assert.AreSame(sufficientFleet, proposal.Fleet);
+            Assert.That(defense.Fleet, Is.SameAs(mobile));
+            Assert.That(
+                mobile.Movement?.DestinationPlanetInstanceID,
+                Is.EqualTo(headquarters.InstanceID)
+            );
+            Assert.That(mixed.Movement, Is.Null);
         }
 
         [Test]
@@ -3237,12 +3316,16 @@ namespace Rebellion.Tests.AI.Fleets
             );
             headquarters.IsHeadquarters = true;
             empire.HQInstanceID = headquarters.InstanceID;
-            AddBattleFleet(
+            Fleet hostile = AddBattleFleet(
                 game,
                 headquarters,
                 rebels.InstanceID,
                 "hostile-fleet",
                 combatStrength: 2000
+            );
+            hostile.Movement = TestMovement.Create(
+                transitTicks: 6,
+                destinationPlanetInstanceID: headquarters.InstanceID
             );
             Planet reservePlanet = AITestSceneBuilder.AddPlanet(
                 game,
@@ -3531,10 +3614,11 @@ namespace Rebellion.Tests.AI.Fleets
             Assert.AreSame(targetPlanet, proposal.TargetPlanet);
         }
 
-        [TestCase(false)]
-        [TestCase(true)]
+        [TestCase(0)]
+        [TestCase(100)]
+        [TestCase(1000)]
         public void Plan_WithInboundHostileFleet_DispatchesDefenseBeforeArrival(
-            bool damagedAlternative
+            int mixedCombatStrength
         )
         {
             GameRoot game = AITestSceneBuilder.CreateGame(out Faction empire, out Faction rebels);
@@ -3568,7 +3652,8 @@ namespace Rebellion.Tests.AI.Fleets
                 "reserve-fleet",
                 combatStrength: 700
             );
-            if (damagedAlternative)
+            Fleet mixed = null;
+            if (mixedCombatStrength > 0)
             {
                 Planet nearer = AITestSceneBuilder.AddPlanet(
                     game,
@@ -3577,12 +3662,12 @@ namespace Rebellion.Tests.AI.Fleets
                     empire.InstanceID,
                     positionX: 2
                 );
-                Fleet mixed = AddBattleFleet(
+                mixed = AddBattleFleet(
                     game,
                     nearer,
                     empire.InstanceID,
                     "mixed",
-                    combatStrength: 100
+                    combatStrength: mixedCombatStrength
                 );
                 CapitalShip stranded = AITestSceneBuilder.CreateCapitalShip(
                     "stranded",
@@ -3592,6 +3677,11 @@ namespace Rebellion.Tests.AI.Fleets
                 stranded.Hyperdrives.Single().CurrentHealth = 0;
                 game.AttachNode(stranded, mixed);
             }
+            if (mixedCombatStrength >= 625)
+            {
+                game.Config.AI.FleetDeployment.DefenseAllocationUtility.TravelEfficiency.Weight = 1;
+                game.Config.AI.FleetDeployment.DefenseAllocationUtility.ForceEfficiency.Weight = 0;
+            }
             AITurnContext context = AITestSceneBuilder.CreateContext(game, empire);
 
             AIFleetDefenseProposal proposal = new AIFleetPlanner()
@@ -3599,12 +3689,12 @@ namespace Rebellion.Tests.AI.Fleets
                 .OfType<AIFleetDefenseProposal>()
                 .Single();
 
-            Assert.AreSame(reserveFleet, proposal.Fleet);
+            Assert.AreSame(mixedCombatStrength >= 625 ? mixed : reserveFleet, proposal.Fleet);
             Assert.AreSame(targetPlanet, proposal.TargetPlanet);
             Assert.AreEqual(625, context.StrategicPlan.GetPlanetDefenseStrength(targetPlanet));
             proposal.Execute(context);
             Assert.That(
-                reserveFleet.Movement?.TicksRemaining(),
+                proposal.Fleet.Movement?.TicksRemaining(),
                 Is.LessThan(hostileFleet.Movement.TicksRemaining())
             );
         }

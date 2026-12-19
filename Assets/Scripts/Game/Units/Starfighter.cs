@@ -368,12 +368,18 @@ namespace Rebellion.Game.Units
         /// </summary>
         /// <param name="type">The weapon type to total.</param>
         /// <param name="liveHealth">Whether to use damage from the active battle.</param>
+        /// <param name="operationalOnly">Whether to exclude disabled mounts.</param>
         /// <returns>The combined per-craft volley strength.</returns>
-        internal int GetWeaponStrength(HardpointWeaponType type, bool liveHealth = false)
+        internal int GetWeaponStrength(
+            HardpointWeaponType type,
+            bool liveHealth = false,
+            bool operationalOnly = true
+        )
         {
             double strength = 0;
             foreach (
                 var (_, weapon) in Components.EnumerateWeaponBanks(
+                    operationalOnly: operationalOnly,
                     campaignStarfighter: liveHealth ? null : true
                 )
             )
@@ -467,6 +473,12 @@ namespace Rebellion.Game.Units
         /// </summary>
         /// <returns>True if CurrentSquadronSize is below MaxSquadronSize.</returns>
         public bool HasLosses() => CurrentSquadronSize < MaxSquadronSize;
+
+        /// <summary>
+        /// Checks whether the squadron needs replacement craft or component repairs.
+        /// </summary>
+        /// <returns>True while the squadron has losses or persistent damage.</returns>
+        internal bool IsDamaged() => HasLosses() || HasDamagedComponents;
 
         /// <summary>
         /// Reads the design's formation order, defaulting to its assigned role.

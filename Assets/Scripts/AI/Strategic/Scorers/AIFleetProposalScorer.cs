@@ -554,9 +554,7 @@ namespace Rebellion.AI.Scorers
             Planet targetPlanet
         )
         {
-            int fleetStrength =
-                context.GetDefenseDeparture(fleet, targetPlanet)?.GetCombatValue()
-                ?? context.Assessment.GetFleetCombatValue(fleet);
+            int fleetStrength = context.GetDefenseCombatValue(fleet, targetPlanet);
             int requiredStrength = context.StrategicPlan.GetDefenseStrength(targetPlanet);
             return AIUtility.Fulfillment(requiredStrength, fleetStrength);
         }

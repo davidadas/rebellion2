@@ -282,30 +282,27 @@ namespace Rebellion.Tactical
         }
 
         /// <summary>
-        /// Assigns retained fighters to ordinary carriers in registration order, then to the eligible station.
+        /// Assigns open berths to retained fighters, then uses the eligible station.
         /// </summary>
-        private void AssignSurvivors()
+        /// <param name="side">The faction reallocating provisional berths, or null for the initial assignment.</param>
+        private void AssignSurvivors(CombatSide? side = null)
         {
             _directCommandsSuspended = true;
             bool[] carrierDependentSurvivors = new bool[_sides.Length];
             foreach (CombatUnit fighter in _registeredMobileUnits)
             {
-                if (
-                    !fighter.IsTargetable
-                    || fighter.Unit is not Starfighter squadron
-                    || squadron.GetOperationalHyperdrive() > 0
-                    || TacticalCombatDamage.GetDamage(fighter, TacticalShipSystem.Hyperdrive) == 0
-                )
+                if ((side.HasValue && fighter.Side != side.Value) || !NeedsSurvivorBerth(fighter))
                     continue;
 
                 carrierDependentSurvivors[(int)fighter.Side] = true;
-                AssignSurvivor(fighter);
+                AssignSurvivor(fighter, provisional: !side.HasValue);
             }
 
             foreach (CombatUnit fighter in _registeredMobileUnits)
             {
                 if (
                     !fighter.IsFighter
+                    || (side.HasValue && fighter.Side != side.Value)
                     || !(
                         fighter.IsActiveDisplayObject
                         || fighter.Status
@@ -316,19 +313,61 @@ namespace Rebellion.Tactical
                 )
                     continue;
                 if (
-                    carrierDependentSurvivors[(int)fighter.Side]
+                    (side.HasValue || carrierDependentSurvivors[(int)fighter.Side])
                     && fighter.Status is CombatUnitStatus.Docked or CombatUnitStatus.Recovered
                 )
                     continue;
-                AssignSurvivor(fighter);
+                AssignSurvivor(fighter, provisional: !side.HasValue);
             }
+        }
+
+        /// <summary>
+        /// Checks whether battle damage left an airborne squadron unable to travel after combat.
+        /// </summary>
+        /// <param name="fighter">The potential recovery candidate.</param>
+        /// <returns>True when a damaged squadron needs a berth to travel.</returns>
+        private static bool NeedsSurvivorBerth(CombatUnit fighter) =>
+            fighter.IsTargetable
+            && fighter.Unit is Starfighter squadron
+            && squadron.GetOperationalHyperdrive() <= 0
+            && TacticalCombatDamage.GetDamage(fighter, TacticalShipSystem.Hyperdrive) > 0;
+
+        /// <summary>
+        /// Reassigns provisional berths when a late component change leaves a squadron without a drive.
+        /// </summary>
+        private void ReconcileSurvivorBerths()
+        {
+            bool[] reassign = new bool[_sides.Length];
+            foreach (CombatUnit fighter in _registeredMobileUnits)
+                if (NeedsSurvivorBerth(fighter))
+                    reassign[(int)fighter.Side] = true;
+
+            foreach (CombatUnit fighter in _registeredMobileUnits)
+            {
+                if (
+                    fighter.ProvisionalRecoveryStatus is not { } previousStatus
+                    || !reassign[(int)fighter.Side]
+                    || !fighter.IsAlive
+                    || fighter.Status != CombatUnitStatus.Docked
+                )
+                    continue;
+                _carriers[fighter.CarrierID].Detach(fighter);
+                fighter.CarrierID = null;
+                fighter.Status = previousStatus;
+                fighter.ProvisionalRecoveryStatus = null;
+            }
+
+            foreach (TacticalCombatSide side in _sides)
+                if (reassign[(int)side.Side])
+                    AssignSurvivors(side.Side);
         }
 
         /// <summary>
         /// Assigns an available berth using the encounter's carrier and station order.
         /// </summary>
         /// <param name="fighter">The squadron being assigned a berth.</param>
-        private void AssignSurvivor(CombatUnit fighter)
+        /// <param name="provisional">Whether to remember airborne assignments until damage settles.</param>
+        private void AssignSurvivor(CombatUnit fighter, bool provisional)
         {
             foreach (CombatUnit carrier in _registeredMobileUnits)
                 if (
@@ -341,7 +380,7 @@ namespace Rebellion.Tactical
                                 or CombatUnitStatus.AwaitingWithdrawal
                                 or CombatUnitStatus.Withdrawn
                     )
-                    && TryAssignSurvivor(fighter, _carriers[carrier.InstanceID])
+                    && TryAssignSurvivor(fighter, _carriers[carrier.InstanceID], provisional)
                 )
                     return;
 
@@ -350,7 +389,7 @@ namespace Rebellion.Tactical
                 && BattleStation != null
                 && (BattleStation.IsOperational || BattleStation.HasDeparted)
             )
-                TryAssignSurvivor(fighter, _carriers[BattleStation.Unit.InstanceID]);
+                TryAssignSurvivor(fighter, _carriers[BattleStation.Unit.InstanceID], provisional);
         }
 
         /// <summary>
@@ -358,12 +397,21 @@ namespace Rebellion.Tactical
         /// </summary>
         /// <param name="fighter">The surviving squadron.</param>
         /// <param name="carrier">The carrier being considered for the survivor.</param>
+        /// <param name="provisional">Whether an airborne fighter may still be reassigned.</param>
         /// <returns>Whether the new carrier admitted the squadron.</returns>
-        private bool TryAssignSurvivor(CombatUnit fighter, TacticalCombatCarrier carrier)
+        private bool TryAssignSurvivor(
+            CombatUnit fighter,
+            TacticalCombatCarrier carrier,
+            bool provisional
+        )
         {
             string previousCarrierID = fighter.CarrierID;
+            CombatUnitStatus previousStatus = fighter.Status;
+            bool airborne = fighter.IsTargetable;
             if (!carrier.AttachSurvivor(fighter))
                 return false;
+            if (provisional && airborne)
+                fighter.ProvisionalRecoveryStatus = previousStatus;
 
             if (_recoveries.Remove(fighter, out var recovery) && recovery.Carrier != carrier)
                 recovery.Carrier.Detach(fighter);
@@ -384,6 +432,11 @@ namespace Rebellion.Tactical
         {
             if (IsComplete)
                 return;
+            if (_completionStarted)
+            {
+                ApplyPendingComponentChanges(fightersOnly: true);
+                ReconcileSurvivorBerths();
+            }
             IsComplete = true;
             Completed?.Invoke();
         }

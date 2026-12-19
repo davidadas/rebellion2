@@ -202,6 +202,40 @@ namespace Rebellion.Tests.AI.Proposals
         }
 
         [Test]
+        public void Select_StrandedShipDefendingAgainstInboundFleet_KeepsShip()
+        {
+            _game.Config.AI.FleetDeployment.AttackStrengthPercentOfStrongestHostileFleet = 125;
+            CapitalShip ship = AttachShipWithDamagedDrive(100, 0);
+            Faction enemy = _game.GetFactions().Single(faction => faction != _faction);
+            Fleet hostile = EntityFactory.CreateFleet("inbound", enemy.InstanceID);
+            _game.AttachNode(hostile, _planet);
+            _game.AttachNode(
+                AITestSceneBuilder.CreateCapitalShip(
+                    "enemy-ship",
+                    enemy.InstanceID,
+                    combatStrength: 50
+                ),
+                hostile
+            );
+            hostile.Movement = TestMovement.Create(
+                transitTicks: 3,
+                destinationPlanetInstanceID: _planet.InstanceID
+            );
+            _context = AITestSceneBuilder.CreateContext(_game, _faction);
+            Assert.That(
+                _context.StrategicPlan.GetPlanetDefenseStrength(_planet),
+                Is.GreaterThan(0)
+            );
+
+            AIMaintenanceRecoveryProposal proposal = SelectProposal();
+
+            Assert.That(
+                proposal.SelectedUnits.Any(candidate => ReferenceEquals(candidate.Unit, ship)),
+                Is.False
+            );
+        }
+
+        [Test]
         public void Select_StrandedShipProtectingHeadquarters_KeepsShip()
         {
             _faction.HQInstanceID = _planet.InstanceID;

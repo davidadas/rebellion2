@@ -391,7 +391,7 @@ public sealed class UIContext
 
         if (
             node is Starfighter starfighter
-            && starfighter.HasLosses()
+            && starfighter.IsDamaged()
             && !string.IsNullOrEmpty(
                 SelectStatusPath(small, node.DamagedSmallImagePath, node.DamagedImagePath)
             )

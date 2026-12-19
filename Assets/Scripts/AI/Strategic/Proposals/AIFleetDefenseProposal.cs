@@ -1,5 +1,6 @@
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Units;
+using Rebellion.Gameplay;
 using Rebellion.Util.Mathematics;
 
 namespace Rebellion.AI.Proposals
@@ -60,7 +61,7 @@ namespace Rebellion.AI.Proposals
         public override void Execute(AITurnContext context)
         {
             if (Fleet != null && TargetPlanet != null)
-                context?.GetDefenseDeparture(Fleet, TargetPlanet, refresh: true);
+                context?.GetFleetDeparture(Fleet, TargetPlanet, refresh: true);
             if (!CanExecute(context))
             {
                 ClearOrder();
@@ -87,7 +88,24 @@ namespace Rebellion.AI.Proposals
                 return;
             }
 
-            if (!AIFleetMovement.PrepareDeparture(context, Fleet, TargetPlanet))
+            if (
+                context.Assessment.IsFactionHeadquarters(TargetPlanet)
+                && BlockadeQueries.IsBlockadedFor(
+                    context.Game,
+                    TargetPlanet,
+                    context.Faction.InstanceID
+                )
+            )
+                return;
+
+            if (
+                !AIFleetMovement.PrepareDeparture(
+                    context,
+                    Fleet,
+                    TargetPlanet,
+                    departAfterSplit: true
+                )
+            )
                 return;
 
             Fleet.Order.Status = FleetOrderStatus.Readying;
@@ -167,7 +185,7 @@ namespace Rebellion.AI.Proposals
             )
                 return true;
 
-            AIFleetDeparture departure = context.GetDefenseDeparture(Fleet, TargetPlanet);
+            AIFleetDeparture departure = context.GetFleetDeparture(Fleet, TargetPlanet);
             if (!context.StrategicPlan.CanDefend(Fleet, TargetPlanet, departure?.GetCombatValue()))
                 return false;
 

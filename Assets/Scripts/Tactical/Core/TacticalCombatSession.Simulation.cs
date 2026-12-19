@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using Rebellion.Content;
 using Rebellion.Game.Combat;
@@ -27,7 +28,7 @@ namespace Rebellion.Tactical
                 Queue<Command> bucket = entries.Current.Value;
                 _commands.Remove(time);
                 while (bucket.Count > 0)
-                    ApplyCommand(bucket.Dequeue());
+                    ApplyCommand(bucket.Dequeue(), remainingCommands: bucket);
             }
         }
 
@@ -132,10 +133,20 @@ namespace Rebellion.Tactical
         /// <summary>
         /// Commits component changes already raised by landed hits and completed repair rolls.
         /// </summary>
-        private void ApplyPendingComponentChanges()
+        /// <param name="fightersOnly">Whether to settle fighter component effects at a normal ending.</param>
+        /// <param name="departingFighter">When supplied, only settles this fighter's pending drive effects.</param>
+        /// <param name="remainingCommands">The commands still in the current dispatch bucket.</param>
+        private void ApplyPendingComponentChanges(
+            bool fightersOnly = false,
+            CombatUnit departingFighter = null,
+            Queue<Command> remainingCommands = null
+        )
         {
             List<Command> applied = new();
-            foreach (Queue<Command> bucket in _commands.Values)
+            IEnumerable<Queue<Command>> pending = _commands.Values;
+            if (remainingCommands != null)
+                pending = pending.Prepend(remainingCommands);
+            foreach (Queue<Command> bucket in pending)
             {
                 int remaining = bucket.Count;
                 while (remaining-- > 0)
@@ -144,6 +155,14 @@ namespace Rebellion.Tactical
                     if (
                         command.Kind == CommandKind.System
                         && command.Change.Kind != TacticalSystemEventKind.Disruption
+                        && (!fightersOnly || command.Source.IsFighter)
+                        && (
+                            departingFighter == null
+                            || (
+                                ReferenceEquals(command.Source, departingFighter)
+                                && command.Change.System == TacticalShipSystem.Hyperdrive
+                            )
+                        )
                     )
                         applied.Add(command);
                     else
@@ -625,7 +644,12 @@ namespace Rebellion.Tactical
         /// </summary>
         /// <param name="command">The due command.</param>
         /// <param name="dueMilliseconds">Scheduled time for a command on the independent weapon clock.</param>
-        private void ApplyCommand(Command command, double dueMilliseconds = 0)
+        /// <param name="remainingCommands">The commands scheduled alongside this one in the current dispatch bucket.</param>
+        private void ApplyCommand(
+            Command command,
+            double dueMilliseconds = 0,
+            Queue<Command> remainingCommands = null
+        )
         {
             CombatUnit source = command.Source;
             CombatUnit target = command.Target;
@@ -818,12 +842,17 @@ namespace Rebellion.Tactical
                 case CommandKind.Hyperspace:
                     if (!IsActiveDisplayObject(source))
                         break;
+                    if (source.IsFighter && source.ReceivesComponentDamage)
+                        ApplyPendingComponentChanges(
+                            departingFighter: source,
+                            remainingCommands: remainingCommands
+                        );
                     if (CheckWithdrawalReadiness(source))
                     {
                         source.Status = CombatUnitStatus.EnteringHyperspace;
                         _spatial.Update(source);
                     }
-                    else
+                    else if (!NeedsEscapingCarrier(source))
                         Scuttle(source);
                     break;
                 case CommandKind.Withdraw:
