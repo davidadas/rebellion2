@@ -742,6 +742,7 @@ public sealed partial class ContentEditorFormView
             .Select(binding =>
             {
                 string id = binding.WindowBackgroundID;
+                RawImage image = binding.GetComponent<RawImage>();
                 XElement item =
                     list.Elements(itemName)
                         .FirstOrDefault(element =>
@@ -770,11 +771,12 @@ public sealed partial class ContentEditorFormView
                     selectedRecord,
                     item,
                     nameof(WindowBackgroundArtwork.PositionOffset),
-                    attachOwner: attach
+                    attachOwner: attach,
+                    size: Vector2Int.RoundToInt(image.rectTransform.rect.size)
                 );
                 return new InterfaceSharedControl(
                     caption,
-                    binding.GetComponent<RawImage>(),
+                    image,
                     new[]
                     {
                         ContentPackEditorField.CreateOptional(
@@ -1461,12 +1463,18 @@ public sealed partial class ContentEditorFormView
                     )
                 : selectedTarget.Placements[0];
             y += PlaceLabel("Position", labelIndex++, 4, y, width - 8, true);
-            int rowHeight = PlaceField(placement.XField, fieldIndex++, 0, y, width / 2, 20);
-            rowHeight = Mathf.Max(
-                rowHeight,
-                PlaceField(placement.YField, fieldIndex++, width / 2, y, width / 2, 20)
-            );
-            y += rowHeight + 12;
+            foreach (var pair in new[] { placement, placement.Size })
+            {
+                if (pair == null)
+                    continue;
+                int labelWidth = pair == placement ? 20 : 76;
+                int rowHeight = PlaceField(pair.XField, fieldIndex++, 0, y, width / 2, labelWidth);
+                rowHeight = Mathf.Max(
+                    rowHeight,
+                    PlaceField(pair.YField, fieldIndex++, width / 2, y, width / 2, labelWidth)
+                );
+                y += rowHeight + 8;
+            }
         }
         else if (!statusWindow && !background && selectedTarget?.CanMove == false)
             y += PlaceLabel(
@@ -2585,10 +2593,13 @@ public sealed partial class ContentEditorFormView
         )
             return;
         window.TryGetComponent(out FacilityWindowView facilityWindow);
-        bool missionControls = window.TryGetComponent<MissionCreateWindowView>(out _);
+        window.TryGetComponent(out MissionCreateWindowView missionCreate);
         bool statusControls = window.TryGetComponent<StatusWindowView>(out _);
+        IReadOnlyDictionary<string, WindowLayoutRegion> visibleRegions = null;
         foreach (var region in interfaceRegions.Where(region => region.Window == windowName))
         {
+            if (missionCreate?.IsRegionVisible(region.Control) == false)
+                continue;
             if (buttonArtworkControls.Any(button => button.Region == region.Fields))
                 continue;
             ContentEditorArtworkPlacement position = new(region.Fields[0], region.Fields[1]);
@@ -2596,7 +2607,7 @@ public sealed partial class ContentEditorFormView
                 region.Artwork
                 && region.Artwork.gameObject.activeInHierarchy
                 && (
-                    missionControls
+                    missionCreate != null
                     || statusControls && region.Artwork.GetComponent<RawImagePressVisual>() != null
                 )
             )
@@ -2636,7 +2647,7 @@ public sealed partial class ContentEditorFormView
             RectInt bounds =
                 facilityWindow != null
                     ? facilityWindow.GetRegionSelectionBounds(region.Member)
-                    : ReadInterfaceRegions(window)[region.Member].Bounds;
+                    : (visibleRegions ??= ReadInterfaceRegions(window))[region.Member].Bounds;
             UILayout.SetSourceRect(
                 (RectTransform)target.transform,
                 bounds.x,

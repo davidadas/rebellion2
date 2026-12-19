@@ -494,6 +494,10 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
                 || selectedField?.Container?.Name.LocalName
                     is nameof(MissionCreateWindowTheme.PersonnelTab)
                         or nameof(MissionCreateWindowLayout.PersonnelTabArea)
+                        or nameof(MissionCreateWindowLayout.AgentsHeaderArea)
+                        or nameof(MissionCreateWindowLayout.DecoysHeaderArea)
+                        or nameof(MissionCreateWindowLayout.AgentsListArea)
+                        or nameof(MissionCreateWindowLayout.DecoysListArea)
                         or nameof(MissionCreateWindowLayout.MoveToDecoysButtonArea)
                         or nameof(MissionCreateWindowLayout.MoveToAgentsButtonArea)
                     ? MissionCreateWindowTab.Personnel
@@ -513,7 +517,8 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
                     0,
                     0,
                     activeTab,
-                    false,
+                    selectedField?.Container?.Name.LocalName
+                        == nameof(MissionCreateWindowLayout.MissionDropdownArea),
                     !showDisabled,
                     GetTexture(assets, windowTheme?.TitleImagePath) ?? title,
                     "Diplomatic mission",

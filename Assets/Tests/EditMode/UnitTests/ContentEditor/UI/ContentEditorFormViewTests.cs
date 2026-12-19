@@ -2009,6 +2009,12 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(target.Nudge(delta), Is.True);
             RenderForm();
 
+            project.SetField(target.Placements.Single().Size.XField, "45");
+            RenderForm();
+            Assert.That(
+                images.Select(rect => UILayout.GetSourceRect(rect).width),
+                Is.All.EqualTo(45)
+            );
             Assert.That(images.Length, Is.GreaterThan(1));
             CollectionAssert.AreEqual(
                 initial.Select(position => position + delta),
@@ -2047,6 +2053,9 @@ namespace Rebellion.Tests.ContentEditor.UI
                 UILayout.GetSourceRect(background.rectTransform).position,
                 Is.EqualTo(initial + delta)
             );
+            project.SetField(target.Placements.Single().Size.YField, "112");
+            RenderForm();
+            Assert.That(UILayout.GetSourceRect(background.rectTransform).height, Is.EqualTo(112));
             Assert.That(
                 project
                     .Definition.WindowBackgrounds.Single(item =>
@@ -4665,6 +4674,41 @@ namespace Rebellion.Tests.ContentEditor.UI
         [TestCase(ContentEditorContentSections.FinderCategory, "Finder", "ResultsArea")]
         [TestCase("Status window", "Status", "TextArea")]
         [TestCase("Missions", "Missions", "MissionListArea")]
+        [TestCase(
+            ContentEditorContentSections.MissionCreateCategory,
+            "MissionCreate",
+            "MissionOddsArea"
+        )]
+        [TestCase(
+            ContentEditorContentSections.MissionCreateCategory,
+            "MissionCreate",
+            "MissionDropdownArea"
+        )]
+        [TestCase(
+            ContentEditorContentSections.MissionCreateCategory,
+            "MissionCreate",
+            "TargetTitleArea"
+        )]
+        [TestCase(
+            ContentEditorContentSections.MissionCreateCategory,
+            "MissionCreate",
+            "TargetNameArea"
+        )]
+        [TestCase(
+            ContentEditorContentSections.MissionCreateCategory,
+            "MissionCreate",
+            "TargetImageArea"
+        )]
+        [TestCase(
+            ContentEditorContentSections.MissionCreateCategory,
+            "MissionCreate",
+            "AgentsListArea"
+        )]
+        [TestCase(
+            ContentEditorContentSections.MissionCreateCategory,
+            "MissionCreate",
+            "DecoysListArea"
+        )]
         [TestCase("Messages", "Messages", "TextArea")]
         public void Render_InterfaceRegion_MovesResizesAndSavesOnlyTheSelectedFactionsLayout(
             string category,
@@ -4681,6 +4725,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                         windowName switch
                         {
                             "Status" or "AdvisorReport" => "BackgroundImagePath",
+                            "MissionCreate" => "TitleImagePath",
                             "BattleAlert" => "FrameImagePath",
                             "Fleet" => "BannerImagePath",
                             "Facility" or "Defense" or "Missions" or "Messages" =>
@@ -4880,6 +4925,65 @@ namespace Rebellion.Tests.ContentEditor.UI
 
             Assert.That(view.GetComponentInChildren<MissionCreateWindowView>(), Is.Not.Null);
             Assert.That(view.GetComponentInChildren<MissionsWindowView>(), Is.Null);
+        }
+
+        [Test]
+        public void Render_ClickTargetPortraitThenDragItsCorner_ResizesTheMissionTarget()
+        {
+            SelectPage(
+                ConfigureInterfaceWindow(
+                    ContentEditorContentSections.MissionCreateCategory,
+                    new XElement(
+                        "MissionCreate",
+                        new XElement(
+                            "TitleImagePath",
+                            "Pack/Factions/Alliance/Strategy/UI/Windows/Missions/missioncreate-title"
+                        )
+                    )
+                )
+            );
+            Canvas.ForceUpdateCanvases();
+            var preview = view.GetComponentInChildren<ContentEditorArtworkWindowPreview>();
+            var target = (RectTransform)
+                preview
+                    .GetComponentsInChildren<ContentEditorArtworkEditTarget>()
+                    .Single(control => control.name == "InterfaceRegion-TargetImageArea")
+                    .transform;
+            Vector2 Screen(Vector2 local) =>
+                RectTransformUtility.WorldToScreenPoint(null, target.TransformPoint(local));
+            preview.OnPointerClick(
+                new PointerEventData(null)
+                {
+                    button = PointerEventData.InputButton.Left,
+                    clickCount = 1,
+                    position = Screen(target.rect.center),
+                }
+            );
+            TMP_Dropdown elements = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceElement");
+            Assert.That(elements.options[elements.value].text, Is.EqualTo("Target image area"));
+            RectInt original = UILayout.GetSourceRect(target);
+            Vector2 corner = new(target.rect.xMax - 1, target.rect.yMin + 1);
+            Vector2 start = Screen(corner);
+            var drag = new PointerEventData(null)
+            {
+                button = PointerEventData.InputButton.Left,
+                pressPosition = start,
+                position = start,
+            };
+            IReadOnlyList<ContentEditorArtworkPlacementChange> changes = null;
+            view.ArtworkPlacementSubmitted += submitted => changes = submitted;
+            preview.OnBeginDrag(drag);
+            drag.position = Screen(corner + new Vector2(8, -4));
+            preview.OnDrag(drag);
+            preview.OnEndDrag(drag);
+            Assert.That(changes, Is.Not.Null);
+            Assert.That(
+                changes.Select(change => (change.Field.MemberName, change.Value)),
+                Is.EquivalentTo(
+                    new[] { ("Width", original.width + 8), ("Height", original.height + 4) }
+                )
+            );
         }
 
         [TestCase("Close button area", "CloseButtonImage")]
@@ -5639,6 +5743,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(elements.captionText.text, Is.EqualTo("Shipyard tab area"));
         }
 
+        [TestCase("Missions", "Missions")]
         [TestCase("Fleet window", "Fleet")]
         [TestCase(ContentEditorContentSections.FacilitiesCategory, "Facility")]
         public void Render_WindowTitle_MovesTheSharedHeaderWithoutChangingTheFactionTheme(

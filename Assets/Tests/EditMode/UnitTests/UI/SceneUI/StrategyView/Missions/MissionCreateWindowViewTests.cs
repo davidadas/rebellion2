@@ -298,6 +298,42 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Missions
             }
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Render_CustomTargetSlot_FitsTheImageAndRestoresTheOriginal(bool planet)
+        {
+            var data = CreateRenderData(
+                MissionCreateWindowTab.Mission,
+                false,
+                Array.Empty<StrategyDropdownItemRenderData>(),
+                Array.Empty<MissionParticipantRowRenderData>(),
+                Array.Empty<MissionParticipantRowRenderData>(),
+                _texture,
+                planet
+            );
+            var image = FindComponent<RawImage>("TargetPreviewImage").rectTransform;
+            _view.Render(data);
+            RectInt original = UILayout.GetSourceRect(image);
+            var area = new SourceRectLayout
+            {
+                X = 30,
+                Y = 70,
+                Width = 120,
+                Height = 100,
+            };
+            _view.ApplyLayout(new MissionCreateWindowLayout { TargetImageArea = area });
+            _view.Render(data);
+            _view.Render(data);
+            Assert.That(UILayout.GetSourceRect(image), Is.EqualTo(new RectInt(30, 90, 120, 60)));
+            Assert.That(
+                _view.LayoutRegions[nameof(MissionCreateWindowLayout.TargetImageArea)].Bounds,
+                Is.EqualTo(new RectInt(30, 70, 120, 100))
+            );
+            _view.ApplyLayout(null);
+            _view.Render(data);
+            Assert.That(UILayout.GetSourceRect(image), Is.EqualTo(original));
+        }
+
         [Test]
         public void Render_NonPlanetTarget_CanUseFullOriginalTargetArea()
         {

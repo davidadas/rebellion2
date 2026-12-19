@@ -1087,7 +1087,11 @@ public sealed class ContentEditorArtworkWindowPreview
                 advisorPlacement == null
                     ? ResolvePlacementFields(releasedField, hoverField, themeFields)
                     : new[] { advisorPlacement };
-            if (fleet && GetFleetArtworkPlacement(releasedField) is { } fleetPlacement)
+            if (
+                fleet
+                && GetFleetArtworkPlacement(releasedField, image.rectTransform)
+                    is { } fleetPlacement
+            )
                 placements = new[] { fleetPlacement };
             XElement owner = releasedField?.Container;
             if (
@@ -1237,9 +1241,11 @@ public sealed class ContentEditorArtworkWindowPreview
     /// Binds repeated fleet artwork to the window layout used by every rendered row or card.
     /// </summary>
     /// <param name="field">The theme field supplying the image.</param>
+    /// <param name="image">The rendered slot supplying the default size.</param>
     /// <returns>The image's displacement settings when it belongs to a shared row or card.</returns>
     private static ContentEditorArtworkPlacement GetFleetArtworkPlacement(
-        ContentPackEditorField field
+        ContentPackEditorField field,
+        RectTransform image
     )
     {
         string member = field?.MemberName switch
@@ -1296,7 +1302,8 @@ public sealed class ContentEditorArtworkWindowPreview
                     strategy.Add(fleet);
                 if (layout.Parent == null)
                     fleet.Add(layout);
-            }
+            },
+            size: Vector2Int.RoundToInt(image.rect.size)
         );
     }
 
@@ -1407,13 +1414,7 @@ public sealed class ContentEditorArtworkWindowPreview
             ContentEditorContentSections.IsAdvisorPlacementField(field)
             && field.XmlElement.Parent.Name.LocalName == layout
         );
-        ContentPackEditorField x = coordinates.FirstOrDefault(field =>
-            field.MemberName == nameof(SourceRectLayout.X)
-        );
-        ContentPackEditorField y = coordinates.FirstOrDefault(field =>
-            field.MemberName == nameof(SourceRectLayout.Y)
-        );
-        return x != null && y != null ? new ContentEditorArtworkPlacement(x, y) : null;
+        return GetLayoutPlacement(coordinates.ToArray());
     }
 
     /// <summary>
@@ -1469,18 +1470,41 @@ public sealed class ContentEditorArtworkWindowPreview
         List<ContentEditorArtworkPlacement> placements = new();
         foreach (XElement layout in layouts)
         {
-            XElement xElement = layout.Element(nameof(SourceRectLayout.X));
-            XElement yElement = layout.Element(nameof(SourceRectLayout.Y));
-            ContentPackEditorField xField = fields.FirstOrDefault(field =>
-                field.XmlElement == xElement && field.XmlAttributeName == null
+            var placement = GetLayoutPlacement(
+                fields
+                    .Where(field =>
+                        field.XmlElement.Parent == layout && field.XmlAttributeName == null
+                    )
+                    .ToArray()
             );
-            ContentPackEditorField yField = fields.FirstOrDefault(field =>
-                field.XmlElement == yElement && field.XmlAttributeName == null
-            );
-            if (xField != null && yField != null)
-                placements.Add(new ContentEditorArtworkPlacement(xField, yField));
+            if (placement != null)
+                placements.Add(placement);
         }
         return placements;
+    }
+
+    /// <summary>
+    /// Binds all authored dimensions of one layout to its editable image.
+    /// </summary>
+    /// <param name="fields">The fields belonging to this layout.</param>
+    /// <returns>The position and supported size, or null for a layout without coordinates.</returns>
+    private static ContentEditorArtworkPlacement GetLayoutPlacement(
+        IReadOnlyList<ContentPackEditorField> fields
+    )
+    {
+        ContentPackEditorField Find(string member) =>
+            fields.FirstOrDefault(field => field.MemberName == member);
+        var x = Find(nameof(SourceRectLayout.X));
+        var y = Find(nameof(SourceRectLayout.Y));
+        var width = Find(nameof(SourceRectLayout.Width));
+        var height = Find(nameof(SourceRectLayout.Height));
+        return x == null || y == null
+            ? null
+            : new ContentEditorArtworkPlacement(
+                x,
+                y,
+                width != null && height != null ? new(width, height) : null
+            );
     }
 
     /// <summary>
@@ -1685,7 +1709,11 @@ public sealed class ContentEditorArtworkWindowPreview
             return;
         UpdatePointerTarget(eventData);
         ContentEditorArtworkEditTarget.Select(hoveredTarget);
-        if (TrySelectArtwork(hoveredTarget?.Field))
+        ContentPackEditorField clickedField = hoveredTarget
+            is { IsContentRegion: true, Placements.Count: 1 }
+            ? hoveredTarget.Placements[0].XField
+            : hoveredTarget?.Field;
+        if (TrySelectArtwork(clickedField))
             eventData.Use();
         else
             hoveredTarget?.TryOpen(eventData);

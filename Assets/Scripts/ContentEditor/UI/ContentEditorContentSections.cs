@@ -978,7 +978,11 @@ internal static class ContentEditorContentSections
     /// <returns>Whether this coordinate can be edited on the strategy surface.</returns>
     internal static bool IsAdvisorPlacementField(ContentPackEditorField field) =>
         field.Record.Kind == "FactionTheme"
-        && field.MemberName is nameof(SourceRectLayout.X) or nameof(SourceRectLayout.Y)
+        && field.MemberName
+            is nameof(SourceRectLayout.X)
+                or nameof(SourceRectLayout.Y)
+                or nameof(SourceRectLayout.Width)
+                or nameof(SourceRectLayout.Height)
         && field.XmlElement.Parent?.Name.LocalName
             is nameof(StrategyAdvisorTheme.ProtocolSourceLayout)
                 or nameof(StrategyAdvisorTheme.DroidSourceLayout)
