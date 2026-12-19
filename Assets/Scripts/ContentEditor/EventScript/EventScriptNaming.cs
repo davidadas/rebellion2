@@ -270,10 +270,9 @@ internal static class EventScriptNaming
                 or "ChangeEnergyCapacity"
                 or "ChangePopularSupport"
                 or "SetPopularSupport"
-                or "DamagePlanetResources" => "Planets",
+                or "DamagePlanetResources"
+                or "CreateOffMapLocation" => "Planets",
                 "DestroyUnits" or "PlaceUnits" or "SendUnits" or "SetNodeState" => "Units",
-                "CreateOffMapLocation" => "Locations",
-                "TriggerDuel" => "Combat",
                 "IncreaseForceRank" or "SetForceSensitive" or "SetForceEligible" => "The Force",
                 "SetOfficerImages"
                 or "SetOfficerVoiceSet"
@@ -284,7 +283,8 @@ internal static class EventScriptNaming
                 or "ApplyOfficerInjury"
                 or "HealOfficer"
                 or "SetCaptureStatus"
-                or "ReserveOfficers" => "Officers",
+                or "ReserveOfficers"
+                or "TriggerDuel" => "Officers",
                 _ => "Other actions",
             },
             _ => null,
