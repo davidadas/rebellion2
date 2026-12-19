@@ -170,7 +170,7 @@ namespace Rebellion.Game.Units
             get => GetHyperdrive(0)?.Rating ?? 0;
             set
             {
-                if (value != 0 || HyperdriveSlotCount > 0)
+                if (value != 0 || GetHyperdrive(0) != null)
                     SetHyperdriveRating(0, value);
             }
         }
@@ -180,8 +180,6 @@ namespace Rebellion.Game.Units
             get => GetHyperdrive(1)?.Rating ?? 0;
             set => SetHyperdriveRating(1, value);
         }
-
-        internal int HyperdriveSlotCount => Components.Items.Count(part => part is Hyperdrive);
 
         internal float EffectiveSublightSpeed =>
             Components.GetSublightSpeed(MaximumVelocity?.Z ?? 0, useCurrentHealth: false);

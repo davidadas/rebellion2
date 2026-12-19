@@ -100,7 +100,7 @@ namespace Rebellion.Gameplay
                     {
                         CapitalShip { CanDestroyPlanets: true } station =>
                             station.ManufacturingStatus == ManufacturingStatus.Complete,
-                        CapitalShip ship => TacticalCombatDamage.GetDeploymentDamage(
+                        CapitalShip ship => TacticalCombatDamage.GetDamage(
                             ship,
                             TacticalShipSystem.Weapons
                         ) < 4
@@ -150,10 +150,7 @@ namespace Rebellion.Gameplay
                     entry.Side == side.Side
                     && (
                         entry.Source is not CapitalShip ship
-                        || TacticalCombatDamage.GetDeploymentDamage(
-                            ship,
-                            TacticalShipSystem.Engines
-                        ) < 4
+                        || TacticalCombatDamage.GetDamage(ship, TacticalShipSystem.Engines) < 4
                     )
                 )
                 .Select(entry => (ISceneNode)entry.Source)
