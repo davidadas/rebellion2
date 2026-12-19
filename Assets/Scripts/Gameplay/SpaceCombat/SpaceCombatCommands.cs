@@ -2266,8 +2266,8 @@ namespace Rebellion.Gameplay
 
         /// <summary>
         /// Moves surviving fighter squadrons away from carriers that combat destroyed before those
-        /// carrier subtrees are removed. Fighters use surviving carrier capacity first, then their
-        /// own hyperdrives; squadrons with neither option are recorded as combat losses.
+        /// carrier subtrees are removed. Surviving fleets supply berths first, then a victorious
+        /// squadron can land on its own planet or evacuate to another friendly planet.
         /// </summary>
         /// <param name="result">The combat result whose losses identify destroyed carriers.</param>
         /// <param name="attackerFleets">The attacking fleets that participated.</param>
@@ -2292,6 +2292,9 @@ namespace Rebellion.Gameplay
                 attackerFleets,
                 destroyedCarriers,
                 result.DefenderOutcome == SpaceCombatResult.SideOutcome.Active,
+                result.AttackerOutcome == SpaceCombatResult.SideOutcome.Active
+                    ? result.Planet
+                    : null,
                 unrecoverableLosses,
                 events
             );
@@ -2299,6 +2302,9 @@ namespace Rebellion.Gameplay
                 defenderFleets,
                 destroyedCarriers,
                 result.AttackerOutcome == SpaceCombatResult.SideOutcome.Active,
+                result.DefenderOutcome == SpaceCombatResult.SideOutcome.Active
+                    ? result.Planet
+                    : null,
                 unrecoverableLosses,
                 events
             );
@@ -2322,12 +2328,14 @@ namespace Rebellion.Gameplay
         /// <param name="fleets">The side's participating fleets.</param>
         /// <param name="destroyedCarriers">The carriers that will be removed.</param>
         /// <param name="opposingForceRemains">Whether the opposing force still blocks departure.</param>
+        /// <param name="battlePlanet">The local landing site for a side that remains active.</param>
         /// <param name="unrecoverableLosses">Receives squadrons that cannot leave their carrier.</param>
         /// <param name="events">Receives movement results from independent evacuation.</param>
         private void RecoverFightersFromDestroyedCarriers(
             IReadOnlyList<Fleet> fleets,
             ISet<CapitalShip> destroyedCarriers,
             bool opposingForceRemains,
+            Planet battlePlanet,
             ICollection<FighterLossResult> unrecoverableLosses,
             ICollection<GameResult> events
         )
@@ -2358,10 +2366,22 @@ namespace Rebellion.Gameplay
                 );
 
             _movement.ApplyStarfighterCarrierAssignments(recoveryAssignments);
+            List<FighterRecoveryResult> landings = new();
             foreach (Starfighter fighter in displacedFighters)
             {
                 if (recoveryAssignments.ContainsKey(fighter))
                     continue;
+
+                if (
+                    !opposingForceRemains
+                    && battlePlanet != null
+                    && battlePlanet.GetOwnerInstanceID() == fighter.GetOwnerInstanceID()
+                    && battlePlanet.CanAcceptChild(fighter)
+                )
+                {
+                    landings.Add(new FighterRecoveryResult { Fighter = fighter });
+                    continue;
+                }
 
                 if (
                     fighter.GetOperationalHyperdrive() > 0
@@ -2382,6 +2402,9 @@ namespace Rebellion.Gameplay
                     }
                 );
             }
+            if (landings.Count > 0)
+                foreach (GameResult result in _movement.RecoverStarfighters(battlePlanet, landings))
+                    events.Add(result);
         }
 
         /// <summary>

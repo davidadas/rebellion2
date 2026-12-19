@@ -3298,8 +3298,11 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsNull(fighter.Movement);
         }
 
-        [Test]
-        public void Resolve_SurvivingCarrierWithHyperdriveFighter_PreservesOccupiedBay()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Resolve_SurvivingCarrierWithOccupiedBay_LandsDisplacedFighterOnFriendlyPlanet(
+            bool damagedDrive
+        )
         {
             (
                 GameRoot game,
@@ -3320,7 +3323,18 @@ namespace Rebellion.Tests.Gameplay
             survivor.ShieldRechargeRate = 0;
             survivor.WeaponRecharge = 1;
             survivor.SetPrimaryWeapon(HardpointWeaponType.Turbolaser, new[] { 1000, 0, 0, 0, 100 });
-            Starfighter displaced = AttachWithdrawalFighter(game, destroyedCarrier, "displaced", 0);
+            Starfighter displaced = AttachWithdrawalFighter(
+                game,
+                destroyedCarrier,
+                "displaced",
+                damagedDrive ? 60 : 0
+            );
+            if (damagedDrive)
+            {
+                Hyperdrive drive = displaced.GetHyperdrive(0);
+                drive.DisableBehavior = ComponentDisableBehavior.UntilRepaired;
+                drive.CurrentHealth = 0;
+            }
             Starfighter resident = AttachWithdrawalFighter(game, survivor, "resident", 60);
             Fleet enemy = combat.GetChildren<Fleet>().Single(candidate => candidate != fleet);
             enemy.GetChildren<CapitalShip>().Single().ShieldRechargeRate = 0;
@@ -3338,7 +3352,8 @@ namespace Rebellion.Tests.Gameplay
             );
             Assert.AreSame(survivor, resident.GetParent());
             Assert.IsNull(resident.Movement);
-            Assert.IsNull(game.GetSceneNodeByInstanceID<Starfighter>(displaced.InstanceID));
+            Assert.AreSame(combat, displaced.GetParent());
+            Assert.That(displaced.CurrentSquadronSize, Is.GreaterThan(0));
             Assert.AreEqual(1, survivor.GetChildren<Starfighter>().Count);
         }
 
