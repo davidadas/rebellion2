@@ -78,7 +78,7 @@ namespace Rebellion.AI.Proposals
             if (!CanExecute(context))
                 return;
 
-            if (AIFleetMovement.TryMove(context, Fleet, DestinationPlanet))
+            if (AIFleetMovement.TryMove(context, Fleet, DestinationPlanet, departAfterSplit: true))
                 Fleet.Order = null;
         }
 
@@ -481,7 +481,7 @@ namespace Rebellion.AI.Proposals
         }
 
         /// <summary>
-        /// Frees a fleet held by disabled hyperdrives and defers departure until its new composition is assessed.
+        /// Frees a fleet held by disabled hyperdrives and can revalidate immediate departure.
         /// </summary>
         /// <param name="context">The current AI turn context.</param>
         /// <param name="fleet">The fleet receiving the departure order.</param>
@@ -567,8 +567,14 @@ namespace Rebellion.AI.Proposals
         /// <param name="context">The current AI turn context.</param>
         /// <param name="fleet">Fleet receiving the order.</param>
         /// <param name="destination">Requested destination planet.</param>
+        /// <param name="departAfterSplit">Whether to proceed when the remaining ships can travel after a split.</param>
         /// <returns>True when the movement order was accepted.</returns>
-        internal static bool TryMove(AITurnContext context, Fleet fleet, Planet destination)
+        internal static bool TryMove(
+            AITurnContext context,
+            Fleet fleet,
+            Planet destination,
+            bool departAfterSplit = false
+        )
         {
             if (
                 context?.Faction == null
@@ -576,7 +582,7 @@ namespace Rebellion.AI.Proposals
                 || fleet == null
                 || fleet.Movement != null
                 || destination == null
-                || !PrepareDeparture(context, fleet, destination)
+                || !PrepareDeparture(context, fleet, destination, departAfterSplit)
             )
                 return false;
 

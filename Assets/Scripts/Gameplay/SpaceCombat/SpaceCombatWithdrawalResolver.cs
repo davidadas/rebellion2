@@ -332,25 +332,27 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="result">The result receiving the loss.</param>
         /// <param name="ship">The ship unable to complete withdrawal.</param>
-        private static void RecordDestroyedShip(SpaceCombatResult result, CapitalShip ship)
+        /// <returns>The ship's revised result.</returns>
+        internal static ShipDamageResult RecordDestroyedShip(
+            SpaceCombatResult result,
+            CapitalShip ship
+        )
         {
             ShipDamageResult damage = result.ShipDamage.FirstOrDefault(candidate =>
                 candidate.Ship == ship
             );
             if (damage == null)
             {
-                result.ShipDamage.Add(
-                    new ShipDamageResult
-                    {
-                        Ship = ship,
-                        HullBefore = ship.CurrentHullStrength,
-                        HullAfter = 0,
-                    }
-                );
-                return;
+                damage = new ShipDamageResult
+                {
+                    Ship = ship,
+                    HullBefore = ship.CurrentHullStrength,
+                };
+                result.ShipDamage.Add(damage);
             }
 
             damage.HullAfter = 0;
+            return damage;
         }
 
         /// <summary>

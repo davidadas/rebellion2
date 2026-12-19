@@ -681,10 +681,29 @@ namespace Rebellion.Gameplay
                     departures,
                     result.FighterRecovery
                 );
-                result.AttackerRetreatPlanetInstanceID = attackerPlan.GetRetreatPlanetInstanceID();
-                result.DefenderRetreatPlanetInstanceID = defenderPlan.GetRetreatPlanetInstanceID();
                 CompleteFighterWithdrawal(result, attackerPlan, events);
                 CompleteFighterWithdrawal(result, defenderPlan, events);
+                if (
+                    ApplyUnreservedTacticalWithdrawalLosses(
+                        result,
+                        attackerPlan,
+                        defenderPlan,
+                        events
+                    )
+                )
+                    RemoveEmptyFleets(attackers, defenders);
+                result.AttackerRetreatPlanetInstanceID = attackerPlan.GetRetreatPlanetInstanceID();
+                result.DefenderRetreatPlanetInstanceID = defenderPlan.GetRetreatPlanetInstanceID();
+                if (
+                    !attackerPlan.CanWithdraw
+                    && result.AttackerOutcome == SpaceCombatResult.SideOutcome.Withdrawn
+                )
+                    result.AttackerOutcome = SpaceCombatResult.SideOutcome.Destroyed;
+                if (
+                    !defenderPlan.CanWithdraw
+                    && result.DefenderOutcome == SpaceCombatResult.SideOutcome.Withdrawn
+                )
+                    result.DefenderOutcome = SpaceCombatResult.SideOutcome.Destroyed;
                 if (airborne.Count != 0)
                 {
                     RecoverAirborneFighters(
@@ -696,8 +715,8 @@ namespace Rebellion.Gameplay
                         defenderPlan,
                         events
                     );
-                    RecordFinalFighterRecovery(result);
                 }
+                RecordFinalFighterRecovery(result);
                 if (deferredDestructions.Count != 0)
                 {
                     events.AddRange(ApplyShipDamage(deferredDestructions, planet));
@@ -1576,6 +1595,49 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
+        /// Commits the campaign losses for tactical departures with no strategic destination.
+        /// </summary>
+        /// <param name="result">The result whose departures must match the reserved routes.</param>
+        /// <param name="attackerPlan">The surviving attacking withdrawal routes.</param>
+        /// <param name="defenderPlan">The surviving defending withdrawal routes.</param>
+        /// <param name="events">The committed combat events receiving these losses.</param>
+        /// <returns>True when at least one destroyed ship can leave an empty fleet behind.</returns>
+        private bool ApplyUnreservedTacticalWithdrawalLosses(
+            SpaceCombatResult result,
+            SpaceCombatWithdrawalPlan attackerPlan,
+            SpaceCombatWithdrawalPlan defenderPlan,
+            List<GameResult> events
+        )
+        {
+            HashSet<ISceneNode> unreserved = result
+                .WithdrawnUnits.Where(unit =>
+                    !attackerPlan.Contains(unit) && !defenderPlan.Contains(unit)
+                )
+                .ToHashSet();
+            if (unreserved.Count == 0)
+                return false;
+
+            result.WithdrawnUnits.RemoveAll(unreserved.Contains);
+            HashSet<string> unreservedIDs = unreserved.Select(unit => unit.InstanceID).ToHashSet();
+            result.WithdrawnUnitInstanceIDs.RemoveAll(unreservedIDs.Contains);
+            List<FighterLossResult> fighters = unreserved
+                .OfType<Starfighter>()
+                .Select(fighter =>
+                    SpaceCombatWithdrawalResolver.RecordDestroyedFighter(result, fighter)
+                )
+                .ToList();
+            if (fighters.Count != 0)
+                events.AddRange(ApplyFighterSquadronLosses(fighters, result.Planet));
+            List<ShipDamageResult> ships = unreserved
+                .OfType<CapitalShip>()
+                .Select(ship => SpaceCombatWithdrawalResolver.RecordDestroyedShip(result, ship))
+                .ToList();
+            if (ships.Count != 0)
+                events.AddRange(ApplyShipDamage(ships, result.Planet));
+            return ships.Count != 0;
+        }
+
+        /// <summary>
         /// Moves withdrawn fighters to their reserved destinations after losses are applied.
         /// </summary>
         /// <param name="result">The encounter result receiving any failed departures.</param>
@@ -1603,6 +1665,7 @@ namespace Rebellion.Gameplay
                 {
                     plan.RemoveFighterDestination(loss.Fighter);
                     result.WithdrawnUnits.Remove(loss.Fighter);
+                    result.WithdrawnUnitInstanceIDs.Remove(loss.Fighter.InstanceID);
                 }
                 events.AddRange(ApplyFighterSquadronLosses(failed, result.Planet));
             }

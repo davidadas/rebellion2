@@ -807,6 +807,81 @@ namespace Rebellion.Tests.AI.Fleets
         }
 
         [Test]
+        public void Plan_RequiredEvacuationWithStrandedShip_EscapesBeforeInterdictorArrives()
+        {
+            GameRoot game = AITestSceneBuilder.CreateFleetPlanningGame(
+                out Faction empire,
+                out Faction rebels
+            );
+            PlanetSector sector = AITestSceneBuilder.AddSector(game, "sector");
+            Planet threatened = AITestSceneBuilder.AddPlanet(
+                game,
+                sector,
+                "colony",
+                empire.InstanceID
+            );
+            Planet safe = AITestSceneBuilder.AddPlanet(
+                game,
+                sector,
+                "safe",
+                empire.InstanceID,
+                positionX: 100
+            );
+            Planet enemy = AITestSceneBuilder.AddPlanet(game, sector, "enemy", rebels.InstanceID);
+            Fleet fleet = AddBattleFleet(game, threatened, empire.InstanceID, "escaping");
+            CapitalShip mobile = fleet.GetChildren<CapitalShip>().Single();
+            CapitalShip stranded = AITestSceneBuilder.CreateCapitalShip(
+                "stranded",
+                empire.InstanceID
+            );
+            stranded.Hyperdrives.Single().CurrentHealth = 0;
+            game.AttachNode(stranded, fleet);
+            Fleet interdictor = AddBattleFleet(
+                game,
+                threatened,
+                rebels.InstanceID,
+                "interdictor",
+                combatStrength: 4000
+            );
+            interdictor.GetChildren<CapitalShip>().Single().HasGravityWell = true;
+            interdictor.Movement = TestMovement.Create(
+                transitTicks: 1,
+                destinationPlanetInstanceID: threatened.InstanceID,
+                previousLocationInstanceID: enemy.InstanceID
+            );
+            AITestSceneBuilder.RevealPlanet(game, empire, threatened);
+            AITurnContext context = AITestSceneBuilder.CreateContext(game, empire);
+            AIFleetEvacuationProposal evacuation = new AIFleetPlanner()
+                .Plan(context)
+                .OfType<AIFleetEvacuationProposal>()
+                .Single(proposal => proposal.Fleet == fleet);
+            int hull = mobile.CurrentHullStrength;
+
+            evacuation.Execute(context);
+            Assert.That(fleet.Movement?.DestinationPlanetInstanceID, Is.EqualTo(safe.InstanceID));
+            Assert.That(stranded.GetParentOfType<Fleet>(), Is.Not.SameAs(fleet));
+            Assert.That(stranded.GetParentOfType<Planet>(), Is.SameAs(threatened));
+            new MovementTickProcessor(context.Movement).ProcessTick(game);
+            Assert.That(interdictor.Movement, Is.Null);
+            Assert.That(interdictor.GetParentOfType<Planet>(), Is.SameAs(threatened));
+            new SpaceCombatTickProcessor(
+                new SpaceCombatCommands(
+                    game,
+                    context.Movement,
+                    new SpaceCombatQueries(game, context.MovementQueries)
+                )
+            ).ProcessTick(game);
+
+            Assert.That(fleet.IsInCombat, Is.False);
+            Assert.That(
+                game.GetSceneNodeByInstanceID<CapitalShip>(mobile.InstanceID),
+                Is.SameAs(mobile)
+            );
+            Assert.That(mobile.GetParentOfType<Fleet>(), Is.SameAs(fleet));
+            Assert.That(mobile.CurrentHullStrength, Is.EqualTo(hull));
+        }
+
+        [Test]
         public void Plan_WithMultipleIdleBattleFleets_OffersAlternativesForOneAcceptedAttack()
         {
             GameRoot game = AITestSceneBuilder.CreateGame(out Faction empire, out Faction rebels);
