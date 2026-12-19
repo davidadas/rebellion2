@@ -223,21 +223,6 @@ public sealed class MissionCreateWindowView
     }
 
     /// <summary>
-    /// Reports whether the current workflow pane contains the given editable control.
-    /// Empty artwork and personnel slots remain available in their pane.
-    /// </summary>
-    /// <param name="control">The control from this window's layout regions.</param>
-    /// <returns>Whether the region belongs on the visible pane.</returns>
-    public bool IsRegionVisible(RectTransform control)
-    {
-        if (control == dropdownRoot)
-            return dropdownRoot.gameObject.activeInHierarchy;
-        if (control.IsChildOf(missionSelectionRoot))
-            return missionSelectionRoot.gameObject.activeSelf;
-        return !control.IsChildOf(personnelRoot) || personnelRoot.gameObject.activeSelf;
-    }
-
-    /// <summary>
     /// Occurs when a cancel request is raised.
     /// </summary>
     internal event Action<MissionCreateWindowView> CancelRequested;
@@ -374,6 +359,21 @@ public sealed class MissionCreateWindowView
             "Application/Strategy/UI/Windows/ui_strategyview_construction_ok_button_disabled"
         );
         VerifyContentReferences();
+    }
+
+    /// <summary>
+    /// Reports whether the current workflow pane contains the given editable control.
+    /// Empty artwork and personnel slots remain available in their pane.
+    /// </summary>
+    /// <param name="control">The control from this window's layout regions.</param>
+    /// <returns>Whether the region belongs on the visible pane.</returns>
+    public bool IsRegionVisible(RectTransform control)
+    {
+        if (control == dropdownRoot)
+            return dropdownRoot.gameObject.activeInHierarchy;
+        if (control.IsChildOf(missionSelectionRoot))
+            return missionSelectionRoot.gameObject.activeSelf;
+        return !control.IsChildOf(personnelRoot) || personnelRoot.gameObject.activeSelf;
     }
 
     /// <summary>

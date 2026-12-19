@@ -4674,7 +4674,6 @@ namespace Rebellion.Tests.ContentEditor.UI
         [TestCase(ContentEditorContentSections.FinderCategory, "Finder", "ResultsArea")]
         [TestCase("Status window", "Status", "TextArea")]
         [TestCase("Missions", "Missions", "MissionListArea")]
-        [TestCase("Missions", "Missions", "CaptionArea")]
         [TestCase(
             ContentEditorContentSections.MissionCreateCategory,
             "MissionCreate",
@@ -5744,6 +5743,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(elements.captionText.text, Is.EqualTo("Shipyard tab area"));
         }
 
+        [TestCase("Missions", "Missions")]
         [TestCase("Fleet window", "Fleet")]
         [TestCase(ContentEditorContentSections.FacilitiesCategory, "Facility")]
         public void Render_WindowTitle_MovesTheSharedHeaderWithoutChangingTheFactionTheme(

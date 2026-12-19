@@ -225,8 +225,6 @@ public class StatusWindowLayout
 [PersistableObject]
 public class MissionsWindowLayout
 {
-    public SourceRectLayout TitleArea { get; set; }
-    public SourceRectLayout CaptionArea { get; set; }
     public SourceRectLayout MissionListArea { get; set; }
     public SourceRectLayout ParticipantListArea { get; set; }
     public SourceRectLayout TargetImageArea { get; set; }
