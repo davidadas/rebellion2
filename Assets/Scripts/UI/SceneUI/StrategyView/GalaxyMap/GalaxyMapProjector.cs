@@ -11,7 +11,7 @@ using Point = global::System.Drawing.Point;
 /// </summary>
 public sealed class GalaxyMapProjector
 {
-    private static readonly Vector2Int _planetMarkerCenterOffset = new Vector2Int(8, 8);
+    internal static readonly Vector2Int PlanetMarkerCenterOffset = new Vector2Int(8, 8);
 
     private const int _defaultMarkerIndex = 0;
     private static readonly Color _dimmedBackgroundColor = new Color(0.5f, 0.5f, 0.5f, 1f);
@@ -38,6 +38,7 @@ public sealed class GalaxyMapProjector
     /// <param name="waypointPlan">The active uncommitted waypoint plan, or null.</param>
     /// <param name="selectedFleetInstanceIds">The fleets selected in open strategy windows.</param>
     /// <param name="spotlightPlanetInstanceId">The transiently emphasized planet, or null.</param>
+    /// <param name="transits">The current faction-visible journeys.</param>
     /// <returns>The complete immutable map presentation.</returns>
     public GalaxyMapRenderData Project(
         IReadOnlyList<GalaxyMapSector> sectors,
@@ -47,7 +48,8 @@ public sealed class GalaxyMapProjector
         StrategyBriefingMapPresentation briefing = null,
         StrategyWindowTargetingSource waypointPlan = null,
         IReadOnlyCollection<string> selectedFleetInstanceIds = null,
-        string spotlightPlanetInstanceId = null
+        string spotlightPlanetInstanceId = null,
+        IReadOnlyList<MapTransitRenderData> transits = null
     )
     {
         UIContext context = GetRequiredContext();
@@ -86,8 +88,120 @@ public sealed class GalaxyMapProjector
                 waypointPlan,
                 selectedFleetInstanceIds,
                 filterMode == GalacticInformationFilterMode.FleetWaypoints
-            )
+            ),
+            briefing == null ? transits : null
         );
+    }
+
+    /// <summary>
+    /// Projects one shared set of journeys from the faction view, never the live galaxy.
+    /// </summary>
+    /// <param name="planets">The faction snapshot indexed by planet identifier.</param>
+    /// <param name="playerFactionId">The viewing faction.</param>
+    /// <param name="currentTick">The snapshot's simulation tick.</param>
+    /// <returns>The visible moving units, including passengers and cargo.</returns>
+    internal IReadOnlyList<MapTransitRenderData> ProjectTransits(
+        IReadOnlyDictionary<string, GalaxyMapPlanet> planets,
+        string playerFactionId,
+        int currentTick
+    )
+    {
+        UIContext context = GetRequiredContext();
+        List<MapTransitRenderData> transits = new();
+        HashSet<string> seen = new(StringComparer.Ordinal);
+        foreach (GalaxyMapPlanet source in planets.Values)
+        {
+            foreach (IMovable unit in source.Planet.GetChildren<IMovable>(recursive: true))
+            {
+                MovementState movement = unit.GetTransitMovement();
+                if (
+                    movement == null
+                    || movement.IsComplete()
+                    || string.IsNullOrEmpty(unit.OwnerInstanceID)
+                    || (!movement.IsObservation && unit.OwnerInstanceID != playerFactionId)
+                )
+                    continue;
+
+                string destinationId =
+                    movement.NextLeg?.DestinationPlanetInstanceID
+                    ?? movement.DestinationPlanetInstanceID;
+                if (
+                    string.IsNullOrEmpty(destinationId)
+                    || !planets.TryGetValue(destinationId, out GalaxyMapPlanet destination)
+                    || (movement.IsObservation && destination.Planet.IsUnexploredView)
+                )
+                    continue;
+
+                Point end = destination.Planet.GetPosition();
+                if (movement.IsObservation && movement.ObservedAtTick.HasValue)
+                {
+                    long age = (long)currentTick - movement.ObservedAtTick.Value;
+                    if (age < 0 || age >= movement.TicksRemaining())
+                        continue;
+                    if (age > 0)
+                    {
+                        movement = movement.CreateCopy();
+                        movement.Advance((int)age, end);
+                    }
+                }
+
+                if (!seen.Add(unit.InstanceID))
+                    continue;
+                FactionTheme theme = context.GetTheme(unit.OwnerInstanceID);
+                string path = GetTransitIconPath(theme, unit);
+                Texture2D icon = context.GetAlphaTintedTexture(path, Color.white);
+                transits.Add(
+                    new MapTransitRenderData(
+                        new Vector2Int(movement.CurrentPositionX, movement.CurrentPositionY),
+                        new Vector2Int(end.X, end.Y),
+                        theme.GetPrimaryColor(),
+                        icon,
+                        context.GetTextureContentBounds(icon),
+                        movement.NextLeg is MovementLeg leg
+                            ? new Vector2Int(leg.OriginPositionX, leg.OriginPositionY)
+                            : null,
+                        GetTransitType(unit)
+                    )
+                );
+            }
+        }
+        return transits.AsReadOnly();
+    }
+
+    /// <summary>
+    /// Identifies the independent filter for a movable unit.
+    /// </summary>
+    private static MapTransitType GetTransitType(IMovable unit) =>
+        unit switch
+        {
+            Fleet => MapTransitType.Fleet,
+            CapitalShip => MapTransitType.CapitalShip,
+            Starfighter => MapTransitType.Starfighter,
+            Officer => MapTransitType.Officer,
+            SpecialForces => MapTransitType.SpecialForces,
+            Regiment => MapTransitType.Regiment,
+            Building => MapTransitType.Building,
+            _ => MapTransitType.None,
+        };
+
+    /// <summary>
+    /// Maps unit types to compact faction artwork independently of route geometry.
+    /// </summary>
+    /// <param name="theme">The travelling unit's faction theme.</param>
+    /// <param name="unit">The projected unit.</param>
+    /// <returns>The normal planet overlay address for this unit type.</returns>
+    private static string GetTransitIconPath(FactionTheme theme, IMovable unit)
+    {
+        PlanetIcon icon = unit switch
+        {
+            Fleet or CapitalShip or Starfighter => PlanetIcon.Fleet,
+            Officer or SpecialForces => PlanetIcon.Mission,
+            Regiment => PlanetIcon.Defense,
+            Building building when building.IsDefenseFacility() => PlanetIcon.Defense,
+            Building => PlanetIcon.Facility,
+            _ => PlanetIcon.None,
+        };
+        return PlanetSectorWindowProjector.GetOverlayImagePath(theme, icon, false);
     }
 
     /// <summary>
@@ -137,7 +251,7 @@ public sealed class GalaxyMapProjector
 
         Vector2Int origin =
             new Vector2Int(route.OriginPosition.X, route.OriginPosition.Y)
-            + _planetMarkerCenterOffset;
+            + PlanetMarkerCenterOffset;
         List<GalaxyMapWaypointRenderData> waypoints = new List<GalaxyMapWaypointRenderData>();
         foreach (FleetWaypointRouteStop stop in route.Stops)
         {
@@ -145,7 +259,7 @@ public sealed class GalaxyMapProjector
             waypoints.Add(
                 new GalaxyMapWaypointRenderData(
                     stop.Order,
-                    new Vector2Int(position.X, position.Y) + _planetMarkerCenterOffset
+                    new Vector2Int(position.X, position.Y) + PlanetMarkerCenterOffset
                 )
             );
         }

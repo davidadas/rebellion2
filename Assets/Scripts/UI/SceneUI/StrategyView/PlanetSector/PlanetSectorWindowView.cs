@@ -56,6 +56,7 @@ public sealed class PlanetSectorWindowView : MonoBehaviour
     private PlanetSectorStatusBar hoveredStatusBar;
     private PlanetSectorPlanetView hoveredStatusBarView;
     private WaypointRouteOverlay waypointOverlay;
+    private MapTransitOverlay transitOverlay;
     private Color? authoredBackgroundColor;
     private Vector2? authoredSwapPosition;
     private Vector2? authoredClosePosition;
@@ -214,6 +215,20 @@ public sealed class PlanetSectorWindowView : MonoBehaviour
         for (int index = data.Planets.Count; index < planetViews.Count; index++)
             planetViews[index].gameObject.SetActive(false);
         RenderWaypointRoutes(data.WaypointSegments, data.Waypoints);
+        transitOverlay ??= new MapTransitOverlay(planetsRoot);
+        Vector2Int halfPlanet =
+            UILayout.GetSourceRect(planetPrefab.PlanetArtworkTransform).size / 2;
+        transitOverlay.Render(
+            data.Transits,
+            position =>
+                ProjectPlanetPosition(
+                    position - data.SectorOrigin,
+                    windowBounds.width,
+                    windowBounds.height
+                ) + halfPlanet,
+            GetPlanetAreaSourceRect(),
+            14
+        );
         waypointOverlay.SetPresentationOrder();
         gameObject.SetActive(true);
     }

@@ -55,6 +55,104 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.GalaxyMap
         }
 
         [Test]
+        public void Render_SharedTransit_ShowsSeparateCroppedIconsAndOneClickThroughLine()
+        {
+            MapTransitRenderData transit = new(
+                new Vector2Int(100, 50),
+                new Vector2Int(200, 50),
+                Color.cyan,
+                _starTexture,
+                new RectInt(0, 0, 30, 15)
+            );
+            MapTransitRenderData opposingTransit = new(
+                transit.Position,
+                transit.Destination,
+                Color.red,
+                _starTexture,
+                transit.IconBounds
+            );
+            _view.Render(
+                new GalaxyMapRenderData(
+                    _backgroundTexture,
+                    new RectInt(49, 26, 777, 392),
+                    Color.white,
+                    default,
+                    null,
+                    transits: new[] { transit, opposingTransit }
+                )
+            );
+            Transform root = _view.PlanetSectorClusters;
+            Image line = root.Find("TransitLines").GetComponentsInChildren<Image>(true).Single();
+            Assert.AreEqual(new Vector2(108, -58), line.rectTransform.anchoredPosition);
+            Assert.AreEqual(new Vector2(100, 0.5f), line.rectTransform.sizeDelta);
+            Assert.AreEqual(new Color(0.8f, 0.8f, 0.8f, 0.65f), line.color);
+            Assert.IsFalse(line.raycastTarget);
+            RawImage[] icons = root.Find("TransitIcons").GetComponentsInChildren<RawImage>(true);
+            Assert.AreEqual(2, icons.Length);
+            Assert.AreEqual(Color.cyan, icons[0].color);
+            Assert.AreEqual(Color.red, icons[1].color);
+            Assert.IsTrue(icons.All(icon => !icon.raycastTarget));
+            Assert.AreEqual(new Vector2(10, 5), icons[0].rectTransform.sizeDelta);
+            Assert.AreNotEqual(
+                icons[0].rectTransform.anchoredPosition,
+                icons[1].rectTransform.anchoredPosition
+            );
+
+            _view.Render(CreateMap(Array.Empty<GalaxyMapClusterRenderData>(), string.Empty));
+            Assert.IsFalse(line.gameObject.activeSelf);
+            Assert.IsTrue(icons.All(icon => !icon.gameObject.activeSelf));
+        }
+
+        [Test]
+        public void Render_SectorWindows_SubtractsOverlappingBoundsAndUpdatesAfterMove()
+        {
+            MapTransitRenderData transit = new(
+                new Vector2Int(100, 50),
+                new Vector2Int(200, 50),
+                Color.cyan,
+                _starTexture,
+                new RectInt(0, 0, 30, 15)
+            );
+            GalaxyMapRenderData map = new(
+                _backgroundTexture,
+                new RectInt(49, 26, 777, 392),
+                Color.white,
+                default,
+                null,
+                transits: new[] { transit }
+            );
+            _view.Render(
+                map,
+                new[]
+                {
+                    new RectInt(49 + 128, 26 + 48, 20, 20),
+                    new RectInt(49 + 138, 26 + 48, 20, 20),
+                    new RectInt(49 + 178, 26 + 48, 10, 20),
+                }
+            );
+            Transform root = _view.PlanetSectorClusters;
+            Image[] lines = root.Find("TransitLines")
+                .GetComponentsInChildren<Image>(true)
+                .Where(line => line.gameObject.activeSelf)
+                .ToArray();
+            CollectionAssert.AreEqual(
+                new[] { 108f, 158f, 188f },
+                lines.Select(line => line.rectTransform.anchoredPosition.x)
+            );
+            CollectionAssert.AreEqual(
+                new[] { 20f, 20f, 20f },
+                lines.Select(line => line.rectTransform.sizeDelta.x)
+            );
+            Assert.IsTrue(root.Find("TransitIcons").GetComponentInChildren<RawImage>().enabled);
+
+            _view.Render(map, new[] { new RectInt(49 + 90, 26 + 40, 130, 40) });
+            Assert.IsFalse(lines.Any(line => line.gameObject.activeSelf));
+            _view.Render(map, Array.Empty<RectInt>());
+            Assert.IsTrue(lines[0].gameObject.activeSelf);
+            Assert.AreEqual(100f, lines[0].rectTransform.sizeDelta.x);
+        }
+
+        [Test]
         public void Render_CompleteMap_AppliesBackgroundFilterLabelAndClusters()
         {
             GalaxyMapRenderData data = CreateMap(

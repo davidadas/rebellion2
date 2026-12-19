@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Linq;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
 using Rebellion.Gameplay;
@@ -52,12 +53,18 @@ public sealed class GalaxyMapController
     private string hoveredSectorInstanceId;
     private string playerFactionId = string.Empty;
     private string spotlightPlanetInstanceId;
+    private IReadOnlyList<MapTransitRenderData> allTransits = Array.Empty<MapTransitRenderData>();
 
     public string PlayerFactionId => playerFactionId;
 
     public IReadOnlyList<GalaxyMapSector> Sectors => readOnlySectors;
 
     public GalaxyMap VisibleGalaxyMap => visibleGalaxyMap;
+
+    internal IReadOnlyList<MapTransitRenderData> Transits { get; private set; } =
+        Array.Empty<MapTransitRenderData>();
+
+    internal MapTransitType VisibleTransitTypes { get; private set; } = MapTransitType.All;
 
     /// <summary>
     /// Creates a galaxy-map controller backed by the current strategy UI context.
@@ -106,7 +113,8 @@ public sealed class GalaxyMapController
     /// </summary>
     /// <param name="playerFaction">The faction whose permitted view is rendered.</param>
     /// <param name="queries">The faction-filtered snapshot queries.</param>
-    public void RebuildSnapshot(Faction playerFaction, FogOfWarQueries queries)
+    /// <param name="currentTick">The simulation tick of this faction snapshot.</param>
+    public void RebuildSnapshot(Faction playerFaction, FogOfWarQueries queries, int currentTick)
     {
         if (queries == null)
             throw new ArgumentNullException(nameof(queries));
@@ -132,7 +140,34 @@ public sealed class GalaxyMapController
         }
 
         RebuildDomainLookups(sectors);
+        allTransits = projector.ProjectTransits(planetsByInstanceId, playerFactionId, currentTick);
+        FilterTransits();
         ReconcileHoveredSector();
+    }
+
+    /// <summary>
+    /// Toggles one unit category without changing the faction snapshot.
+    /// </summary>
+    internal void ToggleTransitType(MapTransitType type)
+    {
+        int value = (int)type;
+        if (value <= 0 || (value & (value - 1)) != 0 || (type & MapTransitType.All) != type)
+            throw new ArgumentOutOfRangeException(nameof(type));
+
+        VisibleTransitTypes ^= type;
+        FilterTransits();
+        actions.RequestGalaxyMapRender();
+    }
+
+    private void FilterTransits()
+    {
+        Transits = Array.AsReadOnly(
+            allTransits
+                .Where(transit =>
+                    transit.Type == MapTransitType.None || (VisibleTransitTypes & transit.Type) != 0
+                )
+                .ToArray()
+        );
     }
 
     /// <summary>
@@ -143,12 +178,14 @@ public sealed class GalaxyMapController
     /// <param name="filterMode">The active galactic-information filter.</param>
     /// <param name="waypointPlan">The active uncommitted waypoint plan, or null.</param>
     /// <param name="selectedFleetInstanceIds">The fleets selected in open strategy windows.</param>
+    /// <param name="sectorWindowBounds">Open sector-window bounds in strategy source coordinates.</param>
     public void Render(
         IReadOnlyList<GalaxyMapSector> sectors,
         string playerFactionId,
         GalacticInformationFilterMode filterMode,
         StrategyWindowTargetingSource waypointPlan = null,
-        IReadOnlyCollection<string> selectedFleetInstanceIds = null
+        IReadOnlyCollection<string> selectedFleetInstanceIds = null,
+        IReadOnlyList<RectInt> sectorWindowBounds = null
     )
     {
         RebuildDomainLookups(sectors);
@@ -162,8 +199,10 @@ public sealed class GalaxyMapController
                     briefingPresentation,
                     waypointPlan,
                     selectedFleetInstanceIds,
-                    spotlightPlanetInstanceId
-                )
+                    spotlightPlanetInstanceId,
+                    Transits
+                ),
+                sectorWindowBounds
             );
     }
 

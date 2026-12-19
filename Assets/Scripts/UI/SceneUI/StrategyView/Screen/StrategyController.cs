@@ -395,6 +395,7 @@ public sealed class StrategyController
         galaxyMapController = new GalaxyMapController(() => uiContext, GetQuickOpenMapItems);
         galaxyMapController.Initialize(this);
         galaxyMapController.BindView(galaxyMap);
+        strategyHud.ConfigureTransitFilters(galaxyMapController.ToggleTransitType);
         contextMenuController = new ContextMenuController();
         idleBarController = new IdleBarController(
             () => galaxyMapController?.VisibleGalaxyMap,
@@ -1620,12 +1621,13 @@ public sealed class StrategyController
     {
         galaxyMapController.RebuildSnapshot(
             session.Game.GetPlayerFaction(),
-            session.GetService<FogOfWarQueries>()
+            session.GetService<FogOfWarQueries>(),
+            session.Game.CurrentTick
         );
         bookmarkController.ReconcilePlanets(Sectors);
         statusWindowController.ReconcileWindows(Sectors);
         ReconcilePlanetWindows();
-        planetSectorWindowController.ReconcileWindows(Sectors);
+        planetSectorWindowController.ReconcileWindows(Sectors, galaxyMapController.Transits);
         messagesWindowController.ReconcileWindows();
         finderWindowController.ReconcileWindows();
     }
@@ -1743,6 +1745,7 @@ public sealed class StrategyController
         fleetWindowController.RenderWindows();
         defenseWindowController.RenderWindows();
         missionsWindowController.RenderWindows();
+        planetSectorWindowController.SetTransits(galaxyMapController.Transits);
         planetSectorWindowController.RenderWindows();
     }
 
@@ -1861,13 +1864,26 @@ public sealed class StrategyController
         if (galaxyMapController == null)
             return;
 
+        strategyHud.RenderTransitFilters(
+            uiContext,
+            galaxyMapController.VisibleTransitTypes,
+            !briefingActive
+        );
         galaxyMapController.Render(
             Sectors,
             PlayerFactionId,
             galacticInformationDisplayController?.FilterMode
                 ?? GalacticInformationFilterMode.DisplayOff,
             GetActiveWaypointPlan(),
-            GetSelectedFleetInstanceIds()
+            GetSelectedFleetInstanceIds(),
+            strategyWindowManager
+                .Windows.Where(window =>
+                    window != null
+                    && window.gameObject.activeInHierarchy
+                    && strategyWindowManager.TryGetWindowView(window, out PlanetSectorWindowView _)
+                )
+                .Select(window => window.Bounds)
+                .ToArray()
         );
     }
 
@@ -2043,6 +2059,7 @@ public sealed class StrategyController
     private void HandleWindowsChanged()
     {
         RefreshChatVisibility();
+        MarkDirty();
         if (!restoringWindows)
             windowStateDirty = true;
     }

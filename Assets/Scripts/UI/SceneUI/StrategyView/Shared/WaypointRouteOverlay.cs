@@ -91,7 +91,11 @@ internal sealed class WaypointRouteOverlay
     {
         int lineCount = lineData?.Count ?? 0;
         for (int index = 0; index < lineCount; index++)
-            RenderLine(GetOrCreateLine(index), lineData[index]);
+            RenderLine(
+                GetOrCreateGraphic(_lines, _lineLayer, "WaypointLine", index),
+                lineData[index].Start,
+                lineData[index].End
+            );
         HideUnused(_lines, lineCount);
 
         int markerCount = markerData?.Count ?? 0;
@@ -118,7 +122,7 @@ internal sealed class WaypointRouteOverlay
     /// <param name="parent">The map root that owns the layer.</param>
     /// <param name="name">The layer object name.</param>
     /// <returns>The created layer.</returns>
-    private static RectTransform CreateLayer(RectTransform parent, string name)
+    internal static RectTransform CreateLayer(RectTransform parent, string name)
     {
         GameObject layerObject = new GameObject(name, typeof(RectTransform));
         RectTransform layer = layerObject.GetComponent<RectTransform>();
@@ -132,29 +136,37 @@ internal sealed class WaypointRouteOverlay
     }
 
     /// <summary>
-    /// Gets or creates one pooled white route line.
+    /// Gets or creates a non-interactive route graphic in display order.
     /// </summary>
+    /// <typeparam name="T">The graphic component to pool.</typeparam>
+    /// <param name="pool">The graphics belonging to this layer.</param>
+    /// <param name="layer">The parent map layer.</param>
+    /// <param name="name">The graphic name prefix.</param>
     /// <param name="index">The requested pool index.</param>
-    /// <returns>The reusable route line.</returns>
-    private Image GetOrCreateLine(int index)
+    /// <returns>The reusable graphic.</returns>
+    internal static T GetOrCreateGraphic<T>(
+        List<T> pool,
+        RectTransform layer,
+        string name,
+        int index
+    )
+        where T : Graphic
     {
-        int missingCount = index - _lines.Count + 1;
-        for (int missingIndex = 0; missingIndex < missingCount; missingIndex++)
+        while (index >= pool.Count)
         {
-            GameObject lineObject = new GameObject(
-                $"WaypointLine{_lines.Count + 1}",
+            GameObject item = new GameObject(
+                $"{name}{pool.Count + 1}",
                 typeof(RectTransform),
                 typeof(CanvasRenderer),
-                typeof(Image)
+                typeof(T)
             );
-            lineObject.transform.SetParent(_lineLayer, false);
-            Image line = lineObject.GetComponent<Image>();
-            line.color = Color.white;
-            line.raycastTarget = false;
-            _lines.Add(line);
+            item.transform.SetParent(layer, false);
+            T graphic = item.GetComponent<T>();
+            graphic.raycastTarget = false;
+            pool.Add(graphic);
         }
 
-        return _lines[index];
+        return pool[index];
     }
 
     /// <summary>
@@ -202,16 +214,23 @@ internal sealed class WaypointRouteOverlay
     /// Places and rotates one line between two source-space coordinates.
     /// </summary>
     /// <param name="line">The line to position.</param>
-    /// <param name="data">The source-space line endpoints.</param>
-    private static void RenderLine(Image line, WaypointRouteLineRenderData data)
+    /// <param name="start">The source-space line start.</param>
+    /// <param name="end">The source-space line end.</param>
+    /// <param name="thickness">The line width in source-space units.</param>
+    internal static void RenderLine(
+        Image line,
+        Vector2 start,
+        Vector2 end,
+        float thickness = _lineThickness
+    )
     {
-        Vector2 delta = new Vector2(data.End.x - data.Start.x, data.End.y - data.Start.y);
+        Vector2 delta = end - start;
         RectTransform rect = line.rectTransform;
         rect.anchorMin = new Vector2(0f, 1f);
         rect.anchorMax = new Vector2(0f, 1f);
         rect.pivot = new Vector2(0f, 0.5f);
-        rect.anchoredPosition = new Vector2(data.Start.x, -data.Start.y);
-        rect.sizeDelta = new Vector2(delta.magnitude, _lineThickness);
+        rect.anchoredPosition = new Vector2(start.x, -start.y);
+        rect.sizeDelta = new Vector2(delta.magnitude, thickness);
         rect.localEulerAngles = new Vector3(0f, 0f, -Mathf.Atan2(delta.y, delta.x) * Mathf.Rad2Deg);
         line.gameObject.SetActive(delta.sqrMagnitude > 0f);
     }
@@ -244,7 +263,7 @@ internal sealed class WaypointRouteOverlay
     /// </summary>
     /// <param name="images">The pooled images.</param>
     /// <param name="usedCount">The number of active entries.</param>
-    private static void HideUnused(List<Image> images, int usedCount)
+    internal static void HideUnused(IReadOnlyList<Graphic> images, int usedCount)
     {
         for (int index = usedCount; index < images.Count; index++)
             images[index].gameObject.SetActive(false);

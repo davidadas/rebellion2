@@ -151,6 +151,7 @@ public sealed class StrategyHudView : MonoBehaviour
     /// </summary>
     private void Update()
     {
+        transitFilters?.Advance();
         if (
             hoveredResourceBreakdownIndex >= 0
             && !resourceBreakdownPanels[hoveredResourceBreakdownIndex].gameObject.activeSelf
@@ -164,8 +165,21 @@ public sealed class StrategyHudView : MonoBehaviour
     /// </summary>
     private void OnDestroy()
     {
+        transitFilters?.Destroy();
         UnbindEvents();
         Destroyed?.Invoke(this);
+    }
+
+    private TransitFilterBar transitFilters;
+
+    internal void ConfigureTransitFilters(Action<MapTransitType> toggle)
+    {
+        transitFilters ??= new TransitFilterBar((RectTransform)transform, toggle);
+    }
+
+    internal void RenderTransitFilters(UIContext context, MapTransitType visible, bool active)
+    {
+        transitFilters?.Render(context, visible, active);
     }
 
     /// <summary>

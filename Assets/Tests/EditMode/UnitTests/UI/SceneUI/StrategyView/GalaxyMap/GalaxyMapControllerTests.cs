@@ -8,6 +8,7 @@ using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.UI;
 using GalaxyPlanetSector = Rebellion.Game.Galaxy.PlanetSector;
 
 namespace Rebellion.Tests.UI.SceneUI.StrategyView.GalaxyMap
@@ -68,6 +69,65 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.GalaxyMap
         public void Constructor_NullContextProvider_ThrowsArgumentNullException()
         {
             Assert.Throws<ArgumentNullException>(() => new GalaxyMapController(null));
+        }
+
+        [Test]
+        public void TransitFilters_ButtonsToggleEachCategoryIndependentlyAndRestoreIt()
+        {
+            StrategyHudView hud = _rootObject.GetComponentInChildren<StrategyHudView>(true);
+            hud.ConfigureTransitFilters(_controller.ToggleTransitType);
+            foreach (
+                MapTransitType type in new[]
+                {
+                    MapTransitType.Fleet,
+                    MapTransitType.CapitalShip,
+                    MapTransitType.Starfighter,
+                    MapTransitType.Officer,
+                    MapTransitType.SpecialForces,
+                    MapTransitType.Regiment,
+                    MapTransitType.Building,
+                }
+            )
+            {
+                Button button = hud
+                    .transform.Find($"TransitFilters/TransitFilter-{type}")
+                    .GetComponent<Button>();
+                button.onClick.Invoke();
+                Assert.AreEqual(MapTransitType.All & ~type, _controller.VisibleTransitTypes);
+                button.onClick.Invoke();
+                Assert.AreEqual(MapTransitType.All, _controller.VisibleTransitTypes);
+            }
+            Assert.Throws<ArgumentOutOfRangeException>(() =>
+                _controller.ToggleTransitType(MapTransitType.All)
+            );
+        }
+
+        [Test]
+        public void TransitFilters_AvoidBothFactionsDroidHitAreas()
+        {
+            StrategyHudView hud = _rootObject.GetComponentInChildren<StrategyHudView>(true);
+            hud.ConfigureTransitFilters(_controller.ToggleTransitType);
+            RectTransform bar = (RectTransform)hud.transform.Find("TransitFilters");
+            RectInt barBounds = UILayout.GetSourceRect(bar);
+            FactionThemeLibrary themes = TestContent.CreateThemeLibrary();
+            foreach (string factionId in new[] { "FNALL1", "FNEMP1" })
+            {
+                SourceRectLayout layout = themes
+                    .GetTheme(factionId)
+                    .StrategyAdvisor.DroidSourceLayout;
+                RectInt advisor = new(layout.X, layout.Y, layout.Width, layout.Height);
+                foreach (Button button in bar.GetComponentsInChildren<Button>())
+                {
+                    RectInt local = UILayout.GetSourceRect((RectTransform)button.transform);
+                    RectInt bounds = new(
+                        barBounds.x + local.x,
+                        barBounds.y + local.y,
+                        local.width,
+                        local.height
+                    );
+                    Assert.IsFalse(bounds.Overlaps(advisor), $"{button.name} overlaps {factionId}");
+                }
+            }
         }
 
         [Test]

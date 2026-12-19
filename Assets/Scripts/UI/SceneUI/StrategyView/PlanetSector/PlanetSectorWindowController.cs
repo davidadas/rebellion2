@@ -79,6 +79,7 @@ public sealed class PlanetSectorWindowController
     private readonly StrategyFleetCommandController fleetCommandController;
     private readonly Action markDirty;
     private readonly PlanetSectorWindowProjector projector;
+    private IReadOnlyList<MapTransitRenderData> transits;
     private readonly PlanetSectorWindowLayout windowLayout;
     private readonly Dictionary<PlanetSectorWindowView, PlanetSectorWindowSession> sessions =
         new Dictionary<PlanetSectorWindowView, PlanetSectorWindowSession>();
@@ -322,8 +323,13 @@ public sealed class PlanetSectorWindowController
     /// Rebinds planet-sector sessions to a refreshed galaxy snapshot.
     /// </summary>
     /// <param name="sectors">The refreshed visible sectors.</param>
-    public void ReconcileWindows(IReadOnlyList<GalaxyMapSector> sectors)
+    /// <param name="visibleTransits">The shared journeys from the same faction snapshot.</param>
+    public void ReconcileWindows(
+        IReadOnlyList<GalaxyMapSector> sectors,
+        IReadOnlyList<MapTransitRenderData> visibleTransits = null
+    )
     {
+        transits = visibleTransits;
         if (sectors == null)
             return;
 
@@ -339,6 +345,14 @@ public sealed class PlanetSectorWindowController
             if (sector != null)
                 session.ReconcileSector(sector);
         }
+    }
+
+    /// <summary>
+    /// Updates the shared journeys when the player changes transit filters.
+    /// </summary>
+    internal void SetTransits(IReadOnlyList<MapTransitRenderData> visibleTransits)
+    {
+        transits = visibleTransits;
     }
 
     /// <summary>
@@ -471,7 +485,8 @@ public sealed class PlanetSectorWindowController
                 filterMode == GalacticInformationFilterMode.FleetWaypoints,
                 filterMode,
                 getSectors(),
-                GetMissionDropPlanetInstanceId(session)
+                GetMissionDropPlanetInstanceId(session),
+                transits
             )
         );
     }

@@ -33,6 +33,7 @@ public sealed class GalaxyMapView : MonoBehaviour
         StringComparer.Ordinal
     );
     private WaypointRouteOverlay waypointOverlay;
+    private MapTransitOverlay transitOverlay;
 
     /// <summary>
     /// Raised when Unity destroys the authored galaxy-map view.
@@ -85,7 +86,8 @@ public sealed class GalaxyMapView : MonoBehaviour
     /// Applies a complete immutable galaxy-map presentation snapshot.
     /// </summary>
     /// <param name="data">The galaxy-map presentation snapshot.</param>
-    public void Render(GalaxyMapRenderData data)
+    /// <param name="sectorWindowBounds">Open sector-window bounds in strategy source coordinates.</param>
+    public void Render(GalaxyMapRenderData data, IReadOnlyList<RectInt> sectorWindowBounds = null)
     {
         if (data == null)
             throw new ArgumentNullException(nameof(data));
@@ -95,6 +97,27 @@ public sealed class GalaxyMapView : MonoBehaviour
         RenderBackground(data.BackgroundTexture, data.BackgroundBounds, data.BackgroundColor);
         RenderWaypointRoutes(data.WaypointRoutes);
         RenderClusters(data.Clusters);
+        RectInt mapBounds = UILayout.GetSourceRect(planetSectorClusters);
+        List<Rect> occlusions = new();
+        foreach (RectInt window in sectorWindowBounds ?? Array.Empty<RectInt>())
+        {
+            occlusions.Add(
+                new Rect(
+                    window.x - mapBounds.x,
+                    window.y - mapBounds.y,
+                    window.width,
+                    window.height
+                )
+            );
+        }
+        transitOverlay ??= new MapTransitOverlay(planetSectorClusters);
+        transitOverlay.Render(
+            data.Transits,
+            position => position + GalaxyMapProjector.PlanetMarkerCenterOffset,
+            new Rect(Vector2.zero, planetSectorClusters.rect.size),
+            10,
+            occlusions
+        );
         waypointOverlay.SetPresentationOrder();
         RenderActiveFilterLabel(data.ActiveFilterLabel);
     }

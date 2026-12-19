@@ -4,6 +4,7 @@ using System.Linq;
 using NUnit.Framework;
 using Rebellion.Game;
 using Rebellion.Game.Factions;
+using Rebellion.Game.FogOfWar;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
@@ -59,6 +60,243 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.GalaxyMap
         public void Constructor_NullContextProvider_ThrowsArgumentNullException()
         {
             Assert.Throws<ArgumentNullException>(() => new GalaxyMapProjector(null));
+        }
+
+        [Test]
+        public void RebuildSnapshot_EspionageContact_FollowsReportedJourneyUntilEta()
+        {
+            GalaxyPlanetSector sector = CreateSector("sector", "Sector", 0, 0);
+            Planet destination = CreatePlanet("destination", _opposingFactionId, 80, 48);
+            _game.AttachNode(sector, _game.GetGalaxyMap());
+            _game.AttachNode(destination, sector);
+            Regiment regiment = new()
+            {
+                InstanceID = "regiment",
+                OwnerInstanceID = _opposingFactionId,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+                Movement = TestMovement.Create(
+                    transitTicks: 8,
+                    ticksElapsed: 2,
+                    currentPosition: new Point(20, 12),
+                    destinationPlanetInstanceID: destination.InstanceID
+                ),
+            };
+            _game.AttachNode(regiment, destination);
+            GalaxyMapController map = new(() => _uiContext);
+            FogOfWarQueries queries = new(_game);
+            Faction player = _game.GetPlayerFaction();
+            map.RebuildSnapshot(player, queries, 20);
+            Assert.IsEmpty(map.Transits);
+
+            new FogOfWarRecorder().RecordEspionageSnapshot(player, destination, sector, 20);
+            map.RebuildSnapshot(player, queries, 20);
+            Assert.AreEqual(new Vector2Int(20, 12), map.Transits.Single().Position);
+            regiment.Movement = null;
+            map.RebuildSnapshot(player, queries, 22);
+            MapTransitRenderData contact = map.Transits.Single();
+            Assert.AreEqual(new Vector2Int(40, 24), contact.Position);
+            Assert.AreEqual(new Vector2Int(80, 48), contact.Destination);
+            Assert.AreEqual(_uiContext.ResolveFactionColor(_opposingFactionId), contact.Color);
+            Assert.IsNotNull(contact.Icon);
+            map.RebuildSnapshot(player, queries, 25);
+            Assert.AreEqual(new Vector2Int(70, 42), map.Transits.Single().Position);
+            map.RebuildSnapshot(player, queries, 26);
+            Assert.IsEmpty(map.Transits);
+            Assert.IsNull(regiment.Movement);
+        }
+
+        [Test]
+        public void ProjectTransits_RedirectedReport_TurnsAtKnownEndpointWithoutMutatingReport()
+        {
+            GalaxyPlanetSector sector = CreateSector("sector", "Sector", 0, 0);
+            Planet destination = CreatePlanet("destination", _opposingFactionId, 40, 60);
+            MovementState report = TestMovement.Create(
+                transitTicks: 4,
+                destinationPlanetInstanceID: "turn",
+                isObservation: true,
+                observedAtTick: 10
+            );
+            report.Redirect(
+                new MovementLeg(6, new Point(40, 0), destination.InstanceID),
+                "turn",
+                null
+            );
+            destination.AddChild(
+                new Regiment
+                {
+                    InstanceID = "traveller",
+                    OwnerInstanceID = _opposingFactionId,
+                    Movement = report,
+                }
+            );
+            Dictionary<string, GalaxyMapPlanet> planets = new()
+            {
+                [destination.InstanceID] = new GalaxyMapPlanet(sector, destination, null),
+            };
+            MapTransitRenderData before = _projector
+                .ProjectTransits(planets, _playerFactionId, 12)
+                .Single();
+            Assert.AreEqual(new Vector2Int(20, 0), before.Position);
+            Assert.AreEqual(new Vector2Int(40, 0), before.Via);
+            MapTransitRenderData after = _projector
+                .ProjectTransits(planets, _playerFactionId, 17)
+                .Single();
+            Assert.AreEqual(new Vector2Int(40, 30), after.Position);
+            Assert.IsNull(after.Via);
+            Assert.IsEmpty(_projector.ProjectTransits(planets, _playerFactionId, 20));
+            Assert.IsNotNull(report.NextLeg);
+            Assert.AreEqual(0, report.TicksElapsed);
+        }
+
+        [Test]
+        public void ProjectTransits_EnemyMovement_RequiresObservationAndDoesNotAgeUndatedReports()
+        {
+            GalaxyPlanetSector sector = CreateSector("sector", "Sector", 0, 0);
+            Planet destination = CreatePlanet("destination", _opposingFactionId, 40, 60);
+            MovementState movement = TestMovement.Create(
+                transitTicks: 4,
+                currentPosition: new Point(10, 15),
+                destinationPlanetInstanceID: destination.InstanceID
+            );
+            destination.AddChild(
+                new Starfighter
+                {
+                    InstanceID = "fighter",
+                    OwnerInstanceID = _opposingFactionId,
+                    Movement = movement,
+                }
+            );
+            Dictionary<string, GalaxyMapPlanet> planets = new()
+            {
+                [destination.InstanceID] = new GalaxyMapPlanet(sector, destination, null),
+            };
+            Assert.IsEmpty(_projector.ProjectTransits(planets, _playerFactionId, 500));
+            movement.MarkObserved();
+            MapTransitRenderData contact = _projector
+                .ProjectTransits(planets, _playerFactionId, 500)
+                .Single();
+            Assert.AreEqual(new Vector2Int(10, 15), contact.Position);
+            Assert.IsNotNull(contact.Icon);
+        }
+
+        [Test]
+        public void RebuildSnapshot_OwnFleetAndCargo_UsesCarrierPositionAndUnitArtwork()
+        {
+            GalaxyPlanetSector sector = CreateSector("sector", "Sector", 0, 0);
+            Planet destination = CreatePlanet("destination", _playerFactionId, 100, 60);
+            destination.IsColonized = true;
+            destination.EnergyCapacity = 5;
+            _game.AttachNode(sector, _game.GetGalaxyMap());
+            _game.AttachNode(destination, sector);
+            GameFleet fleet = new(_playerFactionId, "Fleet")
+            {
+                Movement = TestMovement.Create(
+                    transitTicks: 10,
+                    currentPosition: new Point(17, 12),
+                    destinationPlanetInstanceID: destination.InstanceID
+                ),
+            };
+            _game.AttachNode(fleet, destination);
+            CapitalShip ship = new()
+            {
+                OwnerInstanceID = _playerFactionId,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+            };
+            _game.AttachNode(ship, fleet);
+            _game.AttachNode(
+                new Officer { OwnerInstanceID = _playerFactionId, InstanceID = "officer" },
+                ship
+            );
+            _game.AttachNode(
+                new Building
+                {
+                    OwnerInstanceID = _playerFactionId,
+                    BuildingType = BuildingType.Mine,
+                    ManufacturingStatus = ManufacturingStatus.Delivering,
+                    Movement = TestMovement.Create(
+                        transitTicks: 3,
+                        currentPosition: new Point(70, 12),
+                        destinationPlanetInstanceID: destination.InstanceID
+                    ),
+                },
+                destination
+            );
+            GalaxyMapController map = new(() => _uiContext);
+            map.RebuildSnapshot(_game.GetPlayerFaction(), new FogOfWarQueries(_game), 120);
+
+            Assert.AreEqual(4, map.Transits.Count);
+            CollectionAssert.AreEquivalent(
+                new[]
+                {
+                    MapTransitType.Fleet,
+                    MapTransitType.CapitalShip,
+                    MapTransitType.Officer,
+                    MapTransitType.Building,
+                },
+                map.Transits.Select(transit => transit.Type)
+            );
+            Assert.AreEqual(3, map.Transits.Count(t => t.Position == new Vector2Int(17, 12)));
+            Assert.AreEqual(3, map.Transits.Select(t => t.Icon).Distinct().Count());
+            Assert.IsTrue(
+                map.Transits.All(t => t.Color == _uiContext.ResolveFactionColor(_playerFactionId))
+            );
+            Assert.AreEqual(0, fleet.Movement.TicksElapsed);
+
+            map.Initialize(new TransitTestActions());
+            map.ToggleTransitType(MapTransitType.Officer);
+            Assert.AreEqual(3, map.Transits.Count);
+            Assert.IsFalse(map.Transits.Any(t => t.Type == MapTransitType.Officer));
+            map.RebuildSnapshot(_game.GetPlayerFaction(), new FogOfWarQueries(_game), 120);
+            Assert.AreEqual(3, map.Transits.Count);
+            map.ToggleTransitType(MapTransitType.Officer);
+            Assert.AreEqual(4, map.Transits.Count);
+        }
+
+        [Test]
+        public void ProjectTransits_SevenMovableKinds_RetainsIndependentTypes()
+        {
+            GalaxyPlanetSector sector = CreateSector("sector", "Sector", 0, 0);
+            Planet destination = CreatePlanet("destination", _playerFactionId, 100, 60);
+            destination.IsColonized = true;
+            destination.EnergyCapacity = 5;
+            IMovable[] units =
+            {
+                new GameFleet(_playerFactionId, "Fleet") { InstanceID = "fleet" },
+                new CapitalShip { OwnerInstanceID = _playerFactionId, InstanceID = "ship" },
+                new Starfighter { OwnerInstanceID = _playerFactionId, InstanceID = "fighter" },
+                new Officer { OwnerInstanceID = _playerFactionId, InstanceID = "officer" },
+                new SpecialForces { OwnerInstanceID = _playerFactionId, InstanceID = "special" },
+                new Regiment { OwnerInstanceID = _playerFactionId, InstanceID = "regiment" },
+                new Building { OwnerInstanceID = _playerFactionId, InstanceID = "building" },
+            };
+            foreach (IMovable unit in units)
+            {
+                unit.Movement = TestMovement.Create(
+                    transitTicks: 10,
+                    destinationPlanetInstanceID: destination.InstanceID
+                );
+                if (unit is CapitalShip)
+                    ((GameFleet)units[0]).AddChild(unit);
+                else
+                    destination.AddChild(unit);
+            }
+            Dictionary<string, GalaxyMapPlanet> planets = new()
+            {
+                [destination.InstanceID] = new GalaxyMapPlanet(sector, destination, null),
+            };
+            CollectionAssert.AreEquivalent(
+                new[]
+                {
+                    MapTransitType.Fleet,
+                    MapTransitType.CapitalShip,
+                    MapTransitType.Starfighter,
+                    MapTransitType.Officer,
+                    MapTransitType.SpecialForces,
+                    MapTransitType.Regiment,
+                    MapTransitType.Building,
+                },
+                _projector.ProjectTransits(planets, _playerFactionId, 0).Select(t => t.Type)
+            );
         }
 
         [Test]
@@ -1033,6 +1271,17 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.GalaxyMap
             Assert.AreEqual("small", large);
             Assert.AreEqual("small", extraLarge);
             Assert.IsNull(GalaxyMapProjector.GetPlanetIconPath(null, 0));
+        }
+
+        private sealed class TransitTestActions : IGalaxyMapActions
+        {
+            public void OpenPlanetSectorWindow(
+                GalaxyPlanetSector sector,
+                int sourceX,
+                int sourceY
+            ) { }
+
+            public void RequestGalaxyMapRender() { }
         }
 
         /// <summary>

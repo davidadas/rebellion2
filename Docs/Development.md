@@ -31,3 +31,20 @@ The Create Mission planet preview displays the full-resolution `PlanetIconPath`
 artwork inside a centered 37 × 37 layout area. A 37 × 37 icon fills the area
 at its native size. Higher-resolution replacements fit the same area, preserving
 their aspect ratio and point sampling.
+
+## Strategy map transit overlays
+
+The galaxy and sector maps share one set of journeys per faction snapshot. Friendly
+units use their current position, including movement inherited from a ship or fleet.
+Enemy markers use only observed movement. Dated reports advance on a copy until
+their reported ETA; undated reports stay at the recorded position. The overlay
+does not change intelligence, mission eligibility, or orders.
+
+`GalaxyMapProjector.GetTransitIconPath` selects the owning faction's normal planet
+overlay artwork. Change this mapping to specialize unit icons without changing
+either map. The renderer crops transparent padding, applies the faction color,
+and groups co-located icons over a thin light-gray line. The HUD's seven transit
+switches independently filter fleets, capital ships, starfighters, officers, special
+forces, troops, and buildings in both views without refreshing intelligence.
+Galaxy lines are hidden behind open sector windows. Sector windows clip each
+remaining leg to the map interior, including routes crossing between two offscreen points.
