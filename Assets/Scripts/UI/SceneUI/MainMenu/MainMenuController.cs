@@ -16,7 +16,6 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
 {
     private const string _creditsVideoPath = "Application/Credits/Videos/credits";
     private const string _selectSfxPath = "Application/MainMenu/Audio/select";
-    private const string _factionSelectSfxPath = "Application/MainMenu/Audio/faction-select";
     private const string _departureSfxPath = "Application/MainMenu/Audio/hyperspace-departure";
     private const double _takeoffDelay = 0.2;
 
@@ -349,7 +348,7 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
     }
 
     /// <summary>
-    /// Locks in the faction and plays its selection cue before takeoff.
+    /// Locks in the faction and schedules takeoff.
     /// </summary>
     /// <param name="factionId">The configured faction identifier.</param>
     private void HandleStartGameRequested(string factionId)
@@ -358,7 +357,6 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
             return;
         SelectFaction(factionId);
         _departure.Begin(view.GetFactionButton(factionId));
-        PlayAudioCue(_factionSelectSfxPath);
         _takeoffTime = Time.unscaledTimeAsDouble + _takeoffDelay;
         AudioManager.EnsureExists().FadeOutMusic(0.7f);
     }
@@ -420,7 +418,7 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
     }
 
     /// <summary>
-    /// Starts the flight after the selection chime rings or updates the open menu.
+    /// Starts the shuttle sound with the first frame of flight or updates the open menu.
     /// </summary>
     private void Update()
     {

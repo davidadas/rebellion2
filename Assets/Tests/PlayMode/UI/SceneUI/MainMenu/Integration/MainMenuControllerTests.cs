@@ -105,6 +105,24 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu.Integration
         }
 
         [UnityTest]
+        public IEnumerator StartGameRequested_FactionSelected_DefersSoundEffectsUntilTakeoff()
+        {
+            AudioSource[] sources = AudioManager.Instance.GetComponents<AudioSource>();
+            string factionId = TestContent.Pack.Scenario.PlayableFactionIDs[1];
+            double takeoffTime = Time.unscaledTimeAsDouble + 0.2;
+            _view.GetFactionButton(factionId).GetComponent<Button>().onClick.Invoke();
+
+            while (Time.unscaledTimeAsDouble < takeoffTime)
+            {
+                Assert.IsFalse(sources.Any(source => !source.loop && source.isPlaying));
+                yield return null;
+            }
+
+            yield return null;
+            Assert.IsTrue(sources.Any(source => !source.loop && source.isPlaying));
+        }
+
+        [UnityTest]
         public IEnumerator StartGameRequested_ReenabledMenu_UsesReplacementBootstrap()
         {
             MainMenuController controller = _view.GetComponent<MainMenuController>();
