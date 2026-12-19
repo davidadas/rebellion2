@@ -105,21 +105,23 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu.Integration
         }
 
         [UnityTest]
-        public IEnumerator StartGameRequested_FactionSelected_DefersSoundEffectsUntilTakeoff()
+        public IEnumerator StartGameRequested_FactionSelected_PlaysOnlyTheSelectionChime()
         {
-            AudioSource[] sources = AudioManager.Instance.GetComponents<AudioSource>();
+            AudioManager audio = AudioManager.Instance;
+            float chimeDuration = audio.GetLoadedSfxDuration(
+                "Application/MainMenu/Audio/faction-select"
+            );
+            Assert.Greater(chimeDuration, 0f);
             string factionId = TestContent.Pack.Scenario.PlayableFactionIDs[1];
-            double takeoffTime = Time.unscaledTimeAsDouble + 0.2;
             _view.GetFactionButton(factionId).GetComponent<Button>().onClick.Invoke();
 
-            while (Time.unscaledTimeAsDouble < takeoffTime)
-            {
-                Assert.IsFalse(sources.Any(source => !source.loop && source.isPlaying));
-                yield return null;
-            }
-
-            yield return null;
-            Assert.IsTrue(sources.Any(source => !source.loop && source.isPlaying));
+            Assert.IsTrue(
+                audio.GetComponents<AudioSource>().Any(source => !source.loop && source.isPlaying)
+            );
+            yield return new WaitForSecondsRealtime(chimeDuration + 0.2f);
+            Assert.IsFalse(
+                audio.GetComponents<AudioSource>().Any(source => !source.loop && source.isPlaying)
+            );
         }
 
         [UnityTest]

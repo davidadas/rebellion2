@@ -16,7 +16,7 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
 {
     private const string _creditsVideoPath = "Application/Credits/Videos/credits";
     private const string _selectSfxPath = "Application/MainMenu/Audio/select";
-    private const string _departureSfxPath = "Application/MainMenu/Audio/hyperspace-departure";
+    private const string _factionSelectSfxPath = "Application/MainMenu/Audio/faction-select";
     private const double _takeoffDelay = 0.2;
 
     [SerializeField]
@@ -56,7 +56,7 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
     private float creditsMusicFadeDuration = 0.5f;
 
     private GameVictoryCondition currentVictoryCondition;
-    private double? _takeoffTime;
+    private double _takeoffTime;
     private Canvas mainMenuCanvas;
     private OptionsMenuController optionsMenuController;
     private bool optionsDirty;
@@ -219,7 +219,6 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
     private void OnDisable()
     {
         _menuReady = false;
-        _takeoffTime = null;
         _departure?.Restore();
         if (_appBootstrap != null)
             _appBootstrap.LoadStarting -= HandleLoadStarting;
@@ -348,7 +347,7 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
     }
 
     /// <summary>
-    /// Locks in the faction and schedules takeoff.
+    /// Confirms the faction with a chime and schedules takeoff.
     /// </summary>
     /// <param name="factionId">The configured faction identifier.</param>
     private void HandleStartGameRequested(string factionId)
@@ -357,6 +356,7 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
             return;
         SelectFaction(factionId);
         _departure.Begin(view.GetFactionButton(factionId));
+        PlayAudioCue(_factionSelectSfxPath);
         _takeoffTime = Time.unscaledTimeAsDouble + _takeoffDelay;
         AudioManager.EnsureExists().FadeOutMusic(0.7f);
     }
@@ -418,22 +418,16 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
     }
 
     /// <summary>
-    /// Starts the shuttle sound with the first frame of flight or updates the open menu.
+    /// Advances the flight after the takeoff delay or updates the open menu.
     /// </summary>
     private void Update()
     {
-        if (_takeoffTime is double takeoffTime)
-        {
-            if (Time.unscaledTimeAsDouble < takeoffTime)
-                return;
-
-            _takeoffTime = null;
-            PlayAudioCue(_departureSfxPath);
-        }
-
         if (_departure?.IsActive == true)
         {
-            if (_departure.Advance(Time.unscaledDeltaTime))
+            if (
+                Time.unscaledTimeAsDouble >= _takeoffTime
+                && _departure.Advance(Time.unscaledDeltaTime)
+            )
                 StartGame();
             return;
         }
