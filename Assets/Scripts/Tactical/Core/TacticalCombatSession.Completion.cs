@@ -176,6 +176,7 @@ namespace Rebellion.Tactical
                             Carrier = carrier?.Unit as CapitalShip,
                             CarrierInstanceID =
                                 carrier?.Unit is CapitalShip ? carrier.InstanceID : null,
+                            DepartedIndependently = _departed.Contains(unit),
                         }
                     );
                 }
@@ -236,12 +237,15 @@ namespace Rebellion.Tactical
         /// <returns>Whether its final campaign location must follow a departure route.</returns>
         public bool HasDeparted(CombatUnit unit)
         {
+            if (_departed.Contains(unit))
+                return true;
+
             CombatUnit carrier =
                 unit.IsFighter
                 && unit.Status is CombatUnitStatus.Docked or CombatUnitStatus.Recovered
                     ? GetUnit(unit.CarrierID)
                     : null;
-            return _departed.Contains(carrier ?? unit);
+            return carrier != null && _departed.Contains(carrier);
         }
 
         /// <summary>

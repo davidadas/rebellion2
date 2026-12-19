@@ -225,10 +225,10 @@ namespace Rebellion.Gameplay
                     || recovery.Fighter.GetOwnerInstanceID() != ownerInstanceId
                 )
                     continue;
-                if (recovery.Carrier == null)
-                    independent.Add(recovery.Fighter);
-                else if (plan.Contains(recovery.Carrier))
+                if (plan.Contains(recovery.Carrier))
                     plan.AddFighterRecovery(recovery.Fighter, recovery.Carrier);
+                else if (recovery.Carrier == null || recovery.DepartedIndependently)
+                    independent.Add(recovery.Fighter);
             }
             AddFighterDestinations(
                 plan,

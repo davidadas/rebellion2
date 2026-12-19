@@ -521,7 +521,17 @@ namespace Rebellion.Gameplay
                     throw new InvalidDataException("A tactical fighter outcome is invalid.");
 
                 CapitalShip carrier = null;
-                string carrierID = recovery[unit.InstanceID].CarrierInstanceID;
+                FighterRecoveryResult fighterRecovery = recovery[unit.InstanceID];
+                string carrierID = fighterRecovery.CarrierInstanceID;
+                if (
+                    validateNetwork
+                    && fighterRecovery.DepartedIndependently
+                    && (
+                        !withdrawn.Contains(unit.InstanceID)
+                        || fighter.GetOperationalHyperdrive() <= 0
+                    )
+                )
+                    throw new InvalidDataException("An independent fighter departure is invalid.");
                 if (carrierID != null)
                 {
                     CombatUnit host = session.GetUnit(carrierID);
@@ -548,6 +558,7 @@ namespace Rebellion.Gameplay
                         Carrier = carrier,
                         FighterInstanceID = unit.InstanceID,
                         CarrierInstanceID = carrierID,
+                        DepartedIndependently = fighterRecovery.DepartedIndependently,
                     }
                 );
                 if (withdrawn.Contains(unit.InstanceID))
@@ -997,6 +1008,10 @@ namespace Rebellion.Gameplay
         /// <param name="result">The result spanning the tactical battle and its automatic continuation.</param>
         private void RecordFinalFighterRecovery(SpaceCombatResult result)
         {
+            HashSet<Starfighter> independentDepartures = result
+                .FighterRecovery.Where(recovery => recovery.DepartedIndependently)
+                .Select(recovery => recovery.Fighter)
+                .ToHashSet();
             result.FighterRecovery.Clear();
             foreach (FighterLossResult loss in result.FighterLosses)
             {
@@ -1027,6 +1042,7 @@ namespace Rebellion.Gameplay
                         FighterInstanceID = fighter.InstanceID,
                         Carrier = carrier,
                         CarrierInstanceID = carrier?.InstanceID,
+                        DepartedIndependently = independentDepartures.Contains(fighter),
                     }
                 );
             }
@@ -1622,6 +1638,7 @@ namespace Rebellion.Gameplay
             result.WithdrawnUnitInstanceIDs.RemoveAll(unreservedIDs.Contains);
             List<FighterLossResult> fighters = unreserved
                 .OfType<Starfighter>()
+                .Where(fighter => fighter.CurrentSquadronSize > 0)
                 .Select(fighter =>
                     SpaceCombatWithdrawalResolver.RecordDestroyedFighter(result, fighter)
                 )
@@ -1630,10 +1647,11 @@ namespace Rebellion.Gameplay
                 events.AddRange(ApplyFighterSquadronLosses(fighters, result.Planet));
             List<ShipDamageResult> ships = unreserved
                 .OfType<CapitalShip>()
+                .Where(ship => ship.CurrentHullStrength > 0)
                 .Select(ship => SpaceCombatWithdrawalResolver.RecordDestroyedShip(result, ship))
                 .ToList();
             if (ships.Count != 0)
-                events.AddRange(ApplyShipDamage(ships, result.Planet));
+                events.AddRange(ApplyShipDamage(ships, result.Planet, useCurrentHull: true));
             return ships.Count != 0;
         }
 
@@ -2493,10 +2511,12 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="damageResults">Ship damage entries produced by the battle.</param>
         /// <param name="planet">The planet where combat occurred.</param>
+        /// <param name="useCurrentHull">Whether earlier damage has already been applied to these ships.</param>
         /// <returns>A GameObjectDamagedResult per damaged ship.</returns>
         private List<GameResult> ApplyShipDamage(
             IEnumerable<ShipDamageResult> damageResults,
-            Planet planet
+            Planet planet,
+            bool useCurrentHull = false
         )
         {
             List<GameResult> events = new List<GameResult>();
@@ -2508,6 +2528,7 @@ namespace Rebellion.Gameplay
                 if (ship == null)
                     continue;
 
+                int hullBefore = useCurrentHull ? ship.CurrentHullStrength : damage.HullBefore;
                 bool wasDamaged = ShipRecoveryRules.HasRepairableDamage(ship);
                 if (damage.HullAfter > 0 && damage.ComponentDamage is { Length: > 0 } changes)
                 {
@@ -2528,12 +2549,12 @@ namespace Rebellion.Gameplay
                 }
 
                 ship.CurrentHullStrength = damage.HullAfter;
-                if (damage.HullBefore > damage.HullAfter)
+                if (hullBefore > damage.HullAfter)
                     events.Add(
                         new GameObjectDamagedResult
                         {
                             GameObject = ship,
-                            DamageValue = damage.HullBefore - damage.HullAfter,
+                            DamageValue = hullBefore - damage.HullAfter,
                             Tick = _game.CurrentTick,
                         }
                     );

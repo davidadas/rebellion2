@@ -195,8 +195,11 @@ namespace Rebellion.Gameplay
                 if (!stranded.Contains(recovery.Carrier))
                     continue;
 
-                RecordDestroyedFighter(result, recovery.Fighter);
-                departures.Remove(recovery.FighterInstanceID);
+                if (!recovery.DepartedIndependently)
+                {
+                    RecordDestroyedFighter(result, recovery.Fighter);
+                    departures.Remove(recovery.FighterInstanceID);
+                }
                 recovery.Carrier = null;
                 recovery.CarrierInstanceID = null;
             }

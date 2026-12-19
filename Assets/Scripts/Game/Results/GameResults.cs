@@ -807,6 +807,9 @@ namespace Rebellion.Game.Results
 
         [PersistableMember]
         internal string CarrierInstanceID { get; set; }
+
+        [PersistableMember]
+        internal bool DepartedIndependently { get; set; }
     }
 
     /// <summary>
