@@ -56,6 +56,38 @@ internal static class TestPackFixture
     }
 
     /// <summary>
+    /// Attaches a test-only gameplay assembly without executing it in the test process.
+    /// </summary>
+    /// <param name="pack">The installed fixture to layer the mod onto.</param>
+    /// <returns>The fixture with a single enabled gameplay DLL.</returns>
+    internal static ContentPack WithCodeMod(ContentPack pack)
+    {
+        var mod = ContentModDefinition.Create("raid", "1.0.0", "Raid", pack.Definition);
+        string root = Path.Combine(
+            ContentFileResolver.ResolveModsRootPath(pack.ContentRootPath),
+            mod.ID
+        );
+        Directory.CreateDirectory(Path.Combine(root, "Assemblies"));
+        File.WriteAllText(Path.Combine(root, "Assemblies", "raid.dll"), "unloaded");
+        var resolver = new ContentFileResolver(
+            pack.ContentRootPath,
+            pack.PackRootPath,
+            new[] { Path.Combine(root, "Content") },
+            new[] { mod }
+        );
+        return new ContentPack(
+            pack.ContentRootPath,
+            pack.PackRootPath,
+            resolver,
+            pack.Definition,
+            pack.Scenario,
+            pack.Factions,
+            pack.GameData,
+            new Dictionary<string, ContentPreloadManifest>()
+        );
+    }
+
+    /// <summary>
     /// Writes the application rules, preload lists, and schemas required by the fixture.
     /// </summary>
     /// <param name="contentRoot">The isolated content installation directory.</param>

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using Rebellion.Modding;
 using Rebellion.Multiplayer;
 using Rebellion.Util.Logging;
 using UnityEngine;
@@ -248,7 +249,8 @@ public sealed class AppBootstrap : MonoBehaviour
             _contentPack,
             getGameplaySettings: () => _userSettingsManager.Settings.Gameplay,
             analyticsSink: _analyticsManager,
-            presentSaveIndicator: PresentSaveIndicatorAsync
+            presentSaveIndicator: PresentSaveIndicatorAsync,
+            mods: CodeModRuntime.Contexts
         );
         _sessionManager.PersistenceFailed += HandlePersistenceFailure;
         if (inputController == null)

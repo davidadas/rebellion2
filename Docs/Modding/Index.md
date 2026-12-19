@@ -394,6 +394,7 @@ through the ownership-verifying installer.
 
 ## Guides
 
+- [Building a gameplay mod in C#](Scripting/GameplayMods.md)
 - [Creating game events](Scripting/Events/Index.md)
 
 ## Compatibility
@@ -401,7 +402,8 @@ through the ownership-verifying installer.
 Saves require the active pack ID, version, scenario, and ordered mod IDs and versions to match.
 Increment a mod's version when publishing compatibility-breaking changes, then test both new games
 and existing saves. Use the Options menu's Mods page to select a game pack and enable or disable
-its compatible mods. Select **Apply** to reload those changes and return to the main menu.
+its compatible mods. Select **Apply** to reload changes. If the enabled gameplay code changes,
+restart the game. Only approve code from authors you trust.
 
 The game restores a save's recorded mod order for that campaign and keeps your new-game
 preferences. You can keep an older pack or mod

@@ -16,6 +16,7 @@ using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 using Rebellion.Generation;
+using Rebellion.Modding;
 using Rebellion.Multiplayer;
 using Rebellion.PlayerRequests;
 using Rebellion.Tactical;
@@ -242,6 +243,33 @@ namespace Rebellion.Tests.Managers
             _sessionManager.RecordMultiplayerCampaignStarted();
 
             Assert.IsEmpty(sink.EventNames);
+        }
+
+        [Test]
+        public void StartGame_CoordinatedModLoadFails_ReleasesCampaignBeforeReadiness()
+        {
+            var mod = new ModContext(
+                ContentModDefinition.Create("raid", "1", "Raid", _contentPack.Definition)
+            );
+            mod.Initialize(new FailingMod());
+            _sessionManager = new GameSessionManager(
+                _contentPack,
+                _saveGameManager,
+                mods: new[] { mod }
+            );
+            var owner = new TestSessionOwner();
+            GameRoot game = CreateGame();
+            ConfigureMultiplayerPresentation(game, Guid.NewGuid().ToString("N"));
+
+            LogAssert.Expect(LogType.Error, new Regex(@"\[raid\] OnGameLoaded failed: .*broken"));
+            var error = Assert.Throws<InvalidOperationException>(() =>
+                _sessionManager.StartGame(game, owner)
+            );
+
+            Assert.AreEqual("[raid] OnGameLoaded failed", error.Message);
+            Assert.IsNull(mod.Game);
+            Assert.IsNull(_sessionManager.GetActiveGameSession());
+            Assert.IsFalse(_sessionManager.HasCoordinatedSession);
         }
 
         [Test]
@@ -1811,6 +1839,16 @@ namespace Rebellion.Tests.Managers
             completion.SetResult(true);
 
             Assert.IsFalse(await waiting);
+        }
+
+        private sealed class FailingMod : IGameMod
+        {
+            /// <summary>
+            /// Registers a failure after the session owner binds.
+            /// </summary>
+            /// <param name="context">The mod receiving the campaign.</param>
+            public void Initialize(ModContext context) =>
+                context.OnGameLoaded(_ => throw new InvalidOperationException("broken"));
         }
 
         private class TestSessionOwner : IGameSessionOwner

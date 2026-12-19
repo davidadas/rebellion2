@@ -9,6 +9,7 @@ using Rebellion.Game.Galaxy;
 using Rebellion.Game.GameEvents;
 using Rebellion.Game.Messages;
 using Rebellion.Game.Units;
+using Rebellion.Modding;
 using Rebellion.SceneGraph;
 using Rebellion.Util.Serialization;
 
@@ -18,8 +19,35 @@ namespace Rebellion.Multiplayer
     /// Identifies the composed gameplay definitions used by factories, rules and event execution.
     /// Pack labels and local presentation themes do not substitute for this data identity.
     /// </summary>
-    internal static class GameplayContentIdentity
+    internal sealed class GameplayContentIdentity
     {
+        private ContentPack _identityContent;
+        private string _gameplayContentIdentity;
+
+        /// <summary>
+        /// Computes admission identity once per fully loaded content selection.
+        /// Runtime custom settings are checked separately as shared simulation state.
+        /// </summary>
+        /// <param name="content">The loaded selection used by simulation factories.</param>
+        /// <returns>The actual gameplay-data identity.</returns>
+        internal string GetFor(ContentPack content)
+        {
+            if (content == null)
+                throw new InvalidOperationException("Gameplay content has not finished loading.");
+            if (!ReferenceEquals(_identityContent, content))
+            {
+                string code = CodeMod.Identity(CodeMod.Read(content.FileResolver));
+                if (code != CodeModRuntime.Identity)
+                    throw new InvalidOperationException(
+                        "Restart with the selected code mods before playing multiplayer."
+                    );
+                string gameplay = Compute(content.GameData);
+                _gameplayContentIdentity = code.Length == 0 ? gameplay : gameplay + "." + code;
+                _identityContent = content;
+            }
+            return _gameplayContentIdentity;
+        }
+
         /// <summary>
         /// Hashes the actual composed definitions without allocating identities on unit prototypes.
         /// This operation belongs to content admission, never the browser's rendering loop.

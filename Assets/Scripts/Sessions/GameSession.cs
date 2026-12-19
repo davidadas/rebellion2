@@ -531,7 +531,7 @@ namespace Rebellion.Gameplay
         {
             foreach (T template in templates)
             {
-                T copy = (T)template.CreateCopy();
+                T copy = (T)template.CreateCopy(includeModData: false);
                 copy.InstanceID = null;
                 yield return copy;
             }

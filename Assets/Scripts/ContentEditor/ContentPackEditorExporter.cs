@@ -505,6 +505,12 @@ internal static class ContentPackEditorExporter
                         ContentEditorPublishingStorage.DirectoryName,
                         StringComparison.OrdinalIgnoreCase
                     )
+                && (
+                    project.Mod == null
+                    || !Path.GetRelativePath(root, source)
+                        .Split(Path.DirectorySeparatorChar)[0]
+                        .Equals("Source", StringComparison.OrdinalIgnoreCase)
+                )
                 && !IsEditorFile(project.PackRootPath, source)
                 && !removed.Contains(source)
             )

@@ -1050,6 +1050,27 @@ public sealed partial class ModPackageStore
             throw new InvalidDataException(
                 "The archive contains no supported pack.xml or mod.xml content."
             );
+        var assemblyRoots = new HashSet<string>(StringComparer.Ordinal);
+        foreach (
+            string file in Directory.EnumerateFiles(extracted, "*", SearchOption.AllDirectories)
+        )
+        {
+            if (!Path.GetExtension(file).Equals(".dll", StringComparison.OrdinalIgnoreCase))
+                continue;
+            string root = Path.GetDirectoryName(Path.GetDirectoryName(file));
+            if (
+                !roots.Contains(root, StringComparer.Ordinal)
+                || !assemblyRoots.Add(root)
+                || ContentPackageManifest.ReadType(ContentPackageManifest.Find(root))
+                    != ContentPackageType.Mod
+                || ContentFileResolver
+                    .ReadModDefinition(ContentPackageManifest.Find(root))
+                    .ClientOnly
+            )
+                throw new InvalidDataException(
+                    "Only gameplay mods may include one DLL directly inside Assemblies."
+                );
+        }
         string payload = Path.Combine(staging, "payload");
         Directory.CreateDirectory(payload);
         List<InstalledModContent> contents = new();
@@ -1192,18 +1213,18 @@ public sealed partial class ModPackageStore
                     continue;
                 string extension = Path.GetExtension(name).ToLowerInvariant();
                 if (
-                    extension
-                    is ".cs"
-                        or ".dll"
-                        or ".exe"
-                        or ".dylib"
-                        or ".so"
-                        or ".asmdef"
-                        or ".asmref"
-                        or ".rsp"
-                        or ".sh"
-                        or ".bat"
-                        or ".ps1"
+                    (extension == ".dll" && (parts.Length < 2 || parts[^2] != "Assemblies"))
+                    || extension
+                        is ".cs"
+                            or ".exe"
+                            or ".dylib"
+                            or ".so"
+                            or ".asmdef"
+                            or ".asmref"
+                            or ".rsp"
+                            or ".sh"
+                            or ".bat"
+                            or ".ps1"
                 )
                     throw new InvalidDataException(
                         "This content manager does not install executable code: " + name
