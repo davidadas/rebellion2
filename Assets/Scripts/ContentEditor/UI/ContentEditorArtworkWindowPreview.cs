@@ -1303,7 +1303,7 @@ public sealed class ContentEditorArtworkWindowPreview
                 if (layout.Parent == null)
                     fleet.Add(layout);
             },
-            size: UILayout.GetSourceRect(image).size
+            size: Vector2Int.RoundToInt(image.rect.size)
         );
     }
 

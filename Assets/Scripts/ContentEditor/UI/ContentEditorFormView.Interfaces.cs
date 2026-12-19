@@ -742,6 +742,7 @@ public sealed partial class ContentEditorFormView
             .Select(binding =>
             {
                 string id = binding.WindowBackgroundID;
+                RawImage image = binding.GetComponent<RawImage>();
                 XElement item =
                     list.Elements(itemName)
                         .FirstOrDefault(element =>
@@ -771,11 +772,11 @@ public sealed partial class ContentEditorFormView
                     item,
                     nameof(WindowBackgroundArtwork.PositionOffset),
                     attachOwner: attach,
-                    size: UILayout.GetSourceRect((RectTransform)binding.transform).size
+                    size: Vector2Int.RoundToInt(image.rectTransform.rect.size)
                 );
                 return new InterfaceSharedControl(
                     caption,
-                    binding.GetComponent<RawImage>(),
+                    image,
                     new[]
                     {
                         ContentPackEditorField.CreateOptional(
