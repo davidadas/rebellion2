@@ -17,6 +17,7 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
     private const string _creditsVideoPath = "Application/Credits/Videos/credits";
     private const string _selectSfxPath = "Application/MainMenu/Audio/select";
     private const string _factionSelectSfxPath = "Application/MainMenu/Audio/faction-select";
+    private const string _hyperspaceSfxPath = "Application/MainMenu/Audio/hyperspace-jump";
     private const double _takeoffDelay = 0.2;
 
     [SerializeField]
@@ -130,6 +131,7 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
         view.GalaxySizeSelected += SelectGalaxySize;
         view.DifficultySelected += SelectGameDifficulty;
         view.StartGameRequested += HandleStartGameRequested;
+        _departure.JumpStarted += HandleJumpStarted;
         view.VictoryConditionToggleRequested += HandleVictoryConditionToggleRequested;
         view.SaveLoadMenuRequested += OpenSaveLoadMenu;
         view.ExitRequested += ExitApplication;
@@ -237,6 +239,7 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
         view.GalaxySizeSelected -= SelectGalaxySize;
         view.DifficultySelected -= SelectGameDifficulty;
         view.StartGameRequested -= HandleStartGameRequested;
+        _departure.JumpStarted -= HandleJumpStarted;
         view.VictoryConditionToggleRequested -= HandleVictoryConditionToggleRequested;
         view.SaveLoadMenuRequested -= OpenSaveLoadMenu;
         view.ExitRequested -= ExitApplication;
@@ -358,7 +361,16 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
         _departure.Begin(view.GetFactionButton(factionId));
         PlayAudioCue(_factionSelectSfxPath);
         _takeoffTime = Time.unscaledTimeAsDouble + _takeoffDelay;
-        AudioManager.EnsureExists().FadeOutMusic(0.7f);
+    }
+
+    /// <summary>
+    /// Crossfades the menu music into the jump as the stars begin to stretch.
+    /// </summary>
+    private void HandleJumpStarted()
+    {
+        AudioManager audio = AudioManager.EnsureExists();
+        audio.PlaySfx(_hyperspaceSfxPath);
+        audio.FadeOutMusic(0.7f);
     }
 
     /// <summary>

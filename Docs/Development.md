@@ -26,8 +26,9 @@ After updating the cockpit art or controls, reinstall the matching media. Under
 **Rebellion > Build**, run **Build Main Menu UI** and **Build Content Pack Editor UI**.
 To check the transition, select each faction in the main menu. The selection chime
 should play immediately. After 0.2 seconds, the cockpit should turn toward the
-selected button. Takeoff and the jump should add no sound effects. The screen
-should fade to black before the faction arrival plays.
+selected button. The music should continue through the turn without engine noise,
+then fade as the hyperspace sound begins. The screen should fade to black before
+the faction arrival plays.
 
 Keep development media private. Leave copied media, generated prefabs, and generated scenes
 out of Git.

@@ -99,6 +99,39 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu
             );
         }
 
+        [TestCase(2.1f)]
+        [TestCase(2.3f)]
+        public void Advance_TurnEnds_SignalsJumpOnce(float elapsed)
+        {
+            int jumps = 0;
+            _departure.JumpStarted += () => jumps++;
+            _departure.Begin(_view.GetFactionButton("FNALL1"));
+            _departure.Advance(2f);
+            Assert.AreEqual(0, jumps);
+
+            _departure.Advance(elapsed - 2f);
+            Assert.AreEqual(1, jumps);
+            _departure.Advance(0f);
+            _departure.Advance(1f);
+            Assert.AreEqual(1, jumps);
+        }
+
+        [Test]
+        public void Restore_InterruptedTurn_OnlySignalsJumpOnNextFlight()
+        {
+            int jumps = 0;
+            _departure.JumpStarted += () => jumps++;
+            _departure.Begin(_view.GetFactionButton("FNALL1"));
+            _departure.Advance(2f);
+            _departure.Restore();
+            _departure.Advance(1f);
+            Assert.AreEqual(0, jumps);
+
+            _departure.Begin(_view.GetFactionButton("FNEMP1"));
+            _departure.Advance(2.1f);
+            Assert.AreEqual(1, jumps);
+        }
+
         [Test]
         public void Advance_ImageOverride_SlidesOutOfTheWindow()
         {

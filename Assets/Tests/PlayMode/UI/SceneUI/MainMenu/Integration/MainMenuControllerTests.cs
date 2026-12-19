@@ -105,7 +105,7 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu.Integration
         }
 
         [UnityTest]
-        public IEnumerator StartGameRequested_FactionSelected_PlaysOnlyTheSelectionChime()
+        public IEnumerator StartGameRequested_FactionSelected_PlaysChimeWithoutEngineNoise()
         {
             AudioManager audio = AudioManager.Instance;
             float chimeDuration = audio.GetLoadedSfxDuration(
@@ -122,6 +122,45 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu.Integration
             Assert.IsFalse(
                 audio.GetComponents<AudioSource>().Any(source => !source.loop && source.isPlaying)
             );
+        }
+
+        [UnityTest]
+        public IEnumerator StartGameRequested_TurnEnds_CrossfadesMusicIntoHyperspace()
+        {
+            AudioManager audio = AudioManager.Instance;
+            AudioSource[] sources = audio.GetComponents<AudioSource>();
+            float deadline = Time.realtimeSinceStartup + 10f;
+            while (
+                !sources.Any(source => source.loop && source.isPlaying)
+                && Time.realtimeSinceStartup < deadline
+            )
+                yield return null;
+            AudioSource music = sources.Single(source => source.loop && source.isPlaying);
+            float volume = music.volume;
+            bool jumped = false;
+            _gameObject.GetComponentInChildren<MainMenuDeparture>().JumpStarted += () =>
+                jumped = true;
+            string factionId = TestContent.Pack.Scenario.PlayableFactionIDs[0];
+            _view.GetFactionButton(factionId).GetComponent<Button>().onClick.Invoke();
+
+            yield return new WaitForSecondsRealtime(1.5f);
+            Assert.IsTrue(music.isPlaying);
+            Assert.AreEqual(volume, music.volume);
+
+            deadline = Time.realtimeSinceStartup + 2f;
+            while (!jumped && Time.realtimeSinceStartup < deadline)
+                yield return null;
+            Assert.IsTrue(jumped);
+            Assert.Greater(
+                audio.GetLoadedSfxDuration("Application/MainMenu/Audio/hyperspace-jump"),
+                0f
+            );
+            Assert.IsTrue(sources.Any(source => !source.loop && source.isPlaying));
+            Assert.Less(music.volume, volume);
+
+            yield return new WaitForSecondsRealtime(0.9f);
+            Assert.IsFalse(music.isPlaying);
+            Assert.IsTrue(sources.Any(source => !source.loop && source.isPlaying));
         }
 
         [UnityTest]

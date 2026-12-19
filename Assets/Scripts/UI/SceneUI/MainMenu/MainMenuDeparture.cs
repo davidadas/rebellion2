@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -50,6 +51,8 @@ public sealed class MainMenuDeparture : MonoBehaviour
     private float _direction;
     private double _elapsed;
 
+    internal event Action JumpStarted;
+
     internal bool IsActive => _sky != null;
 
     /// <summary>
@@ -92,11 +95,12 @@ public sealed class MainMenuDeparture : MonoBehaviour
         if (!IsActive || _elapsed >= _duration)
             return false;
 
+        float previousTime = (float)_elapsed;
         _elapsed += deltaTime;
         float time = (float)_elapsed;
         float progress = Mathf.Clamp01(time / _turnDuration);
         float turn = Mathf.SmoothStep(0f, 1f, progress);
-        if (_elapsed - deltaTime <= _turnDuration)
+        if (previousTime < _turnDuration)
             Steer(progress, turn);
 
         float height = 2f * Mathf.Tan(0.5f * _planetCamera.fieldOfView * Mathf.Deg2Rad);
@@ -106,6 +110,9 @@ public sealed class MainMenuDeparture : MonoBehaviour
 
         float fade = Mathf.InverseLerp(_duration - _fadeDuration, _duration, time);
         _fade.color = Color.black * Mathf.SmoothStep(0f, 1f, fade);
+        if (previousTime < _turnDuration && time >= _turnDuration)
+            JumpStarted?.Invoke();
+
         return _elapsed >= _duration;
     }
 
