@@ -546,14 +546,27 @@ namespace Rebellion.Tests.ContentEditor
             Assert.IsFalse(File.Exists(Path.Combine(project.PackRootPath, "Assets", "exit.png")));
         }
 
-        [TestCase("AnimationImagePath")]
-        [TestCase("PressedImagePath")]
-        public void ReplaceAsset_InvalidExitAnimation_PreservesCurrentSheet(string member)
+        [TestCase("AnimationImagePath", "Pack/Assets/current")]
+        [TestCase("PressedImagePath", "Pack/Assets/current")]
+        [TestCase("PressedImagePath", "Pack/Assets/shared")]
+        public void ReplaceAsset_InvalidExitAnimation_PreservesCurrentSheet(
+            string member,
+            string animationAddress
+        )
         {
             using ContentPackEditorProject project = CreateLoadableProject();
+            File.WriteAllText(
+                Path.Combine(project.PackRootPath, ContentArtworkAliases.FileName),
+                ContentArtworkAliases.Serialize(
+                    new Dictionary<string, string>
+                    {
+                        ["Pack/Assets/shared"] = "Pack/Assets/current.png",
+                    }
+                )
+            );
             var field = SetExitLayout(
                     project,
-                    new XElement("AnimationImagePath", "Pack/Assets/current"),
+                    new XElement("AnimationImagePath", animationAddress),
                     new XElement("PressedImagePath", "Pack/Assets/current.png")
                 )
                 .GetFields()
@@ -564,10 +577,11 @@ namespace Rebellion.Tests.ContentEditor
             string source = Path.Combine(contentRoot, "exit.png");
             WriteTestPng(source, 128, 128);
 
-            Assert.Throws<ArgumentException>(() =>
+            var error = Assert.Throws<ArgumentException>(() =>
                 ContentPackEditorStorage.ReplaceAsset(project, source, field)
             );
 
+            StringAssert.Contains("6 columns and 5 rows", error.Message);
             CollectionAssert.AreEqual(before, File.ReadAllBytes(target));
         }
 

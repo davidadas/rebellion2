@@ -1085,11 +1085,13 @@ public static class ContentPackEditorStorage
             .Single(catalog => catalog.Document.Address == _packDefinitionAddress)
             .DocumentRecord.GetFields()
             .FirstOrDefault(candidate => candidate.IsExitAnimation);
-        return string.Equals(
-            GetReplaceableAssetPath(project, animation),
-            target,
-            StringComparison.OrdinalIgnoreCase
-        );
+        if (string.IsNullOrWhiteSpace(animation?.Value))
+            return false;
+
+        string sheet = project
+            .CreateResolver()
+            .ResolveFile(animation.GetMediaAddress(animation.Value), animation.MediaExtensions);
+        return string.Equals(sheet, target, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>
