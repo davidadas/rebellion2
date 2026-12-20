@@ -651,10 +651,7 @@ namespace Rebellion.Gameplay
                     TryAssign(captive);
             return transfers;
 
-            /// <summary>
-            /// Reserves a placement, including a moving escort for any captive.
-            /// </summary>
-            /// <param name="unit">The passenger being assigned to a departing ship.</param>
+            // Captives can only board a ship that has already accepted their escort.
             void TryAssign(IMovable unit)
             {
                 foreach (CapitalShip receiver in departing)

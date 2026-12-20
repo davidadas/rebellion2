@@ -6422,6 +6422,7 @@ namespace Rebellion.Tests.Gameplay
         /// Connects tactical commands to the campaign before or after a save.
         /// </summary>
         /// <param name="game">The campaign owning the forces.</param>
+        /// <param name="seed">The random seed for the tactical encounter.</param>
         /// <returns>The combat commands that own the tactical encounter.</returns>
         private static SpaceCombatCommands CreateTacticalCommands(GameRoot game, uint seed = 42)
         {
@@ -7631,6 +7632,15 @@ namespace Rebellion.Tests.Gameplay
                 );
         }
 
+        /// <summary>
+        /// Starts a tactical encounter with configurable withdrawal destinations for the defenders.
+        /// </summary>
+        /// <param name="fighterCount">The number of defending squadrons on the planet.</param>
+        /// <param name="remoteBays">The number of squadrons the remote carrier can receive.</param>
+        /// <param name="localBays">The local ship's capacity, or null to omit that ship.</param>
+        /// <param name="blockDestination">Whether to blockade the friendly fallback planet.</param>
+        /// <param name="seed">The random seed for the campaign and tactical encounter.</param>
+        /// <returns>The campaign, combat services, active battle, ships and defending squadrons.</returns>
         private (
             GameRoot Game,
             SpaceCombatCommands Commands,
@@ -7712,6 +7722,10 @@ namespace Rebellion.Tests.Gameplay
             );
         }
 
+        /// <summary>
+        /// Orders the player to withdraw and checks that the encounter finishes.
+        /// </summary>
+        /// <param name="battle">The active tactical encounter.</param>
         private static void FinishWithdrawal(TacticalCombatSession battle)
         {
             Assert.IsTrue(battle.BeginWithdrawal(battle.PlayerSide));

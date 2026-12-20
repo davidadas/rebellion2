@@ -24,7 +24,9 @@ namespace Rebellion.AI.Selectors
         internal bool HasOrbitalRetirements => _orbitalRetirementLosses != null;
         internal bool HasOrbitalDepartures => _orbitalDepartureLosses != null;
 
-        /// <summary>Reads local combat strength already committed to remote defense.</summary>
+        /// <summary>
+        /// Reads local combat strength already committed to remote defense.
+        /// </summary>
         /// <param name="planet">The origin of the selected departure.</param>
         /// <returns>The total departing strength.</returns>
         internal int GetOrbitalDepartureLoss(Planet planet) =>
@@ -33,7 +35,9 @@ namespace Rebellion.AI.Selectors
                 ? loss
                 : 0;
 
-        /// <summary>Checks whether urgent relief can leave without exposing its origin.</summary>
+        /// <summary>
+        /// Checks whether urgent relief can leave without exposing its origin.
+        /// </summary>
         /// <param name="context">The faction turn and visible threats.</param>
         /// <param name="defense">The planned defense assignment.</param>
         /// <param name="origin">The departure planet when valid.</param>
@@ -74,7 +78,9 @@ namespace Rebellion.AI.Selectors
                 >= context.StrategicPlan.GetDefenseStrength(origin);
         }
 
-        /// <summary>Reads the starting orbital force once per affected planet.</summary>
+        /// <summary>
+        /// Reads the starting orbital force once per affected planet.
+        /// </summary>
         /// <param name="context">The assessment for the current turn.</param>
         /// <param name="planet">The planet whose defense is being allocated.</param>
         /// <returns>The strength available before selected actions.</returns>
@@ -92,7 +98,9 @@ namespace Rebellion.AI.Selectors
             return total;
         }
 
-        /// <summary>Commits strength to a selected remote defense.</summary>
+        /// <summary>
+        /// Commits strength to a selected remote defense.
+        /// </summary>
         /// <param name="origin">The planet the fleet leaves.</param>
         /// <param name="loss">The strength departing that planet.</param>
         internal void ReserveOrbitalDeparture(Planet origin, int loss)
@@ -101,7 +109,9 @@ namespace Rebellion.AI.Selectors
             _orbitalDepartureLosses[origin.InstanceID] = GetOrbitalDepartureLoss(origin) + loss;
         }
 
-        /// <summary>Records that a retirement changes orbital strength.</summary>
+        /// <summary>
+        /// Records that a retirement changes orbital strength.
+        /// </summary>
         /// <param name="candidate">The selected unit and its defense contributions.</param>
         internal void RecordOrbitalRetirement(AIMaintenanceRecoveryProposal.Candidate candidate)
         {
@@ -116,13 +126,17 @@ namespace Rebellion.AI.Selectors
             }
         }
 
-        /// <summary>Checks whether execution must reread a planet's formerly cached fleet strength.</summary>
+        /// <summary>
+        /// Checks whether execution must reread a planet's formerly cached fleet strength.
+        /// </summary>
         /// <param name="planet">The departure planet.</param>
         /// <returns>True when the turn has an orbital retirement there.</returns>
         internal bool HasOrbitalRetirement(Planet planet) =>
             planet != null && _orbitalRetirementLosses?.ContainsKey(planet.InstanceID) == true;
 
-        /// <summary>Checks a transfer against the same orbital allocation used for retirement.</summary>
+        /// <summary>
+        /// Checks a transfer against the same orbital allocation used for retirement.
+        /// </summary>
         /// <param name="context">The current faction turn.</param>
         /// <param name="proposal">The transfer being considered.</param>
         /// <param name="live">Whether accepted retirements and departures have already been applied.</param>
@@ -145,7 +159,9 @@ namespace Rebellion.AI.Selectors
             return available - loss >= context.StrategicPlan.GetDefenseStrength(origin);
         }
 
-        /// <summary>Gets the orbital strength removed by a transfer away from a retirement's planet.</summary>
+        /// <summary>
+        /// Gets the orbital strength removed by a transfer away from a retirement's planet.
+        /// </summary>
         /// <param name="context">The current faction turn.</param>
         /// <param name="proposal">The offered transfer.</param>
         /// <returns>The affected planet and the combat value leaving it.</returns>
