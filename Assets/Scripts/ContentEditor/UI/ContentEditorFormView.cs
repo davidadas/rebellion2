@@ -6134,6 +6134,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// </summary>
     private void RenderMainMenu()
     {
+        ClearInterfaceLayerFields();
         previewPane.SetActive(false);
         var factions = ContentEditorMainMenuSettings.GetLaunchFactions(project);
         string layoutName = nameof(ContentPackDefinition.MainMenuLayout);

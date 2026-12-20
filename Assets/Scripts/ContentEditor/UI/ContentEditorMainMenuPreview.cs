@@ -43,6 +43,12 @@ public sealed class ContentEditorMainMenuPreview
     private RectTransform[] targets;
     private Image[] selections;
     private Texture2D[] selectionTextures;
+    private Image cockpitImage;
+    private Texture2D cockpitPixels;
+    private RawImage planetImage;
+    private Texture2D planetOverridePixels;
+    private Camera planetCamera;
+    private MeshRenderer[] planetRenderers;
     private ContentEditorArtworkEditTarget[] hotspots;
     private int hoveredSlot = -1;
     private int selectedSlot = -1;
@@ -220,6 +226,25 @@ public sealed class ContentEditorMainMenuPreview
         }
         FitViewport();
         Camera[] cameras = renderWorld.GetComponentsInChildren<Camera>(true);
+        var cockpit = artwork.Controls.First(control => control.ID == "Cockpit");
+        cockpitImage = (Image)cockpit.Graphic;
+        string cockpitPath = controlArtwork.FindControl(cockpit.ID)?.ImagePath;
+        cockpitPixels = assets.GetReadableTexture(
+            string.IsNullOrWhiteSpace(cockpitPath)
+                ? cockpitImage.GetComponent<ContentSpriteBinding>().Address
+                : cockpitPath
+        );
+        planetImage = (RawImage)artwork.Controls.First(control => control.ID == "Planet").Graphic;
+        string planetPath = controlArtwork.FindControl("Planet")?.ImagePath;
+        if (!string.IsNullOrWhiteSpace(planetPath))
+            planetOverridePixels = assets.GetReadableTexture(planetPath);
+        planetCamera = cameras.FirstOrDefault(camera =>
+            camera.targetTexture != null && camera.targetTexture == planetImage.texture
+        );
+        planetRenderers =
+            planetCamera == null
+                ? Array.Empty<MeshRenderer>()
+                : planetCamera.transform.parent.GetComponentsInChildren<MeshRenderer>();
         Camera[] authoredCameras = cameras.Where(camera => camera.enabled).ToArray();
         foreach (Camera camera in authoredCameras)
             camera.enabled = false;
@@ -279,8 +304,6 @@ public sealed class ContentEditorMainMenuPreview
                 artwork.Controls[controlIndex].Resize(width, height);
             else
                 UILayout.ApplySize(targets[slot], width, height);
-            if (targets[slot].name is "Planet" or "Starfield")
-                continue;
             hotspots[slot] ??= CreateHotspot(targets[slot]);
             ContentPackEditorField field = media[slot] ?? placements[slot].XField;
             hotspots[slot]
@@ -403,7 +426,7 @@ public sealed class ContentEditorMainMenuPreview
             int selectionIndex = slot - controls.Length - artwork.Controls.Count;
             if (
                 selectionIndex >= 0
-                && !IsSelectionPixel(
+                && !HitsImagePixel(
                     selections[selectionIndex],
                     selectionTextures[selectionIndex],
                     position,
@@ -411,10 +434,20 @@ public sealed class ContentEditorMainMenuPreview
                 )
             )
                 continue;
-            int candidateDepth =
-                targets[slot].name == "Cockpit"
-                    ? int.MinValue
-                    : hotspot.GetComponent<Graphic>().depth;
+            if (
+                targets[slot] == cockpitImage.rectTransform
+                && !HitsImagePixel(cockpitImage, cockpitPixels, position, camera)
+            )
+                continue;
+            if (targets[slot] == planetImage.rectTransform && !HitsPlanet(position, camera))
+                continue;
+            int candidateDepth = targets[slot].name switch
+            {
+                "Starfield" => int.MinValue,
+                "Cockpit" => int.MinValue + 2,
+                "Planet" => int.MinValue + 1,
+                _ => hotspot.GetComponent<Graphic>().depth,
+            };
             if (best < 0 || candidateDepth > depth)
             {
                 best = slot;
@@ -425,14 +458,44 @@ public sealed class ContentEditorMainMenuPreview
     }
 
     /// <summary>
-    /// Hits only the visible part of the overlay so its transparent center leaves the icon editable.
+    /// Tests the planet scene in the render camera's coordinates, including the preview's rotation.
     /// </summary>
-    /// <param name="selection">The overlay drawing the selector.</param>
+    /// <param name="position">The screen position of the pointer.</param>
+    /// <param name="camera">The canvas event camera.</param>
+    /// <returns>Whether the pointer crosses a rendered body.</returns>
+    private bool HitsPlanet(Vector2 position, Camera camera)
+    {
+        RectTransform rect = planetImage.rectTransform;
+        if (
+            !RectTransformUtility.ScreenPointToLocalPointInRectangle(
+                rect,
+                position,
+                camera,
+                out Vector2 point
+            )
+        )
+            return false;
+        Vector2 normalized = Rect.PointToNormalized(rect.rect, point);
+        Vector2 uv = Rect.NormalizedToPoint(planetImage.uvRect, normalized);
+        if (planetOverridePixels != null)
+            return planetOverridePixels.GetPixelBilinear(uv.x, uv.y).a > 1f / 255f;
+        if (planetCamera == null)
+            return false;
+        Ray ray = planetCamera.ViewportPointToRay(uv);
+        return planetRenderers.Any(renderer =>
+            renderer.enabled && renderer.bounds.IntersectRay(ray)
+        );
+    }
+
+    /// <summary>
+    /// Lets pointer gestures through the transparent parts of the displayed image.
+    /// </summary>
+    /// <param name="selection">The displayed image.</param>
     /// <param name="texture">The readable artwork used for alpha testing.</param>
     /// <param name="position">The pointer's screen position.</param>
     /// <param name="camera">The canvas event camera, when one is used.</param>
-    /// <returns>True when the pointer intersects visible selector artwork.</returns>
-    private static bool IsSelectionPixel(
+    /// <returns>True when the pointer intersects visible artwork.</returns>
+    private static bool HitsImagePixel(
         Image selection,
         Texture2D texture,
         Vector2 position,

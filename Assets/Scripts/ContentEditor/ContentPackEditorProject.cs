@@ -341,6 +341,8 @@ public sealed class ContentPackEditorProject : IDisposable
                         element.Name == nameof(WindowBackgroundArtwork)
                         || element.Name == nameof(ButtonArtworkOverride)
                         || element.Name == nameof(MainMenuLayout)
+                        || field.Record.Kind == nameof(ContentPack)
+                            && element.Name == nameof(InterfaceLayer)
                     ) == true
             )
                 RefreshDefinition();
