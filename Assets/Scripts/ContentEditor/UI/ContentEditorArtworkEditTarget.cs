@@ -112,7 +112,9 @@ public sealed class ContentEditorArtworkEditTarget
         && (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift));
 
     internal bool IsBackdrop =>
-        IsGalaxyBackdrop || releasedField?.Container?.Name == nameof(WindowBackgroundArtwork);
+        IsGalaxyBackdrop
+        || releasedField?.Container?.Name == nameof(WindowBackgroundArtwork)
+        || name == "BlackWindowUnderlayImage";
 
     internal bool IsGalaxyBackdrop =>
         releasedField?.MemberName == nameof(GalaxyBackground.ImagePath)

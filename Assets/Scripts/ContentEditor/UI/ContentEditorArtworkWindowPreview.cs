@@ -832,6 +832,20 @@ public sealed class ContentEditorArtworkWindowPreview
     private void OpenArtwork(ContentPackEditorField field) => ArtworkOpened?.Invoke(field);
 
     /// <summary>
+    /// Lets the layout preview receive clicks and drags over the items in a list.
+    /// </summary>
+    /// <param name="list">The list whose rectangle is being edited.</param>
+    private void SuspendListInput(GameObject list)
+    {
+        if (!list.TryGetComponent(out CanvasGroup group))
+            group = list.AddComponent<CanvasGroup>();
+        if (!group.blocksRaycasts)
+            return;
+        group.blocksRaycasts = false;
+        listsWithSuspendedInput.Add(group);
+    }
+
+    /// <summary>
     /// Hides every window preview and forgets the active category.
     /// </summary>
     public void Clear()
@@ -983,6 +997,7 @@ public sealed class ContentEditorArtworkWindowPreview
         )
             if (
                 parent.TryGetComponent<ScrollAreaView>(out _)
+                || parent.TryGetComponent<FacilityInventoryItemView>(out _)
                 || parent.TryGetComponent<ScrollRect>(out _)
                     && parent.GetComponentInParent<TMP_Dropdown>(true) != null
                 || parent.name is "LayoutTemplates" or "ResultLayoutTemplates"
@@ -1014,20 +1029,23 @@ public sealed class ContentEditorArtworkWindowPreview
         // In layout mode a drag anywhere on a list belongs to the preview, even over a row
         // button or scrollbar. Other previews keep their normal list interaction.
         if (SelectOnSingleClick)
+        {
             foreach (var scroll in window.GetComponentsInChildren<ScrollRect>(true))
             {
                 var area = scroll.GetComponentInParent<ScrollAreaView>(true);
                 // Finder's tab strip can scroll when it overflows. Its tabs are authored buttons.
                 if (area == null && scroll.GetComponentInParent<TMP_Dropdown>(true) == null)
                     continue;
-                var list = area != null ? area.gameObject : scroll.gameObject;
-                if (!list.TryGetComponent(out CanvasGroup group))
-                    group = list.AddComponent<CanvasGroup>();
-                if (!group.blocksRaycasts)
-                    continue;
-                group.blocksRaycasts = false;
-                listsWithSuspendedInput.Add(group);
+                SuspendListInput(area != null ? area.gameObject : scroll.gameObject);
             }
+            if (window.TryGetComponent(out FacilityWindowView facility))
+                SuspendListInput(
+                    facility
+                        .LayoutRegions[nameof(FacilityWindowLayout.InventoryArea)]
+                        .Control
+                        .gameObject
+                );
+        }
         Dictionary<string, ContentPackEditorField> fieldsByAddress = new(StringComparer.Ordinal);
         foreach (ContentPackEditorField field in surfaceFields)
             RegisterFieldAddress(field, assets, fieldsByAddress);

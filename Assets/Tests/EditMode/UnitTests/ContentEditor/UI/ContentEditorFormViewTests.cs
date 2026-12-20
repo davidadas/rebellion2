@@ -5269,7 +5269,9 @@ namespace Rebellion.Tests.ContentEditor.UI
                     for (Transform parent = control; parent != window; parent = parent.parent)
                         if (parent.name is "ContentEditorArtworkHoverFrame" or "ResizeGrips")
                             return false;
-                    return control != window && !scrollAreas.Any(area => control.IsChildOf(area));
+                    return control != window
+                        && !scrollAreas.Any(area => control.IsChildOf(area))
+                        && control.GetComponentInParent<FacilityInventoryItemView>() == null;
                 })
                 .ToArray();
             Assert.That(visible, Is.Not.Empty, category);
@@ -6344,6 +6346,73 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(
                 status.LayoutRegions[nameof(StatusWindowLayout.NameArea)].Bounds,
                 Is.EqualTo(UILayout.GetSourceRect(name.rectTransform, status.transform))
+            );
+        }
+
+        [Test]
+        public void Render_FacilityBuildingCards_SelectAndResizeOnlyTheInventoryContainer()
+        {
+            SelectPage(
+                ConfigureInterfaceWindow(
+                    ContentEditorContentSections.FacilitiesCategory,
+                    new XElement(
+                        "Facility",
+                        new XElement(
+                            "SelectionImagePath",
+                            "Pack/Factions/Alliance/Strategy/Messages/Images/advice"
+                        )
+                    )
+                )
+            );
+            ChooseInterfaceElement("Inventory title area");
+            Canvas.ForceUpdateCanvases();
+            var preview = view.GetComponentInChildren<ContentEditorArtworkWindowPreview>();
+            var facility = preview.GetComponentInChildren<FacilityWindowView>();
+            var cards = facility.GetComponentsInChildren<FacilityInventoryItemView>();
+            Assert.That(cards, Is.Not.Empty);
+            Assert.That(
+                facility
+                    .LayoutRegions[nameof(FacilityWindowLayout.InventoryArea)]
+                    .Control.GetComponent<CanvasGroup>()
+                    .blocksRaycasts,
+                Is.False
+            );
+            Assert.That(
+                cards
+                    .SelectMany(card =>
+                        card.GetComponentsInChildren<ContentEditorArtworkEditTarget>(true)
+                    )
+                    .Any(target => target.CanMove || target.CanResize),
+                Is.False
+            );
+            Assert.That(
+                GetInterfaceElementPicker()
+                    .options.Any(option =>
+                        option.text.Contains("Inventory item", StringComparison.OrdinalIgnoreCase)
+                    ),
+                Is.False
+            );
+            var rect = (RectTransform)cards[0].transform;
+            var point = RectTransformUtility.WorldToScreenPoint(
+                null,
+                rect.TransformPoint(rect.rect.center)
+            );
+            preview.OnPointerClick(
+                new PointerEventData(null)
+                {
+                    button = PointerEventData.InputButton.Left,
+                    clickCount = 1,
+                    position = point,
+                    pressPosition = point,
+                }
+            );
+            Assert.That(GetInterfaceElementPicker().captionText.text, Is.EqualTo("Inventory area"));
+            Assert.That(
+                facility
+                    .transform.Find("InterfaceRegion-InventoryArea")
+                    .GetComponent<ContentEditorArtworkEditTarget>()
+                    .CanResize,
+                Is.True
             );
         }
 
