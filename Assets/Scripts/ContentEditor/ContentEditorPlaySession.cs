@@ -18,6 +18,7 @@ public sealed class ContentEditorPlaySession : IDisposable
     private bool disposed;
     private readonly string contentRoot;
 
+    internal CodeModApproval PendingApproval { get; private set; }
     public string DirectoryPath { get; }
     public string RequestPath => Path.Combine(DirectoryPath, "launch.xml");
     public string ProfilePath => Path.Combine(DirectoryPath, "UserData");
@@ -100,6 +101,7 @@ public sealed class ContentEditorPlaySession : IDisposable
             cancellationToken.ThrowIfCancellationRequested();
             ContentEditorPackValidator.ValidateStartup(pack, summary);
             Directory.CreateDirectory(session.ProfilePath);
+            session.PendingApproval = CodeModApproval.PrepareTest(pack, session.ProfilePath);
             using FileStream output = new FileStream(
                 session.RequestPath,
                 FileMode.CreateNew,
@@ -130,6 +132,8 @@ public sealed class ContentEditorPlaySession : IDisposable
             throw new InvalidOperationException(
                 "This test session has already been launched or closed."
             );
+        if (PendingApproval != null)
+            throw new InvalidOperationException("Approve the test mod's code before launching.");
         ProcessStartInfo startInfo = CreateStartInfo(dataPath, platform);
         process = new Process { StartInfo = startInfo, EnableRaisingEvents = true };
         process.Exited += HandleGameExited;

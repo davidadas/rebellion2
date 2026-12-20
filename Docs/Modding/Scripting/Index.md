@@ -54,9 +54,14 @@ the error remain in effect. In multiplayer, load and result errors propagate to 
 owner. Cleanup errors are logged in either mode. These safeguards apply only to these callbacks.
 
 Code runs with the player's file and network privileges. Only approve code from authors you trust.
-Approval applies to the exact mod ID, version and DLL. Changes require fresh approval on restart.
-To clear remembered choices, select **Options > Mods > Forget code approvals**. Loaded code
-stays active until you quit.
+When you enable a code mod in **Options > Mods** or the editor **Library**, review its name,
+version and DLL fingerprint. Declining leaves the selection unchanged. The editor also checks
+dependencies and asks before launching a test game with new code. XML-only mods need no approval.
+
+The game and editor share approvals for each exact mod ID, version and DLL. Startup skips
+unapproved releases and add-ons that require them. Enable the mod again to review changed code.
+Use **Options > Mods > Forget code approvals** to clear remembered choices. Loaded code stays
+active until you quit.
 
 Multiplayer checks the ordered gameplay DLL
 hashes, mod IDs and mod versions alongside the gameplay content. Keep simulation changes deterministic.

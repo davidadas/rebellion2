@@ -103,25 +103,7 @@ public static class BootPrefabBuilder
         {
             GameObject controllers = new GameObject("Controllers");
             controllers.transform.SetParent(root.transform, false);
-            BootController controller = controllers.AddComponent<BootController>();
-            GameObject consent = new GameObject(
-                "CodeConsent",
-                typeof(RectTransform),
-                typeof(Canvas),
-                typeof(CanvasScaler),
-                typeof(GraphicRaycaster)
-            );
-            consent.transform.SetParent(root.transform, false);
-            consent.GetComponent<Canvas>().renderMode = RenderMode.ScreenSpaceOverlay;
-            CanvasScaler scaler = consent.GetComponent<CanvasScaler>();
-            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(853.3333f, 480f);
-            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
-            ConfirmationDialogView prompt = CommonUIPrefabBuilder.InstantiateConfirmationDialog(
-                consent.transform
-            );
-            prompt.gameObject.SetActive(false);
-            AssignReference(controller, "codeConsent", prompt);
+            controllers.AddComponent<BootController>();
 
             GameObject cameraObject = new GameObject(
                 "Main Camera",

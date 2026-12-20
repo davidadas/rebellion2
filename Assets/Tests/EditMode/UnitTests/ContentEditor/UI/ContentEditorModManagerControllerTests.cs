@@ -1876,6 +1876,52 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [UnityTest]
+        public IEnumerator ActivateLibraryCard_UnapprovedDependency_RequiresApprovalBeforeSavingEitherMod()
+        {
+            yield return PrepareLibrary();
+            string root = Path.Combine(folder, "library", "Content");
+            InstalledModContent dependency = new ModPackageStore(root, new ThunderstoreClient())
+                .GetInstalled()
+                .SelectMany(item => item.Content)
+                .Single(item => item.ID == "Dependency");
+            string assemblies = Path.Combine(
+                ContentFileResolver.ResolveModsRootPath(root),
+                dependency.Folder,
+                "Assemblies"
+            );
+            Directory.CreateDirectory(assemblies);
+            File.WriteAllText(Path.Combine(assemblies, "Mod.dll"), Guid.NewGuid().ToString("N"));
+            string path = Path.Combine(UserDataPaths.GameRoot, "approved-gameplay-code.txt");
+            string previous = File.Exists(path) ? File.ReadAllText(path) : null;
+            try
+            {
+                string before = File.ReadAllText(settingsPath);
+                GetLibraryActivationButton("Parent").onClick.Invoke();
+                yield return WaitForSelection();
+                DialogButton("Cancel").onClick.Invoke();
+                Assert.AreEqual(before, File.ReadAllText(settingsPath));
+                GetLibraryActivationButton("Parent").onClick.Invoke();
+                yield return WaitForSelection();
+                DialogButton("Enable").onClick.Invoke();
+                yield return WaitForSelection();
+                CollectionAssert.AreEquivalent(
+                    new[] { "Parent", "Dependency" },
+                    UserSettingsManager.ReadContentSelection().GetModLoadOrder(_eraId)
+                );
+                ContentPack pack = ContentPackLoader.OpenActive(root);
+                Assert.IsNull(CodeModApprovals.Player.Pending(pack.CodeMods));
+                Assert.AreEqual(1, pack.CodeMods.Count);
+            }
+            finally
+            {
+                if (previous == null)
+                    File.Delete(path);
+                else
+                    File.WriteAllText(path, previous);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator ActivateLibraryCard_Clicked_TogglesModWithoutOpeningDetails()
         {
             yield return PrepareLibrary();
@@ -2804,7 +2850,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 view.ModManager,
                 root,
                 () => Array.Empty<string>(),
-                (_, _, action, _) => action(),
+                view.ShowPackageAction,
                 () => { },
                 store
             );

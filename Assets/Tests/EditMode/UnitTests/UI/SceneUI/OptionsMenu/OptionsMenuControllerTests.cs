@@ -890,6 +890,60 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         }
 
         [Test]
+        public void HandleModToggle_CodeMod_DecliningKeepsItDisabledAndApprovalStagesIt()
+        {
+            const string id = "approval-test";
+            ContentPack pack = _bootstrap.GetContentPack();
+            _testModDirectoryPath = Path.Combine(
+                ContentFileResolver.ResolveModsRootPath(pack.ContentRootPath),
+                id + Guid.NewGuid().ToString("N")
+            );
+            string assemblies = Path.Combine(_testModDirectoryPath, "Assemblies");
+            Directory.CreateDirectory(assemblies);
+            File.WriteAllText(Path.Combine(assemblies, "Mod.dll"), Guid.NewGuid().ToString("N"));
+            File.WriteAllText(
+                Path.Combine(_testModDirectoryPath, "mod.xml"),
+                $"<ContentModDefinition><ID>{id}</ID><DisplayName>Patrol</DisplayName><Version>1.0.0</Version><BasePackID>{pack.Definition.ID}</BasePackID><BasePackVersion>{pack.Definition.Version}</BasePackVersion></ContentModDefinition>"
+            );
+            _bootstrap
+                .GetUserSettingsManager()
+                .Settings.Content.SetModLoadOrder(
+                    pack.Definition.ID,
+                    Array.Empty<string>(),
+                    packVersion: pack.Definition.Version
+                );
+            _controller.Dispose();
+            _controller = CreateController(GetPrefab());
+            OptionsMenuView view = OpenAndRender(OptionsMenuTab.Mods);
+            var dialog = GetField<ConfirmationDialogView>(view, "_confirmDialog");
+            Button toggle = view.GetComponentsInChildren<SortableRowView>()
+                .Single(row => row.ItemID == id)
+                .Trailing.GetComponentInChildren<Button>();
+            string path = Path.Combine(UserDataPaths.GameRoot, "approved-gameplay-code.txt");
+            string previous = File.Exists(path) ? File.ReadAllText(path) : null;
+            try
+            {
+                toggle.onClick.Invoke();
+                Assert.IsTrue(dialog.gameObject.activeSelf);
+                GetField<Button>(dialog, "cancelButton").onClick.Invoke();
+                toggle.onClick.Invoke();
+                Assert.IsTrue(dialog.gameObject.activeSelf);
+                GetField<Button>(dialog, "confirmButton").onClick.Invoke();
+                _controller.RenderWindows();
+                Assert.IsFalse(dialog.gameObject.activeSelf);
+                Assert.IsTrue(GetField<Button>(view, "_applyButton").interactable);
+                Assert.IsTrue(CodeModApprovals.Player.HasApprovals);
+            }
+            finally
+            {
+                if (previous == null)
+                    File.Delete(path);
+                else
+                    File.WriteAllText(path, previous);
+            }
+        }
+
+        [Test]
         public void HandleModToggle_CompatibleMod_PreservesDisabledModsForOtherPacks()
         {
             const string compatibleModID = "compatible-mod";

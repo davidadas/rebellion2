@@ -1176,13 +1176,42 @@ internal sealed class ContentEditorModManagerController : IDisposable
                         "Add-on selection saved. The game will use it when content next loads."
                     );
                 },
-                retry
+                retry,
+                RequestCodeApproval
             );
         }
         catch (Exception exception)
         {
             recovery.ShowSelectionError(exception, retry);
         }
+    }
+
+    /// <summary>
+    /// Requests approval without committing the selection. Acceptance revalidates all releases.
+    /// </summary>
+    /// <param name="approval">The release that still needs permission.</param>
+    /// <param name="retry">Rebuilds the selection against current files.</param>
+    private void RequestCodeApproval(CodeModApproval approval, Action retry)
+    {
+        confirm(
+            approval.Message,
+            "Enable",
+            () =>
+            {
+                if (disposed)
+                    return;
+                try
+                {
+                    approval.Approve();
+                    retry();
+                }
+                catch (Exception exception)
+                {
+                    recovery.ShowError(exception);
+                }
+            },
+            "This choice is remembered for this version and DLL."
+        );
     }
 
     /// <summary>
@@ -1205,7 +1234,19 @@ internal sealed class ContentEditorModManagerController : IDisposable
                 .SelectMany(item => item.Content)
                 .Where(content => !content.IsPack && content.BasePackVersion == version)
                 .ToArray();
-            UserSettingsManager.UpdateContentSelection(contentRoot, id, null, mods, true, version);
+            CodeModApproval pending = UserSettingsManager.UpdateContentSelection(
+                contentRoot,
+                id,
+                null,
+                mods,
+                true,
+                version
+            );
+            if (pending != null)
+            {
+                RequestCodeApproval(pending, () => SetActivePack(id, version));
+                return;
+            }
             RenderRows();
             RenderDetails();
             view.SetStatus("Default game pack set to " + pack.DisplayName + ".");

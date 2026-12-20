@@ -571,6 +571,23 @@ public sealed class ContentPackEditorController : MonoBehaviour
                 options,
                 cancellationToken
             );
+            if (session.PendingApproval is CodeModApproval pending)
+            {
+                session.Dispose();
+                view.RenderStatus("Test game requires code approval.", false);
+                view.ShowPackageAction(
+                    pending.Message,
+                    "Approve and test",
+                    () =>
+                        RunOperation(() =>
+                        {
+                            pending.Approve();
+                            PlayGame(options);
+                        }),
+                    "This choice is remembered for this version and DLL."
+                );
+                return;
+            }
             try
             {
                 session.Launch(Application.dataPath, Application.platform);

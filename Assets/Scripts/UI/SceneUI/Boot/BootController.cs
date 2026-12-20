@@ -1,5 +1,4 @@
 using System;
-using System.Threading.Tasks;
 using Rebellion.Modding;
 using Rebellion.Util.Logging;
 using UnityEngine;
@@ -10,9 +9,6 @@ using UnityEngine;
 /// </summary>
 public sealed class BootController : MonoBehaviour
 {
-    [SerializeField]
-    private ConfirmationDialogView codeConsent;
-
     private string[] bootVideoPaths;
     private int currentVideoIndex;
 
@@ -32,19 +28,12 @@ public sealed class BootController : MonoBehaviour
             );
             loadingCode = true;
             var pack = bootstrap.GetContentPack();
-            var mods = await Task.Run(() => pack.CodeMods);
+            var mods = pack.CodeMods;
             CodeModRuntime.RequireCodeSupport(mods);
-            foreach (CodeMod mod in mods)
-            {
-                if (CodeModApprovals.Player.IsApproved(mod))
-                    continue;
-                if (!await ConfirmCodeAsync(pack.FileResolver.ContentRootPath, mod))
-                {
-                    Application.Quit();
-                    return;
-                }
-                CodeModApprovals.Player.Remember(mod);
-            }
+            if (CodeModApprovals.Player.Pending(mods) != null)
+                throw new InvalidOperationException(
+                    "The selected code changed. Enable the mod again to review it."
+                );
             CodeModRuntime.Start(mods);
             loadingCode = false;
             await bootstrap.InitializeMainMenuContentAsync();
@@ -61,44 +50,6 @@ public sealed class BootController : MonoBehaviour
         {
             GameLogger.LogException(exception);
             LoadingScreenController.ShowStartupFailure(exception, loadingCode);
-        }
-    }
-
-    /// <summary>
-    /// Requests explicit permission before loading a new or changed assembly.
-    /// </summary>
-    /// <param name="contentRoot">The installed application artwork root.</param>
-    /// <param name="mod">The assembly awaiting permission.</param>
-    /// <returns>Whether the player trusts the mod.</returns>
-    private async Task<bool> ConfirmCodeAsync(string contentRoot, CodeMod mod)
-    {
-        var response = new TaskCompletionSource<bool>(
-            TaskCreationOptions.RunContinuationsAsynchronously
-        );
-        void Accept() => response.TrySetResult(true);
-        void Decline() => response.TrySetResult(false);
-        using var trustedAssets = new ContentAssets(
-            new ContentFileResolver(contentRoot, contentRoot)
-        );
-        codeConsent.InitializeContent(trustedAssets);
-        var text = codeConsent.MessageAreaTransform.GetComponent<TMPro.TextMeshProUGUI>();
-        text.richText = false;
-        text.parseCtrlCharacters = false;
-        text.fontSizeMax = text.fontSize;
-        text.fontSizeMin = 10;
-        text.enableAutoSizing = true;
-        codeConsent.Confirmed += Accept;
-        codeConsent.Canceled += Decline;
-        try
-        {
-            codeConsent.Show(CodeModApprovals.Prompt(mod), takeFocus: false);
-            return await response.Task;
-        }
-        finally
-        {
-            codeConsent.Confirmed -= Accept;
-            codeConsent.Canceled -= Decline;
-            codeConsent.Hide();
         }
     }
 
