@@ -528,7 +528,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
         if (!ContentEditorCodeProject.Available(project))
             return true;
         var code = new ContentEditorCodeProject(project);
-        if (!code.Exists)
+        if (!code.RequiresBuild(token))
             return true;
         view.RenderStatus("Building C# mod. Press Escape to cancel.", false);
         try

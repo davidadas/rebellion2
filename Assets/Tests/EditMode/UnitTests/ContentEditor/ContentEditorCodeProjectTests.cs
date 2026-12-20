@@ -1,9 +1,18 @@
+using System;
+using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
+using System.Linq;
 using System.Reflection;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Xml.Linq;
 using NUnit.Framework;
 using Rebellion.Game;
+using Rebellion.Game.Galaxy;
+using Rebellion.Game.Results;
+using Rebellion.Game.Units;
 using Rebellion.Modding;
 
 namespace Rebellion.Tests.ContentEditor
@@ -180,8 +189,7 @@ public sealed class Mod : IGameMod
             using var mod = CreateMod();
             var code = new ContentEditorCodeProject(mod);
             code.Create();
-            Directory.CreateDirectory(Path.GetDirectoryName(code.Output));
-            File.WriteAllText(code.Output, "test");
+            await BuildStarterAsync(code);
             string snapshot = Path.Combine(contentRoot, "snapshot");
             await ContentPackEditorExporter.WriteSnapshotAsync(
                 mod,
@@ -192,6 +200,213 @@ public sealed class Mod : IGameMod
                 File.Exists(Path.Combine(snapshot, "Assemblies", Path.GetFileName(code.Output)))
             );
             Assert.IsFalse(Directory.Exists(Path.Combine(snapshot, "Source")));
+        }
+
+        [Test]
+        public async Task BuildAsync_IdeBuildAndClean_PreserveValidatedOutputAsync()
+        {
+            using var mod = CreateMod();
+            var code = new ContentEditorCodeProject(mod);
+            code.Create();
+            await BuildStarterAsync(code);
+            byte[] validated = File.ReadAllBytes(code.Output);
+
+            File.WriteAllText(Path.Combine(code.Source, "Mod.cs"), "public class Helper {}");
+            RunIde(code, "build");
+            string helper = Directory
+                .GetFiles(Path.Combine(code.Source, "bin"), "*.dll", SearchOption.AllDirectories)
+                .Single();
+            Assert.AreEqual(
+                AssemblyName.GetAssemblyName(code.Output).Name,
+                AssemblyName.GetAssemblyName(helper).Name
+            );
+            CollectionAssert.AreEqual(validated, File.ReadAllBytes(code.Output));
+            RunIde(code, "clean");
+            CollectionAssert.AreEqual(validated, File.ReadAllBytes(code.Output));
+        }
+
+        [Test]
+        public async Task BuildAsync_ChangedInstallation_RefreshesOnlyGeneratedReferencesAsync()
+        {
+            using var mod = CreateMod();
+            var code = new ContentEditorCodeProject(mod);
+            code.Create();
+            string project = File.ReadAllText(code.ProjectPath) + "\n<!-- author's settings -->";
+            File.WriteAllText(code.ProjectPath, project);
+            var import = XDocument.Parse(project).Descendants("Import").Single();
+            string references = Path.Combine(code.Source, import.Attribute("Project").Value);
+            File.WriteAllText(references, "<Project />");
+
+            await BuildStarterAsync(code);
+
+            Assert.AreEqual(project, File.ReadAllText(code.ProjectPath));
+            string[] paths = XDocument
+                .Load(references)
+                .Descendants("HintPath")
+                .Select(item => item.Value)
+                .ToArray();
+            Assert.IsNotEmpty(paths);
+            Assert.That(paths, Does.Contain(typeof(ModContext).Assembly.Location));
+            Assert.IsTrue(paths.All(File.Exists));
+            RunIde(code, "build");
+        }
+
+        [Test]
+        public async Task BuildAsync_CallerFilePath_RepeatedBuildsProduceTheSameBytesAsync()
+        {
+            using var mod = CreateMod();
+            var code = new ContentEditorCodeProject(mod);
+            code.Create();
+            File.WriteAllText(
+                Path.Combine(code.Source, "Mod.cs"),
+                @"using Rebellion.Modding;
+using System.Runtime.CompilerServices;
+public sealed class Mod : IGameMod {
+    static string Where([CallerFilePath] string file = """") => file;
+    public void Initialize(ModContext c) => c.Log(Where());
+}"
+            );
+            await BuildStarterAsync(code);
+            byte[] first = File.ReadAllBytes(code.Output);
+            await BuildStarterAsync(code);
+            CollectionAssert.AreEqual(first, File.ReadAllBytes(code.Output));
+            string bytes =
+                Encoding.Unicode.GetString(first)
+                + Encoding.Unicode.GetString(first, 1, first.Length - 1);
+            StringAssert.Contains("/_/Source/Mod.cs", bytes.Replace('\\', '/'));
+            StringAssert.DoesNotContain("rebellion2-code-", bytes);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task WriteSnapshotAsync_LostProjectFile_StopsTestValidationAndExportAsync(
+            bool hasDll
+        )
+        {
+            using var mod = CreateMod();
+            var code = new ContentEditorCodeProject(mod);
+            code.Create();
+            if (hasDll)
+                await BuildStarterAsync(code);
+            File.Delete(code.ProjectPath);
+            File.WriteAllText(Path.Combine(code.Source, "Mod.cs"), "public class Edited {}");
+            await AssertBlockedAsync<IOException>(mod, "Source/RebellionMod.csproj");
+        }
+
+        [Test]
+        public async Task WriteSnapshotAsync_BinaryWithoutEntryPoint_RejectsUnchangedFileWithoutSdkAsync()
+        {
+            using var mod = CreateMod();
+            var code = new ContentEditorCodeProject(mod);
+            Directory.CreateDirectory(Path.GetDirectoryName(code.Output));
+            File.Copy(typeof(GameRoot).Assembly.Location, code.Output);
+            byte[] before = File.ReadAllBytes(code.Output);
+            await AssertBlockedAsync<InvalidDataException>(mod, "one public IGameMod");
+            CollectionAssert.AreEqual(before, File.ReadAllBytes(code.Output));
+        }
+
+        [Test]
+        public async Task WriteSnapshotAsync_SameAssemblyNameDifferentBytes_RechecksBinaryOnlyCopyAsync()
+        {
+            using var mod = CreateMod();
+            var code = new ContentEditorCodeProject(mod);
+            code.Create();
+            await BuildStarterAsync(code);
+            string source = Path.Combine(code.Source, "Mod.cs");
+            File.WriteAllText(source, "public class Helper {}");
+            RunIde(code, "build");
+            string helper = Directory
+                .GetFiles(Path.Combine(code.Source, "bin"), "*.dll", SearchOption.AllDirectories)
+                .Single();
+            File.Copy(helper, code.Output, true);
+            Directory.Move(code.Source, Path.Combine(contentRoot, "backup"));
+            await AssertBlockedAsync<InvalidDataException>(mod, "one public IGameMod");
+        }
+
+        [Test]
+        public async Task WriteArchiveAsync_BinaryOnlyMod_InstallsInLongGameDirectoryWithIdenticalCodeAsync()
+        {
+            using var seed = ContentEditorTestData.CreateLoadableProject(contentRoot);
+            using var mod = CreateMod();
+            var code = new ContentEditorCodeProject(mod);
+            code.Create();
+            await BuildStarterAsync(code);
+            byte[] expected = File.ReadAllBytes(code.Output);
+            Directory.Move(code.Source, Path.Combine(contentRoot, "backup"));
+            string zip = Path.Combine(contentRoot, "patrol.zip");
+            await ContentPackEditorExporter.WriteArchiveAsync(mod, zip);
+            using (var archive = ZipFile.OpenRead(zip))
+            {
+                Assert.NotNull(archive.GetEntry("Assemblies/Mod.dll"));
+                Assert.IsFalse(
+                    archive.Entries.Any(item =>
+                        item.FullName.StartsWith("Source/", StringComparison.Ordinal)
+                    )
+                );
+            }
+
+            string game = Path.Combine(Directory.GetParent(contentRoot).FullName, "installation")
+                .PadRight(97, 'x');
+            string content = Path.Combine(game, "Content");
+            using var target = ContentEditorTestData.CreateLoadableProject(content);
+            var store = new ModPackageStore(content, new ThunderstoreClient());
+            await store.InstallLocalAsync(zip, Array.Empty<string>(), null, CancellationToken.None);
+            var installed = ContentPackLoader.OpenExact(content, "base-pack", "standard", null);
+            CollectionAssert.AreEqual(expected, installed.CodeMods.Single().Image);
+        }
+
+        [Test]
+        public async Task BuildAsync_LastArrivalExample_PreservesSettledDestinationOnReloadAsync()
+        {
+            using var seed = ContentEditorTestData.CreateLoadableProject(contentRoot);
+            using var mod = CreateMod("arrivals-" + Guid.NewGuid().ToString("N"));
+            var code = new ContentEditorCodeProject(mod);
+            code.Create();
+            File.Copy(
+                Path.Combine(
+                    UnityEngine.Application.dataPath,
+                    "..",
+                    "Tools",
+                    "Modding",
+                    "Examples",
+                    "LastArrival.cs"
+                ),
+                Path.Combine(code.Source, "Mod.cs"),
+                true
+            );
+            await BuildStarterAsync(code);
+            string zip = Path.Combine(contentRoot, "arrival.zip");
+            await ContentPackEditorExporter.WriteArchiveAsync(mod, zip);
+            var store = new ModPackageStore(contentRoot, new ThunderstoreClient());
+            await store.InstallLocalAsync(zip, Array.Empty<string>(), null, CancellationToken.None);
+            var pack = ContentPackLoader.OpenExact(contentRoot, "base-pack", "standard", null);
+            var contexts = CodeModRuntime.Load(pack.CodeMods);
+            var data = contexts.Single().Data;
+            var saves = new SaveGameManager(Path.Combine(contentRoot, "saves"));
+            var manager = new GameSessionManager(pack, saves, mods: contexts);
+            const string key = "last-arrival/v1/planet";
+            try
+            {
+                var game = new GameRoot { Summary = pack.CreateDefaultGameSummary() };
+                var session = manager.StartGame(game);
+                Assert.IsTrue(data.TryGet(game, key, out string start));
+                Assert.IsEmpty(start);
+                session.Results.Publish(
+                    new UnitArrivedResult
+                    {
+                        Unit = new Starfighter(),
+                        Destination = new Planet { InstanceID = "home" },
+                    }
+                );
+                saves.SaveGameData(game, "campaign");
+                Assert.IsTrue(await manager.LoadGameAsync("campaign"));
+                Assert.IsTrue(data.TryGet(manager.GetActiveGame(), key, out string saved));
+                Assert.AreEqual("home", saved);
+            }
+            finally
+            {
+                manager.EndGame();
+            }
         }
 
         [Test]
@@ -208,6 +423,67 @@ public sealed class Mod : IGameMod
             Assert.AreEqual(1, errors.Count);
             Assert.AreEqual(file, errors[0].DocumentAddress);
             Assert.AreEqual((12, 4), errors[0].XmlLocation);
+        }
+
+        /// <summary>
+        /// Verifies the same rejection during validation, test preparation and export.
+        /// </summary>
+        /// <typeparam name="T">The expected exception type.</typeparam>
+        /// <param name="mod">The invalid working copy.</param>
+        /// <param name="message">The expected diagnostic.</param>
+        /// <returns>The pending checks.</returns>
+        private async Task AssertBlockedAsync<T>(ContentPackEditorProject mod, string message)
+            where T : Exception
+        {
+            var validate = await ExpectFailureAsync<T>(() =>
+                ContentPackEditorExporter.ValidateWorkingCopyAsync(
+                    mod,
+                    null,
+                    CancellationToken.None
+                )
+            );
+            StringAssert.Contains(message, validate.Message);
+            var play = await ExpectFailureAsync<T>(() =>
+                ContentEditorPlaySession.PrepareAsync(
+                    mod,
+                    new ContentEditorPlayOptions(
+                        "standard",
+                        "alliance",
+                        GameSize.Small,
+                        GameDifficulty.Easy
+                    )
+                )
+            );
+            StringAssert.Contains(message, play.Message);
+            string zip = Path.Combine(contentRoot, "blocked.zip");
+            var export = await ExpectFailureAsync<T>(() =>
+                ContentPackEditorExporter.WriteArchiveAsync(mod, zip)
+            );
+            StringAssert.Contains(message, export.Message);
+            Assert.IsFalse(File.Exists(zip));
+        }
+
+        /// <summary>
+        /// Runs an ordinary SDK command against the project opened by the IDE.
+        /// </summary>
+        /// <param name="code">The generated project.</param>
+        /// <param name="command">The SDK operation to run.</param>
+        private static void RunIde(ContentEditorCodeProject code, string command)
+        {
+            using var process = Process.Start(
+                new ProcessStartInfo
+                {
+                    FileName = ContentEditorIde.Dotnet,
+                    WorkingDirectory = code.Source,
+                    Arguments =
+                        command
+                        + " RebellionMod.csproj -c Release -v:q --nologo -p:NuGetAudit=false -p:UseSharedCompilation=false",
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                }
+            );
+            Assert.IsTrue(process.WaitForExit(60000));
+            Assert.AreEqual(0, process.ExitCode);
         }
 
         /// <summary>

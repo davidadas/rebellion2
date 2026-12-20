@@ -74,6 +74,9 @@ namespace Rebellion.Game
         [PersistableMember(Name = nameof(ModVersions))]
         private string[] _modVersions = Array.Empty<string>();
 
+        [PersistableMember(Name = nameof(ModCodeHashes))]
+        private string[] _modCodeHashes = Array.Empty<string>();
+
         [PersistableMember(Name = nameof(Seed))]
         private int _seed = Guid.NewGuid().GetHashCode();
 
@@ -161,6 +164,17 @@ namespace Rebellion.Game
             set => _modVersions = value;
         }
 
+        /// <summary>
+        /// SHA-256 of each gameplay mod's DLL in load order. XML layers have empty entries.
+        /// The entire array is empty when no layer supplies code.
+        /// </summary>
+        [PersistableIgnore]
+        public string[] ModCodeHashes
+        {
+            get => _modCodeHashes;
+            set => _modCodeHashes = value ?? Array.Empty<string>();
+        }
+
         [PersistableIgnore]
         public int Seed
         {
@@ -199,6 +213,7 @@ namespace Rebellion.Game
                 ScenarioID = ScenarioID,
                 ModIDs = ModIDs?.ToArray(),
                 ModVersions = ModVersions?.ToArray(),
+                ModCodeHashes = ModCodeHashes.ToArray(),
                 Seed = Seed,
             };
         }

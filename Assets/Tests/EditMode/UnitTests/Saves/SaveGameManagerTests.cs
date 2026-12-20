@@ -2268,6 +2268,29 @@ namespace Rebellion.Tests.Managers
         }
 
         [Test]
+        public void SaveGameDataWithMetadata_DifferentModCode_RejectsPeerCheckpointBeforeWriting()
+        {
+            GameRoot host = BuildMultiplayerGame();
+            host.Metadata.SaveID = Guid.NewGuid().ToString("N");
+            host.Metadata.ModCodeHashes = new[] { "host-build" };
+            GameRoot guest = BuildMultiplayerGame();
+            guest.Summary = new GameSummary { ModCodeHashes = new[] { "guest-build" } };
+            GameMetadata previous = guest.Metadata;
+            string file = SaveGameManager.GetMultiplayerSaveFileName(
+                host.Metadata.CampaignID,
+                false,
+                "checkpoint"
+            );
+
+            Assert.Throws<InvalidDataException>(() =>
+                _saveGameManager.SaveGameDataWithMetadata(guest, file, host.Metadata)
+            );
+
+            Assert.AreSame(previous, guest.Metadata);
+            Assert.IsFalse(File.Exists(_saveGameManager.GetSaveFilePath(file)));
+        }
+
+        [Test]
         public void SaveGameDataWithMetadata_PeerCopy_PersistsExactSharedCheckpointMetadata()
         {
             GameRoot host = BuildMultiplayerGame();

@@ -1,5 +1,7 @@
+using System.IO;
 using System.Linq;
 using UnityEditor.Build;
+using UnityEditor.PackageManager;
 
 /// <summary>
 /// Ships Harmony outside Unity script compilation and Burst analysis.
@@ -25,14 +27,25 @@ internal sealed class CodeModBuild : BuildPlayerProcessor
             != true
         )
             return;
+        // The standalone content editor inspects metadata without an installed SDK.
+        string cecil = PackageInfo
+            .FindForAssetPath("Packages/com.unity.nuget.mono-cecil")
+            .resolvedPath;
         context.AddAdditionalPathToStreamingAssets(
-            "Tools/Modding/Check.csproj.txt",
-            "Modding/Check.csproj.txt"
+            "Library/ScriptAssemblies/Rebellion.ModInspection.dll",
+            "Modding/Rebellion.ModInspection.dll"
         );
-        context.AddAdditionalPathToStreamingAssets("Tools/Modding/Check.cs", "Modding/Check.cs");
         context.AddAdditionalPathToStreamingAssets(
-            "Assets/Scripts/Sessions/ModEntryPoint.cs",
-            "Modding/ModEntryPoint.cs"
+            Path.Combine(cecil, "Mono.Cecil.dll"),
+            "Modding/Mono.Cecil.dll"
+        );
+        context.AddAdditionalPathToStreamingAssets(
+            Path.Combine(cecil, "Third Party Notices.md"),
+            "Modding/Mono.Cecil.NOTICES.txt"
+        );
+        context.AddAdditionalPathToStreamingAssets(
+            Path.Combine(cecil, "LICENSE.md"),
+            "Modding/Mono.Cecil.LICENSE.txt"
         );
     }
 }

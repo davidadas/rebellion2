@@ -43,6 +43,14 @@ internal sealed class GameContentBinding
         GameSummary summary = game.Summary;
         if (!_contentPack.MatchesContentIdentity(summary))
         {
+            if (
+                summary.ModIDs != null
+                && summary.ModIDs.SequenceEqual(
+                    _contentPack.FileResolver.GameplayMods.Select(mod => mod.ID)
+                )
+                && _contentPack.CodeMismatch(summary.ModCodeHashes) is string error
+            )
+                throw new InvalidOperationException(error);
             string requiredMods = FormatModIdentity(summary.ModIDs, summary.ModVersions);
             string activeMods = FormatModIdentity(
                 _contentPack.FileResolver.GameplayMods.Select(mod => mod.ID).ToArray(),

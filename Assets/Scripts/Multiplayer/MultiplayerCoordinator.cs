@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Rebellion.Game;
+using Rebellion.Modding;
 using Rebellion.Util.Logging;
 using UnityEngine;
 
@@ -1063,7 +1064,10 @@ namespace Rebellion.Multiplayer
                         $"{id}@{(index < (summary.ModVersions?.Length ?? 0) ? summary.ModVersions[index] : "?")}"
                 )
             );
-            return $"{summary.PackID}|{summary.PackVersion}|{summary.ScenarioID}|{mods}";
+            string content = $"{summary.PackID}|{summary.PackVersion}|{summary.ScenarioID}|{mods}";
+            return summary.ModCodeHashes.Length == 0
+                ? content
+                : $"{content}|{string.Join(",", summary.ModCodeHashes)}|{CodeModRuntime.HarmonyDigest}";
         }
 
         /// <summary>

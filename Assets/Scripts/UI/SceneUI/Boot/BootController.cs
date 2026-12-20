@@ -31,14 +31,15 @@ public sealed class BootController : MonoBehaviour
                 request?.OpenContent(ContentPackLoader.ResolveContentRootPath())
             );
             loadingCode = true;
-            var selection = bootstrap.GetContentPack().FileResolver;
-            var mods = await Task.Run(() => CodeMod.Read(selection));
+            var pack = bootstrap.GetContentPack();
+            var mods = await Task.Run(() => pack.CodeMods);
+            CodeModRuntime.RequireCodeSupport(mods);
             foreach (CodeMod mod in mods)
             {
                 string key = "ApprovedCode." + mod.Manifest.ID + "." + mod.Digest;
                 if (PlayerPrefs.GetInt(key) == 1)
                     continue;
-                if (!await ConfirmCodeAsync(selection.ContentRootPath, mod))
+                if (!await ConfirmCodeAsync(pack.FileResolver.ContentRootPath, mod))
                 {
                     Application.Quit();
                     return;

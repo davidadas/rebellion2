@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -18,16 +19,28 @@ namespace Rebellion.Modding
         /// <returns>The public, concrete entry point.</returns>
         internal static Type Find(Assembly assembly, Type contract)
         {
-            Type[] entries = assembly
-                .GetExportedTypes()
-                .Where(t => !t.IsAbstract && contract.IsAssignableFrom(t))
-                .ToArray();
-            if (
-                entries.Length != 1
-                || !entries[0].IsClass
-                || entries[0].ContainsGenericParameters
-                || entries[0].GetConstructor(Type.EmptyTypes) == null
-            )
+            return RequireOne(
+                assembly
+                    .GetExportedTypes()
+                    .Where(t => !t.IsAbstract && contract.IsAssignableFrom(t)),
+                type =>
+                    type.IsClass
+                    && !type.ContainsGenericParameters
+                    && type.GetConstructor(Type.EmptyTypes) != null
+            );
+        }
+
+        /// <summary>
+        /// Enforces one entry point for both the editor's metadata reader and the approved assembly.
+        /// </summary>
+        /// <typeparam name="T">The type representation used by the reader.</typeparam>
+        /// <param name="candidates">Public, non-abstract implementations of the mod interface.</param>
+        /// <param name="constructible">Checks for a closed class with a public default constructor.</param>
+        /// <returns>The only eligible implementation.</returns>
+        internal static T RequireOne<T>(IEnumerable<T> candidates, Func<T, bool> constructible)
+        {
+            T[] entries = candidates.Take(2).ToArray();
+            if (entries.Length != 1 || !constructible(entries[0]))
                 throw new InvalidDataException(
                     "Expected one public IGameMod class with a public parameterless constructor."
                 );

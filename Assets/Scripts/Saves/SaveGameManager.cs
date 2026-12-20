@@ -466,6 +466,8 @@ public class SaveGameManager
         game.Metadata.ScenarioID = game.Summary?.ScenarioID;
         game.Metadata.ModIDs = game.Summary?.ModIDs ?? Array.Empty<string>();
         game.Metadata.ModVersions = game.Summary?.ModVersions ?? Array.Empty<string>();
+        game.Metadata.ModCodeHashes =
+            game.Summary?.ModCodeHashes.ToArray() ?? Array.Empty<string>();
         if (normalizedDisplayName.Length > 0)
             game.Metadata.SaveDisplayName = normalizedDisplayName;
         else if (
@@ -522,6 +524,7 @@ public class SaveGameManager
                 "A coordinated save requires shared checkpoint metadata.",
                 nameof(metadata)
             );
+        ValidateModCode(game.Summary, metadata);
         Saving?.Invoke();
         game.Metadata = metadata;
         EnsureCampaignIdentity(game);
@@ -895,7 +898,26 @@ public class SaveGameManager
             typeof(GameRoot),
             unknownElementSkipped: unknownElementSkipped ?? LogUnknownSaveElement
         );
-        return (GameRoot)serializer.Deserialize(stream);
+        var game = (GameRoot)serializer.Deserialize(stream);
+        ValidateModCode(game?.Summary, game?.Metadata);
+        return game;
+    }
+
+    /// <summary>
+    /// Ensures checkpoint metadata and the campaign require the same gameplay assemblies.
+    /// </summary>
+    /// <param name="summary">The campaign's content selection.</param>
+    /// <param name="metadata">The checkpoint header.</param>
+    private static void ValidateModCode(GameSummary summary, GameMetadata metadata)
+    {
+        if (
+            !(summary?.ModCodeHashes ?? Array.Empty<string>()).SequenceEqual(
+                metadata?.ModCodeHashes ?? Array.Empty<string>()
+            )
+        )
+            throw new InvalidDataException(
+                "The save and its metadata require different gameplay DLLs."
+            );
     }
 
     /// <summary>

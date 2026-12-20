@@ -240,7 +240,10 @@ internal static class ContentPackEditorExporter
         {
             IEnumerable<string> documents = Directory
                 .EnumerateFiles(project.ProjectRootPath, "*", SearchOption.AllDirectories)
-                .Where(IsValidationDocument);
+                .Where(path =>
+                    IsValidationDocument(path)
+                    || path.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)
+                );
             await WriteSnapshotAsync(project, staging, cancellationToken, documents);
             using ContentPackEditorProject snapshot = ContentPackEditorStorage.OpenFolder(
                 project.ContentRootPath,
@@ -546,5 +549,6 @@ internal static class ContentPackEditorExporter
             File.WriteAllText(document.Path, document.Text);
             await Task.Yield();
         }
+        ContentEditorCodeProject.ValidateSnapshot(project, staging, cancellationToken);
     }
 }

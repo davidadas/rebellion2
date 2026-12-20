@@ -9,8 +9,15 @@ project to edit it. Creating a starter project requires moving the existing DLL 
 
 The toolkit compiles C# files from Source against the installed game and Harmony. It uses an
 isolated project and skips bin, obj, links, and hidden directories. Custom MSBuild targets and
-additional package references do not participate in toolkit builds. Only the compiled DLL in
-`Assemblies/` is needed at runtime. Keep a separate copy of your sources before distributing a ZIP.
+additional package references do not participate in toolkit builds. The toolkit checks the
+entry point before replacing `Assemblies/Mod.dll`. Building or cleaning in your IDE affects only
+the IDE's output under `Source`. After moving the installation, reopen the project from the
+toolkit to refresh `RebellionMod.references.props` without overwriting your project settings.
+
+Keep a separate copy of your sources before distributing a ZIP. If you still have C# files but
+lost `Source/RebellionMod.csproj`, restore it before testing or exporting. For a mod distributed
+without source, the editor checks the packaged DLL's entry point without running it or requiring
+the .NET SDK.
 
 Provide one public, parameterless `IGameMod` implementation. The game calls
 `Initialize(ModContext mod)` once on startup and applies the assembly's Harmony patches. The game
@@ -33,11 +40,16 @@ owner. Cleanup errors are logged in either mode. These safeguards apply only to 
 Code runs with the player's file and network privileges. Only approve code from authors you trust.
 Changed DLLs require fresh approval and a restart. Multiplayer checks the ordered gameplay DLL
 hashes, mod IDs and mod versions alongside the gameplay content. Keep simulation changes deterministic.
+Campaigns record which gameplay DLLs they used. Keep the exact build with your saves. Even when
+the mod version is unchanged, a missing or different DLL prevents loading that campaign.
 
 ## Saving mod data
 
 Use the `ModContext` passed to `Initialize`. Its `Data` accessor scopes keys to the mod ID across
 versions. Client-only mods cannot supply gameplay code.
+
+For a working example, copy [LastArrival.cs](../../../Tools/Modding/Examples/LastArrival.cs)
+over `Source/Mod.cs`. It records the last arrival and preserves it across reloads.
 
 ```csharp
 mod.Data.Set(game, "phase", "started");

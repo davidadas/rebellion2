@@ -120,6 +120,7 @@ internal static class ContentEditorIde
         bool folder = false
     )
     {
+        code.RefreshReferences();
         var apps = Installed();
         string app = folder ? _default : choice ?? Preferred(apps);
         string path =

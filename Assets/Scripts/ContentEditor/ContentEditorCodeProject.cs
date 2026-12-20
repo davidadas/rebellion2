@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -33,6 +34,7 @@ public sealed class Mod : IGameMod
 }
 ";
     private const string _projectName = "RebellionMod.csproj";
+    private const string _referencesName = "RebellionMod.references.props";
     private readonly ContentPackEditorProject project;
     internal string Source => Path.Combine(project.ProjectRootPath, "Source");
     internal string ProjectPath => Path.Combine(Source, _projectName);
@@ -46,8 +48,7 @@ public sealed class Mod : IGameMod
             return "RebellionMod_" + BitConverter.ToString(digest).Replace("-", "");
         }
     }
-    internal string Output =>
-        Path.Combine(project.ProjectRootPath, "Assemblies", AssemblyName + ".dll");
+    internal string Output => Path.Combine(project.ProjectRootPath, "Assemblies", "Mod.dll");
 
     /// <summary>
     /// Checks whether this project can author gameplay code.
@@ -79,9 +80,10 @@ public sealed class Mod : IGameMod
                 "Source already exists. Move it aside before creating a C# project."
             );
         VerifyOutput(creating: true);
-        string xml = ProjectXml();
+        string xml = ProjectXml(isolated: false);
         Directory.CreateDirectory(Source);
         File.WriteAllText(Path.Combine(Source, "Mod.cs"), _starter);
+        RefreshReferences();
         File.WriteAllText(ProjectPath, xml);
     }
 
@@ -121,31 +123,83 @@ public sealed class Mod : IGameMod
     }
 
     /// <summary>
-    /// Copies only trusted validation inputs into a sibling of the untrusted source snapshot.
+    /// Loads the trusted, editor-only reader. The selected mod is never loaded into the editor.
     /// </summary>
-    /// <param name="root">The isolated build directory.</param>
-    private static void PrepareCheck(string root)
+    /// <returns>The metadata reader bundled with the current editor.</returns>
+    private static IModAssemblyInspector LoadInspector()
     {
-        string tools = Path.GetDirectoryName(ModRuntimePaths.HarmonyPath);
-        string check = Directory.CreateDirectory(Path.Combine(root, "Check")).FullName;
-        string entry = UnityEngine.Application.isEditor
-            ? Path.Combine(
-                UnityEngine.Application.dataPath,
-                "Scripts",
-                "Sessions",
-                "ModEntryPoint.cs"
-            )
-            : Path.Combine(tools, "ModEntryPoint.cs");
-        File.Copy(entry, Path.Combine(check, "ModEntryPoint.cs"));
-        File.Copy(Path.Combine(tools, "Check.cs"), Path.Combine(check, "Check.cs"));
-        File.Copy(Path.Combine(tools, "Check.csproj.txt"), Path.Combine(check, "Check.csproj"));
+        const string name = "Rebellion.ModInspection";
+        Assembly reader;
+        if (UnityEngine.Application.isEditor)
+            reader = Assembly.Load(name);
+        else
+        {
+            string tools = Path.GetDirectoryName(ModRuntimePaths.HarmonyPath);
+            Assembly.LoadFrom(Path.Combine(tools, "Mono.Cecil.dll"));
+            reader = Assembly.LoadFrom(Path.Combine(tools, name + ".dll"));
+        }
+        return (IModAssemblyInspector)
+            Activator.CreateInstance(
+                reader.GetType("Rebellion.Modding.ModAssemblyInspector", true)
+            );
     }
 
     /// <summary>
-    /// Writes a portable SDK project with local game references and no copied game binaries.
+    /// Checks the actual runtime files after copying, including imported binary-only mods.
     /// </summary>
-    /// <returns>The project document used by both the IDE and the isolated compiler.</returns>
-    private string ProjectXml()
+    /// <param name="project">The project supplying this snapshot.</param>
+    /// <param name="staging">The frozen runtime folder.</param>
+    /// <param name="token">Cancellation for the source scan.</param>
+    internal static void ValidateSnapshot(
+        ContentPackEditorProject project,
+        string staging,
+        CancellationToken token
+    )
+    {
+        bool editable =
+            Available(project) && new ContentEditorCodeProject(project).RequiresBuild(token);
+        string[] files = Directory
+            .EnumerateFiles(staging, "*", SearchOption.AllDirectories)
+            .Where(file =>
+                Path.GetExtension(file).Equals(".dll", StringComparison.OrdinalIgnoreCase)
+            )
+            .Take(2)
+            .ToArray();
+        if (files.Length == 0)
+        {
+            if (editable)
+                throw new IOException("Build the C# project before testing or exporting this mod.");
+            return;
+        }
+        if (
+            project.Mod is not { ClientOnly: false }
+            || files.Length != 1
+            || Path.GetRelativePath(staging, Path.GetDirectoryName(files[0])) != "Assemblies"
+        )
+            throw new InvalidDataException(
+                "Only gameplay mods may include one DLL directly inside Assemblies."
+            );
+        token.ThrowIfCancellationRequested();
+        LoadInspector().Validate(files[0]);
+    }
+
+    /// <summary>
+    /// Refreshes only the generated local references, preserving the author's project settings.
+    /// </summary>
+    internal void RefreshReferences()
+    {
+        string path = Path.Combine(Source, _referencesName);
+        ContentEditorPaths.VerifyWritePath(project, path, true);
+        string xml = new XElement("Project", GameReferences()).ToString();
+        if (!File.Exists(path) || File.ReadAllText(path) != xml)
+            File.WriteAllText(path, xml);
+    }
+
+    /// <summary>
+    /// Builds the reference list from the current installation.
+    /// </summary>
+    /// <returns>Reference items that never copy game binaries to the output.</returns>
+    private static XElement GameReferences()
     {
         var files = new[]
         {
@@ -161,27 +215,44 @@ public sealed class Mod : IGameMod
             .Append(ModRuntimePaths.HarmonyPath)
             .Distinct();
         return new XElement(
-            "Project",
-            new XAttribute("Sdk", "Microsoft.NET.Sdk"),
-            new XElement(
-                "PropertyGroup",
-                new XElement("TargetFramework", "netstandard2.1"),
-                new XElement("LangVersion", "latest"),
-                new XElement("AssemblyName", AssemblyName),
+            "ItemGroup",
+            files.Select(file => new XElement(
+                "Reference",
+                new XAttribute("Include", Path.GetFileNameWithoutExtension(file)),
+                new XElement("HintPath", file),
+                new XElement("Private", "false")
+            ))
+        );
+    }
+
+    /// <summary>
+    /// Keeps ordinary IDE builds under bin and reserves staged output for isolated builds.
+    /// </summary>
+    /// <param name="isolated">Whether this project will run in a private build directory.</param>
+    /// <returns>The SDK project for the selected build environment.</returns>
+    private string ProjectXml(bool isolated)
+    {
+        var settings = new XElement(
+            "PropertyGroup",
+            new XElement("TargetFramework", "netstandard2.1"),
+            new XElement("LangVersion", "latest"),
+            new XElement("AssemblyName", AssemblyName)
+        );
+        if (isolated)
+            settings.Add(
                 new XElement("OutputPath", "../Assemblies/"),
                 new XElement("AppendTargetFrameworkToOutputPath", "false"),
                 new XElement("GenerateDependencyFile", "false"),
-                new XElement("DebugType", "none")
-            ),
-            new XElement(
-                "ItemGroup",
-                files.Select(file => new XElement(
-                    "Reference",
-                    new XAttribute("Include", Path.GetFileNameWithoutExtension(file)),
-                    new XElement("HintPath", file),
-                    new XElement("Private", "false")
-                ))
-            )
+                new XElement("DebugType", "none"),
+                new XElement("PathMap", "$(MSBuildProjectDirectory)=/_/Source")
+            );
+        return new XElement(
+            "Project",
+            new XAttribute("Sdk", "Microsoft.NET.Sdk"),
+            settings,
+            isolated
+                ? GameReferences()
+                : new XElement("Import", new XAttribute("Project", _referencesName))
         ).ToString();
     }
 
@@ -196,7 +267,8 @@ public sealed class Mod : IGameMod
     {
         ContentEditorPaths.VerifyWritePath(project, Source, true);
         VerifyOutput(creating: false);
-        string xml = ProjectXml();
+        RefreshReferences();
+        string xml = ProjectXml(isolated: true);
         string output = Output;
         string name = AssemblyName;
         string root = Path.Combine(
@@ -207,7 +279,6 @@ public sealed class Mod : IGameMod
         Directory.CreateDirectory(work);
         try
         {
-            PrepareCheck(root);
             await Task.Run(() => CopySources(Source, work, token), token);
             File.WriteAllText(Path.Combine(work, _projectName), xml);
             var info = new ProcessStartInfo
@@ -219,7 +290,8 @@ public sealed class Mod : IGameMod
                 RedirectStandardError = true,
                 RedirectStandardOutput = true,
                 Arguments =
-                    "build ../Check/Check.csproj"
+                    "build "
+                    + _projectName
                     + " -c Release --nologo -v:q -p:ImportDirectoryBuildProps=false -p:ImportDirectoryBuildTargets=false -p:NuGetAudit=false -p:UseSharedCompilation=false",
             };
             info.Environment["DOTNET_CLI_UI_LANGUAGE"] = "en-US";
@@ -253,16 +325,19 @@ public sealed class Mod : IGameMod
                     || log.Contains("compatible .NET SDK")
                 )
                     throw new MissingSdkException(null);
-                string errorPath = Path.Combine(root, "Check", "entry-error.txt");
-                return Diagnostics(
-                    File.Exists(errorPath) ? File.ReadAllText(errorPath) : log,
-                    work,
-                    Source
-                );
+                return Diagnostics(log, work, Source);
             }
             string dll = Path.Combine(root, "Assemblies", name + ".dll");
+            try
+            {
+                LoadInspector().Validate(dll);
+            }
+            catch (InvalidDataException error)
+            {
+                return new List<ContentEditorValidationIssue> { new(error) };
+            }
             VerifyOutput(creating: false);
-            if (output != Output)
+            if (name != AssemblyName || output != Output)
                 throw new IOException("The mod ID changed during compilation. Build again.");
             Directory.CreateDirectory(Path.GetDirectoryName(output));
             string temp = output + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -287,14 +362,30 @@ public sealed class Mod : IGameMod
     }
 
     /// <summary>
-    /// Copies regular C# files while excluding links and IDE build outputs.
+    /// Distinguishes a source-free package from authored C# whose project file was lost.
     /// </summary>
-    /// <param name="source">The authored directory.</param>
-    /// <param name="target">The corresponding temporary directory.</param>
-    /// <param name="token">The active build cancellation token.</param>
-    private static void CopySources(string source, string target, CancellationToken token)
+    /// <param name="token">Cancellation for the source scan.</param>
+    /// <returns>Whether the editor must build a project.</returns>
+    internal bool RequiresBuild(CancellationToken token)
     {
-        foreach (var item in new DirectoryInfo(source).EnumerateFileSystemInfos())
+        if (Exists)
+            return true;
+        if (Directory.Exists(Source) && SourceFiles(Source, token).Any())
+            throw new IOException(
+                "Found C# source without Source/RebellionMod.csproj. Restore that project file before testing or exporting this mod."
+            );
+        return false;
+    }
+
+    /// <summary>
+    /// Enumerates authored C# only, ignoring generated IDE outputs and links.
+    /// </summary>
+    /// <param name="directory">A source folder under the working project.</param>
+    /// <param name="token">Cancellation for the source scan.</param>
+    /// <returns>Source paths eligible for compilation.</returns>
+    private static IEnumerable<string> SourceFiles(string directory, CancellationToken token)
+    {
+        foreach (var item in new DirectoryInfo(directory).EnumerateFileSystemInfos())
         {
             token.ThrowIfCancellationRequested();
             if (
@@ -302,7 +393,6 @@ public sealed class Mod : IGameMod
                 || item.Name.StartsWith(".", StringComparison.Ordinal)
             )
                 continue;
-            string destination = Path.Combine(target, item.Name);
             if (item is DirectoryInfo)
             {
                 if (
@@ -310,11 +400,27 @@ public sealed class Mod : IGameMod
                     || item.Name.Equals("bin", StringComparison.OrdinalIgnoreCase)
                 )
                     continue;
-                Directory.CreateDirectory(destination);
-                CopySources(item.FullName, destination, token);
+                foreach (var file in SourceFiles(item.FullName, token))
+                    yield return file;
             }
             else if (item.Extension.Equals(".cs", StringComparison.OrdinalIgnoreCase))
-                File.Copy(item.FullName, destination);
+                yield return item.FullName;
+        }
+    }
+
+    /// <summary>
+    /// Copies only authored C# into the private project, ignoring custom build targets.
+    /// </summary>
+    /// <param name="source">The authoring folder.</param>
+    /// <param name="target">The empty compiler input folder.</param>
+    /// <param name="token">Cancellation for the source scan.</param>
+    private static void CopySources(string source, string target, CancellationToken token)
+    {
+        foreach (string file in SourceFiles(source, token))
+        {
+            string destination = Path.Combine(target, Path.GetRelativePath(source, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(destination));
+            File.Copy(file, destination);
         }
     }
 

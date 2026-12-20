@@ -146,6 +146,7 @@ namespace Rebellion.Tests.Multiplayer
                         ScenarioID = summary.ScenarioID,
                         ModIDs = summary.ModIDs,
                         ModVersions = summary.ModVersions,
+                        ModCodeHashes = summary.ModCodeHashes,
                     },
                 };
 

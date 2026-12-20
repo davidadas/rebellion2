@@ -36,13 +36,16 @@ namespace Rebellion.Multiplayer
                 throw new InvalidOperationException("Gameplay content has not finished loading.");
             if (!ReferenceEquals(_identityContent, content))
             {
-                string code = CodeMod.Identity(CodeMod.Read(content.FileResolver));
+                string code = CodeMod.Identity(content.CodeMods);
                 if (code != CodeModRuntime.Identity)
                     throw new InvalidOperationException(
                         "Restart with the selected code mods before playing multiplayer."
                     );
                 string gameplay = Compute(content.GameData);
-                _gameplayContentIdentity = code.Length == 0 ? gameplay : gameplay + "." + code;
+                _gameplayContentIdentity =
+                    code.Length == 0
+                        ? gameplay
+                        : gameplay + "." + code + "." + CodeModRuntime.HarmonyDigest;
                 _identityContent = content;
             }
             return _gameplayContentIdentity;

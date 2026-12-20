@@ -356,10 +356,8 @@ internal sealed class ContentLoadOperation
         {
             if (_state != LoadState.Preparing)
                 return;
-            if (
-                candidate != null
-                && CodeMod.Identity(CodeMod.Read(candidate.FileResolver)) != CodeModRuntime.Identity
-            )
+            ContentPack selected = candidate ?? _previousPack;
+            if (CodeMod.Identity(selected.CodeMods) != CodeModRuntime.Identity)
             {
                 if (!_isContentReload || disabledModIDs == null)
                     throw new InvalidOperationException(

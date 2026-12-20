@@ -138,6 +138,27 @@ namespace Rebellion.Tests.Multiplayer
         }
 
         [Test]
+        public void IsCompatible_SameModReleaseDifferentCode_RejectsListing()
+        {
+            var summary = CreateSummary();
+            summary.ModIDs = new[] { "raid" };
+            summary.ModVersions = new[] { "1.0.0" };
+            summary.ModCodeHashes = new[] { "original" };
+            var listing = new MultiplayerGameListing
+            {
+                transport = EpicLobbyListing.Transport,
+                contentFingerprint = EpicLobbyListing.HashContent(
+                    "pack|1|scenario|raid@1.0.0|original|"
+                ),
+            };
+            Assert.IsTrue(_coordinator.IsCompatible(listing, summary));
+            var changed = summary.CreateCopy();
+            changed.ModCodeHashes[0] = "rebuilt";
+            Assert.IsFalse(_coordinator.IsCompatible(listing, changed));
+            Assert.IsTrue(_coordinator.IsCompatible(listing, summary));
+        }
+
+        [Test]
         public void IsCompatible_DifferentContentVersion_ReturnsFalse()
         {
             MultiplayerGameListing game = new MultiplayerGameListing
