@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Runtime.CompilerServices;
 using Rebellion.Game;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Results;
@@ -38,7 +37,6 @@ namespace Rebellion.Gameplay
         /// <param name="attackingFleets">The fleets supplying assault troops.</param>
         /// <param name="defendingPlanet">The planet and garrison being assaulted.</param>
         /// <returns>The casualties, collateral damage, and capture outcome.</returns>
-        [MethodImpl(MethodImplOptions.NoInlining)]
         public PlanetaryAssaultResult Resolve(
             IReadOnlyList<Fleet> attackingFleets,
             Planet defendingPlanet

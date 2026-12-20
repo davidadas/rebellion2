@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Runtime.CompilerServices;
 using Rebellion.Game;
 using Rebellion.Game.Combat;
 using Rebellion.Game.Galaxy;
@@ -164,7 +163,6 @@ namespace Rebellion.Gameplay
         /// Captures an interactive battle while keeping campaign time and its pending decision suspended.
         /// </summary>
         /// <returns>The deployed tactical encounter.</returns>
-        [MethodImpl(MethodImplOptions.NoInlining)]
         public TacticalCombatSession BeginTacticalCombat()
         {
             if (_tacticalEncounter.HasValue)
@@ -906,7 +904,6 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="result">Receives the pending encounter snapshot.</param>
         /// <returns>True when an encounter is waiting for player input.</returns>
-        [MethodImpl(MethodImplOptions.NoInlining)]
         public bool TryGetPendingCombat(out PendingCombatResult result)
         {
             result =

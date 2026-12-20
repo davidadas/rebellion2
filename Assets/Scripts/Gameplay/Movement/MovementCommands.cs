@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
-using System.Runtime.CompilerServices;
 using Rebellion.Game;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
@@ -824,7 +823,6 @@ namespace Rebellion.Gameplay
         /// <param name="destination">The requested destination or its snapshot.</param>
         /// <param name="ownerInstanceId">The faction authorized to move the selection.</param>
         /// <returns>True when the complete movement order was accepted.</returns>
-        [MethodImpl(MethodImplOptions.NoInlining)]
         public bool TryRequestMove(
             IReadOnlyList<ISceneNode> items,
             ContainerNode destination,
@@ -935,7 +933,6 @@ namespace Rebellion.Gameplay
         /// <param name="waypointPlanetIds">The ordered destination planet identifiers.</param>
         /// <param name="ownerInstanceId">The faction authorized to command the fleets.</param>
         /// <returns>True when the route was committed to every selected fleet.</returns>
-        [MethodImpl(MethodImplOptions.NoInlining)]
         public bool TrySetFleetWaypointRoute(
             IReadOnlyList<ISceneNode> items,
             IReadOnlyList<string> waypointPlanetIds,
@@ -1027,7 +1024,6 @@ namespace Rebellion.Gameplay
         /// <param name="items">The selected fleets or their visible snapshots.</param>
         /// <param name="ownerInstanceId">The faction authorized to command the fleets.</param>
         /// <returns>True when at least one waypoint was removed.</returns>
-        [MethodImpl(MethodImplOptions.NoInlining)]
         public bool ClearFleetWaypoints(IReadOnlyList<ISceneNode> items, string ownerInstanceId)
         {
             if (

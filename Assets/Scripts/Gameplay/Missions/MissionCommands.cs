@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Runtime.CompilerServices;
 using Rebellion.Game;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Missions;
@@ -52,7 +51,6 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="context">The mission context to resolve and start.</param>
         /// <returns>True when the mission was started.</returns>
-        [MethodImpl(MethodImplOptions.NoInlining)]
         public bool InitiateMission(MissionContext context)
         {
             if (!_queries.TryCreateMission(context, out Mission mission))
@@ -104,7 +102,6 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="missionInstanceIDs">The instance IDs of the missions to abort.</param>
         /// <returns>True when every mission was found and aborted.</returns>
-        [MethodImpl(MethodImplOptions.NoInlining)]
         public bool AbortMissions(IReadOnlyList<string> missionInstanceIDs)
         {
             if (missionInstanceIDs == null || missionInstanceIDs.Count == 0)

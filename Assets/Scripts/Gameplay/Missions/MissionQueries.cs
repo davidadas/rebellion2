@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
-using System.Runtime.CompilerServices;
 using Rebellion.Game;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Missions;
@@ -125,7 +124,6 @@ namespace Rebellion.Gameplay
         /// <param name="context">The mission context to resolve.</param>
         /// <param name="mission">The created mission when successful.</param>
         /// <returns>True when the context creates a valid mission.</returns>
-        [MethodImpl(MethodImplOptions.NoInlining)]
         public bool TryCreateMission(MissionContext context, out Mission mission)
         {
             MissionContext resolvedContext = ResolveMissionContext(context);

@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Runtime.CompilerServices;
 using Rebellion.Game;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
@@ -54,7 +53,6 @@ namespace Rebellion.Gameplay
         /// <param name="attackingFleets">The attacking fleets.</param>
         /// <param name="targetPlanet">The assault target planet.</param>
         /// <returns>The assault result, or null when the assault cannot execute.</returns>
-        [MethodImpl(MethodImplOptions.NoInlining)]
         public PlanetaryAssaultResult TryExecute(
             IReadOnlyList<Fleet> attackingFleets,
             Planet targetPlanet

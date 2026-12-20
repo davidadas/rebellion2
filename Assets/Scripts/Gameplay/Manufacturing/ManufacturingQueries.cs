@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Runtime.CompilerServices;
 using Rebellion.Game;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
@@ -124,7 +123,6 @@ namespace Rebellion.Gameplay
         /// <param name="count">The requested total number of unfinished copies.</param>
         /// <param name="ownerInstanceId">The faction requesting the order.</param>
         /// <returns>True when the lane can be adjusted to the requested order.</returns>
-        [MethodImpl(MethodImplOptions.NoInlining)]
         public bool CanSetManufacturingOrder(
             Planet producer,
             IManufacturable template,

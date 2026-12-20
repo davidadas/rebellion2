@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Runtime.CompilerServices;
 using Rebellion.Game;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.ShipComponents;
@@ -117,7 +116,6 @@ namespace Rebellion.Gameplay
         /// <param name="ownerInstanceId">The faction authorized to move the selection.</param>
         /// <param name="transitTicks">Receives the maximum transit duration.</param>
         /// <returns>True when the complete movement order can be estimated.</returns>
-        [MethodImpl(MethodImplOptions.NoInlining)]
         public bool TryGetSelectionTransitTicks(
             IReadOnlyList<ISceneNode> items,
             ContainerNode destination,
