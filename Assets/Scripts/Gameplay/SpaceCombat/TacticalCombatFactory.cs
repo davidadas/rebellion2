@@ -230,7 +230,7 @@ namespace Rebellion.Gameplay
             CombatUnit GetUnit(string id) => id == null ? null : byID[id];
 
             LinearCongruentialRandomProvider random = new(state.RandomState);
-            return new TacticalCombatSession(
+            TacticalCombatSession session = new TacticalCombatSession(
                 battle,
                 Array.Empty<TacticalCombatGroup>(),
                 TacticalCombatSide.RestoreState(
@@ -255,6 +255,8 @@ namespace Rebellion.Gameplay
                 ),
                 personnelHostInstanceIDs: state.PersonnelHostIDs
             );
+            ReserveCampaignBerths(roster, session);
+            return session;
         }
 
         /// <summary>
@@ -521,7 +523,31 @@ namespace Rebellion.Gameplay
                 ),
                 personnelHostInstanceIDs: roster.PersonnelHostIDs
             );
+            ReserveCampaignBerths(roster, session);
             return (battle, session);
+        }
+
+        /// <summary>
+        /// Rebuilds noncombat bay reservations from campaign orders on entry and resume.
+        /// </summary>
+        /// <param name="roster">The participating campaign units.</param>
+        /// <param name="session">The battle receiving the reservations.</param>
+        private static void ReserveCampaignBerths(
+            EncounterRoster roster,
+            TacticalCombatSession session
+        )
+        {
+            foreach (var entry in roster.Units)
+            {
+                if (entry.Source is not CapitalShip ship)
+                    continue;
+                int reserved = ship.StarfighterCapacity - ship.GetExcessStarfighterCapacity();
+                foreach (Starfighter fighter in ship.GetChildren<Starfighter>())
+                    if (SpaceCombatQueries.IsActiveStarfighter(fighter))
+                        reserved--;
+                if (reserved > 0)
+                    session.ReserveCampaignBerths(ship.InstanceID, reserved);
+            }
         }
 
         /// <summary>

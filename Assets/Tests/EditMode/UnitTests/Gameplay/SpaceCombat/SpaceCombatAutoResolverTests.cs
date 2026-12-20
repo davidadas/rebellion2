@@ -2678,6 +2678,35 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
+        public void Resolve_OnlyMobilePlanetDestroyerHasSpace_WithdrawsDependentSquadron()
+        {
+            GameConfig.SpaceCombatConfig config = CreateConfig();
+            config.AutoResolveRetreatStrengthRatio = 0.33;
+            config.AutoResolveStagnationIterations = 2;
+            config.PlanetDestroyerWithdrawalIterations = 3;
+            CapitalShip planetDestroyer = CreatePlanetDestroyer("planet-destroyer");
+            planetDestroyer.StarfighterCapacity = 24;
+            Starfighter fighter = CreateFighter("dependent", 12, 1);
+            fighter.Hyperdrive = 0;
+            fighter.BackupHyperdrive = 0;
+            CapitalShip raider = CreateShip("raider", hull: 100000, weaponStrength: 500);
+
+            SpaceCombatResult result = Resolve(
+                config,
+                new[] { raider },
+                new List<Starfighter>(),
+                new[] { planetDestroyer },
+                new[] { fighter },
+                defenderCanWithdraw: true
+            );
+
+            Assert.AreEqual(SpaceCombatResult.SideOutcome.Withdrawn, result.DefenderOutcome);
+            Assert.IsTrue(GetShipOutcome(result, planetDestroyer).Withdrew);
+            Assert.IsTrue(GetFighterOutcome(result, fighter).Withdrew);
+            Assert.AreEqual(12, GetFighterOutcome(result, fighter).SquadronSizeAfter);
+        }
+
+        [Test]
         public void Resolve_SquadronsOnAttackRun_AreNotTargetedUntilRunCompletes()
         {
             GameConfig.SpaceCombatConfig config = CreateConfig();

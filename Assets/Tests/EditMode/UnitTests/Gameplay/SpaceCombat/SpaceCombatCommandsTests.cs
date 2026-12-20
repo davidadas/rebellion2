@@ -4362,6 +4362,55 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(100, allianceFleet.GetChildren<CapitalShip>()[0].CurrentHullStrength);
         }
 
+        [TestCase(1)]
+        [TestCase(24)]
+        public void ProcessTick_PlanetDestroyerWithdrawsWithoutEscort_RetainsCarriedSquadrons(
+            int count
+        )
+        {
+            GameRoot game = CreateAutomaticCombatGame();
+            game.Random = new SystemRandomProvider(101);
+            (Planet combat, _) = CreatePlanet(game, "combat", owner: "empire");
+            (Planet home, _) = CreatePlanet(game, "home", owner: "empire");
+            CreatePlanet(game, "enemy", owner: "alliance");
+            Fleet fleet = CreateFleet(game, "station", "empire", combat, 1, 25000, 0);
+            CapitalShip station = fleet.GetChildren<CapitalShip>().Single();
+            station.TypeID = "planet-destroyer-type";
+            station.CanDestroyPlanets = true;
+            station.StarfighterCapacity = 24;
+            CreateFleet(game, "attackers", "alliance", combat, 1, 100000, 500);
+            List<Starfighter> squadrons = new();
+            for (int i = 0; i < count; i++)
+            {
+                Starfighter fighter = new()
+                {
+                    InstanceID = "squadron-" + i,
+                    OwnerInstanceID = "empire",
+                    ManufacturingStatus = ManufacturingStatus.Complete,
+                    MaxSquadronSize = 12,
+                    CurrentSquadronSize = 12,
+                    LaserCannon = 1,
+                    LaserRange = 100,
+                    SublightSpeed = 8,
+                };
+                game.AttachNode(fighter, station);
+                squadrons.Add(fighter);
+            }
+            var results = new SpaceCombatTickProcessor(MakeSpaceCombat(game)).ProcessTick(game);
+            PublishMovementReactions(game, results);
+            Assert.AreEqual(home.InstanceID, fleet.Movement?.DestinationPlanetInstanceID);
+            Assert.AreSame(home, station.GetParentOfType<Planet>());
+            foreach (Starfighter fighter in squadrons)
+            {
+                Assert.AreSame(station, fighter.GetParent());
+                Assert.AreSame(
+                    fighter,
+                    game.GetSceneNodeByInstanceID<Starfighter>(fighter.InstanceID)
+                );
+                Assert.AreEqual(12, fighter.CurrentSquadronSize);
+            }
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void ProcessTick_TorpedoSquadronAgainstPlanetDestroyer_DestroysItUnlessAPlanetaryShieldProtectsIt(
@@ -5289,10 +5338,103 @@ namespace Rebellion.Tests.Gameplay
             );
         }
 
-        [TestCase(true)]
         [TestCase(false)]
-        public void CompleteTacticalCombat_ContestedRecoveryBay_ReservesItForCarrierDependentFighter(
+        [TestCase(true)]
+        public void CompleteTacticalCombat_IncomingSquadronReservesLastBay_PreservesItsOrder(
+            bool withdraw
+        )
+        {
+            (GameRoot game, SpaceCombatCommands commands, CapitalShip carrier) =
+                CreateTacticalEncounter();
+            Planet planet = carrier.GetParentOfType<Planet>();
+            planet.OwnerInstanceID = carrier.OwnerInstanceID;
+            Planet fallback = CreatePlanet(
+                game,
+                "friendly-fallback",
+                carrier.OwnerInstanceID
+            ).Item1;
+            carrier.StarfighterCapacity = 1;
+            Starfighter arriving = TacticalTestData.CreateFighter();
+            Starfighter local = TacticalTestData.CreateFighter();
+            arriving.InstanceID = "inbound";
+            local.InstanceID = "local";
+            foreach (Starfighter fighter in new[] { arriving, local })
+            {
+                fighter.OwnerInstanceID = carrier.OwnerInstanceID;
+                fighter.ManufacturingStatus = ManufacturingStatus.Complete;
+                fighter.CurrentSquadronSize = fighter.MaxSquadronSize;
+                fighter.Hyperdrive = 1;
+            }
+            arriving.Movement = TestMovement.Create(transitTicks: 4);
+            var order = arriving.Movement;
+            game.AttachNode(arriving, carrier);
+            game.AttachNode(local, planet);
+
+            TacticalCombatSession battle = commands.BeginTacticalCombat();
+            if (withdraw)
+                FinishWithdrawal(battle);
+            else
+            {
+                CombatUnit enemy = battle.Units.Single(unit => unit.Side != battle.PlayerSide);
+                enemy.Destroy();
+                enemy.Status = CombatUnitStatus.Destroyed;
+                for (int frame = 0; frame < 6000 && !battle.IsComplete; frame++)
+                    battle.Advance(50);
+                Assert.IsTrue(battle.IsComplete);
+            }
+            commands.CompleteTacticalCombat(battle);
+
+            Assert.AreSame(carrier, arriving.GetParent());
+            Assert.AreSame(order, arriving.Movement);
+            Assert.AreSame(withdraw ? fallback : planet, local.GetParent());
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void CompleteTacticalCombat_WithdrawalWithStrandedCarrier_UsesMobileBay(
             bool mobileFirst
+        )
+        {
+            (GameRoot game, SpaceCombatCommands commands, CapitalShip first) =
+                CreateTacticalEncounter();
+            Planet planet = first.GetParentOfType<Planet>();
+            planet.OwnerInstanceID = first.OwnerInstanceID;
+            CreatePlanet(game, "friendly-fallback", first.OwnerInstanceID);
+            first.StarfighterCapacity = 1;
+            first.DamageControl = 0;
+            CapitalShip second = (CapitalShip)first.CreateCopy();
+            second.InstanceID = "second";
+            game.AttachNode(second, first.GetParent());
+            CapitalShip stranded = mobileFirst ? second : first;
+            CapitalShip mobile = mobileFirst ? first : second;
+            foreach (Hyperdrive drive in stranded.Hyperdrives)
+                drive.CurrentHealth = 0;
+            Starfighter local = TacticalTestData.CreateFighter();
+            local.InstanceID = "dependent";
+            local.OwnerInstanceID = first.OwnerInstanceID;
+            local.ManufacturingStatus = ManufacturingStatus.Complete;
+            local.CurrentSquadronSize = local.MaxSquadronSize;
+            local.Hyperdrive = 0;
+            local.BackupHyperdrive = 0;
+            game.AttachNode(local, planet);
+
+            TacticalCombatSession battle = commands.BeginTacticalCombat();
+            battle.SetAutomated(CombatSide.Attacker, false);
+            battle.SetAutomated(CombatSide.Defender, false);
+            FinishWithdrawal(battle);
+            commands.CompleteTacticalCombat(battle);
+
+            Assert.AreSame(mobile, local.GetParent());
+            Assert.AreEqual(local.MaxSquadronSize, local.CurrentSquadronSize);
+        }
+
+        [TestCase(true, true)]
+        [TestCase(false, true)]
+        [TestCase(true, false)]
+        [TestCase(false, false)]
+        public void CompleteTacticalCombat_ContestedRecoveryBay_ReservesItForCarrierDependentFighter(
+            bool mobileFirst,
+            bool immediate
         )
         {
             (GameRoot game, SpaceCombatCommands commands, CapitalShip carrier) =
@@ -5350,8 +5492,17 @@ namespace Rebellion.Tests.Gameplay
             enemy.Status = CombatUnitStatus.Destroyed;
             launchCarrier.Destroy();
             launchCarrier.Status = CombatUnitStatus.Destroyed;
-            Assert.IsTrue(battle.RequestImmediateResult());
-            battle.Advance(0);
+            if (immediate)
+            {
+                Assert.IsTrue(battle.RequestImmediateResult());
+                battle.Advance(0);
+            }
+            else
+            {
+                for (int frame = 0; frame < 6000 && !battle.IsComplete; frame++)
+                    battle.Advance(50);
+                Assert.IsTrue(battle.IsComplete);
+            }
 
             commands.CompleteTacticalCombat(battle);
 

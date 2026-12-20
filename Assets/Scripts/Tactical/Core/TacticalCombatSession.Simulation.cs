@@ -492,11 +492,17 @@ namespace Rebellion.Tactical
                     continue;
                 if (!_recoveries.TryGetValue(fighter, out TacticalCombatCarrier.Recovery recovery))
                 {
+                    bool withdrawing = GetSide(group.Side).IsWithdrawing;
                     if (
                         fighter.CarrierID != null
                         && _carriers.TryGetValue(
                             fighter.CarrierID,
                             out TacticalCombatCarrier linked
+                        )
+                        && (
+                            !withdrawing
+                            || linked.Unit.IsBattleStation
+                            || CheckWithdrawalReadiness(linked.Unit)
                         )
                     )
                         recovery = linked.ReserveRecovery(fighter);
@@ -508,6 +514,7 @@ namespace Rebellion.Tactical
                                 && !candidate.IsBattleStation
                                 && candidate.Side == fighter.Side
                                 && candidate.IsTargetable
+                                && (!withdrawing || CheckWithdrawalReadiness(candidate))
                             )
                             {
                                 TacticalCombatCarrier candidateCarrier = _carriers[

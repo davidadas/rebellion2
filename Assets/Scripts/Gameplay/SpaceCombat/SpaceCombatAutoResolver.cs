@@ -583,6 +583,8 @@ namespace Rebellion.Gameplay
                         else
                             run[index].EndAttackRun();
                     }
+                    foreach (StarfighterState fighter in planetDestroyer.RecoveredFighters)
+                        planetDestroyerForce.RemoveDestroyedUnit(fighter);
                     planetDestroyer.Destroy();
                 }
                 else
@@ -1458,7 +1460,21 @@ namespace Rebellion.Gameplay
                     if (carrier != null)
                         fighter.FinishWithdrawal();
                     else
-                        RemoveDestroyedUnit(fighter);
+                    {
+                        PlanetDestroyerState station = PlanetDestroyers.Find(candidate =>
+                            candidate.IsInBattle
+                            && candidate.CanWithdrawIndependently
+                            && candidate.RecoveredFighters.Count
+                                < candidate.Ship.StarfighterCapacity
+                        );
+                        if (station == null)
+                            RemoveDestroyedUnit(fighter);
+                        else
+                        {
+                            station.RecoveredFighters.Add(fighter);
+                            fighter.FinishWithdrawal();
+                        }
+                    }
                 }
                 foreach (CapitalShipState ship in Ships)
                 {
@@ -1855,6 +1871,7 @@ namespace Rebellion.Gameplay
             private readonly int _withdrawalIterations;
 
             internal CapitalShip Ship { get; }
+            internal List<StarfighterState> RecoveredFighters { get; } = new();
             internal bool IsShielded { get; }
             internal bool IsAlive { get; private set; } = true;
             internal bool HasWithdrawn { get; private set; }

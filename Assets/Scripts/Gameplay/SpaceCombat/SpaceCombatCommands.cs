@@ -95,25 +95,8 @@ namespace Rebellion.Gameplay
             // Leave Fight available if neither side can damage hulls or withdraw.
             if (
                 _game.Metadata?.IsMultiplayer == true
-                && !roster.Units.Any(entry =>
-                    entry.Source switch
-                    {
-                        CapitalShip { CanDestroyPlanets: true } station =>
-                            station.ManufacturingStatus == ManufacturingStatus.Complete,
-                        CapitalShip ship => TacticalCombatDamage.GetDamage(
-                            ship,
-                            TacticalShipSystem.Weapons
-                        ) < 4
-                            && HasHullDamagingBank(ship.Components),
-                        Starfighter fighter => fighter
-                            .Components.EnumerateWeaponBanks(operationalOnly: false)
-                            .Any(pair =>
-                                pair.Mount.Health > 0
-                                && pair.Bank.WeaponType == HardpointWeaponType.LaserCannon
-                                && pair.Bank.VolleyDamage > 0
-                            ),
-                        _ => false,
-                    }
+                && !TacticalCombatFireControl.CanDamageHulls(
+                    roster.Units.Select(entry => (entry.Source, entry.Side))
                 )
             )
             {
@@ -159,20 +142,6 @@ namespace Rebellion.Gameplay
                 .GetWithdrawalPlan(side.Fleets, roster.Planet, side.OwnerID, eligible)
                 .CanWithdraw;
         }
-
-        /// <summary>
-        /// Checks for an operational weapon bank able to damage a hull.
-        /// </summary>
-        /// <param name="components">The participant's installed equipment.</param>
-        /// <returns>Whether any operational bank delivers positive hull damage.</returns>
-        private static bool HasHullDamagingBank(ShipComponentCollection components) =>
-            components
-                .EnumerateWeaponBanks()
-                .Any(pair =>
-                    pair.Bank.WeaponType
-                        is not (HardpointWeaponType.None or HardpointWeaponType.IonCannon)
-                    && pair.Bank.VolleyDamage > 0
-                );
 
         /// <summary>
         /// Captures the active encounter and the campaign forces awaiting its result.
