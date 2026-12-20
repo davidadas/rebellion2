@@ -46,6 +46,7 @@ public sealed class ScrollAreaView : MonoBehaviour
     private float targetScrollOffset;
     private float scrollVelocity;
     private bool hasContentLayout;
+    private float requestedContentHeight;
     private bool updatingScrollbar;
     private RectInt? sourceLayout;
     private RectInt sourceViewportLayout;
@@ -175,6 +176,7 @@ public sealed class ScrollAreaView : MonoBehaviour
     )
     {
         VerifyRequiredReferences();
+        float previousHeight = GetViewportHeight();
         SetTopLeftRect(
             ScrollRoot,
             viewportPosition.x,
@@ -184,6 +186,8 @@ public sealed class ScrollAreaView : MonoBehaviour
         );
         SetTopLeftRect(ViewportRoot, 0f, 0f, viewportSize.x, viewportSize.y);
         ApplyContentViewportWidth(viewportSize.x, viewportSize.y);
+        if (hasContentLayout && !Mathf.Approximately(previousHeight, viewportSize.y))
+            SetContentHeight(requestedContentHeight, scrollStep, false, preserveScrollOffset: true);
 
         if (scrollbar == null)
             return;
@@ -302,6 +306,7 @@ public sealed class ScrollAreaView : MonoBehaviour
         VerifyRequiredReferences();
         ConfigureScrollRectForScrollbarOnly();
         this.scrollStep = scrollStep;
+        requestedContentHeight = contentHeight;
         scrollRect.scrollSensitivity = scrollStep;
 
         float viewportHeight = GetViewportHeight();

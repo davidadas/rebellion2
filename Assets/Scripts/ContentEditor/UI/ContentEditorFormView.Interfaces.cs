@@ -661,7 +661,7 @@ public sealed partial class ContentEditorFormView
         fieldScroll.SetViewportInset(new Vector2(inspectorX, inspectorTop + 44));
         if (showPreview)
             UILayout.SetSourceRect(interfaceCanvas, 4, canvasTop, canvasWidth - 8, canvasHeight);
-        interfaceCanvas.gameObject.SetActive(showPreview);
+        interfaceCanvas.gameObject.SetActive(true);
         interfaceElementGroup.gameObject.SetActive(columns || interfacePropertiesOnly);
         interfaceHint.gameObject.SetActive(showPreview);
         fieldScroll.ScrollArea.ScrollRoot.gameObject.SetActive(columns || interfacePropertiesOnly);
@@ -674,6 +674,7 @@ public sealed partial class ContentEditorFormView
         );
         RefreshInterfacePreview(selectedElement);
         RenderInterfaceProperties();
+        interfaceCanvas.gameObject.SetActive(showPreview);
         interfaceElementSelector.LoadSelectedImage();
         if (!columns && !interfacePropertiesOnly)
             fieldScroll.SetContentHeight(0);
@@ -1337,17 +1338,24 @@ public sealed partial class ContentEditorFormView
                 );
             BindRemainingInterfaceControls(
                 surface,
-                IsPackInterface ? GetInterfaceLayerManifest() : theme
+                IsPackInterface ? GetInterfaceLayerManifest() : theme,
+                retainedKey
             );
             int retained = Array.FindIndex(
                 interfaceElements,
                 element => GetInterfaceElementKey(element) == retainedKey
             );
-            interfaceElementIndex = Mathf.Clamp(
-                retained >= 0 ? retained : interfaceElementIndex,
-                0,
-                Math.Max(0, interfaceElements.Length - 1)
-            );
+            if (retained < 0 && retainedKey != null)
+                retained = Array.FindIndex(
+                    interfaceElements,
+                    element =>
+                        element.Any(field =>
+                            field.Container != null
+                            && layerCaptions.TryGetValue(field.Container, out var layer)
+                            && layer.ID == retainedKey
+                        )
+                );
+            interfaceElementIndex = Math.Max(0, retained);
             if (interfaceElements.Length == 0)
             {
                 UpdateInterfaceElementOptions();
@@ -1908,7 +1916,7 @@ public sealed partial class ContentEditorFormView
             );
             interfaceWindowSelector.RefreshShownValue();
         }
-        if (!HasRoomForInterfaceColumns && !interfacePropertiesOnly)
+        if (!HasRoomForInterfaceColumns)
         {
             interfacePropertiesOnly = true;
             RenderFields(true);
@@ -1938,7 +1946,10 @@ public sealed partial class ContentEditorFormView
     {
         if (member == nameof(MissionCreateWindowLayout.PersonnelTabArea))
             return ContentEditorArtworkWindowPreview.MissionParticipantsPanel;
-        if (member == nameof(MissionCreateWindowLayout.MissionTabArea))
+        if (
+            member == nameof(MissionCreateWindowLayout.MissionTabArea)
+            || fields.Any(field => field.ContainerType == typeof(StrategyCheckboxTheme))
+        )
             return ContentEditorArtworkWindowPreview.MissionCreateWindowName;
         var window = artworkWindowPreview.GetComponentInChildren<MissionCreateWindowView>(true);
         if (
@@ -2736,6 +2747,7 @@ public sealed partial class ContentEditorFormView
     /// </summary>
     private void BindInterfaceRegions()
     {
+        artworkWindowPreview.SetPopupArea(null, null);
         foreach (ContentEditorArtworkEditTarget target in interfaceRegionTargets)
         {
             target.Clear();
@@ -2834,6 +2846,11 @@ public sealed partial class ContentEditorFormView
                     new[] { position }
                 );
             target.IsContentRegion = true;
+            if (
+                missionCreate != null
+                && region.Member == nameof(MissionCreateWindowLayout.MissionDropdownArea)
+            )
+                artworkWindowPreview.SetPopupArea(target, region.Control);
         }
     }
 

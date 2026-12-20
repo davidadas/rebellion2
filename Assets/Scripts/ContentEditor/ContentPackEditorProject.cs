@@ -338,6 +338,8 @@ public sealed class ContentPackEditorProject : IDisposable
                     .Any(element =>
                         element.Name == nameof(WindowBackgroundArtwork)
                         || element.Name == nameof(ButtonArtworkOverride)
+                        || field.Record.Kind == nameof(ContentPack)
+                            && element.Name == nameof(InterfaceLayer)
                     ) == true
             )
                 RefreshDefinition();

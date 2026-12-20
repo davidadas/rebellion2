@@ -1239,4 +1239,27 @@ public static class UILayout
             _ => TextAlignmentOptions.TopLeft,
         };
     }
+
+    /// <summary>
+    /// Fits a row and its label to the viewport while retaining the prefab's text margins.
+    /// </summary>
+    /// <param name="row">The row receiving pointer events.</param>
+    /// <param name="label">The text whose right edge follows the row.</param>
+    /// <param name="width">The available viewport width.</param>
+    /// <param name="rightInset">The original right margin retained across resizes.</param>
+    internal static void FitRowWidth(
+        RectTransform row,
+        RectTransform label,
+        float width,
+        ref float? rightInset
+    )
+    {
+        RectInt rect = GetSourceRect(label);
+        rightInset ??= row.rect.width - rect.xMax;
+        row.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, Mathf.Max(1f, width));
+        label.SetSizeWithCurrentAnchors(
+            RectTransform.Axis.Horizontal,
+            Mathf.Max(1f, width - rect.x - rightInset.Value)
+        );
+    }
 }

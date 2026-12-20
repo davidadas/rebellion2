@@ -253,6 +253,24 @@ namespace Rebellion.Tests.UI.Components
         }
 
         [Test]
+        public void SetLayout_ViewportShrinksThenGrows_RechecksScrollbarVisibility()
+        {
+            _scrollArea.SetContentHeight(35, 5, true);
+            Assert.That(_scrollbar.gameObject.activeSelf, Is.False);
+            foreach (int height in new[] { 20, 75 })
+            {
+                _scrollArea.SetLayout(
+                    Vector2.zero,
+                    new Vector2(100, height),
+                    new Vector2(100, 0),
+                    new Vector2(10, height)
+                );
+                Assert.That(_contentRoot.rect.height, Is.EqualTo(Mathf.Max(35, height)));
+                Assert.That(_scrollbar.gameObject.activeSelf, Is.EqualTo(height < 35));
+            }
+        }
+
+        [Test]
         public void SetContentHeight_ContentFitsViewport_HidesScrollControlsAndResetsOffset()
         {
             _contentRoot.anchoredPosition = new Vector2(0, 20);

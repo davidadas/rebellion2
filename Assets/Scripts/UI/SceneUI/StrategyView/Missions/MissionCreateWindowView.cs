@@ -175,7 +175,6 @@ public sealed class MissionCreateWindowView
     ];
     private RectInt targetPreviewSlotRect;
     private SourceRectLayout targetImageArea;
-    private bool showingPlanetTarget;
     private int? authoredOddsHeight;
     private RectInt? authoredDropdownScrollArea;
     private readonly Dictionary<RectTransform, RectInt> layoutDefaults = new();
@@ -760,13 +759,30 @@ public sealed class MissionCreateWindowView
 
         Texture targetTexture =
             data.TargetTexture ?? (data.UsePlanetTargetPreview ? planetTargetPreviewTexture : null);
-        showingPlanetTarget = data.UsePlanetTargetPreview;
         targetPreviewImage.gameObject.SetActive(targetTexture != null);
         if (targetTexture != null)
         {
             RectInt slot = GetTargetImageSlot();
-            if (showingPlanetTarget)
+            if (data.UsePlanetTargetPreview)
             {
+                float scale = Mathf.Min(
+                    1f,
+                    (float)_planetTargetPreviewSize
+                        / Mathf.Max(
+                            1,
+                            Mathf.Min(targetPreviewSlotRect.width, targetPreviewSlotRect.height)
+                        )
+                );
+                int size = Mathf.Max(
+                    1,
+                    Mathf.RoundToInt(Mathf.Min(slot.width, slot.height) * scale)
+                );
+                slot = new RectInt(
+                    slot.x + (slot.width - size) / 2,
+                    slot.y + (slot.height - size) / 2,
+                    size,
+                    size
+                );
                 UILayout.SetCroppedImage(
                     targetPreviewImage,
                     targetTexture,
@@ -798,16 +814,7 @@ public sealed class MissionCreateWindowView
                 Mathf.Max(1, targetImageArea.Width),
                 Mathf.Max(1, targetImageArea.Height)
             );
-        RectInt slot = targetPreviewSlotRect;
-        if (!showingPlanetTarget)
-            return slot;
-        int size = Mathf.Min(_planetTargetPreviewSize, Mathf.Min(slot.width, slot.height));
-        return new RectInt(
-            slot.x + (slot.width - size) / 2,
-            slot.y + (slot.height - size) / 2,
-            size,
-            size
-        );
+        return targetPreviewSlotRect;
     }
 
     /// <summary>
@@ -859,7 +866,11 @@ public sealed class MissionCreateWindowView
             resetScroll
         );
         for (int index = 0; index < items.Count; index++)
-            GetDropdownItemRow(index).Render(items[index]);
+        {
+            StrategyDropdownItemView row = GetDropdownItemRow(index);
+            row.SetAvailableWidth(dropdownScrollArea.ViewportWidth);
+            row.Render(items[index]);
+        }
 
         for (int index = items.Count; index < dropdownItemRows.Count; index++)
             dropdownItemRows[index].gameObject.SetActive(false);
@@ -944,6 +955,7 @@ public sealed class MissionCreateWindowView
                 role
             );
             row.SetPosition(role, index);
+            row.SetAvailableWidth(scrollArea.ViewportWidth);
             row.Render(rows[index]);
         }
 

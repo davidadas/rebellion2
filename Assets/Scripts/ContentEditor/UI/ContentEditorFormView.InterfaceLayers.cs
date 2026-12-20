@@ -10,7 +10,6 @@ public sealed partial class ContentEditorFormView
 {
     private readonly Dictionary<ContentPackEditorRecord, XElement> layerCollections = new();
     private readonly Dictionary<(ContentPackEditorRecord, string), XElement> layerEntries = new();
-    private readonly Dictionary<XElement, ContentPackEditorField[]> layerBounds = new();
     private readonly Dictionary<XElement, (string ID, string Caption)> layerCaptions = new();
     private ContentPackEditorField[][] authoredInterfaceElements;
     private ContentPackEditorField interfacePreviewContext;
@@ -131,7 +130,6 @@ public sealed partial class ContentEditorFormView
     {
         layerCollections.Clear();
         layerEntries.Clear();
-        layerBounds.Clear();
         layerCaptions.Clear();
     }
 
@@ -147,8 +145,6 @@ public sealed partial class ContentEditorFormView
     )
     {
         var (layer, attach) = GetInterfaceLayer(record, binding.ID);
-        if (layerBounds.TryGetValue(layer, out var existing))
-            return existing;
         RectInt rect = binding.GetLayoutRect();
         ContentPackEditorField Field(string member, int value) =>
             ContentPackEditorField.CreateOptional(
@@ -185,7 +181,7 @@ public sealed partial class ContentEditorFormView
                 )
         );
         layerCaptions[fields[0].Container] = (binding.ID, caption);
-        return layerBounds[layer] = fields;
+        return fields;
     }
 
     /// <summary>
@@ -193,7 +189,12 @@ public sealed partial class ContentEditorFormView
     /// </summary>
     /// <param name="surface">The preview subtree being edited.</param>
     /// <param name="record">The pack or faction that owns layout overrides.</param>
-    private void BindRemainingInterfaceControls(Transform surface, ContentPackEditorRecord record)
+    /// <param name="selectedKey">The selected placement in the current scope.</param>
+    private void BindRemainingInterfaceControls(
+        Transform surface,
+        ContentPackEditorRecord record,
+        string selectedKey
+    )
     {
         if (record == null || surface == null)
             return;
@@ -202,7 +203,14 @@ public sealed partial class ContentEditorFormView
             .Where(region => region.Control != null)
             .Select(region => region.Control)
             .ToHashSet();
-        foreach (var (binding, target, bounds) in BindLayerControls(surface, record, declared))
+        foreach (
+            var (binding, target, bounds) in BindLayerControls(
+                surface,
+                record,
+                declared,
+                selectedKey
+            )
+        )
         {
             int existing =
                 target?.Field == null
@@ -229,6 +237,7 @@ public sealed partial class ContentEditorFormView
     /// </summary>
     /// <param name="surface">The preview surface.</param>
     /// <param name="record">The pack or faction to edit.</param>
+    /// <param name="selectedKey">The control being edited in this scope.</param>
     /// <param name="declared">Controls already served by a dedicated layout region.</param>
     /// <returns>The additional controls to expose in the inspector.</returns>
     private IEnumerable<(
@@ -238,7 +247,8 @@ public sealed partial class ContentEditorFormView
     )> BindLayerControls(
         Transform surface,
         ContentPackEditorRecord record,
-        HashSet<RectTransform> declared
+        HashSet<RectTransform> declared,
+        string selectedKey = null
     )
     {
         foreach (
@@ -278,11 +288,28 @@ public sealed partial class ContentEditorFormView
                 && !binding.gameObject.activeInHierarchy
             )
                 continue;
+            bool sharedBackground =
+                binding.TryGetComponent<ContentTextureBinding>(out var texture)
+                && !string.IsNullOrEmpty(texture.WindowBackgroundID)
+                && interfaceSharedControls.Any(control =>
+                    GetInterfaceBackgroundID(control.Fields[0]) == texture.WindowBackgroundID
+                );
+            if (sharedBackground)
+            {
+                if (record.Kind == "ContentPack")
+                    continue;
+                // The shared artwork and the faction placement are separate edits to the same image.
+                if (binding.ID != selectedKey)
+                {
+                    yield return (binding, null, GetLayerBoundsFields(record, binding));
+                    continue;
+                }
+            }
             var target = binding.GetComponent<ContentEditorArtworkEditTarget>();
             var existing = controls
                 .Select(control => control.GetComponent<ContentEditorArtworkEditTarget>())
                 .FirstOrDefault(handle => handle is { CanMove: true, CanResize: true });
-            if (existing != null)
+            if (!sharedBackground && existing != null)
             {
                 // Pooled instances with dynamic artwork use the same layout as the template.
                 foreach (var control in controls.Where(item => item.gameObject.activeInHierarchy))
@@ -313,7 +340,7 @@ public sealed partial class ContentEditorFormView
                     useTopLeft: true
                 );
             }
-            yield return (binding, target, bounds);
+            yield return (binding, sharedBackground ? null : target, bounds);
         }
     }
 }

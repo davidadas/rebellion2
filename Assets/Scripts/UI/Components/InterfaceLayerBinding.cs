@@ -175,16 +175,29 @@ public sealed class InterfaceLayerBinding : MonoBehaviour
     public void SetPreviewDragging(bool dragging) => previewDragging = dragging;
 
     /// <summary>
-    /// Measures a control from its parent's top-left corner, including stretched and centered anchors.
+    /// Measures a control in parent coordinates, including the placement a hidden control will use on activation.
     /// </summary>
-    /// <returns>The displayed parent-local rectangle in source pixels.</returns>
+    /// <returns>The effective parent-local rectangle in source pixels.</returns>
     public RectInt GetLayoutRect()
     {
         var rect = (RectTransform)transform;
-        return new RectInt(
+        RectInt bounds = new(
             Vector2Int.RoundToInt(GetTopLeft(rect)),
             Vector2Int.RoundToInt(rect.rect.size)
         );
+        if (!isActiveAndEnabled)
+        {
+            // Hidden controls apply their inherited placement the next time the pane opens.
+            if ((fields & Fields.X) != 0)
+                bounds.x = placement.x;
+            if ((fields & Fields.Y) != 0)
+                bounds.y = placement.y;
+            if ((fields & Fields.Width) != 0)
+                bounds.width = placement.width;
+            if ((fields & Fields.Height) != 0)
+                bounds.height = placement.height;
+        }
+        return bounds;
     }
 
     /// <summary>
@@ -280,8 +293,8 @@ public sealed class InterfaceLayerBinding : MonoBehaviour
                     Order = entry.Order ?? previous.Order,
                     X = entry.X ?? previous.X,
                     Y = entry.Y ?? previous.Y,
-                    Width = entry.Width ?? previous.Width,
-                    Height = entry.Height ?? previous.Height,
+                    Width = entry.Width is > 0 ? entry.Width : previous.Width,
+                    Height = entry.Height is > 0 ? entry.Height : previous.Height,
                 };
         }
 

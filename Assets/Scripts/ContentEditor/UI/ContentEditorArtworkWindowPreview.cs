@@ -188,6 +188,10 @@ public sealed class ContentEditorArtworkWindowPreview
     private ContentEditorArtworkEditTarget draggedTarget;
     private RectTransform dragSpace;
     private ContentEditorArtworkEditTarget hoveredTarget;
+    private ContentEditorArtworkEditTarget popupArea;
+    private RectTransform popupRoot;
+    private RectTransform popupViewport;
+
     private readonly List<ContentPackEditorField> renderedFields = new();
     private readonly List<CanvasGroup> listsWithSuspendedInput = new();
 
@@ -850,6 +854,7 @@ public sealed class ContentEditorArtworkWindowPreview
     /// </summary>
     public void Clear()
     {
+        SetPopupArea(null, null);
         CancelArtworkMove();
         panning = false;
         pointerInPreview = false;
@@ -2052,8 +2057,19 @@ public sealed class ContentEditorArtworkWindowPreview
             return;
         Camera camera = eventData.pressEventCamera ?? eventData.enterEventCamera;
         Vector2 position = fromPress ? eventData.pressPosition : eventData.position;
+        bool inPopup =
+            popupArea != null
+            && popupArea.isActiveAndEnabled
+            && popupArea.ContainsScreenPoint(position, camera);
+        bool overRows =
+            inPopup
+            && popupViewport != null
+            && RectTransformUtility.RectangleContainsScreenPoint(popupViewport, position, camera);
         ContentEditorArtworkEditTarget next =
             GetComponentsInChildren<ContentEditorArtworkEditTarget>()
+                .Where(target =>
+                    !inPopup || target == popupArea || target.transform.IsChildOf(popupRoot)
+                )
                 .Where(target => target.Field != null || target.CanMove)
                 .Select(target =>
                 {
@@ -2062,6 +2078,12 @@ public sealed class ContentEditorArtworkWindowPreview
                 })
                 .Where(candidate => candidate.Hit)
                 .OrderByDescending(candidate =>
+                    inPopup
+                    && candidate.Target != popupArea
+                    && candidate.Target.IsSelectedForPlacement
+                )
+                .ThenByDescending(candidate => overRows && candidate.Target == popupArea)
+                .ThenByDescending(candidate =>
                     candidate.Target.IsSelectedForPlacement
                     && CanDragArtwork(candidate.Target)
                     && (
@@ -2172,5 +2194,17 @@ public sealed class ContentEditorArtworkWindowPreview
             Mathf.Max(1, source.width),
             Mathf.Max(1, source.height)
         );
+    }
+
+    /// <summary>
+    /// Routes gestures inside the open popup to its list or its exposed frame controls.
+    /// </summary>
+    /// <param name="area">The placement for the whole popup, or null when closed.</param>
+    /// <param name="root">The popup in the rendered window.</param>
+    internal void SetPopupArea(ContentEditorArtworkEditTarget area, RectTransform root)
+    {
+        popupArea = area;
+        popupRoot = root;
+        popupViewport = root?.GetComponentInChildren<ScrollAreaView>(true)?.ViewportRoot;
     }
 }

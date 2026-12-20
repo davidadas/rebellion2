@@ -72,8 +72,12 @@ namespace Rebellion.Tests.UI.Components
             }
         }
 
-        [Test]
-        public void Apply_WindowRelayoutAndFactionResize_PreserveTheSharedAxesAndRestoreTheLatestLayout()
+        [TestCase(null)]
+        [TestCase(0)]
+        [TestCase(-1)]
+        public void Apply_WindowRelayoutAndFactionResize_PreserveTheSharedAxesAndRestoreTheLatestLayout(
+            int? factionWidth
+        )
         {
             GameObject window = new("Window", typeof(RectTransform));
             try
@@ -92,7 +96,12 @@ namespace Rebellion.Tests.UI.Components
                 };
                 var faction = new[]
                 {
-                    new InterfaceLayer { ID = "Frame", Height = 40 },
+                    new InterfaceLayer
+                    {
+                        ID = "Frame",
+                        Height = 40,
+                        Width = factionWidth,
+                    },
                 };
                 InterfaceLayerBinding.Apply(window, shared, faction);
                 Assert.That(binding.GetLayoutRect(), Is.EqualTo(new RectInt(30, 10, 180, 40)));

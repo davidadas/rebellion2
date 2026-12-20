@@ -326,7 +326,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Missions
             _view.Render(data);
             var slot = new RectInt(30, 70, 120, 100);
             RectInt expected = planet
-                ? new RectInt(30, 90, 120, 60)
+                ? new RectInt(66, 107, 47, 24)
                 : UILayout.GetFittedImageRect(
                     new Vector2Int(_texture.width, _texture.height),
                     slot
@@ -360,6 +360,21 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Missions
             RectInt slot = _view
                 .LayoutRegions[nameof(MissionCreateWindowLayout.TargetImageArea)]
                 .Bounds;
+            var other = CreateRenderData(
+                MissionCreateWindowTab.Mission,
+                false,
+                Array.Empty<StrategyDropdownItemRenderData>(),
+                Array.Empty<MissionParticipantRowRenderData>(),
+                Array.Empty<MissionParticipantRowRenderData>(),
+                _texture,
+                !planet
+            );
+            _view.Render(other);
+            RectInt beforeOther = UILayout.GetSourceRect(image);
+            Assert.That(
+                _view.LayoutRegions[nameof(MissionCreateWindowLayout.TargetImageArea)].Bounds,
+                Is.EqualTo(slot)
+            );
             _view.ApplyLayout(
                 new MissionCreateWindowLayout
                 {
@@ -376,6 +391,13 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Missions
             Assert.That(
                 UILayout.GetSourceRect(image),
                 Is.EqualTo(new RectInt(before.position + new Vector2Int(4, 11), before.size))
+            );
+            _view.Render(other);
+            Assert.That(
+                UILayout.GetSourceRect(image),
+                Is.EqualTo(
+                    new RectInt(beforeOther.position + new Vector2Int(4, 11), beforeOther.size)
+                )
             );
         }
 
