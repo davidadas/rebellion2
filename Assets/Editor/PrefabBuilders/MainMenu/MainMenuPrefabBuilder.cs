@@ -3325,7 +3325,7 @@ public static class MainMenuPrefabBuilder
     /// <returns>The icon RenderTexture asset.</returns>
     private static RenderTexture LoadOrCreateRenderTexture(string path, int width, int height)
     {
-        var descriptor = new RenderTextureDescriptor(
+        RenderTextureDescriptor descriptor = new(
             width,
             height,
             GraphicsFormat.R8G8B8A8_UNorm,
