@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using Rebellion.Game;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
@@ -290,6 +291,7 @@ namespace Rebellion.Gameplay
         /// <param name="count">The requested total number of unfinished copies.</param>
         /// <param name="ownerInstanceId">The faction requesting the order.</param>
         /// <returns>True when the manufacturing order was applied.</returns>
+        [MethodImpl(MethodImplOptions.NoInlining)]
         public bool SetManufacturingOrder(
             Planet producer,
             IManufacturable template,
@@ -649,7 +651,7 @@ namespace Rebellion.Gameplay
         /// <param name="item">The item to manufacture.</param>
         /// <param name="destination">The planet receiving the completed item.</param>
         /// <returns>True when the item was queued; otherwise, false.</returns>
-        public bool Enqueue(Planet planet, IManufacturable item, Planet destination)
+        internal bool Enqueue(Planet planet, IManufacturable item, Planet destination)
         {
             Faction faction = GetValidatedFaction(planet, item);
             return faction != null
@@ -710,7 +712,7 @@ namespace Rebellion.Gameplay
         /// <param name="item">The item to manufacture.</param>
         /// <param name="destination">The fleet receiving the completed item.</param>
         /// <returns>True when the item was queued; otherwise, false.</returns>
-        public bool Enqueue(Planet planet, IManufacturable item, Fleet destination)
+        internal bool Enqueue(Planet planet, IManufacturable item, Fleet destination)
         {
             Faction faction = GetValidatedFaction(planet, item);
             return faction != null
@@ -793,7 +795,7 @@ namespace Rebellion.Gameplay
         /// <param name="item">The item to produce.</param>
         /// <param name="destination">The capital ship receiving the completed item.</param>
         /// <returns>True when the item was queued; otherwise false.</returns>
-        public bool Enqueue(Planet planet, IManufacturable item, CapitalShip destination)
+        internal bool Enqueue(Planet planet, IManufacturable item, CapitalShip destination)
         {
             Faction faction = GetValidatedFaction(planet, item);
             return faction != null
@@ -1018,7 +1020,7 @@ namespace Rebellion.Gameplay
         /// <param name="planet">The planet whose queue should be cleared.</param>
         /// <param name="type">The manufacturing queue type to clear.</param>
         /// <returns>True when a populated queue was cleared; otherwise false.</returns>
-        public bool ClearQueue(Planet planet, ManufacturingType type)
+        internal bool ClearQueue(Planet planet, ManufacturingType type)
         {
             if (planet == null || type == ManufacturingType.None)
                 return false;

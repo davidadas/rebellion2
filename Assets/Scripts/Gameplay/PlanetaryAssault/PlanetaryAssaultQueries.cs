@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using Rebellion.Game;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Units;
@@ -26,23 +25,12 @@ namespace Rebellion.Gameplay
         /// <summary>
         /// Determines whether the supplied fleets can execute a planetary assault.
         /// </summary>
-        /// <param name="game">The campaign evaluating the blockade.</param>
         /// <param name="fleets">The fleets attempting the assault.</param>
         /// <param name="planet">The planet being assaulted.</param>
         /// <returns>True when the fleets contain ready troops and shields do not block them.</returns>
         public bool CanExecute(IReadOnlyList<Fleet> fleets, Planet planet)
         {
-            return TryResolveCommand(
-                    fleets,
-                    planet,
-                    out List<Fleet> liveFleets,
-                    out Planet livePlanet
-                )
-                && !PlanetaryAssaultResolver.IsBlockedByShields(
-                    livePlanet,
-                    _game.Config.Combat.PlanetaryAssault.ShieldGeneratorLimit
-                )
-                && PlanetaryAssaultResolver.HasReadyAttackers(liveFleets);
+            return TryResolveCommand(fleets, planet, out _, out _);
         }
 
         /// <summary>
@@ -60,55 +48,41 @@ namespace Rebellion.Gameplay
             out Planet livePlanet
         )
         {
-            liveFleets = new List<Fleet>();
-            livePlanet = string.IsNullOrEmpty(planet?.InstanceID)
-                ? null
-                : _game.GetSceneNodeByInstanceID<Planet>(planet.InstanceID);
-            if (livePlanet == null || fleets == null || fleets.Count < 1)
-                return false;
-
-            HashSet<string> fleetIds = new HashSet<string>(StringComparer.Ordinal);
-            foreach (Fleet fleet in fleets)
-            {
-                if (string.IsNullOrEmpty(fleet?.InstanceID) || !fleetIds.Add(fleet.InstanceID))
-                    return false;
-
-                Fleet liveFleet = _game.GetSceneNodeByInstanceID<Fleet>(fleet.InstanceID);
-                if (liveFleet == null)
-                    return false;
-
-                liveFleets.Add(liveFleet);
-            }
-
-            return CanAssault(_game, liveFleets, livePlanet);
+            return FleetAttackRules.TryResolve(
+                    _game,
+                    fleets,
+                    planet,
+                    out liveFleets,
+                    out livePlanet
+                )
+                && CanAssault(liveFleets, livePlanet)
+                && CanLand(liveFleets, livePlanet, out _);
         }
 
         /// <summary>
-        /// Determines whether the supplied fleets can begin an assault at the planet.
+        /// Requires control of the orbit by the live attacking fleets.
         /// </summary>
-        /// <param name="game">The campaign evaluating the blockade.</param>
-        /// <param name="fleets">The fleets attempting the assault.</param>
-        /// <param name="planet">The planet being assaulted.</param>
-        /// <returns>True when every fleet is stationary, colocated, and owned by one faction at a blockaded planet.</returns>
-        internal static bool CanAssault(GameRoot game, IReadOnlyList<Fleet> fleets, Planet planet)
-        {
-            if (
-                planet?.IsDestroyed != false
-                || fleets?.Any() != true
-                || fleets.Any(fleet => fleet == null)
-            )
-                return false;
+        /// <param name="fleets">The attacking fleets.</param>
+        /// <param name="planet">The targeted planet.</param>
+        /// <returns>Whether the fleets may attempt to land.</returns>
+        internal bool CanAssault(IReadOnlyList<Fleet> fleets, Planet planet) =>
+            FleetAttackRules.CanAttack(fleets, planet)
+            && BlockadeQueries.IsBlockaded(_game, planet);
 
-            string ownerId = fleets[0].GetOwnerInstanceID();
-            return !string.IsNullOrEmpty(ownerId)
-                && planet.GetOwnerInstanceID() != ownerId
-                && fleets.All(fleet =>
-                    fleet.GetOwnerInstanceID() == ownerId
-                    && fleet.Movement == null
-                    && !fleet.IsInCombat
-                    && fleet.GetParent() == planet
-                )
-                && BlockadeQueries.IsBlockaded(game, planet);
+        /// <summary>
+        /// Checks landing eligibility after establishing control of the orbit.
+        /// </summary>
+        /// <param name="fleets">The attacking fleets in orbit.</param>
+        /// <param name="planet">The target of the landing.</param>
+        /// <param name="blockedByShields">Whether shields prevented the landing.</param>
+        /// <returns>Whether ready troops can land.</returns>
+        internal bool CanLand(IReadOnlyList<Fleet> fleets, Planet planet, out bool blockedByShields)
+        {
+            blockedByShields = PlanetaryAssaultResolver.IsBlockedByShields(
+                planet,
+                _game.Config.Combat.PlanetaryAssault.ShieldGeneratorLimit
+            );
+            return !blockedByShields && PlanetaryAssaultResolver.HasReadyAttackers(fleets);
         }
     }
 }

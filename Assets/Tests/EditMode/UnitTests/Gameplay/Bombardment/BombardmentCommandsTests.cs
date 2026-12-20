@@ -17,6 +17,24 @@ namespace Rebellion.Tests.Gameplay
     public class BombardmentCommandsTests : CombatTestBase
     {
         [Test]
+        public void TryExecute_DuplicateFleetSnapshots_RejectsWithoutPublishing()
+        {
+            GameRoot game = CreateGame();
+            (Planet planet, _) = CreatePlanet(game, "p1", "empire", energy: 10);
+            Fleet fleet = AddBombardmentFleet(game, planet, "alliance", bombardment: 1);
+            Fleet copy = new Fleet { InstanceID = fleet.InstanceID };
+            Fleet[] selected = { fleet, copy };
+            BombardmentCommands commands = MakeBombardment(game, new ThrowingRNG());
+            commands.ResultsProduced += _ => Assert.Fail("Rejected orders cannot publish.");
+
+            Assert.IsFalse(
+                new BombardmentQueries(game).CanExecute(selected, planet, BombardmentType.Military)
+            );
+            Assert.IsNull(commands.TryExecute(selected, planet, BombardmentType.Military));
+            Assert.IsFalse(fleet.IsInCombat);
+        }
+
+        [Test]
         public void TryExecute_ValidCommand_PublishesCompletedResultBatch()
         {
             GameRoot game = CreateGame();

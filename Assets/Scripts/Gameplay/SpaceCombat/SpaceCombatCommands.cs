@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using Rebellion.Game;
 using Rebellion.Game.Combat;
 using Rebellion.Game.Galaxy;
@@ -36,7 +37,7 @@ namespace Rebellion.Gameplay
     /// <summary>
     /// Detects and resolves hostile fleet encounters.
     /// </summary>
-    public partial class SpaceCombatCommands
+    public partial class SpaceCombatCommands : IPendingCombatQueries
     {
         private readonly GameRoot _game;
         private readonly SpaceCombatQueries _queries;
@@ -78,58 +79,13 @@ namespace Rebellion.Gameplay
         public bool CanTakeCommand => TryGetPendingTacticalRoster(out _);
 
         /// <summary>
-        /// Gets the same pending participants used when entering tactical combat.
+        /// Checks the current encounter against the same deployment rules used by the strategy screen.
         /// </summary>
-        /// <param name="roster">The participants admitted by the deployment rules.</param>
-        /// <returns>Whether the pending combat can be deployed.</returns>
-        internal bool TryGetPendingTacticalRoster(out TacticalCombatFactory.EncounterRoster roster)
-        {
-            roster = null;
-            if (
-                _tacticalFactory == null
-                || !_tacticalFactory.TryPrepare(_pendingDecision, out roster)
-            )
-                return false;
-
-            // In a shared battle neither player can use the solo immediate-result action.
-            // Leave Fight available if neither side can damage hulls or withdraw.
-            if (
-                _game.Metadata?.IsMultiplayer == true
-                && !roster.Units.Any(entry =>
-                    entry.Source switch
-                    {
-                        CapitalShip { CanDestroyPlanets: true } station =>
-                            station.ManufacturingStatus == ManufacturingStatus.Complete,
-                        CapitalShip ship => HasHullDamagingBank(ship.Components),
-                        Starfighter fighter => HasHullDamagingBank(fighter.Components),
-                        _ => false,
-                    }
-                )
-            )
-            {
-                PendingCombatResult pending = _queries.BuildPendingCombatResult(_pendingDecision);
-                if (!pending.AttackerCanRetreat && !pending.DefenderCanRetreat)
-                {
-                    roster = null;
-                    return false;
-                }
-            }
-            return true;
-        }
-
-        /// <summary>
-        /// Checks for an operational weapon bank able to damage a hull.
-        /// </summary>
-        /// <param name="components">The participant's installed equipment.</param>
-        /// <returns>Whether any operational bank delivers positive hull damage.</returns>
-        private static bool HasHullDamagingBank(ShipComponentCollection components) =>
-            components
-                .EnumerateWeaponBanks()
-                .Any(pair =>
-                    pair.Bank.WeaponType
-                        is not (HardpointWeaponType.None or HardpointWeaponType.IonCannon)
-                    && pair.Bank.VolleyDamage > 0
-                );
+        /// <param name="roster">The participants eligible to deploy.</param>
+        /// <returns>Whether the pending battle can be entered.</returns>
+        internal bool TryGetPendingTacticalRoster(
+            out TacticalCombatFactory.EncounterRoster roster
+        ) => _queries.TryGetTacticalRoster(_pendingDecision, _tacticalFactory, out roster);
 
         /// <summary>
         /// Captures the active encounter and the campaign forces awaiting its result.
@@ -208,6 +164,7 @@ namespace Rebellion.Gameplay
         /// Captures an interactive battle while keeping campaign time and its pending decision suspended.
         /// </summary>
         /// <returns>The deployed tactical encounter.</returns>
+        [MethodImpl(MethodImplOptions.NoInlining)]
         public TacticalCombatSession BeginTacticalCombat()
         {
             if (_tacticalEncounter.HasValue)
@@ -949,6 +906,7 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="result">Receives the pending encounter snapshot.</param>
         /// <returns>True when an encounter is waiting for player input.</returns>
+        [MethodImpl(MethodImplOptions.NoInlining)]
         public bool TryGetPendingCombat(out PendingCombatResult result)
         {
             result =
@@ -2060,7 +2018,7 @@ namespace Rebellion.Gameplay
             SpaceCombatResult result,
             Planet planet
         ) =>
-            _movement.PlanStarfighterRecovery(
+            StarfighterRecoveryPlanner.Plan(
                 planet,
                 result
                     .FighterRecovery.Where(recovery =>

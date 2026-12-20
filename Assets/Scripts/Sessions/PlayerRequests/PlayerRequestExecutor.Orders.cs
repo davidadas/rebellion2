@@ -219,10 +219,7 @@ namespace Rebellion.PlayerRequests
                 Discipline = request.Discipline,
                 IsRepeating = request.IsRepeating,
             };
-            return Complete(
-                _session.GetService<MissionQueries>().CanCreateMission(context)
-                    && _session.GetService<MissionCommands>().InitiateMission(context)
-            );
+            return Complete(_session.GetService<MissionCommands>().InitiateMission(context));
         }
 
         /// <summary>

@@ -44,3 +44,15 @@ The Create Mission planet preview displays the full-resolution `PlanetIconPath`
 artwork inside a centered 37 × 37 layout area. A 37 × 37 icon fills the area
 at its native size. Higher-resolution replacements fit the same area, preserving
 their aspect ratio and point sampling.
+
+## Gameplay boundaries
+
+Keep rules with their feature under `Assets/Scripts/Gameplay`. A feature only needs the roles
+it uses. Research, for example, advances through a tick processor.
+
+- Queries inspect the current or observed state. Repeating a preview must leave the simulation,
+  its random stream and its identifier sequence unchanged.
+- Commands resolve live inputs, enforce the rule shared with previews, apply accepted changes
+  and return the outcome. Keep actor authorization and request deserialization in Sessions.
+- Tick processors advance time. Observers react to results and own their subscriptions.
+- Keep calculations and resolvers internal unless callers need a named public operation.

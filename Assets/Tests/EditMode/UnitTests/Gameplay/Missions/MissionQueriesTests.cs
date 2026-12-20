@@ -122,6 +122,37 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
+        public void CanCreateMission_EligibleTeam_PreservesAssignmentsAndGameplayIdentifiers()
+        {
+            (MissionQueries queries, MissionContext context) = CreateMixedFleetMission(
+                4,
+                2,
+                false,
+                1
+            );
+            IMissionParticipant agent = context.MainParticipants[0];
+            ISceneNode originalParent = agent.GetParent();
+            bool wasOnMission = agent.IsOnMission();
+            try
+            {
+                BaseGameEntity.SetInstanceIdSeed(1234);
+                string expected = new BaseGameEntity().InstanceID;
+                BaseGameEntity.SetInstanceIdSeed(1234);
+
+                Assert.IsTrue(queries.CanCreateMission(context));
+                Assert.IsTrue(queries.CanCreateMission(context));
+
+                Assert.AreEqual(expected, new BaseGameEntity().InstanceID);
+                Assert.AreSame(originalParent, agent.GetParent());
+                Assert.AreEqual(wasOnMission, agent.IsOnMission());
+            }
+            finally
+            {
+                BaseGameEntity.SetInstanceIdSeed(null);
+            }
+        }
+
+        [Test]
         public void GetMissionOddsAfterArrival_ValidProjection_DoesNotConsumeGameplayIdentifiers()
         {
             (MissionQueries queries, MissionContext context) = CreateMixedFleetMission(

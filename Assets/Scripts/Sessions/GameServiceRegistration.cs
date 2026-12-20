@@ -25,7 +25,7 @@ namespace Rebellion.Sessions
             typeof(RecoveryObserver),
             typeof(HeadquartersObserver),
             typeof(MissionObserver),
-            typeof(JediCommands),
+            typeof(JediObserver),
             typeof(CaptiveObserver),
             typeof(VictoryObserver),
             typeof(PlanetaryControlObserver),
@@ -93,6 +93,7 @@ namespace Rebellion.Sessions
             services.AddSingleton<FleetCommands>();
             services.AddSingleton<PersonnelQueries>();
             services.AddSingleton<PersonnelCommands>();
+            services.AddSingleton<JediCommands>();
             services.AddSingleton<DuelCommands>(locator => new DuelCommands(
                 locator.GetService<GameRoot>(),
                 locator.GetService<IRandomNumberProvider>(),
@@ -169,6 +170,9 @@ namespace Rebellion.Sessions
                 locator.GetService<GameDataCatalog>().Starfighters,
                 locator.GetService<SpaceCombatAftermath>()
             ));
+            services.AddSingleton<IPendingCombatQueries>(locator =>
+                locator.GetService<SpaceCombatCommands>()
+            );
             services.AddSingleton<BombardmentQueries>();
             services.AddSingleton<BombardmentCommands>();
             services.AddSingleton<PlanetaryAssaultQueries>();

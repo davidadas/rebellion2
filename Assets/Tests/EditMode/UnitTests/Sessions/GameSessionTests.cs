@@ -404,7 +404,7 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.That(_session.Tick.IsSettled, Is.True);
             Assert.That(_session.Game.CurrentTick, Is.EqualTo(completedTick));
-            Assert.That(_session.GetService<SpaceCombatCommands>().HasPendingDecision, Is.False);
+            Assert.That(_session.GetService<IPendingCombatQueries>().HasPendingDecision, Is.False);
             Assert.That(
                 _session.Game.GetSceneNodesByType<Fleet>().All(fleet => !fleet.IsInCombat),
                 Is.True
@@ -416,7 +416,7 @@ namespace Rebellion.Tests.Gameplay
             _session.Tick.ProcessTick();
             Assert.That(
                 _session
-                    .GetService<SpaceCombatCommands>()
+                    .GetService<IPendingCombatQueries>()
                     .TryGetPendingCombat(out PendingCombatResult pending),
                 Is.True
             );
@@ -425,6 +425,7 @@ namespace Rebellion.Tests.Gameplay
                 ? _session.Tick.ResolveCombatRetreat(_faction.InstanceID)
                 : _session.Tick.ResolveCombat(autoResolve: true);
             Assert.That(result, Is.Not.Null);
+            Assert.IsFalse(_session.GetService<IPendingCombatQueries>().TryGetPendingCombat(out _));
             Assert.That(_session.Tick.IsSettled, Is.True);
             Assert.That(_session.Game.CurrentTick, Is.EqualTo(completedTick + 1));
             Assert.That(completed, Is.EqualTo(1));

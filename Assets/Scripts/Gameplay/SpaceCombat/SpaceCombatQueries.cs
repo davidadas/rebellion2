@@ -5,6 +5,7 @@ using Rebellion.Game;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Results;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.SceneGraph;
 
@@ -121,6 +122,63 @@ namespace Rebellion.Gameplay
                 && _game.IsFactionAIControlled(attacker)
                 && _game.IsFactionAIControlled(defender);
         }
+
+        /// <summary>
+        /// Gets the same pending participants used when entering tactical combat.
+        /// </summary>
+        /// <param name="decision">The current campaign encounter.</param>
+        /// <param name="factory">The tactical deployment rules available for this session.</param>
+        /// <param name="roster">The participants admitted by the deployment rules.</param>
+        /// <returns>Whether the pending combat can be deployed.</returns>
+        internal bool TryGetTacticalRoster(
+            SpaceCombatDecision decision,
+            TacticalCombatFactory factory,
+            out TacticalCombatFactory.EncounterRoster roster
+        )
+        {
+            roster = null;
+            if (factory == null || !factory.TryPrepare(decision, out roster))
+                return false;
+
+            // In a shared battle neither player can use the solo immediate-result action.
+            // Leave Fight available if neither side can damage hulls or withdraw.
+            if (
+                _game.Metadata?.IsMultiplayer == true
+                && !roster.Units.Any(entry =>
+                    entry.Source switch
+                    {
+                        CapitalShip { CanDestroyPlanets: true } station =>
+                            station.ManufacturingStatus == ManufacturingStatus.Complete,
+                        CapitalShip ship => HasHullDamagingBank(ship.Components),
+                        Starfighter fighter => HasHullDamagingBank(fighter.Components),
+                        _ => false,
+                    }
+                )
+            )
+            {
+                PendingCombatResult pending = BuildPendingCombatResult(decision);
+                if (!pending.AttackerCanRetreat && !pending.DefenderCanRetreat)
+                {
+                    roster = null;
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// Checks for an operational weapon bank able to damage a hull.
+        /// </summary>
+        /// <param name="components">The participant's installed equipment.</param>
+        /// <returns>Whether any operational bank delivers positive hull damage.</returns>
+        private static bool HasHullDamagingBank(ShipComponentCollection components) =>
+            components
+                .EnumerateWeaponBanks()
+                .Any(pair =>
+                    pair.Bank.WeaponType
+                        is not (HardpointWeaponType.None or HardpointWeaponType.IonCannon)
+                    && pair.Bank.VolleyDamage > 0
+                );
 
         /// <summary>
         /// Builds the result that pauses a player-involved encounter.

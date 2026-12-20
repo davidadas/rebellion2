@@ -73,7 +73,6 @@ namespace Rebellion.Tests.Gameplay
         public void TearDown()
         {
             _observer.Dispose();
-            _jediCommands.Dispose();
         }
 
         [Test]
@@ -411,7 +410,6 @@ namespace Rebellion.Tests.Gameplay
         private void Connect()
         {
             _observer?.Dispose();
-            _jediCommands?.Dispose();
             _smuggling = new SmugglingCommands(_game);
             _jediCommands = new JediCommands(_game, new ThrowingRNG());
             PlanetaryControlCommands control = new(

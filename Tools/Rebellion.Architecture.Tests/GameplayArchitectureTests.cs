@@ -29,6 +29,40 @@ namespace Rebellion.Architecture.Tests
             CreateGameplayRule(_runtimePattern).Check(_architecture);
         }
 
+        [Test]
+        public void GameplayQueries_Dependencies_ExcludeCommandsAndSimulationEffects()
+        {
+            Types()
+                .That()
+                .HaveFullNameMatching(@"^Rebellion\.Gameplay\..*Queries$")
+                .Should()
+                .NotDependOnAny(
+                    Types()
+                        .That()
+                        .HaveFullNameMatching(
+                            @"^Rebellion\.(?:Gameplay\.(?:.*Commands|.*TickProcessor|.*Observer|GameResultBus|GameResultPipeline)|Util\.Random\.IRandomNumberProvider)$"
+                        )
+                )
+                .Check(_architecture);
+        }
+
+        [Test]
+        public void GameplayCommands_Dependencies_ExcludeObserverAndTickLifecycles()
+        {
+            Types()
+                .That()
+                .HaveFullNameMatching(@"^Rebellion\.Gameplay\..*Commands$")
+                .Should()
+                .NotDependOnAny(
+                    Types()
+                        .That()
+                        .HaveFullNameMatching(
+                            @"^Rebellion\.Gameplay\.(?:IResultObserver|ITickProcessor)$"
+                        )
+                )
+                .Check(_architecture);
+        }
+
         [TestCase(typeof(OptionsMenuController))]
         public void GameplayBoundary_GlobalUiType_IsCovered(System.Type presentationType)
         {

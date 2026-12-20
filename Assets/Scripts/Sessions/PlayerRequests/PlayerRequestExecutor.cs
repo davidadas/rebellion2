@@ -313,7 +313,7 @@ namespace Rebellion.PlayerRequests
         {
             if (
                 !_session
-                    .GetService<SpaceCombatCommands>()
+                    .GetService<IPendingCombatQueries>()
                     .TryGetPendingCombat(out PendingCombatResult pending)
                 || pending.PlanetInstanceID != request.PlanetID
                 || pending.Tick != request.Tick

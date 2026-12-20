@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using Rebellion.Game;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Messages;
@@ -60,6 +61,7 @@ namespace Rebellion.Gameplay
         /// <param name="targetPlanet">The bombardment target planet.</param>
         /// <param name="type">The bombardment target profile.</param>
         /// <returns>The bombardment result, or null when bombardment cannot execute.</returns>
+        [MethodImpl(MethodImplOptions.NoInlining)]
         public BombardmentResult TryExecute(
             IReadOnlyList<Fleet> attackingFleets,
             Planet targetPlanet,
@@ -72,9 +74,10 @@ namespace Rebellion.Gameplay
                 !_queries.TryResolveCommand(
                     requestedFleets,
                     targetPlanet,
+                    type,
                     out List<Fleet> fleets,
                     out Planet liveTarget
-                ) || !_queries.CanExecute(fleets, liveTarget, type)
+                )
             )
                 return null;
 

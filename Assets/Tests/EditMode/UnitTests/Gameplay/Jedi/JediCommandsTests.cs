@@ -25,6 +25,7 @@ namespace Rebellion.Tests.Gameplay
     {
         private GameRoot _game;
         private JediCommands _system;
+        private JediObserver _observer;
         private GameResultBus _results;
         private Faction _alliance;
         private Faction _empire;
@@ -40,7 +41,8 @@ namespace Rebellion.Tests.Gameplay
             _game = TestGame.Create(config);
             _results = new GameResultBus();
             _system = new JediCommands(_game, new FixedRNG());
-            _system.Connect(_results);
+            _observer = new JediObserver(_game, _system);
+            _observer.Connect(_results);
 
             _alliance = new Faction { InstanceID = "FNALL1", DisplayName = "Alliance" };
             _empire = new Faction { InstanceID = "FNEMP1", DisplayName = "Empire" };
@@ -71,7 +73,7 @@ namespace Rebellion.Tests.Gameplay
         [TearDown]
         public void TearDown()
         {
-            _system.Dispose();
+            _observer.Dispose();
         }
 
         [TestCase("LUKE_SKYWALKER", true)]
@@ -297,7 +299,7 @@ namespace Rebellion.Tests.Gameplay
 
             Officer leia = CreateDormantJedi("LEIA");
 
-            _system?.Dispose();
+            _observer.Dispose();
             _system = new JediCommands(_game, new FixedRNG(0.0));
             List<ForceDiscoveryResult> results = new JediTickProcessor(_system)
                 .ProcessTick(_game)
@@ -336,7 +338,7 @@ namespace Rebellion.Tests.Gameplay
             _game.AttachNode(fleet, _tatooine);
             _game.AttachNode(ship, fleet);
             _game.AttachNode(vader, ship);
-            _system?.Dispose();
+            _observer.Dispose();
             _system = new JediCommands(_game, new FixedRNG(0.0));
 
             List<ForceDiscoveryResult> results = new JediTickProcessor(_system)
@@ -380,7 +382,7 @@ namespace Rebellion.Tests.Gameplay
 
             Officer leia = CreateDormantJedi("LEIA");
 
-            _system?.Dispose();
+            _observer.Dispose();
             _system = new JediCommands(_game, new FixedRNG(0.0));
             List<ForceDiscoveryResult> results = new JediTickProcessor(_system)
                 .ProcessTick(_game)
@@ -401,7 +403,7 @@ namespace Rebellion.Tests.Gameplay
 
             Officer vader = CreateKnownJedi("VADER", forceValue: 100);
 
-            _system?.Dispose();
+            _observer.Dispose();
             _system = new JediCommands(_game, new FixedRNG(0.0));
             List<ForceDiscoveryResult> results = new JediTickProcessor(_system)
                 .ProcessTick(_game)
@@ -424,7 +426,7 @@ namespace Rebellion.Tests.Gameplay
                 new OfficerCaptureStateResult { TargetOfficer = leia, IsCaptured = true }
             );
 
-            _system?.Dispose();
+            _observer.Dispose();
             _system = new JediCommands(_game, new FixedRNG(0.0));
             List<ForceDiscoveryResult> results = new JediTickProcessor(_system)
                 .ProcessTick(_game)
@@ -449,7 +451,7 @@ namespace Rebellion.Tests.Gameplay
             _game.AttachNode(mission, _tatooine);
             _game.MoveNode(leia, mission);
 
-            _system?.Dispose();
+            _observer.Dispose();
             _system = new JediCommands(_game, new FixedRNG(0.0));
             List<ForceDiscoveryResult> results = new JediTickProcessor(_system)
                 .ProcessTick(_game)
@@ -467,7 +469,7 @@ namespace Rebellion.Tests.Gameplay
             CreateJediTrainer("LUKE", forceValue: 120);
             Officer leia = CreateDormantJedi("LEIA");
             leia.Movement = TestMovement.Create(transitTicks: 10);
-            _system?.Dispose();
+            _observer.Dispose();
             _system = new JediCommands(_game, new FixedRNG(0.0));
             _game.CurrentTick++;
 
@@ -500,7 +502,7 @@ namespace Rebellion.Tests.Gameplay
             _game.AttachNode(fleet, _tatooine);
             _game.AttachNode(ship, fleet);
             _game.MoveNode(leia, ship);
-            _system?.Dispose();
+            _observer.Dispose();
             _system = new JediCommands(_game, new FixedRNG(0.0));
             _game.CurrentTick++;
 
@@ -520,7 +522,7 @@ namespace Rebellion.Tests.Gameplay
             Officer luke = CreateJediTrainer("LUKE", forceValue: 120);
             luke.Movement = TestMovement.Create(transitTicks: 10);
             Officer leia = CreateDormantJedi("LEIA");
-            _system?.Dispose();
+            _observer.Dispose();
             _system = new JediCommands(_game, new FixedRNG(0.0));
             _game.CurrentTick++;
 
@@ -543,7 +545,7 @@ namespace Rebellion.Tests.Gameplay
 
             Officer leia = CreateDormantJedi("LEIA");
 
-            _system?.Dispose();
+            _observer.Dispose();
             _system = new JediCommands(_game, new MaximumRNG());
             List<ForceDiscoveryResult> results = new JediTickProcessor(_system)
                 .ProcessTick(_game)
@@ -565,7 +567,7 @@ namespace Rebellion.Tests.Gameplay
             leia.JediLevel = 10;
             leia.JediLevelVariance = 5;
 
-            _system?.Dispose();
+            _observer.Dispose();
             _system = new JediCommands(_game, new FixedRNG(0.0));
             new JediTickProcessor(_system).ProcessTick(_game);
 
@@ -585,7 +587,7 @@ namespace Rebellion.Tests.Gameplay
             Officer leia = CreateDormantJedi("LEIA");
             leia.ForceValue = forceValue;
             _results.Publish(new ForceExperienceResult { Officer = leia });
-            _system?.Dispose();
+            _observer.Dispose();
             _system = new JediCommands(_game, new ThrowingRNG());
 
             ForceExperienceResult result = new JediTickProcessor(_system)
@@ -701,7 +703,7 @@ namespace Rebellion.Tests.Gameplay
             second.RosterOrder = 20;
             foreach (Officer candidate in new[] { first, second, third })
                 candidate.JediLevelVariance = 10;
-            _system?.Dispose();
+            _observer.Dispose();
             _system = new JediCommands(_game, new SequenceRNG(intValues: new[] { 1, 2, 3 }));
 
             List<ForceDiscoveryResult> results = new JediTickProcessor(_system)
@@ -921,7 +923,7 @@ namespace Rebellion.Tests.Gameplay
                 }
             );
             newTrainer.JediLevelVariance = 1;
-            _system.Dispose();
+            _observer.Dispose();
             _system = new JediCommands(_game, new DetachOnRoll(() => _game.DetachNode(second)));
             _game.CurrentTick = 1;
 
@@ -942,7 +944,7 @@ namespace Rebellion.Tests.Gameplay
             CreateDormantJedi("STUDENT");
             GameRoot restored = RestoreDiscoveryGame(legacySave);
             restored.CurrentTick = 1;
-            using JediCommands commands = new(restored, new FixedRNG());
+            JediCommands commands = new(restored, new FixedRNG());
 
             ForceDiscoveryResult discovery = new JediTickProcessor(commands)
                 .ProcessTick(restored)
@@ -969,7 +971,7 @@ namespace Rebellion.Tests.Gameplay
             CreateDormantJedi("STUDENT");
             GameRoot restored = RestoreDiscoveryGame(false);
             restored.CurrentTick = 1;
-            using JediCommands commands = new(restored, new FixedRNG());
+            JediCommands commands = new(restored, new FixedRNG());
 
             ForceDiscoveryResult discovery = new JediTickProcessor(commands)
                 .ProcessTick(restored)
@@ -1003,8 +1005,9 @@ namespace Rebellion.Tests.Gameplay
                 ForceValue = 80,
             };
             GameResultBus results = new();
-            using JediCommands commands = new(restored, new FixedRNG());
-            commands.Connect(results);
+            JediCommands commands = new(restored, new FixedRNG());
+            using JediObserver observer = new(restored, commands);
+            observer.Connect(results);
             restored.AttachNode(
                 newTrainer,
                 restored.GetSceneNodeByInstanceID<Planet>(_tatooine.InstanceID)
@@ -1039,7 +1042,7 @@ namespace Rebellion.Tests.Gameplay
             Officer restoredPrerequisite = restored.GetSceneNodeByInstanceID<Officer>(
                 prerequisite.InstanceID
             );
-            using JediCommands commands = new(restored, new FixedRNG());
+            JediCommands commands = new(restored, new FixedRNG());
 
             new JediTickProcessor(commands).ProcessTick(restored);
             Assert.IsFalse(restoredPrerequisite.IsForceEligible);
