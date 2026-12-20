@@ -354,6 +354,8 @@ public static class MainMenuPrefabBuilder
         };
         Image cockpit = FindDeep(viewport, "Cockpit").GetComponent<Image>();
         Animator lights = viewport.Find("CockpitLights").GetComponent<Animator>();
+        MainMenuLever selector = FindDeep(viewport, "GalaxySizeLever")
+            .GetComponent<MainMenuLever>();
         MainMenuArtwork artwork = viewport.gameObject.AddComponent<MainMenuArtwork>();
         artwork.Configure(
             items
@@ -393,12 +395,13 @@ public static class MainMenuPrefabBuilder
                 .ToArray(),
             cockpit,
             lights,
-            FindDeep(viewport, "GalaxySizeLever").GetComponent<MainMenuLever>(),
+            selector,
             _faces.Select(face => (RectTransform)FindDeep(viewport, face.ButtonName)).ToArray()
         );
         InterfaceLayerPrefabBuilder.BindChildren(viewport, "MainMenu");
 
-        // Capture the pack's layer IDs and draw orders before moving the covers onto the panel.
+        // Preserve the pack's layer IDs before mounting the lever and covers on the cockpit.
+        selector.transform.SetParent(cockpit.rectTransform, false);
         foreach (MainMenuArtwork.Control control in artwork.Controls)
         {
             if (control.BakedBacking == null)

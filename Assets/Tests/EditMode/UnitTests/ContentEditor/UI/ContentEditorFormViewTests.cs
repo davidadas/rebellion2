@@ -2125,7 +2125,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                     viewport.InverseTransformPoint(slot.position) + new Vector3(80, -50, 0)
                 )
             );
-            Assert.IsNotNull(viewport.Find("Cockpit"));
+            Assert.IsNotNull(viewport.Find("Cockpit/GalaxySizeLever/Handle"));
             Assert.AreEqual(
                 2,
                 view.GetComponentsInChildren<ContentEditorFieldView>()

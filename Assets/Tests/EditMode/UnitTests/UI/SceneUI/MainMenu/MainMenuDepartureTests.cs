@@ -77,12 +77,12 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu
             Assert.IsTrue(
                 panel.Find("ExitButton/ExitPlate/Handle").GetComponent<RawImage>().enabled
             );
-            Assert.IsTrue(panel.Find("GalaxySizeLever/Handle").GetComponent<RawImage>().enabled);
+            Assert.IsTrue(GalaxyLever().Find("Handle").GetComponent<RawImage>().enabled);
             Assert.IsTrue(_viewport.Find("CockpitLights/ScreenGlass").gameObject.activeSelf);
         }
 
         [Test]
-        public void Begin_MovedAndResizedCockpit_CoversEachEmbeddedGalaxy()
+        public void Begin_MovedAndResizedCockpit_KeepsGalaxyControlsAligned()
         {
             MainMenuArtwork artwork = _viewport.GetComponent<MainMenuArtwork>();
             RectTransform cockpit = artwork
@@ -111,15 +111,13 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu
                 Rect crop = ((RawImage)galaxy.Graphic).uvRect;
                 RectTransform backing = galaxy.BakedBacking.rectTransform;
                 Assert.IsTrue(galaxy.BakedBacking.enabled);
-                Vector3 min = cockpit.TransformPoint(
-                    Rect.NormalizedToPoint(cockpit.rect, crop.min)
-                );
-                Vector3 max = cockpit.TransformPoint(
-                    Rect.NormalizedToPoint(cockpit.rect, crop.max)
-                );
-                Assert.Less(Vector3.Distance(min, backing.TransformPoint(backing.rect.min)), 0.01f);
-                Assert.Less(Vector3.Distance(max, backing.TransformPoint(backing.rect.max)), 0.01f);
+                AssertMounted(cockpit, backing, crop);
             }
+
+            RectTransform lever = GalaxyLever();
+            Rect mount = Rect.MinMaxRect(728f / 1792f, 315f / 1008f, 801f / 1792f, 410f / 1008f);
+            AssertMounted(cockpit, lever.GetComponent<Button>().targetGraphic.rectTransform, mount);
+            AssertMounted(cockpit, (RectTransform)lever.Find("Handle"), mount);
         }
 
         [Test]
@@ -333,6 +331,39 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu
             Assert.AreEqual(
                 Color.clear,
                 _viewport.parent.Find("DepartureFade").GetComponent<RawImage>().color
+            );
+        }
+
+        /// <summary>
+        /// Finds the galaxy selector independently of which panel owns it.
+        /// </summary>
+        /// <returns>The selector's button rectangle.</returns>
+        private RectTransform GalaxyLever() =>
+            (RectTransform)
+                _viewport
+                    .GetComponentsInChildren<MainMenuLever>(true)
+                    .Single(lever => lever.name == "GalaxySizeLever")
+                    .transform;
+
+        /// <summary>
+        /// Checks the position and scale of a control against its cockpit mount.
+        /// </summary>
+        /// <param name="cockpit">The positioned cockpit.</param>
+        /// <param name="part">The control or image under test.</param>
+        /// <param name="mount">The expected rectangle in normalized cockpit coordinates.</param>
+        private static void AssertMounted(RectTransform cockpit, RectTransform part, Rect mount)
+        {
+            Vector3 min = cockpit.TransformPoint(Rect.NormalizedToPoint(cockpit.rect, mount.min));
+            Vector3 max = cockpit.TransformPoint(Rect.NormalizedToPoint(cockpit.rect, mount.max));
+            Assert.Less(
+                Vector3.Distance(min, part.TransformPoint(part.rect.min)),
+                0.01f,
+                part.name
+            );
+            Assert.Less(
+                Vector3.Distance(max, part.TransformPoint(part.rect.max)),
+                0.01f,
+                part.name
             );
         }
     }
