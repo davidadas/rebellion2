@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
@@ -268,6 +269,50 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu.Integration
                     .GetComponentsInChildren<TMP_Text>(true)
                     .Any(text => text.text == "No games found.")
             );
+        }
+
+        [UnityTest]
+        public IEnumerator GalaxySizeLever_ShiftedCockpit_ReceivesClickAtHandle()
+        {
+            MainMenuArtwork artwork = _gameObject.GetComponentInChildren<MainMenuArtwork>();
+            artwork.Prepare(
+                new MainMenuLayout
+                {
+                    Controls = new()
+                    {
+                        new MainMenuControlLayout
+                        {
+                            ID = "Cockpit",
+                            X = 85,
+                            Y = 10,
+                        },
+                    },
+                }
+            );
+            yield return null;
+
+            RectTransform handle = (RectTransform)
+                artwork.transform.Find("Cockpit/GalaxySizeLever/Handle");
+            GraphicRaycaster raycaster = handle.GetComponentInParent<GraphicRaycaster>();
+            var pointer = new PointerEventData(EventSystem.current)
+            {
+                position = RectTransformUtility.WorldToScreenPoint(
+                    raycaster.eventCamera,
+                    handle.TransformPoint(handle.rect.center)
+                ),
+                button = PointerEventData.InputButton.Left,
+            };
+            var hits = new List<RaycastResult>();
+            raycaster.Raycast(pointer, hits);
+
+            Assert.IsNotEmpty(hits);
+            GameObject receiver = ExecuteEvents.ExecuteHierarchy(
+                hits[0].gameObject,
+                pointer,
+                ExecuteEvents.pointerClickHandler
+            );
+            Assert.AreSame(handle.parent.gameObject, receiver);
+            Assert.AreEqual(GameSize.Medium, GameLaunchContext.Summary.GalaxySize);
         }
 
         [UnityTest]

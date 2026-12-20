@@ -89,8 +89,8 @@ public sealed class MainMenuArtwork : UIBehaviour
             MainMenuControlLayout entry = layout?.FindControl(control.ID);
             if (control.Model != null && !string.IsNullOrWhiteSpace(entry?.ModelPath))
                 control.Model.SetAddress(entry.ModelPath, normalize: true);
-            if (control.BakedBacking != null)
-                control.ConfigureMonitor(stockPanel, !string.IsNullOrWhiteSpace(entry?.ImagePath));
+            if (control.BakedBacking != null || control.Target == cockpit.rectTransform)
+                control.ConfigurePanel(stockPanel, !string.IsNullOrWhiteSpace(entry?.ImagePath));
         }
         ApplyPositions();
     }
@@ -258,6 +258,9 @@ public sealed class MainMenuArtwork : UIBehaviour
         private RectTransform _lightingOverlay;
 
         [SerializeField]
+        private RectTransform _galaxyGroup;
+
+        [SerializeField]
         private ContentModelBinding model;
 
         [SerializeField]
@@ -302,6 +305,7 @@ public sealed class MainMenuArtwork : UIBehaviour
         /// <param name="selection">The optional overlay used for this control's selected state.</param>
         /// <param name="bakedBacking">The original galaxy monitor backing, enabled when its art moves.</param>
         /// <param name="lightingOverlay">The panel lighting drawn above the interactive controls.</param>
+        /// <param name="galaxyGroup">The interactive layer over the cockpit's galaxy screens.</param>
         public Control(
             RectTransform target,
             Graphic graphic,
@@ -311,7 +315,8 @@ public sealed class MainMenuArtwork : UIBehaviour
             string selectionName,
             Image selection,
             Image bakedBacking,
-            RectTransform lightingOverlay = null
+            RectTransform lightingOverlay = null,
+            RectTransform galaxyGroup = null
         )
         {
             this.target = target;
@@ -323,6 +328,7 @@ public sealed class MainMenuArtwork : UIBehaviour
             this.selection = selection;
             this.bakedBacking = bakedBacking;
             _lightingOverlay = lightingOverlay;
+            _galaxyGroup = galaxyGroup;
         }
 
         /// <summary>
@@ -336,6 +342,7 @@ public sealed class MainMenuArtwork : UIBehaviour
             target.anchoredPosition = authoredPosition.Value + offset;
             if (_lightingOverlay != null)
                 _lightingOverlay.anchoredPosition = target.anchoredPosition;
+            AlignGalaxyScreens();
             UpdateBakedVisibility();
         }
 
@@ -360,20 +367,36 @@ public sealed class MainMenuArtwork : UIBehaviour
             UILayout.ApplySize(target, width, height);
             if (_lightingOverlay != null)
                 _lightingOverlay.sizeDelta = target.sizeDelta;
+            AlignGalaxyScreens();
             resized = width is > 0 || height is > 0;
             UpdateBakedVisibility();
         }
 
         /// <summary>
-        /// Only the stock panel has embedded galaxy artwork that needs a backing.
+        /// Keeps the galaxy controls over the stock panel's embedded screens.
         /// </summary>
         /// <param name="stockPanel">Whether the cockpit uses the stock panel.</param>
         /// <param name="replaced">Whether the pack supplied its own galaxy image.</param>
-        internal void ConfigureMonitor(bool stockPanel, bool replaced)
+        internal void ConfigurePanel(bool stockPanel, bool replaced)
         {
             customCockpit = !stockPanel;
             replacesBakedImage = replaced;
+            AlignGalaxyScreens();
             UpdateBakedVisibility();
+        }
+
+        /// <summary>
+        /// Maps the screen group to the cockpit while keeping its draw order in the controls layer.
+        /// </summary>
+        private void AlignGalaxyScreens()
+        {
+            if (_galaxyGroup == null)
+                return;
+
+            Vector2 origin = customCockpit ? Vector2.zero : target.offsetMin;
+            Vector2 sizeDelta = customCockpit ? Vector2.zero : target.sizeDelta;
+            _galaxyGroup.offsetMin = origin + Vector2.Scale(sizeDelta, _galaxyGroup.anchorMin);
+            _galaxyGroup.offsetMax = origin + Vector2.Scale(sizeDelta, _galaxyGroup.anchorMax);
         }
 
         /// <summary>

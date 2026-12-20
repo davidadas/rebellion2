@@ -112,12 +112,49 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu
                 RectTransform backing = galaxy.BakedBacking.rectTransform;
                 Assert.IsTrue(galaxy.BakedBacking.enabled);
                 AssertMounted(cockpit, backing, crop);
+                AssertMounted(cockpit, galaxy.Target, crop);
             }
 
             RectTransform lever = GalaxyLever();
             Rect mount = Rect.MinMaxRect(728f / 1792f, 315f / 1008f, 801f / 1792f, 410f / 1008f);
             AssertMounted(cockpit, lever.GetComponent<Button>().targetGraphic.rectTransform, mount);
             AssertMounted(cockpit, (RectTransform)lever.Find("Handle"), mount);
+        }
+
+        [TestCase(null, 85f)]
+        [TestCase("Pack/Deck", 0f)]
+        public void Begin_ShiftedCockpit_MovesOnlyEmbeddedGalaxyControls(
+            string imagePath,
+            float expectedShift
+        )
+        {
+            MainMenuArtwork artwork = _viewport.GetComponent<MainMenuArtwork>();
+            var small = artwork.Controls.Single(item => item.ID == "SmallGalaxyToggle");
+            Vector3 button = small.Target.position;
+            Vector3 brackets = small.Selection.transform.position;
+            artwork.Prepare(
+                new MainMenuLayout
+                {
+                    Controls = new()
+                    {
+                        new MainMenuControlLayout
+                        {
+                            ID = "Cockpit",
+                            ImagePath = imagePath,
+                            X = 85,
+                        },
+                    },
+                }
+            );
+
+            _departure.Begin(_view.GetFactionButton("FNEMP1"));
+
+            Vector3 shift = _viewport.TransformVector(Vector3.right * expectedShift);
+            Assert.Less(Vector3.Distance(button + shift, small.Target.position), 0.01f);
+            Assert.Less(
+                Vector3.Distance(brackets + shift, small.Selection.transform.position),
+                0.01f
+            );
         }
 
         [Test]

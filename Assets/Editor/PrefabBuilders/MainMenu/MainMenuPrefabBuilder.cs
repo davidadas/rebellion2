@@ -354,6 +354,7 @@ public static class MainMenuPrefabBuilder
         };
         Image cockpit = FindDeep(viewport, "Cockpit").GetComponent<Image>();
         Animator lights = viewport.Find("CockpitLights").GetComponent<Animator>();
+        RectTransform galaxyGroup = (RectTransform)FindDeep(viewport, "GalaxySizeGroup");
         MainMenuLever selector = FindDeep(viewport, "GalaxySizeLever")
             .GetComponent<MainMenuLever>();
         MainMenuArtwork artwork = viewport.gameObject.AddComponent<MainMenuArtwork>();
@@ -389,7 +390,8 @@ public static class MainMenuPrefabBuilder
                         item.selectionName,
                         selection,
                         backing,
-                        item.id == _foregroundName ? (RectTransform)lights.transform : null
+                        item.id == _foregroundName ? (RectTransform)lights.transform : null,
+                        item.id == _foregroundName ? galaxyGroup : null
                     );
                 })
                 .ToArray(),
