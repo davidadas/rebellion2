@@ -524,6 +524,67 @@ namespace Rebellion.Tests.ContentEditor
             Assert.DoesNotThrow(() => project.SetFieldValues(field, new[] { stored }));
         }
 
+        [Test]
+        public void ImportAsset_InvalidExitAnimation_LeavesPackUntouched()
+        {
+            using ContentPackEditorProject project = CreateLoadableProject();
+            var field = SetExitLayout(
+                    project,
+                    new XElement("X", 3),
+                    new XElement("AnimationImagePath")
+                )
+                .GetFields()
+                .Single(item => item.MemberName == "AnimationImagePath");
+            string source = Path.Combine(contentRoot, "exit.png");
+            WriteTestPng(source, 128, 128);
+
+            var error = Assert.Throws<ArgumentException>(() =>
+                ContentPackEditorStorage.ImportAsset(project, source, field)
+            );
+
+            StringAssert.Contains("6 columns and 5 rows", error.Message);
+            Assert.IsFalse(File.Exists(Path.Combine(project.PackRootPath, "Assets", "exit.png")));
+        }
+
+        [TestCase("AnimationImagePath", "Pack/Assets/current")]
+        [TestCase("PressedImagePath", "Pack/Assets/current")]
+        [TestCase("PressedImagePath", "Pack/Assets/shared")]
+        public void ReplaceAsset_InvalidExitAnimation_PreservesCurrentSheet(
+            string member,
+            string animationAddress
+        )
+        {
+            using ContentPackEditorProject project = CreateLoadableProject();
+            File.WriteAllText(
+                Path.Combine(project.PackRootPath, ContentArtworkAliases.FileName),
+                ContentArtworkAliases.Serialize(
+                    new Dictionary<string, string>
+                    {
+                        ["Pack/Assets/shared"] = "Pack/Assets/current.png",
+                    }
+                )
+            );
+            var field = SetExitLayout(
+                    project,
+                    new XElement("AnimationImagePath", animationAddress),
+                    new XElement("PressedImagePath", "Pack/Assets/current.png")
+                )
+                .GetFields()
+                .Single(item => item.MemberName == member);
+            string target = Path.Combine(project.PackRootPath, "Assets", "current.png");
+            WriteTestPng(target, 120, 100);
+            byte[] before = File.ReadAllBytes(target);
+            string source = Path.Combine(contentRoot, "exit.png");
+            WriteTestPng(source, 128, 128);
+
+            var error = Assert.Throws<ArgumentException>(() =>
+                ContentPackEditorStorage.ReplaceAsset(project, source, field)
+            );
+
+            StringAssert.Contains("6 columns and 5 rows", error.Message);
+            CollectionAssert.AreEqual(before, File.ReadAllBytes(target));
+        }
+
         [TestCase("Pack/Assets/current.png")]
         [TestCase("Pack/Assets/current")]
         public void ReplaceAsset_PackOwnedImage_OverwritesFileAndPreservesAddress(string address)

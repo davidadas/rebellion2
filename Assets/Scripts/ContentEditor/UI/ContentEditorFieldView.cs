@@ -86,6 +86,12 @@ public sealed class ContentEditorFieldView : MonoBehaviour
         && this.field.Value != renderedMediaValue;
 
     /// <summary>
+    /// Opens a choice of replacements from the field's import button.
+    /// </summary>
+    /// <param name="open">The menu presenter anchored to the button.</param>
+    internal void SetImportMenu(Action<Button> open) => importRequested = _ => open(importButton);
+
+    /// <summary>
     /// Shows the default asset and makes the effective file available for preview.
     /// </summary>
     /// <param name="assetName">The display name of the default asset.</param>
@@ -1421,7 +1427,7 @@ public sealed class ContentEditorFieldView : MonoBehaviour
     /// <summary>
     /// Opens the visible primary action for the current media field.
     /// </summary>
-    private void InvokePrimaryMediaAction()
+    internal void InvokePrimaryMediaAction()
     {
         if (editArtwork != null)
             editArtwork();

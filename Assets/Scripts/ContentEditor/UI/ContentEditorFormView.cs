@@ -295,6 +295,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     public event Action LayoutChanged;
     public event Action<Button> AddMessageRequested;
     internal event Action<Button> AddShipComponentMenuRequested;
+    internal event Action<Button, ContentEditorMenuCommand[]> ArtworkMenuRequested;
     internal event Action<AudioClip> WeaponPreviewSoundRequested;
     internal event Action ModelSectionRequested;
     internal event Action<
@@ -6155,7 +6156,13 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             .Concat(
                 Enumerable.Repeat<ContentPackEditorField>(null, placements.Length - factions.Length)
             )
-            .Concat(controlFields.Select(fields => fields.Media))
+            .Concat(
+                controlFields.Select(fields =>
+                    string.IsNullOrWhiteSpace(fields.Animation?.Value)
+                        ? fields.Media
+                        : fields.Animation
+                )
+            )
             .Concat(
                 controlFields
                     .Where(fields => fields.Selection != null)
@@ -6247,6 +6254,11 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             MainMenuArtwork.Control control =
                 mainMenuPreview?.EditableControls[index] ?? controls[index];
             string[] sections = { control.Caption };
+            if (animation != null)
+            {
+                AddExitArtworkRows(rows, control, art, animation, pressed);
+                continue;
+            }
             if (art != null)
                 rows.Add(
                     new(
@@ -6259,48 +6271,9 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                         layerTarget: control.Target
                     )
                 );
-            else if (art == null && animation == null && pressed == null && selection == null)
+            else if (pressed == null && selection == null)
                 rows.Add(new InterfaceArtworkRow(control.Caption, layerTarget: control.Target));
-            if (animation != null && pressed != null)
-            {
-                var lever = MainMenuExitPresentation.GetArtworkAddresses(
-                    new MainMenuControlLayout
-                    {
-                        ImagePath = art?.Value,
-                        AnimationImagePath = animation.Value,
-                        PressedImagePath = pressed.Value,
-                    }
-                );
-                rows.Add(
-                    new(
-                        animation.Caption,
-                        animation,
-                        builtInName: lever.Animation == null
-                            ? "Static lever"
-                            : "Default lever animation (30 frames)",
-                        stockTexture: lever.Animation == null
-                            ? null
-                            : assets.GetTexture(lever.Animation),
-                        sections: sections,
-                        builtInAddress: lever.Animation
-                    )
-                );
-                rows.Add(
-                    new(
-                        pressed.Caption,
-                        pressed,
-                        builtInName: lever.Pressed == null
-                            ? "No separate pressed artwork"
-                            : "Default pressed lever",
-                        stockTexture: lever.Pressed == null
-                            ? null
-                            : assets.GetTexture(lever.Pressed),
-                        sections: sections,
-                        builtInAddress: lever.Pressed
-                    )
-                );
-            }
-            else if (pressed != null)
+            if (pressed != null)
             {
                 string address = MainMenuArtwork.GetDefaultPressedAddress(control.ID);
                 rows.Add(
@@ -6329,13 +6302,75 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     }
 
     /// <summary>
+    /// Displays the active Exit artwork and offers compatible replacements through the picker.
+    /// </summary>
+    /// <param name="rows">The menu inspector rows.</param>
+    /// <param name="control">The Exit button in the authored preview.</param>
+    /// <param name="image">The optional static replacement.</param>
+    /// <param name="animation">The optional replacement sheet.</param>
+    /// <param name="pressed">The optional image shown while the button is held.</param>
+    private void AddExitArtworkRows(
+        List<InterfaceArtworkRow> rows,
+        MainMenuArtwork.Control control,
+        ContentPackEditorField image,
+        ContentPackEditorField animation,
+        ContentPackEditorField pressed
+    )
+    {
+        string[] sections = { control.Caption };
+        bool useLever = MainMenuExitPresentation.UsesLever(
+            new MainMenuControlLayout
+            {
+                ImagePath = image.Value,
+                AnimationImagePath = animation.Value,
+                PressedImagePath = pressed.Value,
+            }
+        );
+        ContentPackEditorField active = string.IsNullOrWhiteSpace(animation.Value)
+            ? image
+            : animation;
+        var choices = new List<ContentEditorMenuCommand>
+        {
+            new("Image...", () => RequestImport(image)),
+            new("Animation sheet...", () => RequestImport(animation)),
+        };
+        if (!useLever)
+            choices.Add(
+                new ContentEditorMenuCommand(
+                    "Use 3D lever",
+                    () =>
+                    {
+                        if (Commit())
+                            ClearFieldsRequested?.Invoke(new[] { image, animation, pressed });
+                    }
+                )
+            );
+        rows.Add(
+            new InterfaceArtworkRow(
+                active.Caption,
+                active,
+                useLever
+                    ? control.Target.Find("ExitPlate/Handle").GetComponent<RawImage>()
+                    : control.Graphic,
+                useLever ? "3D lever" : "Built-in artwork",
+                sections: sections,
+                layerTarget: control.Target,
+                choices: choices.ToArray()
+            )
+        );
+        if (!useLever)
+            rows.Add(new InterfaceArtworkRow(pressed.Caption, pressed, sections: sections));
+    }
+
+    /// <summary>
     /// Registers a thumbnail that tracks the artwork shown in the running menu preview.
     /// </summary>
     /// <param name="asset">The authored asset field.</param>
     /// <param name="source">The menu graphic supplying texture and crop.</param>
     /// <param name="bounds">The thumbnail space in form coordinates.</param>
     /// <param name="imageIndex">The next pooled thumbnail.</param>
-    private void PlaceLiveArtworkThumbnail(
+    /// <returns>The thumbnail target to bind to the corresponding field action.</returns>
+    private ContentEditorArtworkEditTarget PlaceLiveArtworkThumbnail(
         ContentPackEditorField asset,
         Graphic source,
         Rect bounds,
@@ -6344,12 +6379,10 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     {
         RawImage thumbnail = GetArtworkPreviewImage(ref imageIndex, asset.Caption);
         interfaceArtworkThumbnails.Add((thumbnail, source, bounds));
-        ContentEditorArtworkEditTarget editTarget =
-            thumbnail.GetComponent<ContentEditorArtworkEditTarget>()
-            ?? thumbnail.gameObject.AddComponent<ContentEditorArtworkEditTarget>();
-        editTarget.Bind(asset, field => ImportRequested?.Invoke(field), default);
         if (asset.MediaType == ContentPackEditorMediaType.Image)
             BindImageDropTarget(thumbnail, asset);
+        return thumbnail.GetComponent<ContentEditorArtworkEditTarget>()
+            ?? thumbnail.gameObject.AddComponent<ContentEditorArtworkEditTarget>();
     }
 
     /// <summary>
