@@ -51,6 +51,7 @@ public sealed class MainMenuDeparture : MonoBehaviour
     private Vector2 _planetPosition;
     private float _direction;
     private double _elapsed;
+    private int _selectionFrame;
 
     internal event Action JumpStarted;
 
@@ -84,6 +85,7 @@ public sealed class MainMenuDeparture : MonoBehaviour
         _controls.blocksRaycasts = false;
         _artwork = _controls.GetComponent<MainMenuArtwork>();
         _artwork.BlankScreens(button.parent);
+        _selectionFrame = Time.frameCount;
         _elapsed = 0f;
         Advance(0f);
     }
@@ -92,11 +94,19 @@ public sealed class MainMenuDeparture : MonoBehaviour
     /// Advances the flight and fades the entire cockpit to black before loading the campaign.
     /// </summary>
     /// <param name="deltaTime">Seconds since the last frame, independent of game speed.</param>
+    /// <param name="skipRequested">Whether the player pressed a skip control this frame.</param>
     /// <returns>True only on the frame that should start loading the campaign.</returns>
-    internal bool Advance(float deltaTime)
+    internal bool Advance(float deltaTime, bool skipRequested = false)
     {
         if (!IsActive || _elapsed >= _duration)
             return false;
+
+        if (skipRequested && Time.frameCount != _selectionFrame)
+        {
+            _elapsed = _duration;
+            _fade.color = Color.black;
+            return true;
+        }
 
         float previousTime = (float)_elapsed;
         _elapsed += deltaTime;

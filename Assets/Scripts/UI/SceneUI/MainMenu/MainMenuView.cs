@@ -575,13 +575,13 @@ public sealed class MainMenuView : MonoBehaviour
     /// Finds the medallion assigned to a faction by the active scenario.
     /// </summary>
     /// <param name="factionId">The selected faction identifier.</param>
-    /// <returns>The button after applying the content pack's placement.</returns>
+    /// <returns>The positioned button, or null if the current menu has no slot for this faction.</returns>
     internal RectTransform GetFactionButton(string factionId)
     {
-        FactionLaunchBinding binding = factionLaunchBindings.First(item =>
-            item.FactionId == factionId
+        FactionLaunchBinding binding = factionLaunchBindings.FirstOrDefault(item =>
+            item.FactionId == factionId && item.Button.gameObject.activeSelf
         );
-        return (RectTransform)binding.Button.transform;
+        return (RectTransform)binding?.Button.transform;
     }
 
     /// <summary>

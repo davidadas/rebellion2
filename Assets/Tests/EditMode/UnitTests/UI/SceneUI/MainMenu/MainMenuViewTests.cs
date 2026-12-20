@@ -740,6 +740,31 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu
         }
 
         [Test]
+        public void GetFactionButton_FactionRemovedFromScenario_IgnoresHiddenSlot()
+        {
+            FactionThemeLibrary themes = new(
+                new FactionThemes
+                {
+                    new FactionTheme { FactionInstanceID = "DEFAULT" },
+                    new FactionTheme { FactionInstanceID = "FNEMP1" },
+                    new FactionTheme { FactionInstanceID = "FNALL1" },
+                }
+            );
+            _view.RenderFactions(new[] { "FNEMP1", "FNALL1" }, themes);
+            Assert.IsNotNull(_view.GetFactionButton("FNALL1"));
+
+            _view.RenderFactions(new[] { "FNEMP1" }, themes);
+
+            Assert.IsNull(_view.GetFactionButton("FNALL1"));
+        }
+
+        [Test]
+        public void GetFactionButton_FactionFromAnotherPack_ReturnsNull()
+        {
+            Assert.IsNull(_view.GetFactionButton("OTHER"));
+        }
+
+        [Test]
         public void RenderFactions_AuthoredSlotOffset_MovesTheButtonAndItsMedallion()
         {
             Array bindings = GetBindings("factionLaunchBindings");

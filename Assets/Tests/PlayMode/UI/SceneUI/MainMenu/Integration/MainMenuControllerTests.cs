@@ -105,6 +105,51 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu.Integration
         }
 
         [UnityTest]
+        public IEnumerator StartGameRequested_SkipDuringTurn_FinishesOnceWithoutStartingJump()
+        {
+            yield return CheckDepartureSkip(1f, 0);
+        }
+
+        [UnityTest]
+        public IEnumerator StartGameRequested_SkipAfterJump_FinishesOnceWithoutReplayingJump()
+        {
+            yield return CheckDepartureSkip(2.5f, 1);
+        }
+
+        [Test]
+        public void StartCustomGame_ActiveContent_FliesWithSelectedCampaignSettings()
+        {
+            GameSummary summary = GameLaunchContext.CreateDefaultSummary(TestContent.Pack);
+            summary.PlayerFactionID = summary.StartingFactionIDs.Single(id =>
+                id != summary.PlayerFactionID
+            );
+            summary.Difficulty = GameDifficulty.Hard;
+
+            ApplyCustomGame(TestContent.Pack, summary);
+
+            Assert.IsTrue(_gameObject.GetComponentInChildren<MainMenuDeparture>().IsActive);
+            Assert.IsNull(_gameObject.GetComponentInChildren<NewGameSettingsView>());
+            Assert.AreEqual(summary.PlayerFactionID, GameLaunchContext.Summary.PlayerFactionID);
+            Assert.AreEqual(summary.Difficulty, GameLaunchContext.Summary.Difficulty);
+            Assert.IsFalse(AppBootstrap.Instance.IsSceneTransitionInProgress);
+        }
+
+        [Test]
+        public void StartCustomGame_ChangedContent_DefersPackSwitchUntilDepartureEnds()
+        {
+            ContentPack selected = ContentPackLoader.OpenActive();
+            selected.Definition.Version += "-test";
+            GameSummary summary = GameLaunchContext.CreateDefaultSummary(selected);
+            Assert.IsFalse(TestContent.Pack.MatchesContentIdentity(summary));
+
+            ApplyCustomGame(selected, summary);
+
+            Assert.IsTrue(_gameObject.GetComponentInChildren<MainMenuDeparture>().IsActive);
+            Assert.IsFalse(LoadingScreenController.IsLoadInProgress);
+            Assert.AreSame(TestContent.Pack, AppBootstrap.Instance.GetContentPack());
+        }
+
+        [UnityTest]
         public IEnumerator StartGameRequested_FactionSelected_PlaysChimeWithoutEngineNoise()
         {
             AudioManager audio = AudioManager.Instance;
@@ -387,6 +432,48 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu.Integration
             Assert.IsFalse(_documents.IsVisible);
             AssertMultiplayerOpen();
             AssertAcceptanceSaved();
+        }
+
+        /// <summary>
+        /// Checks that a fresh skip finishes the flight once and leaves the screen black.
+        /// </summary>
+        /// <param name="elapsed">Flight time before the skip.</param>
+        /// <param name="expectedJumps">Number of jumps expected before the skip.</param>
+        /// <returns>The selection and skip sequence across two frames.</returns>
+        private IEnumerator CheckDepartureSkip(float elapsed, int expectedJumps)
+        {
+            MainMenuDeparture departure = _gameObject.GetComponentInChildren<MainMenuDeparture>();
+            int jumps = 0;
+            departure.JumpStarted += () => jumps++;
+            string factionId = TestContent.Pack.Scenario.PlayableFactionIDs[0];
+            _view.GetFactionButton(factionId).GetComponent<Button>().onClick.Invoke();
+            yield return null;
+
+            Assert.IsFalse(departure.Advance(elapsed));
+            Assert.IsTrue(departure.Advance(0f, skipRequested: true));
+            Assert.IsFalse(departure.Advance(0f, skipRequested: true));
+            Assert.IsFalse(departure.Advance(5f));
+            Assert.AreEqual(expectedJumps, jumps);
+            RawImage fade = _gameObject
+                .transform.Find("UI/Canvas/DepartureFade")
+                .GetComponent<RawImage>();
+            Assert.AreEqual(Color.black, fade.color);
+        }
+
+        /// <summary>
+        /// Starts a custom campaign through the menu's settings window.
+        /// </summary>
+        /// <param name="pack">The chosen content.</param>
+        /// <param name="summary">The custom campaign settings.</param>
+        private void ApplyCustomGame(ContentPack pack, GameSummary summary)
+        {
+            _gameObject
+                .GetComponentsInChildren<Button>()
+                .Single(button => button.name == "NewGameSettingsButton")
+                .onClick.Invoke();
+            NewGameSettingsView window = _gameObject.GetComponentInChildren<NewGameSettingsView>();
+            window.Initialize(pack, summary);
+            window.transform.Find("ContentRoot/Apply").GetComponent<Button>().onClick.Invoke();
         }
 
         /// <summary>

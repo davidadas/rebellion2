@@ -272,6 +272,15 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu
         }
 
         [Test]
+        public void Advance_SkipOnSelectionFrame_DoesNotFinishDeparture()
+        {
+            _departure.Begin(_view.GetFactionButton("FNEMP1"));
+
+            Assert.IsFalse(_departure.Advance(0f, skipRequested: true));
+            Assert.IsTrue(_departure.Advance(5f));
+        }
+
+        [Test]
         public void Advance_EndOfJump_FadesTheWholeScreenBeforeLoading()
         {
             RawImage fade = _viewport.parent.Find("DepartureFade").GetComponent<RawImage>();

@@ -58,6 +58,7 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
 
     private GameVictoryCondition currentVictoryCondition;
     private double _takeoffTime;
+    private Action _pendingLaunch;
     private Canvas mainMenuCanvas;
     private OptionsMenuController optionsMenuController;
     private bool optionsDirty;
@@ -221,6 +222,7 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
     private void OnDisable()
     {
         _menuReady = false;
+        _pendingLaunch = null;
         _departure?.Restore();
         if (_appBootstrap != null)
             _appBootstrap.LoadStarting -= HandleLoadStarting;
@@ -358,7 +360,25 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
         if (IsMenuBlocked)
             return;
         SelectFaction(factionId);
-        _departure.Begin(view.GetFactionButton(factionId));
+        BeginDeparture(factionId, StartGame);
+    }
+
+    /// <summary>
+    /// Flies toward the selected medallion or launches directly if the faction has no menu position.
+    /// </summary>
+    /// <param name="factionId">The faction chosen for the campaign.</param>
+    /// <param name="launch">Starts the campaign with the selected content and settings.</param>
+    private void BeginDeparture(string factionId, Action launch)
+    {
+        RectTransform button = view.GetFactionButton(factionId);
+        if (button == null)
+        {
+            launch();
+            return;
+        }
+
+        _departure.Begin(button);
+        _pendingLaunch = launch;
         PlayAudioCue(_factionSelectSfxPath);
         _takeoffTime = Time.unscaledTimeAsDouble + _takeoffDelay;
     }
@@ -436,11 +456,20 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
     {
         if (_departure?.IsActive == true)
         {
-            if (
-                Time.unscaledTimeAsDouble >= _takeoffTime
-                && _departure.Advance(Time.unscaledDeltaTime)
-            )
-                StartGame();
+            float delta = Time.unscaledTimeAsDouble >= _takeoffTime ? Time.unscaledDeltaTime : 0f;
+            if (!_departure.Advance(delta, CutscenePlayer.AnySkipInputPressed))
+                return;
+
+            Action launch = _pendingLaunch;
+            _pendingLaunch = null;
+            try
+            {
+                launch();
+            }
+            catch (Exception exception)
+            {
+                HandleLaunchFailure(exception);
+            }
             return;
         }
 
@@ -530,7 +559,7 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
     private void OpenNewGameSettings()
     {
         if (
-            _analyticsConsentView.IsVisible
+            IsMenuBlocked
             || _newGameSettingsWindow != null
             || _multiplayerWindow != null
             || optionsMenuController?.IsOpen == true
@@ -641,19 +670,22 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
     /// <param name="summary">The configured launch summary.</param>
     private void StartCustomGame(ContentPack contentPack, GameSummary summary)
     {
-        if (IsMenuBlocked)
+        if (IsMenuBlocked || LoadingScreenController.IsLoadInProgress)
             return;
 
+        CloseNewGameSettings();
         currentVictoryCondition = summary.VictoryCondition;
         if (_appBootstrap.GetContentPack().MatchesContentIdentity(summary))
         {
             GameLaunchContext.ApplyCustomGameSummary(summary);
-            StartGame();
+            BeginDeparture(summary.PlayerFactionID, StartGame);
             return;
         }
 
-        LoadingScreenController.StartCustomGame(_appBootstrap, contentPack, summary);
-        CloseNewGameSettings();
+        BeginDeparture(
+            summary.PlayerFactionID,
+            () => LoadingScreenController.StartCustomGame(_appBootstrap, contentPack, summary)
+        );
     }
 
     /// <summary>
