@@ -36,16 +36,14 @@ public sealed class BootController : MonoBehaviour
             CodeModRuntime.RequireCodeSupport(mods);
             foreach (CodeMod mod in mods)
             {
-                string key = "ApprovedCode." + mod.Manifest.ID + "." + mod.Digest;
-                if (PlayerPrefs.GetInt(key) == 1)
+                if (CodeModApprovals.Player.IsApproved(mod))
                     continue;
                 if (!await ConfirmCodeAsync(pack.FileResolver.ContentRootPath, mod))
                 {
                     Application.Quit();
                     return;
                 }
-                PlayerPrefs.SetInt(key, 1);
-                PlayerPrefs.Save();
+                CodeModApprovals.Player.Remember(mod);
             }
             CodeModRuntime.Start(mods);
             loadingCode = false;
@@ -83,15 +81,17 @@ public sealed class BootController : MonoBehaviour
             new ContentFileResolver(contentRoot, contentRoot)
         );
         codeConsent.InitializeContent(trustedAssets);
-        codeConsent.MessageAreaTransform.GetComponent<TMPro.TextMeshProUGUI>().richText = false;
+        var text = codeConsent.MessageAreaTransform.GetComponent<TMPro.TextMeshProUGUI>();
+        text.richText = false;
+        text.parseCtrlCharacters = false;
+        text.fontSizeMax = text.fontSize;
+        text.fontSizeMin = 10;
+        text.enableAutoSizing = true;
         codeConsent.Confirmed += Accept;
         codeConsent.Canceled += Decline;
         try
         {
-            codeConsent.Show(
-                $"Trust {mod.Manifest.ID}? Its code can access your files. Choose No to quit.",
-                takeFocus: false
-            );
+            codeConsent.Show(CodeModApprovals.Prompt(mod), takeFocus: false);
             return await response.Task;
         }
         finally

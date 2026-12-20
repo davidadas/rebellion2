@@ -87,10 +87,13 @@ namespace Rebellion.Modding
         {
             CheckRegistration(handler);
             _observers.Add(bus =>
-                bus.Observe<T>(results =>
+                bus.ObserveAll(results =>
                 {
-                    foreach (T result in results)
+                    // Mod callbacks consume one result at a time. Share the settled batch across them.
+                    for (int i = 0; i < results.Count; i++)
                     {
+                        if (results[i] is not T result)
+                            continue;
                         try
                         {
                             handler(Game, result);

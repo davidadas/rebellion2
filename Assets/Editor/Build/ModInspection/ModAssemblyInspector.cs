@@ -19,7 +19,7 @@ namespace Rebellion.Modding
         {
             try
             {
-                using var module = ModuleDefinition.ReadModule(file);
+                using ModuleDefinition module = ModuleDefinition.ReadModule(file);
                 ModEntryPoint.RequireOne(
                     module
                         .GetTypes()
@@ -69,8 +69,8 @@ namespace Rebellion.Modding
         /// <returns>Whether the type implements the gameplay interface from the game assembly.</returns>
         private static bool ImplementsMod(TypeDefinition type)
         {
-            var pending = new Stack<TypeReference>();
-            var seen = new HashSet<TypeDefinition>();
+            Stack<TypeReference> pending = new();
+            HashSet<TypeDefinition> seen = new();
             pending.Push(type);
             while (pending.Count > 0)
             {
@@ -92,7 +92,7 @@ namespace Rebellion.Modding
                     continue;
                 if (local.BaseType != null)
                     pending.Push(local.BaseType);
-                foreach (var implemented in local.Interfaces)
+                foreach (InterfaceImplementation implemented in local.Interfaces)
                     pending.Push(implemented.InterfaceType);
             }
             return false;

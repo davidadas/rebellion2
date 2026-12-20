@@ -74,6 +74,56 @@ namespace Rebellion.Tests.Sessions
         }
 
         [Test]
+        public void Observe_MixedBatchWithLocalFailure_KeepsRegistrationAndArrivalOrder()
+        {
+            var game = TestGame.Create(TestConfig.Create());
+            using var session = new GameSession(game, TestGameData.Create(game.Config));
+            var delivered = new System.Collections.Generic.List<string>();
+            var mod = CreateMod(context =>
+            {
+                context.Observe<UnitArrivedResult>(
+                    (_, result) =>
+                    {
+                        delivered.Add("first-" + result.MovementGroupID);
+                        if (result.MovementGroupID == "a")
+                            throw new InvalidOperationException("first arrival failed");
+                    }
+                );
+                context.Observe<UnitArrivedResult>(
+                    (_, result) => delivered.Add("second-" + result.MovementGroupID)
+                );
+            });
+            mod.Connect(session, false);
+            LogAssert.Expect(
+                LogType.Error,
+                new Regex(@"\[raid\] UnitArrivedResult failed: .*first arrival failed")
+            );
+            session.Results.Publish(
+                new GameResult[]
+                {
+                    new UnitArrivedResult
+                    {
+                        MovementGroupID = "a",
+                        Unit = new Starfighter(),
+                        Destination = new Planet(),
+                    },
+                    new OtherResult(),
+                    new UnitArrivedResult
+                    {
+                        MovementGroupID = "b",
+                        Unit = new Starfighter(),
+                        Destination = new Planet(),
+                    },
+                }
+            );
+            CollectionAssert.AreEqual(
+                new[] { "first-a", "first-b", "second-a", "second-b" },
+                delivered
+            );
+            mod.Disconnect();
+        }
+
+        [Test]
         public void Initialize_AfterReturning_RejectsFurtherRegistration()
         {
             var mod = CreateMod(_ => { });
@@ -184,6 +234,8 @@ namespace Rebellion.Tests.Sessions
             Assert.AreEqual(1, calls);
             Assert.IsNull(mod.Game);
         }
+
+        private sealed class OtherResult : GameResult { }
 
         /// <summary>
         /// Registers the test callbacks through the mod entry point.

@@ -213,6 +213,9 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
     [SerializeField]
     private Button _contentPackNextButton;
 
+    [SerializeField]
+    private Button _forgetCodeApprovalsButton;
+
     private OptionsChoiceFieldView _resolutionChoice;
     private OptionsChoiceFieldView _fullScreenChoice;
     private OptionsChoiceFieldView _contentPackChoice;
@@ -244,6 +247,7 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
     public event Action<IdleBarLocation> IdleBarLocationRequested;
     public event Action<GameLaunchSpeed> GameLaunchSpeedRequested;
     public event Action<int> ModToggleRequested;
+    internal event Action ForgetCodeApprovalsRequested;
     internal event Action<string, int> ModMoveRequested;
     public event Action<int> ContentPackStepRequested;
     public event Action<string> AutosaveIntervalChanged;
@@ -597,6 +601,7 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
     private void RenderModsPage(OptionsMenuRenderData data, bool resetScroll)
     {
         _contentPackChoice.Render(data.ContentPackLabel);
+        _forgetCodeApprovalsButton.gameObject.SetActive(data.HasCodeApprovals);
         int errorCount = data.Mods.Count(mod => mod.HasError);
         int orderedCount = data.Mods.Count(mod => mod.LoadOrder > 0);
         string status =
@@ -762,6 +767,9 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
         _saveListView.RenameEditingChanged += HandleTextEditingChanged;
         _applyButton.onClick.AddListener(HandleApplyClicked);
         _defaultsButton.onClick.AddListener(() => DefaultsRequested?.Invoke());
+        _forgetCodeApprovalsButton.onClick.AddListener(() =>
+            ForgetCodeApprovalsRequested?.Invoke()
+        );
         _confirmDialog.Confirmed += HandleConfirmAccepted;
         _confirmDialog.Canceled += HandleConfirmDeclined;
 
@@ -1259,6 +1267,7 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
             || _contentPackValueField == null
             || _contentPackPrevButton == null
             || _contentPackNextButton == null
+            || _forgetCodeApprovalsButton == null
             || _modsScrollArea == null
             || _modRowTemplate == null
         )

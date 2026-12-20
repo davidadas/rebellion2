@@ -316,7 +316,9 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
                 canLoad: _allowSaveLoad,
                 inputSettings: _settingsSession.Input,
                 inTacticalCombat: _inTacticalCombat,
-                chatSoundsEnabled: _settingsSession.Audio.ChatSoundsEnabled
+                chatSoundsEnabled: _settingsSession.Audio.ChatSoundsEnabled,
+                hasCodeApprovals: _activeTab == OptionsMenuTab.Mods
+                    && CodeModApprovals.Player.HasApprovals
             )
         );
     }
@@ -375,6 +377,21 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
                         canToggleWithoutVersion: issue.IsDuplicate || issue.IsMissing
                     ))
             );
+    }
+
+    /// <summary>
+    /// Forgets the player's choices without changing the enabled mods or unloading live patches.
+    /// </summary>
+    private void HandleForgetCodeApprovals()
+    {
+        RequestConfirm(
+            "Forget all code approvals? Loaded mods will keep running until you quit. The game will ask again at startup.",
+            () =>
+            {
+                CodeModApprovals.Player.ForgetAll();
+                SetStatus("Code approvals cleared. You will be asked again at startup.", false);
+            }
+        );
     }
 
     /// <summary>
@@ -800,6 +817,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         target.IdleBarLocationRequested += HandleIdleBarLocationRequested;
         target.GameLaunchSpeedRequested += HandleGameLaunchSpeedRequested;
         target.ModToggleRequested += HandleModToggle;
+        target.ForgetCodeApprovalsRequested += HandleForgetCodeApprovals;
         target.ModMoveRequested += HandleModMove;
         target.CheckModMove = GetModMoveRestriction;
         target.ContentPackStepRequested += HandleContentPackStep;
@@ -1626,6 +1644,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         destroyed.IdleBarLocationRequested -= HandleIdleBarLocationRequested;
         destroyed.GameLaunchSpeedRequested -= HandleGameLaunchSpeedRequested;
         destroyed.ModToggleRequested -= HandleModToggle;
+        destroyed.ForgetCodeApprovalsRequested -= HandleForgetCodeApprovals;
         destroyed.ModMoveRequested -= HandleModMove;
         destroyed.CheckModMove = null;
         destroyed.ContentPackStepRequested -= HandleContentPackStep;

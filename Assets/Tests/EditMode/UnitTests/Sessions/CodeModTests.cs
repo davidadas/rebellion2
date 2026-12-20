@@ -66,6 +66,19 @@ namespace Rebellion.Tests.Sessions
         }
 
         [Test]
+        public void Read_EnabledXmlOnlyMod_RequiresNoCodeApproval()
+        {
+            File.Delete(assembly);
+            var resolver = new ContentFileResolver(
+                root,
+                root,
+                new[] { Path.Combine(root, "Content") },
+                new[] { first }
+            );
+            Assert.IsEmpty(CodeMod.Read(resolver));
+        }
+
+        [Test]
         public void Read_DisabledMod_IgnoresItsDll()
         {
             var resolver = new ContentFileResolver(root, root, availableMods: new[] { first });
