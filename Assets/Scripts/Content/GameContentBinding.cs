@@ -44,10 +44,9 @@ internal sealed class GameContentBinding
         if (!_contentPack.MatchesContentIdentity(summary))
         {
             if (
-                summary.ModIDs != null
-                && summary.ModIDs.SequenceEqual(
+                summary.ModIDs?.SequenceEqual(
                     _contentPack.FileResolver.GameplayMods.Select(mod => mod.ID)
-                )
+                ) == true
                 && _contentPack.CodeMismatch(summary.ModCodeHashes) is string error
             )
                 throw new InvalidOperationException(error);
