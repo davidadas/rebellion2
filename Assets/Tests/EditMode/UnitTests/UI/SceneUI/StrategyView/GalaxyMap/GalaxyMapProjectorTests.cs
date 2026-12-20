@@ -177,6 +177,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.GalaxyMap
                 .Single();
             Assert.AreEqual(new Vector2Int(10, 15), contact.Position);
             Assert.IsNotNull(contact.Icon);
+            Assert.AreEqual(_opposingFactionId, contact.OwnerInstanceID);
         }
 
         [Test]

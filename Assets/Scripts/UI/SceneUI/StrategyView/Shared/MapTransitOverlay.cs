@@ -33,6 +33,7 @@ public readonly struct MapTransitRenderData
     public Texture2D Icon { get; }
     public RectInt IconBounds { get; }
     public MapTransitType Type { get; }
+    public string OwnerInstanceID { get; }
 
     /// <summary>
     /// Captures the visible route and faction artwork without retaining a game object.
@@ -44,6 +45,7 @@ public readonly struct MapTransitRenderData
     /// <param name="iconBounds">The nontransparent part of the artwork.</param>
     /// <param name="via">The intermediate endpoint of a redirected journey.</param>
     /// <param name="type">The unit type used by the transit filters.</param>
+    /// <param name="ownerInstanceID">The faction owning the travelling unit.</param>
     public MapTransitRenderData(
         Vector2Int position,
         Vector2Int destination,
@@ -51,7 +53,8 @@ public readonly struct MapTransitRenderData
         Texture2D icon,
         RectInt iconBounds,
         Vector2Int? via = null,
-        MapTransitType type = MapTransitType.None
+        MapTransitType type = MapTransitType.None,
+        string ownerInstanceID = null
     )
     {
         Position = position;
@@ -61,6 +64,7 @@ public readonly struct MapTransitRenderData
         IconBounds = iconBounds;
         Via = via;
         Type = type;
+        OwnerInstanceID = ownerInstanceID;
     }
 }
 
@@ -90,7 +94,7 @@ internal sealed class MapTransitOverlay
     }
 
     /// <summary>
-    /// Projects remaining legs and lays out co-located units as a compact group.
+    /// Projects remaining legs and lays out distinct co-located journeys as a compact group.
     /// </summary>
     /// <param name="transits">The faction-visible journeys.</param>
     /// <param name="project">Converts a galaxy position to a map marker center.</param>
@@ -128,7 +132,19 @@ internal sealed class MapTransitOverlay
             if (!area.Contains(center))
                 continue;
 
-            int count = group.Count();
+            MapTransitRenderData[] icons = group
+                .GroupBy(transit => (
+                    transit.Type,
+                    transit.OwnerInstanceID,
+                    transit.Destination,
+                    transit.Via,
+                    transit.Color,
+                    transit.Icon,
+                    transit.IconBounds
+                ))
+                .Select(journeys => journeys.First())
+                .ToArray();
+            int count = icons.Length;
             int columns = Mathf.CeilToInt(Mathf.Sqrt(count));
             int rows = (count + columns - 1) / columns;
             int pitch = Mathf.Min(
@@ -145,7 +161,7 @@ internal sealed class MapTransitOverlay
                 Mathf.Clamp(center.y - height / 2, area.yMin, area.yMax - height)
             );
             int index = 0;
-            foreach (MapTransitRenderData transit in group)
+            foreach (MapTransitRenderData transit in icons)
             {
                 RawImage icon = WaypointRouteOverlay.GetOrCreateGraphic(
                     _icons,

@@ -42,9 +42,11 @@ does not change intelligence, mission eligibility, or orders.
 
 `GalaxyMapProjector.GetTransitIconPath` selects the owning faction's normal planet
 overlay artwork. Change this mapping to specialize unit icons without changing
-either map. The renderer crops transparent padding, applies the faction color,
-and groups co-located icons over a thin light-gray line. The HUD's seven transit
-switches independently filter fleets, capital ships, starfighters, officers, special
-forces, troops, and buildings in both views without refreshing intelligence.
+either map. The renderer crops transparent padding and applies the faction color.
+Units of the same type and faction sharing a position, route, and artwork use one
+icon; other co-located journeys are arranged together over thin light-gray lines.
+The HUD's seven transit switches independently filter fleets, capital ships,
+starfighters, officers, special forces, troops, and buildings in both views without
+refreshing intelligence.
 Galaxy lines are hidden behind open sector windows. Sector windows clip each
 remaining leg to the map interior, including routes crossing between two offscreen points.

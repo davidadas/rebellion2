@@ -104,6 +104,69 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.GalaxyMap
         }
 
         [Test]
+        public void Render_TravelingTogether_GroupsOnlyMatchingJourneysAndReusesIcons()
+        {
+            Vector2Int position = new(100, 50);
+            Vector2Int destination = new(200, 50);
+            MapTransitRenderData Transit(
+                MapTransitType type = MapTransitType.Fleet,
+                string owner = "alliance",
+                Vector2Int? end = null,
+                Vector2Int? via = null,
+                Texture2D texture = null,
+                RectInt? bounds = null,
+                Vector2Int? start = null
+            ) =>
+                new(
+                    start ?? position,
+                    end ?? destination,
+                    Color.cyan,
+                    texture ?? _starTexture,
+                    bounds ?? new RectInt(0, 0, 30, 15),
+                    via,
+                    type,
+                    owner
+                );
+            void Render(params MapTransitRenderData[] transits) =>
+                _view.Render(
+                    new GalaxyMapRenderData(
+                        _backgroundTexture,
+                        new RectInt(49, 26, 777, 392),
+                        Color.white,
+                        default,
+                        null,
+                        transits: transits
+                    )
+                );
+
+            MapTransitRenderData shared = Transit();
+            Render(
+                shared,
+                shared,
+                Transit(type: MapTransitType.Starfighter),
+                Transit(owner: "empire"),
+                Transit(end: new Vector2Int(250, 50)),
+                Transit(via: new Vector2Int(150, 100)),
+                Transit(texture: _headquartersTexture),
+                Transit(bounds: new RectInt(0, 0, 15, 15)),
+                Transit(start: new Vector2Int(101, 50))
+            );
+            Transform root = _view.PlanetSectorClusters;
+            RawImage[] icons = root.Find("TransitIcons").GetComponentsInChildren<RawImage>(true);
+            Assert.AreEqual(8, icons.Count(icon => icon.gameObject.activeSelf));
+            Assert.AreEqual(
+                5,
+                root.Find("TransitLines")
+                    .GetComponentsInChildren<Image>(true)
+                    .Count(line => line.gameObject.activeSelf)
+            );
+
+            Render(shared, shared);
+            Assert.AreEqual(1, icons.Count(icon => icon.gameObject.activeSelf));
+            Assert.IsTrue(icons[0].gameObject.activeSelf);
+        }
+
+        [Test]
         public void Render_SectorWindows_SubtractsOverlappingBoundsAndUpdatesAfterMove()
         {
             MapTransitRenderData transit = new(

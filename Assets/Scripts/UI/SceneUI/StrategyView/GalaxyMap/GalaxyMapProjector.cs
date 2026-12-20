@@ -160,7 +160,8 @@ public sealed class GalaxyMapProjector
                         movement.NextLeg is MovementLeg leg
                             ? new Vector2Int(leg.OriginPositionX, leg.OriginPositionY)
                             : null,
-                        GetTransitType(unit)
+                        GetTransitType(unit),
+                        unit.OwnerInstanceID
                     )
                 );
             }

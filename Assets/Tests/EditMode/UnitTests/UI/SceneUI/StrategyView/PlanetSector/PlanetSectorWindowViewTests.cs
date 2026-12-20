@@ -106,6 +106,42 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.PlanetSector
         }
 
         [Test]
+        public void Render_TravelingTogether_GroupsMatchingUnitsWithoutHidingOtherRoutes()
+        {
+            Vector2Int origin = new(150, 100);
+            MapTransitRenderData shared = new(
+                origin + new Vector2Int(12, 15),
+                origin + new Vector2Int(28, 15),
+                Color.green,
+                _fleetTexture,
+                default,
+                type: MapTransitType.Fleet,
+                ownerInstanceID: "alliance"
+            );
+            MapTransitRenderData otherRoute = new(
+                shared.Position,
+                origin + new Vector2Int(60, 15),
+                shared.Color,
+                shared.Icon,
+                shared.IconBounds,
+                type: shared.Type,
+                ownerInstanceID: shared.OwnerInstanceID
+            );
+            _view.Render(
+                new PlanetSectorWindowRenderData(
+                    "Sesswenna",
+                    null,
+                    transits: new[] { shared, shared, otherRoute },
+                    sectorOrigin: origin
+                )
+            );
+
+            Transform root = GetField<RectTransform>("planetsRoot");
+            Assert.AreEqual(2, root.Find("TransitIcons").childCount);
+            Assert.AreEqual(2, root.Find("TransitLines").childCount);
+        }
+
+        [Test]
         public void Render_OffscreenEndpoints_ClipsCrossingRouteAndSkipsUnrelatedRoute()
         {
             MapTransitRenderData crossing = new(
