@@ -1993,32 +1993,11 @@ namespace Rebellion.AI
             )
                 return true;
 
-            int remaining = GetLiveOrbitalDefenseStrength(origin, fleet);
+            int remaining = _assessment.GetLiveOrbitalDefenseStrength(origin, fleet);
             int required = GetDefenseStrength(origin);
             return remaining >= required
                 || (context.GetSplitDeparture(fleet, refresh: true)?.GetRemainingCombatValue() ?? 0)
                     >= required - remaining;
-        }
-
-        /// <summary>
-        /// Reads live strength for the turn's indexed friendly fleets that are still stationed locally.
-        /// </summary>
-        /// <param name="planet">The planet whose defense is being checked.</param>
-        /// <param name="excludedFleet">A fleet whose departure is being evaluated.</param>
-        /// <returns>The remaining local orbital strength.</returns>
-        internal int GetLiveOrbitalDefenseStrength(Planet planet, Fleet excludedFleet = null)
-        {
-            int strength = 0;
-            foreach (Fleet candidate in _assessment.GetFriendlyFleets(planet))
-            {
-                if (
-                    candidate != excludedFleet
-                    && candidate.Movement == null
-                    && candidate.GetParentOfType<Planet>()?.InstanceID == planet.InstanceID
-                )
-                    strength += _assessment.GetReadyFleetCombatValue(candidate);
-            }
-            return strength;
         }
 
         /// <summary>
@@ -2027,7 +2006,7 @@ namespace Rebellion.AI
         /// <param name="fleet">The fleet being considered for departure.</param>
         /// <param name="context">The turn context when this order can split the fleet.</param>
         /// <returns>True when the remaining defense meets the commitment.</returns>
-        private bool CanLeaveLocalDefense(Fleet fleet, AITurnContext context = null)
+        public bool CanLeaveLocalDefense(Fleet fleet, AITurnContext context = null)
         {
             Planet planet = _assessment?.GetFleetPlanet(fleet);
             if (!_assessment.IsOwnedPlanet(planet))

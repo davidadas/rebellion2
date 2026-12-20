@@ -268,6 +268,40 @@ namespace Rebellion.Tests.AI.Proposals
         }
 
         [Test]
+        public void Execute_SplitLeavesANewDefenseFleet_CountsItsStrengthAfterDispatch()
+        {
+            PlanetSector sector = _planet.GetParentOfType<PlanetSector>();
+            Planet home = AITestSceneBuilder.AddPlanet(_game, sector, "home", _faction.InstanceID);
+            Planet relief = AITestSceneBuilder.AddPlanet(
+                _game,
+                sector,
+                "relief",
+                _faction.InstanceID,
+                positionX: 1
+            );
+            relief.IsHeadquarters = true;
+            _faction.HQInstanceID = relief.InstanceID;
+            CapitalShip stranded = AttachShipWithDamagedDrive(100, 0, home);
+            Fleet mixed = stranded.GetParentOfType<Fleet>();
+            _game.AttachNode(
+                AITestSceneBuilder.CreateCapitalShip("escort", _faction.InstanceID, 200),
+                mixed
+            );
+            _context = AITestSceneBuilder.CreateContext(_game, _faction);
+            Assert.That(_context.Assessment.GetFriendlyFleets(home), Has.Count.EqualTo(1));
+
+            new AIFleetDefenseProposal(mixed, relief).Execute(_context);
+
+            Assert.That(mixed.Movement?.DestinationPlanetInstanceID, Is.EqualTo(relief.InstanceID));
+            Fleet local = stranded.GetParentOfType<Fleet>();
+            Assert.AreNotSame(mixed, local);
+            Assert.That(
+                _context.Assessment.GetLiveOrbitalDefenseStrength(home),
+                Is.EqualTo(local.GetCombatValue()).And.Positive
+            );
+        }
+
+        [Test]
         public void Execute_OnTimeReliefLeavesTheStrandedShipAsOnlyDefender_KeepsTheDefender()
         {
             _game.Config.AI.FleetDeployment.AttackStrengthPercentOfStrongestHostileFleet = 125;

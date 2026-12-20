@@ -104,12 +104,14 @@ namespace Rebellion.Tests.AI.Fleets
             AITestSceneBuilder.RevealPlanet(game, faction, scenario.Target);
             AITurnContext context = AITestSceneBuilder.CreateContext(game, faction);
 
+            var proposal = new AIOrbitalEngagementPlanner()
+                .Plan(context)
+                .OfType<AIOrbitalEngagementProposal>()
+                .Single();
+            proposal.Execute(context);
             Assert.That(
-                new AIOrbitalEngagementPlanner()
-                    .Plan(context)
-                    .OfType<AIOrbitalEngagementProposal>()
-                    .Count(),
-                Is.EqualTo(1)
+                scenario.FriendlyFleet.Movement?.DestinationPlanetInstanceID,
+                Is.EqualTo(scenario.Target.InstanceID)
             );
         }
 

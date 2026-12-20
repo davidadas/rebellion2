@@ -140,6 +140,33 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreSame(escortType == null ? stranded : departing, prisoner.GetParent());
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void DetachWithPassengerTransfers_OneBerth_TakesStrongestSquadron(bool weakFirst)
+        {
+            (GameRoot game, Planet planet, _, _, MovementCommands movement) = BuildScene();
+            Fleet fleet = EntityFactory.CreateFleet("fleet", "empire");
+            game.AttachNode(fleet, planet);
+            CapitalShip stranded = CreateRecoveryCarrier(game, fleet, "stranded", 2);
+            CapitalShip departing = CreateRecoveryCarrier(game, fleet, "departing", 1);
+            Starfighter first = CreateRecoverySquadron(game, stranded, "first");
+            Starfighter second = CreateRecoverySquadron(game, stranded, "second");
+            Starfighter weak = weakFirst ? first : second;
+            Starfighter strong = weakFirst ? second : first;
+            weak.LaserCannon = 5;
+            strong.LaserCannon = 20;
+
+            movement.DetachWithPassengerTransfers(
+                new[] { stranded },
+                new[] { departing },
+                planet,
+                "empire"
+            );
+
+            Assert.AreSame(departing, strong.GetParent());
+            Assert.AreSame(stranded, weak.GetParent());
+        }
+
         [Test]
         public void RecoverStarfighters_FullCarrierExchange_UsesFinalCapacity()
         {

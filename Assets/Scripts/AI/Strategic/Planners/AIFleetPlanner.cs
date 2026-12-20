@@ -171,6 +171,7 @@ namespace Rebellion.AI.Planners
                 context.Faction.InstanceID
             );
 
+            int? deadline = context.Assessment.GetFirstHostileArrivalTicks(headquarters);
             List<Fleet> assignedFleets = context
                 .Assessment.OwnedFleets.Where(fleet =>
                     fleet.Order?.OrderType == FleetOrderType.Defend
@@ -183,17 +184,28 @@ namespace Rebellion.AI.Planners
                             == headquarters.InstanceID
                     )
                 )
-                .OrderByDescending(fleet => context.GetDefenseCombatValue(fleet, headquarters))
+                .OrderBy(fleet => MissesDefenseDeadline(context, fleet, headquarters, deadline))
+                .ThenByDescending(fleet => context.GetDefenseCombatValue(fleet, headquarters))
                 .ThenBy(fleet => fleet.InstanceID)
                 .ToList();
-            if (assignedFleets.Count > 0)
+            if (
+                assignedFleets.Count > 0
+                && !MissesDefenseDeadline(context, assignedFleets[0], headquarters, deadline)
+            )
             {
                 Fleet primaryFleet = assignedFleets[0];
                 proposals.Add(new AIFleetDefenseProposal(primaryFleet, headquarters));
                 foreach (Fleet redundantFleet in assignedFleets.Skip(1))
+                {
+                    if (
+                        redundantFleet.Movement != null
+                        && MissesDefenseDeadline(context, redundantFleet, headquarters, deadline)
+                    )
+                        continue;
                     proposals.Add(
                         new AIClearFleetOrderProposal(redundantFleet, redundantFleet.Order)
                     );
+                }
 
                 return primaryFleet;
             }
@@ -207,10 +219,14 @@ namespace Rebellion.AI.Planners
                     && context.Assessment.GetFleetPlanet(fleet)?.InstanceID
                         == headquarters.InstanceID
                 )
-                .OrderByDescending(context.Assessment.GetFleetCombatValue)
+                .OrderBy(fleet => MissesDefenseDeadline(context, fleet, headquarters, deadline))
+                .ThenByDescending(context.Assessment.GetFleetCombatValue)
                 .ThenBy(fleet => fleet.InstanceID)
                 .FirstOrDefault();
-            if (inboundFleet != null)
+            if (
+                inboundFleet != null
+                && !MissesDefenseDeadline(context, inboundFleet, headquarters, deadline)
+            )
                 return inboundFleet;
 
             Fleet fleet = FindHeadquartersDefenseFleet(
@@ -219,6 +235,17 @@ namespace Rebellion.AI.Planners
                 requiredDefense,
                 blockaded
             );
+            // Keep existing travel intact. Only dispatch backup when it can beat the incoming attack.
+            Fleet delayed = assignedFleets.FirstOrDefault() ?? inboundFleet;
+            if (
+                delayed != null
+                && (fleet == null || MissesDefenseDeadline(context, fleet, headquarters, deadline))
+            )
+            {
+                if (delayed.Order?.OrderType == FleetOrderType.Defend)
+                    proposals.Add(new AIFleetDefenseProposal(delayed, headquarters));
+                return delayed;
+            }
             if (fleet != null)
                 proposals.Add(new AIFleetDefenseProposal(fleet, headquarters));
 
@@ -237,9 +264,9 @@ namespace Rebellion.AI.Planners
             Fleet headquartersDefense
         )
         {
-            HashSet<Fleet> assignedFleets = new HashSet<Fleet>();
-            if (headquartersDefense != null)
-                assignedFleets.Add(headquartersDefense);
+            var candidates = new Dictionary<Planet, List<Fleet>>();
+            var assignments = new Dictionary<Fleet, Planet>();
+            var late = new List<(Planet Planet, List<Fleet> Fleets)>();
 
             var defendersByPlanet = context
                 .Assessment.OwnedFleets.Where(fleet =>
@@ -280,50 +307,73 @@ namespace Rebellion.AI.Planners
                     .ThenBy(target => target.Planet.InstanceID)
             )
             {
-                Fleet fleet = FindPlanetDefenseFleet(
-                    context,
-                    target.Planet,
-                    assignedFleets,
-                    target.Deadline
-                );
+                List<Fleet> timely = new();
+                List<Fleet> delayed = null;
+                foreach (
+                    Fleet fleet in GetDefenseCandidates(context, target.Planet, headquartersDefense)
+                )
+                {
+                    if (MissesDefenseDeadline(context, fleet, target.Planet, target.Deadline))
+                        (delayed ??= new()).Add(fleet);
+                    else
+                        timely.Add(fleet);
+                }
+                candidates.Add(target.Planet, timely);
                 if (
-                    fleet == null
-                    || (
-                        MissesDefenseDeadline(context, fleet, target.Planet, target.Deadline)
-                        && !NeedsDefenseFleet(
-                            context,
-                            target.Planet,
-                            defendersByPlanet[target.Planet.InstanceID],
-                            target.Required,
-                            deadline: null
-                        )
+                    !TryCover(target.Planet, new HashSet<Planet>())
+                    && delayed != null
+                    && NeedsDefenseFleet(
+                        context,
+                        target.Planet,
+                        defendersByPlanet[target.Planet.InstanceID],
+                        target.Required,
+                        deadline: null
                     )
                 )
-                    continue;
+                    late.Add((target.Planet, delayed));
+            }
 
-                assignedFleets.Add(fleet);
-                proposals.Add(new AIFleetDefenseProposal(fleet, target.Planet));
+            foreach (var target in late)
+            foreach (Fleet fleet in target.Fleets)
+                if (assignments.TryAdd(fleet, target.Planet))
+                    break;
+            foreach (var assignment in assignments)
+                proposals.Add(new AIFleetDefenseProposal(assignment.Key, assignment.Value));
+
+            // Keep prior assignments unless a timely replacement frees a needed fleet.
+            bool TryCover(Planet planet, HashSet<Planet> visited)
+            {
+                if (!visited.Add(planet))
+                    return false;
+                foreach (Fleet fleet in candidates[planet])
+                    if (assignments.TryAdd(fleet, planet))
+                        return true;
+                foreach (Fleet fleet in candidates[planet])
+                    if (TryCover(assignments[fleet], visited))
+                    {
+                        assignments[fleet] = planet;
+                        return true;
+                    }
+                return false;
             }
         }
 
         /// <summary>
-        /// Finds the least costly available fleet capable of defending a planet.
+        /// Ranks eligible defenders once per threatened planet before allocating the available fleets.
         /// </summary>
-        /// <param name="context">The current AI turn context.</param>
-        /// <param name="targetPlanet">The threatened planet.</param>
-        /// <param name="assignedFleets">Fleets already assigned during this planning pass.</param>
-        /// <param name="deadline">The time until the first known attacker arrives.</param>
-        /// <returns>The selected fleet, or null when none can defend the planet.</returns>
-        private Fleet FindPlanetDefenseFleet(
+        /// <param name="context">The current faction turn.</param>
+        /// <param name="targetPlanet">The planet requesting defense.</param>
+        /// <param name="headquartersDefense">The fleet reserved for headquarters.</param>
+        /// <returns>The candidates in order of defense utility.</returns>
+        private IEnumerable<Fleet> GetDefenseCandidates(
             AITurnContext context,
             Planet targetPlanet,
-            ISet<Fleet> assignedFleets,
-            int? deadline
+            Fleet headquartersDefense
         )
         {
             return context
                 .Assessment.OwnedFleets.Where(fleet =>
-                    !assignedFleets.Contains(fleet)
+                    fleet != headquartersDefense
                     && CanAssignPlanetDefense(context, fleet, targetPlanet)
                     && context.StrategicPlan.CanDefend(
                         fleet,
@@ -339,10 +389,7 @@ namespace Rebellion.AI.Planners
                 .Where(candidate =>
                     candidate.Score > context.Game.Config.AI.Selection.MinimumSelectableScore
                 )
-                .OrderBy(candidate =>
-                    MissesDefenseDeadline(context, candidate.Fleet, targetPlanet, deadline)
-                )
-                .ThenByDescending(candidate => candidate.Score)
+                .OrderByDescending(candidate => candidate.Score)
                 .ThenByDescending(candidate =>
                     AIFleetProposalScorer.ScoreDefenseAssignment(
                         context,
@@ -351,8 +398,7 @@ namespace Rebellion.AI.Planners
                     )
                 )
                 .ThenBy(candidate => candidate.Fleet.InstanceID)
-                .Select(candidate => candidate.Fleet)
-                .FirstOrDefault();
+                .Select(candidate => candidate.Fleet);
         }
 
         /// <summary>
@@ -413,11 +459,13 @@ namespace Rebellion.AI.Planners
                     ) && CanAssignHeadquartersDefense(context, fleet, headquarters)
                 )
                 .ToList();
+            int? deadline = context.Assessment.GetFirstHostileArrivalTicks(headquarters);
             Fleet sufficientFleet = candidates
                 .Where(fleet =>
                     context.GetDefenseCombatValue(fleet, headquarters) >= requiredDefense
                 )
-                .OrderByDescending(fleet =>
+                .OrderBy(fleet => MissesDefenseDeadline(context, fleet, headquarters, deadline))
+                .ThenByDescending(fleet =>
                     AIFleetProposalScorer.ScoreDefenseAssignment(context, fleet, headquarters)
                 )
                 .ThenBy(fleet => fleet.InstanceID)
@@ -1163,16 +1211,43 @@ namespace Rebellion.AI.Planners
                     !activeAttackTargetIds.Contains(target.InstanceID)
                 )
                 .ToArray();
+            Dictionary<Planet, AIFleetAttackProposal> staging = new();
+            HashSet<Planet> claimed = new();
             foreach (
                 Fleet fleet in context.Assessment.OwnedFleets.Where(fleet =>
                     fleet.Order == null && CanStartAttackOrder(context, fleet)
                 )
             )
             {
-                AIFleetAttackProposal proposal = SelectAttack(context, new[] { fleet }, targets);
-                if (proposal != null)
+                AIFleetAttackProposal proposal = SelectAttack(
+                    context,
+                    new[] { fleet },
+                    targets,
+                    allowAssembly: true
+                );
+                if (proposal == null)
+                    continue;
+
+                Planet target = proposal.TargetPlanet;
+                if (context.CanClaimAttackTarget(fleet, target))
+                {
+                    claimed.Add(target);
                     proposals.Add(proposal);
+                }
+                else if (
+                    !context.Assessment.HasAttackFleetForTarget(target, fleet)
+                    && (
+                        !staging.TryGetValue(target, out var previous)
+                        || IsPreferred(proposal, previous)
+                    )
+                )
+                    staging[target] = proposal;
             }
+
+            // Allow one fleet to assemble reinforcements without displacing a ready attack.
+            foreach (var pair in staging)
+                if (!claimed.Contains(pair.Key))
+                    proposals.Add(pair.Value);
         }
 
         /// <summary>
@@ -1182,15 +1257,18 @@ namespace Rebellion.AI.Planners
         /// <param name="fleets">The fleets available for a new attack order.</param>
         /// <param name="targets">Eligible attack targets.</param>
         /// <param name="requireReady">Whether the fleet must be able to launch immediately.</param>
+        /// <param name="allowAssembly">Whether to consider a split fleet that still needs reinforcement.</param>
         /// <returns>The highest-scoring proposal, or null when no target has value.</returns>
         private AIFleetAttackProposal SelectAttack(
             AITurnContext context,
             IEnumerable<Fleet> fleets,
             IEnumerable<Planet> targets,
-            bool requireReady = false
+            bool requireReady = false,
+            bool allowAssembly = false
         )
         {
             AIFleetAttackProposal selected = null;
+            AIFleetAttackProposal assembly = null;
             IReadOnlyList<Fleet> availableFleets = fleets.ToList();
             IEnumerable<(Planet Target, double UpperBound)> orderedTargets = targets
                 .Where(target => context.Assessment.HasCurrentHeadquartersAttackIntel(target))
@@ -1221,6 +1299,20 @@ namespace Rebellion.AI.Planners
                     if (requireReady && !proposal.CanLaunch(context))
                         continue;
 
+                    if (!context.CanClaimAttackTarget(fleet, candidate.Target))
+                    {
+                        if (
+                            allowAssembly
+                            && selected == null
+                            && context.RequiresSplitDeparture(fleet, candidate.Target)
+                        )
+                        {
+                            proposal.SetScore(_scorer.Score(context, proposal));
+                            if (proposal.Score > 0 && IsPreferred(proposal, assembly))
+                                assembly = proposal;
+                        }
+                        continue;
+                    }
                     proposal.SetScore(_scorer.Score(context, proposal));
                     if (proposal.Score <= 0 || !IsPreferred(proposal, selected))
                         continue;
@@ -1229,7 +1321,7 @@ namespace Rebellion.AI.Planners
                 }
             }
 
-            return selected;
+            return selected ?? assembly;
         }
 
         /// <summary>
@@ -1940,17 +2032,15 @@ namespace Rebellion.AI.Planners
             AIAttackDemand demand = context.GetAttackDemand(targetPlanet, fleet);
             var required = context.GetAttackRegimentRequirements(targetPlanet, fleet, true);
 
-            return demand != null
-                && fleet?.GetChildren<CapitalShip>().Any(capitalShip => capitalShip != null) == true
-                && context.Assessment.GetProjectedFleetCombatValueAgainstCapitalShips(fleet) > 0
-                && context.Assessment.GetProjectedFleetCombatValueAgainstCapitalShips(fleet)
-                    >= demand.CombatStrength
-                && context.Assessment.GetFleetLoadedRegimentCount(fleet) >= required.Count
-                && context.Assessment.GetFleetRegimentCapacity(fleet) >= required.Count
-                && context.Assessment.GetProjectedFleetRegimentAttackStrength(fleet)
-                    >= required.Strength
-                && context.Assessment.GetProjectedFleetBombardmentStrength(fleet)
-                    >= demand.BombardmentStrength;
+            if (demand == null || fleet?.GetChildren<CapitalShip>().Any() != true)
+                return false;
+            var force = context.GetProjectedAttackForce(fleet, targetPlanet);
+            return force.Combat > 0
+                && force.Combat >= demand.CombatStrength
+                && force.Count >= required.Count
+                && force.Capacity >= required.Count
+                && force.Strength >= required.Strength
+                && force.Bombardment >= demand.BombardmentStrength;
         }
     }
 }

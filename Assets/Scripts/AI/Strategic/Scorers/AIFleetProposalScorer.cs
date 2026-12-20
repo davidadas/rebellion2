@@ -636,7 +636,7 @@ namespace Rebellion.AI.Scorers
         {
             if (
                 !CanScoreAttack(context, fleet, targetPlanet)
-                || (!existingOrder && !context.CanClaimAttackTarget(fleet, targetPlanet))
+                || (!existingOrder && !context.CanPlanFleetTravel(fleet, targetPlanet))
             )
                 return 0;
 
@@ -1382,23 +1382,22 @@ namespace Rebellion.AI.Scorers
                 true,
                 additionalBombardment
             );
+            var force = context.GetProjectedAttackForce(targetFleet, targetPlanet);
             double combatReadiness = GetFulfillmentRatio(
-                assessment.GetProjectedFleetCombatValueAgainstCapitalShips(targetFleet)
+                force.Combat
                     + assessment.GetProjectedCapitalShipCombatValueAgainstCapitalShips(capitalShip),
                 demand?.CombatStrength ?? 0
             );
             double regimentReadiness = GetFulfillmentRatio(
-                assessment.GetFleetLoadedRegimentCount(targetFleet)
-                    + assessment.GetReadyCapitalShipRegimentCount(capitalShip),
+                force.Count + assessment.GetReadyCapitalShipRegimentCount(capitalShip),
                 required.Count
             );
             double transportReadiness = GetFulfillmentRatio(
-                assessment.GetFleetRegimentCapacity(targetFleet)
-                    + assessment.GetReadyCapitalShipRegimentCapacity(capitalShip),
+                force.Capacity + assessment.GetReadyCapitalShipRegimentCapacity(capitalShip),
                 required.Count
             );
             double groundReadiness = GetFulfillmentRatio(
-                assessment.GetProjectedFleetRegimentAttackStrength(targetFleet)
+                force.Strength
                     + assessment.GetProjectedCapitalShipRegimentAttackStrength(
                         targetFleet,
                         capitalShip
@@ -1417,7 +1416,7 @@ namespace Rebellion.AI.Scorers
             {
                 readiness.Add(
                     GetFulfillmentRatio(
-                        assessment.GetProjectedFleetBombardmentStrength(targetFleet)
+                        force.Bombardment
                             + assessment.GetProjectedCapitalShipBombardmentStrength(
                                 targetFleet,
                                 capitalShip

@@ -434,7 +434,7 @@ namespace Rebellion.AI
         {
             if (planet == null)
                 return default;
-            int age = GetPlanetIntelAge(planet);
+            int age = GetPlanetOrbitalIntelAge(planet);
             int horizon = (int)
                 Math.Min(
                     int.MaxValue,
@@ -3308,6 +3308,27 @@ namespace Rebellion.AI
         }
 
         /// <summary>
+        /// Reads live strength for friendly fleets on the planet, including fleets created during execution.
+        /// </summary>
+        /// <param name="planet">The planet whose defense is being checked.</param>
+        /// <param name="excludedFleet">A fleet whose departure is being evaluated.</param>
+        /// <returns>The remaining local orbital strength.</returns>
+        internal int GetLiveOrbitalDefenseStrength(Planet planet, Fleet excludedFleet = null)
+        {
+            int strength = 0;
+            foreach (Fleet candidate in planet.GetChildren<Fleet>())
+            {
+                if (
+                    candidate != excludedFleet
+                    && candidate.Movement == null
+                    && candidate.GetOwnerInstanceID() == _faction.InstanceID
+                )
+                    strength += GetReadyFleetCombatValue(candidate);
+            }
+            return strength;
+        }
+
+        /// <summary>
         /// Returns friendly fleets at a planet.
         /// </summary>
         /// <param name="planet">The planet to inspect.</param>
@@ -4007,7 +4028,7 @@ namespace Rebellion.AI
         /// </summary>
         /// <param name="fleet">The owned fleet indexed for this turn.</param>
         /// <returns>True when the fleet can travel intact or can separate its damaged ships.</returns>
-        internal bool CanPlanFleetDeparture(Fleet fleet)
+        public bool CanPlanFleetDeparture(Fleet fleet)
         {
             if (fleet == null)
                 return false;

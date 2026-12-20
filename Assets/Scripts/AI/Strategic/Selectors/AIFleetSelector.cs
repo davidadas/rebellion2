@@ -106,16 +106,18 @@ namespace Rebellion.AI.Selectors
                         defense.Fleet?.InstanceID
                     );
                     if (!continuingDefense)
+                    {
                         Add(
                             reservations,
                             AISelectionReservationKind.FleetMovement,
                             defense.Fleet?.InstanceID
                         );
-                    Add(
-                        reservations,
-                        AISelectionReservationKind.PlanetDefense,
-                        defense.TargetPlanet?.InstanceID
-                    );
+                        Add(
+                            reservations,
+                            AISelectionReservationKind.PlanetDefense,
+                            defense.TargetPlanet?.InstanceID
+                        );
+                    }
                     break;
                 case AIFleetEvacuationProposal evacuation:
                     Add(

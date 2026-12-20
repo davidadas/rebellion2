@@ -2,13 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Rebellion.AI;
+using Rebellion.AI.Demands;
 using Rebellion.AI.Phases;
 using Rebellion.Game;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
-using Rebellion.Util.Mathematics;
 using Rebellion.Util.Random;
 
 public static partial class HeadlessSimulationRunner
@@ -39,10 +39,6 @@ public static partial class HeadlessSimulationRunner
                     != 0
             )
                 return;
-
-            Dictionary<string, Planet> planets = game.GetSceneNodesByType<Planet>()
-                .Where(planet => !string.IsNullOrWhiteSpace(planet.InstanceID))
-                .ToDictionary(planet => planet.InstanceID, StringComparer.Ordinal);
 
             foreach (Faction faction in game.GetFactions())
             {
@@ -79,15 +75,7 @@ public static partial class HeadlessSimulationRunner
 
                 foreach (Fleet fleet in buildingAttackFleets)
                 {
-                    List<string> blockers = GetBlockers(
-                        assessment,
-                        context,
-                        context.StrategicPlan,
-                        fleet,
-                        planets,
-                        game.Config.AI.FleetDeployment.MinimumAttackStrength
-                    );
-                    counters.Record(blockers);
+                    counters.Record(GetBlockers(context, fleet));
                 }
             }
         }
@@ -122,186 +110,59 @@ public static partial class HeadlessSimulationRunner
         /// <summary>
         /// Gets the readiness gates currently blocking an attack fleet.
         /// </summary>
-        /// <param name="assessment">The faction's current strategic assessment.</param>
-        /// <param name="context">The faction's current AI turn context.</param>
-        /// <param name="strategicPlan">The faction's current strategic fleet targets.</param>
-        /// <param name="fleet">The attack fleet to inspect.</param>
-        /// <param name="planets">Known planets indexed by instance identifier.</param>
-        /// <param name="minimumAttackStrength">The configured baseline attack strength.</param>
-        /// <returns>The active readiness blocker names.</returns>
-        private static List<string> GetBlockers(
-            AIAssessment assessment,
-            AITurnContext context,
-            AIStrategicPlan strategicPlan,
-            Fleet fleet,
-            IReadOnlyDictionary<string, Planet> planets,
-            int minimumAttackStrength
-        )
+        /// <param name="context">The faction turn with its attack demands.</param>
+        /// <param name="fleet">The fleet waiting for launch.</param>
+        /// <returns>The failed departure checks for the attack.</returns>
+        private static List<string> GetBlockers(AITurnContext context, Fleet fleet)
         {
-            List<string> blockers = new List<string>();
-            if (
-                string.IsNullOrWhiteSpace(fleet.Order?.TargetPlanetId)
-                || !planets.TryGetValue(fleet.Order.TargetPlanetId, out Planet target)
-            )
+            List<string> blockers = new();
+            string targetId = fleet.Order?.TargetPlanetId;
+            Planet target = string.IsNullOrWhiteSpace(targetId)
+                ? null
+                : context.Assessment.GetKnownPlanet(targetId);
+            AIAttackDemand demand = context.GetAttackDemand(target, fleet);
+            if (demand == null)
             {
                 blockers.Add("MissingTarget");
                 return blockers;
             }
 
-            if (!strategicPlan.CanFleetDepart(fleet))
-                blockers.Add("HeadquartersReserve");
-            if (!fleet.HasOperationalCapitalShips())
-                blockers.Add("OperationalCapitalShips");
-            int requiredCombat = GetRequiredCombatStrength(context, target);
-            if (assessment.GetReadyFleetCombatValue(fleet) < requiredCombat)
-            {
+            (
+                bool Operational,
+                bool Combat,
+                bool Regiments,
+                bool Capacity,
+                bool Strength,
+                bool Bombardment
+            ) ready = context.GetAttackCapabilities(fleet, target);
+            if (!context.StrategicPlan.CanLeaveLocalDefense(fleet, context))
                 blockers.Add(
-                    requiredCombat > minimumAttackStrength
+                    context.Assessment.IsFactionHeadquarters(
+                        context.Assessment.GetFleetPlanet(fleet)
+                    )
+                        ? "HeadquartersReserve"
+                        : "LocalDefense"
+                );
+            if (!ready.Operational)
+                blockers.Add("OperationalCapitalShips");
+            else if (!context.Assessment.CanPlanFleetDeparture(fleet))
+                blockers.Add("FleetTravel");
+            if (!ready.Combat)
+                blockers.Add(
+                    demand.CombatStrength
+                    > context.Game.Config.AI.FleetDeployment.MinimumAttackStrength
                         ? "CombatStrengthOppositionEscalated"
                         : "CombatStrengthBaseline"
                 );
-            }
-            int requiredRegimentCount = GetRequiredRegimentCount(context, target);
-            if (assessment.GetReadyFleetRegimentCount(fleet) < requiredRegimentCount)
+            if (!ready.Regiments)
                 blockers.Add("RegimentCount");
-            if (assessment.GetReadyFleetRegimentCapacity(fleet) < requiredRegimentCount)
+            if (!ready.Capacity)
                 blockers.Add("RegimentCapacity");
-            if (
-                assessment.GetReadyFleetRegimentAttackStrength(fleet)
-                < GetRequiredRegimentStrength(context, target)
-            )
+            if (!ready.Strength)
                 blockers.Add("RegimentStrength");
-            if (
-                assessment.GetFleetBombardmentStrength(fleet)
-                < GetRequiredBombardmentStrength(context, target)
-            )
+            if (!ready.Bombardment)
                 blockers.Add("BombardmentStrength");
-
             return blockers;
-        }
-
-        /// <summary>
-        /// Calculates the live combat threshold used by the historical readiness diagnostic.
-        /// </summary>
-        /// <param name="context">The sampled faction turn context.</param>
-        /// <param name="target">The live attack target.</param>
-        /// <returns>The required fleet combat strength.</returns>
-        private static int GetRequiredCombatStrength(AITurnContext context, Planet target)
-        {
-            string systemId = context.Assessment.GetPlanetSystemId(target);
-            int systemStrength = context
-                .Assessment.FactionViewPlanets.Where(planet =>
-                    context.Assessment.GetPlanetSystemId(planet) == systemId
-                )
-                .Select(planet =>
-                {
-                    int hostileStrength =
-                        context.Assessment.GetStrongestHostileFleetStrength(planet)
-                        + context.Assessment.GetHostilePlanetaryStarfighterStrength(planet);
-                    return hostileStrength > 0
-                        ? IntegerMath.ScaleByPercent(
-                            hostileStrength,
-                            context
-                                .Game
-                                .Config
-                                .AI
-                                .FleetDeployment
-                                .AttackStrengthPercentOfStrongestHostileFleet
-                        )
-                        : 0;
-                })
-                .DefaultIfEmpty()
-                .Max();
-            int required = Math.Max(
-                context.Game.Config.AI.FleetDeployment.MinimumAttackStrength,
-                systemStrength
-            );
-            return IntegerMath.ScaleByPercent(required, GetIntelReservePercent(context, target));
-        }
-
-        /// <summary>
-        /// Calculates the stale-intelligence reserve applied by the historical diagnostic.
-        /// </summary>
-        /// <param name="context">The sampled faction turn context.</param>
-        /// <param name="target">The live attack target.</param>
-        /// <returns>The required combat percentage.</returns>
-        private static int GetIntelReservePercent(AITurnContext context, Planet target)
-        {
-            int maximumAge = Math.Max(
-                1,
-                context.Game.Config.AI.MissionPlanning.HostileMissionMaximumIntelAgeTicks
-            );
-            int age = context.Assessment.GetPlanetIntelAge(target);
-            if (age <= maximumAge)
-                return 100;
-
-            GameConfig.AIFleetDeploymentConfig config = context.Game.Config.AI.FleetDeployment;
-            int maximumPercent = Math.Max(100, config.StaleIntelMaximumAttackStrengthPercent);
-            int saturationAge =
-                maximumAge * Math.Max(1, config.StaleIntelReserveSaturationIntervals);
-            int staleAge = Math.Min(age - maximumAge, saturationAge - maximumAge);
-            return 100
-                + (maximumPercent - 100) * staleAge / Math.Max(1, saturationAge - maximumAge);
-        }
-
-        /// <summary>
-        /// Calculates the live regiment count threshold used by the readiness diagnostic.
-        /// </summary>
-        /// <param name="context">The sampled faction turn context.</param>
-        /// <param name="target">The live attack target.</param>
-        /// <returns>The required regiment count.</returns>
-        private static int GetRequiredRegimentCount(AITurnContext context, Planet target)
-        {
-            int defenders = context.Assessment.GetDefendingRegimentCount(target);
-            int combatCount = defenders == 0 ? 0 : defenders + 1;
-            GameConfig.AIFleetDeploymentConfig fleetConfig = context.Game.Config.AI.FleetDeployment;
-            int minimum = Math.Max(1, fleetConfig.MinimumPlanetaryAssaultRegimentCount);
-            int stability = UprisingQueries.CalculateGarrisonRequirement(
-                target,
-                context.Faction,
-                context.Game.Config.AI.Garrison
-            );
-            int occupation = Math.Max(
-                minimum,
-                Math.Min(
-                    stability,
-                    context.Game.Config.Combat.PlanetaryAssault.CaptureGarrisonCount
-                )
-            );
-            return combatCount + occupation;
-        }
-
-        /// <summary>
-        /// Calculates the live regiment-strength threshold used by the readiness diagnostic.
-        /// </summary>
-        /// <param name="context">The sampled faction turn context.</param>
-        /// <param name="target">The live attack target.</param>
-        /// <returns>The required regiment attack strength.</returns>
-        private static int GetRequiredRegimentStrength(AITurnContext context, Planet target)
-        {
-            return Math.Max(
-                1,
-                IntegerMath.ScaleByPercent(
-                    context.Assessment.GetDefendingRegimentDefenseStrength(target),
-                    context.Game.Config.AI.FleetDeployment.AttackStrengthPercentOfDefense
-                )
-            );
-        }
-
-        /// <summary>
-        /// Calculates the live bombardment threshold used by the readiness diagnostic.
-        /// </summary>
-        /// <param name="context">The sampled faction turn context.</param>
-        /// <param name="target">The live attack target.</param>
-        /// <returns>The required bombardment strength.</returns>
-        private static int GetRequiredBombardmentStrength(AITurnContext context, Planet target)
-        {
-            return PlanetaryAssaultResolver.IsBlockedByShields(
-                target,
-                context.Game.Config.Combat.PlanetaryAssault.ShieldGeneratorLimit
-            )
-                ? context.Assessment.GetBombardmentShieldStrength(target) + 1
-                : 0;
         }
 
         private sealed class AttackReadinessFactionCounters

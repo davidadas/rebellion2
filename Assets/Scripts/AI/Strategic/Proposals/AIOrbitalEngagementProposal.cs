@@ -111,7 +111,12 @@ namespace Rebellion.AI.Proposals
                 Fleet.Order.Status = FleetOrderStatus.Readying;
                 if (
                     context.Movement != null
-                    && AIFleetMovement.PrepareDeparture(context, Fleet, TargetPlanet)
+                    && AIFleetMovement.PrepareDeparture(
+                        context,
+                        Fleet,
+                        TargetPlanet,
+                        departAfterSplit: true
+                    )
                 )
                     context.Movement.RequestMove(Fleet, TargetPlanet);
                 return;

@@ -152,7 +152,7 @@ namespace Rebellion.AI.Selectors
                 return true;
 
             int available = live
-                ? context.StrategicPlan.GetLiveOrbitalDefenseStrength(origin)
+                ? context.Assessment.GetLiveOrbitalDefenseStrength(origin)
                 : GetInitialOrbitalStrength(context, origin)
                     - GetOrbitalDepartureLoss(origin)
                     - _orbitalRetirementLosses[origin.InstanceID];

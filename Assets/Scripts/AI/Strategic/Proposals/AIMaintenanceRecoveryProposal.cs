@@ -107,7 +107,7 @@ namespace Rebellion.AI.Proposals
                 {
                     localDefense ??= new();
                     if (!localDefense.TryGetValue(planet, out remaining))
-                        remaining = context.StrategicPlan.GetLiveOrbitalDefenseStrength(planet);
+                        remaining = context.Assessment.GetLiveOrbitalDefenseStrength(planet);
                     remaining -= orbital.Value;
                     if (remaining < orbital.Key.ProtectedMinimum)
                         continue;

@@ -339,15 +339,8 @@ namespace Rebellion.AI.Proposals
         /// </summary>
         /// <param name="context">The current AI turn context.</param>
         /// <returns>True if the fleet is ready to launch.</returns>
-        internal bool CanLaunch(AITurnContext context)
-        {
-            if (context.Assessment.GetPlanetOrbitalIntelAge(TargetPlanet) == int.MaxValue)
-                return false;
-
-            var readiness = context.GetAttackReadiness(Fleet, TargetPlanet);
-            return (readiness.FleetReady && readiness.RegimentsReady)
-                || context.CanLaunchBombardment(Fleet, TargetPlanet);
-        }
+        internal bool CanLaunch(AITurnContext context) =>
+            context.CanLaunchAttack(Fleet, TargetPlanet);
 
         /// <summary>
         /// Returns an attack fleet to the nearest friendly planet.

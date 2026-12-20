@@ -623,6 +623,7 @@ namespace Rebellion.Gameplay
             List<(IMovable Unit, CapitalShip Receiver)> transfers = new();
             Dictionary<CapitalShip, List<ISceneNode>> planned = new();
             List<Officer> captives = null;
+            List<Starfighter> fighters = null;
             foreach (CapitalShip ship in leavingBehind)
             {
                 foreach (IMovable unit in ship.GetChildren<IMovable>())
@@ -641,6 +642,8 @@ namespace Rebellion.Gameplay
 
                     if (unit is Officer { IsCaptured: true } captive)
                         (captives ??= new()).Add(captive);
+                    else if (unit is Starfighter fighter)
+                        (fighters ??= new()).Add(fighter);
                     else
                         TryAssign(unit);
                 }
@@ -649,6 +652,36 @@ namespace Rebellion.Gameplay
             if (captives != null)
                 foreach (Officer captive in captives)
                     TryAssign(captive);
+            if (fighters != null)
+            {
+                int space = 0;
+                foreach (CapitalShip receiver in departing)
+                    space += Math.Max(0, receiver.GetExcessStarfighterCapacity());
+                if (space > 0 && fighters.Count > space)
+                {
+                    var officers = departing
+                        .Where(SpaceCombatQueries.IsActiveCapitalShip)
+                        .SelectMany(ship => ship.GetChildren<Officer>())
+                        .Concat(transfers.Select(transfer => transfer.Unit).OfType<Officer>());
+                    var command = SpaceCombatCommands.GetDepartingCommandModifiers(
+                        officers.ToList(),
+                        ownerInstanceId
+                    );
+                    foreach (
+                        Starfighter fighter in fighters.OrderByDescending(fighter =>
+                            SpaceCombatStrengthCalculator.GetProjectedCarriedStarfighterCombatValue(
+                                fighter,
+                                _game.Config.Combat.SpaceCombat,
+                                command
+                            )
+                        )
+                    )
+                        TryAssign(fighter);
+                }
+                else if (space > 0)
+                    foreach (Starfighter fighter in fighters)
+                        TryAssign(fighter);
+            }
             return transfers;
 
             // Captives can only board a ship that has already accepted their escort.
