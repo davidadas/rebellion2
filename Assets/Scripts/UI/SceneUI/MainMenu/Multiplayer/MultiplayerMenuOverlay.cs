@@ -696,7 +696,8 @@ namespace Rebellion.UI.SceneUI.MainMenu.Multiplayer
             Func<ContentPack> loadPack = GameLaunchContext.PrepareDefaultScenarioLoad(
                 active,
                 definition.ID,
-                preferences
+                preferences,
+                definition.Version
             );
             ContentPack selected = await Task.Run(loadPack);
             token.ThrowIfCancellationRequested();

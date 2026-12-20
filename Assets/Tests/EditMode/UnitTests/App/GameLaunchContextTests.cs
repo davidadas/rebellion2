@@ -161,5 +161,25 @@ namespace Rebellion.Tests.UI.SceneUI
 
             Assert.That(missing.RequiredVersion, Is.EqualTo(requestedVersion));
         }
+
+        [Test]
+        public void PrepareDefaultScenarioLoad_SelectedReleaseDiffersFromPreference_UsesSelectedRelease()
+        {
+            ContentPack activePack = TestContent.Pack;
+            string packID = activePack.Definition.ID;
+            UserContentSettings preferences = new();
+            preferences.SetPackVersion(packID, "999.0.0");
+
+            Func<ContentPack> loadPack = GameLaunchContext.PrepareDefaultScenarioLoad(
+                activePack,
+                packID,
+                preferences,
+                activePack.Definition.Version
+            );
+
+            ContentPack selected = loadPack();
+
+            Assert.That(selected.Definition.Version, Is.EqualTo(activePack.Definition.Version));
+        }
     }
 }

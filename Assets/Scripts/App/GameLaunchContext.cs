@@ -96,14 +96,16 @@ public static class GameLaunchContext
     /// <param name="activePack">The loaded pack and its applied content layers.</param>
     /// <param name="packID">The selected installed pack identity.</param>
     /// <param name="preferences">The saved release and mod choices.</param>
+    /// <param name="packVersion">The selected installed release, or null to use the remembered release.</param>
     /// <returns>A load operation that can run on the caller's chosen thread.</returns>
     internal static Func<ContentPack> PrepareDefaultScenarioLoad(
         ContentPack activePack,
         string packID,
-        UserContentSettings preferences
+        UserContentSettings preferences,
+        string packVersion = null
     )
     {
-        string packVersion = preferences.GetPackVersion(packID);
+        packVersion ??= preferences.GetPackVersion(packID);
         if (
             activePack.Definition.ID == packID
             && (string.IsNullOrEmpty(packVersion) || activePack.Definition.Version == packVersion)

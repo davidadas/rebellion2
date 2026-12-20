@@ -574,7 +574,8 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
         Func<ContentPack> loadPack = GameLaunchContext.PrepareDefaultScenarioLoad(
             current,
             definition.ID,
-            preferences
+            preferences,
+            definition.Version
         );
         ContentPack selected = loadPack();
         _newGameSettingsView.Initialize(
