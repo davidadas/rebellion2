@@ -15,20 +15,34 @@ public sealed class InterfaceLayerBinding : MonoBehaviour
     [SerializeField]
     private int defaultOrder;
 
-    // Templates are cloned after their owning window has received its theme.
+    [Flags]
+    private enum Fields
+    {
+        None = 0,
+        X = 1,
+        Y = 2,
+        Width = 4,
+        Height = 8,
+    }
+
+    // Unity copies these with a live template, including the layout to restore on its clone.
     [SerializeField, HideInInspector]
-    private bool hasPlacement;
+    private Fields fields;
 
     [SerializeField, HideInInspector]
     private RectInt placement;
 
-    private bool subscribed;
+    [SerializeField, HideInInspector]
+    private bool placed;
+
+    [SerializeField, HideInInspector]
+    private Vector2 sourcePosition;
+
+    [SerializeField, HideInInspector]
+    private Vector2 sourceSize;
+
+    private static readonly Dictionary<RectTransform, InterfaceLayerBinding> _active = new();
     private bool previewDragging;
-    private bool appliedBounds;
-    private Vector2 previousPosition;
-    private Vector2 previousSize;
-    private Vector2 placedPosition;
-    private Vector2 placedSize;
 
     public string ID => id;
     public int DefaultOrder => defaultOrder;
@@ -47,104 +61,173 @@ public sealed class InterfaceLayerBinding : MonoBehaviour
     /// <summary>
     /// Applies inherited placement when an instance of a pooled template becomes visible.
     /// </summary>
-    private void OnEnable()
-    {
-        if (hasPlacement)
-            ApplyBounds();
-    }
+    private void OnEnable() => ApplyPlacement();
 
     /// <summary>
-    /// Releases the canvas listener and restores the underlying layout for recycling.
+    /// Captures the window layout and keeps authored axes in place while the control is visible.
     /// </summary>
-    private void OnDisable() => ReleaseBounds();
-
-    /// <summary>
-    /// Restores the responsive placement supplied by the owning window.
-    /// </summary>
-    private void ReleaseBounds()
+    private void ApplyPlacement()
     {
-        if (subscribed)
-        {
-            Canvas.willRenderCanvases -= EnforceBounds;
-            subscribed = false;
-        }
-        if (!appliedBounds)
+        if (fields == Fields.None)
             return;
         var rect = (RectTransform)transform;
-        rect.anchoredPosition = ReadSource(rect.anchoredPosition, placedPosition, previousPosition);
-        SetSize(rect, ReadSource(rect.sizeDelta, placedSize, previousSize));
-        appliedBounds = false;
+        if (!placed)
+        {
+            sourcePosition = rect.anchoredPosition;
+            sourceSize = rect.sizeDelta;
+            placed = true;
+        }
+        _active.Add(rect, this);
+        // Apply authored bounds after layout groups have positioned their children.
+        _ = UnityEngine.UI.CanvasUpdateRegistry.instance;
+        Canvas.willRenderCanvases += ApplyBounds;
+        ApplyBounds();
     }
 
     /// <summary>
-    /// Sets or clears an override, including on templates that will be instantiated later.
+    /// Returns edited axes to the layout owner when a control is recycled or reset.
     /// </summary>
-    /// <param name="layout">Optional offsets and dimensions in source coordinates.</param>
-    private void SetBounds(SourcePointLayout layout)
+    private void OnDisable() => ReleasePlacement();
+
+    /// <summary>
+    /// Releases a placement without changing any unedited axes.
+    /// </summary>
+    private void ReleasePlacement()
     {
-        hasPlacement = layout != null;
-        if (hasPlacement)
+        if (!placed)
+            return;
+        var rect = (RectTransform)transform;
+        _active.Remove(rect);
+        Canvas.willRenderCanvases -= ApplyBounds;
+        var size = rect.sizeDelta;
+        if ((fields & Fields.Width) != 0)
+            size.x = sourceSize.x;
+        if ((fields & Fields.Height) != 0)
+            size.y = sourceSize.y;
+        SetSize(rect, size);
+        var position = rect.anchoredPosition;
+        if ((fields & Fields.X) != 0)
+            position.x = sourcePosition.x;
+        if ((fields & Fields.Y) != 0)
+            position.y = sourcePosition.y;
+        rect.anchoredPosition = position;
+        placed = false;
+        if (rect.drivenByObject != null && rect.parent is RectTransform parent)
+            UnityEngine.UI.LayoutRebuilder.MarkLayoutForRebuild(parent);
+    }
+
+    /// <summary>
+    /// Records the window's newly assigned bounds so removing an override restores its latest layout.
+    /// </summary>
+    /// <param name="rect">The control just positioned by the layout owner.</param>
+    /// <param name="resized">Whether the owner also assigned the size.</param>
+    internal static void RecordSourceLayout(RectTransform rect, bool resized = true)
+    {
+        if (
+            _active.Count == 0
+            || !_active.TryGetValue(rect, out var binding)
+            || binding.previewDragging
+        )
+            return;
+        binding.sourcePosition = rect.anchoredPosition;
+        if (resized)
+            binding.sourceSize = rect.sizeDelta;
+    }
+
+    /// <summary>
+    /// Sets authored fields independently, leaving the other axes under the window's control.
+    /// </summary>
+    /// <param name="layout">The effective shared and faction settings for the control.</param>
+    private void SetBounds(InterfaceLayer layout)
+    {
+        Fields next = Fields.None;
+        if (layout?.X.HasValue == true)
+            next |= Fields.X;
+        if (layout?.Y.HasValue == true)
+            next |= Fields.Y;
+        if (layout?.Width > 0)
+            next |= Fields.Width;
+        if (layout?.Height > 0)
+            next |= Fields.Height;
+        RectInt bounds = new(
+            layout?.X ?? 0,
+            layout?.Y ?? 0,
+            layout?.Width ?? 0,
+            layout?.Height ?? 0
+        );
+        if (fields == next && placement == bounds)
         {
-            placement = new RectInt(layout.X, layout.Y, layout.Width ?? 0, layout.Height ?? 0);
-            if (isActiveAndEnabled)
+            if (placed)
                 ApplyBounds();
+            return;
         }
-        else
-            ReleaseBounds();
+        ReleasePlacement();
+        fields = next;
+        placement = bounds;
+        if (isActiveAndEnabled)
+            ApplyPlacement();
     }
 
     /// <summary>
-    /// Captures the current rectangle and applies placement after Unity lays out the canvas.
-    /// </summary>
-    private void ApplyBounds()
-    {
-        if (!appliedBounds)
-        {
-            var rect = (RectTransform)transform;
-            previousPosition = rect.anchoredPosition;
-            previousSize = rect.sizeDelta;
-            appliedBounds = true;
-        }
-        if (!subscribed)
-        {
-            // Layout groups finish before the authored overrides are applied.
-            _ = UnityEngine.UI.CanvasUpdateRegistry.instance;
-            Canvas.willRenderCanvases += EnforceBounds;
-            subscribed = true;
-        }
-        EnforceBounds();
-    }
-
-    /// <summary>
-    /// Allows an editor drag to show a tentative rectangle before the authored edit is committed.
+    /// Allows the editor to draw a tentative rectangle until a placement gesture is committed.
     /// </summary>
     /// <param name="dragging">Whether the preview currently owns the transform.</param>
     public void SetPreviewDragging(bool dragging) => previewDragging = dragging;
 
     /// <summary>
-    /// Applies offsets relative to the control?s current layout and preserves its anchors.
+    /// Measures a control from its parent's top-left corner, including stretched and centered anchors.
     /// </summary>
-    private void EnforceBounds()
+    /// <returns>The displayed parent-local rectangle in source pixels.</returns>
+    public RectInt GetLayoutRect()
+    {
+        var rect = (RectTransform)transform;
+        return new RectInt(
+            Vector2Int.RoundToInt(GetTopLeft(rect)),
+            Vector2Int.RoundToInt(rect.rect.size)
+        );
+    }
+
+    /// <summary>
+    /// Returns the unrounded top-left corner in the parent's source coordinates.
+    /// </summary>
+    /// <param name="rect">The control to measure.</param>
+    /// <returns>The distance from the parent's top-left corner in source pixels.</returns>
+    private static Vector2 GetTopLeft(RectTransform rect)
+    {
+        Vector2 parentSize = rect.parent is RectTransform parent ? parent.rect.size : Vector2.zero;
+        return new Vector2(
+            parentSize.x * rect.anchorMin.x
+                + rect.anchoredPosition.x
+                - rect.pivot.x * rect.sizeDelta.x,
+            parentSize.y * (1 - rect.anchorMax.y)
+                - rect.anchoredPosition.y
+                - (1 - rect.pivot.y) * rect.sizeDelta.y
+        );
+    }
+
+    /// <summary>
+    /// Applies explicit sizes and parent-local coordinates after the owning window has laid out its controls.
+    /// </summary>
+    private void ApplyBounds()
     {
         if (previewDragging)
             return;
-        RectTransform rect = (RectTransform)transform;
-        previousPosition = ReadSource(rect.anchoredPosition, placedPosition, previousPosition);
-        previousSize = ReadSource(rect.sizeDelta, placedSize, previousSize);
-        Vector2 stretch = rect.rect.size - rect.sizeDelta;
-        Vector2 size = new(
-            placement.width > 0 ? placement.width - stretch.x : previousSize.x,
-            placement.height > 0 ? placement.height - stretch.y : previousSize.y
-        );
-        Vector2 position =
-            previousPosition
-            + new Vector2(placement.x, -placement.y)
-            + Vector2.Scale(size - previousSize, new Vector2(rect.pivot.x, rect.pivot.y - 1));
+        var rect = (RectTransform)transform;
+        Vector2 size = rect.sizeDelta;
+        Vector2 stretch = rect.rect.size - size;
+        if ((fields & Fields.Width) != 0)
+            size.x = placement.width - stretch.x;
+        if ((fields & Fields.Height) != 0)
+            size.y = placement.height - stretch.y;
         SetSize(rect, size);
-        if (rect.anchoredPosition != position)
+        Vector2 topLeft = GetTopLeft(rect);
+        Vector2 position = rect.anchoredPosition;
+        if ((fields & Fields.X) != 0)
+            position.x += placement.x - topLeft.x;
+        if ((fields & Fields.Y) != 0)
+            position.y -= placement.y - topLeft.y;
+        if (position != rect.anchoredPosition)
             rect.anchoredPosition = position;
-        placedPosition = rect.anchoredPosition;
-        placedSize = rect.sizeDelta;
     }
 
     /// <summary>
@@ -158,21 +241,10 @@ public sealed class InterfaceLayerBinding : MonoBehaviour
             return;
         if (rect.TryGetComponent(out ScrollAreaView scroll))
             scroll.FitSourceContents(Vector2Int.RoundToInt(rect.rect.size + size - rect.sizeDelta));
+        Vector2 delta = size - rect.sizeDelta;
         rect.sizeDelta = size;
+        rect.anchoredPosition += new Vector2(delta.x * rect.pivot.x, delta.y * (rect.pivot.y - 1f));
     }
-
-    /// <summary>
-    /// Retains each axis driven by the parent layout, including rows recycled while scrolling.
-    /// </summary>
-    /// <param name="current">The current position or size.</param>
-    /// <param name="lastPlaced">The value last written by the override.</param>
-    /// <param name="source">The last value from the underlying layout.</param>
-    /// <returns>The current underlying layout on each axis.</returns>
-    private static Vector2 ReadSource(Vector2 current, Vector2 lastPlaced, Vector2 source) =>
-        new(
-            current.x == lastPlaced.x ? source.x : current.x,
-            current.y == lastPlaced.y ? source.y : current.y
-        );
 
     /// <summary>
     /// Orders the supplied surface's controls, keeping masks, layout groups and parents intact.
@@ -190,8 +262,7 @@ public sealed class InterfaceLayerBinding : MonoBehaviour
     {
         if (!restoreDefaults && shared is not { Count: > 0 } && faction is not { Count: > 0 })
             return;
-        Dictionary<string, int> overrides = new(StringComparer.Ordinal);
-        Dictionary<string, SourcePointLayout> placements = new(StringComparer.Ordinal);
+        Dictionary<string, InterfaceLayer> overrides = new(StringComparer.Ordinal);
         foreach (
             InterfaceLayer entry in (shared ?? Array.Empty<InterfaceLayer>()).Concat(
                 faction ?? Array.Empty<InterfaceLayer>()
@@ -200,10 +271,18 @@ public sealed class InterfaceLayerBinding : MonoBehaviour
         {
             if (string.IsNullOrEmpty(entry?.ID))
                 continue;
-            if (entry.Order is int order)
-                overrides[entry.ID] = order;
-            if (entry.PositionOffset != null)
-                placements[entry.ID] = entry.PositionOffset;
+            if (!overrides.TryGetValue(entry.ID, out InterfaceLayer previous))
+                overrides.Add(entry.ID, entry);
+            else
+                overrides[entry.ID] = new InterfaceLayer
+                {
+                    ID = entry.ID,
+                    Order = entry.Order ?? previous.Order,
+                    X = entry.X ?? previous.X,
+                    Y = entry.Y ?? previous.Y,
+                    Width = entry.Width ?? previous.Width,
+                    Height = entry.Height ?? previous.Height,
+                };
         }
 
         var groups = new HashSet<Transform>();
@@ -213,10 +292,10 @@ public sealed class InterfaceLayerBinding : MonoBehaviour
             )
         )
         {
-            placements.TryGetValue(binding.ID, out SourcePointLayout layout);
-            if (layout != null || binding.hasPlacement)
+            overrides.TryGetValue(binding.ID, out InterfaceLayer layout);
+            if (layout != null || binding.fields != Fields.None)
                 binding.SetBounds(layout);
-            int? next = overrides.TryGetValue(binding.ID, out int order) ? order : null;
+            int? next = layout?.Order;
             if (next == null && binding.AppliedOrder == null)
                 continue;
             binding.AppliedOrder = next;

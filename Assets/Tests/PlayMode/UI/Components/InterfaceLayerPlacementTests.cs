@@ -6,8 +6,11 @@ namespace Rebellion.Tests.UI.Components
     [TestFixture]
     public sealed class InterfaceLayerPlacementTests
     {
-        [Test]
-        public void Apply_ClonedRows_UseLocalBoundsAndKeepTheirAnchorsAfterReset()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Apply_ClonedRows_UseLocalBoundsAndKeepTheirAnchorsAfterReset(
+            bool cloneVisibleRow
+        )
         {
             GameObject root = new("Window", typeof(RectTransform));
             try
@@ -22,23 +25,24 @@ namespace Rebellion.Tests.UI.Components
                 template.anchoredPosition = new Vector2(3, 1);
                 template.sizeDelta = new Vector2(-20, -8);
 
-                template.gameObject.SetActive(false);
+                template.gameObject.SetActive(cloneVisibleRow);
                 var shared = new[]
                 {
-                    new InterfaceLayer { ID = "Row/Name", Order = 2 },
+                    new InterfaceLayer
+                    {
+                        ID = "Row/Name",
+                        Order = 2,
+                        X = 15,
+                        Width = 90,
+                    },
                 };
                 var faction = new[]
                 {
                     new InterfaceLayer
                     {
                         ID = "Row/Name",
-                        PositionOffset = new SourcePointLayout
-                        {
-                            X = 15,
-                            Y = 3,
-                            Width = 90,
-                            Height = 18,
-                        },
+                        Y = 3,
+                        Height = 18,
                     },
                 };
                 InterfaceLayerBinding.Apply(root, shared, faction);
@@ -51,20 +55,62 @@ namespace Rebellion.Tests.UI.Components
                 );
                 Assert.That(template.rect.size, Is.EqualTo(new Vector2(90, 18)));
                 Assert.That(copy.rect.size, Is.EqualTo(new Vector2(90, 18)));
-                var initialPosition = copy.anchoredPosition;
-                copy.anchoredPosition = new Vector2(initialPosition.x, 30);
-                Canvas.ForceUpdateCanvases();
-                Assert.That(copy.anchoredPosition.x, Is.EqualTo(initialPosition.x));
-                Assert.That(copy.anchoredPosition.y - initialPosition.y, Is.EqualTo(29));
-                InterfaceLayerBinding.Apply(root, shared);
+                var templateBinding = template.GetComponent<InterfaceLayerBinding>();
+                var copyBinding = copy.GetComponent<InterfaceLayerBinding>();
+                RectInt expected = new(15, 3, 90, 18);
+                Assert.That(templateBinding.GetLayoutRect(), Is.EqualTo(expected));
+                Assert.That(copyBinding.GetLayoutRect(), Is.EqualTo(expected));
+                InterfaceLayerBinding.Apply(root, null, restoreDefaults: true);
                 Assert.That(template.anchoredPosition, Is.EqualTo(new Vector2(3, 1)));
                 Assert.That(copy.anchorMax, Is.EqualTo(Vector2.one));
                 Assert.That(copy.sizeDelta, Is.EqualTo(new Vector2(-20, -8)));
-                Assert.That(copy.anchoredPosition, Is.EqualTo(new Vector2(3, 30)));
+                Assert.That(copy.anchoredPosition, Is.EqualTo(new Vector2(3, 1)));
             }
             finally
             {
                 Object.DestroyImmediate(root);
+            }
+        }
+
+        [Test]
+        public void Apply_WindowRelayoutAndFactionResize_PreserveTheSharedAxesAndRestoreTheLatestLayout()
+        {
+            GameObject window = new("Window", typeof(RectTransform));
+            try
+            {
+                var control = (RectTransform)Bind(window.transform, "Frame");
+                var binding = control.GetComponent<InterfaceLayerBinding>();
+                UILayout.SetSourceRect(control, 20, 10, 100, 50);
+                var shared = new[]
+                {
+                    new InterfaceLayer
+                    {
+                        ID = "Frame",
+                        X = 30,
+                        Width = 180,
+                    },
+                };
+                var faction = new[]
+                {
+                    new InterfaceLayer { ID = "Frame", Height = 40 },
+                };
+                InterfaceLayerBinding.Apply(window, shared, faction);
+                Assert.That(binding.GetLayoutRect(), Is.EqualTo(new RectInt(30, 10, 180, 40)));
+                UILayout.SetSourceRect(control, 30, 16, 110, 55);
+                Canvas.ForceUpdateCanvases();
+                Assert.That(binding.GetLayoutRect(), Is.EqualTo(new RectInt(30, 16, 180, 40)));
+                InterfaceLayerBinding.Apply(window, null, restoreDefaults: true);
+                Assert.That(binding.GetLayoutRect(), Is.EqualTo(new RectInt(30, 16, 110, 55)));
+                InterfaceLayerBinding.Apply(window, shared, faction);
+                UILayout.SetSourceRect(control, 43, 17, 111, 56);
+                InterfaceLayerBinding.Apply(window, shared, faction);
+                Assert.That(binding.GetLayoutRect(), Is.EqualTo(new RectInt(30, 17, 180, 40)));
+                InterfaceLayerBinding.Apply(window, null, restoreDefaults: true);
+                Assert.That(binding.GetLayoutRect(), Is.EqualTo(new RectInt(43, 17, 111, 56)));
+            }
+            finally
+            {
+                Object.DestroyImmediate(window);
             }
         }
 

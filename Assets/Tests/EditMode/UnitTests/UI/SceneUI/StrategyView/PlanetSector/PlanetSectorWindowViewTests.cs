@@ -64,7 +64,8 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.PlanetSector
             var layer = new InterfaceLayer
             {
                 ID = "PlanetSectorPlanet/PlanetImage",
-                PositionOffset = new SourcePointLayout { Width = 23, Height = 17 },
+                Width = 23,
+                Height = 17,
             };
             InterfaceLayerBinding.Apply(_rootObject, new[] { layer });
             _view.Render(

@@ -282,11 +282,19 @@ public sealed partial class ContentEditorFormView
     )
     {
         if (page.Key == ContentEditorMainMenuSettings.PageKey)
-            return mainMenuPreviewTemplate.CreateStill(
+        {
+            RectTransform menu = mainMenuPreviewTemplate.CreateStill(
                 parent,
                 media,
                 workingProject.Definition.MainMenuLayout
             );
+            InterfaceLayerBinding.Apply(
+                menu.gameObject,
+                workingProject.Definition.InterfaceLayers,
+                restoreDefaults: true
+            );
+            return menu;
+        }
 
         ContentPackEditorRecord themeRecord =
             page.RelatedRecords.FirstOrDefault(record =>
@@ -326,6 +334,12 @@ public sealed partial class ContentEditorFormView
             preview.ApplyWindowLayout(workingProject.Definition.PlanetSectorWindowLayout, media);
             preview.gameObject.SetActive(true);
             preview.Render(workingProject, sector, media, theme);
+            InterfaceLayerBinding.Apply(
+                surface.gameObject,
+                workingProject.Definition.InterfaceLayers,
+                theme.InterfaceLayers,
+                restoreDefaults: true
+            );
             return surface;
         }
         string category = page.Key switch

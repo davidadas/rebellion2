@@ -722,6 +722,7 @@ public static class UILayout
         rect.anchoredPosition = new Vector2(x, -y);
         rect.sizeDelta = new Vector2(width, height);
         rect.localScale = Vector3.one;
+        InterfaceLayerBinding.RecordSourceLayout(rect);
     }
 
     /// <summary>
@@ -737,6 +738,7 @@ public static class UILayout
         rect.pivot = new Vector2(0f, 1f);
         rect.anchoredPosition = new Vector2(x, -y);
         rect.localScale = Vector3.one;
+        InterfaceLayerBinding.RecordSourceLayout(rect, resized: false);
     }
 
     /// <summary>
@@ -752,6 +754,7 @@ public static class UILayout
         target.anchoredPosition = source.anchoredPosition;
         target.sizeDelta = source.sizeDelta;
         target.localScale = Vector3.one;
+        InterfaceLayerBinding.RecordSourceLayout(target);
     }
 
     /// <summary>
@@ -765,6 +768,7 @@ public static class UILayout
         rect.offsetMin = Vector2.zero;
         rect.offsetMax = Vector2.zero;
         rect.localScale = Vector3.one;
+        InterfaceLayerBinding.RecordSourceLayout(rect);
     }
 
     /// <summary>
@@ -788,6 +792,7 @@ public static class UILayout
         rect.offsetMin = new Vector2(left, -top - height);
         rect.offsetMax = new Vector2(-right, -top);
         rect.localScale = Vector3.one;
+        InterfaceLayerBinding.RecordSourceLayout(rect);
     }
 
     /// <summary>
@@ -811,6 +816,7 @@ public static class UILayout
         rect.offsetMin = new Vector2(left, bottom);
         rect.offsetMax = new Vector2(-right, bottom + height);
         rect.localScale = Vector3.one;
+        InterfaceLayerBinding.RecordSourceLayout(rect);
     }
 
     /// <summary>
@@ -834,6 +840,7 @@ public static class UILayout
         rect.offsetMin = new Vector2(left, bottom);
         rect.offsetMax = new Vector2(left + width, -top);
         rect.localScale = Vector3.one;
+        InterfaceLayerBinding.RecordSourceLayout(rect);
     }
 
     /// <summary>
@@ -857,6 +864,7 @@ public static class UILayout
         rect.offsetMin = new Vector2(-right - width, bottom);
         rect.offsetMax = new Vector2(-right, -top);
         rect.localScale = Vector3.one;
+        InterfaceLayerBinding.RecordSourceLayout(rect);
     }
 
     /// <summary>
@@ -881,6 +889,7 @@ public static class UILayout
         rect.anchoredPosition = new Vector2(-right, -top);
         rect.sizeDelta = new Vector2(width, height);
         rect.localScale = Vector3.one;
+        InterfaceLayerBinding.RecordSourceLayout(rect);
     }
 
     /// <summary>

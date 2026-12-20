@@ -324,7 +324,14 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Missions
             _view.ApplyLayout(new MissionCreateWindowLayout { TargetImageArea = area });
             _view.Render(data);
             _view.Render(data);
-            Assert.That(UILayout.GetSourceRect(image), Is.EqualTo(new RectInt(30, 90, 120, 60)));
+            var slot = new RectInt(30, 70, 120, 100);
+            RectInt expected = planet
+                ? new RectInt(30, 90, 120, 60)
+                : UILayout.GetFittedImageRect(
+                    new Vector2Int(_texture.width, _texture.height),
+                    slot
+                );
+            Assert.That(UILayout.GetSourceRect(image), Is.EqualTo(expected));
             Assert.That(
                 _view.LayoutRegions[nameof(MissionCreateWindowLayout.TargetImageArea)].Bounds,
                 Is.EqualTo(new RectInt(30, 70, 120, 100))
@@ -332,6 +339,44 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Missions
             _view.ApplyLayout(null);
             _view.Render(data);
             Assert.That(UILayout.GetSourceRect(image), Is.EqualTo(original));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Render_MovingTargetSlot_TranslatesItsArtworkWithoutResizing(bool planet)
+        {
+            var data = CreateRenderData(
+                MissionCreateWindowTab.Mission,
+                false,
+                Array.Empty<StrategyDropdownItemRenderData>(),
+                Array.Empty<MissionParticipantRowRenderData>(),
+                Array.Empty<MissionParticipantRowRenderData>(),
+                _texture,
+                planet
+            );
+            _view.Render(data);
+            RectTransform image = FindComponent<RawImage>("TargetPreviewImage").rectTransform;
+            RectInt before = UILayout.GetSourceRect(image);
+            RectInt slot = _view
+                .LayoutRegions[nameof(MissionCreateWindowLayout.TargetImageArea)]
+                .Bounds;
+            _view.ApplyLayout(
+                new MissionCreateWindowLayout
+                {
+                    TargetImageArea = new SourceRectLayout
+                    {
+                        X = slot.x + 4,
+                        Y = slot.y + 11,
+                        Width = slot.width,
+                        Height = slot.height,
+                    },
+                }
+            );
+            _view.Render(data);
+            Assert.That(
+                UILayout.GetSourceRect(image),
+                Is.EqualTo(new RectInt(before.position + new Vector2Int(4, 11), before.size))
+            );
         }
 
         [Test]

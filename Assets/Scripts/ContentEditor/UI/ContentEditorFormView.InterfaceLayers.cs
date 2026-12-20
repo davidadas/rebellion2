@@ -140,7 +140,7 @@ public sealed partial class ContentEditorFormView
     /// </summary>
     /// <param name="record">The pack or faction to edit.</param>
     /// <param name="binding">The rendered control and its authored identity.</param>
-    /// <returns>The horizontal offset, vertical offset, width, and height fields.</returns>
+    /// <returns>The parent-local X, Y, width, and height fields.</returns>
     private ContentPackEditorField[] GetLayerBoundsFields(
         ContentPackEditorRecord record,
         InterfaceLayerBinding binding
@@ -149,22 +149,23 @@ public sealed partial class ContentEditorFormView
         var (layer, attach) = GetInterfaceLayer(record, binding.ID);
         if (layerBounds.TryGetValue(layer, out var existing))
             return existing;
-        var placement = ContentEditorArtworkPlacement.CreatePoint(
-            record,
-            layer,
-            nameof(InterfaceLayer.PositionOffset),
-            attachOwner: attach,
-            size: Vector2Int.Max(
-                Vector2Int.one,
-                Vector2Int.RoundToInt(((RectTransform)binding.transform).rect.size)
-            )
-        );
+        RectInt rect = binding.GetLayoutRect();
+        ContentPackEditorField Field(string member, int value) =>
+            ContentPackEditorField.CreateOptional(
+                record,
+                layer,
+                member,
+                typeof(int),
+                attachOwner: attach,
+                containerTypeOverride: typeof(InterfaceLayer),
+                defaultValue: value.ToString(CultureInfo.InvariantCulture)
+            );
         ContentPackEditorField[] fields =
         {
-            placement.XField,
-            placement.YField,
-            placement.Size.XField,
-            placement.Size.YField,
+            Field(nameof(InterfaceLayer.X), rect.x),
+            Field(nameof(InterfaceLayer.Y), rect.y),
+            Field(nameof(InterfaceLayer.Width), Mathf.Max(1, rect.width)),
+            Field(nameof(InterfaceLayer.Height), Mathf.Max(1, rect.height)),
         };
         string[] names = binding.ID.Split('/');
         string caption = string.Join(

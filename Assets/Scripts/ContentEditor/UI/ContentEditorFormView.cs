@@ -1200,10 +1200,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// <param name="field">The authoring field.</param>
     private void HandleFieldChanged(ContentPackEditorField field)
     {
-        if (
-            field.ContainerType == typeof(InterfaceLayer)
-            || field.Container?.Parent?.Name == nameof(InterfaceLayer)
-        )
+        if (field.ContainerType == typeof(InterfaceLayer))
         {
             if (mainMenuPreview != null)
                 ApplyInterfaceLayerOverrides(mainMenuPreview.gameObject);

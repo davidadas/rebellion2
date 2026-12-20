@@ -14,13 +14,40 @@ public sealed class InterfaceLayer
 
     public int? Order { get; set; }
 
-    public SourcePointLayout PositionOffset { get; set; }
+    public int? X { get; set; }
+    public int? Y { get; set; }
+    public int? Width { get; set; }
+    public int? Height { get; set; }
 
     /// <summary>
     /// Keeps the inherited draw order when a mod changes only placement.
     /// </summary>
     /// <returns>Whether an order is specified.</returns>
     public bool ShouldSerializeOrder() => Order.HasValue;
+
+    /// <summary>
+    /// Keeps an inherited horizontal position implicit.
+    /// </summary>
+    /// <returns>Whether the control sets its own horizontal position.</returns>
+    public bool ShouldSerializeX() => X.HasValue;
+
+    /// <summary>
+    /// Keeps an inherited vertical position implicit.
+    /// </summary>
+    /// <returns>Whether the control sets its own vertical position.</returns>
+    public bool ShouldSerializeY() => Y.HasValue;
+
+    /// <summary>
+    /// Keeps an inherited width implicit.
+    /// </summary>
+    /// <returns>Whether the control sets its own width.</returns>
+    public bool ShouldSerializeWidth() => Width.HasValue;
+
+    /// <summary>
+    /// Keeps an inherited height implicit.
+    /// </summary>
+    /// <returns>Whether the control sets its own height.</returns>
+    public bool ShouldSerializeHeight() => Height.HasValue;
 }
 
 /// <summary>

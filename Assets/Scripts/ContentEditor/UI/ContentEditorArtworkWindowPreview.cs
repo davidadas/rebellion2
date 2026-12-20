@@ -641,6 +641,12 @@ public sealed class ContentEditorArtworkWindowPreview
             previewPanel,
             null
         );
+        InterfaceLayerBinding.Apply(
+            window.gameObject,
+            project.Definition.InterfaceLayers,
+            theme?.InterfaceLayers,
+            restoreDefaults: true
+        );
         return window;
     }
 

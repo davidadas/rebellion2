@@ -765,7 +765,7 @@ public sealed class MissionCreateWindowView
         if (targetTexture != null)
         {
             RectInt slot = GetTargetImageSlot();
-            if (showingPlanetTarget || targetImageArea != null)
+            if (showingPlanetTarget)
             {
                 UILayout.SetCroppedImage(
                     targetPreviewImage,

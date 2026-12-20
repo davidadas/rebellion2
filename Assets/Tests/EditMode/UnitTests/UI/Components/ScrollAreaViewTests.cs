@@ -161,18 +161,15 @@ namespace Rebellion.Tests.UI.Components
                     new InterfaceLayer
                     {
                         ID = layer.ID,
-                        PositionOffset = new SourcePointLayout
-                        {
-                            X = 5,
-                            Y = 7,
-                            Width = 152,
-                            Height = 72,
-                        },
+                        X = 5,
+                        Y = 7,
+                        Width = 152,
+                        Height = 72,
                     },
                 }
             );
             Canvas.ForceUpdateCanvases();
-            Assert.That(UILayout.GetSourceRect(rect), Is.EqualTo(new RectInt(12, 15, 152, 72)));
+            Assert.That(UILayout.GetSourceRect(rect), Is.EqualTo(new RectInt(5, 7, 152, 72)));
             Assert.That(
                 UILayout.GetSourceRect(_viewportRoot).size,
                 Is.EqualTo(new Vector2Int(140, 70))

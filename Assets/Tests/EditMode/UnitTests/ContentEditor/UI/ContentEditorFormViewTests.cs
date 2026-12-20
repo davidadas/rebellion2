@@ -3959,7 +3959,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                     Assert.That(
                         caption.GetPreferredValues().x,
                         Is.LessThanOrEqualTo(caption.rectTransform.rect.width + 1),
-                        $"{width} × {height}: {caption.text}"
+                        $"{width} Ãƒâ€” {height}: {caption.text}"
                     );
                 }
             }
@@ -5288,6 +5288,37 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(missing, Is.Empty, string.Join("\n", missing));
         }
 
+        [Test]
+        public void Render_InterfaceDrag_AfterTheWindowMovesTheControl_UsesItsVisiblePosition()
+        {
+            var page = ConfigureInterfaceWindow(
+                ContentEditorContentSections.CombatResultsCategory,
+                new XElement(
+                    "BattleAlert",
+                    new XElement(
+                        "ResultFrameImagePath",
+                        "Pack/Factions/Alliance/Strategy/Messages/Images/advice"
+                    )
+                )
+            );
+            SelectPage(page);
+            var panel = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(item => item.name == "InterfacePanel");
+            panel.value = panel.options.FindIndex(option => option.text == "Fleet losses");
+            var target = view.GetComponentInChildren<BattleAlertWindowView>()
+                .GetComponentsInChildren<ContentEditorArtworkEditTarget>()
+                .Single(control => control.name == "ResultFleetDestroyedHeaderTextField");
+            var rect = (RectTransform)target.transform;
+            UILayout.SetSourceRect(rect, 47, 12, 60, 18);
+            Assert.That(target.BeginMove(), Is.True);
+            var changes = target.CompleteMove(new Vector2Int(3, 0));
+            Assert.That(
+                changes.Select(change => change.Field.MemberName),
+                Is.EqualTo(new[] { "X" })
+            );
+            Assert.That(changes.Single().Value, Is.EqualTo(50));
+        }
+
         [TestCase(
             ContentEditorContentSections.MissionCreateCategory,
             "MissionCreate",
@@ -5354,7 +5385,10 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(theme.Catalog.Document.Text, Is.EqualTo(before));
             var fields = view.GetComponentsInChildren<ContentEditorFieldView>()
                 .Select(control => control.Field)
-                .Where(field => field?.ContainerType == typeof(SourcePointLayout))
+                .Where(field =>
+                    field?.ContainerType == typeof(InterfaceLayer)
+                    && field.MemberName != nameof(InterfaceLayer.Order)
+                )
                 .ToArray();
             Assert.That(
                 fields.Select(field => field.MemberName),
@@ -5374,8 +5408,10 @@ namespace Rebellion.Tests.ContentEditor.UI
             var layer = ContentEditorPresentation
                 .GetFactionTheme(saved)
                 .InterfaceLayers.Single(entry => entry.ID == id);
-            Assert.That(layer.PositionOffset.X, Is.EqualTo(12));
-            Assert.That(layer.PositionOffset.Width, Is.EqualTo(37));
+            Assert.That(layer.X, Is.EqualTo(12));
+            Assert.That(layer.Y, Is.Null);
+            Assert.That(layer.Height, Is.Null);
+            Assert.That(layer.Width, Is.EqualTo(37));
             Assert.That(layer.Order, Is.Null);
         }
 
@@ -7443,6 +7479,49 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .GetComponentsInChildren<RawImage>()
                 .Single(image => image.name == "FrameImage");
             Assert.That(frame.texture, Is.SameAs(assets.GetTexture(resultFrame)));
+        }
+
+        [Test]
+        public void CreateInterfaceThumbnail_FactionMovesMissionCheckbox_UsesItsSavedPosition()
+        {
+            var page = ConfigureInterfaceWindow(
+                ContentEditorContentSections.MissionCreateCategory,
+                new XElement(
+                    "MissionCreate",
+                    new XElement(
+                        "TitleImagePath",
+                        "Pack/Factions/Alliance/Strategy/Messages/Images/advice"
+                    )
+                )
+            );
+            const string id =
+                "MissionCreateWindow/MissionSelection/MissionOddsCheckbox/CheckboxFrameImage";
+            var theme = page.RelatedRecords.First(record =>
+                !FactionThemes.IsNeutral(
+                    record.Element.Element(nameof(FactionTheme.FactionInstanceID))?.Value
+                )
+            );
+            XElement layers = theme.Element.Element(nameof(FactionTheme.InterfaceLayers));
+            if (layers == null)
+                theme.Element.Add(layers = new XElement(nameof(FactionTheme.InterfaceLayers)));
+            layers.Add(
+                new XElement(
+                    nameof(InterfaceLayer),
+                    new XAttribute("ID", id),
+                    new XElement("X", 21)
+                )
+            );
+            RectTransform thumbnail = view.CreateInterfaceThumbnail(
+                page,
+                canvas.transform,
+                project,
+                assets
+            );
+            Canvas.ForceUpdateCanvases();
+            InterfaceLayerBinding checkbox = thumbnail
+                .GetComponentsInChildren<InterfaceLayerBinding>()
+                .Single(binding => binding.ID == id);
+            Assert.That(checkbox.GetLayoutRect().x, Is.EqualTo(21));
         }
 
         [Test]
@@ -10004,7 +10083,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                     image.name.EndsWith("Output-DisplayImagePath-Backing", StringComparison.Ordinal)
                 );
             TMP_Text caption = card.GetComponentsInChildren<TMP_Text>()
-                .Single(label => label.text == "Display (360 × 360)");
+                .Single(label => label.text == "Display (360 Ãƒâ€” 360)");
 
             Assert.AreEqual(
                 UILayout.GetSourceRect(preview.rectTransform).x,
@@ -10243,7 +10322,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.IsNotNull(background.texture);
             Assert.IsTrue(
                 view.GetComponentsInChildren<TMP_Text>()
-                    .Any(label => label.text == "Small display (297 × 113)")
+                    .Any(label => label.text == "Small display (297 Ãƒâ€” 113)")
             );
             Assert.IsTrue(
                 view.GetComponentsInChildren<TMP_Text>()
@@ -12004,7 +12083,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             ContentEditorFieldView fleetIcon =
                 view.GetComponentsInChildren<ContentEditorFieldView>()
                     .Single(field => field.Field.MemberName == "FleetListIconImagePath");
-            Assert.AreEqual("Fleet list icon image (297 × 113)", fleetIcon.Field.Caption);
+            Assert.AreEqual("Fleet list icon image (297 Ãƒâ€” 113)", fleetIcon.Field.Caption);
             Assert.IsNull(view.GetComponentInChildren<ContentEditorSectorPreview>());
             FleetWindowView fleetWindow = view.GetComponentInChildren<FleetWindowView>();
             Assert.IsNotNull(fleetWindow);

@@ -422,6 +422,7 @@ public sealed class ContentEditorArtworkEditTarget
                     )
                     .ToArray();
         dragTarget = target ?? (RectTransform)transform;
+        var layer = dragTarget.GetComponent<InterfaceLayerBinding>();
         visibleSizeOrigin = Vector2Int.RoundToInt(dragTarget.rect.size);
         List<Vector2Int> origins = new(dragPlacements.Count);
         foreach (ContentEditorArtworkPlacement placement in dragPlacements)
@@ -429,6 +430,11 @@ public sealed class ContentEditorArtworkEditTarget
             if (placement == dimensions)
             {
                 origins.Add(visibleSizeOrigin);
+                continue;
+            }
+            if (positionsUseTopLeft && layer != null && placements.Contains(placement))
+            {
+                origins.Add(layer.GetLayoutRect().position);
                 continue;
             }
             if (
@@ -455,7 +461,7 @@ public sealed class ContentEditorArtworkEditTarget
         previewDelta = Vector2Int.zero;
         previewAspectLocked = false;
         moving = true;
-        draggedLayer = dragTarget.GetComponent<InterfaceLayerBinding>();
+        draggedLayer = layer;
         draggedLayer?.SetPreviewDragging(true);
         return true;
     }
@@ -510,9 +516,9 @@ public sealed class ContentEditorArtworkEditTarget
                     !placements.Contains(placement) ? Vector2Int.Max(Vector2Int.one - origin, size)
                     : positionsUseTopLeft ? position
                     : GetAnchorOffset(position, size);
-                if (resizeEdges == Vector2Int.zero || offset.x != 0)
+                if (offset.x != 0 || resizeEdges == Vector2Int.zero && !positionsUseTopLeft)
                     AddPlacementChange(changes, placement.XField, checked(origin.x + offset.x));
-                if (resizeEdges == Vector2Int.zero || offset.y != 0)
+                if (offset.y != 0 || resizeEdges == Vector2Int.zero && !positionsUseTopLeft)
                     AddPlacementChange(changes, placement.YField, checked(origin.y + offset.y));
             }
         }
