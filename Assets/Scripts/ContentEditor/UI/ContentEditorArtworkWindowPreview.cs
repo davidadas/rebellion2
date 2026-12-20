@@ -2058,7 +2058,7 @@ public sealed class ContentEditorArtworkWindowPreview
         Camera camera = eventData.pressEventCamera ?? eventData.enterEventCamera;
         Vector2 position = fromPress ? eventData.pressPosition : eventData.position;
         bool inPopup =
-            popupArea != null
+            popupArea
             && popupArea.isActiveAndEnabled
             && popupArea.ContainsScreenPoint(position, camera);
         bool overRows =
