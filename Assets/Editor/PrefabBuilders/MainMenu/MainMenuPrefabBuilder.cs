@@ -298,7 +298,7 @@ public static class MainMenuPrefabBuilder
         FillParent(pull.rectTransform);
         pull.uvRect = LeverRegion(1432, 812, 1592, 972);
         MainMenuLever lever = exit.gameObject.AddComponent<MainMenuLever>();
-        lever.Configure(rig.transform.Find("Exit/Handle"), plate.gameObject, 290f);
+        lever.Configure(rig.transform.Find("Exit/Handle"), plate.gameObject, 900f);
 
         MainMenuView view = world.GetComponentInChildren<MainMenuView>(true);
         if (view != null)
@@ -353,6 +353,7 @@ public static class MainMenuPrefabBuilder
             ("VictoryConditionControl", "Victory condition", "Citadel", "Headquarters crosshair"),
             ("VictoryConditionText", "Victory label", null, null),
         };
+        Image cockpit = FindDeep(viewport, "Cockpit").GetComponent<Image>();
         Animator lights = viewport.Find("CockpitLights").GetComponent<Animator>();
         MainMenuArtwork artwork = viewport.gameObject.AddComponent<MainMenuArtwork>();
         artwork.Configure(
@@ -391,12 +392,24 @@ public static class MainMenuPrefabBuilder
                     );
                 })
                 .ToArray(),
-            FindDeep(viewport, "Cockpit").GetComponent<Image>(),
+            cockpit,
             lights,
             FindDeep(viewport, "GalaxySizeLever").GetComponent<MainMenuLever>(),
             _faces.Select(face => (RectTransform)FindDeep(viewport, face.ButtonName)).ToArray()
         );
         InterfaceLayerPrefabBuilder.BindChildren(viewport, "MainMenu");
+
+        // Capture the pack's layer IDs and draw orders before moving the covers onto the panel.
+        foreach (MainMenuArtwork.Control control in artwork.Controls)
+        {
+            if (control.BakedBacking == null)
+                continue;
+            Rect crop = ((RawImage)control.Graphic).uvRect;
+            RectTransform backing = control.BakedBacking.rectTransform;
+            backing.SetParent(cockpit.rectTransform, false);
+            backing.SetAsFirstSibling();
+            SetAnchoredRect(backing, crop.min, crop.max);
+        }
     }
 
     /// <summary>
@@ -454,12 +467,6 @@ public static class MainMenuPrefabBuilder
 
         Image backing = NewChild(target.name + "Backing", group, typeof(Image))
             .GetComponent<Image>();
-        SetAnchoredRect(
-            backing.rectTransform,
-            target.anchorMin,
-            target.anchorMax,
-            target.sizeDelta
-        );
         backing.rectTransform.SetAsFirstSibling();
         backing.color = Color.black;
         backing.raycastTarget = false;

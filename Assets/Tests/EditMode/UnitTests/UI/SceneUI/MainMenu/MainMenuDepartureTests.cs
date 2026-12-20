@@ -51,6 +51,133 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu
             PrefabUtility.UnloadPrefabContents(_root);
         }
 
+        [TestCase("FNEMP1")]
+        [TestCase("FNALL1")]
+        public void Begin_FactionSelected_LeavesOnlyBlankScreensAndHardware(string id)
+        {
+            Transform panel = _viewport.Find("MainMenuControls");
+            _view.RenderVictoryCondition(GameVictoryCondition.Headquarters);
+            var backings = _viewport
+                .GetComponent<MainMenuArtwork>()
+                .Controls.Where(control => control.BakedBacking != null)
+                .Select(control => control.BakedBacking)
+                .ToArray();
+
+            _departure.Begin(_view.GetFactionButton(id));
+
+            Assert.AreEqual(3, backings.Length);
+            Assert.IsTrue(backings.All(backing => backing.enabled));
+            Assert.IsFalse(
+                panel
+                    .GetComponentsInChildren<Graphic>(true)
+                    .Any(graphic =>
+                        graphic.enabled && graphic.GetComponentInParent<MainMenuLever>(true) == null
+                    )
+            );
+            Assert.IsTrue(
+                panel.Find("ExitButton/ExitPlate/Handle").GetComponent<RawImage>().enabled
+            );
+            Assert.IsTrue(panel.Find("GalaxySizeLever/Handle").GetComponent<RawImage>().enabled);
+            Assert.IsTrue(_viewport.Find("CockpitLights/ScreenGlass").gameObject.activeSelf);
+        }
+
+        [Test]
+        public void Begin_MovedAndResizedCockpit_CoversEachEmbeddedGalaxy()
+        {
+            MainMenuArtwork artwork = _viewport.GetComponent<MainMenuArtwork>();
+            RectTransform cockpit = artwork
+                .Controls.Single(control => control.ID == "Cockpit")
+                .Target;
+            artwork.Prepare(
+                new MainMenuLayout
+                {
+                    Controls = new()
+                    {
+                        new MainMenuControlLayout
+                        {
+                            ID = "Cockpit",
+                            X = 240,
+                            Y = 30,
+                            Size = new MainMenuControlSize { Width = 1920, Height = 1080 },
+                        },
+                    },
+                }
+            );
+
+            _departure.Begin(_view.GetFactionButton("FNEMP1"));
+
+            foreach (var galaxy in artwork.Controls.Where(control => control.BakedBacking != null))
+            {
+                Rect crop = ((RawImage)galaxy.Graphic).uvRect;
+                RectTransform backing = galaxy.BakedBacking.rectTransform;
+                Assert.IsTrue(galaxy.BakedBacking.enabled);
+                Vector3 min = cockpit.TransformPoint(
+                    Rect.NormalizedToPoint(cockpit.rect, crop.min)
+                );
+                Vector3 max = cockpit.TransformPoint(
+                    Rect.NormalizedToPoint(cockpit.rect, crop.max)
+                );
+                Assert.Less(Vector3.Distance(min, backing.TransformPoint(backing.rect.min)), 0.01f);
+                Assert.Less(Vector3.Distance(max, backing.TransformPoint(backing.rect.max)), 0.01f);
+            }
+        }
+
+        [Test]
+        public void Begin_CustomCockpit_DoesNotCoverReplacementArtwork()
+        {
+            MainMenuArtwork artwork = _viewport.GetComponent<MainMenuArtwork>();
+            artwork.Prepare(
+                new MainMenuLayout
+                {
+                    Controls = new()
+                    {
+                        new MainMenuControlLayout { ID = "Cockpit", ImagePath = "Pack/Deck" },
+                    },
+                }
+            );
+
+            _departure.Begin(_view.GetFactionButton("FNALL1"));
+
+            Assert.IsFalse(artwork.Controls.Any(control => control.BakedBacking?.enabled == true));
+        }
+
+        [Test]
+        public void Advance_LayoutChangesDuringFlight_KeepsGalaxyScreenBlank()
+        {
+            var galaxy = _viewport
+                .GetComponent<MainMenuArtwork>()
+                .Controls.First(control => control.BakedBacking != null);
+            _departure.Begin(_view.GetFactionButton("FNEMP1"));
+
+            galaxy.Resize(90f, 50f);
+            _departure.Advance(1f);
+
+            Assert.IsTrue(galaxy.BakedBacking.enabled);
+            Assert.IsFalse(galaxy.Graphic.enabled);
+        }
+
+        [Test]
+        public void Restore_InterruptedDeparture_RestoresOnlyPreviouslyVisibleArtwork()
+        {
+            var galaxy = _viewport
+                .GetComponent<MainMenuArtwork>()
+                .Controls.First(control => control.BakedBacking != null);
+            galaxy.Move(new Vector2(8f, 0f));
+            Graphic[] visible = _viewport
+                .GetComponentsInChildren<Graphic>(true)
+                .Where(graphic => graphic.enabled)
+                .ToArray();
+
+            _departure.Begin(_view.GetFactionButton("FNALL1"));
+            _departure.Advance(1f);
+            _departure.Restore();
+
+            CollectionAssert.AreEquivalent(
+                visible,
+                _viewport.GetComponentsInChildren<Graphic>(true).Where(graphic => graphic.enabled)
+            );
+        }
+
         [TestCase("FNEMP1", -1f)]
         [TestCase("FNALL1", 1f)]
         public void Advance_FactionButton_BanksAndTravelsTowardSelectedSide(string id, float side)

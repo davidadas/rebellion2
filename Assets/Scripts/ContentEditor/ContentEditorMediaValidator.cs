@@ -11,6 +11,29 @@ using UnityEngine.Video;
 internal static class ContentEditorMediaValidator
 {
     /// <summary>
+    /// Checks the selected file against the exit control's animation grid before it is used.
+    /// </summary>
+    /// <param name="path">The local path of the animation sheet.</param>
+    internal static void ValidateExitAnimation(string path)
+    {
+        var sheet = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+        try
+        {
+            if (!ImageConversion.LoadImage(sheet, File.ReadAllBytes(path), true))
+                throw new ArgumentException("The exit animation sheet could not be decoded.");
+            MainMenuExitPresentation.ValidateAnimationSheet(sheet);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            throw new ArgumentException("The exit animation sheet could not be read.", exception);
+        }
+        finally
+        {
+            DestroyTemporary(sheet);
+        }
+    }
+
+    /// <summary>
     /// Loads one referenced asset and releases all temporary decoder resources.
     /// </summary>
     /// <param name="resolver">The project's content layers.</param>
@@ -128,7 +151,7 @@ internal static class ContentEditorMediaValidator
         }
         finally
         {
-            DestroyHost(host);
+            DestroyTemporary(host);
         }
     }
 
@@ -170,19 +193,19 @@ internal static class ContentEditorMediaValidator
         }
         finally
         {
-            DestroyHost(host);
+            DestroyTemporary(host);
         }
     }
 
     /// <summary>
-    /// Releases a temporary decoder host in either the running tool or Unity's edit-mode tests.
+    /// Releases a temporary decoder or texture in the running tool and in edit mode.
     /// </summary>
-    /// <param name="host">The exclusively owned temporary hierarchy.</param>
-    private static void DestroyHost(GameObject host)
+    /// <param name="resource">The temporary object owned by the validator.</param>
+    private static void DestroyTemporary(UnityEngine.Object resource)
     {
         if (Application.isPlaying)
-            UnityEngine.Object.Destroy(host);
+            UnityEngine.Object.Destroy(resource);
         else
-            UnityEngine.Object.DestroyImmediate(host);
+            UnityEngine.Object.DestroyImmediate(resource);
     }
 }

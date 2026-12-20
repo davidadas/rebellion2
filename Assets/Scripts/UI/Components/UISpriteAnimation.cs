@@ -169,6 +169,30 @@ public sealed class UISpriteAnimation
     }
 
     /// <summary>
+    /// Checks the sheet grid and returns its frame dimensions without allocating sprites.
+    /// </summary>
+    /// <param name="sheet">The source sprite sheet.</param>
+    /// <param name="frameCount">The number of animation frames.</param>
+    /// <param name="columns">The number of frames per row.</param>
+    /// <returns>The width and height of one frame in pixels.</returns>
+    internal static (int Width, int Height) GetFrameSize(
+        Texture2D sheet,
+        int frameCount,
+        int columns
+    )
+    {
+        int rows = (frameCount - 1) / columns + 1;
+        if (sheet.width % columns != 0 || sheet.height % rows != 0)
+        {
+            throw new ArgumentException(
+                $"Animation sheet {sheet.width}x{sheet.height} cannot be divided into {columns} columns and {rows} rows."
+            );
+        }
+
+        return (sheet.width / columns, sheet.height / rows);
+    }
+
+    /// <summary>
     /// Creates ordered sprite views into one evenly divided animation texture.
     /// </summary>
     /// <param name="sheet">The source sprite-sheet texture.</param>
@@ -177,17 +201,7 @@ public sealed class UISpriteAnimation
     /// <returns>The generated frames in row order from the top left.</returns>
     private static Sprite[] CreateFrames(Texture2D sheet, int frameCount, int columns)
     {
-        int rows = (frameCount - 1) / columns + 1;
-        if (sheet.width % columns != 0 || sheet.height % rows != 0)
-        {
-            throw new ArgumentException(
-                $"Animation sheet {sheet.width}x{sheet.height} cannot be divided into {columns} columns and {rows} rows.",
-                nameof(sheet)
-            );
-        }
-
-        int frameWidth = sheet.width / columns;
-        int frameHeight = sheet.height / rows;
+        (int frameWidth, int frameHeight) = GetFrameSize(sheet, frameCount, columns);
         var sprites = new Sprite[frameCount];
         for (int index = 0; index < frameCount; index++)
         {

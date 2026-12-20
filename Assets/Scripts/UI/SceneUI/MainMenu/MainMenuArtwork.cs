@@ -29,6 +29,7 @@ public sealed class MainMenuArtwork : UIBehaviour
     [SerializeField]
     private MainMenuLever galaxyLever;
 
+    private readonly List<Graphic> hiddenGraphics = new();
     private MainMenuLayout layout;
     private bool applyLayoutPositions;
 
@@ -85,11 +86,43 @@ public sealed class MainMenuArtwork : UIBehaviour
         galaxyLever.gameObject.SetActive(stockPanel);
         foreach (Control control in controls)
         {
-            string path = layout?.FindControl(control.ID)?.ModelPath;
-            if (control.Model != null && !string.IsNullOrWhiteSpace(path))
-                control.Model.SetAddress(path, normalize: true);
+            MainMenuControlLayout entry = layout?.FindControl(control.ID);
+            if (control.Model != null && !string.IsNullOrWhiteSpace(entry?.ModelPath))
+                control.Model.SetAddress(entry.ModelPath, normalize: true);
+            if (control.BakedBacking != null)
+                control.ConfigureMonitor(stockPanel, !string.IsNullOrWhiteSpace(entry?.ImagePath));
         }
         ApplyPositions();
+    }
+
+    /// <summary>
+    /// Clears the cockpit displays for flight without disturbing toggle groups or the levers.
+    /// </summary>
+    /// <param name="panel">The shared panel containing the faction buttons and menu controls.</param>
+    internal void BlankScreens(Transform panel)
+    {
+        panel.GetComponentsInChildren(true, hiddenGraphics);
+        hiddenGraphics.RemoveAll(graphic =>
+            !graphic.enabled || graphic.GetComponentInParent<MainMenuLever>(true) != null
+        );
+        foreach (Graphic graphic in hiddenGraphics)
+            graphic.enabled = false;
+        foreach (Control control in controls)
+            if (control.BakedBacking != null)
+                control.SetBlanked(true);
+    }
+
+    /// <summary>
+    /// Restores the visible controls and each galaxy display's configured artwork.
+    /// </summary>
+    internal void RestoreScreens()
+    {
+        foreach (Graphic graphic in hiddenGraphics)
+            graphic.enabled = true;
+        hiddenGraphics.Clear();
+        foreach (Control control in controls)
+            if (control.BakedBacking != null)
+                control.SetBlanked(false);
     }
 
     /// <summary>
@@ -116,13 +149,11 @@ public sealed class MainMenuArtwork : UIBehaviour
             {
                 RawImage graphic = (RawImage)control.Graphic;
                 graphic.texture = cockpitTexture;
-                bool replaced = !string.IsNullOrWhiteSpace(path);
-                if (replaced)
+                if (!string.IsNullOrWhiteSpace(path))
                 {
                     graphic.texture = ContentBindings.RequireTexture(assets, path);
                     graphic.uvRect = new Rect(0f, 0f, 1f, 1f);
                 }
-                control.SetBakedReplacement(replaced);
             }
             else if (!string.IsNullOrWhiteSpace(path))
             {
@@ -241,7 +272,9 @@ public sealed class MainMenuArtwork : UIBehaviour
         private Vector2? authoredPosition;
         private Vector2? authoredSelectionPosition;
         private Vector2 positionOffset;
+        private bool customCockpit;
         private bool replacesBakedImage;
+        private bool blanked;
         private bool resized;
 
         public string ID => target.name;
@@ -332,25 +365,37 @@ public sealed class MainMenuArtwork : UIBehaviour
         }
 
         /// <summary>
-        /// Shows the replacement layer even when the monitor retains its original position.
+        /// Only the stock panel has embedded galaxy artwork that needs a backing.
         /// </summary>
+        /// <param name="stockPanel">Whether the cockpit uses the stock panel.</param>
         /// <param name="replaced">Whether the pack supplied its own galaxy image.</param>
-        public void SetBakedReplacement(bool replaced)
+        internal void ConfigureMonitor(bool stockPanel, bool replaced)
         {
+            customCockpit = !stockPanel;
             replacesBakedImage = replaced;
             UpdateBakedVisibility();
         }
 
         /// <summary>
-        /// Covers the original baked monitor whenever its independent artwork is used.
+        /// Keeps the fixed screen covered even if the layout changes during flight.
+        /// </summary>
+        /// <param name="value">Whether to hide both the embedded and replacement galaxy images.</param>
+        internal void SetBlanked(bool value)
+        {
+            blanked = value;
+            UpdateBakedVisibility();
+        }
+
+        /// <summary>
+        /// Covers the embedded galaxy whenever it is blanked or displayed independently.
         /// </summary>
         private void UpdateBakedVisibility()
         {
             if (bakedBacking == null)
                 return;
             bool showArtwork = replacesBakedImage || resized || positionOffset != Vector2.zero;
-            bakedBacking.enabled = showArtwork;
-            graphic.enabled = showArtwork;
+            bakedBacking.enabled = !customCockpit && (blanked || showArtwork);
+            graphic.enabled = !blanked && showArtwork;
         }
     }
 }

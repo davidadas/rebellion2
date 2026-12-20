@@ -2423,31 +2423,119 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
-        public void Render_MainMenuExitArtwork_ExposesStaticAnimatedAndPressedArtwork()
+        public void Render_DefaultExit_ShowsOnlyThe3DLever()
         {
-            ContentEditorNavigation navigation = new();
-            navigation.Render(project.GetCatalogs());
-            SelectPage(navigation.Find(ContentEditorMainMenuSettings.PageKey));
+            SelectMainMenu();
+            ContentEditorFieldView field = ExitImageFields().Single();
 
-            ContentPackEditorField[] images = view.GetComponentsInChildren<ContentEditorFieldView>()
-                .Select(control => control.Field)
-                .Where(field =>
-                    field?.MediaType == ContentPackEditorMediaType.Image
-                    && (string)field.Container.Attribute("ID") == "ExitButton"
+            Assert.AreEqual(nameof(MainMenuControlLayout.ImagePath), field.Field.MemberName);
+            Assert.AreEqual(
+                "3D lever",
+                field
+                    .GetComponentsInChildren<TMP_Text>()
+                    .Single(label => label.name == "SelectedMedia")
+                    .text
+            );
+        }
+
+        [TestCase("Image...", nameof(MainMenuControlLayout.ImagePath))]
+        [TestCase("Animation sheet...", nameof(MainMenuControlLayout.AnimationImagePath))]
+        public void Render_ExitPicker_ImportsTheChosenReplacement(string choice, string member)
+        {
+            SelectMainMenu();
+            ContentPackEditorField requested = null;
+            view.ImportRequested += field => requested = field;
+
+            ChooseExitArtwork(choice);
+
+            Assert.AreEqual(member, requested.MemberName);
+            Assert.AreEqual("ExitButton", (string)requested.Container.Attribute("ID"));
+        }
+
+        [TestCase("Image...", "Animation sheet...")]
+        [TestCase("Animation sheet...", "Image...")]
+        public void Render_ExitArtworkTypeChanged_KeepsPressedImageAndSupportsUndo(
+            string initial,
+            string replacement
+        )
+        {
+            const string image = "Application/MainMenu/UI/ui_mainmenu_multiplayer_icon";
+            const string animation = "Application/MainMenu/UI/ui_mainmenu_exit_animation";
+            const string pressed = "Application/MainMenu/UI/ui_mainmenu_exit_pressed";
+            SelectMainMenu();
+            view.ImportRequested += field =>
+                project.SetField(
+                    field,
+                    field.MemberName == "AnimationImagePath" ? animation : image
+                );
+            ChooseExitArtwork(initial);
+            SelectMainMenu();
+            project.SetField(
+                ExitImageFields().Single(item => item.Field.MemberName == "PressedImagePath").Field,
+                pressed
+            );
+            SelectMainMenu();
+
+            ChooseExitArtwork(replacement);
+            SelectMainMenu();
+
+            MainMenuControlLayout exit = project.Definition.MainMenuLayout.FindControl(
+                "ExitButton"
+            );
+            Assert.AreEqual(replacement == "Image..." ? image : null, exit.ImagePath);
+            Assert.AreEqual(
+                replacement == "Animation sheet..." ? animation : null,
+                exit.AnimationImagePath
+            );
+            Assert.AreEqual(pressed, exit.PressedImagePath);
+            CollectionAssert.AreEquivalent(
+                new[] { replacement == "Image..." ? image : animation, pressed },
+                ExitImageFields().Select(item => item.Field.Value)
+            );
+            Assert.IsTrue(project.Undo());
+            SelectMainMenu();
+            exit = project.Definition.MainMenuLayout.FindControl("ExitButton");
+            Assert.AreEqual(initial == "Image..." ? image : null, exit.ImagePath);
+            Assert.AreEqual(
+                initial == "Animation sheet..." ? animation : null,
+                exit.AnimationImagePath
+            );
+            CollectionAssert.AreEquivalent(
+                new[] { initial == "Image..." ? image : animation, pressed },
+                ExitImageFields().Select(item => item.Field.Value)
+            );
+        }
+
+        [Test]
+        public void Render_ExitOverrides_RestoresTheLeverInOneUndoableEdit()
+        {
+            SelectMainMenu();
+            project.SetField(
+                ExitImageFields().Single().Field,
+                "Application/MainMenu/UI/ui_mainmenu_multiplayer_icon"
+            );
+            SelectMainMenu();
+            ContentPackEditorField pressed = ExitImageFields()
+                .Single(item =>
+                    item.Field.MemberName == nameof(MainMenuControlLayout.PressedImagePath)
                 )
-                .ToArray();
+                .Field;
+            project.SetField(pressed, "Application/MainMenu/UI/ui_mainmenu_exit_pressed");
+            SelectMainMenu();
 
+            ChooseExitArtwork("Use 3D lever");
+            SelectMainMenu();
+
+            Assert.IsEmpty(ExitImageFields().Single().Field.Value);
+            Assert.IsTrue(project.Undo());
+            SelectMainMenu();
             CollectionAssert.AreEquivalent(
                 new[]
                 {
-                    nameof(MainMenuControlLayout.ImagePath),
-                    nameof(MainMenuControlLayout.AnimationImagePath),
-                    nameof(MainMenuControlLayout.PressedImagePath),
+                    "Application/MainMenu/UI/ui_mainmenu_multiplayer_icon",
+                    "Application/MainMenu/UI/ui_mainmenu_exit_pressed",
                 },
-                images.Select(field => field.MemberName)
-            );
-            Assert.IsFalse(
-                images.Single(field => field.MemberName == "AnimationImagePath").IsMediaDirectory
+                ExitImageFields().Select(item => item.Field.Value)
             );
         }
 
@@ -2470,23 +2558,49 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
-        public void Render_MainMenuDefaultLeverArtwork_ShowsBothBuiltInTextures()
+        public void Render_DefaultExit_UsesTheMountedHandleForItsThumbnail()
         {
-            ContentEditorNavigation navigation = new();
-            navigation.Render(project.GetCatalogs());
-            SelectPage(navigation.Find(ContentEditorMainMenuSettings.PageKey));
+            SelectMainMenu();
+            ContentEditorMainMenuPreview preview =
+                view.GetComponentInChildren<ContentEditorMainMenuPreview>();
+            RawImage handle = preview
+                .EditableControls.Single(item => item.ID == "ExitButton")
+                .Target.Find("ExitPlate/Handle")
+                .GetComponent<RawImage>();
+            RawImage thumbnail = MenuThumbnail("ExitButton").GetComponent<RawImage>();
 
-            Texture[] thumbnails = view.GetComponentsInChildren<RawImage>()
-                .Select(image => image.texture)
-                .ToArray();
-            CollectionAssert.Contains(
-                thumbnails,
-                assets.GetTexture("Application/MainMenu/UI/ui_mainmenu_exit_animation")
+            Assert.IsInstanceOf<RenderTexture>(handle.texture);
+            Assert.AreSame(handle.texture, thumbnail.texture);
+            Assert.AreEqual(handle.uvRect, thumbnail.uvRect);
+        }
+
+        [Test]
+        public void Render_DefaultExitThumbnail_OffersBothReplacementTypes()
+        {
+            SelectMainMenu();
+            ContentEditorMenuCommand[] choices = null;
+            view.ArtworkMenuRequested += (_, commands) => choices = commands;
+
+            MenuThumbnail("ExitButton")
+                .OnPointerClick(new PointerEventData(null) { clickCount = 2 });
+
+            CollectionAssert.AreEqual(
+                new[] { "Image...", "Animation sheet..." },
+                choices.Select(item => item.Text)
             );
-            CollectionAssert.Contains(
-                thumbnails,
-                assets.GetTexture("Application/MainMenu/UI/ui_mainmenu_exit_pressed")
-            );
+        }
+
+        [Test]
+        public void Render_MainMenuMultiplayerThumbnail_OpensImageImportDirectly()
+        {
+            SelectMainMenu();
+            ContentPackEditorField requested = null;
+            view.ImportRequested += field => requested = field;
+            ContentEditorArtworkEditTarget thumbnail = MenuThumbnail("MultiplayerButton");
+
+            thumbnail.OnPointerClick(new PointerEventData(null) { clickCount = 2 });
+
+            Assert.AreSame(thumbnail.Field, requested);
         }
 
         [Test]
@@ -12163,6 +12277,58 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .BuildSelection(record, null, null, "General")
                 .Section;
             RenderForm();
+        }
+
+        /// <summary>
+        /// Opens the main menu inspector against the current working manifest.
+        /// </summary>
+        private void SelectMainMenu()
+        {
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(navigation.Find(ContentEditorMainMenuSettings.PageKey));
+        }
+
+        /// <summary>
+        /// Locates an inline image thumbnail outside the cockpit preview.
+        /// </summary>
+        /// <param name="id">The menu control to inspect.</param>
+        /// <returns>The target bound to the control's main image.</returns>
+        private ContentEditorArtworkEditTarget MenuThumbnail(string id) =>
+            view.GetComponentsInChildren<ContentEditorArtworkEditTarget>()
+                .Single(item =>
+                    item.Field?.MemberName == nameof(MainMenuControlLayout.ImagePath)
+                    && (string)item.Field.Container.Attribute("ID") == id
+                    && item.transform.parent.name != id
+                );
+
+        /// <summary>
+        /// Finds the image fields currently shown for Exit.
+        /// </summary>
+        /// <returns>The visible Exit artwork fields.</returns>
+        private IEnumerable<ContentEditorFieldView> ExitImageFields() =>
+            view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Where(item =>
+                    item.Field?.MediaType == ContentPackEditorMediaType.Image
+                    && (string)item.Field.Container.Attribute("ID") == "ExitButton"
+                );
+
+        /// <summary>
+        /// Opens the Exit picker and executes one of its offered commands.
+        /// </summary>
+        /// <param name="choice">The caption of the command to execute.</param>
+        private void ChooseExitArtwork(string choice)
+        {
+            ContentEditorMenuCommand[] choices = null;
+            view.ArtworkMenuRequested += (_, commands) => choices = commands;
+            ExitImageFields()
+                .Single(item =>
+                    item.Field.MemberName != nameof(MainMenuControlLayout.PressedImagePath)
+                )
+                .GetComponentsInChildren<Button>()
+                .Single(button => button.name == "Import")
+                .onClick.Invoke();
+            choices.Single(command => command.Text == choice).Execute();
         }
 
         /// <summary>

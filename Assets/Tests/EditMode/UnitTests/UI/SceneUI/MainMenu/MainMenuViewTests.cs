@@ -961,6 +961,32 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu
         }
 
         [Test]
+        public void AuthoredPrefab_GalaxyDrawOrder_KeepsPackOverridesBetweenMonitors()
+        {
+            var controls = _prefabRoot.GetComponentInChildren<MainMenuArtwork>(true).Controls;
+            var small = controls.Single(control => control.ID == "SmallGalaxyToggle");
+            var medium = controls.Single(control => control.ID == "MediumGalaxyToggle");
+
+            InterfaceLayerBinding.Apply(
+                _prefabRoot,
+                new[]
+                {
+                    new InterfaceLayer
+                    {
+                        ID = "MainMenu/MainMenuControls/GalaxySizeGroup/SmallGalaxyToggle",
+                        Order = 4,
+                    },
+                }
+            );
+
+            Assert.Greater(
+                small.Target.GetSiblingIndex(),
+                small.Selection.transform.GetSiblingIndex()
+            );
+            Assert.Less(small.Target.GetSiblingIndex(), medium.Target.GetSiblingIndex());
+        }
+
+        [Test]
         public void Move_ResizedCockpit_KeepsLightingAligned()
         {
             MainMenuArtwork artwork = _prefabRoot.GetComponentInChildren<MainMenuArtwork>(true);
@@ -1026,6 +1052,48 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu
             );
 
             Assert.AreEqual(0, cueCount);
+        }
+
+        [Test]
+        public void InitializeContent_DefaultExit_DoesNotLoadReplacementImages()
+        {
+            RecordingContentAssetSource assets = new(TestContent.Assets);
+            _view.InitializeContent(assets, new MainMenuLayout());
+
+            CollectionAssert.DoesNotContain(
+                assets.RequestedTextures,
+                "Application/MainMenu/UI/ui_mainmenu_exit_animation"
+            );
+            CollectionAssert.DoesNotContain(
+                assets.RequestedSprites,
+                "Application/MainMenu/UI/ui_mainmenu_exit_pressed"
+            );
+            Assert.IsTrue(
+                GetField<Button>("exitButton").transform.Find("ExitPlate").gameObject.activeSelf
+            );
+        }
+
+        [Test]
+        public void InitializeContent_PressedOnlyExit_RetainsAnimatedRestingImage()
+        {
+            RecordingContentAssetSource assets = new(TestContent.Assets);
+            MainMenuLayout layout = new()
+            {
+                Controls = new()
+                {
+                    new MainMenuControlLayout
+                    {
+                        ID = "ExitButton",
+                        PressedImagePath = "Pack/MainMenu/custom-exit-pressed",
+                    },
+                },
+            };
+            _view.InitializeContent(assets, layout);
+
+            Assert.IsTrue(
+                GetField<Button>("exitButton").GetComponent<UISpriteAnimation>().IsAnimated
+            );
+            Assert.Contains("Pack/MainMenu/custom-exit-pressed", assets.RequestedSprites);
         }
 
         [Test]

@@ -40,6 +40,7 @@ public sealed class MainMenuDeparture : MonoBehaviour
     [SerializeField]
     private Shader _shader;
 
+    private MainMenuArtwork _artwork;
     private Material _sky;
     private Material _originalSky;
     private Material _glints;
@@ -81,6 +82,8 @@ public sealed class MainMenuDeparture : MonoBehaviour
         _starfield.material = _sky;
         _controls.interactable = false;
         _controls.blocksRaycasts = false;
+        _artwork = _controls.GetComponent<MainMenuArtwork>();
+        _artwork.BlankScreens(button.parent);
         _elapsed = 0f;
         Advance(0f);
     }
@@ -173,6 +176,7 @@ public sealed class MainMenuDeparture : MonoBehaviour
         _cockpit.material = _originalCockpit;
         _starfield.material = _originalSky;
         _fade.color = Color.clear;
+        _artwork.RestoreScreens();
         _controls.interactable = true;
         _controls.blocksRaycasts = true;
         Release(_sky);

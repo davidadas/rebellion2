@@ -3211,6 +3211,7 @@ public sealed partial class ContentEditorFormView
         public IReadOnlyList<string> Sections { get; }
         public string BuiltInAddress { get; }
         public RectTransform LayerTarget { get; }
+        public ContentEditorMenuCommand[] Choices { get; }
 
         /// <summary>
         /// Defines one authored asset slot or read-only preview.
@@ -3223,6 +3224,7 @@ public sealed partial class ContentEditorFormView
         /// <param name="sections">The group headings above the slot.</param>
         /// <param name="builtInAddress">The default file available for preview.</param>
         /// <param name="layerTarget">The visible control organized by the draw-order setting.</param>
+        /// <param name="choices">Optional replacement choices for the artwork button.</param>
         public InterfaceArtworkRow(
             string caption,
             ContentPackEditorField field = null,
@@ -3231,9 +3233,11 @@ public sealed partial class ContentEditorFormView
             Texture2D stockTexture = null,
             IReadOnlyList<string> sections = null,
             string builtInAddress = null,
-            RectTransform layerTarget = null
+            RectTransform layerTarget = null,
+            ContentEditorMenuCommand[] choices = null
         )
         {
+            Choices = choices;
             Caption = caption;
             BuiltInAddress = builtInAddress;
             Field = field;
@@ -3285,11 +3289,12 @@ public sealed partial class ContentEditorFormView
         int maxWidth = beside ? 300 : 360;
         int maxHeight = beside ? 140 : 160;
         int previewBottom = y;
+        ContentEditorArtworkEditTarget thumbnail = null;
         if (row.LiveGraphic != null)
         {
             int availableWidth = Mathf.Max(1, Mathf.FloorToInt(previewWidth - 8));
             int height = Mathf.Min(maxHeight, 72);
-            PlaceLiveArtworkThumbnail(
+            thumbnail = PlaceLiveArtworkThumbnail(
                 field,
                 row.LiveGraphic,
                 new Rect(4, y, Mathf.Min(availableWidth, 112), height),
@@ -3347,8 +3352,12 @@ public sealed partial class ContentEditorFormView
         int fieldTop = beside ? y : previewBottom;
         int index = fieldIndex++;
         int fieldHeight = PlaceField(field, index, fieldX, fieldTop, width - fieldX, 0);
+        ContentEditorFieldView fieldView = fieldViews[index];
+        if (row.Choices != null)
+            fieldView.SetImportMenu(anchor => ArtworkMenuRequested?.Invoke(anchor, row.Choices));
+        thumbnail?.Bind(field, _ => fieldView.InvokePrimaryMediaAction(), default);
         if (row.BuiltInName != null && string.IsNullOrWhiteSpace(field.Value))
-            fieldViews[index].ShowBuiltInArtwork(row.BuiltInName, row.BuiltInAddress);
+            fieldView.ShowBuiltInArtwork(row.BuiltInName, row.BuiltInAddress);
         int bottom = Mathf.Max(previewBottom, fieldTop + fieldHeight);
         if (drawOrder != null)
             bottom += PlaceField(drawOrder, fieldIndex++, 4, bottom + 6, width - 8, 132) + 6;

@@ -239,11 +239,11 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu.Integration
             Quaternion rest = handle.localRotation;
 
             trigger.OnPointerDown(pointer);
-            yield return new WaitForSecondsRealtime(0.4f);
+            yield return new WaitForSecondsRealtime(0.15f);
             Assert.That(Quaternion.Angle(rest, handle.localRotation), Is.EqualTo(79f).Within(0.1f));
 
             trigger.OnPointerUp(pointer);
-            yield return new WaitForSecondsRealtime(0.4f);
+            yield return new WaitForSecondsRealtime(0.15f);
             Assert.That(Quaternion.Angle(rest, handle.localRotation), Is.LessThan(0.1f));
         }
 
