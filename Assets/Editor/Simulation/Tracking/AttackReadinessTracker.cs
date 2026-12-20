@@ -24,11 +24,12 @@ public static partial class HeadlessSimulationRunner
         /// Records failed readiness gates for attack fleets waiting to launch.
         /// </summary>
         /// <param name="game">The game state to inspect.</param>
+        /// <param name="movement">The session service used to project passenger transfers.</param>
         /// <remarks>
         /// Readiness blockers persist across construction and travel, so sampling every 25th AI
         /// turn captures their duration without scanning every planet and fleet on every turn.
         /// </remarks>
-        public void RecordTick(GameRoot game)
+        public void RecordTick(GameRoot game, MovementCommands movement)
         {
             if (
                 game?.Config?.AI == null
@@ -64,7 +65,7 @@ public static partial class HeadlessSimulationRunner
                     game,
                     faction,
                     null,
-                    null,
+                    movement,
                     null,
                     null,
                     null,
