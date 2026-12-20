@@ -48,6 +48,25 @@ internal sealed class GltfMaterialVariants : GLTFImportPluginContext
     }
 
     /// <summary>
+    /// Finds the alternate materials used by the selected scene's mesh slots.
+    /// </summary>
+    /// <returns>The distinct mapped material indices.</returns>
+    internal IEnumerable<int> GetMappedMaterialIndices() =>
+        importedMeshes
+            .Values.SelectMany(primitives => primitives)
+            .SelectMany(primitive => GetMappings(primitive))
+            .Select(mapping => (int)mapping["material"])
+            .Distinct();
+
+    /// <summary>
+    /// Reads the authored material mappings for a single slot.
+    /// </summary>
+    /// <param name="primitive">The source mesh slot.</param>
+    /// <returns>Its variant mappings in authored order.</returns>
+    private static IEnumerable<JToken> GetMappings(MeshPrimitive primitive) =>
+        ReadExtension(primitive)?["mappings"] as JArray ?? Enumerable.Empty<JToken>();
+
+    /// <summary>
     /// Resolves each variant's replacements against the template's material cache.
     /// </summary>
     /// <param name="template">The imported template hierarchy.</param>
@@ -66,9 +85,7 @@ internal sealed class GltfMaterialVariants : GLTFImportPluginContext
             List<Replacement> replacements = new();
             for (int slot = 0; slot < Mathf.Min(primitives.Count, defaults.Length); slot++)
             {
-                if (ReadExtension(primitives[slot])?["mappings"] is not JArray mappings)
-                    continue;
-                foreach (JToken mapping in mappings)
+                foreach (JToken mapping in GetMappings(primitives[slot]))
                 {
                     int materialIndex = (int)mapping["material"];
                     Material material = materials[materialIndex].UnityMaterialWithVertexColor;

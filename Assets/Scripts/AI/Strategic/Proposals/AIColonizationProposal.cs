@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Units;
+using Rebellion.Gameplay;
 
 namespace Rebellion.AI.Proposals
 {
@@ -105,14 +106,16 @@ namespace Rebellion.AI.Proposals
                     return;
                 }
 
-                Fleet.Order.Status = FleetOrderStatus.Readying;
                 if (context.Movement == null)
                 {
                     Fleet.Order.Status = FleetOrderStatus.Staging;
                     return;
                 }
 
-                context.Movement.RequestMove(Fleet, TargetPlanet);
+                if (context.Movement.TryRequestMove(Fleet, TargetPlanet))
+                    Fleet.Order.Status = FleetOrderStatus.Readying;
+                else
+                    ClearOrder();
                 return;
             }
 
@@ -166,7 +169,11 @@ namespace Rebellion.AI.Proposals
         /// <returns>True when colonization remains valid.</returns>
         private bool IsStillValid(AITurnContext context)
         {
-            if (!IsOwnedBy(context, Fleet) || TargetPlanet == null)
+            if (
+                !IsOwnedBy(context, Fleet)
+                || TargetPlanet == null
+                || !MovementQueries.CanStartTravel(Fleet, TargetPlanet)
+            )
                 return false;
 
             if (

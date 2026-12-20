@@ -40,7 +40,7 @@ namespace Rebellion.Gameplay
 
         /// <summary>
         /// Determines whether a faction can observe current political changes on a planet.
-        /// Explored Core politics are public; other planets require current ownership or fleet visibility.
+        /// Core politics are public. Other planets require current ownership or fleet visibility.
         /// </summary>
         /// <param name="planet">The planet whose political state changed.</param>
         /// <param name="faction">The faction receiving the political information.</param>
@@ -48,7 +48,6 @@ namespace Rebellion.Gameplay
         public bool IsPlanetControlVisible(Planet planet, Faction faction)
         {
             return planet.GetParentOfType<PlanetSector>()?.SectorType == PlanetSectorType.Core
-                    && planet.WasVisitedBy(faction.InstanceID)
                 || IsPlanetVisible(planet, faction);
         }
 
@@ -139,14 +138,13 @@ namespace Rebellion.Gameplay
                             ref activeMasterChildren
                         );
                     }
-                    else if (planetSnapshot != null)
-                    {
-                        viewPlanet = BlankPlanetView(masterPlanet);
-                        ApplySnapshotView(viewPlanet, masterPlanet, masterSector, planetSnapshot);
-                    }
                     else
                     {
-                        viewPlanet = UnexploredPlanetView(masterPlanet);
+                        viewPlanet =
+                            planetSnapshot == null
+                                ? UnexploredPlanetView(masterPlanet)
+                                : BlankPlanetView(masterPlanet);
+                        ApplyKnownState(viewPlanet, masterPlanet, masterSector, planetSnapshot);
                     }
 
                     viewPlanet.VisitingFactionIDs = masterPlanet.WasVisitedBy(faction.InstanceID)
@@ -514,37 +512,44 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Populates a view planet from the last known snapshot. The faction has no current
-        /// visibility but has previously observed this planet.
+        /// Applies public Core politics and any previously observed intelligence outside live visibility.
         /// </summary>
         /// <param name="viewPlanet">The view planet to populate.</param>
         /// <param name="masterPlanet">The authoritative planet data source.</param>
         /// <param name="masterSector">The sector containing the planet.</param>
-        /// <param name="planetSnapshot">The prior snapshot for the planet.</param>
-        private void ApplySnapshotView(
+        /// <param name="planetSnapshot">The prior snapshot, or null for an unexplored world.</param>
+        private void ApplyKnownState(
             Planet viewPlanet,
             Planet masterPlanet,
             PlanetSector masterSector,
             PlanetSnapshot planetSnapshot
         )
         {
+            if (masterSector.SectorType == PlanetSectorType.Core)
+            {
+                viewPlanet.IsInUprising = masterPlanet.IsInUprising;
+                viewPlanet.PopularSupport = new Dictionary<string, int>(
+                    masterPlanet.PopularSupport
+                );
+            }
+            else if (planetSnapshot != null)
+            {
+                viewPlanet.IsInUprising = planetSnapshot.IsInUprising;
+                viewPlanet.PopularSupport = new Dictionary<string, int>(
+                    planetSnapshot.PopularSupport
+                );
+            }
+
+            if (planetSnapshot == null)
+                return;
+
             viewPlanet.OwnerInstanceID = planetSnapshot.OwnerInstanceID;
             viewPlanet.IsColonized = planetSnapshot.IsColonized;
-            viewPlanet.IsInUprising =
-                masterSector.SectorType == PlanetSectorType.Core
-                    ? masterPlanet.IsInUprising
-                    : planetSnapshot.IsInUprising;
             viewPlanet.IsDestroyed = planetSnapshot.IsDestroyed;
             viewPlanet.IsHeadquarters = planetSnapshot.IsHeadquarters;
             viewPlanet.EnergyCapacity = planetSnapshot.EnergyCapacity;
             viewPlanet.AllocatedEnergy = planetSnapshot.AllocatedEnergy;
             viewPlanet.NumRawResourceNodes = planetSnapshot.NumRawResourceNodes;
-
-            Dictionary<string, int> popularSupport =
-                masterSector.SectorType == PlanetSectorType.Core
-                    ? masterPlanet.PopularSupport
-                    : planetSnapshot.PopularSupport;
-            viewPlanet.PopularSupport = new Dictionary<string, int>(popularSupport);
 
             viewPlanet.SetChildren(
                 planetSnapshot.Fleets.Select(FogOfWarRecorder.CopySnapshotForView),

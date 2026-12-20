@@ -55,6 +55,13 @@ namespace Rebellion.AI.Planners
 
             foreach (Fleet fleet in context.Assessment.OwnedFleets)
             {
+                AIFleetStationSeparationProposal separation = new(fleet);
+                if (separation.CanSelect(context))
+                {
+                    proposals.Add(separation);
+                    continue;
+                }
+
                 if (!context.IsDecisionTick && fleet.Order == null)
                     continue;
 
@@ -163,6 +170,7 @@ namespace Rebellion.AI.Planners
                 .Assessment.OwnedFleets.Where(fleet =>
                     fleet.Order?.OrderType == FleetOrderType.Defend
                     && fleet.Order.TargetPlanetId == headquarters.InstanceID
+                    && MovementQueries.CanStartTravel(fleet, headquarters)
                 )
                 .OrderByDescending(context.Assessment.GetFleetCombatValue)
                 .ThenBy(fleet => fleet.InstanceID)
@@ -385,6 +393,7 @@ namespace Rebellion.AI.Planners
             return context.Assessment.OwnedFleets.Any(fleet =>
                 fleet.Order?.OrderType == FleetOrderType.Defend
                 && fleet.Order.TargetPlanetId == targetPlanet.InstanceID
+                && MovementQueries.CanStartTravel(fleet, targetPlanet)
             );
         }
 
@@ -746,7 +755,10 @@ namespace Rebellion.AI.Planners
                 )
             )
             {
-                proposals.Add(new AIColonizationCampaignProposal(fleet, system.Key, system.Value));
+                var campaign = new AIColonizationCampaignProposal(fleet, system.Key, system.Value);
+                if (!campaign.CanSelect(context))
+                    continue;
+                proposals.Add(campaign);
                 added = true;
             }
 
@@ -785,14 +797,18 @@ namespace Rebellion.AI.Planners
                 .ToList();
             if (unexplored.Count > 0)
             {
-                proposals.Add(new AIColonizationCampaignProposal(fleet, systemId, unexplored));
+                var campaign = new AIColonizationCampaignProposal(fleet, systemId, unexplored);
+                if (campaign.CanSelect(context))
+                    proposals.Add(campaign);
+                else
+                    proposals.Add(new AIClearFleetOrderProposal(fleet, order));
                 return;
             }
 
             Planet target = context
                 .Assessment.KnownUncolonizedPlanets.Where(planet =>
                     context.Assessment.GetPlanetSystemId(planet) == systemId
-                    && !HasColonizationFleetForTarget(context, planet, fleet)
+                    && IsColonyAvailable(context, planet, fleet)
                 )
                 .OrderByDescending(planet => ScoreColonizationTarget(context, planet))
                 .ThenBy(planet => planet.InstanceID, StringComparer.Ordinal)
@@ -883,7 +899,10 @@ namespace Rebellion.AI.Planners
             Planet targetPlanet = context.Assessment.GetKnownPlanet(order.TargetPlanetId);
             if (IsKnownColonizationTarget(targetPlanet))
             {
-                proposals.Add(new AIColonizationProposal(fleet, order.Status, targetPlanet));
+                if (MovementQueries.CanStartTravel(fleet, targetPlanet))
+                    proposals.Add(new AIColonizationProposal(fleet, order.Status, targetPlanet));
+                else
+                    proposals.Add(new AIClearFleetOrderProposal(fleet, order));
                 return;
             }
 
@@ -918,7 +937,7 @@ namespace Rebellion.AI.Planners
             return context
                 .Assessment.KnownUncolonizedPlanets.Where(planet =>
                     context.Assessment.GetPlanetSystemId(planet) == systemId
-                    && !HasColonizationFleetForTarget(context, planet, fleet)
+                    && IsColonyAvailable(context, planet, fleet)
                 )
                 .OrderByDescending(planet => ScoreColonizationTarget(context, planet))
                 .ThenBy(planet => planet.InstanceID, StringComparer.Ordinal)
@@ -969,6 +988,11 @@ namespace Rebellion.AI.Planners
         )
         {
             Planet targetPlanet = context.Assessment.GetKnownPlanet(order.TargetPlanetId);
+            if (targetPlanet != null && !MovementQueries.CanStartTravel(fleet, targetPlanet))
+            {
+                proposals.Add(new AIClearFleetOrderProposal(fleet, order));
+                return;
+            }
             if (context.IsDecisionTick && context.Assessment.IsFactionHeadquarters(targetPlanet))
                 return;
 
@@ -1157,7 +1181,7 @@ namespace Rebellion.AI.Planners
 
             foreach (
                 Planet targetPlanet in context.Assessment.KnownUncolonizedPlanets.Where(
-                    targetPlanet => !HasColonizationFleetForTarget(context, targetPlanet, fleet)
+                    targetPlanet => IsColonyAvailable(context, targetPlanet, fleet)
                 )
             )
             {
@@ -1194,23 +1218,25 @@ namespace Rebellion.AI.Planners
         }
 
         /// <summary>
-        /// Returns whether another fleet is colonizing a target.
+        /// Checks whether the fleet can reach a colony without competing with another fleet that can reach it.
         /// </summary>
         /// <param name="context">The current AI turn context.</param>
         /// <param name="targetPlanet">Target planet.</param>
-        /// <param name="ignoredFleet">Fleet excluded from the check.</param>
-        /// <returns>True when another colonization fleet targets the planet.</returns>
-        private bool HasColonizationFleetForTarget(
+        /// <param name="candidate">Fleet seeking the colony.</param>
+        /// <returns>True when the target is available to this fleet.</returns>
+        private static bool IsColonyAvailable(
             AITurnContext context,
             Planet targetPlanet,
-            Fleet ignoredFleet
+            Fleet candidate
         )
         {
-            return context.Assessment.ColonizationOrderedFleets.Any(fleet =>
-                fleet != ignoredFleet
-                && fleet.Order?.TargetPlanetId == targetPlanet.InstanceID
-                && fleet.Order.OrderType == FleetOrderType.Colonize
-            );
+            return MovementQueries.CanStartTravel(candidate, targetPlanet)
+                && !context.Assessment.ColonizationOrderedFleets.Any(fleet =>
+                    fleet != candidate
+                    && fleet.Order?.TargetPlanetId == targetPlanet.InstanceID
+                    && fleet.Order.OrderType == FleetOrderType.Colonize
+                    && MovementQueries.CanStartTravel(fleet, targetPlanet)
+                );
         }
 
         /// <summary>

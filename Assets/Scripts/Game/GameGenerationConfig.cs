@@ -42,7 +42,7 @@ namespace Rebellion.Game
         /// <param name="difficulty">The selected difficulty.</param>
         /// <returns>The matching profile or the default visibility rules.</returns>
         public StartingIntelligenceProfile GetStartingIntelligence(GameDifficulty difficulty) =>
-            StartingIntelligence?.SingleOrDefault(profile => profile.Difficulty == difficulty)
+            StartingIntelligence?.FirstOrDefault(profile => profile?.Difficulty == difficulty)
             ?? new StartingIntelligenceProfile { Difficulty = difficulty };
 
         /// <summary>

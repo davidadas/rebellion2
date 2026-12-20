@@ -275,6 +275,101 @@ namespace Rebellion.Tests.Gameplay
             );
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void TryRequestMove_StationWithoutHyperdrive_RejectsDeparture(bool moveFleet)
+        {
+            (
+                GameRoot game,
+                Planet origin,
+                Planet destination,
+                _,
+                Fleet fleet,
+                MovementCommands movement
+            ) = BuildWaypointScene();
+            CapitalShip station = new CapitalShip
+            {
+                InstanceID = "station",
+                OwnerInstanceID = "empire",
+                ManufacturingStatus = ManufacturingStatus.Complete,
+                CurrentHullStrength = 100,
+            };
+            game.AttachNode(station, fleet);
+            IMovable unit = moveFleet ? fleet : station;
+            MovementQueries queries = new(game);
+
+            Assert.IsFalse(queries.TryGetTransitTicks(new[] { unit }, destination, out _));
+            CaptureWarnings(() =>
+                Assert.IsFalse(
+                    movement.TryRequestMove(new ISceneNode[] { unit }, destination, "empire")
+                )
+            );
+            CaptureWarnings(() =>
+                Assert.IsFalse(
+                    movement.TrySetFleetWaypointRoute(
+                        new ISceneNode[] { unit },
+                        new[] { destination.InstanceID },
+                        "empire"
+                    )
+                )
+            );
+            Assert.IsNull(unit.Movement);
+            Assert.AreSame(origin, station.GetParentOfType<Planet>());
+        }
+
+        [Test]
+        public void TryRequestMove_StationWithoutHyperdrive_AllowsLocalFleetTransfer()
+        {
+            (GameRoot game, Planet origin, _, _, Fleet source, MovementCommands movement) =
+                BuildWaypointScene();
+            CapitalShip station = new CapitalShip
+            {
+                InstanceID = "station",
+                OwnerInstanceID = "empire",
+                ManufacturingStatus = ManufacturingStatus.Complete,
+            };
+            game.AttachNode(station, source);
+            Fleet destination = EntityFactory.CreateFleet("local", "empire");
+            game.AttachNode(destination, origin);
+
+            Assert.IsTrue(
+                movement.TryRequestMove(new ISceneNode[] { station }, destination, "empire")
+            );
+            Assert.AreSame(destination, station.GetParent());
+            Assert.IsNull(station.Movement);
+        }
+
+        [Test]
+        public void TryRequestMove_DeliveredStation_CannotLeaveDestination()
+        {
+            (GameRoot game, Planet origin, Planet destination, _, _, MovementCommands movement) =
+                BuildWaypointScene();
+            Fleet destinationFleet = EntityFactory.CreateFleet("destination-fleet", "empire");
+            game.AttachNode(destinationFleet, destination);
+            CapitalShip station = new CapitalShip
+            {
+                InstanceID = "station",
+                OwnerInstanceID = "empire",
+                ManufacturingStatus = ManufacturingStatus.Delivering,
+            };
+            game.AttachNode(station, destinationFleet);
+
+            movement.RequestMove(station, destinationFleet, origin);
+            Assert.IsNotNull(station.Movement);
+            TestMovement.AdvanceTo(station.Movement, station.Movement.TransitTicks - 1);
+            new MovementTickProcessor(movement).ProcessTick(game);
+
+            Assert.AreEqual(ManufacturingStatus.Complete, station.ManufacturingStatus);
+            Assert.IsNull(station.Movement);
+            Assert.AreSame(destination, station.GetParentOfType<Planet>());
+            CaptureWarnings(() =>
+                Assert.IsFalse(
+                    movement.TryRequestMove(new ISceneNode[] { station }, origin, "empire")
+                )
+            );
+            Assert.AreSame(destination, station.GetParentOfType<Planet>());
+        }
+
         [Test]
         public void TryRequestMove_DamagedFighterHyperdrive_UsesOperationalBackup()
         {

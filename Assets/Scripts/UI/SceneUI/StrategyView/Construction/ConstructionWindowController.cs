@@ -239,6 +239,37 @@ public sealed class ConstructionWindowController
     }
 
     /// <summary>
+    /// Starts the active construction window's order as if its OK button was pressed.
+    /// </summary>
+    /// <returns>True when the active window is a construction window and the key was consumed.</returns>
+    public bool TrySubmitActiveWindow()
+    {
+        UIWindow window = windowManager.ActiveWindow;
+        if (
+            window == null
+            || !windowManager.CanInteractWithWindow(window)
+            || !windowManager.TryGetWindowView(window, out ConstructionWindowView view)
+            || !sessions.TryGetValue(view, out ConstructionWindowSession session)
+        )
+            return false;
+
+        if (
+            session.SelectedItem != null
+            && orderController
+                .GetCanStartSelections(
+                    session.Planet?.Planet,
+                    GetConstructionDestination(session),
+                    session.Items,
+                    session.BuildCount,
+                    GetPlayerFactionID()
+                )
+                .Contains(session.SelectedItemIndex)
+        )
+            HandleStartRequested(view);
+        return true;
+    }
+
+    /// <summary>
     /// Subscribes the controller to one construction view exactly once.
     /// </summary>
     /// <param name="view">The view to bind.</param>

@@ -338,6 +338,8 @@ public sealed class ContentPackEditorProject : IDisposable
                     .Any(element =>
                         element.Name == nameof(WindowBackgroundArtwork)
                         || element.Name == nameof(ButtonArtworkOverride)
+                        || field.Record.Kind == nameof(ContentPack)
+                            && element.Name == nameof(InterfaceLayer)
                     ) == true
             )
                 RefreshDefinition();
@@ -1052,9 +1054,15 @@ public sealed class ContentPackEditorProject : IDisposable
         bool weaponBank = collection.ItemType == typeof(WeaponBank);
         entry ??= weaponBank
             ? ContentEditorUnitFactory.CreateWeaponBank(collection, Mod?.ID)
-            : ContentEditorGenerationFactory.Create(collection.ItemType);
+            : ContentEditorGenerationFactory.Create(collection.ItemType, collection.Entries);
         entry.Name = collection.ItemName;
-        using (BeginEdit(weaponBank ? "Add weapon bank" : "Add starting setup entry"))
+        using (
+            BeginEdit(
+                weaponBank ? "Add weapon bank"
+                : collection.ItemType == typeof(LevelOfDetail) ? "Add ship detail level"
+                : "Add starting setup entry"
+            )
+        )
         {
             collection.Attach();
             collection.Element.Add(entry);
@@ -1282,9 +1290,9 @@ public sealed class ContentPackEditorProject : IDisposable
         XElement entry = collection.Entries.ElementAt(index);
         using (
             BeginEdit(
-                collection.ItemType == typeof(WeaponBank)
-                    ? "Remove weapon bank"
-                    : "Delete starting setup entry"
+                collection.ItemType == typeof(WeaponBank) ? "Remove weapon bank"
+                : collection.ItemType == typeof(LevelOfDetail) ? "Remove ship detail level"
+                : "Delete starting setup entry"
             )
         )
         {

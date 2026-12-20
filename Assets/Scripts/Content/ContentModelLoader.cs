@@ -24,6 +24,7 @@ internal sealed class ContentModelLoader : IDisposable
     private readonly GLTFRoot source;
     private readonly bool needsHdrTarget;
     private readonly bool usesTransmission;
+    private readonly ContentModelTextureCache sharedTextures;
     private readonly Dictionary<int, Task<SceneTemplate>> templates = new();
     private readonly CancellationTokenSource shutdown = new();
     private bool disposed;
@@ -42,6 +43,8 @@ internal sealed class ContentModelLoader : IDisposable
         source = root;
         SceneNames = root.Scenes?.Select(scene => scene.Name).ToArray() ?? Array.Empty<string>();
         DefaultSceneIndex = root.Scene?.Id;
+        if (SceneNames.Count > 1 && root.Textures is { Count: > 0 })
+            sharedTextures = new ContentModelTextureCache();
         usesTransmission = root.ExtensionsUsed?.Contains("KHR_materials_transmission") == true;
         needsHdrTarget =
             usesTransmission
@@ -234,6 +237,7 @@ internal sealed class ContentModelLoader : IDisposable
         MaterialExtensionsImport materials =
             ScriptableObject.CreateInstance<MaterialExtensionsImport>();
         ContentSceneImporter importer = null;
+        ContentModelTextureLease textureLease = null;
         bool retained = false;
         try
         {
@@ -251,10 +255,12 @@ internal sealed class ContentModelLoader : IDisposable
             options.ImportContext.Plugins.Add(new LodsImportContext());
             options.ImportContext.Plugins.Add(materials.CreateInstance(options.ImportContext));
             options.ImportContext.Plugins.Add(variants);
-            importer = new ContentSceneImporter(model, file, options)
+            importer = new ContentSceneImporter(model, file, options, sharedTextures, variants);
+            if (sharedTextures != null)
             {
-                LoadUnreferencedImagesAndMaterials = variants.HasVariants,
-            };
+                textureLease = ContentModelTextureLease.Acquire(sharedTextures);
+                importer.GenericObjectReferences.Add(textureLease);
+            }
             await importer.LoadSceneAsync(
                 index,
                 showSceneObj: false,
@@ -281,6 +287,17 @@ internal sealed class ContentModelLoader : IDisposable
         }
         finally
         {
+            importer?.DetachSharedTextures();
+            // Once the scene has its reference-counted data, UnityGLTF owns the lease.
+            if (
+                textureLease != null
+                && (
+                    importer.CreatedObject == null
+                    || importer.CreatedObject.GetComponent<InstantiatedGLTFObject>()?.CachedData
+                        == null
+                )
+            )
+                ContentModelInstance.DestroyObject(textureLease);
             ContentModelInstance.DestroyObject(materials);
             if (!retained && importer?.CreatedObject is { } scene && scene != null)
                 ContentModelInstance.DestroyHierarchy(scene.transform);

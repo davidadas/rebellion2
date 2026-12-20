@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Xml.Linq;
-using Rebellion.Content;
 using Rebellion.Game;
 using Rebellion.Game.Missions;
 using Rebellion.Game.ShipComponents;
@@ -120,12 +119,12 @@ internal static class ContentPackEditorFieldMetadata
             "The size of the ship model in combat. 1 uses the model's original scale.",
         [(typeof(ShipModel), nameof(ShipModel.HyperspaceVariantOffset))] =
             "Selects a variation of the model's arrival and departure animations.",
-        [(typeof(ShipModel), nameof(ShipModel.HighDetailSpritePaths))] =
-            "The squadron images used closest to the battle camera, in display order.",
-        [(typeof(ShipModel), nameof(ShipModel.MediumDetailSpritePaths))] =
-            "The squadron images used at medium distance, in display order.",
-        [(typeof(ShipModel), nameof(ShipModel.LowDetailSpritePaths))] =
-            "The squadron images used farthest from the camera, in display order.",
+        [(typeof(LevelOfDetail), nameof(LevelOfDetail.Scene))] =
+            "The name of the GLB scene to use at this level.",
+        [(typeof(LevelOfDetail), nameof(LevelOfDetail.MaxScreenHeight))] =
+            "Switch to this level at or below this fraction of the viewport height. Each successive cutoff must be smaller.",
+        [(typeof(LevelOfDetail), nameof(LevelOfDetail.SpritePaths))] =
+            "Squadron images in color order, used when this level has no matching mesh scene.",
         [(typeof(MovementCollisionCylinder), nameof(MovementCollisionCylinder.Diameter))] =
             "The full horizontal width of the cylinder that keeps moving ships apart.",
         [(typeof(MovementCollisionCylinder), nameof(MovementCollisionCylinder.Height))] =
@@ -458,11 +457,22 @@ internal static class ContentPackEditorFieldMetadata
     /// <returns>The help text, or an empty string for undocumented extensions.</returns>
     internal static string GetDescription(ContentPackEditorField field)
     {
-        if (
-            field.ContainerType == typeof(InterfaceLayer)
-            && field.MemberName == nameof(InterfaceLayer.Order)
-        )
-            return "Higher numbers draw in front of lower numbers in the same interface group.";
+        if (field.ContainerType == typeof(InterfaceLayer))
+        {
+            switch (field.MemberName)
+            {
+                case nameof(InterfaceLayer.Order):
+                    return "Higher numbers draw in front of lower numbers in the same interface group.";
+                case nameof(InterfaceLayer.X):
+                    return "Distance in pixels from the left edge of the parent to the left edge of this control.";
+                case nameof(InterfaceLayer.Y):
+                    return "Distance in pixels from the top edge of the parent to the top edge of this control.";
+                case nameof(InterfaceLayer.Width):
+                    return "Width of this control in pixels.";
+                case nameof(InterfaceLayer.Height):
+                    return "Height of this control in pixels.";
+            }
+        }
         if (
             field.Container?.Name == nameof(FactionTheme.GalacticInformationDisplay)
             && field.MemberName == nameof(GalacticInformationDisplayTheme.BackgroundImagePath)
@@ -926,10 +936,11 @@ internal static class ContentPackEditorFieldMetadata
             || field.ContainerType == typeof(ShipModel)
                 && (
                     field.MemberName
-                        is nameof(ShipModel.BillboardImagePath)
-                            or nameof(ShipModel.ConstructionBillboardImagePath)
-                    || ShipModelArtwork.SpriteDetailNames.Contains(field.MemberName)
+                    is nameof(ShipModel.BillboardImagePath)
+                        or nameof(ShipModel.ConstructionBillboardImagePath)
                 )
+            || field.ContainerType == typeof(LevelOfDetail)
+                && field.MemberName == nameof(LevelOfDetail.SpritePaths)
         )
             return ContentPackEditorMediaType.Image;
 

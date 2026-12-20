@@ -168,6 +168,15 @@ namespace Rebellion.Tests.Util.Serialization
             Assert.AreEqual(SampleEnum.A, TypeHelper.ConvertToScalar("A", typeof(SampleEnum?)));
         }
 
+        [Test]
+        public void ConvertToScalar_DeprecatedEnumAlias_ReturnsCanonicalValue()
+        {
+            Assert.AreEqual(
+                AliasedSampleEnum.Current,
+                TypeHelper.ConvertToScalar("Legacy", typeof(AliasedSampleEnum))
+            );
+        }
+
         [TestCase(" ")]
         [TestCase("Unknown")]
         public void ConvertToScalar_NonemptyInvalidNullableEnum_ThrowsArgumentException(
@@ -342,6 +351,12 @@ namespace Rebellion.Tests.Util.Serialization
         {
             A,
             B,
+        }
+
+        private enum AliasedSampleEnum
+        {
+            [PersistableReadAlias("Legacy", Deprecated = true)]
+            Current,
         }
 
         [AttributeUsage(AttributeTargets.Class)]

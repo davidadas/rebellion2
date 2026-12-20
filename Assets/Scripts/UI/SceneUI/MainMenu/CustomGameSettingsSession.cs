@@ -674,9 +674,14 @@ internal sealed class CustomGameSettingsSession
     /// <param name="config">The independent generation settings being edited.</param>
     private static void ReconcileStartingIntelligence(GameGenerationConfig config)
     {
+        IReadOnlyList<StartingIntelligenceProfile> profiles =
+            config.StartingIntelligence ?? new List<StartingIntelligenceProfile>();
         config.StartingIntelligence = Enum.GetValues(typeof(GameDifficulty))
             .Cast<GameDifficulty>()
-            .Select(config.GetStartingIntelligence)
+            .Select(difficulty =>
+                profiles.FirstOrDefault(profile => profile?.Difficulty == difficulty)
+                ?? new StartingIntelligenceProfile { Difficulty = difficulty }
+            )
             .ToList();
     }
 

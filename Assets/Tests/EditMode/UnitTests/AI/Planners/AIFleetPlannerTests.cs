@@ -15,6 +15,7 @@ using Rebellion.Game.Galaxy;
 using Rebellion.Game.Research;
 using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
+using Rebellion.Gameplay;
 using Rebellion.Tests.AI.Helpers;
 
 namespace Rebellion.Tests.AI.Fleets
@@ -65,14 +66,16 @@ namespace Rebellion.Tests.AI.Fleets
             );
         }
 
-        [TestCase(false, 0, false)]
-        [TestCase(false, 1, false)]
-        [TestCase(false, 5, true)]
-        [TestCase(true, 3, true)]
-        [TestCase(true, 5, true)]
-        public void Plan_BombardmentDonorImprovesReadiness_OffersItsTransfer(
+        [TestCase(false, 0, false, false)]
+        [TestCase(false, 1, false, false)]
+        [TestCase(false, 5, false, true)]
+        [TestCase(true, 3, false, true)]
+        [TestCase(true, 5, false, true)]
+        [TestCase(true, 5, true, false)]
+        public void Plan_EligibleBombardmentDonor_OffersItsTransfer(
             bool assaultBlocked,
             int donorBombardment,
+            bool driveDisabled,
             bool expectedTransfer
         )
         {
@@ -82,6 +85,9 @@ namespace Rebellion.Tests.AI.Fleets
                 out Fleet receiver,
                 out CapitalShip donor
             );
+            if (driveDisabled)
+                foreach (var drive in donor.Hyperdrives)
+                    drive.CurrentHealth = 0;
             Planet target = context.Assessment.GetKnownPlanet(receiver.Order.TargetPlanetId);
             Assert.AreEqual(3, context.GetAttackDemand(target).RegimentCount);
             Assert.AreEqual(1, context.GetAttackDemand(target).OccupationRegimentCount);
@@ -533,6 +539,41 @@ namespace Rebellion.Tests.AI.Fleets
 
             Assert.AreEqual(expected, proposals.Any(proposal => proposal.Unit == spare));
             Assert.AreSame(order, donor.Order);
+        }
+
+        [Test]
+        public void Plan_MixedFleet_SeparatesStationAndPreservesMobileShips()
+        {
+            GameRoot game = AITestSceneBuilder.CreateGame(out Faction empire, out _);
+            PlanetSector sector = AITestSceneBuilder.AddSector(game, "system");
+            Planet planet = AITestSceneBuilder.AddPlanet(game, sector, "owned", empire.InstanceID);
+            Fleet fleet = AddBattleFleet(game, planet, empire.InstanceID, "fleet");
+            CapitalShip mobile = fleet.GetChildren<CapitalShip>().Single();
+            CapitalShip station = AITestSceneBuilder.CreateCapitalShip(
+                "station",
+                empire.InstanceID
+            );
+            station.Hyperdrive = 0;
+            game.AttachNode(station, fleet);
+            AITurnContext context = AITestSceneBuilder.CreateContext(game, empire);
+
+            List<AIProposal> proposals = new AIFleetPlanner().Plan(context);
+            AIFleetStationSeparationProposal proposal = proposals
+                .OfType<AIFleetStationSeparationProposal>()
+                .Single(item => item.Fleet == fleet);
+            Assert.IsFalse(MovementQueries.CanTravelBetweenPlanets(fleet));
+            Assert.IsTrue(proposal.CanExecute(context));
+            context.AddProposals(proposals);
+            new AIScoringPhase().Execute(context);
+            context.SetSelectedProposals(new AISelectionPhase().Select(context));
+            CollectionAssert.Contains(context.SelectedProposals, proposal);
+            new AIExecutionPhase().Execute(context);
+
+            Assert.AreSame(fleet, mobile.GetParent());
+            Assert.AreNotSame(fleet, station.GetParent());
+            Assert.AreSame(planet, station.GetParentOfType<Planet>());
+            Assert.IsTrue(MovementQueries.CanTravelBetweenPlanets(fleet));
+            Assert.IsFalse(proposal.CanExecute(context));
         }
 
         [Test]
@@ -2694,8 +2735,108 @@ namespace Rebellion.Tests.AI.Fleets
             );
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Plan_StrandedColonizer_OnlyReservesItsCurrentPlanet(bool alreadyAssigned)
+        {
+            GameRoot game = AITestSceneBuilder.CreateGame(out Faction empire, out _);
+            PlanetSector system = AITestSceneBuilder.AddSector(game, "system");
+            Planet local = AITestSceneBuilder.AddPlanet(game, system, "local", null);
+            Planet remote = AITestSceneBuilder.AddPlanet(game, system, "remote", null);
+            foreach (Planet colony in new[] { local, remote })
+            {
+                colony.IsColonized = false;
+                AITestSceneBuilder.RevealPlanet(game, empire, colony);
+            }
+            Fleet stranded = AddBattleFleet(game, local, empire.InstanceID, "stranded");
+            Fleet replacement = AddBattleFleet(game, local, empire.InstanceID, "replacement");
+            foreach (Fleet fleet in new[] { stranded, replacement })
+            {
+                fleet.RoleType = FleetRoleType.Colonization;
+                fleet.GetChildren<CapitalShip>().Single().RegimentCapacity = 2;
+                AddColonizationRegiment(game, fleet, empire.InstanceID);
+                AddColonizationRegiment(game, fleet, empire.InstanceID);
+            }
+            CapitalShip ship = stranded.GetChildren<CapitalShip>().Single();
+            ship.Hyperdrive = 80;
+            ship.Hyperdrives.Single().CurrentHealth = 0;
+            if (alreadyAssigned)
+                stranded.Order = new FleetOrder
+                {
+                    OrderType = FleetOrderType.Colonize,
+                    Status = FleetOrderStatus.Readying,
+                    TargetPlanetId = remote.InstanceID,
+                };
+            AITurnContext context = AITestSceneBuilder.CreateContext(game, empire);
+            List<AIProposal> proposals = new AIFleetPlanner().Plan(context);
+            var orders = proposals.OfType<AIColonizationProposal>().ToList();
+            Assert.IsFalse(
+                orders.Any(order =>
+                    order.Fleet == stranded && order.TargetPlanet.InstanceID == remote.InstanceID
+                )
+            );
+            Assert.IsTrue(
+                orders.Any(order =>
+                    order.Fleet == replacement && order.TargetPlanet.InstanceID == remote.InstanceID
+                )
+            );
+            if (alreadyAssigned)
+            {
+                proposals
+                    .OfType<AIClearFleetOrderProposal>()
+                    .Single(order => order.Fleet == stranded)
+                    .Execute(context);
+                Assert.IsNull(stranded.Order);
+                return;
+            }
+            var landing = orders.Single(order =>
+                order.Fleet == stranded && order.TargetPlanet.InstanceID == local.InstanceID
+            );
+            landing.Execute(context);
+            Assert.AreEqual(empire.InstanceID, local.GetOwnerInstanceID());
+        }
+
         [Test]
-        public void Plan_WithUnguardedHeadquarters_AddsNearestSufficientDefenseFleetProposal()
+        public void Plan_DamagedDefenderAtHeadquarters_KeepsItsReadyOrder()
+        {
+            GameRoot game = AITestSceneBuilder.CreateGame(out Faction empire, out _);
+            PlanetSector system = AITestSceneBuilder.AddSector(game, "system");
+            Planet hq = AITestSceneBuilder.AddPlanet(game, system, "hq", empire.InstanceID);
+            empire.HQInstanceID = hq.InstanceID;
+            hq.IsHeadquarters = true;
+            Fleet fleet = AddBattleFleet(game, hq, empire.InstanceID, "defender");
+            CapitalShip ship = fleet.GetChildren<CapitalShip>().Single();
+            ship.Hyperdrive = 80;
+            ship.Hyperdrives.Single().CurrentHealth = 0;
+            fleet.Order = new FleetOrder
+            {
+                OrderType = FleetOrderType.Defend,
+                Status = FleetOrderStatus.Ready,
+                TargetPlanetId = hq.InstanceID,
+            };
+            AITurnContext context = AITestSceneBuilder.CreateContext(game, empire);
+            Assert.AreNotSame(hq, context.Assessment.GetKnownPlanet(hq.InstanceID));
+            List<AIProposal> proposals = new AIFleetPlanner().Plan(context);
+            Assert.IsFalse(
+                proposals.OfType<AIClearFleetOrderProposal>().Any(order => order.Fleet == fleet)
+            );
+            var defense = proposals
+                .OfType<AIFleetDefenseProposal>()
+                .Single(order => order.Fleet == fleet);
+            defense.Execute(context);
+            Assert.AreEqual(FleetOrderStatus.Ready, fleet.Order.Status);
+            Assert.IsNull(fleet.Movement);
+        }
+
+        [TestCase(1, false, false)]
+        [TestCase(0, false, false)]
+        [TestCase(1, true, false)]
+        [TestCase(1, true, true)]
+        public void Plan_HeadquartersDefense_AssignsNearestMobileFleet(
+            int driveRating,
+            bool stranded,
+            bool assigned
+        )
         {
             GameRoot game = AITestSceneBuilder.CreateGame(out Faction empire, out Faction _);
             game.Config.AI.FleetDeployment.MinimumDefenseStrength = 1000;
@@ -2737,16 +2878,45 @@ namespace Rebellion.Tests.AI.Fleets
                 "near-fleet",
                 combatStrength: 1000
             );
-            AddBattleFleet(game, farPlanet, empire.InstanceID, "far-fleet", combatStrength: 2000);
+            Fleet farFleet = AddBattleFleet(
+                game,
+                farPlanet,
+                empire.InstanceID,
+                "far-fleet",
+                combatStrength: 2000
+            );
+            CapitalShip ship = nearFleet.GetChildren<CapitalShip>().Single();
+            ship.Hyperdrive = driveRating;
+            if (stranded)
+            {
+                Assert.Greater(ship.GetOperationalHyperdrive(), 0);
+                foreach (var drive in ship.Hyperdrives)
+                    drive.CurrentHealth = 0;
+                Assert.AreEqual(0, ship.GetOperationalHyperdrive());
+            }
+            if (assigned)
+                nearFleet.Order = new FleetOrder
+                {
+                    OrderType = FleetOrderType.Defend,
+                    Status = FleetOrderStatus.Readying,
+                    TargetPlanetId = headquarters.InstanceID,
+                };
             AITurnContext context = AITestSceneBuilder.CreateContext(game, empire);
+            bool immobile = stranded || driveRating <= 0;
+            Assert.AreEqual(!immobile, context.StrategicPlan.CanFleetDepart(nearFleet));
 
             AIFleetDefenseProposal proposal = new AIFleetPlanner()
                 .Plan(context)
                 .OfType<AIFleetDefenseProposal>()
                 .Single();
 
-            Assert.AreSame(nearFleet, proposal.Fleet);
+            Assert.AreSame(immobile ? farFleet : nearFleet, proposal.Fleet);
             Assert.AreSame(headquarters, proposal.TargetPlanet);
+            Assert.IsTrue(proposal.CanSelect(context));
+            proposal.Execute(context);
+            Assert.IsNotNull(proposal.Fleet.Movement);
+            if (immobile)
+                Assert.IsNull(nearFleet.Movement);
         }
 
         [Test]

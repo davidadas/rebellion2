@@ -171,7 +171,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ProcessResults_CoreTakeover_LeavesUnexploredWorldHiddenFromBystanders()
+        public void ProcessResults_UnexploredCoreTakeover_ReportsFacilitiesAndProductionToBystanders()
         {
             Faction bystander = new() { InstanceID = "bystander" };
             _game.GetFactions().Add(bystander);
@@ -182,11 +182,21 @@ namespace Rebellion.Tests.Gameplay
                 new FogOfWarQueries(_game)
             );
             control.OwnershipChanged += _observer.ObserveOwnershipChange;
+            _coruscant.EnergyCapacity = 3;
+            _game.AttachNode(CreateBuilding("FACILITY", _empire), _coruscant);
+            _game.AttachNode(CreateOfficer("HIDDEN", _empire), _coruscant);
 
             _results.Publish(control.TransferPlanet(_coruscant, _alliance));
 
-            Assert.IsFalse(_coruscant.WasVisitedBy(bystander.InstanceID));
-            Assert.IsFalse(bystander.Fog.PlanetToSector.ContainsKey(_coruscant.InstanceID));
+            Assert.IsTrue(_coruscant.WasVisitedBy(bystander.InstanceID));
+            PlanetSnapshot snapshot = bystander.Fog.Snapshots[_coreSector.InstanceID].Planets[
+                _coruscant.InstanceID
+            ];
+            Assert.AreEqual(_alliance.InstanceID, snapshot.OwnerInstanceID);
+            Assert.AreEqual("FACILITY", snapshot.Buildings.Single().InstanceID);
+            Assert.IsTrue(snapshot.HasManufacturingIntelligence);
+            Assert.IsEmpty(snapshot.Officers);
+            Assert.AreEqual(0, snapshot.EnergyCapacity);
         }
 
         [Test]

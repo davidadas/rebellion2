@@ -10,6 +10,7 @@ using UnityEditor.Events;
 using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.EventSystems;
+using UnityEngine.Experimental.Rendering;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 using UnityEngine.UI;
@@ -56,9 +57,9 @@ public static class MainMenuPrefabBuilder
     private const string _starfieldAddress = "Application/MainMenu/UI/starfield";
     private const string _planetCompositeShaderName = "Custom/PremultipliedTexture";
     private const string _planetAssetRoot = "Assets/Art/MainMenu/Planet";
-    private const string _renderTexturePath = _planetAssetRoot + "/Generated/Planet.renderTexture";
-    private const string _planetCompositeMaterialPath =
-        _planetAssetRoot + "/Generated/PlanetComposite.mat";
+    private const string _generatedRoot = "Assets/Art/MainMenu/Generated/";
+    private const string _renderTexturePath = _generatedRoot + "Planet.renderTexture";
+    private const string _planetCompositeMaterialPath = _generatedRoot + "PlanetComposite.mat";
     private const string _multiplayerMaterialPath =
         "Assets/Prefabs/UI/MainMenu/MultiplayerAnimation.mat";
     private const string _planetPrefabPath = _planetAssetRoot + "/Planet.prefab";
@@ -74,8 +75,7 @@ public static class MainMenuPrefabBuilder
     private const string _stellarFlareMaterialPath =
         _planetAssetRoot + "/Flare/PurpleFlareMaterial.mat";
     private const string _citadelModelAddress = "Application/MainMenu/Models/citadel";
-    private const string _citadelRenderTexturePath =
-        "Assets/Art/Models/MainMenu/HqCitadel.renderTexture";
+    private const string _citadelRenderTexturePath = _generatedRoot + "HqCitadel.renderTexture";
     private const string _rigName = "PlanetRig";
     private const string _backdropName = "SpaceBackdrop";
     private const string _foregroundName = "Cockpit";
@@ -91,7 +91,7 @@ public static class MainMenuPrefabBuilder
     private const string _lightsName = "SharedLights";
     private static readonly Color _iconAmbientColor = new Color(0.212f, 0.227f, 0.259f).linear;
     private const float _hqUnderLightIntensity = 60f;
-    private const string _iconAtlasPath = "Assets/Art/Models/MainMenu/IconAtlas.renderTexture";
+    private const string _iconAtlasPath = _generatedRoot + "IconAtlas.renderTexture";
     private const int _iconAtlasWidth = 4096;
     private const int _iconAtlasHeight = 2048;
 
@@ -112,16 +112,15 @@ public static class MainMenuPrefabBuilder
         ["IconRig_HardDifficulty"] = new Vector2Int(3650, 1500),
     };
 
-    // The five icon slots -- two faction coins and three difficulty ships/sphere -- each carrying
-    // its model + RenderTexture paths and the orientation its rig applies. (Face is defined below.)
+    // The faction, difficulty and game setup icons each have a runtime model and a generated target.
     private static readonly Face[] _faces =
     {
         // Left button is bound to the Empire faction -> the gear medallion (coin, own material).
         // The coin imports facing +Y, so tilt it 90 deg to face the camera.
         new Face(
             "Faction1",
-            "Assets/Art/Models/MainMenu/medallion_empire.fbx",
-            "Assets/Art/Models/MainMenu/Medallion_Empire.renderTexture",
+            "Application/MainMenu/Models/medallion_empire",
+            _generatedRoot + "Medallion_Empire.renderTexture",
             "LeftFactionLaunchButton",
             -_medallionTurnDegreesPerSecond,
             Vector3.up,
@@ -132,8 +131,8 @@ public static class MainMenuPrefabBuilder
         // 270 deg (not 90) faces the camera the right way up: crest at top, not inverted.
         new Face(
             "Faction2",
-            "Assets/Art/Models/MainMenu/medallion_rebel.fbx",
-            "Assets/Art/Models/MainMenu/Medallion_Rebel.renderTexture",
+            "Application/MainMenu/Models/medallion_rebel",
+            _generatedRoot + "Medallion_Rebel.renderTexture",
             "RightFactionLaunchButton",
             _medallionTurnDegreesPerSecond,
             Vector3.up,
@@ -146,8 +145,8 @@ public static class MainMenuPrefabBuilder
         // toggle without squashing.
         new Face(
             "EasyDifficulty",
-            "Assets/Art/Models/MainMenu/xwing.fbx",
-            "Assets/Art/Models/MainMenu/XWing.renderTexture",
+            "Application/MainMenu/Models/xwing",
+            _generatedRoot + "XWing.renderTexture",
             "EasyDifficultyToggle",
             _difficultyTurnDegreesPerSecond,
             Vector3.up, // vertical-axis turntable (basketball-on-a-finger), CCW
@@ -161,8 +160,8 @@ public static class MainMenuPrefabBuilder
         // Medium difficulty toggle -> 3D Star Destroyer (upright side profile, vertical turntable).
         new Face(
             "MediumDifficulty",
-            "Assets/Art/Models/MainMenu/stardestroyer.fbx",
-            "Assets/Art/Models/MainMenu/StarDestroyer.renderTexture",
+            "Application/MainMenu/Models/stardestroyer",
+            _generatedRoot + "StarDestroyer.renderTexture",
             "MediumDifficultyToggle",
             _difficultyTurnDegreesPerSecond,
             Vector3.up,
@@ -179,8 +178,8 @@ public static class MainMenuPrefabBuilder
         // Hard difficulty toggle -> 3D Death Star (sphere, vertical turntable).
         new Face(
             "HardDifficulty",
-            "Assets/Art/Models/MainMenu/deathstar.fbx",
-            "Assets/Art/Models/MainMenu/DeathStar.renderTexture",
+            "Application/MainMenu/Models/deathstar",
+            _generatedRoot + "DeathStar.renderTexture",
             "HardDifficultyToggle",
             _difficultyTurnDegreesPerSecond,
             Vector3.up,
@@ -197,8 +196,8 @@ public static class MainMenuPrefabBuilder
         ),
         new Face(
             "GameSetup",
-            "Assets/Content/Application/MainMenu/Models/holocron.glb",
-            "Assets/Art/Models/MainMenu/Holocron.renderTexture",
+            "Application/MainMenu/Models/holocron",
+            _generatedRoot + "Holocron.renderTexture",
             "NewGameSettingsButton",
             -_secondaryIconTurnDegreesPerSecond,
             Vector3.up,
@@ -1590,22 +1589,6 @@ public static class MainMenuPrefabBuilder
     }
 
     /// <summary>
-    /// Converts a model asset path to its stable runtime content address under the models directory.
-    /// </summary>
-    /// <param name="modelPath">The authored model asset path.</param>
-    /// <returns>The extension-free content address for the model.</returns>
-    private static string ToModelAddress(string modelPath)
-    {
-        int separatorIndex = modelPath.LastIndexOf('/');
-        int extensionIndex = modelPath.LastIndexOf('.');
-        string modelName = modelPath.Substring(
-            separatorIndex + 1,
-            extensionIndex - separatorIndex - 1
-        );
-        return "Application/MainMenu/Models/" + modelName;
-    }
-
-    /// <summary>
     /// Authors one faction launch button, its animator, and its 3D-icon RawImage placeholder.
     /// </summary>
     /// <param name="parent">The MainMenuControls transform.</param>
@@ -2930,7 +2913,7 @@ public static class MainMenuPrefabBuilder
     private readonly struct Face
     {
         public readonly string FactionId;
-        public readonly string ModelPath;
+        public readonly string ModelAddress;
         public readonly string RenderTexturePath;
         public readonly string ButtonName;
 
@@ -2972,7 +2955,7 @@ public static class MainMenuPrefabBuilder
         /// Initializes a new instance of the Face class.
         /// </summary>
         /// <param name="factionId">The faction id.</param>
-        /// <param name="modelPath">The model path.</param>
+        /// <param name="modelAddress">The runtime content address for the model.</param>
         /// <param name="renderTexturePath">The render texture path.</param>
         /// <param name="buttonName">The button name.</param>
         /// <param name="spinDegreesPerSecond">The signed spin speed in degrees per second.</param>
@@ -2989,7 +2972,7 @@ public static class MainMenuPrefabBuilder
         /// <param name="localFillIntensity">The intensity of the model's local front fill.</param>
         public Face(
             string factionId,
-            string modelPath,
+            string modelAddress,
             string renderTexturePath,
             string buttonName,
             float spinDegreesPerSecond,
@@ -3007,7 +2990,7 @@ public static class MainMenuPrefabBuilder
         )
         {
             FactionId = factionId;
-            ModelPath = modelPath;
+            ModelAddress = modelAddress;
             RenderTexturePath = renderTexturePath;
             ButtonName = buttonName;
             SpinDegreesPerSecond = spinDegreesPerSecond;
@@ -3342,39 +3325,37 @@ public static class MainMenuPrefabBuilder
     /// <returns>The icon RenderTexture asset.</returns>
     private static RenderTexture LoadOrCreateRenderTexture(string path, int width, int height)
     {
-        string assetName = Path.GetFileNameWithoutExtension(path);
-        RenderTexture existing = AssetDatabase.LoadAssetAtPath<RenderTexture>(path);
-        if (existing != null)
+        RenderTextureDescriptor descriptor = new(
+            width,
+            height,
+            GraphicsFormat.R8G8B8A8_UNorm,
+            GraphicsFormat.D16_UNorm
+        )
         {
-            // Keep the serialized asset aligned with the builder's authored properties.
-            if (
-                existing.name != assetName
-                || existing.width != width
-                || existing.height != height
-                || existing.antiAliasing != 1
-                || existing.useDynamicScale
-            )
-            {
-                existing.Release();
-                existing.name = assetName;
-                existing.width = width;
-                existing.height = height;
-                existing.antiAliasing = 1;
-                existing.useDynamicScale = false;
-                EditorUtility.SetDirty(existing);
-            }
-            return existing;
-        }
-
-        RenderTexture created = new RenderTexture(width, height, 16, RenderTextureFormat.ARGB32)
-        {
-            name = assetName,
-            antiAliasing = 1,
+            msaaSamples = 1,
             useDynamicScale = false,
         };
-        EnsureAssetFolder(Path.GetDirectoryName(path));
-        AssetDatabase.CreateAsset(created, path);
-        return created;
+        RenderTexture target = AssetDatabase.LoadAssetAtPath<RenderTexture>(path);
+        if (target == null)
+        {
+            target = new RenderTexture(descriptor)
+            {
+                name = Path.GetFileNameWithoutExtension(path),
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear,
+            };
+            EnsureAssetFolder(Path.GetDirectoryName(path));
+            AssetDatabase.CreateAsset(target, path);
+        }
+        else
+        {
+            target.Release();
+            target.descriptor = descriptor;
+            target.wrapMode = TextureWrapMode.Clamp;
+            target.filterMode = FilterMode.Bilinear;
+            EditorUtility.SetDirty(target);
+        }
+        return target;
     }
 
     /// <summary>
@@ -3429,7 +3410,7 @@ public static class MainMenuPrefabBuilder
         modelNode.transform.SetParent(pivot.transform, false);
         ContentModelBinding model = modelNode.AddComponent<ContentModelBinding>();
         model.SetModel(
-            ToModelAddress(face.ModelPath),
+            face.ModelAddress,
             face.ModelScale,
             face.Tilt,
             overwrite: true,

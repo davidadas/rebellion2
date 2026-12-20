@@ -8,6 +8,7 @@ namespace Rebellion.Tests.UI.Runtime.Themes
     [TestFixture]
     public class MessagesWindowThemeTests
     {
+        [TestCase("ChatButton")]
         [TestCase("StoryButton")]
         public void Deserialize_StoryButtonNames_RetainsCategoryArtwork(string element)
         {
@@ -22,15 +23,26 @@ namespace Rebellion.Tests.UI.Runtime.Themes
         }
 
         [Test]
-        public void Deserialize_DeprecatedChatButton_RejectsTheTheme()
+        public void Deserialize_DeprecatedChatCommandButton_AcceptsTheTheme()
         {
             using StringReader reader = new(
-                "<MessagesWindowTheme><ChatButton /></MessagesWindowTheme>"
+                "<MessagesWindowTheme><ChatCommandButton><UpImagePath>chat.png</UpImagePath></ChatCommandButton></MessagesWindowTheme>"
             );
 
-            Assert.Throws<System.InvalidOperationException>(() =>
+            Assert.DoesNotThrow(() =>
                 new GameSerializer(typeof(MessagesWindowTheme)).Deserialize(reader)
             );
+        }
+
+        [Test]
+        public void Serialize_DeprecatedChatCommandButton_OmitsTheElement()
+        {
+            MessagesWindowTheme theme = new MessagesWindowTheme();
+            using StringWriter writer = new StringWriter();
+
+            new GameSerializer(typeof(MessagesWindowTheme)).Serialize(writer, theme);
+
+            StringAssert.DoesNotContain("ChatCommandButton", writer.ToString());
         }
 
         [Test]

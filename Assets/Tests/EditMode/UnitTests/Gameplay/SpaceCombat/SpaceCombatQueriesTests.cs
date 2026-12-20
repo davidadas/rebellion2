@@ -179,11 +179,11 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void GetWithdrawalPlan_TacticallyWithdrawnShipWithDisabledDrive_PreservesDeparture()
+        public void GetWithdrawalPlan_TacticallyWithdrawnShipWithDisabledDrive_ExcludesShip()
         {
             (GameRoot game, Planet planet, Fleet fleet, SpaceCombatQueries queries) =
                 CreateScenario();
-            (Planet home, _) = CreatePlanet(game, "home", owner: "alliance");
+            CreatePlanet(game, "home", owner: "alliance");
             CapitalShip ship = fleet.GetChildren<CapitalShip>().Single();
             foreach (Hyperdrive drive in ship.Hyperdrives)
                 drive.CurrentHealth = 0;
@@ -195,8 +195,9 @@ namespace Rebellion.Tests.Gameplay
                 new HashSet<ISceneNode> { ship }
             );
 
-            Assert.IsTrue(plan.Contains(ship));
-            Assert.AreSame(home, plan.FleetDestinations[fleet]);
+            Assert.IsFalse(plan.Contains(ship));
+            Assert.IsEmpty(plan.FleetDestinations);
+            Assert.IsFalse(plan.CanWithdraw);
         }
 
         [Test]

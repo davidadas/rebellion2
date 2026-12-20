@@ -1,11 +1,19 @@
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Xml.Linq;
 using UnityEngine;
+using UnityEngine.UI;
 
 public sealed partial class ContentEditorFormView
 {
+    private readonly Dictionary<ContentPackEditorRecord, XElement> layerCollections = new();
+    private readonly Dictionary<(ContentPackEditorRecord, string), XElement> layerEntries = new();
+    private readonly Dictionary<XElement, (string ID, string Caption)> layerCaptions = new();
+    private ContentPackEditorField[][] authoredInterfaceElements;
+    private ContentPackEditorField interfacePreviewContext;
+
     /// <summary>
     /// Applies current authored draw order to the editor's reused gameplay surface.
     /// </summary>
@@ -44,19 +52,11 @@ public sealed partial class ContentEditorFormView
         record
             ?.Element.Element(nameof(ContentPackDefinition.InterfaceLayers))
             ?.Elements(nameof(InterfaceLayer))
-            .Where(entry =>
-                int.TryParse(
-                    (string)entry.Element(nameof(InterfaceLayer.Order)),
-                    NumberStyles.Integer,
-                    CultureInfo.InvariantCulture,
-                    out _
+            .Select(entry =>
+                ContentDefinitionSerializer.DeserializeText<InterfaceLayer>(
+                    entry.ToString(SaveOptions.DisableFormatting)
                 )
             )
-            .Select(entry => new InterfaceLayer
-            {
-                ID = (string)entry.Attribute(nameof(InterfaceLayer.ID)),
-                Order = (int)entry.Element(nameof(InterfaceLayer.Order)),
-            })
             .ToArray();
 
     /// <summary>
@@ -65,41 +65,282 @@ public sealed partial class ContentEditorFormView
     /// <param name="record">The editor record that owns the override.</param>
     /// <param name="binding">The actual rendered control's draw-order binding.</param>
     /// <returns>The existing or optional draw-order field.</returns>
-    private static ContentPackEditorField GetInterfaceLayerField(
+    private ContentPackEditorField GetInterfaceLayerField(
         ContentPackEditorRecord record,
         InterfaceLayerBinding binding
     )
     {
-        string member = nameof(ContentPackDefinition.InterfaceLayers);
-        XElement layers = record.Element.Element(member) ?? new XElement(member);
-        XElement layer =
-            layers
-                .Elements(nameof(InterfaceLayer))
-                .FirstOrDefault(entry =>
-                    (string)entry.Attribute(nameof(InterfaceLayer.ID)) == binding.ID
-                )
-            ?? new XElement(
-                nameof(InterfaceLayer),
-                new XAttribute(nameof(InterfaceLayer.ID), binding.ID),
-                new XElement(
-                    nameof(InterfaceLayer.Order),
-                    binding.AppliedOrder ?? binding.DefaultOrder
-                )
-            );
+        var (layer, attach) = GetInterfaceLayer(record, binding.ID);
         return ContentPackEditorField.CreateOptional(
             record,
             layer,
             nameof(InterfaceLayer.Order),
             typeof(int),
             "Draw order",
-            attachOwner: () =>
+            attachOwner: attach,
+            containerTypeOverride: typeof(InterfaceLayer),
+            defaultValue: (binding.AppliedOrder ?? binding.DefaultOrder).ToString(
+                CultureInfo.InvariantCulture
+            )
+        );
+    }
+
+    /// <summary>
+    /// Finds the layer or prepares an override to attach on the first edit.
+    /// </summary>
+    /// <param name="record">The manifest or faction that owns the layer.</param>
+    /// <param name="id">The identifier on the generated control.</param>
+    /// <returns>The layer and its deferred attachment.</returns>
+    private (XElement Layer, Action Attach) GetInterfaceLayer(
+        ContentPackEditorRecord record,
+        string id
+    )
+    {
+        string member = nameof(ContentPackDefinition.InterfaceLayers);
+        if (!layerCollections.TryGetValue(record, out XElement layers))
+            layerCollections[record] = layers =
+                record.Element.Element(member) ?? new XElement(member);
+        if (!layerEntries.TryGetValue((record, id), out XElement layer))
+            layerEntries[(record, id)] = layer =
+                layers
+                    .Elements(nameof(InterfaceLayer))
+                    .FirstOrDefault(entry =>
+                        (string)entry.Attribute(nameof(InterfaceLayer.ID)) == id
+                    )
+                ?? new XElement(
+                    nameof(InterfaceLayer),
+                    new XAttribute(nameof(InterfaceLayer.ID), id)
+                );
+        return (
+            layer,
+            () =>
             {
                 if (layers.Parent == null)
                     record.Element.Add(layers);
                 if (layer.Parent == null)
                     layers.Add(layer);
-            },
-            containerTypeOverride: typeof(InterfaceLayer)
+            }
         );
+    }
+
+    /// <summary>
+    /// Discards the field bindings for the previous interface workspace.
+    /// </summary>
+    private void ClearInterfaceLayerFields()
+    {
+        layerCollections.Clear();
+        layerEntries.Clear();
+        layerCaptions.Clear();
+    }
+
+    /// <summary>
+    /// Binds source-space coordinates and dimensions for a control with no dedicated layout.
+    /// </summary>
+    /// <param name="record">The pack or faction to edit.</param>
+    /// <param name="binding">The rendered control and its authored identity.</param>
+    /// <returns>The parent-local X, Y, width, and height fields.</returns>
+    private ContentPackEditorField[] GetLayerBoundsFields(
+        ContentPackEditorRecord record,
+        InterfaceLayerBinding binding
+    )
+    {
+        var (layer, attach) = GetInterfaceLayer(record, binding.ID);
+        RectInt rect = binding.GetLayoutRect();
+        ContentPackEditorField Field(string member, int value) =>
+            ContentPackEditorField.CreateOptional(
+                record,
+                layer,
+                member,
+                typeof(int),
+                attachOwner: attach,
+                containerTypeOverride: typeof(InterfaceLayer),
+                defaultValue: value.ToString(CultureInfo.InvariantCulture)
+            );
+        ContentPackEditorField[] fields =
+        {
+            Field(nameof(InterfaceLayer.X), rect.x),
+            Field(nameof(InterfaceLayer.Y), rect.y),
+            Field(nameof(InterfaceLayer.Width), Mathf.Max(1, rect.width)),
+            Field(nameof(InterfaceLayer.Height), Mathf.Max(1, rect.height)),
+        };
+        string[] names = binding.ID.Split('/');
+        string caption = string.Join(
+            " / ",
+            names
+                .Skip(names.Length > 2 ? 1 : 0)
+                .Where(name =>
+                    name == names[^1]
+                    || name is not ("ScrollRect" or "Viewport" or "Content" or "LayoutTemplates")
+                )
+                .Select(name =>
+                    ContentPackEditorField.FormatName(
+                        Uri.UnescapeDataString(name)
+                            .Replace("Template", "")
+                            .Replace("TextField", " text")
+                    )
+                )
+        );
+        layerCaptions[fields[0].Container] = (binding.ID, caption);
+        return fields;
+    }
+
+    /// <summary>
+    /// Adds layout fields for the remaining controls, including whole scroll areas.
+    /// </summary>
+    /// <param name="surface">The preview subtree being edited.</param>
+    /// <param name="record">The pack or faction that owns layout overrides.</param>
+    /// <param name="selectedKey">The selected placement in the current scope.</param>
+    private void BindRemainingInterfaceControls(
+        Transform surface,
+        ContentPackEditorRecord record,
+        string selectedKey
+    )
+    {
+        if (record == null || surface == null)
+            return;
+        var elements = authoredInterfaceElements.ToList();
+        var declared = interfaceRegions
+            .Where(region => region.Control != null)
+            .Select(region => region.Control)
+            .ToHashSet();
+        foreach (
+            var (binding, target, bounds) in BindLayerControls(
+                surface,
+                record,
+                declared,
+                selectedKey
+            )
+        )
+        {
+            int existing =
+                target?.Field == null
+                    ? -1
+                    : elements.FindIndex(fields =>
+                        fields.Any(field => SameField(field, target.Field))
+                    );
+            if (
+                existing >= 0
+                && !elements[existing]
+                    .Any(field =>
+                        field.Container != null && layerCaptions.ContainsKey(field.Container)
+                    )
+            )
+                elements[existing] = elements[existing].Concat(bounds).ToArray();
+            else
+                elements.Add(bounds);
+        }
+        interfaceElements = elements.ToArray();
+    }
+
+    /// <summary>
+    /// Binds each graphic to its placement fields across all visible instances of a prefab.
+    /// </summary>
+    /// <param name="surface">The preview surface.</param>
+    /// <param name="record">The pack or faction to edit.</param>
+    /// <param name="selectedKey">The control being edited in this scope.</param>
+    /// <param name="declared">Controls already served by a dedicated layout region.</param>
+    /// <returns>The additional controls to expose in the inspector.</returns>
+    private IEnumerable<(
+        InterfaceLayerBinding Layer,
+        ContentEditorArtworkEditTarget Target,
+        ContentPackEditorField[] Bounds
+    )> BindLayerControls(
+        Transform surface,
+        ContentPackEditorRecord record,
+        HashSet<RectTransform> declared,
+        string selectedKey = null
+    )
+    {
+        foreach (
+            var group in surface
+                .GetComponentsInChildren<InterfaceLayerBinding>(true)
+                .Where(binding =>
+                    binding.ID != null
+                    && !ContentEditorArtworkWindowPreview.IsListDetail(binding.transform, surface)
+                    && (
+                        binding.TryGetComponent<ScrollAreaView>(out _)
+                        || binding.TryGetComponent<Graphic>(out _)
+                        || binding.TryGetComponent<Selectable>(out _)
+                        || binding.TryGetComponent<ScrollRect>(out _)
+                    )
+                )
+                .GroupBy(binding => binding.ID)
+        )
+        {
+            var controls = group
+                .OrderByDescending(binding => binding.gameObject.activeInHierarchy)
+                .ToArray();
+            var binding = controls[0];
+            if (controls.Any(item => declared.Contains((RectTransform)item.transform)))
+                continue;
+            // A dropdown's authored rectangle already moves its embedded list.
+            if (
+                binding.TryGetComponent<ScrollAreaView>(out _)
+                && declared.Any(region => binding.transform.IsChildOf(region))
+            )
+                continue;
+            // The same prefab contains separate report modes and both sides of a battle alert.
+            if (
+                selectedPage.InterfaceCategory
+                    is "Advisor"
+                        or "Combat"
+                        or ContentEditorContentSections.CombatResultsCategory
+                && !binding.gameObject.activeInHierarchy
+            )
+                continue;
+            bool sharedBackground =
+                binding.TryGetComponent<ContentTextureBinding>(out var texture)
+                && !string.IsNullOrEmpty(texture.WindowBackgroundID)
+                && interfaceSharedControls.Any(control =>
+                    GetInterfaceBackgroundID(control.Fields[0]) == texture.WindowBackgroundID
+                );
+            if (sharedBackground)
+            {
+                if (record.Kind == "ContentPack")
+                    continue;
+                // The shared artwork and the faction placement are separate edits to the same image.
+                if (binding.ID != selectedKey)
+                {
+                    yield return (binding, null, GetLayerBoundsFields(record, binding));
+                    continue;
+                }
+            }
+            var target = binding.GetComponent<ContentEditorArtworkEditTarget>();
+            var existing = controls
+                .Select(control => control.GetComponent<ContentEditorArtworkEditTarget>())
+                .FirstOrDefault(handle => handle is { CanMove: true, CanResize: true });
+            if (!sharedBackground && existing != null)
+            {
+                // Pooled instances with dynamic artwork use the same layout as the template.
+                foreach (var control in controls.Where(item => item.gameObject.activeInHierarchy))
+                {
+                    var handle = control.GetComponent<ContentEditorArtworkEditTarget>();
+                    if (handle is { CanMove: true, CanResize: true })
+                        continue;
+                    handle ??= control.gameObject.AddComponent<ContentEditorArtworkEditTarget>();
+                    handle.BindRepeatedPlacement(existing, OpenWindowArtwork);
+                }
+                continue;
+            }
+            var bounds = GetLayerBoundsFields(record, binding);
+            var position = new ContentEditorArtworkPlacement(
+                bounds[0],
+                bounds[1],
+                new(bounds[2], bounds[3])
+            );
+            foreach (var control in controls.Where(item => item.gameObject.activeInHierarchy))
+            {
+                var handle =
+                    control.GetComponent<ContentEditorArtworkEditTarget>()
+                    ?? control.gameObject.AddComponent<ContentEditorArtworkEditTarget>();
+                handle.BindControlPlacement(
+                    position,
+                    OpenWindowArtwork,
+                    position.Size,
+                    useTopLeft: true
+                );
+            }
+            yield return (binding, sharedBackground ? null : target, bounds);
+        }
     }
 }

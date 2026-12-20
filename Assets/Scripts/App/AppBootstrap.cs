@@ -234,6 +234,16 @@ public sealed class AppBootstrap : MonoBehaviour
         _userSettingsManager.Load();
         if (startupContent != null && ContentRecoveryMessage == null)
             RememberStartupModOrder(startupContent);
+        else if (
+            startupContent?.GetPackVersion(_contentPack.Definition.ID) is { Length: > 0 } requested
+            && requested != _contentPack.Definition.Version
+        )
+        {
+            UserContentSettings preferences = _userSettingsManager.Settings.Content;
+            preferences.SetPackVersion(_contentPack.Definition.ID, _contentPack.Definition.Version);
+            if (preferences.ActivePackID == _contentPack.Definition.ID)
+                preferences.ActiveScenarioID = _contentPack.Scenario.ID;
+        }
         if (unfiltered != null && !ReferenceEquals(unfiltered, _contentPack))
         {
             string[] disabled = unfiltered
