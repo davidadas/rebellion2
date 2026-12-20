@@ -99,15 +99,18 @@ CLAUDE.md
 **/*.ini
 *.bak
 *.log
-# Unity artwork and model assets live in rebellion2-media and sync to disk.
-Assets/Art/Models/**/*.fbx
-Assets/Art/Models/**/*.png
-Assets/Art/Models/MainMenu/
+# Private artwork, generated render targets and legacy local models.
+/Assets/Art/Models/
+/Assets/Art/Models.meta
+/Assets/Art/UI/
+/Assets/Art/UI.meta
 /Assets/Art/MainMenu/
 /Assets/Art/ContentEditor/
 /Assets/Art/ContentEditor.meta
 
-# App icon lives in private rebellion2-media, not here
+# Desktop icons are installed from rebellion2-media. GameIcon is the previous location.
+/Assets/Art/Branding/
+/Assets/Art/Branding.meta
 /Assets/GameIcon/
 /Assets/GameIcon.meta
 

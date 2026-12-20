@@ -140,6 +140,11 @@ public sealed class MissionsWindowView : MonoBehaviour, IPointerClickHandler
     internal event Action<MissionsWindowView, int, PointerEventData> MissionReleased;
 
     /// <summary>
+    /// Occurs when a pointer drop is received by the participant.
+    /// </summary>
+    internal event Action<MissionsWindowView, int, PointerEventData> ParticipantDropped;
+
+    /// <summary>
     /// Occurs when the participant is pressed.
     /// </summary>
     internal event Action<MissionsWindowView, int, PointerEventData> ParticipantPressed;
@@ -524,6 +529,7 @@ public sealed class MissionsWindowView : MonoBehaviour, IPointerClickHandler
                 participantsScrollArea.ContentRoot
             );
             row.name = $"MissionParticipantRow{participantRowViews.Count}";
+            row.Dropped += HandleParticipantRowDropped;
             row.Pressed += HandleParticipantRowPressed;
             row.Released += HandleParticipantRowReleased;
             participantRowViews.Add(row);
@@ -591,6 +597,20 @@ public sealed class MissionsWindowView : MonoBehaviour, IPointerClickHandler
     }
 
     /// <summary>
+    /// Forwards a participant-row drop with its stable visual index.
+    /// </summary>
+    /// <param name="row">The row that received the drop.</param>
+    /// <param name="eventData">The pointer event.</param>
+    private void HandleParticipantRowDropped(
+        MissionParticipantRowView row,
+        PointerEventData eventData
+    )
+    {
+        if (row != null)
+            ParticipantDropped?.Invoke(this, row.Index, eventData);
+    }
+
+    /// <summary>
     /// Forwards a participant-row release with its stable visual index.
     /// </summary>
     /// <param name="row">The row that received the pointer.</param>
@@ -631,6 +651,7 @@ public sealed class MissionsWindowView : MonoBehaviour, IPointerClickHandler
             if (row == null)
                 continue;
 
+            row.Dropped -= HandleParticipantRowDropped;
             row.Pressed -= HandleParticipantRowPressed;
             row.Released -= HandleParticipantRowReleased;
         }

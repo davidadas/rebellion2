@@ -178,6 +178,7 @@ public sealed class MissionsWindowController : IStrategyContextMenuProvider, ICo
         view.MissionDropped += HandleMissionDropped;
         view.MissionPressed += HandleMissionPressed;
         view.MissionReleased += HandleMissionReleased;
+        view.ParticipantDropped += HandleParticipantDropped;
         view.ParticipantPressed += HandleParticipantPressed;
         view.ParticipantReleased += HandleParticipantReleased;
         view.SurfaceClicked += HandleSurfaceClicked;
@@ -604,6 +605,22 @@ public sealed class MissionsWindowController : IStrategyContextMenuProvider, ICo
     }
 
     /// <summary>
+    /// Routes a drop over a mission participant into the active strategy targeting request.
+    /// </summary>
+    /// <param name="view">The source Missions view.</param>
+    /// <param name="index">The participant's active-role index.</param>
+    /// <param name="eventData">The pointer event.</param>
+    private void HandleParticipantDropped(
+        MissionsWindowView view,
+        int index,
+        PointerEventData eventData
+    )
+    {
+        if (eventData?.button == PointerEventData.InputButton.Left)
+            TrySelectParticipantTarget(view, index);
+    }
+
+    /// <summary>
     /// Routes a Missions surface click into planet-level targeting.
     /// </summary>
     /// <param name="view">The source Missions view.</param>
@@ -646,6 +663,7 @@ public sealed class MissionsWindowController : IStrategyContextMenuProvider, ICo
         view.MissionDropped -= HandleMissionDropped;
         view.MissionPressed -= HandleMissionPressed;
         view.MissionReleased -= HandleMissionReleased;
+        view.ParticipantDropped -= HandleParticipantDropped;
         view.ParticipantPressed -= HandleParticipantPressed;
         view.ParticipantReleased -= HandleParticipantReleased;
         view.SurfaceClicked -= HandleSurfaceClicked;
