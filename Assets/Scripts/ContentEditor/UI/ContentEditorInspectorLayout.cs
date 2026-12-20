@@ -298,6 +298,8 @@ internal static class ContentEditorInspectorLayout
             "DisplayName" => 0,
             "TypeID" or "InstanceID" => 1,
             nameof(ContentFactionDefinition.EditorIconImagePath) => 2,
+            nameof(Officer.AllowedRanks) when field.Record.Kind == nameof(Officer) => 0,
+            nameof(Officer.Traits) when field.Record.Kind == nameof(Officer) => 1,
             "GarrisonTroopTypeID" => 0,
             "UprisingResistance" => 1,
             "CivilianBombardmentCoreSupportPenalty" => 2,
