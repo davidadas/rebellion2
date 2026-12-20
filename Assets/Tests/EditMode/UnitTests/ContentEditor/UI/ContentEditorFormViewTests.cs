@@ -2660,6 +2660,12 @@ namespace Rebellion.Tests.ContentEditor.UI
                 item.MemberName == "DisallowedMissionTypeIDs"
             );
             Assert.AreEqual(field.Values.Contains("Diplomacy"), checkbox.IsChecked);
+            Canvas.ForceUpdateCanvases();
+            TMP_Text caption = checkbox.GetComponentInChildren<TMP_Text>();
+            Assert.That(
+                caption.rectTransform.rect.width,
+                Is.GreaterThanOrEqualTo(caption.GetPreferredValues("Death Star Sabotage").x)
+            );
             Assert.AreEqual(
                 field.Choices.Count,
                 control.GetComponentsInChildren<UICheckboxView>().Length
@@ -2690,6 +2696,90 @@ namespace Rebellion.Tests.ContentEditor.UI
                 view.GetComponentsInChildren<RawImage>().Any(image => image.texture == expected),
                 Is.True
             );
+        }
+
+        [TestCase(420)]
+        [TestCase(800)]
+        [TestCase(1700)]
+        public void Render_FactionIcon_KeepsActionsBesideTheIconAndFileName(int width)
+        {
+            ((RectTransform)view.transform).sizeDelta = new Vector2(width, 900);
+            Canvas.ForceUpdateCanvases();
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            ContentEditorTreeNode page = navigation.Find("factions/Alliance");
+            ContentPackEditorField icon = page.Fields.Single(field =>
+                field.MemberName == nameof(ContentFactionDefinition.EditorIconImagePath)
+            );
+            project.SetField(icon, "Pack/Factions/Alliance/faction-icon");
+            SelectPage(page);
+            Canvas.ForceUpdateCanvases();
+
+            RectTransform row = (RectTransform)
+                view.GetComponentsInChildren<ContentEditorFieldView>()
+                    .Single(field => field.Field.MemberName == icon.MemberName)
+                    .transform;
+            RectInt preview = UILayout.GetSourceRect((RectTransform)row.Find("Preview"));
+            RectInt change = UILayout.GetSourceRect((RectTransform)row.Find("Import"));
+            RectInt file = UILayout.GetSourceRect((RectTransform)row.Find("SelectedMedia"));
+            Assert.That(preview.xMin, Is.LessThanOrEqualTo(144));
+            Assert.That(change.xMin - preview.xMax, Is.InRange(4, 12));
+            Assert.That(change.xMax, Is.LessThanOrEqualTo(row.rect.width));
+            Assert.That(file.yMax, Is.LessThanOrEqualTo(row.rect.height));
+            Assert.That(file.Overlaps(change), Is.False);
+            Assert.That(file.Overlaps(preview), Is.False);
+            if (width == 1700)
+                Assert.That(file.xMin - change.xMax, Is.InRange(4, 16));
+        }
+
+        [TestCase("Officer", "Audio")]
+        [TestCase("Officer", "Encyclopedia")]
+        [TestCase("GameGenerationConfig", "Support")]
+        [TestCase("Faction", "Ship names")]
+        [TestCase("Faction", "Messages")]
+        [TestCase("Faction", "Cutscenes")]
+        public void Render_InspectorSections_KeepFieldsInsidePaddedPanels(string kind, string tab)
+        {
+            if (kind == "Faction")
+            {
+                ContentEditorNavigation navigation = new();
+                navigation.Render(project.GetCatalogs());
+                SelectPage(navigation.Find("factions/Alliance"));
+            }
+            else
+                SelectRecord(
+                    project
+                        .GetCatalogs()
+                        .SelectMany(catalog => catalog.Records)
+                        .First(record => record.Kind == kind)
+                );
+            RenderSection(tab);
+            Canvas.ForceUpdateCanvases();
+            ScrollAreaView scroll = view.GetComponent<ScrollAreaLayout>().ScrollArea;
+            RectInt[] panels = scroll
+                .ContentRoot.GetComponentsInChildren<RawImage>()
+                .Where(image => image.name.StartsWith("TableRow", StringComparison.Ordinal))
+                .Select(image => UILayout.GetSourceRect(image.rectTransform))
+                .Where(bounds =>
+                    bounds.x == 0 && bounds.width == Mathf.FloorToInt(scroll.ViewportWidth)
+                )
+                .ToArray();
+            var fields = scroll.ContentRoot.GetComponentsInChildren<ContentEditorFieldView>();
+            Assert.That(fields, Is.Not.Empty);
+            foreach (var field in fields)
+            {
+                RectInt bounds = UILayout.GetSourceRect((RectTransform)field.transform);
+                Assert.That(
+                    panels.Any(panel =>
+                        bounds.xMin >= panel.xMin + ContentEditorCardView.ContentInset
+                        && bounds.xMax <= panel.xMax - ContentEditorCardView.ContentInset
+                        && bounds.yMin >= panel.yMin + ContentEditorCardView.ContentInset
+                        && bounds.yMax <= panel.yMax - ContentEditorCardView.ContentInset
+                    ),
+                    Is.True,
+                    field.name
+                );
+            }
         }
 
         [Test]
@@ -4777,6 +4867,19 @@ namespace Rebellion.Tests.ContentEditor.UI
                     Is.LessThanOrEqualTo(caption.rectTransform.rect.width)
                 );
             }
+            Assert.That(
+                fields
+                    .Where(control => control.Field.MemberName != "Order")
+                    .Select(control =>
+                        ((RectTransform)control.GetComponentInChildren<TMP_InputField>().transform)
+                            .offsetMin
+                            .x
+                    )
+                    .Distinct()
+                    .Count(),
+                Is.EqualTo(1),
+                "Position and size inputs must share one label column."
+            );
             Assert.Throws<ArgumentException>(() =>
                 project.SetField(
                     fields.Single(control => control.Field.MemberName == "Width").Field,
@@ -8444,9 +8547,21 @@ namespace Rebellion.Tests.ContentEditor.UI
                 _ => { },
                 (_, _, _) => { }
             );
+            control.SetLayout(new Rect(0, 0, 340, 0), 0);
+            Canvas.ForceUpdateCanvases();
             MenuDropdown selector = control.GetComponentInChildren<MenuDropdown>();
             Assert.IsNotNull(selector);
             Assert.Greater(selector.options.Count, 1);
+            var preview = (RectTransform)control.transform.Find("Preview");
+            var chooser = (RectTransform)selector.transform;
+            Assert.That(
+                preview.rect.yMin + preview.localPosition.y,
+                Is.EqualTo(chooser.rect.yMin + chooser.localPosition.y).Within(1)
+            );
+            Assert.That(
+                preview.rect.xMin + preview.localPosition.x,
+                Is.GreaterThan(chooser.rect.xMax + chooser.localPosition.x)
+            );
             selector.value = 1;
             Assert.AreEqual(original, field.Value);
             Assert.IsFalse(project.IsDirty);
@@ -8572,6 +8687,10 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .GetComponentsInChildren<RawImage>()
                 .Single(item => item.name == "Frame")
                 .rectTransform;
+            Assert.That(
+                frame.TransformPoint(frame.rect.max).x,
+                Is.LessThan(label.TransformPoint(label.rect.min).x)
+            );
             Assert.That(
                 frame.TransformPoint(frame.rect.center).y,
                 Is.EqualTo(label.TransformPoint(label.rect.center).y).Within(0.5)
@@ -8780,6 +8899,83 @@ namespace Rebellion.Tests.ContentEditor.UI
             row.ValidateCurrent();
             Assert.IsTrue(row.HasError);
             Assert.AreEqual("InvalidKind", building.GetField("BuildingType").Value);
+        }
+
+        [TestCase("Faction", 2088)]
+        [TestCase("Officer", 1650)]
+        [TestCase("CapitalShip", 2088)]
+        [TestCase("Starfighter", 1650)]
+        public void Render_GeneralSections_KeepFieldsInsideBothColumnsWhenResized(
+            string kind,
+            int width
+        )
+        {
+            if (kind == "Faction")
+            {
+                ContentEditorNavigation navigation = new();
+                navigation.Render(project.GetCatalogs());
+                SelectPage(navigation.Find("factions/Alliance"));
+            }
+            else
+                SelectRecord(
+                    project
+                        .GetCatalogs()
+                        .SelectMany(catalog => catalog.Records)
+                        .First(record => record.Kind == kind)
+                );
+
+            ScrollAreaView scroll = view.GetComponent<ScrollAreaLayout>().ScrollArea;
+            foreach (int size in new[] { width, 800, width })
+            {
+                ((RectTransform)view.transform).sizeDelta = new Vector2(size, 900);
+                Canvas.ForceUpdateCanvases();
+                RenderSection("General");
+                Canvas.ForceUpdateCanvases();
+                RectInt[] panels = scroll
+                    .ContentRoot.GetComponentsInChildren<RawImage>()
+                    .Where(image => image.name.StartsWith("TableRow", StringComparison.Ordinal))
+                    .Select(image => UILayout.GetSourceRect(image.rectTransform))
+                    .ToArray();
+                Assert.That(
+                    panels.Select(panel => panel.x).Distinct().Count(),
+                    Is.EqualTo(size == width ? 2 : 1)
+                );
+                Assert.That(
+                    panels.Max(panel => panel.xMax),
+                    Is.EqualTo(scroll.ViewportWidth).Within(1)
+                );
+                for (int i = 0; i < panels.Length; i++)
+                for (int j = i + 1; j < panels.Length; j++)
+                    Assert.That(panels[i].Overlaps(panels[j]), Is.False);
+
+                var rows = scroll.ContentRoot.GetComponentsInChildren<ContentEditorFieldView>();
+                Assert.That(rows, Is.Not.Empty);
+                if (kind == "Officer")
+                {
+                    RectTransform Value(string member, string control) =>
+                        (RectTransform)
+                            rows.Single(row => row.Field.MemberName == member)
+                                .transform.Find(control);
+                    Assert.That(
+                        Value("OwnerInstanceID", "Choice").offsetMin.x,
+                        Is.EqualTo(Value("InstanceID", "Value").offsetMin.x)
+                    );
+                }
+                foreach (var row in rows)
+                {
+                    RectInt bounds = UILayout.GetSourceRect((RectTransform)row.transform);
+                    Assert.That(
+                        panels.Count(panel =>
+                            panel.xMin <= bounds.xMin
+                            && panel.xMax >= bounds.xMax
+                            && panel.yMin <= bounds.yMin
+                            && panel.yMax >= bounds.yMax
+                        ),
+                        Is.EqualTo(1),
+                        row.name
+                    );
+                }
+            }
         }
 
         [TestCase("Faction")]

@@ -167,6 +167,7 @@ public sealed class ContentEditorFieldView : MonoBehaviour
     )
     {
         mediaNameVisible = showMediaName;
+        label.alignment = TextAlignmentOptions.MidlineLeft;
         if (presentation.MediaChoices != null || IsAudioList(field))
             return SetMediaSelectorLayout(bounds, labelWidth);
         if (
@@ -178,8 +179,31 @@ public sealed class ContentEditorFieldView : MonoBehaviour
         bool hasHelp = labelWidth > 0 && !string.IsNullOrWhiteSpace(field.HelpText);
         RectTransform helpRect = (RectTransform)help.transform;
         int helpSize = Mathf.RoundToInt(helpRect.rect.width);
-        float captionWidth = Mathf.Max(0, labelWidth - 12 - (hasHelp ? helpSize + 4 : 0));
-        float valueLeft = Mathf.Max(4, labelWidth);
+        int helpWidth = hasHelp ? helpSize + 4 : 0;
+        bool leadingCheck = labelWidth > 0 && checkbox.gameObject.activeSelf;
+        int captionLeft = leadingCheck ? 38 : 4;
+        bool above = false;
+        if (
+            compact
+            && labelWidth > 0
+            && !field.IsList
+            && choiceDropdown.gameObject.activeSelf
+            && presentation.ReferenceLabels != null
+        )
+        {
+            // Only borrow caption space when the selected name needs it, including the dropdown arrow.
+            TMP_Text selection = choiceDropdown.captionText;
+            float needed = Mathf.Ceil(selection.GetPreferredValues(selection.text).x) + 60;
+            if (bounds.width - labelWidth < needed)
+            {
+                float caption = Mathf.Ceil(label.GetPreferredValues(label.text).x) + helpWidth + 20;
+                labelWidth = Mathf.Min(labelWidth, caption);
+                above = bounds.width - labelWidth < needed;
+            }
+        }
+        float captionRight = leadingCheck || above ? bounds.width : labelWidth;
+        float captionWidth = Mathf.Max(0, captionRight - captionLeft - 8 - helpWidth);
+        float valueLeft = leadingCheck || above ? 4 : Mathf.Max(4, labelWidth);
         int minimumLabelHeight = compact ? 34 : 32;
         label.textWrappingMode = TextWrappingModes.Normal;
         label.overflowMode = TextOverflowModes.Overflow;
@@ -198,7 +222,9 @@ public sealed class ContentEditorFieldView : MonoBehaviour
                     ) + 2
                 )
                 : 0;
-        float labelExtra = Mathf.Max(0, labelHeight - minimumLabelHeight) * 0.5f;
+        float labelExtra = above
+            ? labelHeight
+            : Mathf.Max(0, labelHeight - minimumLabelHeight) * 0.5f;
         lastLabelWidth = labelWidth;
         int height = Mathf.Max(
             Mathf.CeilToInt(
@@ -208,6 +234,11 @@ public sealed class ContentEditorFieldView : MonoBehaviour
             labelHeight + (compact ? 10 : 24)
         );
         bool compactMedia = IsCompactMedia(field);
+        if (compactMedia && bounds.height > 0)
+            height = Mathf.Max(
+                height,
+                PreferredHeight(bounds.width, labelWidth) + Mathf.CeilToInt(labelExtra)
+            );
         bool multiline = field.IsMultiline || field.IsList && input.gameObject.activeSelf;
         int bodyHeight = height;
         bool narrowFeedback = compact && bounds.width - valueLeft < 188;
@@ -235,7 +266,7 @@ public sealed class ContentEditorFieldView : MonoBehaviour
         label.gameObject.SetActive(labelWidth > 0);
         UILayout.SetSourceRect(
             label.rectTransform,
-            4,
+            captionLeft,
             4,
             Mathf.RoundToInt(captionWidth),
             labelHeight
@@ -244,18 +275,18 @@ public sealed class ContentEditorFieldView : MonoBehaviour
         int markerInset = 0;
         if (hasHelp)
         {
-            help.PositionBeside(label, 4, 4);
+            help.PositionBeside(label, captionLeft, 4);
             markerInset = Mathf.Max(0, -UILayout.GetSourceRect(helpRect).yMin);
             if (markerInset > 0)
             {
                 UILayout.SetSourceRect(
                     label.rectTransform,
-                    4,
+                    captionLeft,
                     4 + markerInset,
                     Mathf.RoundToInt(captionWidth),
                     labelHeight
                 );
-                help.PositionBeside(label, 4, 4 + markerInset);
+                help.PositionBeside(label, captionLeft, 4 + markerInset);
                 height += markerInset;
                 bodyHeight += markerInset;
                 bounds.height += markerInset;
@@ -268,7 +299,8 @@ public sealed class ContentEditorFieldView : MonoBehaviour
                 );
             }
         }
-        bool stackedMedia = field.IsMedia && (bounds.width < 600 || !mediaNameVisible);
+        bool stackedMedia =
+            field.IsMedia && field.IsList && !field.IsMediaDirectory && bounds.width < 600;
         float valueTop = stackedMedia ? 0 : 4 + labelExtra + markerInset;
         int importWidth = Mathf.Max(
             86,
@@ -286,18 +318,8 @@ public sealed class ContentEditorFieldView : MonoBehaviour
         float valueRight =
             field.IsMedia && !field.IsMediaDirectory && !stackedMedia ? importWidth + 104 : 8;
         value.offsetMax = new Vector2(-valueRight, -valueTop);
-        if (compactMedia)
-        {
-            selectedMedia.gameObject.SetActive(mediaNameVisible);
-            UILayout.SetSourceRect(
-                selectedMedia.rectTransform,
-                Mathf.RoundToInt(valueLeft + 8),
-                Mathf.RoundToInt(valueTop),
-                Mathf.Max(1, Mathf.RoundToInt(bounds.width - valueLeft - valueRight - 12)),
-                34
-            );
-        }
-        if (field.IsNumber && !multiline)
+        bool numericCell = field.IsNumber && !multiline && (!compact || labelWidth == 0);
+        if (numericCell)
         {
             value.anchorMin = value.anchorMax = value.pivot = Vector2.up;
             value.anchoredPosition = new Vector2(valueLeft, -valueTop);
@@ -315,7 +337,7 @@ public sealed class ContentEditorFieldView : MonoBehaviour
         }
         input.textComponent.alignment =
             multiline ? TextAlignmentOptions.TopLeft
-            : field.IsNumber ? TextAlignmentOptions.MidlineRight
+            : numericCell ? TextAlignmentOptions.MidlineRight
             : TextAlignmentOptions.MidlineLeft;
         RectTransform choice = (RectTransform)choiceDropdown.transform;
         choice.anchorMin = new Vector2(0, 1);
@@ -358,7 +380,7 @@ public sealed class ContentEditorFieldView : MonoBehaviour
             (RectTransform)checkbox.transform,
             Mathf.RoundToInt(valueLeft),
             Mathf.RoundToInt(checkboxTop),
-            Mathf.RoundToInt(bounds.width - labelWidth - 8),
+            Mathf.RoundToInt(bounds.width - valueLeft - 8),
             checkboxHeight
         );
         checkbox.GetComponentInChildren<TextMeshProUGUI>(true).text = string.Empty;
@@ -372,11 +394,13 @@ public sealed class ContentEditorFieldView : MonoBehaviour
                 Mathf.RoundToInt(choiceWidth - 8),
                 checkboxHeight
             );
-        if (stackedMedia)
+        if (compactMedia)
+            PlaceFileActions(bounds.width, valueLeft, valueTop, importWidth);
+        else if (stackedMedia)
         {
             RectTransform preview = (RectTransform)previewButton.transform;
             RectTransform import = (RectTransform)importButton.transform;
-            int actionTop = bodyHeight - (field.IsMediaDirectory ? 54 : 40);
+            int actionTop = bodyHeight - 40;
             int previewWidth = Mathf.Clamp(Mathf.FloorToInt(bounds.width * 0.42f), 1, 90);
             int importLeft = previewWidth + 10;
             UILayout.SetSourceRect(preview, 4, actionTop, previewWidth, 32);
@@ -405,6 +429,53 @@ public sealed class ContentEditorFieldView : MonoBehaviour
     }
 
     /// <summary>
+    /// Keeps the file actions beside the artwork, wrapping the file name below them when needed.
+    /// </summary>
+    /// <param name="width">The available row width.</param>
+    /// <param name="left">The start of the value column.</param>
+    /// <param name="top">The top of the value column.</param>
+    /// <param name="importWidth">The measured width of the file picker button.</param>
+    private void PlaceFileActions(float width, float left, float top, int importWidth)
+    {
+        int x = Mathf.RoundToInt(left);
+        int y = Mathf.RoundToInt(top);
+        int available = Mathf.Max(1, Mathf.FloorToInt(width) - x - 4);
+        int previewWidth = previewButton.gameObject.activeSelf
+            ? Mathf.Min(86, Mathf.FloorToInt(available * 0.42f))
+            : 0;
+        int offset = previewWidth > 0 ? previewWidth + 8 : 0;
+        importWidth = Mathf.Clamp(available - offset, 1, importWidth);
+        UILayout.SetSourceRect((RectTransform)previewButton.transform, x, y, previewWidth, 32);
+        UILayout.SetSourceRect(
+            (RectTransform)importButton.transform,
+            x + offset,
+            y,
+            importWidth,
+            32
+        );
+        selectedMedia.gameObject.SetActive(mediaNameVisible);
+        if (!mediaNameVisible)
+            return;
+        int nameOffset = offset + importWidth + 12;
+        bool wrap = WrapFileName(width, left);
+        UILayout.SetSourceRect(
+            selectedMedia.rectTransform,
+            wrap ? x : x + nameOffset,
+            wrap ? y + 36 : y,
+            wrap ? available : Mathf.Max(1, available - nameOffset),
+            32
+        );
+    }
+
+    /// <summary>
+    /// Reserves room for a readable file name next to Preview and Change.
+    /// </summary>
+    /// <param name="width">The row width.</param>
+    /// <param name="left">The beginning of the value column.</param>
+    /// <returns>Whether the file name needs its own line.</returns>
+    private static bool WrapFileName(float width, float left) => width - left < 380;
+
+    /// <summary>
     /// Fits a shared media selector and its file, preview, and removal or replacement actions.
     /// </summary>
     /// <param name="bounds">The available content-space row bounds.</param>
@@ -413,7 +484,21 @@ public sealed class ContentEditorFieldView : MonoBehaviour
     private int SetMediaSelectorLayout(Rect bounds, float labelWidth)
     {
         lastLabelWidth = labelWidth;
-        int left = Mathf.CeilToInt(Mathf.Max(4, labelWidth));
+        bool stacked = labelWidth > 0 && bounds.width - labelWidth < 280;
+        bool hasHelp = labelWidth > 0 && !string.IsNullOrWhiteSpace(field.HelpText);
+        float helpWidth = hasHelp ? ((RectTransform)help.transform).rect.width + 4 : 0;
+        int captionWidth = Mathf.Max(
+            1,
+            Mathf.RoundToInt((stacked ? bounds.width : labelWidth) - 12 - helpWidth)
+        );
+        int captionHeight =
+            labelWidth > 0
+                ? Mathf.CeilToInt(
+                    label.GetPreferredValues(label.text, captionWidth, float.PositiveInfinity).y
+                )
+                : 0;
+        int top = stacked ? Mathf.Max(32, captionHeight) + 8 : 4;
+        int left = stacked ? 4 : Mathf.CeilToInt(Mathf.Max(4, labelWidth));
         int available = Mathf.Max(1, Mathf.FloorToInt(bounds.width) - left - 4);
         Button[] actions = { previewButton, importButton, selectItemsButton };
         int[] widths = actions
@@ -423,10 +508,16 @@ public sealed class ContentEditorFieldView : MonoBehaviour
             .ToArray();
         int actionWidth = widths.Sum() + 8 * (actions.Length - 1);
         bool inline = available >= actionWidth + 8 + 180;
-        int chooserWidth = inline ? available - actionWidth - 8 : available;
-        UILayout.SetSourceRect((RectTransform)choiceDropdown.transform, left, 4, chooserWidth, 32);
+        int chooserWidth = inline ? Mathf.Min(360, available - actionWidth - 8) : available;
+        UILayout.SetSourceRect(
+            (RectTransform)choiceDropdown.transform,
+            left,
+            top,
+            chooserWidth,
+            32
+        );
         int x = inline ? left + chooserWidth + 8 : left;
-        int y = inline ? 4 : 44;
+        int y = inline ? top : top + 40;
         for (int index = 0; index < actions.Length; index++)
         {
             int width = Mathf.Min(available, widths[index]);
@@ -438,18 +529,6 @@ public sealed class ContentEditorFieldView : MonoBehaviour
             UILayout.SetSourceRect((RectTransform)actions[index].transform, x, y, width, 32);
             x += width + 8;
         }
-        int captionHeight =
-            labelWidth > 0
-                ? Mathf.CeilToInt(
-                    label
-                        .GetPreferredValues(
-                            label.text,
-                            Mathf.Max(1, labelWidth - 12),
-                            float.PositiveInfinity
-                        )
-                        .y
-                )
-                : 0;
         int height = Mathf.Max(y + 44, captionHeight + 8);
         int feedbackHeight = HasError
             ? Mathf.Max(
@@ -472,9 +551,12 @@ public sealed class ContentEditorFieldView : MonoBehaviour
             label.rectTransform,
             4,
             4,
-            Mathf.Max(1, Mathf.RoundToInt(labelWidth - 12)),
-            captionHeight
+            captionWidth,
+            Mathf.Max(32, captionHeight)
         );
+        help.gameObject.SetActive(hasHelp);
+        if (hasHelp)
+            help.PositionBeside(label, 4, 4);
         importButton.gameObject.SetActive(true);
         previewButton.gameObject.SetActive(true);
         selectItemsButton.gameObject.SetActive(true);
@@ -714,8 +796,9 @@ public sealed class ContentEditorFieldView : MonoBehaviour
     private int PreferredHeight(float width, float labelWidth) =>
         field == null || selectItemsButton.gameObject.activeSelf ? 56
         : field.IsMediaDirectory ? (field.IsList ? 104 : 80)
-        : IsCompactMedia(field) && !mediaNameVisible ? 56
-        : IsCompactMedia(field) && width < 600 ? 88
+        : IsCompactMedia(field)
+            ? mediaNameVisible && WrapFileName(width, Mathf.Max(4, labelWidth)) ? 84
+                : 44
         : field.IsList
         && (choiceValues.Count > 0 || field.IsFactionReference || field.IsTraitReference)
             ? Math.Max(

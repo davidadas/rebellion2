@@ -666,8 +666,6 @@ internal static class ContentPackEditorFieldMetadata
             "RecruitingFactionInstanceIDs" => "Recruitable by",
             "ManufacturingFactionInstanceIDs" => "Buildable by",
             "GarrisonTroopTypeID" => "Garrison troop",
-            "GarrisonEfficiency" or "TroopEffectiveness" or "InvertSupportShift" => fallback
-                + " (legacy)",
             "CivilianBombardmentCoreSupportPenalty" => "Civilian penalty (core)",
             "CivilianBombardmentOuterRimSupportPenalty" => "Civilian penalty (Outer Rim)",
             "ResourceProcessingPointsPerFacility" => "Maintenance per resource pair",
@@ -1043,13 +1041,26 @@ internal static class ContentPackEditorFieldMetadata
                 return "Weapons";
             if (
                 member
+                is nameof(CapitalShip.RegimentCapacity)
+                    or nameof(Starfighter.MaxSquadronSize)
+                    or nameof(Starfighter.CurrentSquadronSize)
+                    or nameof(Starfighter.ReplacementIntervalTicks)
+            )
+                return "Fleet assignment";
+            if (
+                member
                 is nameof(CapitalShip.DetectionRating)
                     or nameof(CapitalShip.SectorSuppression)
+                    or nameof(CapitalShip.WeaponRecharge)
+                    or nameof(CapitalShip.Bombardment)
+                    or nameof(CapitalShip.CanDestroyPlanets)
+                    or nameof(CapitalShip.UprisingDefense)
+                    or nameof(Starfighter.ShieldStrength)
             )
                 return "Combat";
-            if (member == nameof(CapitalShip.CanDestroyPlanets))
-                return "Weapons";
         }
+        if (field.Record.Kind == "Trait" && member == nameof(OfficerTraitDefinition.Description))
+            return "Identity";
         if (field.Record.Kind == "Faction")
         {
             if (field.Container?.Name.LocalName == "Headquarters")
@@ -1058,11 +1069,10 @@ internal static class ContentPackEditorFieldMetadata
             {
                 "HQInstanceID" => "Headquarters",
                 "RefinementMultiplier" or "ResourceProcessingPointsPerFacility" => "Economy",
+                "GarrisonEfficiency" or "TroopEffectiveness" or "InvertSupportShift" =>
+                    "Legacy settings",
                 "GarrisonTroopTypeID"
-                or "GarrisonEfficiency"
-                or "TroopEffectiveness"
                 or "UprisingResistance"
-                or "InvertSupportShift"
                 or "CivilianBombardmentCoreSupportPenalty"
                 or "CivilianBombardmentOuterRimSupportPenalty"
                 or "BattleLossLoyaltyDivisor"
