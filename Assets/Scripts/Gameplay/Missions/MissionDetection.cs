@@ -11,15 +11,48 @@ using Rebellion.Util.Random;
 
 namespace Rebellion.Gameplay
 {
-    public sealed partial class MissionQueries
+    /// <summary>
+    /// Selects eligible detectors and computes detection, evasion and decoy probabilities.
+    /// </summary>
+    internal sealed class MissionDetection
     {
+        private readonly GameRoot _game;
+        private readonly Func<ISceneNode, Planet, Officer> _detectorCommander;
+        private readonly bool _reuseObservedState;
+        private Lookups _current;
+        private Lookups _buffer;
+
+        /// <summary>
+        /// Reads detection values from live state or a single observed planning snapshot.
+        /// </summary>
+        /// <param name="game">The campaign containing the detection rules.</param>
+        /// <param name="detectorCommander">Finds the commander for an observed detector.</param>
+        /// <param name="reuseObservedState">Whether values stay valid across estimates.</param>
+        internal MissionDetection(
+            GameRoot game,
+            Func<ISceneNode, Planet, Officer> detectorCommander,
+            bool reuseObservedState
+        )
+        {
+            _game = game;
+            _detectorCommander =
+                detectorCommander ?? throw new ArgumentNullException(nameof(detectorCommander));
+            _reuseObservedState = reuseObservedState;
+        }
+
+        /// <summary>
+        /// Isolates nested estimates and restores the caller's lookups on every return path.
+        /// </summary>
+        /// <returns>The scope of a single mission odds calculation.</returns>
+        internal EvaluationScope BeginEvaluation() => new EvaluationScope(this);
+
         /// <summary>
         /// Returns the chance that a mission participant evades a detector.
         /// </summary>
         /// <param name="participant">The participant attempting to evade detection.</param>
         /// <param name="defenderCombat">The opposing commander's effective Combat rating.</param>
         /// <returns>The evasion probability from zero to one.</returns>
-        private double GetParticipantEvasionProbability(
+        internal double GetParticipantEvasionProbability(
             IMissionParticipant participant,
             int defenderCombat
         )
@@ -76,7 +109,7 @@ namespace Rebellion.Gameplay
         /// <param name="encounterPlanet">The planet where the encounter occurs.</param>
         /// <param name="defender">The resolved defender inputs, or null when the request is invalid.</param>
         /// <returns>The decoy success probability.</returns>
-        private int GetDecoyProbability(
+        internal int GetDecoyProbability(
             Mission mission,
             IMissionParticipant decoy,
             ISceneNode detector,
@@ -104,7 +137,7 @@ namespace Rebellion.Gameplay
         /// <param name="detector">The detector being diverted.</param>
         /// <param name="defender">The defender inputs resolved for the current encounter.</param>
         /// <returns>The decoy success probability.</returns>
-        private int GetDecoyProbability(
+        internal int GetDecoyProbability(
             Mission mission,
             IMissionParticipant decoy,
             ISceneNode detector,
@@ -236,7 +269,7 @@ namespace Rebellion.Gameplay
         /// <param name="foilChanceModifier">The flat and relative chance adjustments.</param>
         /// <param name="participantScore">The main team's concealment contribution.</param>
         /// <returns>The configured, adjusted foiling percentage.</returns>
-        private double GetFoilProbabilityForScore(
+        internal double GetFoilProbabilityForScore(
             (Officer Commander, int Detection, bool Orbital) defender,
             (double Points, double Percent) foilChanceModifier,
             int participantScore
@@ -260,7 +293,7 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="participants">The primary team present at this encounter.</param>
         /// <returns>The team's contribution before subtracting a defender's strength.</returns>
-        private int GetFoilParticipantScore(IReadOnlyList<IMissionParticipant> participants)
+        internal int GetFoilParticipantScore(IReadOnlyList<IMissionParticipant> participants)
         {
             GameConfig.MissionProbabilityTablesConfig missionTables = GetMissionTables();
             int average = GetAverageEspionage(participants);
@@ -306,13 +339,14 @@ namespace Rebellion.Gameplay
         /// <param name="detector">The observed defending unit.</param>
         /// <param name="planet">The explicit encounter planet, or null to use its container.</param>
         /// <returns>The commander, effective detection rating, and orbital detector scope.</returns>
-        private (Officer Commander, int Detection, bool Orbital) GetEncounterDefender(
+        internal (Officer Commander, int Detection, bool Orbital) GetEncounterDefender(
             ISceneNode detector,
             Planet planet
         )
         {
+            var defenders = _current?.Defenders;
             var key = (detector, planet);
-            if (_encounterDefenders != null && _encounterDefenders.TryGetValue(key, out var cached))
+            if (defenders != null && defenders.TryGetValue(key, out var cached))
                 return cached;
 
             var defender = (
@@ -320,7 +354,7 @@ namespace Rebellion.Gameplay
                 GetEffectiveDetectionRating(detector),
                 detector?.GetParentOfType<Fleet>() != null
             );
-            _encounterDefenders?.Add(key, defender);
+            defenders?.Add(key, defender);
             return defender;
         }
 
@@ -332,17 +366,18 @@ namespace Rebellion.Gameplay
         /// <returns>The eligible defending commander, or null.</returns>
         private Officer GetEncounterCommander(ISceneNode detector, Planet planet)
         {
+            var commanders = _current?.Commanders;
             Planet resolvedPlanet = planet ?? detector?.GetParentOfType<Planet>();
             ISceneNode scope = detector?.GetParentOfType<Fleet>();
             scope ??= resolvedPlanet;
-            if (_commanders == null || scope == null || detector == null)
+            if (commanders == null || scope == null || detector == null)
                 return _detectorCommander(detector, resolvedPlanet);
 
             var key = (scope, detector.GetType(), detector.GetOwnerInstanceID());
-            if (!_commanders.TryGetValue(key, out Officer commander))
+            if (!commanders.TryGetValue(key, out Officer commander))
             {
                 commander = _detectorCommander(detector, resolvedPlanet);
-                _commanders.Add(key, commander);
+                commanders.Add(key, commander);
             }
             return commander;
         }
@@ -490,7 +525,7 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="mission">The mission whose current target is evaluated.</param>
         /// <returns>True for a planetary objective.</returns>
-        internal bool IsPlanetaryObjective(Mission mission)
+        private bool IsPlanetaryObjective(Mission mission)
         {
             string targetID = mission is IEntityTargetingMission targetedMission
                 ? targetedMission.TargetEntityInstanceID
@@ -505,7 +540,7 @@ namespace Rebellion.Gameplay
         /// <param name="mission">The mission whose owner receives protection.</param>
         /// <param name="planet">The planet containing candidate buildings.</param>
         /// <returns>True when an eligible building is present.</returns>
-        internal static bool HasDetectionBlocker(Mission mission, Planet planet)
+        private static bool HasDetectionBlocker(Mission mission, Planet planet)
         {
             return mission != null
                 && planet
@@ -576,16 +611,195 @@ namespace Rebellion.Gameplay
         /// <returns>The configured probability value.</returns>
         private int LookupProbability(Dictionary<int, int> entries, int score, int defaultValue = 0)
         {
+            var probabilities = _current?.Probabilities;
             if (entries == null || entries.Count == 0)
                 return defaultValue;
 
             var key = (entries, score, defaultValue);
-            if (_probabilityLookups != null && _probabilityLookups.TryGetValue(key, out int cached))
+            if (probabilities != null && probabilities.TryGetValue(key, out int cached))
                 return cached;
 
             int probability = new ProbabilityTable(entries).Lookup(score);
-            _probabilityLookups?.Add(key, probability);
+            probabilities?.Add(key, probability);
             return probability;
+        }
+
+        /// <summary>
+        /// Returns the detector set for one estimated encounter.
+        /// </summary>
+        /// <param name="mission">The mission being estimated.</param>
+        /// <param name="planet">The encounter planet.</param>
+        /// <param name="phase">The encounter checkpoint.</param>
+        /// <param name="objective">The observed mission objective.</param>
+        /// <param name="observedDetectorSource">Optional observed detector source.</param>
+        /// <returns>The eligible detector units in traversal order.</returns>
+        internal IReadOnlyList<ISceneNode> GetEncounterDetectors(
+            Mission mission,
+            Planet planet,
+            MissionEncounterPhase phase,
+            ISceneNode objective,
+            Func<
+                Mission,
+                Planet,
+                MissionEncounterPhase,
+                ISceneNode,
+                IReadOnlyList<ISceneNode>
+            > observedDetectorSource
+        )
+        {
+            if (observedDetectorSource != null)
+                return observedDetectorSource(mission, planet, phase, objective);
+
+            IReadOnlyList<ISceneNode> candidates = GetDetectorCandidates(planet);
+            return FilterEncounterDetectors(mission, planet, phase, objective, candidates);
+        }
+
+        /// <summary>
+        /// Filters observed detector candidates for one encounter checkpoint.
+        /// </summary>
+        /// <param name="mission">The mission being estimated.</param>
+        /// <param name="planet">The encounter planet.</param>
+        /// <param name="phase">The encounter checkpoint.</param>
+        /// <param name="objective">The observed mission objective.</param>
+        /// <param name="candidates">The observed detector candidates.</param>
+        /// <returns>The eligible detector units in traversal order.</returns>
+        internal static IReadOnlyList<ISceneNode> FilterEncounterDetectors(
+            Mission mission,
+            Planet planet,
+            MissionEncounterPhase phase,
+            ISceneNode objective,
+            IReadOnlyList<ISceneNode> candidates
+        )
+        {
+            if (UsesPlanetaryDetectors(phase, objective))
+            {
+                if (
+                    string.IsNullOrEmpty(planet.GetOwnerInstanceID())
+                    || planet.GetOwnerInstanceID() == mission.GetOwnerInstanceID()
+                )
+                    return Array.Empty<ISceneNode>();
+                return candidates
+                    .Where(candidate =>
+                        candidate is Regiment or Starfighter
+                        && candidate.GetParent() is Planet
+                        && mission.IsEligibleDetector(candidate)
+                    )
+                    .ToList();
+            }
+
+            bool hasHostileFleet = planet
+                .GetChildren<Fleet>()
+                .Any(fleet =>
+                    fleet.GetOwnerInstanceID() != mission.GetOwnerInstanceID()
+                    && fleet.Movement == null
+                );
+            if (!hasHostileFleet && phase != MissionEncounterPhase.PreObjective)
+                return Array.Empty<ISceneNode>();
+
+            if (phase != MissionEncounterPhase.PreObjective && HasDetectionBlocker(mission, planet))
+                return Array.Empty<ISceneNode>();
+
+            return candidates
+                .Where(candidate =>
+                    mission.IsEligibleDetector(candidate)
+                    && candidate is CapitalShip or Starfighter
+                    && candidate.GetParentOfType<Fleet>() != null
+                )
+                .ToList();
+        }
+
+        /// <summary>
+        /// Returns whether a checkpoint checks planetary rather than orbital defenders.
+        /// </summary>
+        /// <param name="phase">The encounter checkpoint.</param>
+        /// <param name="objective">The authoritative or observed mission objective.</param>
+        /// <returns>True when the checkpoint uses planetary defenders.</returns>
+        internal static bool UsesPlanetaryDetectors(
+            MissionEncounterPhase phase,
+            ISceneNode objective
+        ) =>
+            phase == MissionEncounterPhase.DepartureStart
+            || phase == MissionEncounterPhase.PreObjective
+                && objective != null
+                && objective is not Fleet
+                && objective.GetParentOfType<Fleet>() == null;
+
+        /// <summary>
+        /// Returns all direct and fleet-contained detector candidates at a planet.
+        /// </summary>
+        /// <param name="planet">The planet to inspect.</param>
+        /// <returns>The detector candidates in scene traversal order.</returns>
+        private static IReadOnlyList<ISceneNode> GetDetectorCandidates(Planet planet)
+        {
+            if (planet == null)
+                return Array.Empty<ISceneNode>();
+
+            List<ISceneNode> candidates = new List<ISceneNode>();
+            candidates.AddRange(planet.GetChildren<Regiment>());
+            candidates.AddRange(planet.GetChildren<Starfighter>());
+            foreach (Fleet fleet in planet.GetChildren<Fleet>())
+            {
+                foreach (CapitalShip capitalShip in fleet.GetChildren<CapitalShip>())
+                {
+                    candidates.Add(capitalShip);
+                    candidates.AddRange(capitalShip.GetChildren<Starfighter>());
+                }
+            }
+
+            return candidates;
+        }
+
+        /// <summary>
+        /// Borrows lookup storage for one synchronous calculation, including recursive estimates.
+        /// </summary>
+        internal readonly struct EvaluationScope : IDisposable
+        {
+            private readonly MissionDetection _owner;
+            private readonly Lookups _previous;
+
+            /// <summary>
+            /// Saves the outer estimate and checks out a distinct lookup set.
+            /// </summary>
+            /// <param name="owner">The detector providing the estimates.</param>
+            internal EvaluationScope(MissionDetection owner)
+            {
+                _owner = owner;
+                _previous = owner._current;
+                owner._current = owner._buffer ?? new Lookups();
+                owner._buffer = null;
+            }
+
+            /// <summary>
+            /// Returns the lookup storage and discards any values derived from mutable live state.
+            /// </summary>
+            public void Dispose()
+            {
+                Lookups completed = _owner._current;
+                _owner._current = _previous;
+                if (!_owner._reuseObservedState)
+                {
+                    completed.Probabilities.Clear();
+                    completed.Defenders.Clear();
+                    completed.Commanders.Clear();
+                }
+                _owner._buffer ??= completed;
+            }
+        }
+
+        private sealed class Lookups
+        {
+            internal readonly Dictionary<
+                (Dictionary<int, int> Table, int Score, int Default),
+                int
+            > Probabilities = new();
+            internal readonly Dictionary<
+                (ISceneNode Detector, Planet Planet),
+                (Officer Commander, int Detection, bool Orbital)
+            > Defenders = new();
+            internal readonly Dictionary<
+                (ISceneNode Scope, Type Type, string Owner),
+                Officer
+            > Commanders = new();
         }
     }
 }

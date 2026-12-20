@@ -2,14 +2,29 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
+using Rebellion.Game;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Units;
 using Rebellion.SceneGraph;
 
 namespace Rebellion.Gameplay
 {
-    public partial class MovementQueries
+    /// <summary>
+    /// Checks destination capacity, blockade routes and safe relocation options.
+    /// </summary>
+    internal sealed class MovementDestinations
     {
+        private readonly GameRoot _game;
+
+        /// <summary>
+        /// Uses the movement rules for the current campaign.
+        /// </summary>
+        /// <param name="game">The active campaign.</param>
+        internal MovementDestinations(GameRoot game)
+        {
+            _game = game;
+        }
+
         /// <summary>
         /// Selects a safe destination for an inbound unit using its relocation priorities.
         /// </summary>
@@ -146,7 +161,7 @@ namespace Rebellion.Gameplay
         {
             if (unit == null)
                 return false;
-            if (!CanTravelBetweenPlanets(unit))
+            if (!MovementRules.CanTravelBetweenPlanets(unit))
                 return false;
 
             Planet currentPlanet = unit.GetParentOfType<Planet>();
@@ -192,7 +207,7 @@ namespace Rebellion.Gameplay
             if (unit == null)
                 return Array.Empty<ContainerNode>();
 
-            string ownerInstanceId = GetMovementControlOwner(unit);
+            string ownerInstanceId = MovementRules.GetMovementControlOwner(unit);
             if (string.IsNullOrEmpty(ownerInstanceId))
                 return Array.Empty<ContainerNode>();
 
@@ -203,7 +218,7 @@ namespace Rebellion.Gameplay
             bool canTravelRemotely =
                 forceInterplanetaryTravel
                 || unit.GetTransitMovement() != null
-                || CanTravelBetweenPlanets(unit);
+                || MovementRules.CanTravelBetweenPlanets(unit);
 
             receivingContainers ??= _game
                 .GetSceneNodesByType<Planet>()
@@ -212,7 +227,8 @@ namespace Rebellion.Gameplay
 
             return receivingContainers
                 .Where(destination =>
-                    !leaveOriginPlanet || RequireDestinationPlanet(destination) != originPlanet
+                    !leaveOriginPlanet
+                    || MovementRules.RequireDestinationPlanet(destination) != originPlanet
                 )
                 .Where(destination =>
                     CanUseSafeRelocationDestination(
@@ -226,7 +242,7 @@ namespace Rebellion.Gameplay
                 .Select(destination => new
                 {
                     Destination = destination,
-                    Planet = RequireDestinationPlanet(destination),
+                    Planet = MovementRules.RequireDestinationPlanet(destination),
                 })
                 .OrderBy(candidate => preferFriendlyPlanets && candidate.Planet != originPlanet)
                 .ThenBy(candidate => preferFriendlyPlanets && candidate.Destination is CapitalShip)
@@ -340,7 +356,7 @@ namespace Rebellion.Gameplay
             if (ReferenceEquals(unit.GetParent(), liveDestination) && !isAllowedOrigin)
                 return false;
 
-            string ownerInstanceId = GetMovementControlOwner(unit);
+            string ownerInstanceId = MovementRules.GetMovementControlOwner(unit);
             if (string.IsNullOrEmpty(ownerInstanceId))
                 return false;
 
@@ -370,7 +386,7 @@ namespace Rebellion.Gameplay
             Planet planet = liveDestination as Planet ?? liveDestination?.GetParentOfType<Planet>();
             if (planet?.IsDestroyed != false)
                 return false;
-            string ownerInstanceId = GetMovementControlOwner(unit);
+            string ownerInstanceId = MovementRules.GetMovementControlOwner(unit);
             if (string.IsNullOrEmpty(ownerInstanceId))
                 return false;
             bool isFriendlyDestination = liveDestination switch
@@ -525,8 +541,10 @@ namespace Rebellion.Gameplay
                 return false;
             }
 
-            Planet destinationPlanet = RequireDestinationPlanet(resolvedDestination);
-            if (!forceInterplanetaryTravel && !CanStartTravel(unit, destinationPlanet))
+            Planet destinationPlanet = MovementRules.RequireDestinationPlanet(resolvedDestination);
+            if (
+                !forceInterplanetaryTravel && !MovementRules.CanStartTravel(unit, destinationPlanet)
+            )
             {
                 rejectionReason =
                     unit is Fleet
@@ -534,7 +552,7 @@ namespace Rebellion.Gameplay
                         : $"{unit.GetDisplayName()} has no working hyperdrive.";
                 return false;
             }
-            if (IsBlockedFromDestinationByBlockade(unit, destinationPlanet, _game))
+            if (MovementRules.IsBlockedFromDestinationByBlockade(unit, destinationPlanet, _game))
             {
                 rejectionReason =
                     $"{unit.GetDisplayName()} cannot enter the enemy blockade at {destinationPlanet.GetDisplayName()}.";
@@ -543,7 +561,11 @@ namespace Rebellion.Gameplay
 
             if (
                 unit is Starfighter starfighter
-                && HasStarfighterOwnerConflict(starfighter, resolvedDestination, destinationPlanet)
+                && MovementRules.HasStarfighterOwnerConflict(
+                    starfighter,
+                    resolvedDestination,
+                    destinationPlanet
+                )
             )
             {
                 rejectionReason =
@@ -576,7 +598,7 @@ namespace Rebellion.Gameplay
             if (unit is Fleet)
                 return true;
 
-            string movementOwnerId = GetMovementControlOwner(unit);
+            string movementOwnerId = MovementRules.GetMovementControlOwner(unit);
             if (
                 unit is Officer { IsCaptured: false }
                 && destinationPlanet.GetOwnerInstanceID() == movementOwnerId
@@ -673,6 +695,18 @@ namespace Rebellion.Gameplay
                     ? existingDestinationChildren
                     : Array.Empty<ISceneNode>();
             return destination.CanAcceptChild(child, destinationChildren);
+        }
+
+        /// <summary>
+        /// Resolves a container snapshot only when it is registered in the active game.
+        /// </summary>
+        /// <param name="node">The container to resolve.</param>
+        /// <returns>The registered container, or null.</returns>
+        internal ContainerNode ResolveRegisteredContainer(ContainerNode node)
+        {
+            return string.IsNullOrEmpty(node?.InstanceID)
+                ? null
+                : _game.GetSceneNodeByInstanceID<ContainerNode>(node.InstanceID);
         }
     }
 }

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
+using Rebellion.Game;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
@@ -10,8 +11,22 @@ using Rebellion.Util.Mathematics;
 
 namespace Rebellion.Gameplay
 {
-    public partial class MovementQueries
+    /// <summary>
+    /// Calculates transit duration and travel legs for units and groups.
+    /// </summary>
+    internal sealed class MovementTravelTime
     {
+        private readonly GameRoot _game;
+
+        /// <summary>
+        /// Uses the movement rules for the current campaign.
+        /// </summary>
+        /// <param name="game">The active campaign.</param>
+        internal MovementTravelTime(GameRoot game)
+        {
+            _game = game;
+        }
+
         /// <summary>
         /// Calculates movement duration from one planet to another.
         /// </summary>
@@ -149,7 +164,7 @@ namespace Rebellion.Gameplay
                 Planet legDestination = GetTransitLegDestination(
                     movement,
                     previousDestination
-                        ?? RequireDestinationPlanet(unit.GetParent() as ContainerNode)
+                        ?? MovementRules.RequireDestinationPlanet(unit.GetParent() as ContainerNode)
                 );
                 Point endpoint = movement.NextLeg?.OriginPosition ?? legDestination.GetPosition();
                 int onwardTicks =

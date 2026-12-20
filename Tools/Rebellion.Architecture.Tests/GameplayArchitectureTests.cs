@@ -34,7 +34,9 @@ namespace Rebellion.Architecture.Tests
         {
             Types()
                 .That()
-                .HaveFullNameMatching(@"^Rebellion\.Gameplay\..*Queries$")
+                .HaveFullNameMatching(
+                    @"^Rebellion\.Gameplay\.(?:.*Queries|MovementRules|MovementTravelTime|MovementDestinations|MissionDetection|MissionEncounterCalculator|PersonnelMovementEncounterCalculator)$"
+                )
                 .Should()
                 .NotDependOnAny(
                     Types()
@@ -51,7 +53,9 @@ namespace Rebellion.Architecture.Tests
         {
             Types()
                 .That()
-                .HaveFullNameMatching(@"^Rebellion\.Gameplay\..*Commands$")
+                .HaveFullNameMatching(
+                    @"^Rebellion\.Gameplay\.(?:.*Commands|MovementTransit|MovementArrivals|MovementEvacuation|MissionMovement|Scripting\.Scripted.*Actions)$"
+                )
                 .Should()
                 .NotDependOnAny(
                     Types()

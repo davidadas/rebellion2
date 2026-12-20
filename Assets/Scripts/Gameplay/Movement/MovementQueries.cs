@@ -1,9 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.Linq;
 using Rebellion.Game;
 using Rebellion.Game.Galaxy;
-using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.SceneGraph;
 
@@ -12,9 +12,11 @@ namespace Rebellion.Gameplay
     /// <summary>
     /// Evaluates movement eligibility, routes, destinations, and travel times without moving units.
     /// </summary>
-    public partial class MovementQueries
+    public class MovementQueries
     {
         private readonly GameRoot _game;
+        private readonly MovementDestinations _destinations;
+        private readonly MovementTravelTime _travelTime;
         private readonly PersonnelMovementEncounterCalculator _encounters;
         private Func<Building, bool> _completedBuildingMovementPolicy;
 
@@ -25,6 +27,8 @@ namespace Rebellion.Gameplay
         public MovementQueries(GameRoot game)
         {
             _game = game;
+            _destinations = new MovementDestinations(game);
+            _travelTime = new MovementTravelTime(game);
             _encounters = new PersonnelMovementEncounterCalculator(game);
         }
 
@@ -55,7 +59,7 @@ namespace Rebellion.Gameplay
             );
 
             if (
-                CanUseSafeRelocationDestination(
+                _destinations.CanUseSafeRelocationDestination(
                     participant,
                     returnParent,
                     missionPlanet,
@@ -65,7 +69,7 @@ namespace Rebellion.Gameplay
                 return returnParent;
 
             if (
-                CanUseSafeRelocationDestination(
+                _destinations.CanUseSafeRelocationDestination(
                     participant,
                     returnLocation,
                     missionPlanet,
@@ -74,7 +78,9 @@ namespace Rebellion.Gameplay
             )
                 return returnLocation;
 
-            return FindSafeRelocationDestinations(participant, missionPlanet).FirstOrDefault();
+            return _destinations
+                .FindSafeRelocationDestinations(participant, missionPlanet)
+                .FirstOrDefault();
         }
 
         /// <summary>
@@ -124,7 +130,7 @@ namespace Rebellion.Gameplay
         )
         {
             transitTicks = 0;
-            ContainerNode liveDestination = ResolveRegisteredContainer(destination);
+            ContainerNode liveDestination = _destinations.ResolveRegisteredContainer(destination);
             if (
                 liveDestination == null
                 || !TryResolveControlledSelection(
@@ -227,14 +233,19 @@ namespace Rebellion.Gameplay
                 )
                     return false;
 
-                if (!CanStartTravel(liveUnit, destinationPlanet))
+                if (!MovementRules.CanStartTravel(liveUnit, destinationPlanet))
                     return false;
 
                 int unitTransitTicks =
-                    IsManufacturingDestinationChange(liveUnit)
+                    MovementRules.IsManufacturingDestinationChange(liveUnit)
                     || ReferenceEquals(destinationPlanet, origin)
                         ? 0
-                        : CalculateTransitTicks(liveUnit, origin, destinationPlanet, liveUnits);
+                        : _travelTime.CalculateTransitTicks(
+                            liveUnit,
+                            origin,
+                            destinationPlanet,
+                            liveUnits
+                        );
                 maxTransitTicks = Math.Max(maxTransitTicks, unitTransitTicks);
             }
 
@@ -271,7 +282,7 @@ namespace Rebellion.Gameplay
             Planet destinationPlanet;
             try
             {
-                destinationPlanet = RequireDestinationPlanet(destination);
+                destinationPlanet = MovementRules.RequireDestinationPlanet(destination);
             }
             catch (InvalidOperationException)
             {
@@ -283,7 +294,7 @@ namespace Rebellion.Gameplay
                     != (ownerInstanceId ?? unit.GetOwnerInstanceID())
                 && !(
                     ownerInstanceId == null
-                        ? CanEnterHostileOrbit(unit, destination)
+                        ? MovementRules.CanEnterHostileOrbit(unit, destination)
                         : destination is Fleet or CapitalShip
                             && destination.GetOwnerInstanceID() == ownerInstanceId
                 )
@@ -297,7 +308,7 @@ namespace Rebellion.Gameplay
                 && BlockadeQueries.IsBlockadedFor(
                     _game,
                     destinationPlanet,
-                    ownerInstanceId ?? GetMovementControlOwner(unit)
+                    ownerInstanceId ?? MovementRules.GetMovementControlOwner(unit)
                 )
             )
             {
@@ -307,7 +318,7 @@ namespace Rebellion.Gameplay
             if (destinationPlanet == origin)
                 return true;
 
-            transitTicks = CalculateTransitTicks(unit, origin, destinationPlanet);
+            transitTicks = _travelTime.CalculateTransitTicks(unit, origin, destinationPlanet);
             return true;
         }
 
@@ -356,7 +367,10 @@ namespace Rebellion.Gameplay
                 liveUnits.Add(liveUnit);
             }
 
-            transitTicks = CalculateRetargetedGroupTransitTicks(liveUnits, liveDestination);
+            transitTicks = _travelTime.CalculateRetargetedGroupTransitTicks(
+                liveUnits,
+                liveDestination
+            );
             return true;
         }
 
@@ -408,12 +422,19 @@ namespace Rebellion.Gameplay
             if (unit is CapitalShip && destination is Planet planet)
             {
                 destinationPlanet = planet;
-                return CanStartTravel(unit, planet);
+                return MovementRules.CanStartTravel(unit, planet);
             }
 
-            if (TryResolveAcceptedDestination(unit, destination, out ContainerNode accepted, out _))
+            if (
+                _destinations.TryResolveAcceptedDestination(
+                    unit,
+                    destination,
+                    out ContainerNode accepted,
+                    out _
+                )
+            )
             {
-                destinationPlanet = RequireDestinationPlanet(accepted);
+                destinationPlanet = MovementRules.RequireDestinationPlanet(accepted);
                 return true;
             }
 
@@ -532,7 +553,7 @@ namespace Rebellion.Gameplay
                 }
 
                 if (
-                    !TryResolveAcceptedDestination(
+                    !_destinations.TryResolveAcceptedDestination(
                         unit,
                         destination,
                         reservedChildren,
@@ -553,7 +574,12 @@ namespace Rebellion.Gameplay
                     reservedChildren.Add(resolvedDestination, destinationChildren);
                 }
 
-                if (!CanStartTravel(unit, RequireDestinationPlanet(resolvedDestination)))
+                if (
+                    !MovementRules.CanStartTravel(
+                        unit,
+                        MovementRules.RequireDestinationPlanet(resolvedDestination)
+                    )
+                )
                 {
                     rejectionReason =
                         $"{unit.GetDisplayName()} requires working hyperdrives to travel between planets.";
@@ -564,7 +590,12 @@ namespace Rebellion.Gameplay
                 resolvedDestinations.Add(resolvedDestination);
             }
 
-            if (!HasRequiredCapturedOfficerEscorts(units, out Officer unescortedCapturedOfficer))
+            if (
+                !MovementRules.HasRequiredCapturedOfficerEscorts(
+                    units,
+                    out Officer unescortedCapturedOfficer
+                )
+            )
             {
                 rejectionReason =
                     $"{unescortedCapturedOfficer.GetDisplayName()} has no captor escort.";
@@ -601,7 +632,7 @@ namespace Rebellion.Gameplay
                     return false;
                 }
                 if (
-                    !TryResolveAcceptedDestination(
+                    !_destinations.TryResolveAcceptedDestination(
                         unit,
                         destination,
                         reservedChildren,
@@ -655,7 +686,7 @@ namespace Rebellion.Gameplay
                     liveItem is not IMovable movable
                     || !instanceIds.Add(liveItem.InstanceID)
                     || !string.Equals(
-                        GetMovementControlOwner(movable),
+                        MovementRules.GetMovementControlOwner(movable),
                         ownerInstanceId,
                         StringComparison.Ordinal
                     )
@@ -694,7 +725,7 @@ namespace Rebellion.Gameplay
                     fleet == null
                     || !instanceIds.Add(fleet.InstanceID)
                     || !string.Equals(
-                        GetMovementControlOwner(fleet),
+                        MovementRules.GetMovementControlOwner(fleet),
                         ownerInstanceId,
                         StringComparison.Ordinal
                     )
@@ -738,7 +769,7 @@ namespace Rebellion.Gameplay
                 fleets.Any(fleet =>
                     fleet.IsInCombat
                     || !fleet.HasOperationalCapitalShips()
-                    || !fleetsAreMoving && !CanStartTravel(fleet, firstDestination)
+                    || !fleetsAreMoving && !MovementRules.CanStartTravel(fleet, firstDestination)
                     || fleet.HasWaypoints()
                     || fleet.Movement != null != fleetsAreMoving
                     || fleet.GetParentOfType<Planet>() == null
@@ -810,7 +841,7 @@ namespace Rebellion.Gameplay
                 return false;
 
             foreach (CapitalShip ship in capitalShips)
-                if (!CanStartTravel(ship, destinations[0]))
+                if (!MovementRules.CanStartTravel(ship, destinations[0]))
                 {
                     rejectionReason =
                         $"{ship.GetDisplayName()} requires working hyperdrives to travel between planets.";
@@ -938,7 +969,9 @@ namespace Rebellion.Gameplay
         internal bool CanReceiveMoveOrder(IMovable unit, out string rejectionReason)
         {
             rejectionReason = null;
-            bool changesManufacturingDestination = IsManufacturingDestinationChange(unit);
+            bool changesManufacturingDestination = MovementRules.IsManufacturingDestinationChange(
+                unit
+            );
             if (!changesManufacturingDestination && unit.GetTransitMovement() != null)
             {
                 rejectionReason = $"{unit.GetDisplayName()} is already in transit.";
@@ -961,36 +994,6 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Returns whether a movable unit is still being manufactured.
-        /// </summary>
-        /// <param name="unit">The unit to inspect.</param>
-        /// <returns>True if the unit is still under construction.</returns>
-        private static bool IsUnderConstruction(IMovable unit)
-        {
-            return unit is IManufacturable manufacturable
-                && manufacturable.ManufacturingStatus == ManufacturingStatus.Building;
-        }
-
-        /// <summary>
-        /// Returns whether an order changes a manufacturing destination instead of initiating
-        /// physical travel. A fleet containing only unfinished ships represents their shared
-        /// delivery destination and therefore follows the same rule as one unfinished item.
-        /// </summary>
-        /// <param name="unit">The unit or fleet receiving the order.</param>
-        /// <returns>True when the order only retargets manufacturing delivery.</returns>
-        internal static bool IsManufacturingDestinationChange(IMovable unit)
-        {
-            if (IsUnderConstruction(unit))
-                return true;
-
-            if (unit is not Fleet fleet)
-                return false;
-
-            IReadOnlyList<CapitalShip> ships = fleet.GetChildren<CapitalShip>();
-            return ships.Count > 0 && ships.All(IsUnderConstruction);
-        }
-
-        /// <summary>
         /// Returns whether a movable unit is a completed building.
         /// </summary>
         /// <param name="unit">The unit to inspect.</param>
@@ -1002,233 +1005,12 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Returns whether a captured officer has a valid escort in the movement group.
-        /// </summary>
-        /// <param name="capturedOfficer">The captured officer to check.</param>
-        /// <param name="units">The units being moved together.</param>
-        /// <returns>True if the group includes an escort from the captor faction.</returns>
-        private static bool HasEscortForCapturedOfficer(
-            Officer capturedOfficer,
-            IReadOnlyCollection<IMovable> units
-        )
-        {
-            string captorId = capturedOfficer.CaptorInstanceID;
-            return !string.IsNullOrEmpty(captorId)
-                && units.Any(escort => CanEscortCapturedOfficer(escort, capturedOfficer));
-        }
-
-        /// <summary>
-        /// Returns whether every captured officer in a group has an escort from the captor faction.
-        /// </summary>
-        /// <param name="units">The units being kept or moved together.</param>
-        /// <param name="unescortedCapturedOfficer">Receives the first captured officer without an escort.</param>
-        /// <returns>True when every captured officer has a valid escort.</returns>
-        internal static bool HasRequiredCapturedOfficerEscorts(
-            IReadOnlyCollection<IMovable> units,
-            out Officer unescortedCapturedOfficer
-        )
-        {
-            foreach (Officer capturedOfficer in units.OfType<Officer>().Where(o => o.IsCaptured))
-            {
-                if (HasEscortForCapturedOfficer(capturedOfficer, units))
-                    continue;
-
-                unescortedCapturedOfficer = capturedOfficer;
-                return false;
-            }
-
-            unescortedCapturedOfficer = null;
-            return true;
-        }
-
-        /// <summary>
-        /// Returns whether a unit can escort a specific captured officer during group movement.
-        /// </summary>
-        /// <param name="escort">The possible escort.</param>
-        /// <param name="capturedOfficer">The captured officer that needs an escort.</param>
-        /// <returns>True if the unit can escort the captured officer.</returns>
-        private static bool CanEscortCapturedOfficer(IMovable escort, Officer capturedOfficer)
-        {
-            return !ReferenceEquals(escort, capturedOfficer)
-                && escort.GetOwnerInstanceID() == capturedOfficer.CaptorInstanceID
-                && (escort is SpecialForces || escort is Officer officer && !officer.IsCaptured);
-        }
-
-        /// <summary>
-        /// Returns the faction that controls movement and arrival visibility for a unit.
-        /// </summary>
-        /// <param name="movable">The unit whose controlling owner should be resolved.</param>
-        /// <returns>The controlling owner instance id, or null when none is available.</returns>
-        internal static string GetMovementControlOwner(IMovable movable)
-        {
-            if (
-                movable is Officer { IsCaptured: true } capturedOfficer
-                && !string.IsNullOrEmpty(capturedOfficer.CaptorInstanceID)
-            )
-                return capturedOfficer.CaptorInstanceID;
-
-            return movable.GetOwnerInstanceID();
-        }
-
-        /// <summary>
-        /// Returns whether a unit type requires an unobstructed destination.
-        /// </summary>
-        /// <param name="unit">The unit requesting access.</param>
-        /// <param name="destinationPlanet">The planet receiving the unit.</param>
-        /// <param name="game">The campaign evaluating the blockade.</param>
-        /// <returns>True when an opposing blockade prevents the unit from entering.</returns>
-        internal static bool IsBlockedFromDestinationByBlockade(
-            IMovable unit,
-            Planet destinationPlanet,
-            GameRoot game
-        )
-        {
-            return unit is Starfighter or Regiment or Building
-                && BlockadeQueries.IsBlockadedFor(
-                    game,
-                    destinationPlanet,
-                    GetMovementControlOwner(unit)
-                );
-        }
-
-        /// <summary>
-        /// Returns true when the unit type is allowed to finish movement at a hostile planet.
-        /// </summary>
-        /// <param name="movable">The unit completing movement.</param>
-        /// <param name="destination">The destination container receiving the unit.</param>
-        /// <returns>True if hostile arrival is a valid end state for this unit.</returns>
-        internal static bool CanEnterHostileOrbit(IMovable movable, ContainerNode destination)
-        {
-            if (movable is Fleet)
-                return true;
-
-            string movableOwner = GetMovementControlOwner(movable);
-            if (string.IsNullOrEmpty(movableOwner))
-                return false;
-
-            return (destination as Fleet)?.GetOwnerInstanceID() == movableOwner
-                || (destination as CapitalShip)?.GetOwnerInstanceID() == movableOwner;
-        }
-
-        /// <summary>
-        /// Returns whether a populated destination's ownership prevents a starfighter's orbital
-        /// entry.
-        /// </summary>
-        /// <param name="starfighter">The starfighter entering orbit.</param>
-        /// <param name="destination">The destination container receiving the unit.</param>
-        /// <param name="destinationPlanet">The planet containing the destination.</param>
-        /// <returns>True when the destination is hostile and cannot receive the unit in orbit.</returns>
-        internal static bool HasStarfighterOwnerConflict(
-            Starfighter starfighter,
-            ContainerNode destination,
-            Planet destinationPlanet
-        )
-        {
-            string destinationOwner = destinationPlanet.GetOwnerInstanceID();
-            return destinationOwner != GetMovementControlOwner(starfighter)
-                && !string.IsNullOrEmpty(destinationOwner)
-                && !CanEnterHostileOrbit(starfighter, destination);
-        }
-
-        /// <summary>
-        /// Returns whether a unit can cross interplanetary space under its own power.
-        /// A fleet needs a working hyperdrive on every completed ship accompanying it.
-        /// </summary>
-        /// <param name="unit">The unit attempting to travel.</param>
-        /// <returns>True when the unit has a valid interplanetary movement source.</returns>
-        internal static bool CanTravelBetweenPlanets(IMovable unit)
-        {
-            return unit switch
-            {
-                Starfighter fighter => fighter.GetOperationalHyperdrive() > 0,
-                CapitalShip capitalShip => capitalShip.GetOperationalHyperdrive() > 0,
-                Fleet fleet => CanFleetTravel(fleet, requireWorkingHyperdrive: true),
-                _ => unit != null,
-            };
-        }
-
-        /// <summary>
-        /// Checks whether a ship or fleet can start a new journey under its own power.
-        /// </summary>
-        /// <param name="unit">The unit receiving the move.</param>
-        /// <param name="destination">The requested destination planet.</param>
-        /// <returns>True when the move can start.</returns>
-        internal static bool CanStartTravel(IMovable unit, Planet destination)
-        {
-            Planet origin = unit?.GetParentOfType<Planet>();
-            if (
-                unit is not (CapitalShip or Fleet or Starfighter)
-                || origin == destination
-                || (
-                    destination?.InstanceID is { Length: > 0 }
-                    && origin?.InstanceID == destination.InstanceID
-                )
-                || IsManufacturingDestinationChange(unit)
-                || unit.GetTransitMovement() != null
-            )
-                return true;
-
-            return unit switch
-            {
-                CapitalShip ship => ship.GetOperationalHyperdrive() > 0,
-                Fleet fleet => CanFleetTravel(fleet, requireWorkingHyperdrive: false),
-                _ => !HasDisabledHyperdrives(unit),
-            };
-        }
-
-        /// <summary>
         /// Determines whether loss of every rated drive strands a ship or one of a fleet's ready ships.
         /// </summary>
         /// <param name="unit">The ship or fleet to check.</param>
         /// <returns>True when disabled hyperdrives prevent departure.</returns>
-        public static bool HasDisabledHyperdrives(IMovable unit)
-        {
-            return unit switch
-            {
-                CapitalShip ship => HasDisabledHyperdrives(ship.Components),
-                Starfighter fighter => HasDisabledHyperdrives(fighter.Components),
-                Fleet fleet => fleet
-                    .GetOperationalCapitalShips()
-                    .Any(ship => HasDisabledHyperdrives(ship.Components)),
-                _ => false,
-            };
-        }
-
-        /// <summary>
-        /// Checks that every completed ship accompanying the fleet has a working drive.
-        /// </summary>
-        /// <param name="fleet">The fleet attempting to travel.</param>
-        /// <param name="requireWorkingHyperdrive">Whether the fleet needs a rated drive of its own.</param>
-        /// <returns>Whether the fleet meets the drive requirements for travel.</returns>
-        internal static bool CanFleetTravel(Fleet fleet, bool requireWorkingHyperdrive)
-        {
-            bool hasWorkingHyperdrive = false;
-            foreach (CapitalShip ship in fleet.GetChildren<CapitalShip>())
-            {
-                if (
-                    ship.ManufacturingStatus != ManufacturingStatus.Complete
-                    || ship.Movement != null
-                )
-                    continue;
-
-                int hyperdrive = ship.GetOperationalHyperdrive();
-                if (hyperdrive <= 0)
-                    return false;
-
-                if (hyperdrive > 0 && ship.CurrentHullStrength > 0)
-                    hasWorkingHyperdrive = true;
-            }
-            return !requireWorkingHyperdrive || hasWorkingHyperdrive;
-        }
-
-        /// <summary>
-        /// Checks whether the ship has rated hyperdrives and all are disabled.
-        /// </summary>
-        /// <param name="components">The ship's equipment.</param>
-        /// <returns>Whether disabling the drives has stranded the ship.</returns>
-        private static bool HasDisabledHyperdrives(ShipComponentCollection components) =>
-            components.GetHyperdriveRating(operationalOnly: true) == 0
-            && components.GetHyperdriveRating(operationalOnly: false) > 0;
+        public static bool HasDisabledHyperdrives(IMovable unit) =>
+            MovementRules.HasDisabledHyperdrives(unit);
 
         /// <summary>
         /// Calculates every hostile detection and evasion probability facing one personnel
@@ -1290,12 +1072,8 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="node">The container to resolve.</param>
         /// <returns>The registered container, or null.</returns>
-        internal ContainerNode ResolveRegisteredContainer(ContainerNode node)
-        {
-            return string.IsNullOrEmpty(node?.InstanceID)
-                ? null
-                : _game.GetSceneNodeByInstanceID<ContainerNode>(node.InstanceID);
-        }
+        internal ContainerNode ResolveRegisteredContainer(ContainerNode node) =>
+            _destinations.ResolveRegisteredContainer(node);
 
         /// <summary>
         /// Resolves a possibly copied container to the live scene container when available.
@@ -1311,21 +1089,293 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Returns the planet that contains a movement destination.
+        /// Selects a safe destination for an inbound unit using its relocation priorities.
         /// </summary>
-        /// <param name="destination">The destination to resolve.</param>
-        /// <returns>The planet containing the destination.</returns>
-        internal static Planet RequireDestinationPlanet(ContainerNode destination)
-        {
-            Planet destinationPlanet =
-                destination as Planet ?? destination.GetParentOfType<Planet>();
-            if (destinationPlanet != null)
-                return destinationPlanet;
+        /// <param name="unit">The unit requiring a new destination.</param>
+        /// <param name="blockadedPlanet">The destination that became blockaded.</param>
+        /// <returns>The first valid destination, or null when none exists.</returns>
+        internal ContainerNode FindBlockadeAutorouteDestination(
+            IMovable unit,
+            Planet blockadedPlanet
+        ) => _destinations.FindBlockadeAutorouteDestination(unit, blockadedPlanet);
 
-            throw new InvalidOperationException(
-                $"Destination {destination.GetDisplayName()} is not at a planet location. "
-                    + "All movement must resolve to a planet."
+        /// <summary>
+        /// Resolves the last visited container retained by a movement, including older deliveries.
+        /// </summary>
+        /// <param name="unit">The moving unit.</param>
+        /// <returns>The previous live container, or null if it was cleared or removed.</returns>
+        internal ContainerNode GetPreviousLocation(IMovable unit) =>
+            _destinations.GetPreviousLocation(unit);
+
+        /// <summary>
+        /// Determines whether a unit has a valid friendly evacuation destination.
+        /// </summary>
+        /// <param name="unit">The unit that would evacuate.</param>
+        /// <param name="leaveOriginPlanet">Whether destinations at the current planet are excluded.</param>
+        /// <returns>True when at least one safe container can receive the unit.</returns>
+        internal bool CanEvacuateToNearestFriendlyPlanet(
+            IMovable unit,
+            bool leaveOriginPlanet = false
+        ) => _destinations.CanEvacuateToNearestFriendlyPlanet(unit, leaveOriginPlanet);
+
+        /// <summary>
+        /// Finds all safe carriers and planets controlled by the unit's movement owner, ordered
+        /// nearest first.
+        /// </summary>
+        /// <param name="unit">The unit requiring a destination.</param>
+        /// <param name="originPlanet">
+        /// The relocation's origin planet, used for reachability when no live transit position is
+        /// available.
+        /// </param>
+        /// <param name="forceInterplanetaryTravel">
+        /// Whether the calling mechanic supplies transportation regardless of the unit's mobility.
+        /// </param>
+        /// <param name="allowOriginPlanet">
+        /// Whether the origin planet itself may receive the unit without interplanetary travel.
+        /// </param>
+        /// <param name="leaveOriginPlanet">Whether every destination at the origin is excluded.</param>
+        /// <param name="preferFriendlyPlanets">
+        /// Whether local carriers take precedence, followed by friendly planets and then remote carriers.
+        /// </param>
+        /// <param name="receivingContainers">The registered destinations already collected for this operation, when available.</param>
+        /// <returns>The valid relocation destinations, ordered by preference and proximity.</returns>
+        internal IReadOnlyList<ContainerNode> FindSafeRelocationDestinations(
+            IMovable unit,
+            Planet originPlanet,
+            bool forceInterplanetaryTravel = false,
+            bool allowOriginPlanet = false,
+            bool leaveOriginPlanet = false,
+            bool preferFriendlyPlanets = false,
+            IEnumerable<ContainerNode> receivingContainers = null
+        ) =>
+            _destinations.FindSafeRelocationDestinations(
+                unit,
+                originPlanet,
+                forceInterplanetaryTravel,
+                allowOriginPlanet,
+                leaveOriginPlanet,
+                preferFriendlyPlanets,
+                receivingContainers
             );
-        }
+
+        /// <summary>
+        /// Returns whether a live destination is safe, friendly, reachable, and able to receive a
+        /// relocated unit.
+        /// </summary>
+        /// <param name="unit">The unit requiring a destination.</param>
+        /// <param name="destination">The proposed destination.</param>
+        /// <param name="originPlanet">The planet from which the unit would relocate or remain.</param>
+        /// <param name="canTravelRemotely">
+        /// Whether the unit or its calling mechanic can cross between planets.
+        /// </param>
+        /// <param name="allowOriginPlanet">
+        /// Whether the origin planet itself may receive the unit without relocation.
+        /// </param>
+        /// <returns>True when the destination can safely receive the unit.</returns>
+        internal bool CanUseSafeRelocationDestination(
+            IMovable unit,
+            ContainerNode destination,
+            Planet originPlanet,
+            bool canTravelRemotely = true,
+            bool allowOriginPlanet = false
+        ) =>
+            _destinations.CanUseSafeRelocationDestination(
+                unit,
+                destination,
+                originPlanet,
+                canTravelRemotely,
+                allowOriginPlanet
+            );
+
+        /// <summary>
+        /// Returns whether every unit can use one safe destination while sharing immutable blockade
+        /// observations only for this synchronous query.
+        /// </summary>
+        /// <param name="units">The units requiring the common destination.</param>
+        /// <param name="destination">The proposed destination.</param>
+        /// <param name="canTravelRemotely">
+        /// Whether the units or their calling mechanic can cross between planets.
+        /// </param>
+        /// <param name="allowOriginPlanet">
+        /// Whether each unit's origin planet may receive it without relocation.
+        /// </param>
+        /// <returns>True when every unit can safely use the destination.</returns>
+        internal bool CanUseSafeRelocationDestination(
+            IReadOnlyList<IMovable> units,
+            ContainerNode destination,
+            bool canTravelRemotely = true,
+            bool allowOriginPlanet = false
+        ) =>
+            _destinations.CanUseSafeRelocationDestination(
+                units,
+                destination,
+                canTravelRemotely,
+                allowOriginPlanet
+            );
+
+        /// <summary>
+        /// Resolves one friendly container that can receive an entire returning officer group.
+        /// </summary>
+        /// <param name="units">The officers returning together.</param>
+        /// <param name="destination">The requested receiving container.</param>
+        /// <returns>The accepted container, or null when any officer cannot enter it.</returns>
+        internal ContainerNode ResolvePersonnelGroupDestination(
+            IReadOnlyList<IMovable> units,
+            ContainerNode destination
+        ) => _destinations.ResolvePersonnelGroupDestination(units, destination);
+
+        /// <summary>
+        /// Resolves a destination and verifies that it can receive the unit.
+        /// </summary>
+        /// <param name="unit">The unit being moved.</param>
+        /// <param name="destination">The requested destination.</param>
+        /// <param name="resolvedDestination">The resolved destination when accepted.</param>
+        /// <param name="rejectionReason">The reason the destination is rejected, or null when accepted.</param>
+        /// <param name="forceInterplanetaryTravel">Whether the caller supplies transportation.</param>
+        /// <returns>True if the destination can receive the unit.</returns>
+        internal bool TryResolveAcceptedDestination(
+            IMovable unit,
+            ContainerNode destination,
+            out ContainerNode resolvedDestination,
+            out string rejectionReason,
+            bool forceInterplanetaryTravel = false
+        ) =>
+            _destinations.TryResolveAcceptedDestination(
+                unit,
+                destination,
+                out resolvedDestination,
+                out rejectionReason,
+                forceInterplanetaryTravel
+            );
+
+        /// <summary>
+        /// Resolves a destination against children already reserved by the movement group.
+        /// </summary>
+        /// <param name="unit">The unit being moved.</param>
+        /// <param name="destination">The requested destination.</param>
+        /// <param name="reservedChildren">The children already reserved by the movement group.</param>
+        /// <param name="resolvedDestination">The resolved destination when accepted.</param>
+        /// <param name="rejectionReason">The reason the destination is rejected, or null when accepted.</param>
+        /// <param name="forceInterplanetaryTravel">Whether the caller supplies transportation.</param>
+        /// <returns>True when the destination can receive the unit.</returns>
+        internal bool TryResolveAcceptedDestination(
+            IMovable unit,
+            ContainerNode destination,
+            IReadOnlyDictionary<ContainerNode, List<ISceneNode>> reservedChildren,
+            out ContainerNode resolvedDestination,
+            out string rejectionReason,
+            bool forceInterplanetaryTravel = false
+        ) =>
+            _destinations.TryResolveAcceptedDestination(
+                unit,
+                destination,
+                reservedChildren,
+                out resolvedDestination,
+                out rejectionReason,
+                forceInterplanetaryTravel
+            );
+
+        /// <summary>
+        /// Calculates movement duration from one planet to another.
+        /// </summary>
+        /// <param name="unit">The moving unit.</param>
+        /// <param name="origin">The origin planet.</param>
+        /// <param name="destination">The destination planet.</param>
+        /// <returns>The movement duration in ticks.</returns>
+        internal int CalculateTransitTicks(IMovable unit, Planet origin, Planet destination) =>
+            _travelTime.CalculateTransitTicks(unit, origin, destination);
+
+        /// <summary>
+        /// Calculates movement duration with a group-level personnel travel modifier.
+        /// </summary>
+        /// <param name="unit">The moving unit.</param>
+        /// <param name="origin">The origin planet.</param>
+        /// <param name="destination">The destination planet.</param>
+        /// <param name="personnelGroup">The movement group, or null for an individual order.</param>
+        /// <returns>The movement duration in ticks.</returns>
+        internal int CalculateTransitTicks(
+            IMovable unit,
+            Planet origin,
+            Planet destination,
+            IReadOnlyList<IMovable> personnelGroup
+        ) => _travelTime.CalculateTransitTicks(unit, origin, destination, personnelGroup);
+
+        /// <summary>
+        /// Calculates movement duration from a current position with a known origin planet.
+        /// </summary>
+        /// <param name="unit">The moving unit.</param>
+        /// <param name="originPos">The current movement origin position.</param>
+        /// <param name="origin">The origin planet used for local movement rules.</param>
+        /// <param name="destination">The destination planet.</param>
+        /// <returns>The movement duration in ticks.</returns>
+        internal int CalculateTransitTicks(
+            IMovable unit,
+            Point originPos,
+            Planet origin,
+            Planet destination
+        ) => _travelTime.CalculateTransitTicks(unit, originPos, origin, destination);
+
+        /// <summary>
+        /// Calculates movement duration from a current position using a group-level personnel modifier.
+        /// </summary>
+        /// <param name="unit">The moving unit.</param>
+        /// <param name="originPos">The current movement origin position.</param>
+        /// <param name="origin">The origin planet used for local movement rules.</param>
+        /// <param name="destination">The destination planet.</param>
+        /// <param name="personnelGroup">The movement group, or null for an individual order.</param>
+        /// <returns>The movement duration in ticks.</returns>
+        internal int CalculateTransitTicks(
+            IMovable unit,
+            Point originPos,
+            Planet origin,
+            Planet destination,
+            IReadOnlyList<IMovable> personnelGroup
+        ) =>
+            _travelTime.CalculateTransitTicks(unit, originPos, origin, destination, personnelGroup);
+
+        /// <summary>
+        /// Calculates movement duration using a caller-supplied local movement classification.
+        /// </summary>
+        /// <param name="unit">The moving unit.</param>
+        /// <param name="originPos">The current movement origin position.</param>
+        /// <param name="destination">The destination planet.</param>
+        /// <param name="sameSector">Whether the movement remains within one planet sector.</param>
+        /// <returns>The movement duration in ticks.</returns>
+        internal int CalculateTransitTicks(
+            IMovable unit,
+            Point originPos,
+            Planet destination,
+            bool sameSector
+        ) => _travelTime.CalculateTransitTicks(unit, originPos, destination, sameSector);
+
+        /// <summary>
+        /// Calculates a movement group's common arrival time without discarding unfinished travel.
+        /// </summary>
+        /// <param name="units">The in-transit members of one movement group.</param>
+        /// <param name="destination">The new destination planet.</param>
+        /// <param name="previousDestination">The assigned planet before its receiving container moved, when known.</param>
+        /// <returns>The longest member duration after applying the group's travel modifier.</returns>
+        internal int CalculateRetargetedGroupTransitTicks(
+            IReadOnlyList<IMovable> units,
+            Planet destination,
+            Planet previousDestination = null
+        ) =>
+            _travelTime.CalculateRetargetedGroupTransitTicks(
+                units,
+                destination,
+                previousDestination
+            );
+
+        /// <summary>
+        /// Resolves a running leg's endpoint through the existing instance index, using its
+        /// assigned planet for movement saved without an explicit endpoint.
+        /// </summary>
+        /// <param name="movement">The active journey.</param>
+        /// <param name="assignedDestination">The receiving container's planet before relocation.</param>
+        /// <returns>The planet at the end of the running leg.</returns>
+        internal Planet GetTransitLegDestination(
+            MovementState movement,
+            Planet assignedDestination
+        ) => _travelTime.GetTransitLegDestination(movement, assignedDestination);
     }
 }

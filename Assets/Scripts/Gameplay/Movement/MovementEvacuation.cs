@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Rebellion.Game;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Missions;
@@ -8,17 +9,58 @@ using Rebellion.Game.Results;
 using Rebellion.Game.Units;
 using Rebellion.SceneGraph;
 using Rebellion.Util.Logging;
+using Rebellion.Util.Random;
 
 namespace Rebellion.Gameplay
 {
-    public partial class MovementCommands
+    /// <summary>
+    /// Evacuates and relocates units after loss of their current location.
+    /// </summary>
+    internal sealed class MovementEvacuation
     {
+        private readonly GameRoot _game;
+        private readonly MovementQueries _queries;
+        private readonly MovementTransit _transit;
+        private readonly PersonnelMovementEncounterResolver _personnelEncounters;
+        private readonly PersonnelCommands _personnelCommands;
+        private readonly IRandomNumberProvider _movementRandom;
+        private readonly List<GameResult> _pendingResults;
+
+        /// <summary>
+        /// Creates the service for this campaign.
+        /// </summary>
+        /// <param name="game">The active campaign.</param>
+        /// <param name="queries">The movement eligibility and route queries.</param>
+        /// <param name="transit">The operations that commit transit and relocation.</param>
+        /// <param name="personnelEncounters">Resolves encounters at personnel checkpoints.</param>
+        /// <param name="personnelCommands">Handles capture of stranded personnel.</param>
+        /// <param name="movementRandom">The campaign movement random stream.</param>
+        /// <param name="pendingResults">The movement results awaiting delivery.</param>
+        internal MovementEvacuation(
+            GameRoot game,
+            MovementQueries queries,
+            MovementTransit transit,
+            PersonnelMovementEncounterResolver personnelEncounters,
+            PersonnelCommands personnelCommands,
+            IRandomNumberProvider movementRandom,
+            List<GameResult> pendingResults
+        )
+        {
+            _game = game;
+            _queries = queries;
+            _transit = transit;
+            _personnelEncounters = personnelEncounters;
+            _personnelCommands = personnelCommands;
+            _movementRandom = movementRandom;
+            _pendingResults = pendingResults;
+        }
+
         /// <summary>
         /// Moves a unit to the nearest planet owned by its faction that accepts it.
         /// </summary>
         /// <param name="unit">The unit to evacuate.</param>
         /// <param name="leaveOriginPlanet">Whether destinations at the current planet are excluded.</param>
-        internal void EvacuateToNearestFriendlyPlanet(IMovable unit, bool leaveOriginPlanet = false)
+        private void EvacuateToNearestFriendlyPlanet(IMovable unit, bool leaveOriginPlanet = false)
         {
             TryEvacuateToNearestFriendlyPlanet(
                 unit,
@@ -111,7 +153,7 @@ namespace Rebellion.Gameplay
             if (results == null)
                 throw new ArgumentNullException(nameof(results));
 
-            string ownerID = MovementQueries.GetMovementControlOwner(unit);
+            string ownerID = MovementRules.GetMovementControlOwner(unit);
             if (string.IsNullOrEmpty(ownerID))
             {
                 unit.Movement = null;
@@ -132,7 +174,7 @@ namespace Rebellion.Gameplay
                     .FirstOrDefault();
                 if (rebasePlanet != null)
                 {
-                    MoveNode(inactiveFleet, rebasePlanet, results);
+                    _transit.MoveNode(inactiveFleet, rebasePlanet, results);
                     results.Add(
                         new UnitPlacedResult
                         {
@@ -141,7 +183,7 @@ namespace Rebellion.Gameplay
                             Tick = _game.CurrentTick,
                         }
                     );
-                    RetargetInTransitJoiners(inactiveFleet, currentPlanet, rebasePlanet);
+                    _transit.RetargetInTransitJoiners(inactiveFleet, currentPlanet, rebasePlanet);
                     GameLogger.Log(
                         $"{inactiveFleet.GetDisplayName()} rebased to {rebasePlanet.GetDisplayName()} because it has no operational capital ships."
                     );
@@ -165,7 +207,7 @@ namespace Rebellion.Gameplay
                     && fallback is CapitalShip
                     && fallback.GetParentOfType<Planet>() == currentPlanet
                 )
-                    return ExecuteAcceptedMove(
+                    return _transit.ExecuteAcceptedMove(
                         unit,
                         fallback,
                         results,
@@ -175,7 +217,7 @@ namespace Rebellion.Gameplay
                     );
 
                 if (
-                    ExecuteMove(
+                    _transit.ExecuteMove(
                         unit,
                         fallback,
                         results,
@@ -242,13 +284,19 @@ namespace Rebellion.Gameplay
                 if (evacuees.Count == 0)
                     continue;
 
-                int transitTicks = CalculateGroupTransitTicks(
+                int transitTicks = _transit.CalculateGroupTransitTicks(
                     evacuees,
                     Enumerable.Repeat(destination, evacuees.Count).ToArray()
                 );
                 string groupID = _game.GenerateRuntimeIdentifier();
                 foreach (Officer officer in evacuees)
-                    ExecuteReturnMove(officer, destination, results, groupID, transitTicks);
+                    _transit.ExecuteReturnMove(
+                        officer,
+                        destination,
+                        results,
+                        groupID,
+                        transitTicks
+                    );
             }
         }
 
@@ -352,18 +400,18 @@ namespace Rebellion.Gameplay
                 }
                 finally
                 {
-                    RestoreMovement(movements);
+                    MovementTransit.RestoreMovement(movements);
                 }
                 if (!accepted)
                     continue;
 
-                int transitTicks = CalculateGroupTransitTicks(units, destinations);
+                int transitTicks = _transit.CalculateGroupTransitTicks(units, destinations);
                 string groupID = _game.GenerateRuntimeIdentifier();
                 List<IMovable> evacuated = new();
                 for (int index = 0; index < units.Count; index++)
                 {
                     if (
-                        ExecuteAcceptedMove(
+                        _transit.ExecuteAcceptedMove(
                             units[index],
                             destinations[index],
                             results,
@@ -447,8 +495,8 @@ namespace Rebellion.Gameplay
                     EvacuateToNearestFriendlyPlanet(independentlyMobileOccupant);
 
                 if (destination?.CanAcceptChild(node) == true)
-                    MoveNode(node, destination, _pendingResults);
-                else if (MovementQueries.CanTravelBetweenPlanets(unit))
+                    _transit.MoveNode(node, destination, _pendingResults);
+                else if (MovementRules.CanTravelBetweenPlanets(unit))
                     EvacuateToNearestFriendlyPlanet(unit);
             }
         }

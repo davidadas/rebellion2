@@ -3854,7 +3854,7 @@ namespace Rebellion.Tests.Gameplay
             CreateFleet(game, "opponent", "alliance", combatPlanet, 1, 1000, 100);
             SpaceCombatCommands manager = MakeSpaceCombat(game);
 
-            Assert.IsFalse(MovementQueries.CanStartTravel(fleet, empireHome));
+            Assert.IsFalse(MovementRules.CanStartTravel(fleet, empireHome));
             new SpaceCombatTickProcessor(manager).ProcessTick(game);
             List<GameResult> results = manager.ResolvePendingRetreat("empire");
 

@@ -85,7 +85,7 @@ namespace Rebellion.Tests.Gameplay
             if (backupDamaged)
                 ship.Components.GetDrive(1).CurrentHealth = 0;
 
-            Assert.AreEqual(expected, MovementQueries.CanTravelBetweenPlanets(ship));
+            Assert.AreEqual(expected, MovementRules.CanTravelBetweenPlanets(ship));
         }
 
         [Test]
@@ -252,7 +252,7 @@ namespace Rebellion.Tests.Gameplay
             Fleet[] selection = { fleet };
             MovementQueries queries = new(game);
 
-            Assert.IsFalse(MovementQueries.CanTravelBetweenPlanets(fleet));
+            Assert.IsFalse(MovementRules.CanTravelBetweenPlanets(fleet));
             Assert.IsFalse(queries.TryGetTransitTicks(selection, destination, out _));
             CaptureWarnings(() =>
                 Assert.IsFalse(movement.TryRequestMove(selection, destination, "empire"))
@@ -265,7 +265,7 @@ namespace Rebellion.Tests.Gameplay
             );
 
             damagedShip.Hyperdrives[1].CurrentHealth = null;
-            Assert.IsTrue(MovementQueries.CanTravelBetweenPlanets(fleet));
+            Assert.IsTrue(MovementRules.CanTravelBetweenPlanets(fleet));
             Assert.IsTrue(queries.TryGetTransitTicks(selection, destination, out int backupTicks));
             Assert.IsTrue(movement.TryRequestMove(selection, destination, "empire"));
             Assert.AreEqual(backupTicks, fleet.Movement.TransitTicks);
@@ -386,7 +386,7 @@ namespace Rebellion.Tests.Gameplay
 
             fighter.GetHyperdrive(0).CurrentHealth = 0;
             fighter.GetHyperdrive(1).CurrentHealth = 0;
-            Assert.IsFalse(MovementQueries.CanTravelBetweenPlanets(fighter));
+            Assert.IsFalse(MovementRules.CanTravelBetweenPlanets(fighter));
             Assert.IsFalse(queries.TryGetTransitTicks(selection, destination, out _));
             CaptureWarnings(() =>
                 Assert.IsFalse(movement.TryRequestMove(selection, destination, "empire"))
@@ -394,7 +394,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsNull(fighter.Movement);
 
             fighter.GetHyperdrive(1).CurrentHealth = null;
-            Assert.IsTrue(MovementQueries.CanTravelBetweenPlanets(fighter));
+            Assert.IsTrue(MovementRules.CanTravelBetweenPlanets(fighter));
             Assert.IsTrue(queries.TryGetTransitTicks(selection, destination, out int backupTicks));
             Assert.Greater(backupTicks, primaryTicks);
             Assert.IsTrue(movement.TryRequestMove(selection, destination, "empire"));

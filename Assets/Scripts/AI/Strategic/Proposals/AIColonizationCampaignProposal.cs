@@ -145,12 +145,12 @@ namespace Rebellion.AI.Proposals
 
             if (UnexploredPlanets.Count > 0)
                 return EntryPlanet != null
-                    && MovementQueries.CanStartTravel(Fleet, EntryPlanet)
+                    && MovementRules.CanStartTravel(Fleet, EntryPlanet)
                     && UnexploredPlanets.All(planet => planet?.IsUnexploredView == true);
 
             return ColonyTarget == null
                 || !ColonyTarget.IsUnexploredView
-                    && MovementQueries.CanStartTravel(Fleet, ColonyTarget)
+                    && MovementRules.CanStartTravel(Fleet, ColonyTarget)
                     && !ColonyTarget.IsColonized
                     && !ColonyTarget.IsDestroyed
                     && string.IsNullOrEmpty(ColonyTarget.GetOwnerInstanceID());

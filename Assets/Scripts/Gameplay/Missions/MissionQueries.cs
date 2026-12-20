@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Numerics;
 using Rebellion.Game;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Missions;
@@ -13,59 +12,17 @@ namespace Rebellion.Gameplay
     /// <summary>
     /// Evaluates mission eligibility and odds without starting or advancing missions.
     /// </summary>
-    public sealed partial class MissionQueries
+    public sealed class MissionQueries
     {
-        internal static readonly IReadOnlyList<MissionEncounterPhase> DepartureEncounterPhases =
-            new[] { MissionEncounterPhase.DepartureStart, MissionEncounterPhase.DepartureComplete };
-
-        private static readonly MissionEncounterPhase[] _unprotectedPhases =
-        {
-            MissionEncounterPhase.DepartureStart,
-            MissionEncounterPhase.DepartureComplete,
-            MissionEncounterPhase.Arrival,
-            MissionEncounterPhase.PreObjective,
-        };
         private readonly GameRoot _game;
         private readonly MissionFactory _missionFactory;
-        private readonly Func<ISceneNode, Planet, Officer> _detectorCommander;
-        private readonly MissionEncounterOdds.Cache _encounterCache;
-        private readonly bool _reuseObservedState;
+        private readonly MissionDetection _detection;
+        private readonly MissionEncounterCalculator _encounters;
         private readonly Dictionary<Planet, Mission.MissionEvaluationState> _evaluationStates;
         private readonly Dictionary<
             (IMissionParticipant Participant, Planet Departure),
             IMissionParticipant
         > _participantProjections;
-        private readonly Dictionary<IReadOnlyList<ISceneNode>, bool> _encounterNeedsFallback;
-        private readonly Dictionary<
-            (
-                IReadOnlyList<ISceneNode> Detectors,
-                Planet Planet,
-                int Score,
-                (double Points, double Percent) Modifier,
-                double Incoming,
-                double Minimum,
-                double Objective
-            ),
-            Dictionary<BigInteger, double>
-        > _noDecoyEncounters;
-        private Dictionary<
-            (Dictionary<int, int> Table, int Score, int Default),
-            int
-        > _probabilityLookups;
-        private Dictionary<
-            (ISceneNode Detector, Planet Planet),
-            (Officer Commander, int Detection, bool Orbital)
-        > _encounterDefenders;
-        private Dictionary<(ISceneNode Scope, Type Type, string Owner), Officer> _commanders;
-        private Dictionary<
-            (Dictionary<int, int> Table, int Score, int Default),
-            int
-        > _probabilityLookupBuffer;
-        private Dictionary<
-            (ISceneNode Detector, Planet Planet),
-            (Officer Commander, int Detection, bool Orbital)
-        > _encounterDefenderBuffer;
-        private Dictionary<(ISceneNode Scope, Type Type, string Owner), Officer> _commanderBuffer;
 
         /// <summary>
         /// Creates mission queries for the supplied game state.
@@ -98,14 +55,15 @@ namespace Rebellion.Gameplay
         {
             _game = game;
             _missionFactory = new MissionFactory(game);
-            _detectorCommander =
-                detectorCommander ?? throw new ArgumentNullException(nameof(detectorCommander));
-            _encounterCache = encounterCache;
-            _reuseObservedState = reuseObservedState;
-            _noDecoyEncounters = reuseObservedState ? new() : null;
+            _detection = new MissionDetection(game, detectorCommander, reuseObservedState);
+            _encounters = new MissionEncounterCalculator(
+                game,
+                _detection,
+                encounterCache,
+                reuseObservedState
+            );
             _evaluationStates = reuseObservedState ? new() : null;
             _participantProjections = reuseObservedState ? new() : null;
-            _encounterNeedsFallback = reuseObservedState ? new() : null;
         }
 
         /// <summary>
@@ -424,7 +382,7 @@ namespace Rebellion.Gameplay
                     ? null
                     : (mission, planet, phase, objective) =>
                         planet?.InstanceID == target?.InstanceID
-                            ? FilterEncounterDetectors(
+                            ? MissionDetection.FilterEncounterDetectors(
                                 mission,
                                 planet,
                                 phase,
@@ -610,112 +568,83 @@ namespace Rebellion.Gameplay
             bool useDisplayedObjectiveProbability = false
         )
         {
-            var previousLookups = _probabilityLookups;
-            var previousDefenders = _encounterDefenders;
-            var previousCommanders = _commanders;
-            var probabilityLookups = _probabilityLookupBuffer ?? new();
-            _probabilityLookupBuffer = null;
-            _probabilityLookups = probabilityLookups;
-            var encounterDefenders = _encounterDefenderBuffer ?? new();
-            _encounterDefenderBuffer = null;
-            _encounterDefenders = encounterDefenders;
-            var commanders = _commanderBuffer ?? new();
-            _commanderBuffer = null;
-            _commanders = commanders;
-            try
-            {
-                Mission mission = projectedMission;
-                if (mission == null && !TryCreateMission(context, out mission))
-                    return null;
+            using var evaluation = _detection.BeginEvaluation();
+            Mission mission = projectedMission;
+            if (mission == null && !TryCreateMission(context, out mission))
+                return null;
 
-                // Creation has already validated every member's active state for this synchronous evaluation.
-                IReadOnlyList<IMissionParticipant> mainParticipants = mission.GetMainParticipants(
-                    includeDisabled: true
-                );
-                if (
-                    evaluationState == null
-                    && _evaluationStates != null
-                    && context.Location is Planet observedPlanet
-                )
-                {
-                    if (!_evaluationStates.TryGetValue(observedPlanet, out evaluationState))
-                    {
-                        evaluationState = new Mission.MissionEvaluationState(_game, observedPlanet);
-                        _evaluationStates.Add(observedPlanet, evaluationState);
-                    }
-                }
-                double objectiveSuccessProbability = useDisplayedObjectiveProbability
-                    ? mission.GetDisplayedObjectiveSuccessProbability(
-                        mainParticipants,
-                        _game,
-                        context.Location as Planet,
-                        context.SelectedTarget,
-                        evaluationState
-                    )
-                    : mission.GetObjectiveSuccessProbability(
-                        mainParticipants,
-                        _game,
-                        context.Location as Planet,
-                        context.SelectedTarget,
-                        evaluationState
-                    );
-                if (objectiveSuccessProbability < minimumOverallProbability)
-                    return null;
-                IReadOnlyList<IMissionParticipant> decoyParticipants = mission.GetDecoyParticipants(
-                    includeDisabled: true
-                );
-                double foilProbability;
-                double personnelLossProbability;
-                if (includePersonnelLoss)
-                {
-                    (foilProbability, personnelLossProbability) = EstimateEncounterOdds(
-                        mission,
-                        context.Location as Planet,
-                        context.SelectedTarget ?? context.Location,
-                        observedDetectorSource,
-                        mainParticipants,
-                        decoyParticipants
-                    );
-                }
-                else
-                {
-                    double? estimatedFoil = EstimateFoilProbability(
-                        mission,
-                        context.Location as Planet,
-                        context.SelectedTarget ?? context.Location,
-                        observedDetectorSource,
-                        minimumOverallProbability,
-                        objectiveSuccessProbability,
-                        reusableDecoys,
-                        mainParticipants,
-                        decoyParticipants
-                    );
-                    if (!estimatedFoil.HasValue)
-                        return null;
-                    foilProbability = estimatedFoil.Value;
-                    personnelLossProbability = 0;
-                }
-                return new MissionOdds(
-                    objectiveSuccessProbability,
-                    foilProbability,
-                    personnelLossProbability
-                );
-            }
-            finally
+            // Creation has already validated every member's active state for this synchronous evaluation.
+            IReadOnlyList<IMissionParticipant> mainParticipants = mission.GetMainParticipants(
+                includeDisabled: true
+            );
+            if (
+                evaluationState == null
+                && _evaluationStates != null
+                && context.Location is Planet observedPlanet
+            )
             {
-                _probabilityLookups = previousLookups;
-                _encounterDefenders = previousDefenders;
-                _commanders = previousCommanders;
-                if (!_reuseObservedState)
+                if (!_evaluationStates.TryGetValue(observedPlanet, out evaluationState))
                 {
-                    probabilityLookups.Clear();
-                    encounterDefenders.Clear();
-                    commanders.Clear();
+                    evaluationState = new Mission.MissionEvaluationState(_game, observedPlanet);
+                    _evaluationStates.Add(observedPlanet, evaluationState);
                 }
-                _probabilityLookupBuffer ??= probabilityLookups;
-                _encounterDefenderBuffer ??= encounterDefenders;
-                _commanderBuffer ??= commanders;
             }
+            double objectiveSuccessProbability = useDisplayedObjectiveProbability
+                ? mission.GetDisplayedObjectiveSuccessProbability(
+                    mainParticipants,
+                    _game,
+                    context.Location as Planet,
+                    context.SelectedTarget,
+                    evaluationState
+                )
+                : mission.GetObjectiveSuccessProbability(
+                    mainParticipants,
+                    _game,
+                    context.Location as Planet,
+                    context.SelectedTarget,
+                    evaluationState
+                );
+            if (objectiveSuccessProbability < minimumOverallProbability)
+                return null;
+            IReadOnlyList<IMissionParticipant> decoyParticipants = mission.GetDecoyParticipants(
+                includeDisabled: true
+            );
+            double foilProbability;
+            double personnelLossProbability;
+            if (includePersonnelLoss)
+            {
+                (foilProbability, personnelLossProbability) = _encounters.EstimateEncounterOdds(
+                    mission,
+                    context.Location as Planet,
+                    context.SelectedTarget ?? context.Location,
+                    observedDetectorSource,
+                    mainParticipants,
+                    decoyParticipants
+                );
+            }
+            else
+            {
+                double? estimatedFoil = _encounters.EstimateFoilProbability(
+                    mission,
+                    context.Location as Planet,
+                    context.SelectedTarget ?? context.Location,
+                    observedDetectorSource,
+                    minimumOverallProbability,
+                    objectiveSuccessProbability,
+                    reusableDecoys,
+                    mainParticipants,
+                    decoyParticipants
+                );
+                if (!estimatedFoil.HasValue)
+                    return null;
+                foilProbability = estimatedFoil.Value;
+                personnelLossProbability = 0;
+            }
+            return new MissionOdds(
+                objectiveSuccessProbability,
+                foilProbability,
+                personnelLossProbability
+            );
         }
 
         /// <summary>
@@ -794,5 +723,99 @@ namespace Rebellion.Gameplay
 
             return _game.GetSceneNodeByInstanceID<ISceneNode>(node.InstanceID);
         }
+
+        /// <summary>
+        /// Returns one detector's configured chance to foil a mission.
+        /// </summary>
+        /// <param name="mission">The mission attempting to remain undetected.</param>
+        /// <param name="detector">The hostile detector.</param>
+        /// <returns>The foiling percentage.</returns>
+        internal double GetFoilProbability(Mission mission, ISceneNode detector) =>
+            _detection.GetFoilProbability(mission, detector);
+
+        /// <summary>
+        /// Returns the probability that one decoy diverts one detector.
+        /// </summary>
+        /// <param name="mission">The mission assigning the decoy.</param>
+        /// <param name="decoy">The decoy participant to evaluate.</param>
+        /// <param name="detector">The detector being diverted.</param>
+        /// <param name="encounterPlanet">The planet where the encounter occurs.</param>
+        /// <returns>The decoy success probability.</returns>
+        internal int GetDecoyProbability(
+            Mission mission,
+            IMissionParticipant decoy,
+            ISceneNode detector,
+            Planet encounterPlanet = null
+        ) => _detection.GetDecoyProbability(mission, decoy, detector, encounterPlanet);
+
+        /// <summary>
+        /// Combines difficulty with the average foil-chance adjustment of the primary officers.
+        /// </summary>
+        /// <param name="mission">The mission receiving the adjustments.</param>
+        /// <param name="participants">The primary participants taking the foil check.</param>
+        /// <returns>The signed flat and relative adjustments to the foil chance.</returns>
+        internal (double Points, double Percent) GetFoilChanceModifier(
+            Mission mission,
+            IReadOnlyList<IMissionParticipant> participants
+        ) => _detection.GetFoilChanceModifier(mission, participants);
+
+        /// <summary>
+        /// Returns one detector's configured chance to foil a mission using a resolved adjustment.
+        /// </summary>
+        /// <param name="mission">The mission attempting to remain undetected.</param>
+        /// <param name="detector">The hostile detector.</param>
+        /// <param name="foilChanceModifier">The flat and relative chance adjustments.</param>
+        /// <param name="participants">The primary team present at this encounter.</param>
+        /// <param name="encounterPlanet">The planet where the encounter occurs.</param>
+        /// <returns>The adjusted foiling percentage.</returns>
+        internal double GetFoilProbability(
+            Mission mission,
+            ISceneNode detector,
+            (double Points, double Percent) foilChanceModifier,
+            IReadOnlyList<IMissionParticipant> participants = null,
+            Planet encounterPlanet = null
+        ) =>
+            _detection.GetFoilProbability(
+                mission,
+                detector,
+                foilChanceModifier,
+                participants,
+                encounterPlanet
+            );
+
+        /// <summary>
+        /// Returns a detector's effective rating plus its commander's contribution to foiling.
+        /// </summary>
+        /// <param name="detector">The observed detector to evaluate.</param>
+        /// <param name="planet">Optional observed encounter planet.</param>
+        /// <returns>The defender contribution subtracted from a mission team's Espionage rating.</returns>
+        internal int GetMissionDetectorStrength(ISceneNode detector, Planet planet = null) =>
+            _detection.GetMissionDetectorStrength(detector, planet);
+
+        /// <summary>
+        /// Returns hostile detector units for a mission lifecycle checkpoint.
+        /// </summary>
+        /// <param name="mission">The mission being checked for detection.</param>
+        /// <param name="planet">The planet where the mission is operating.</param>
+        /// <param name="phase">The mission lifecycle checkpoint being evaluated.</param>
+        /// <param name="scope">The Force encounter scope using these same location facts.</param>
+        /// <returns>The ordered detector units.</returns>
+        internal List<ISceneNode> GetDetectors(
+            Mission mission,
+            Planet planet,
+            MissionEncounterPhase phase,
+            out MissionForceEncounterScope scope
+        ) => _detection.GetDetectors(mission, planet, phase, out scope);
+
+        /// <summary>
+        /// Returns the configured evasion probability for a confronted participant.
+        /// </summary>
+        /// <param name="participant">The participant attempting to evade capture.</param>
+        /// <param name="defenderCombat">The defending commander's effective Combat rating.</param>
+        /// <returns>The configured evasion probability.</returns>
+        internal double GetEvasionProbability(
+            IMissionParticipant participant,
+            int defenderCombat
+        ) => _detection.GetEvasionProbability(participant, defenderCombat);
     }
 }

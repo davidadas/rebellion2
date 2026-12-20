@@ -116,7 +116,7 @@ namespace Rebellion.Gameplay
         {
             Planet destination = _fleetDestinations
                 .Values.Concat(
-                    _fighterDestinations.Values.Select(MovementQueries.RequireDestinationPlanet)
+                    _fighterDestinations.Values.Select(MovementRules.RequireDestinationPlanet)
                 )
                 .FirstOrDefault();
             return destination?.InstanceID;
@@ -245,7 +245,7 @@ namespace Rebellion.Gameplay
         )
         {
             List<CapitalShip> withdrawingShips = eligibleShips
-                .Where(MovementQueries.CanTravelBetweenPlanets)
+                .Where(MovementRules.CanTravelBetweenPlanets)
                 .ToList();
             List<Fleet> withdrawingFleets = (fleets ?? Array.Empty<Fleet>())
                 .Where(fleet =>

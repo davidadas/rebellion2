@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Rebellion.Game;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Missions;
@@ -11,8 +12,52 @@ using Rebellion.Util.Logging;
 
 namespace Rebellion.Gameplay
 {
-    public partial class MovementCommands
+    /// <summary>
+    /// Advances movement and handles arriving units and fleet waypoints.
+    /// </summary>
+    internal sealed class MovementArrivals
     {
+        private readonly GameRoot _game;
+        private readonly MovementQueries _queries;
+        private readonly MovementTransit _transit;
+        private readonly PersonnelMovementEncounterResolver _personnelEncounters;
+        private readonly FogOfWarCommands _fogOfWar;
+        private readonly FogOfWarQueries _fogOfWarQueries;
+        private readonly PlanetaryControlCommands _planetaryControlCommands;
+        private readonly List<GameResult> _pendingResults;
+
+        /// <summary>
+        /// Creates the service for this campaign.
+        /// </summary>
+        /// <param name="game">The active campaign.</param>
+        /// <param name="queries">The movement eligibility and route queries.</param>
+        /// <param name="transit">The operations that commit transit and relocation.</param>
+        /// <param name="personnelEncounters">Resolves encounters at personnel checkpoints.</param>
+        /// <param name="fogOfWar">Records newly revealed locations.</param>
+        /// <param name="fogOfWarQueries">Reads existing location visibility.</param>
+        /// <param name="planetaryControlCommands">Updates ownership for delivered facilities.</param>
+        /// <param name="pendingResults">The movement results awaiting delivery.</param>
+        internal MovementArrivals(
+            GameRoot game,
+            MovementQueries queries,
+            MovementTransit transit,
+            PersonnelMovementEncounterResolver personnelEncounters,
+            FogOfWarCommands fogOfWar,
+            FogOfWarQueries fogOfWarQueries,
+            PlanetaryControlCommands planetaryControlCommands,
+            List<GameResult> pendingResults
+        )
+        {
+            _game = game;
+            _queries = queries;
+            _transit = transit;
+            _personnelEncounters = personnelEncounters;
+            _fogOfWar = fogOfWar;
+            _fogOfWarQueries = fogOfWarQueries;
+            _planetaryControlCommands = planetaryControlCommands;
+            _pendingResults = pendingResults;
+        }
+
         /// <summary>
         /// Advances all active movement by one tick and resolves completed arrival groups.
         /// </summary>
@@ -37,7 +82,10 @@ namespace Rebellion.Gameplay
             List<IMovable> waitingForTransport = null;
             arrivals.RemoveAll(movable =>
             {
-                if (GetReceivingTransportMovement(movable, movable.GetParent()) == null)
+                if (
+                    MovementTransit.GetReceivingTransportMovement(movable, movable.GetParent())
+                    == null
+                )
                     return false;
                 (waitingForTransport ??= new()).Add(movable);
                 return true;
@@ -48,7 +96,8 @@ namespace Rebellion.Gameplay
             {
                 waitingForTransport.RemoveAll(movable =>
                     movable.Movement?.IsComplete() != true
-                    || GetReceivingTransportMovement(movable, movable.GetParent()) != null
+                    || MovementTransit.GetReceivingTransportMovement(movable, movable.GetParent())
+                        != null
                 );
                 ResolveArrivals(waitingForTransport, results, arrivingFleets);
             }
@@ -76,7 +125,7 @@ namespace Rebellion.Gameplay
                 {
                     MovementState movement = movable.Movement;
                     movable.Movement = null;
-                    AddArrivalResults(
+                    _transit.AddArrivalResults(
                         movable,
                         null,
                         movement.MovementGroupID,
@@ -148,20 +197,6 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Returns active travel of a ship or fleet that personnel are trying to reach.
-        /// </summary>
-        /// <param name="unit">The unit arriving at the destination.</param>
-        /// <param name="destination">The receiving scene node.</param>
-        /// <returns>The transport's own or inherited movement, if applicable.</returns>
-        private static MovementState GetReceivingTransportMovement(
-            IMovable unit,
-            ISceneNode destination
-        ) =>
-            unit is IMissionParticipant && destination is (Fleet or CapitalShip)
-                ? ((IMovable)destination).GetTransitMovement()
-                : null;
-
-        /// <summary>
         /// Handles unit arrival at its destination.
         /// </summary>
         /// <param name="movable">The moving unit.</param>
@@ -177,7 +212,7 @@ namespace Rebellion.Gameplay
             Fleet arrivedFleet
         )
         {
-            bool? wasBlockaded = CaptureBlockadeState(movable, destinationPlanet);
+            bool? wasBlockaded = _transit.CaptureBlockadeState(movable, destinationPlanet);
             string movementGroupID = movable.Movement?.MovementGroupID;
             string sourceEventInstanceID = movable.Movement?.SourceEventInstanceID;
             bool completesManufacturingDelivery =
@@ -192,7 +227,7 @@ namespace Rebellion.Gameplay
             if (destination is Mission)
             {
                 CompleteMissionParticipantArrival(movable);
-                AddArrivalResults(
+                _transit.AddArrivalResults(
                     movable,
                     destinationPlanet,
                     movementGroupID,
@@ -219,9 +254,9 @@ namespace Rebellion.Gameplay
                 CompleteArrival(movable, destination, destinationPlanet, results);
                 TransferArrivingBuildingOwnership(movable, destinationPlanet, results);
                 if (completesManufacturingDelivery)
-                    CompleteManufacturingDelivery(movable);
+                    _transit.CompleteManufacturingDelivery(movable);
                 CaptureArrivalSnapshot(movable, destinationPlanet);
-                AddArrivalResults(
+                _transit.AddArrivalResults(
                     movable,
                     destinationPlanet,
                     movementGroupID,
@@ -230,7 +265,7 @@ namespace Rebellion.Gameplay
                     completesManufacturingDelivery,
                     arrivedFleet
                 );
-                AddBlockadeChangedResult(destinationPlanet, wasBlockaded, results);
+                _transit.AddBlockadeChangedResult(destinationPlanet, wasBlockaded, results);
             }
             catch (SceneAccessException ex)
             {
@@ -265,11 +300,11 @@ namespace Rebellion.Gameplay
         )
         {
             string destinationOwner = destinationPlanet.GetOwnerInstanceID();
-            string movableOwner = MovementQueries.GetMovementControlOwner(movable);
+            string movableOwner = MovementRules.GetMovementControlOwner(movable);
             bool ownershipChanged = destinationOwner != movableOwner;
             if (movable is Starfighter starfighter)
             {
-                return MovementQueries.HasStarfighterOwnerConflict(
+                return MovementRules.HasStarfighterOwnerConflict(
                     starfighter,
                     destination,
                     destinationPlanet
@@ -284,7 +319,7 @@ namespace Rebellion.Gameplay
 
             return ownershipChanged
                 && (movable is Building || !string.IsNullOrEmpty(destinationOwner))
-                && !MovementQueries.CanEnterHostileOrbit(movable, destination);
+                && !MovementRules.CanEnterHostileOrbit(movable, destination);
         }
 
         /// <summary>
@@ -394,7 +429,7 @@ namespace Rebellion.Gameplay
             if (movable is not Building && movable is not Regiment)
                 return false;
 
-            string movableOwner = MovementQueries.GetMovementControlOwner(movable);
+            string movableOwner = MovementRules.GetMovementControlOwner(movable);
             if (!BlockadeQueries.IsBlockadedFor(_game, destinationPlanet, movableOwner))
                 return false;
             Fleet blockadingFleet = destinationPlanet
@@ -469,7 +504,7 @@ namespace Rebellion.Gameplay
             ICollection<GameResult> results
         )
         {
-            MoveNode(movable, destination, results);
+            _transit.MoveNode(movable, destination, results);
             movable.Movement = null;
             GameLogger.Log($"{movable.GetDisplayName()} arrived at {destination.GetDisplayName()}");
 
@@ -485,11 +520,11 @@ namespace Rebellion.Gameplay
                     arrivalPlanet.SetFullPopularSupport(arrivalPlanet.OwnerInstanceID);
             }
 
-            string arrivingOwner = MovementQueries.GetMovementControlOwner(movable);
+            string arrivingOwner = MovementRules.GetMovementControlOwner(movable);
             if (!string.IsNullOrEmpty(arrivingOwner))
                 destinationPlanet.AddVisitor(arrivingOwner);
 
-            AddPlanetGarrisonChangedResults(results, movable, destinationPlanet);
+            _transit.AddPlanetGarrisonChangedResults(results, movable, destinationPlanet);
 
             if (movable is Fleet fleet)
             {
@@ -535,7 +570,7 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="fleet">The fleet whose route should continue.</param>
         /// <param name="results">The result collection receiving route advancement results.</param>
-        private void AdvanceFleetWaypointRoute(Fleet fleet, List<GameResult> results)
+        internal void AdvanceFleetWaypointRoute(Fleet fleet, List<GameResult> results)
         {
             int waypointCount = fleet.Waypoints.Count;
             for (int index = 0; index < waypointCount; index++)
@@ -567,7 +602,7 @@ namespace Rebellion.Gameplay
                     continue;
                 }
 
-                bool accepted = TryExecuteMoveGroup(
+                bool accepted = _transit.TryExecuteMoveGroup(
                     new List<IMovable> { fleet },
                     destination,
                     results,
@@ -589,7 +624,7 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="fleet">The fleet that owns the committed route.</param>
         /// <returns>True when at least one capital ship is still moving or under construction.</returns>
-        private static bool HasPendingCapitalShipsAtCurrentWaypoint(Fleet fleet)
+        internal static bool HasPendingCapitalShipsAtCurrentWaypoint(Fleet fleet)
         {
             if (fleet?.HasWaypoints() != true)
                 return false;
@@ -636,90 +671,13 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Adds the standard arrival results for a unit.
-        /// </summary>
-        /// <param name="movable">The arriving unit.</param>
-        /// <param name="destinationPlanet">The destination planet.</param>
-        /// <param name="movementGroupID">The movement order id that produced the arrival.</param>
-        /// <param name="results">The results generated this tick.</param>
-        /// <param name="sourceEventInstanceID">The event that requested the movement, if any.</param>
-        /// <param name="completedManufacturingDelivery">Whether the arrival completed a manufactured delivery.</param>
-        /// <param name="arrivedFleet">The fleet whose presence is established by the arrival.</param>
-        /// <param name="offMapDestination">The off-map endpoint of the trip, when applicable.</param>
-        private void AddArrivalResults(
-            IMovable movable,
-            Planet destinationPlanet,
-            string movementGroupID,
-            ICollection<GameResult> results,
-            string sourceEventInstanceID = null,
-            bool completedManufacturingDelivery = false,
-            Fleet arrivedFleet = null,
-            OffMapLocation offMapDestination = null
-        )
-        {
-            results.Add(
-                new GameObjectEnrouteActiveResult
-                {
-                    GameObject = movable,
-                    IsActive = false,
-                    Tick = _game.CurrentTick,
-                }
-            );
-            results.Add(
-                new UnitArrivedResult
-                {
-                    Unit = movable,
-                    Destination = destinationPlanet,
-                    OffMapDestination = offMapDestination,
-                    MovementGroupID = movementGroupID,
-                    ArrivedFleet = arrivedFleet,
-                    SourceEventInstanceID = sourceEventInstanceID,
-                    Tick = _game.CurrentTick,
-                }
-            );
-            if (completedManufacturingDelivery)
-            {
-                results.Add(
-                    new GameObjectDeployedResult { GameObject = movable, Tick = _game.CurrentTick }
-                );
-            }
-        }
-
-        /// <summary>
-        /// Marks a manufactured item as complete after its initial delivery finishes.
-        /// </summary>
-        /// <param name="movable">The delivered unit.</param>
-        /// <param name="results">
-        /// The collection receiving deployment when the enclosing manufacturing or arrival operation
-        /// does not publish it separately.
-        /// </param>
-        private void CompleteManufacturingDelivery(
-            IMovable movable,
-            ICollection<GameResult> results = null
-        )
-        {
-            if (
-                movable is IManufacturable
-                {
-                    ManufacturingStatus: ManufacturingStatus.Delivering
-                } manufacturable
-            )
-            {
-                manufacturable.ManufacturingStatus = ManufacturingStatus.Complete;
-                results?.Add(
-                    new GameObjectDeployedResult { GameObject = movable, Tick = _game.CurrentTick }
-                );
-            }
-        }
-
-        /// <summary>
         /// Redirects a unit when its destination is unavailable.
         /// </summary>
         /// <param name="movable">The unit whose arrival was rejected.</param>
         /// <param name="rejectedDestination">The planet that refused the unit.</param>
         private void HandleArrivalRejection(IMovable movable, Planet rejectedDestination)
         {
-            string ownerID = MovementQueries.GetMovementControlOwner(movable);
+            string ownerID = MovementRules.GetMovementControlOwner(movable);
             if (string.IsNullOrEmpty(ownerID))
             {
                 movable.Movement = null;
@@ -736,7 +694,7 @@ namespace Rebellion.Gameplay
             if (fallback != null)
             {
                 movable.Movement = null;
-                ExecuteMove(movable, fallback, _pendingResults, out _);
+                _transit.ExecuteMove(movable, fallback, _pendingResults, out _);
                 GameLogger.Log(
                     $"{movable.GetDisplayName()} redirected to fallback: {fallback.GetDisplayName()}"
                 );

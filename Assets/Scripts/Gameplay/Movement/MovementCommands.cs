@@ -17,21 +17,18 @@ namespace Rebellion.Gameplay
     /// <summary>
     /// Executes movement orders, custody transfers, arrivals, and evacuation while owning queued movement results.
     /// </summary>
-    public partial class MovementCommands
+    public class MovementCommands
     {
         private const int _offMapTransitTicks = 1;
 
         private readonly GameRoot _game;
-        private readonly FogOfWarCommands _fogOfWar;
-        private readonly FogOfWarQueries _fogOfWarQueries;
-        private readonly EvacuationLossResolver _evacuationLosses;
         private readonly FleetCommands _fleetSystem;
-        private readonly PersonnelCommands _personnelCommands;
         private readonly MovementQueries _queries;
         private readonly IRandomNumberProvider _movementRandom;
-        private readonly BlockadeTransitionResolver _blockadeTransitionResolver;
-        private readonly PersonnelMovementEncounterResolver _personnelEncounters;
-        private readonly PlanetaryControlCommands _planetaryControlCommands;
+        private readonly MovementTransit _transit;
+        private readonly MovementArrivals _arrivals;
+        private readonly MissionMovement _missions;
+        private readonly MovementEvacuation _evacuation;
         private readonly List<GameResult> _pendingResults = new List<GameResult>();
 
         /// <summary>
@@ -71,31 +68,53 @@ namespace Rebellion.Gameplay
         )
         {
             _game = game ?? throw new ArgumentNullException(nameof(game));
-            _fogOfWar = fogOfWar ?? throw new ArgumentNullException(nameof(fogOfWar));
+            if (fogOfWar == null)
+                throw new ArgumentNullException(nameof(fogOfWar));
             _fleetSystem = fleetSystem ?? throw new ArgumentNullException(nameof(fleetSystem));
-            _fogOfWarQueries =
-                fogOfWarQueries ?? throw new ArgumentNullException(nameof(fogOfWarQueries));
+            if (fogOfWarQueries == null)
+                throw new ArgumentNullException(nameof(fogOfWarQueries));
             _queries = queries ?? throw new ArgumentNullException(nameof(queries));
             _movementRandom = random ?? game.Random;
-            _evacuationLosses = new EvacuationLossResolver(game, _movementRandom);
-            _personnelCommands =
-                personnelCommands ?? new PersonnelCommands(game, new PersonnelQueries(game));
-            _blockadeTransitionResolver =
-                blockadeTransitionResolver ?? new BlockadeTransitionResolver(game);
-            _personnelEncounters = new PersonnelMovementEncounterResolver(
+            personnelCommands ??= new PersonnelCommands(game, new PersonnelQueries(game));
+            var encounters = new PersonnelMovementEncounterResolver(
                 game,
-                _queries,
+                queries,
                 _movementRandom,
-                _personnelCommands,
+                personnelCommands,
                 jediCommands ?? new JediCommands(game, _movementRandom)
             );
-            _planetaryControlCommands =
+            _transit = new MovementTransit(
+                game,
+                queries,
+                new EvacuationLossResolver(game, _movementRandom),
+                blockadeTransitionResolver ?? new BlockadeTransitionResolver(game),
+                _pendingResults
+            );
+            _arrivals = new MovementArrivals(
+                game,
+                queries,
+                _transit,
+                encounters,
+                fogOfWar,
+                fogOfWarQueries,
                 planetaryControlCommands
-                ?? new PlanetaryControlCommands(
-                    game,
-                    new PlanetaryControlQueries(game),
-                    fogOfWarQueries
-                );
+                    ?? new PlanetaryControlCommands(
+                        game,
+                        new PlanetaryControlQueries(game),
+                        fogOfWarQueries
+                    ),
+                _pendingResults
+            );
+            _missions = new MissionMovement(game, queries, _transit, encounters);
+            _evacuation = new MovementEvacuation(
+                game,
+                queries,
+                _transit,
+                encounters,
+                personnelCommands,
+                _movementRandom,
+                _pendingResults
+            );
         }
 
         /// <summary>
@@ -328,7 +347,7 @@ namespace Rebellion.Gameplay
                 ISceneNode previousLocation = unit.GetParent();
                 if (previousLocation is Mission)
                     previousLocation = departure;
-                MoveNode(unit, destination, results);
+                _transit.MoveNode(unit, destination, results);
                 unit.LastParentInstanceID = previousLocation.InstanceID;
                 unit.LastParentNode = previousLocation;
                 unit.Movement = new MovementState(
@@ -393,7 +412,7 @@ namespace Rebellion.Gameplay
             )
             {
                 if (
-                    TryExecuteMoveGroupClearingWaypoints(
+                    _transit.TryExecuteMoveGroupClearingWaypoints(
                         units.ToList(),
                         destination,
                         reactions,
@@ -572,9 +591,13 @@ namespace Rebellion.Gameplay
             if (!_queries.CanReceiveMoveOrder(unit, out rejectionReason))
                 return false;
 
-            if (MovementQueries.IsManufacturingDestinationChange(unit))
+            if (MovementRules.IsManufacturingDestinationChange(unit))
             {
-                return TryRetargetManufacturingDestination(unit, destination, out rejectionReason);
+                return _transit.TryRetargetManufacturingDestination(
+                    unit,
+                    destination,
+                    out rejectionReason
+                );
             }
 
             if (unit is Officer { IsCaptured: true })
@@ -590,22 +613,27 @@ namespace Rebellion.Gameplay
                 }
             }
 
-            Planet requestedPlanet = MovementQueries.RequireDestinationPlanet(destination);
-            if (!MovementQueries.CanStartTravel(unit, requestedPlanet))
+            Planet requestedPlanet = MovementRules.RequireDestinationPlanet(destination);
+            if (!MovementRules.CanStartTravel(unit, requestedPlanet))
             {
                 rejectionReason =
                     $"{unit.GetDisplayName()} requires working hyperdrives to travel between planets.";
                 return false;
             }
 
-            if (MovementQueries.IsBlockedFromDestinationByBlockade(unit, requestedPlanet, _game))
+            if (MovementRules.IsBlockedFromDestinationByBlockade(unit, requestedPlanet, _game))
             {
                 rejectionReason =
                     $"{unit.GetDisplayName()} cannot enter the enemy blockade at {requestedPlanet.GetDisplayName()}.";
                 return false;
             }
 
-            bool moved = ExecuteMove(unit, destination, _pendingResults, out rejectionReason);
+            bool moved = _transit.ExecuteMove(
+                unit,
+                destination,
+                _pendingResults,
+                out rejectionReason
+            );
             if (moved && unit is Fleet fleet)
                 fleet.Waypoints.Clear();
             return moved;
@@ -629,42 +657,38 @@ namespace Rebellion.Gameplay
 
             destination = _queries.ResolveLiveContainer(destination);
 
-            Planet destinationPlanet = MovementQueries.RequireDestinationPlanet(destination);
+            Planet destinationPlanet = MovementRules.RequireDestinationPlanet(destination);
 
             if (
                 unit is Starfighter
                 && destinationPlanet != origin
-                && MovementQueries.IsBlockedFromDestinationByBlockade(
-                    unit,
-                    destinationPlanet,
-                    _game
-                )
+                && MovementRules.IsBlockedFromDestinationByBlockade(unit, destinationPlanet, _game)
             )
             {
-                bool? wasBlockaded = CaptureBlockadeState(unit, origin);
-                MoveNode(unit, origin, _pendingResults);
+                bool? wasBlockaded = _transit.CaptureBlockadeState(unit, origin);
+                _transit.MoveNode(unit, origin, _pendingResults);
                 unit.Movement = null;
-                CompleteManufacturingDelivery(unit);
-                AddBlockadeChangedResult(origin, wasBlockaded, _pendingResults);
+                _transit.CompleteManufacturingDelivery(unit);
+                _transit.AddBlockadeChangedResult(origin, wasBlockaded, _pendingResults);
                 return;
             }
 
             if (
                 destinationPlanet.GetOwnerInstanceID() != unit.GetOwnerInstanceID()
-                && !MovementQueries.CanEnterHostileOrbit(unit, destination)
+                && !MovementRules.CanEnterHostileOrbit(unit, destination)
             )
             {
-                ExecuteMove(unit, origin, _pendingResults, out _);
+                _transit.ExecuteMove(unit, origin, _pendingResults, out _);
                 return;
             }
 
             if (destinationPlanet == origin)
             {
-                bool? wasBlockaded = CaptureBlockadeState(unit, destinationPlanet);
+                bool? wasBlockaded = _transit.CaptureBlockadeState(unit, destinationPlanet);
                 unit.Movement = null;
-                CompleteManufacturingDelivery(unit);
-                AddPlanetGarrisonChangedResults(_pendingResults, unit, destinationPlanet);
-                AddBlockadeChangedResult(destinationPlanet, wasBlockaded, _pendingResults);
+                _transit.CompleteManufacturingDelivery(unit);
+                _transit.AddPlanetGarrisonChangedResults(_pendingResults, unit, destinationPlanet);
+                _transit.AddBlockadeChangedResult(destinationPlanet, wasBlockaded, _pendingResults);
                 return;
             }
 
@@ -694,10 +718,10 @@ namespace Rebellion.Gameplay
             ICollection<GameResult> results
         )
         {
-            Planet destinationPlanet = MovementQueries.RequireDestinationPlanet(destination);
+            Planet destinationPlanet = MovementRules.RequireDestinationPlanet(destination);
             if (unit.Movement != null)
             {
-                RedirectTransit(unit, origin, destinationPlanet);
+                _transit.RedirectTransit(unit, origin, destinationPlanet);
                 results.Add(
                     new GameObjectEnrouteResult { GameObject = unit, Tick = _game.CurrentTick }
                 );
@@ -749,10 +773,10 @@ namespace Rebellion.Gameplay
                 ?? throw new InvalidOperationException(
                     "Only an in-transit unit can be redirected."
                 );
-            Planet currentDestination = MovementQueries.RequireDestinationPlanet(
+            Planet currentDestination = MovementRules.RequireDestinationPlanet(
                 unit.GetParent() as ContainerNode
             );
-            Planet destinationPlanet = MovementQueries.RequireDestinationPlanet(destination);
+            Planet destinationPlanet = MovementRules.RequireDestinationPlanet(destination);
             string previousLocationID =
                 _queries.GetPreviousLocation(unit)?.InstanceID ?? string.Empty;
             if (previousLocationID == unit.ParentInstanceID)
@@ -765,7 +789,7 @@ namespace Rebellion.Gameplay
 
             _game.MoveNode(unit, destination);
             movement.RecordPreviousLocation(previousLocationID);
-            RedirectTransit(unit, currentDestination, destinationPlanet);
+            _transit.RedirectTransit(unit, currentDestination, destinationPlanet);
             results.Add(
                 new GameObjectEnrouteResult
                 {
@@ -781,40 +805,8 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="units">The units to move as a group.</param>
         /// <param name="destination">The shared target container.</param>
-        internal void RequestMove(List<IMovable> units, ContainerNode destination)
-        {
-            RequestMove(units, destination, null);
-        }
-
-        /// <summary>
-        /// Requests move.
-        /// </summary>
-        /// <param name="units">The units to move.</param>
-        /// <param name="destination">The movement destination.</param>
-        /// <param name="sourceEventInstanceID">The originating event identifier.</param>
-        private void RequestMove(
-            List<IMovable> units,
-            ContainerNode destination,
-            string sourceEventInstanceID
-        )
-        {
-            if (units == null)
-                throw new ArgumentNullException(nameof(units));
-            if (destination == null)
-                throw new ArgumentNullException(nameof(destination));
-
-            if (
-                !TryExecuteMoveGroupClearingWaypoints(
-                    units,
-                    destination,
-                    _pendingResults,
-                    out string rejectionReason,
-                    sourceEventInstanceID
-                )
-                && rejectionReason != null
-            )
-                GameLogger.Warning($"RequestMove rejected: {rejectionReason}");
-        }
+        internal void RequestMove(List<IMovable> units, ContainerNode destination) =>
+            _transit.RequestMove(units, destination);
 
         /// <summary>
         /// Validates and executes an owner-controlled movement selection.
@@ -882,7 +874,7 @@ namespace Rebellion.Gameplay
             {
                 CapitalShip stranded = liveItems
                     .OfType<CapitalShip>()
-                    .FirstOrDefault(ship => !MovementQueries.CanStartTravel(ship, planet));
+                    .FirstOrDefault(ship => !MovementRules.CanStartTravel(ship, planet));
                 if (stranded != null)
                 {
                     rejectionReason = $"{stranded.GetDisplayName()} has no working hyperdrive.";
@@ -910,7 +902,7 @@ namespace Rebellion.Gameplay
                 return false;
             }
 
-            bool accepted = TryExecuteMoveGroupClearingWaypoints(
+            bool accepted = _transit.TryExecuteMoveGroupClearingWaypoints(
                 movables,
                 liveDestination,
                 results,
@@ -999,7 +991,7 @@ namespace Rebellion.Gameplay
                 return true;
 
             List<GameResult> results = new List<GameResult>();
-            bool accepted = TryExecuteMoveGroup(
+            bool accepted = _transit.TryExecuteMoveGroup(
                 fleets.Cast<IMovable>().ToList(),
                 destinations[0],
                 results,
@@ -1058,7 +1050,7 @@ namespace Rebellion.Gameplay
                 if (fleet == null)
                     continue;
 
-                if (HasPendingCapitalShipsAtCurrentWaypoint(fleet))
+                if (MovementArrivals.HasPendingCapitalShipsAtCurrentWaypoint(fleet))
                     continue;
 
                 if (!fleet.HasOperationalCapitalShips())
@@ -1070,165 +1062,10 @@ namespace Rebellion.Gameplay
                 if (fleet.Movement != null || fleet.IsInCombat || !fleet.HasWaypoints())
                     continue;
 
-                AdvanceFleetWaypointRoute(fleet, results);
+                _arrivals.AdvanceFleetWaypointRoute(fleet, results);
             }
 
             return results;
-        }
-
-        /// <summary>
-        /// Executes a movement group and clears any existing fleet waypoint routes.
-        /// </summary>
-        /// <param name="units">The movable units in execution order.</param>
-        /// <param name="destination">The shared destination.</param>
-        /// <param name="results">The collection receiving movement results.</param>
-        /// <param name="rejectionReason">The reason validation rejected the order, or null when accepted.</param>
-        /// <param name="sourceEventInstanceID">The event that requested the movement, if any.</param>
-        /// <param name="scriptedDeparture">The officers' shared departure planet, when supplied by a script.</param>
-        /// <returns>True when the movement group was accepted.</returns>
-        private bool TryExecuteMoveGroupClearingWaypoints(
-            List<IMovable> units,
-            ContainerNode destination,
-            ICollection<GameResult> results,
-            out string rejectionReason,
-            string sourceEventInstanceID = null,
-            Planet scriptedDeparture = null
-        )
-        {
-            if (
-                !TryExecuteMoveGroup(
-                    units,
-                    destination,
-                    results,
-                    out rejectionReason,
-                    sourceEventInstanceID,
-                    scriptedDeparture
-                )
-            )
-                return false;
-
-            foreach (Fleet fleet in units.OfType<Fleet>())
-                fleet.Waypoints.Clear();
-
-            return true;
-        }
-
-        /// <summary>
-        /// Validates and executes a movement group without applying command-specific route policy.
-        /// </summary>
-        /// <param name="units">The movable units in execution order.</param>
-        /// <param name="destination">The shared destination.</param>
-        /// <param name="results">The collection receiving movement results.</param>
-        /// <param name="rejectionReason">The reason validation rejected the order, or null when accepted.</param>
-        /// <param name="sourceEventInstanceID">The event that requested the movement, if any.</param>
-        /// <param name="scriptedDeparture">The officers' shared departure planet, when supplied by a script.</param>
-        /// <returns>True when the movement group was accepted.</returns>
-        private bool TryExecuteMoveGroup(
-            List<IMovable> units,
-            ContainerNode destination,
-            ICollection<GameResult> results,
-            out string rejectionReason,
-            string sourceEventInstanceID = null,
-            Planet scriptedDeparture = null
-        )
-        {
-            rejectionReason = null;
-            if (units == null || units.Count == 0 || destination == null || results == null)
-                return false;
-
-            destination = _queries.ResolveLiveContainer(destination);
-            if (
-                !_queries.TryResolveMoveGroupDestinations(
-                    units,
-                    destination,
-                    out List<ContainerNode> destinations,
-                    out rejectionReason,
-                    scriptedDeparture
-                )
-            )
-                return false;
-
-            int groupTransitTicks = CalculateGroupTransitTicks(
-                units,
-                destinations,
-                scriptedDeparture
-            );
-            string movementGroupID = _game.GenerateRuntimeIdentifier();
-            for (int index = 0; index < units.Count; index++)
-            {
-                IMovable unit = units[index];
-                ContainerNode resolvedDestination = destinations[index];
-                if (MovementQueries.IsManufacturingDestinationChange(unit))
-                    ApplyManufacturingDestination(unit, destination, resolvedDestination);
-                else if (
-                    !ExecuteAcceptedMove(
-                        unit,
-                        resolvedDestination,
-                        results,
-                        out string moveRejectionReason,
-                        movementGroupID,
-                        sourceEventInstanceID,
-                        groupTransitTicks,
-                        scriptedDeparture: scriptedDeparture
-                    )
-                    && moveRejectionReason != null
-                )
-                    GameLogger.Warning($"RequestMove rejected: {moveRejectionReason}");
-            }
-
-            return true;
-        }
-
-        /// <summary>
-        /// Calculates the common duration for units issued one movement-group order.
-        /// </summary>
-        /// <param name="units">The validated movable units.</param>
-        /// <param name="destinations">The resolved destination for each unit.</param>
-        /// <param name="scriptedDeparture">The officers' shared departure planet, when supplied by a script.</param>
-        /// <returns>The longest individual transit duration in the group.</returns>
-        private int CalculateGroupTransitTicks(
-            IReadOnlyList<IMovable> units,
-            IReadOnlyList<ContainerNode> destinations,
-            Planet scriptedDeparture = null
-        )
-        {
-            int groupTransitTicks = 0;
-            for (int index = 0; index < units.Count; index++)
-            {
-                IMovable unit = units[index];
-                ContainerNode destination = destinations[index];
-                if (
-                    MovementQueries.IsManufacturingDestinationChange(unit)
-                    || (scriptedDeparture == null && ReferenceEquals(unit.GetParent(), destination))
-                )
-                    continue;
-
-                Planet originPlanet = scriptedDeparture ?? unit.GetParentOfType<Planet>();
-                Planet destinationPlanet = MovementQueries.RequireDestinationPlanet(destination);
-                groupTransitTicks = Math.Max(
-                    groupTransitTicks,
-                    GetReceivingTransportMovement(unit, destination)?.TicksRemaining() ?? 0
-                );
-                if (ReferenceEquals(originPlanet, destinationPlanet))
-                    continue;
-
-                Point originPosition =
-                    scriptedDeparture?.GetPosition()
-                    ?? unit.Movement?.CurrentPosition
-                    ?? originPlanet.GetPosition();
-                groupTransitTicks = Math.Max(
-                    groupTransitTicks,
-                    _queries.CalculateTransitTicks(
-                        unit,
-                        originPosition,
-                        originPlanet,
-                        destinationPlanet,
-                        units
-                    )
-                );
-            }
-
-            return groupTransitTicks;
         }
 
         /// <summary>
@@ -1295,7 +1132,7 @@ namespace Rebellion.Gameplay
                     _game.AttachNode(unit, resolvedDestination);
                 }
                 else
-                    MoveNode(unit, resolvedDestination, results);
+                    _transit.MoveNode(unit, resolvedDestination, results);
                 unit.Movement = null;
                 if (changed)
                     results.Add(
@@ -1310,5 +1147,152 @@ namespace Rebellion.Gameplay
 
             return true;
         }
+
+        /// <summary>
+        /// Advances all active movement by one tick and resolves completed arrival groups.
+        /// </summary>
+        /// <param name="movables">The movable units present at the start of the movement phase.</param>
+        /// <param name="results">The results generated this tick.</param>
+        internal void UpdateMovements(IReadOnlyList<IMovable> movables, List<GameResult> results) =>
+            _arrivals.UpdateMovements(movables, results);
+
+        /// <summary>
+        /// Records return locations and sends participants departing the same planet as a group.
+        /// </summary>
+        /// <param name="participants">The participants departing for the mission.</param>
+        /// <param name="mission">The mission that will contain the participants.</param>
+        internal void SendToMission(
+            IReadOnlyList<IMissionParticipant> participants,
+            Mission mission
+        ) => _missions.SendToMission(participants, mission);
+
+        /// <summary>
+        /// Returns mission participants and passengers together when they share a physical route,
+        /// preserving each unit's resolved destination container.
+        /// </summary>
+        /// <param name="participants">The mission participants that are free to return.</param>
+        /// <param name="additionalPassengers">Additional units that must travel with a return group.</param>
+        /// <param name="returnLocation">Receives the planet paired with the first accepted return destination.</param>
+        /// <param name="results">The owning operation's movement and encounter results.</param>
+        /// <param name="passengerEscortInstanceID">The participant whose return group carries additional passengers.</param>
+        /// <returns>Units that could not be assigned to a return destination.</returns>
+        internal List<IMovable> ReturnFromMission(
+            IReadOnlyList<IMissionParticipant> participants,
+            IReadOnlyList<IMovable> additionalPassengers,
+            out Planet returnLocation,
+            ICollection<GameResult> results,
+            string passengerEscortInstanceID = null
+        ) =>
+            _missions.ReturnFromMission(
+                participants,
+                additionalPassengers,
+                out returnLocation,
+                results,
+                passengerEscortInstanceID
+            );
+
+        /// <summary>
+        /// Resolves the location that can receive a participant after a scripted withdrawal.
+        /// </summary>
+        /// <param name="participant">The participant ending the assignment.</param>
+        /// <param name="missionPlanet">The planet where the assignment takes place.</param>
+        /// <returns>The local planet or an eligible return destination.</returns>
+        internal ContainerNode ResolveScriptedWithdrawalDestination(
+            IMissionParticipant participant,
+            Planet missionPlanet
+        ) => _missions.ResolveScriptedWithdrawalDestination(participant, missionPlanet);
+
+        /// <summary>
+        /// Places mission participants and passengers at a destination without initiating return travel.
+        /// </summary>
+        /// <param name="participants">The participants and passengers remaining at the mission location.</param>
+        /// <param name="destination">The location receiving the departing participants.</param>
+        /// <param name="results">The owning operation's movement results.</param>
+        /// <returns>Units that could not be placed at the destination.</returns>
+        internal List<IMovable> CompleteMissionAtLocation(
+            IReadOnlyList<IMovable> participants,
+            ContainerNode destination,
+            ICollection<GameResult> results
+        ) => _missions.CompleteMissionAtLocation(participants, destination, results);
+
+        /// <summary>
+        /// Relocates active squadrons restored at planets that cannot station them.
+        /// </summary>
+        /// <returns>The relocation and loss results for the restored squadrons.</returns>
+        internal IReadOnlyList<GameResult> ReconcileStarfighterStationing() =>
+            _evacuation.ReconcileStarfighterStationing();
+
+        /// <summary>
+        /// Attempts to move a unit to the nearest friendly destination.
+        /// </summary>
+        /// <param name="unit">The unit to evacuate.</param>
+        /// <param name="results">The collection receiving movement facts.</param>
+        /// <param name="force">Whether the relocation may cross planets without its own mobility.</param>
+        /// <param name="opposingBlockadeAtDeparture">
+        /// Whether the unit faced an opposing blockade before a preceding state transition, or
+        /// null to inspect the current planet state.
+        /// </param>
+        /// <param name="leaveOriginPlanet">Whether destinations at the current planet are excluded.</param>
+        /// <param name="preferFriendlyPlanets">
+        /// Whether local carriers take precedence, followed by friendly planets and then remote carriers.
+        /// </param>
+        /// <param name="noDestinationLogLevel">The severity when no destination accepts the unit.</param>
+        /// <param name="receivingContainers">The registered destinations already collected for this operation, when available.</param>
+        /// <returns>True when a safe destination accepts the unit.</returns>
+        internal bool TryEvacuateToNearestFriendlyPlanet(
+            IMovable unit,
+            ICollection<GameResult> results,
+            bool force = false,
+            bool? opposingBlockadeAtDeparture = null,
+            bool leaveOriginPlanet = false,
+            bool preferFriendlyPlanets = false,
+            GameLogger.LogLevel noDestinationLogLevel = GameLogger.LogLevel.Warning,
+            IEnumerable<ContainerNode> receivingContainers = null
+        ) =>
+            _evacuation.TryEvacuateToNearestFriendlyPlanet(
+                unit,
+                results,
+                force,
+                opposingBlockadeAtDeparture,
+                leaveOriginPlanet,
+                preferFriendlyPlanets,
+                noDestinationLogLevel,
+                receivingContainers
+            );
+
+        /// <summary>
+        /// Evacuates free officers from an occupied planet or resolves capture when they are stranded.
+        /// </summary>
+        /// <param name="officers">The displaced officers stationed together at the origin.</param>
+        /// <param name="origin">The planet under hostile control.</param>
+        /// <param name="occupier">The faction holding the planet.</param>
+        /// <param name="results">The collection receiving movement, injury, and custody results.</param>
+        internal void EvacuateOfficers(
+            IReadOnlyList<Officer> officers,
+            Planet origin,
+            Faction occupier,
+            List<GameResult> results
+        ) => _evacuation.EvacuateOfficers(officers, origin, occupier, results);
+
+        /// <summary>
+        /// Evacuates an existing free-personnel travel party with one shared transit duration.
+        /// </summary>
+        /// <param name="participants">The travelling personnel with one owner, position, and group ID.</param>
+        /// <param name="results">The collection receiving the evacuation results.</param>
+        /// <param name="opposingBlockadeAtDeparture">The blockade state before the ownership change.</param>
+        /// <returns>The personnel successfully assigned to a common evacuation destination.</returns>
+        internal IReadOnlyList<IMovable> EvacuatePersonnelGroup(
+            IReadOnlyList<IMovable> participants,
+            ICollection<GameResult> results,
+            bool? opposingBlockadeAtDeparture
+        ) => _evacuation.EvacuatePersonnelGroup(participants, results, opposingBlockadeAtDeparture);
+
+        /// <summary>
+        /// Relocates units to a compatible ship in their current fleet or, when none can accept
+        /// them, sends them toward the nearest eligible planet owned by their movement controller.
+        /// </summary>
+        /// <param name="units">The units to relocate from their current containers.</param>
+        internal void RelocateUnits(IEnumerable<IMovable> units) =>
+            _evacuation.RelocateUnits(units);
     }
 }

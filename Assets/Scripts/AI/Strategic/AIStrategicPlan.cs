@@ -1779,7 +1779,7 @@ namespace Rebellion.AI
                     || !string.IsNullOrEmpty(targetPlanetId)
                         && targetPlanetId != receivingPlanet?.InstanceID
                 )
-                && !MovementQueries.CanTravelBetweenPlanets(capitalShip)
+                && !MovementRules.CanTravelBetweenPlanets(capitalShip)
             )
                 return false;
             if (
@@ -1958,7 +1958,7 @@ namespace Rebellion.AI
         {
             if (
                 fleet != null
-                && !MovementQueries.CanFleetTravel(fleet, requireWorkingHyperdrive: false)
+                && !MovementRules.CanFleetTravel(fleet, requireWorkingHyperdrive: false)
             )
                 return false;
 

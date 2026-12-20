@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Rebellion.Game;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Missions;
 using Rebellion.Game.Results;
@@ -9,8 +10,36 @@ using Rebellion.SceneGraph;
 
 namespace Rebellion.Gameplay
 {
-    public partial class MovementCommands
+    /// <summary>
+    /// Moves mission participants between their assignment and return locations.
+    /// </summary>
+    internal sealed class MissionMovement
     {
+        private readonly GameRoot _game;
+        private readonly MovementQueries _queries;
+        private readonly MovementTransit _transit;
+        private readonly PersonnelMovementEncounterResolver _personnelEncounters;
+
+        /// <summary>
+        /// Creates the service for this campaign.
+        /// </summary>
+        /// <param name="game">The active campaign.</param>
+        /// <param name="queries">The movement eligibility and route queries.</param>
+        /// <param name="transit">The operations that commit transit and relocation.</param>
+        /// <param name="personnelEncounters">Resolves encounters at personnel checkpoints.</param>
+        internal MissionMovement(
+            GameRoot game,
+            MovementQueries queries,
+            MovementTransit transit,
+            PersonnelMovementEncounterResolver personnelEncounters
+        )
+        {
+            _game = game;
+            _queries = queries;
+            _transit = transit;
+            _personnelEncounters = personnelEncounters;
+        }
+
         /// <summary>
         /// Records return locations and sends participants departing the same planet as a group.
         /// </summary>
@@ -39,7 +68,7 @@ namespace Rebellion.Gameplay
                     participant.GetParentOfType<Planet>()
                 )
             )
-                RequestMove(group.Cast<IMovable>().ToList(), mission);
+                _transit.RequestMove(group.Cast<IMovable>().ToList(), mission);
         }
 
         /// <summary>
@@ -151,10 +180,10 @@ namespace Rebellion.Gameplay
                     strandedUnits.AddRange(passengers);
             }
 
-            RestoreMovement(interruptedMovements);
+            MovementTransit.RestoreMovement(interruptedMovements);
             ContainerNode firstReturnDestination = returnGroups.Keys.FirstOrDefault();
             if (firstReturnDestination != null)
-                returnLocation = MovementQueries.RequireDestinationPlanet(firstReturnDestination);
+                returnLocation = MovementRules.RequireDestinationPlanet(firstReturnDestination);
 
             var travelGroups = returnGroups
                 .SelectMany(group =>
@@ -165,7 +194,7 @@ namespace Rebellion.Gameplay
                         Origin: move.Unit.GetParentOfType<Planet>(),
                         Position: move.Unit.Movement?.CurrentPosition
                             ?? move.Unit.GetParentOfType<Planet>().GetPosition(),
-                        Destination: MovementQueries.RequireDestinationPlanet(move.Destination)
+                        Destination: MovementRules.RequireDestinationPlanet(move.Destination)
                     )
                 );
             foreach (var travelGroup in travelGroups)
@@ -175,12 +204,15 @@ namespace Rebellion.Gameplay
                     .Select(move => move.Destination)
                     .ToList();
                 string movementGroupID = _game.GenerateRuntimeIdentifier();
-                int groupTransitTicks = CalculateGroupTransitTicks(returningGroup, destinations);
+                int groupTransitTicks = _transit.CalculateGroupTransitTicks(
+                    returningGroup,
+                    destinations
+                );
                 List<IMovable> immediatePersonnel = new List<IMovable>();
                 foreach (var move in travelGroup)
                 {
                     IMovable unit = move.Unit;
-                    bool accepted = ExecuteReturnMove(
+                    bool accepted = _transit.ExecuteReturnMove(
                         unit,
                         move.Destination,
                         results,
@@ -255,23 +287,11 @@ namespace Rebellion.Gameplay
                     continue;
                 }
 
-                MoveNode(participant, destination, results);
+                _transit.MoveNode(participant, destination, results);
                 participant.Movement = null;
             }
 
             return strandedUnits;
-        }
-
-        /// <summary>
-        /// Restores movement states temporarily cleared during return-group validation.
-        /// </summary>
-        /// <param name="interruptedMovements">The units and movement states to restore.</param>
-        private void RestoreMovement(
-            IReadOnlyDictionary<IMovable, MovementState> interruptedMovements
-        )
-        {
-            foreach (KeyValuePair<IMovable, MovementState> movement in interruptedMovements)
-                movement.Key.Movement = movement.Value;
         }
 
         /// <summary>

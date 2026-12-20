@@ -343,7 +343,7 @@ namespace Rebellion.Tests.Gameplay
                 new Dictionary<string, OfficerTraitDefinition> { [flat.ID] = flat }
             );
 
-            int ticks = MovementQueries.GetPersonnelGroupTravelTime(
+            int ticks = MovementTravelTime.GetPersonnelGroupTravelTime(
                 new IMovable[] { first, second },
                 baseTicks
             );
@@ -375,7 +375,7 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.AreEqual(
                 125,
-                MovementQueries.GetPersonnelGroupTravelTime(
+                MovementTravelTime.GetPersonnelGroupTravelTime(
                     new IMovable[] { first, new Officer() },
                     100
                 )
@@ -406,7 +406,7 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.AreEqual(
                 100,
-                MovementQueries.GetPersonnelGroupTravelTime(
+                MovementTravelTime.GetPersonnelGroupTravelTime(
                     new IMovable[] { first, new Officer() },
                     100
                 )
@@ -499,7 +499,7 @@ namespace Rebellion.Tests.Gameplay
             ship.AddChild(officer);
             officer.SetParent(ship);
 
-            int travelTimePercent = MovementQueries.GetPersonnelGroupTravelTime(
+            int travelTimePercent = MovementTravelTime.GetPersonnelGroupTravelTime(
                 new List<IMovable> { fleet },
                 100
             );

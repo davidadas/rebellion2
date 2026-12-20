@@ -172,7 +172,7 @@ namespace Rebellion.AI.Proposals
             if (
                 !IsOwnedBy(context, Fleet)
                 || TargetPlanet == null
-                || !MovementQueries.CanStartTravel(Fleet, TargetPlanet)
+                || !MovementRules.CanStartTravel(Fleet, TargetPlanet)
             )
                 return false;
 

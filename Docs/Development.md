@@ -56,3 +56,5 @@ it uses. Research, for example, advances through a tick processor.
   and return the outcome. Keep actor authorization and request deserialization in Sessions.
 - Tick processors advance time. Observers react to results and own their subscriptions.
 - Keep calculations and resolvers internal unless callers need a named public operation.
+- Keep each handwritten gameplay type in one file. Extract a separate class when an operation
+  has its own rules or state. The gameplay analyzer ignores generated files.

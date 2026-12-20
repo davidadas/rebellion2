@@ -14,7 +14,7 @@ namespace Rebellion.Gameplay.GameEvents
     /// <summary>
     /// Validates authored events and applies scheduled or result-triggered activations.
     /// </summary>
-    public partial class GameEventCommands
+    public class GameEventCommands
     {
         private readonly GameRoot _game;
         private readonly IRandomNumberProvider _provider;
