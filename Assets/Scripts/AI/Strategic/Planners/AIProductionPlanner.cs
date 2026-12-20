@@ -160,26 +160,22 @@ namespace Rebellion.AI.Planners
             var eligible = capacityDemands.ToDictionary(
                 demand => demand.BuildingType,
                 demand =>
-                    context.StrategicPlan.GetInfrastructurePlanets(demand.BuildingType).ToList()
+                    context
+                        .StrategicPlan.GetInfrastructurePlanets(demand.BuildingType)
+                        .ToLookup(context.Assessment.GetPlanetSystemId, StringComparer.Ordinal)
             );
             var references = new Dictionary<BuildingType, ILookup<string, Planet>>();
             var capacities = new Dictionary<(Planet Planet, BuildingType Type, int Target), int>();
             foreach (
                 string sectorId in eligible
-                    .Values.SelectMany(planets => planets)
-                    .Select(context.Assessment.GetPlanetSystemId)
-                    .Distinct()
+                    .Values.SelectMany(sectors => sectors.Select(sector => sector.Key))
+                    .Distinct(StringComparer.Ordinal)
                     .OrderBy(id => id, StringComparer.Ordinal)
             )
             {
                 var sectorPlanets = eligible.ToDictionary(
                     entry => entry.Key,
-                    entry =>
-                        entry
-                            .Value.Where(planet =>
-                                context.Assessment.GetPlanetSystemId(planet) == sectorId
-                            )
-                            .ToList()
+                    entry => entry.Value[sectorId].ToList()
                 );
                 Dictionary<BuildingType, Planet> referencePlanets = new();
                 foreach (AIProductionDemand demand in capacityDemands)

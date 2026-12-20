@@ -213,9 +213,6 @@ namespace Rebellion.AI.Scorers
                     availableEnergy
                 )
                 .OrderByDescending(candidate =>
-                    CanReachHubTarget(candidate.Planet, buildingType, targetCount, availableEnergy)
-                )
-                .ThenByDescending(candidate =>
                     GetAchievableFacilityCount(
                         candidate.Planet,
                         buildingType,
@@ -234,25 +231,6 @@ namespace Rebellion.AI.Scorers
                 .ThenBy(candidate => candidate.Planet.InstanceID, StringComparer.Ordinal)
                 .Select(candidate => candidate.Planet)
                 .ToList();
-        }
-
-        /// <summary>
-        /// Returns whether a planet can reach a facility target using its assigned and free energy.
-        /// </summary>
-        /// <param name="planet">The candidate destination.</param>
-        /// <param name="buildingType">The facility category.</param>
-        /// <param name="targetCount">The desired hub size.</param>
-        /// <param name="availableEnergy">Returns currently available planetary energy.</param>
-        /// <returns>True when the full hub target fits.</returns>
-        private bool CanReachHubTarget(
-            Planet planet,
-            BuildingType buildingType,
-            int targetCount,
-            Func<Planet, int> availableEnergy
-        )
-        {
-            return GetAchievableFacilityCount(planet, buildingType, targetCount, availableEnergy)
-                >= targetCount;
         }
 
         /// <summary>
