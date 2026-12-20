@@ -3431,6 +3431,30 @@ namespace Rebellion.AI
         }
 
         /// <summary>
+        /// Gets the first reported hostile arrival, accounting for the age of observed movements.
+        /// </summary>
+        /// <param name="planet">The threatened planet.</param>
+        /// <returns>Zero for a fleet already in orbit, or null when no threat is known.</returns>
+        internal int? GetFirstHostileArrivalTicks(Planet planet)
+        {
+            int? first = null;
+            foreach (Fleet hostile in GetHostileFleets(planet))
+            {
+                if (hostile.GetOwnerInstanceID() == _faction.InstanceID)
+                    continue;
+
+                MovementState movement = hostile.Movement;
+                int eta = movement?.TicksRemaining() ?? 0;
+                if (movement is { IsObservation: true, ObservedAtTick: int observedAt })
+                    eta = Math.Max(0, eta - Math.Max(0, _game.CurrentTick - observedAt));
+                if (eta <= 0)
+                    return 0;
+                first = Math.Min(first ?? eta, eta);
+            }
+            return first;
+        }
+
+        /// <summary>
         /// Combines observed ready hostile forces at each incoming gravity-well fleet's arrival.
         /// </summary>
         /// <param name="planet">The planet whose known approaching forces are evaluated.</param>

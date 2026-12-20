@@ -75,7 +75,13 @@ namespace Rebellion.AI.Proposals
         /// <returns>True if this proposal may execute.</returns>
         public override bool CanExecute(AITurnContext context)
         {
-            return IsStillValid(context) && context.Movement != null;
+            return IsStillValid(context)
+                && context.Movement != null
+                && context.SelectionState?.CanTransferAfterOrbitalRetirement(
+                    context,
+                    this,
+                    live: true
+                ) != false;
         }
 
         /// <summary>

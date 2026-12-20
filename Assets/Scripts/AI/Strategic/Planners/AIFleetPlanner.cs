@@ -241,25 +241,68 @@ namespace Rebellion.AI.Planners
             if (headquartersDefense != null)
                 assignedFleets.Add(headquartersDefense);
 
+            var defendersByPlanet = context
+                .Assessment.OwnedFleets.Where(fleet =>
+                    fleet.Order?.OrderType == FleetOrderType.Defend
+                )
+                .ToLookup(fleet => fleet.Order.TargetPlanetId, StringComparer.Ordinal);
             foreach (
-                Planet targetPlanet in context
+                var target in context
                     .Assessment.OwnedPlanets.Where(planet =>
                         !context.Assessment.IsFactionHeadquarters(planet)
-                        && context.StrategicPlan.GetPlanetDefenseStrength(planet) > 0
-                        && !HasDefenseOrder(context, planet)
                     )
-                    .OrderByDescending(planet =>
-                        AIFleetProposalScorer.ScoreDefenseTarget(context, planet)
+                    .Select(planet =>
+                        (
+                            Planet: planet,
+                            Required: context.StrategicPlan.GetPlanetDefenseStrength(planet)
+                        )
                     )
-                    .ThenBy(planet => planet.InstanceID)
+                    .Where(target => target.Required > 0)
+                    .Select(target =>
+                        (
+                            target.Planet,
+                            target.Required,
+                            Deadline: context.Assessment.GetFirstHostileArrivalTicks(target.Planet)
+                        )
+                    )
+                    .Where(target =>
+                        NeedsDefenseFleet(
+                            context,
+                            target.Planet,
+                            defendersByPlanet[target.Planet.InstanceID],
+                            target.Required,
+                            target.Deadline
+                        )
+                    )
+                    .OrderByDescending(target =>
+                        AIFleetProposalScorer.ScoreDefenseTarget(context, target.Planet)
+                    )
+                    .ThenBy(target => target.Planet.InstanceID)
             )
             {
-                Fleet fleet = FindPlanetDefenseFleet(context, targetPlanet, assignedFleets);
-                if (fleet == null)
+                Fleet fleet = FindPlanetDefenseFleet(
+                    context,
+                    target.Planet,
+                    assignedFleets,
+                    target.Deadline
+                );
+                if (
+                    fleet == null
+                    || (
+                        MissesDefenseDeadline(context, fleet, target.Planet, target.Deadline)
+                        && !NeedsDefenseFleet(
+                            context,
+                            target.Planet,
+                            defendersByPlanet[target.Planet.InstanceID],
+                            target.Required,
+                            deadline: null
+                        )
+                    )
+                )
                     continue;
 
                 assignedFleets.Add(fleet);
-                proposals.Add(new AIFleetDefenseProposal(fleet, targetPlanet));
+                proposals.Add(new AIFleetDefenseProposal(fleet, target.Planet));
             }
         }
 
@@ -269,17 +312,19 @@ namespace Rebellion.AI.Planners
         /// <param name="context">The current AI turn context.</param>
         /// <param name="targetPlanet">The threatened planet.</param>
         /// <param name="assignedFleets">Fleets already assigned during this planning pass.</param>
+        /// <param name="deadline">The time until the first known attacker arrives.</param>
         /// <returns>The selected fleet, or null when none can defend the planet.</returns>
         private Fleet FindPlanetDefenseFleet(
             AITurnContext context,
             Planet targetPlanet,
-            ISet<Fleet> assignedFleets
+            ISet<Fleet> assignedFleets,
+            int? deadline
         )
         {
             return context
                 .Assessment.OwnedFleets.Where(fleet =>
                     !assignedFleets.Contains(fleet)
-                    && CanAssignPlanetDefense(context, fleet)
+                    && CanAssignPlanetDefense(context, fleet, targetPlanet)
                     && context.StrategicPlan.CanDefend(
                         fleet,
                         targetPlanet,
@@ -294,7 +339,10 @@ namespace Rebellion.AI.Planners
                 .Where(candidate =>
                     candidate.Score > context.Game.Config.AI.Selection.MinimumSelectableScore
                 )
-                .OrderByDescending(candidate => candidate.Score)
+                .OrderBy(candidate =>
+                    MissesDefenseDeadline(context, candidate.Fleet, targetPlanet, deadline)
+                )
+                .ThenByDescending(candidate => candidate.Score)
                 .ThenByDescending(candidate =>
                     AIFleetProposalScorer.ScoreDefenseAssignment(
                         context,
@@ -312,8 +360,13 @@ namespace Rebellion.AI.Planners
         /// </summary>
         /// <param name="context">The current AI turn context.</param>
         /// <param name="fleet">The fleet to inspect.</param>
+        /// <param name="target">The planet the fleet would defend.</param>
         /// <returns>True when the fleet is available for defense.</returns>
-        private static bool CanAssignPlanetDefense(AITurnContext context, Fleet fleet)
+        private static bool CanAssignPlanetDefense(
+            AITurnContext context,
+            Fleet fleet,
+            Planet target
+        )
         {
             if (
                 fleet?.RoleType != FleetRoleType.Battle
@@ -326,7 +379,8 @@ namespace Rebellion.AI.Planners
                         !ship.HasRole(CapitalShipRole.Transport)
                         && context.Assessment.GetReadyCapitalShipCombatValue(ship) > 0
                     )
-                || !context.StrategicPlan.CanPrepareFleetDeparture(fleet, context)
+                || context.Assessment.GetFleetPlanet(fleet)?.InstanceID != target.InstanceID
+                    && !context.StrategicPlan.CanPrepareFleetDeparture(fleet, context)
             )
                 return false;
 
@@ -411,19 +465,53 @@ namespace Rebellion.AI.Planners
         }
 
         /// <summary>
-        /// Returns whether a fleet is already ordered to defend a planet.
+        /// Checks whether the fleets committed to a planet cover its current defense requirement.
         /// </summary>
         /// <param name="context">The current AI turn context.</param>
         /// <param name="targetPlanet">The planet to inspect.</param>
-        /// <returns>True when a matching defense order exists.</returns>
-        private static bool HasDefenseOrder(AITurnContext context, Planet targetPlanet)
+        /// <param name="defenders">The fleets ordered to defend this planet.</param>
+        /// <param name="requiredStrength">The defense strength needed now.</param>
+        /// <param name="deadline">The time until the first known attacker arrives.</param>
+        /// <returns>True when the planet needs another defense fleet.</returns>
+        private static bool NeedsDefenseFleet(
+            AITurnContext context,
+            Planet targetPlanet,
+            IEnumerable<Fleet> defenders,
+            int requiredStrength,
+            int? deadline
+        )
         {
-            return context.Assessment.OwnedFleets.Any(fleet =>
-                fleet.Order?.OrderType == FleetOrderType.Defend
-                && fleet.Order.TargetPlanetId == targetPlanet.InstanceID
-                && context.CanPlanFleetTravel(fleet, targetPlanet)
-            );
+            int remaining = requiredStrength;
+            foreach (Fleet fleet in defenders)
+            {
+                if (
+                    !context.CanPlanFleetTravel(fleet, targetPlanet)
+                    || MissesDefenseDeadline(context, fleet, targetPlanet, deadline)
+                )
+                    continue;
+
+                remaining -= context.GetDefenseCombatValue(fleet, targetPlanet);
+                if (remaining <= 0)
+                    return false;
+            }
+            return true;
         }
+
+        /// <summary>
+        /// Checks whether the fleet would arrive after a threat that can still be intercepted.
+        /// </summary>
+        /// <param name="context">The current AI turn context.</param>
+        /// <param name="fleet">The prospective defender.</param>
+        /// <param name="targetPlanet">The threatened planet.</param>
+        /// <param name="deadline">The time until the first known attacker arrives.</param>
+        /// <returns>True when a hostile fleet is inbound and the defender cannot arrive first.</returns>
+        private static bool MissesDefenseDeadline(
+            AITurnContext context,
+            Fleet fleet,
+            Planet targetPlanet,
+            int? deadline
+        ) =>
+            deadline is > 0 && context.GetAttackArrivalTicks(fleet, targetPlanet) >= deadline.Value;
 
         /// <summary>
         /// Returns transport ships that can seed dedicated colonization fleets.

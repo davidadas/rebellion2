@@ -44,7 +44,7 @@ namespace Rebellion.AI.Selectors
 
             _state.Reserve(reservations);
             if (proposal is AITransferUnitProposal selectedTransfer)
-                _state.ReserveTransfer(selectedTransfer);
+                _state.ReserveTransfer(context, selectedTransfer);
             return true;
         }
 

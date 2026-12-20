@@ -165,23 +165,39 @@ namespace Rebellion.Tests.AI.Proposals
             Assert.AreEqual(3, _planet.GetChildren<Regiment>().Count);
         }
 
-        [TestCase(100, 0, true)]
-        [TestCase(100, 50, false)]
-        [TestCase(0, 0, false)]
-        public void Select_CapitalShipWithRatedHyperdrives_PrefersOnlyStrandedShip(
-            int primaryRating,
-            int backupRating,
-            bool shipFirst
-        )
+        [TestCase(0)]
+        [TestCase(50)]
+        public void Select_ExpensiveShipWithDamagedDrive_RetiresCheaperUnit(int backupRating)
         {
-            CapitalShip ship = AttachShipWithDamagedDrive(primaryRating, backupRating);
+            CapitalShip ship = AttachShipWithDamagedDrive(100, backupRating);
+            _context = AITestSceneBuilder.CreateContext(_game, _faction);
+
+            AIMaintenanceRecoveryProposal proposal = SelectProposal();
+
+            Assert.That(proposal.SelectedUnits.All(choice => choice.Unit != ship), Is.True);
+        }
+
+        [Test]
+        public void Select_SingleCutCostsLessThanMultipleCuts_RetiresOneUnit()
+        {
+            _game.Config.AI.Selection.MaintenanceRecovery.ReplacementCostWeight = 1;
+            int capacity = ResourceProductionQueries.CalculateMaintenanceCapacity(_game, _faction);
+            Regiment[] regiments = _planet.GetChildren<Regiment>().ToArray();
+            regiments[0].MaintenanceCost = 6;
+            regiments[0].ConstructionCost = 7;
+            regiments[1].MaintenanceCost = 6;
+            regiments[1].ConstructionCost = 7;
+            regiments[2].MaintenanceCost = 10;
+            regiments[2].ConstructionCost = 12;
+            regiments[3].MaintenanceCost = capacity - 12;
+            regiments[3].ConstructionCost = 1000;
             _context = AITestSceneBuilder.CreateContext(_game, _faction);
 
             AIMaintenanceRecoveryProposal proposal = SelectProposal();
 
             Assert.That(
-                ReferenceEquals(proposal.SelectedUnits[0].Unit, ship),
-                Is.EqualTo(shipFirst)
+                proposal.SelectedUnits.Select(choice => choice.Unit),
+                Is.EqualTo(new[] { regiments[2] })
             );
         }
 
@@ -251,18 +267,177 @@ namespace Rebellion.Tests.AI.Proposals
             );
         }
 
+        [Test]
+        public void Execute_OnTimeReliefLeavesTheStrandedShipAsOnlyDefender_KeepsTheDefender()
+        {
+            _game.Config.AI.FleetDeployment.AttackStrengthPercentOfStrongestHostileFleet = 125;
+            PlanetSector sector = _planet.GetParentOfType<PlanetSector>();
+            Planet home = AITestSceneBuilder.AddPlanet(_game, sector, "home", _faction.InstanceID);
+            Planet relief = AITestSceneBuilder.AddPlanet(
+                _game,
+                sector,
+                "relief",
+                _faction.InstanceID,
+                positionX: 1
+            );
+            home.SetPopularSupport(_faction.InstanceID, 100);
+            relief.SetPopularSupport(_faction.InstanceID, 100);
+            CapitalShip stranded = AttachShipWithDamagedDrive(100, 0, home);
+            stranded.ConstructionCost = 0;
+
+            Fleet mobile = EntityFactory.CreateFleet("mobile", _faction.InstanceID);
+            mobile.RoleType = FleetRoleType.Battle;
+            _game.AttachNode(mobile, home);
+            CapitalShip escort = AITestSceneBuilder.CreateCapitalShip(
+                "escort",
+                _faction.InstanceID,
+                combatStrength: 200
+            );
+            _game.AttachNode(escort, mobile);
+
+            Faction enemy = _game.GetFactions().Single(faction => faction != _faction);
+            foreach (var (target, travel) in new[] { (home, 3), (relief, 100) })
+            {
+                Fleet inbound = EntityFactory.CreateFleet(
+                    "inbound-" + target.InstanceID,
+                    enemy.InstanceID
+                );
+                _game.AttachNode(inbound, target);
+                CapitalShip attacker = AITestSceneBuilder.CreateCapitalShip(
+                    "enemy-" + target.InstanceID,
+                    enemy.InstanceID,
+                    combatStrength: 50
+                );
+                _game.AttachNode(attacker, inbound);
+                inbound.Movement = TestMovement.Create(
+                    transitTicks: travel,
+                    destinationPlanetInstanceID: target.InstanceID
+                );
+            }
+
+            _context = AITestSceneBuilder.CreateContext(_game, _faction);
+            AIMaintenanceRecoveryProposal recovery = CreateProposal();
+            recovery.SetScore(1);
+            _context.AddProposal(recovery);
+            AIFleetDefenseProposal reinforce = new(mobile, relief);
+            reinforce.SetScore(1);
+            _context.AddProposal(reinforce);
+
+            new AISelectionPhase().Execute(_context);
+            new AIExecutionPhase().Execute(_context);
+
+            Assert.That(
+                mobile.Movement?.DestinationPlanetInstanceID,
+                Is.EqualTo(relief.InstanceID)
+            );
+            Assert.That(
+                _game.GetSceneNodeByInstanceID<CapitalShip>(stranded.InstanceID),
+                Is.SameAs(stranded)
+            );
+        }
+
+        [Test]
+        public void Select_TransferWouldRemoveRequiredStrengthAfterRetirement_KeepsTransport()
+        {
+            foreach (Regiment regiment in _planet.GetChildren<Regiment>())
+                regiment.MaintenanceCost = 0;
+            int capacity = ResourceProductionQueries.CalculateMaintenanceCapacity(_game, _faction);
+            _planet
+                .GetChildren<Building>()
+                .Single(building => building.BuildingType == BuildingType.Mine)
+                .MaintenanceCost = capacity - 1;
+            _planet.SetPopularSupport(_faction.InstanceID, 100);
+            CapitalShip stranded = AttachShipWithDamagedDrive(100, 0);
+            stranded.ConstructionCost = 0;
+
+            Fleet donor = EntityFactory.CreateFleet("donor", _faction.InstanceID);
+            donor.RoleType = FleetRoleType.Battle;
+            _game.AttachNode(donor, _planet);
+            CapitalShip defender = AITestSceneBuilder.CreateCapitalShip(
+                "defender",
+                _faction.InstanceID
+            );
+            CapitalShip transport = AITestSceneBuilder.CreateCapitalShip(
+                "transport",
+                _faction.InstanceID
+            );
+            transport.Roles.Add(CapitalShipRole.Transport);
+            _game.AttachNode(defender, donor);
+            _game.AttachNode(transport, donor);
+
+            PlanetSector sector = _planet.GetParentOfType<PlanetSector>();
+            Planet rally = AITestSceneBuilder.AddPlanet(
+                _game,
+                sector,
+                "rally",
+                _faction.InstanceID
+            );
+            Faction enemy = _game.GetFactions().Single(faction => faction != _faction);
+            Planet target = AITestSceneBuilder.AddPlanet(_game, sector, "enemy", enemy.InstanceID);
+            Fleet threat = EntityFactory.CreateFleet("threat", enemy.InstanceID);
+            _game.AttachNode(threat, _planet);
+            CapitalShip attacker = AITestSceneBuilder.CreateCapitalShip(
+                "attacker",
+                enemy.InstanceID
+            );
+            _game.AttachNode(attacker, threat);
+            threat.Movement = TestMovement.Create(
+                transitTicks: 3,
+                destinationPlanetInstanceID: _planet.InstanceID
+            );
+            _game.Config.AI.FleetDeployment.AttackStrengthPercentOfStrongestHostileFleet = (int)
+                System.Math.Ceiling(
+                    (defender.GetCombatValue() + 1) * 100d / attacker.GetCombatValue()
+                );
+
+            Fleet receiver = EntityFactory.CreateFleet("receiver", _faction.InstanceID);
+            receiver.RoleType = FleetRoleType.Battle;
+            receiver.Order = new FleetOrder
+            {
+                OrderType = FleetOrderType.Attack,
+                Status = FleetOrderStatus.Building,
+                TargetPlanetId = target.InstanceID,
+            };
+            _game.AttachNode(receiver, rally);
+            _context = AITestSceneBuilder.CreateContext(_game, _faction);
+            var transfer = new AITransferUnitProposal(donor, receiver, transport, receiver, target);
+            transfer.SetScore(1);
+            Assert.That(transfer.CanSelect(_context), Is.True);
+            _context.AddProposal(transfer);
+            var recovery = CreateProposal();
+            recovery.SetScore(1);
+            _context.AddProposal(recovery);
+
+            var selected = new AISelectionPhase().Select(_context);
+
+            Assert.That(
+                selected
+                    .OfType<AIMaintenanceRecoveryProposal>()
+                    .Single()
+                    .SelectedUnits.Single()
+                    .Unit,
+                Is.SameAs(stranded)
+            );
+            Assert.That(selected.Contains(transfer), Is.False);
+        }
+
         /// <summary>
         /// Attaches a ship with a disabled primary drive to a new friendly battle fleet.
         /// </summary>
         /// <param name="primaryRating">The rating of the disabled primary drive.</param>
         /// <param name="backupRating">The rating of the working backup, or zero if absent.</param>
+        /// <param name="planet">The planet receiving the ship, or the fixture's source planet.</param>
         /// <returns>The ship attached to the fleet.</returns>
-        private CapitalShip AttachShipWithDamagedDrive(int primaryRating, int backupRating)
+        private CapitalShip AttachShipWithDamagedDrive(
+            int primaryRating,
+            int backupRating,
+            Planet planet = null
+        )
         {
             _game.Config.AI.Selection.MaintenanceRecovery.ReplacementCostWeight = 1;
             Fleet fleet = EntityFactory.CreateFleet("fleet", _faction.InstanceID);
             fleet.RoleType = FleetRoleType.Battle;
-            _game.AttachNode(fleet, _planet);
+            _game.AttachNode(fleet, planet ?? _planet);
             CapitalShip ship = AITestSceneBuilder.CreateCapitalShip("ship", _faction.InstanceID);
             ship.ConstructionCost = 1000;
             ship.MaintenanceCost = 20;

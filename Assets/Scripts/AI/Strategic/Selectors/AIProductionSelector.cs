@@ -60,7 +60,7 @@ namespace Rebellion.AI.Selectors
         }
 
         /// <summary>
-        /// Resolves a deficit-limited retirement set, giving safe stranded ships first priority.
+        /// Resolves a deficit-limited retirement set against current defense commitments.
         /// </summary>
         /// <param name="context">The current faction turn.</param>
         /// <param name="proposal">The assessed retirement alternatives.</param>
@@ -79,14 +79,18 @@ namespace Rebellion.AI.Selectors
                 .Candidates.SelectMany(candidate => candidate.Contributions)
                 .Select(contribution => contribution.Key)
                 .Distinct()
-                .ToDictionary(need => need, need => need.Available);
+                .ToDictionary(
+                    need => need,
+                    need =>
+                        need.Available - _selectionState.GetOrbitalDepartureLoss(need.OrbitalPlanet)
+                );
             var choices = proposal
                 .Candidates.Where(candidate =>
                     AIMaintenanceRecoveryProposal.CanRetire(context, candidate.Unit)
                     && _selectionState.CanReserve(GetRetirementReservations(candidate.Unit))
+                    && CanRetireAfterRelief(candidate.Unit)
                 )
                 .ToList();
-            var selected = new List<AIMaintenanceRecoveryProposal.Candidate>();
             long needed =
                 (long)
                     Math.Max(0, context.Game.Config.AI.Selection.MaintenanceRecovery.TargetHeadroom)
@@ -94,43 +98,13 @@ namespace Rebellion.AI.Selectors
                     context.Game,
                     context.Faction
                 );
-            long saved = 0;
-            while (saved < needed && choices.Count > 0)
-            {
-                AIMaintenanceRecoveryProposal.Candidate best = null;
-                double bestDamage = double.PositiveInfinity;
-                foreach (var candidate in choices)
-                {
-                    double damage = AIProductionProposalScorer.GetRetirementDamage(
-                        context,
-                        candidate,
-                        remaining
-                    );
-                    if (
-                        double.IsFinite(damage)
-                        && (
-                            best == null
-                            || IsPreferredRetirement(candidate, damage, best, bestDamage)
-                        )
-                    )
-                    {
-                        best = candidate;
-                        bestDamage = damage;
-                    }
-                }
-                if (best == null)
-                    break;
-                selected.Add(best);
-                choices.Remove(best);
-                saved += best.Unit.GetMaintenanceCost();
-                foreach (var contribution in best.Contributions)
-                    remaining[contribution.Key] -= contribution.Value;
-            }
-            if (selected.Count == 0)
+            var plan = PlanRetirements(context, choices, remaining, needed);
+            if (plan.Units.Count == 0)
                 return false;
-            foreach (var candidate in selected)
+            foreach (var candidate in plan.Units)
             {
                 _selectionState.Reserve(GetRetirementReservations(candidate.Unit));
+                _selectionState.RecordOrbitalRetirement(candidate);
                 ReserveAffectedDefense(context, candidate.Unit);
                 if (
                     candidate.Unit is Building building
@@ -144,57 +118,211 @@ namespace Rebellion.AI.Selectors
                     _reservedProducerCapacity[key] = int.MaxValue;
                 }
             }
-            selectedProposal = proposal.WithSelection(selected);
+            selectedProposal = proposal.WithSelection(plan.Units);
             selectedProposal.SetScore(proposal.Score);
             return true;
         }
 
         /// <summary>
-        /// Ranks safe retirements by stranded status, marginal damage, maintenance cost, and unit ID.
+        /// Compares complete and partial retirement sets against the outstanding deficit.
         /// </summary>
-        /// <param name="candidate">The safe retirement being evaluated.</param>
-        /// <param name="damage">The candidate's marginal damage per maintenance point saved.</param>
-        /// <param name="best">The best safe retirement found so far.</param>
-        /// <param name="bestDamage">The best retirement's marginal damage per point.</param>
-        /// <returns>True when the candidate should be retired first.</returns>
-        private static bool IsPreferredRetirement(
-            AIMaintenanceRecoveryProposal.Candidate candidate,
-            double damage,
-            AIMaintenanceRecoveryProposal.Candidate best,
-            double bestDamage
+        /// <param name="context">The current faction turn.</param>
+        /// <param name="choices">The legal retirement candidates.</param>
+        /// <param name="remaining">The uncommitted supply by requirement.</param>
+        /// <param name="needed">The upkeep deficit to close.</param>
+        /// <returns>The preferred safe set of retirements.</returns>
+        private static (
+            List<AIMaintenanceRecoveryProposal.Candidate> Units,
+            long Saved,
+            double Loss
+        ) PlanRetirements(
+            AITurnContext context,
+            List<AIMaintenanceRecoveryProposal.Candidate> choices,
+            Dictionary<AIMaintenanceRecoveryProposal.Requirement, double> remaining,
+            long needed
         )
         {
-            if (candidate.IsStrandedCapitalShip != best.IsStrandedCapitalShip)
-                return candidate.IsStrandedCapitalShip;
-
-            if (damage != bestDamage)
-                return damage < bestDamage;
-
-            int maintenance = candidate.Unit.GetMaintenanceCost();
-            int bestMaintenance = best.Unit.GetMaintenanceCost();
-            return maintenance < bestMaintenance
-                || (
-                    maintenance == bestMaintenance
-                    && string.CompareOrdinal(candidate.Unit.InstanceID, best.Unit.InstanceID) < 0
+            var initial = new Dictionary<AIMaintenanceRecoveryProposal.Requirement, double>(
+                remaining
+            );
+            (List<AIMaintenanceRecoveryProposal.Candidate> Units, long Saved, double Loss) best =
+                GreedyRetirement(context, choices, remaining, needed, null);
+            AIMaintenanceRecoveryProposal.Candidate largest = null;
+            double largestLoss = double.PositiveInfinity;
+            foreach (var candidate in choices)
+            {
+                int upkeep = candidate.Unit.GetMaintenanceCost();
+                double loss = AIProductionProposalScorer.GetRetirementDamage(
+                    context,
+                    candidate,
+                    initial
                 );
+                if (!double.IsFinite(loss))
+                    continue;
+                if (
+                    upkeep >= needed
+                    && PreferRetirementPlan(upkeep, loss, best.Saved, best.Loss, needed)
+                )
+                    best = (
+                        new List<AIMaintenanceRecoveryProposal.Candidate> { candidate },
+                        upkeep,
+                        loss
+                    );
+                if (
+                    largest == null
+                    || upkeep > largest.Unit.GetMaintenanceCost()
+                    || upkeep == largest.Unit.GetMaintenanceCost() && loss < largestLoss
+                )
+                {
+                    largest = candidate;
+                    largestLoss = loss;
+                }
+            }
+            if (best.Saved < needed && largest != null)
+            {
+                var retry = GreedyRetirement(context, choices, initial, needed, largest);
+                if (PreferRetirementPlan(retry.Saved, retry.Loss, best.Saved, best.Loss, needed))
+                    best = retry;
+            }
+            return best;
         }
 
         /// <summary>
-        /// Prevents departures based on defense totals or stability predicates changed by retirement.
+        /// Adds safe cuts in order of marginal damage per useful point of upkeep recovered.
+        /// </summary>
+        /// <param name="context">The current faction turn.</param>
+        /// <param name="choices">The initial retirement candidates.</param>
+        /// <param name="remaining">The supply to debit for this run.</param>
+        /// <param name="needed">The upkeep deficit to close.</param>
+        /// <param name="first">An optional safe first cut.</param>
+        /// <returns>The resulting cut set and its total savings and loss.</returns>
+        private static (
+            List<AIMaintenanceRecoveryProposal.Candidate> Units,
+            long Saved,
+            double Loss
+        ) GreedyRetirement(
+            AITurnContext context,
+            List<AIMaintenanceRecoveryProposal.Candidate> choices,
+            Dictionary<AIMaintenanceRecoveryProposal.Requirement, double> remaining,
+            long needed,
+            AIMaintenanceRecoveryProposal.Candidate first
+        )
+        {
+            var unselected = new List<AIMaintenanceRecoveryProposal.Candidate>(choices);
+            var selected = new List<AIMaintenanceRecoveryProposal.Candidate>();
+            long saved = 0;
+            double totalLoss = 0;
+            while (saved < needed && unselected.Count > 0)
+            {
+                AIMaintenanceRecoveryProposal.Candidate next = first;
+                double nextLoss =
+                    first == null
+                        ? double.PositiveInfinity
+                        : AIProductionProposalScorer.GetRetirementDamage(context, first, remaining);
+                double nextRatio = double.PositiveInfinity;
+                if (first == null)
+                {
+                    foreach (var candidate in unselected)
+                    {
+                        int upkeep = candidate.Unit.GetMaintenanceCost();
+                        double loss = AIProductionProposalScorer.GetRetirementDamage(
+                            context,
+                            candidate,
+                            remaining
+                        );
+                        double ratio = loss / Math.Min(needed - saved, upkeep);
+                        if (
+                            ratio < nextRatio
+                            || ratio == nextRatio
+                                && next != null
+                                && (
+                                    loss < nextLoss
+                                    || loss == nextLoss && upkeep < next.Unit.GetMaintenanceCost()
+                                )
+                        )
+                        {
+                            next = candidate;
+                            nextLoss = loss;
+                            nextRatio = ratio;
+                        }
+                    }
+                }
+                first = null;
+                if (next == null)
+                    break;
+                selected.Add(next);
+                unselected.Remove(next);
+                saved += next.Unit.GetMaintenanceCost();
+                totalLoss += nextLoss;
+                foreach (var contribution in next.Contributions)
+                    remaining[contribution.Key] -= contribution.Value;
+            }
+            return (selected, saved, totalLoss);
+        }
+
+        /// <summary>
+        /// Prefers greater useful savings, then less strategic loss and less excess upkeep.
+        /// </summary>
+        /// <param name="saved">Upkeep recovered by the candidate plan.</param>
+        /// <param name="loss">Strategic loss from the candidate plan.</param>
+        /// <param name="bestSaved">Upkeep recovered by the incumbent.</param>
+        /// <param name="bestLoss">Strategic loss from the incumbent.</param>
+        /// <param name="needed">The maintenance deficit.</param>
+        /// <returns>True when the candidate improves on the incumbent.</returns>
+        private static bool PreferRetirementPlan(
+            long saved,
+            double loss,
+            long bestSaved,
+            double bestLoss,
+            long needed
+        )
+        {
+            long useful = Math.Min(saved, needed);
+            long bestUseful = Math.Min(bestSaved, needed);
+            return useful > bestUseful
+                || useful == bestUseful
+                    && (loss < bestLoss || loss == bestLoss && saved < bestSaved);
+        }
+
+        /// <summary>
+        /// Checks that an accepted relief order does not rely on ground defenses being retired.
+        /// </summary>
+        /// <param name="unit">The proposed retirement.</param>
+        /// <returns>True when the retirement preserves the relief fleet's ground defense assumptions.</returns>
+        private bool CanRetireAfterRelief(IManufacturable unit)
+        {
+            if (!_selectionState.HasOrbitalDepartures)
+                return true;
+            Planet planet = unit.GetParentOfType<Planet>();
+            return _selectionState.GetOrbitalDepartureLoss(planet) == 0
+                || !AffectsGroundDefense(unit, planet);
+        }
+
+        /// <summary>
+        /// Returns whether retirement affects shields or the local garrison.
+        /// </summary>
+        /// <param name="unit">The retiring unit.</param>
+        /// <param name="planet">The containing planet.</param>
+        /// <returns>True when a stability or shielding predicate can change.</returns>
+        private static bool AffectsGroundDefense(IManufacturable unit, Planet planet) =>
+            planet != null
+            && (
+                unit is Regiment && unit.GetParent() == planet
+                || unit is Building building && building.IsPlanetaryShieldGenerator()
+            );
+
+        /// <summary>
+        /// Prevents departures based on stability or headquarters defense predicates changed by retirement.
         /// </summary>
         /// <param name="context">The current faction turn.</param>
         /// <param name="unit">The retiring unit.</param>
         private void ReserveAffectedDefense(AITurnContext context, IManufacturable unit)
         {
             Planet planet = unit.GetParentOfType<Planet>();
-            bool affectsDefense =
-                planet != null
-                && (
-                    unit is Regiment && unit.GetParent() == planet
-                    || unit is Building building && building.IsPlanetaryShieldGenerator()
-                    || planet.IsHeadquarters && unit is CapitalShip or Starfighter
-                );
-            if (!affectsDefense)
+            if (
+                !(planet?.IsHeadquarters == true && unit is CapitalShip or Starfighter)
+                && !AffectsGroundDefense(unit, planet)
+            )
                 return;
             List<AISelectionReservation> reservations = new();
             foreach (

@@ -3689,6 +3689,62 @@ namespace Rebellion.Tests.AI.Fleets
             Assert.AreSame(targetPlanet, proposal.TargetPlanet);
         }
 
+        [TestCase(400, 0, 5, true)]
+        [TestCase(900, 0, 5, false)]
+        [TestCase(900, 8, 5, false)]
+        [TestCase(900, 10, 5, true)]
+        [TestCase(900, 12, 5, true)]
+        [TestCase(900, 12, 2000, false)]
+        public void Plan_WithExistingDefender_OnlyAddsReliefWhenDefenseCannotMeetThreat(
+            int localStrength,
+            int arrivalTicks,
+            int reserveDistance,
+            bool needsRelief
+        )
+        {
+            GameRoot game = AITestSceneBuilder.CreateGame(out Faction empire, out Faction rebels);
+            game.Config.AI.FleetDeployment.AttackStrengthPercentOfStrongestHostileFleet = 125;
+            game.Config.Movement.DistanceDivisor = 1;
+            PlanetSector system = AITestSceneBuilder.AddSector(game, "system");
+            Planet target = AITestSceneBuilder.AddPlanet(game, system, "target", empire.InstanceID);
+            Planet reserveOrigin = AITestSceneBuilder.AddPlanet(
+                game,
+                system,
+                "reserve-origin",
+                ownerInstanceId: null,
+                positionX: reserveDistance
+            );
+            Fleet local = AddBattleFleet(game, target, empire.InstanceID, "local", localStrength);
+            if (arrivalTicks > 0)
+                local.Movement = TestMovement.Create(transitTicks: arrivalTicks);
+            local.Order = new FleetOrder
+            {
+                OrderType = FleetOrderType.Defend,
+                Status = FleetOrderStatus.Ready,
+                TargetPlanetId = target.InstanceID,
+            };
+            Fleet hostile = AddBattleFleet(game, target, rebels.InstanceID, "hostile", 500);
+            hostile.Movement = TestMovement.Create(transitTicks: 10);
+            Fleet reserve = AddBattleFleet(game, reserveOrigin, empire.InstanceID, "reserve", 700);
+            AITurnContext context = AITestSceneBuilder.CreateContext(game, empire);
+            Assert.That(
+                context.GetAttackArrivalTicks(reserve, target) < hostile.Movement.TicksRemaining(),
+                Is.EqualTo(reserveDistance == 5)
+            );
+
+            Fleet[] defenders = new AIFleetPlanner()
+                .Plan(context)
+                .OfType<AIFleetDefenseProposal>()
+                .Where(proposal => proposal.TargetPlanet.InstanceID == target.InstanceID)
+                .Select(proposal => proposal.Fleet)
+                .ToArray();
+
+            Assert.That(
+                defenders,
+                Is.EquivalentTo(needsRelief ? new[] { local, reserve } : new[] { local })
+            );
+        }
+
         [TestCase(0, 80)]
         [TestCase(100, 80)]
         [TestCase(1000, 80)]

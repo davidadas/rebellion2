@@ -251,7 +251,8 @@ namespace Rebellion.AI.Planners
                     minimum,
                     config.DefenseWeight,
                     GetCombatValue,
-                    protectedMinimum: minimum
+                    protectedMinimum: minimum,
+                    orbitalPlanet: planet
                 );
             }
         }
@@ -448,6 +449,7 @@ namespace Rebellion.AI.Planners
         /// <param name="measure">The additive contribution of one unit.</param>
         /// <param name="protectedMinimum">The hard safety floor.</param>
         /// <param name="capitalIncludesFighters">Whether the capital-ship measure includes its fighter children.</param>
+        /// <param name="orbitalPlanet">The planet defended by the measured local strength.</param>
         private static void AddRequirement(
             Dictionary<IManufacturable, List<KeyValuePair<Requirement, double>>> contributions,
             IEnumerable<IManufacturable> supply,
@@ -455,7 +457,8 @@ namespace Rebellion.AI.Planners
             double weight,
             Func<IManufacturable, double> measure,
             double protectedMinimum = 0,
-            bool capitalIncludesFighters = false
+            bool capitalIncludesFighters = false,
+            Planet orbitalPlanet = null
         )
         {
             if (target <= 0 && protectedMinimum <= 0)
@@ -463,7 +466,13 @@ namespace Rebellion.AI.Planners
             double available = supply
                 .Where(unit => !capitalIncludesFighters || unit is not Starfighter)
                 .Sum(unit => Math.Max(0, measure(unit)));
-            Requirement requirement = new(target, available, weight, protectedMinimum);
+            Requirement requirement = new(
+                target,
+                available,
+                weight,
+                protectedMinimum,
+                orbitalPlanet
+            );
             foreach (IManufacturable unit in supply)
             {
                 if (!contributions.TryGetValue(unit, out var effects))

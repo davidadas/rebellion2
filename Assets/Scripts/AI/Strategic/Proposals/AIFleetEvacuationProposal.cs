@@ -78,7 +78,15 @@ namespace Rebellion.AI.Proposals
             if (!CanExecute(context))
                 return;
 
-            if (AIFleetMovement.TryMove(context, Fleet, DestinationPlanet, departAfterSplit: true))
+            if (
+                AIFleetMovement.TryMove(
+                    context,
+                    Fleet,
+                    DestinationPlanet,
+                    departAfterSplit: true,
+                    evacuating: true
+                )
+            )
                 Fleet.Order = null;
         }
 
@@ -487,14 +495,22 @@ namespace Rebellion.AI.Proposals
         /// <param name="fleet">The fleet receiving the departure order.</param>
         /// <param name="destination">The intended destination planet.</param>
         /// <param name="departAfterSplit">Whether to revalidate travel immediately after detaching stranded ships.</param>
+        /// <param name="evacuating">Whether an approved emergency evacuation may leave exposed orbit.</param>
         /// <returns>True when the fleet can depart in this decision.</returns>
         internal static bool PrepareDeparture(
             AITurnContext context,
             Fleet fleet,
             Planet destination,
-            bool departAfterSplit = false
+            bool departAfterSplit = false,
+            bool evacuating = false
         )
         {
+            if (
+                !evacuating
+                && !context.StrategicPlan.CanLeaveRetirementDefense(context, fleet, destination)
+            )
+                return false;
+
             if (MovementQueries.CanStartTravel(fleet, destination))
                 return true;
 
@@ -568,12 +584,14 @@ namespace Rebellion.AI.Proposals
         /// <param name="fleet">Fleet receiving the order.</param>
         /// <param name="destination">Requested destination planet.</param>
         /// <param name="departAfterSplit">Whether to proceed when the remaining ships can travel after a split.</param>
+        /// <param name="evacuating">Whether an approved emergency evacuation may leave exposed orbit.</param>
         /// <returns>True when the movement order was accepted.</returns>
         internal static bool TryMove(
             AITurnContext context,
             Fleet fleet,
             Planet destination,
-            bool departAfterSplit = false
+            bool departAfterSplit = false,
+            bool evacuating = false
         )
         {
             if (
@@ -582,7 +600,7 @@ namespace Rebellion.AI.Proposals
                 || fleet == null
                 || fleet.Movement != null
                 || destination == null
-                || !PrepareDeparture(context, fleet, destination, departAfterSplit)
+                || !PrepareDeparture(context, fleet, destination, departAfterSplit, evacuating)
             )
                 return false;
 

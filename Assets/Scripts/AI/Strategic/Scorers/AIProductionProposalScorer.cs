@@ -55,12 +55,12 @@ namespace Rebellion.AI.Scorers
         }
 
         /// <summary>
-        /// Returns the additional weighted requirement shortfall per maintenance point saved.
+        /// Returns the replacement cost and additional weighted requirement shortfall.
         /// </summary>
         /// <param name="context">The current faction turn.</param>
         /// <param name="candidate">The retirement alternative.</param>
         /// <param name="remaining">Capability remaining after retirements already selected.</param>
-        /// <returns>The marginal damage ratio, or infinity when a safety floor would be broken.</returns>
+        /// <returns>The marginal strategic loss, or infinity when a safety floor would be broken.</returns>
         internal static double GetRetirementDamage(
             AITurnContext context,
             AIMaintenanceRecoveryProposal.Candidate candidate,
@@ -83,7 +83,7 @@ namespace Rebellion.AI.Scorers
                         * (Math.Max(0, need.Required - after) - Math.Max(0, need.Required - before))
                         / need.Required;
             }
-            return damage / candidate.Unit.GetMaintenanceCost();
+            return damage;
         }
 
         /// <summary>

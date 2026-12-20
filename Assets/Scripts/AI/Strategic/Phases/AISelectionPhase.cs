@@ -147,6 +147,27 @@ namespace Rebellion.AI.Phases
                 AIProposal selectedProposal = proposal;
                 if (proposal is AIMaintenanceRecoveryProposal recovery)
                 {
+                    for (var node = pending.First; node != null; )
+                    {
+                        var nextPending = node.Next;
+                        if (
+                            node.Value is AIFleetDefenseProposal defense
+                            && HasSelectableScore(defense, minimumSelectableScore)
+                            && selectionState.TryAssessUrgentRelief(
+                                context,
+                                defense,
+                                out var origin,
+                                out int loss
+                            )
+                            && fleetSelector.TrySelect(context, defense)
+                        )
+                        {
+                            selectionState.ReserveOrbitalDeparture(origin, loss);
+                            selectedProposals.Add(defense);
+                            pending.Remove(node);
+                        }
+                        node = nextPending;
+                    }
                     if (!productionSelector.TryResolve(context, recovery, out var selectedRecovery))
                         continue;
                     selectedProposals.Add(selectedRecovery);

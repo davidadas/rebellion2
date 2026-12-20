@@ -85,6 +85,7 @@ namespace Rebellion.AI.Proposals
                 0,
                 context.Game.Config.AI.Selection.MaintenanceRecovery.TargetHeadroom
             );
+            Dictionary<Planet, double> localDefense = null;
             foreach (Candidate candidate in SelectedUnits)
             {
                 if (
@@ -94,11 +95,32 @@ namespace Rebellion.AI.Proposals
                     ) >= target
                 )
                     break;
-                if (CanRetire(context, candidate.Unit))
+                if (!CanRetire(context, candidate.Unit))
+                    continue;
+
+                var orbital = candidate.Contributions.FirstOrDefault(effect =>
+                    effect.Key.OrbitalPlanet != null
+                );
+                Planet planet = orbital.Key?.OrbitalPlanet;
+                double remaining = 0;
+                if (planet != null)
+                {
+                    localDefense ??= new();
+                    if (!localDefense.TryGetValue(planet, out remaining))
+                        remaining = context.StrategicPlan.GetLiveOrbitalDefenseStrength(planet);
+                    remaining -= orbital.Value;
+                    if (remaining < orbital.Key.ProtectedMinimum)
+                        continue;
+                }
+
+                if (
                     context.Maintenance.TryScrap(
                         new[] { candidate.Unit },
                         context.Faction.InstanceID
-                    );
+                    )
+                    && planet != null
+                )
+                    localDefense[planet] = remaining;
             }
         }
 
@@ -177,6 +199,7 @@ namespace Rebellion.AI.Proposals
             internal double Available { get; }
             internal double Weight { get; }
             internal double ProtectedMinimum { get; }
+            internal Planet OrbitalPlanet { get; }
 
             /// <summary>
             /// Captures the requirement before any retirements are selected.
@@ -185,17 +208,20 @@ namespace Rebellion.AI.Proposals
             /// <param name="available">The assessed capability supply.</param>
             /// <param name="weight">The priority of the capability.</param>
             /// <param name="protectedMinimum">The capability that must not be weakened.</param>
+            /// <param name="orbitalPlanet">The planet whose local strength covers the requirement, if any.</param>
             internal Requirement(
                 double required,
                 double available,
                 double weight,
-                double protectedMinimum = 0
+                double protectedMinimum = 0,
+                Planet orbitalPlanet = null
             )
             {
                 Required = Math.Max(0, required);
                 Available = Math.Max(0, available);
                 Weight = Math.Max(0, weight);
                 ProtectedMinimum = Math.Min(Available, Math.Max(0, protectedMinimum));
+                OrbitalPlanet = orbitalPlanet;
             }
         }
 
@@ -205,7 +231,6 @@ namespace Rebellion.AI.Proposals
         internal sealed class Candidate
         {
             internal IManufacturable Unit { get; }
-            internal bool IsStrandedCapitalShip { get; }
             internal IReadOnlyList<KeyValuePair<Requirement, double>> Contributions { get; }
 
             /// <summary>
@@ -219,8 +244,6 @@ namespace Rebellion.AI.Proposals
             )
             {
                 Unit = unit;
-                IsStrandedCapitalShip =
-                    unit is CapitalShip ship && MovementQueries.HasDisabledHyperdrives(ship);
                 Contributions = contributions;
             }
         }
