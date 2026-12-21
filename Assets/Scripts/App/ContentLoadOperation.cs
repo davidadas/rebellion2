@@ -288,9 +288,15 @@ internal sealed class ContentLoadOperation
                     _candidate.Definition.Version,
                     _candidate.Scenario.ID
                 );
+                // All-pack choices belong only to the selected pack's saved load order.
                 content.DisabledModIDs = _disabledModIDs
                     .Where(id => !string.IsNullOrWhiteSpace(id))
-                    .Distinct(StringComparer.Ordinal)
+                    .Except(
+                        _candidate
+                            .FileResolver.AvailableMods.Where(mod => mod.SupportsAllPacks)
+                            .Select(mod => mod.ID),
+                        StringComparer.Ordinal
+                    )
                     .OrderBy(id => id, StringComparer.Ordinal)
                     .ToArray();
                 if (_rememberModOrder)

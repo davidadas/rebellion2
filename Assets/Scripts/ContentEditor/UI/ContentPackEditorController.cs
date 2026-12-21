@@ -102,6 +102,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
         view.Publishing.CancelRequested += CancelPublishingOperation;
         view.ValidateRequested += ValidatePack;
         view.ModRuleRequested += ShowModRule;
+        view.ModCompatibilityRequested += ApplyModCompatibility;
         view.MapLayoutRequested += ArrangeMap;
         view.UndoRequested += Undo;
         view.RedoRequested += Redo;
@@ -316,6 +317,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
             view.Publishing.CancelRequested -= CancelPublishingOperation;
             view.ValidateRequested -= ValidatePack;
             view.ModRuleRequested -= ShowModRule;
+            view.ModCompatibilityRequested -= ApplyModCompatibility;
             view.MapLayoutRequested -= ArrangeMap;
             view.UndoRequested -= Undo;
             view.RedoRequested -= Redo;
@@ -514,6 +516,8 @@ public sealed class ContentPackEditorController : MonoBehaviour
         bool asMod
     )
     {
+        bool clientOnly = asMod && view.CreatesVisualMod;
+        bool allPacks = asMod && view.CreatesUniversalMod;
         ContinueAfterChanges(() =>
         {
             try
@@ -526,7 +530,9 @@ public sealed class ContentPackEditorController : MonoBehaviour
                         packID,
                         displayName,
                         version,
-                        asMod: asMod
+                        asMod: asMod,
+                        clientOnly: clientOnly,
+                        allPacks: allPacks
                     )
                 );
             }
@@ -2754,6 +2760,32 @@ public sealed class ContentPackEditorController : MonoBehaviour
     }
 
     /// <summary>
+    /// Resolves pending edits before changing the mod's compatibility or its preview.
+    /// </summary>
+    /// <param name="preview">The chosen working pack.</param>
+    /// <param name="clientOnly">Whether to limit edits to visuals and audio.</param>
+    /// <param name="allPacks">Whether to omit a specific game pack requirement.</param>
+    private void ApplyModCompatibility(
+        ContentPackDefinition preview,
+        bool clientOnly,
+        bool allPacks
+    )
+    {
+        ContinueAfterChanges(() =>
+        {
+            OpenProject(
+                ContentPackEditorStorage.SaveModCompatibility(
+                    project,
+                    preview,
+                    clientOnly,
+                    allPacks
+                )
+            );
+            view.RenderStatus("Previewing " + preview.DisplayName + ".", false);
+        });
+    }
+
+    /// <summary>
     /// Shows a mod's requirement or relative placement rule using compatible installed targets.
     /// </summary>
     /// <param name="rule">The author rule selected from Mod settings.</param>
@@ -2773,10 +2805,12 @@ public sealed class ContentPackEditorController : MonoBehaviour
             var choices = ContentPackLoader
                 .DiscoverCompatibleMods(
                     contentRootPath,
-                    project.Mod.BasePackID,
-                    project.Mod.BasePackVersion
+                    project.Definition.ID,
+                    project.Definition.Version
                 )
-                .Where(mod => mod.ID != project.ID)
+                .Where(mod =>
+                    mod.ID != project.ID && (!project.Mod.SupportsAllPacks || mod.SupportsAllPacks)
+                )
                 .ToDictionary(mod => mod.ID, mod => mod.DisplayName, StringComparer.Ordinal);
             IReadOnlyList<string> current = ContentEditorModRules.GetIDs(project.Mod, rule);
             view.ShowModRuleChoices(

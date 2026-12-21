@@ -161,6 +161,48 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
+        public void Show_VisualMod_KeepsPreviewSeparateFromCompatibility()
+        {
+            view.Initialize(
+                new[]
+                {
+                    new ContentPackDefinition { ID = "first", DisplayName = "First" },
+                    new ContentPackDefinition { ID = "second", DisplayName = "Second" },
+                },
+                ContentFileResolver.ResolveModsRootPath(project.ContentRootPath)
+            );
+            view.Show(asMod: true);
+            var selectors = view.GetComponentsInChildren<MenuDropdown>(true);
+            var type = selectors.Single(item => item.name == "ModType");
+            var scope = selectors.Single(item => item.name == "PackChoice");
+            var preview = selectors.Single(item => item.name == "PreviewPack");
+            Assert.That(scope.options.Count, Is.EqualTo(2));
+            Assert.That(preview.gameObject.activeSelf, Is.False);
+            type.value = 1;
+            Assert.That(scope.options[scope.value].text, Is.EqualTo("All game packs"));
+            Assert.That(preview.gameObject.activeSelf, Is.True);
+            preview.value = 1;
+            view.GetComponentsInChildren<TMP_InputField>()
+                .Single(input => input.name == "DisplayName")
+                .text = "New UI";
+            string chosen = null;
+            view.CreateRequested += (source, _, _, _, _, _) => chosen = source;
+            view.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "Confirm")
+                .onClick.Invoke();
+            Assert.That(chosen, Is.EqualTo("second"));
+            Assert.That(view.AllPacks, Is.True);
+            scope.value = 1;
+            Assert.That(preview.gameObject.activeSelf, Is.False);
+            type.value = 0;
+            Assert.That(view.AllPacks, Is.False);
+            Assert.That(scope.options[scope.value].text, Is.EqualTo("First"));
+            view.Show();
+            Assert.That(type.gameObject.activeSelf, Is.False);
+            Assert.That(scope.options.Count, Is.EqualTo(2));
+        }
+
+        [Test]
         public void Show_ModMode_SubmitsStackableModCreation()
         {
             view.Show(asMod: true);

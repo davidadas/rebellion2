@@ -259,6 +259,34 @@ namespace Rebellion.Tests.Content
         }
 
         [Test]
+        public async Task Complete_DisabledUniversalMod_OnlyChangesTheSelectedPackAsync()
+        {
+            string modID = CreateMod();
+            File.WriteAllText(
+                Path.Combine(_modDirectory, "mod.xml"),
+                $"<ContentModDefinition><ID>{modID}</ID><Version>1.0.0</Version>"
+                    + "<DisplayName>Local</DisplayName><ClientOnly>true</ClientOnly></ContentModDefinition>"
+            );
+            _settings.Settings.Content.SetModLoadOrder("previous", new[] { modID });
+            ContentLoadOperation operation = CreateOperation();
+            await operation.PrepareContentReloadAsync(
+                _fixturePack.Definition.ID,
+                new[] { modID, "other-pack-mod" }
+            );
+            Assert.That(
+                operation.Pack.FileResolver.AvailableMods.Select(mod => mod.ID),
+                Does.Contain(modID)
+            );
+
+            operation.Complete(operation.Pack, _settings);
+
+            UserContentSettings saved = CreateSettings(_settingsPath).Settings.Content;
+            Assert.That(saved.DisabledModIDs, Is.EqualTo(new[] { "other-pack-mod" }));
+            Assert.That(saved.GetModLoadOrder(_fixturePack.Definition.ID), Does.Not.Contain(modID));
+            Assert.That(saved.GetModLoadOrder("previous"), Is.EqualTo(new[] { modID }));
+        }
+
+        [Test]
         public async Task Complete_AppliedOrder_RoundTripsThroughUserSettingsAsync()
         {
             string modID = CreateMod();

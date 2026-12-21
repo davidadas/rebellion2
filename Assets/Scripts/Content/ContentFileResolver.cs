@@ -237,6 +237,24 @@ public sealed class ContentFileResolver
                     || Path.GetFileName(file) == ".DS_Store"
                 )
                     continue;
+                if (address == "Pack/pack.xml")
+                {
+                    ContentPackLoader.ValidateModPackOverlay(
+                        File.ReadAllText(file),
+                        clientOnly: true
+                    );
+                    continue;
+                }
+                // A different pack may not declare this faction's theme. Its loader never
+                // requests that address. Do not extend this exception to other XML documents.
+                if (
+                    Mods[index].SupportsAllPacks
+                    && !themes.Contains(address)
+                    && address.StartsWith(_packAddressPrefix, StringComparison.Ordinal)
+                    && address.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)
+                    && IsThemeDocument(file)
+                )
+                    continue;
                 bool scoped =
                     address.StartsWith(_packAddressPrefix, StringComparison.Ordinal)
                     || address.StartsWith(_applicationAddressPrefix, StringComparison.Ordinal);
@@ -248,9 +266,28 @@ public sealed class ContentFileResolver
                     )
                 )
                     throw new InvalidDataException(
-                        $"Client-only mod '{Mods[index].ID}' cannot override '{address}'. Only media assets, artwork aliases, and declared UI themes are allowed."
+                        $"Visuals and audio mod '{Mods[index].ID}' cannot override '{address}'. Only media, artwork aliases, interface settings and UI themes are allowed."
                     );
             }
+        }
+    }
+
+    /// <summary>
+    /// Recognizes a presentation document belonging to another pack without parsing its assets.
+    /// </summary>
+    /// <param name="path">The XML file to check.</param>
+    /// <returns>Whether the root declares faction themes.</returns>
+    private static bool IsThemeDocument(string path)
+    {
+        try
+        {
+            using XmlReader reader = XmlReader.Create(path);
+            return reader.MoveToContent() == XmlNodeType.Element
+                && reader.Name == nameof(FactionThemes);
+        }
+        catch (XmlException)
+        {
+            return false;
         }
     }
 
@@ -337,20 +374,17 @@ public sealed class ContentFileResolver
                     continue;
                 definition =
                     modRoot == workingModRoot ? workingMod : ReadModDefinition(definitionPath);
-                if (string.IsNullOrWhiteSpace(definition.BasePackID))
-                    ValidateDefinition(definition);
-                if (!string.Equals(definition.BasePackID, basePackID, StringComparison.Ordinal))
-                    continue;
-                if (string.IsNullOrWhiteSpace(definition.BasePackVersion))
-                    ValidateDefinition(definition);
-                if (
-                    !string.Equals(
-                        definition.BasePackVersion,
-                        basePackVersion,
-                        StringComparison.Ordinal
-                    )
-                )
-                    continue;
+                if (!definition.SupportsAllPacks)
+                {
+                    if (string.IsNullOrWhiteSpace(definition.BasePackID))
+                        ValidateDefinition(definition);
+                    if (definition.BasePackID != basePackID)
+                        continue;
+                    if (string.IsNullOrWhiteSpace(definition.BasePackVersion))
+                        ValidateDefinition(definition);
+                    if (!definition.SupportsPack(basePackID, basePackVersion))
+                        continue;
+                }
                 ValidateDefinition(definition);
                 string contentRoot = Path.Combine(modRoot, _modContentDirectoryName);
                 string packOverlay = ResolveModPath(contentRoot, "Pack/pack.xml");
@@ -554,11 +588,7 @@ public sealed class ContentFileResolver
                 ContentModDefinition[] requestedClients = (
                     clientMods ?? Array.Empty<ContentModDefinition>()
                 )
-                    .Where(mod =>
-                        mod.ClientOnly
-                        && mod.BasePackID == basePackID
-                        && mod.BasePackVersion == basePackVersion
-                    )
+                    .Where(mod => mod.ClientOnly && mod.SupportsPack(basePackID, basePackVersion))
                     .ToArray();
                 IReadOnlyList<ContentModDefinition> local = SelectExactMods(
                     contentRootPath,
@@ -718,15 +748,15 @@ public sealed class ContentFileResolver
     /// Finds manifest overlays contributed by opted-in mods in application order.
     /// </summary>
     /// <returns>The existing mod-owned pack manifest overlays.</returns>
-    internal IEnumerable<string> ResolveModPackOverlays()
+    internal IEnumerable<(string Path, bool ClientOnly)> ResolveModPackOverlays()
     {
         for (int index = 0; index < Mods.Count; index++)
         {
-            if (!Mods[index].ExtendsPack)
+            if (!Mods[index].ExtendsPack && !Mods[index].ClientOnly)
                 continue;
             string path = ResolveModPath(modContentRoots[index], "Pack/pack.xml");
             if (File.Exists(path))
-                yield return path;
+                yield return (path, Mods[index].ClientOnly);
         }
     }
 
@@ -956,7 +986,7 @@ public sealed class ContentFileResolver
                     continue;
                 ContentModDefinition mod = ReadModDefinition(path);
                 ValidateDefinition(mod);
-                if (mod.BasePackID == basePackID && mod.BasePackVersion == basePackVersion)
+                if (mod.SupportsPack(basePackID, basePackVersion))
                 {
                     bool newRelease = knownReleases.Add((mod.ID, mod.Version));
                     if (!managed || newRelease)
@@ -1218,15 +1248,16 @@ public sealed class ContentFileResolver
         ValidateRequiredDefinitionField(definition.ID, nameof(definition.ID));
         ValidateRequiredDefinitionField(definition.Version, nameof(definition.Version));
         ValidateRequiredDefinitionField(definition.DisplayName, nameof(definition.DisplayName));
-        ValidateRequiredDefinitionField(definition.BasePackID, nameof(definition.BasePackID));
-        ValidateRequiredDefinitionField(
-            definition.BasePackVersion,
-            nameof(definition.BasePackVersion)
-        );
-        if (definition.ClientOnly && definition.ExtendsPack)
-            throw new InvalidDataException(
-                "Client-only mods cannot extend the game pack manifest."
+        if (!definition.SupportsAllPacks)
+        {
+            ValidateRequiredDefinitionField(definition.BasePackID, nameof(definition.BasePackID));
+            ValidateRequiredDefinitionField(
+                definition.BasePackVersion,
+                nameof(definition.BasePackVersion)
             );
+        }
+        if (definition.ClientOnly && definition.ExtendsPack)
+            throw new InvalidDataException("Client-only mods cannot enable ExtendsPack.");
         foreach (ContentModRequirement requirement in definition.Requires)
             ValidateRequiredDefinitionField(requirement?.ID, "Requires/Mod/ID");
         foreach (

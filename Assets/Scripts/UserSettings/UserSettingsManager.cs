@@ -329,10 +329,23 @@ public sealed class UserSettingsManager
                         removed.ID,
                         available.FirstOrDefault(pack => pack.ID == removed.ID)?.Version
                     );
+                var removedAddOns = removedMods ?? Array.Empty<InstalledModContent>();
+                if (removedAddOns.Any(mod => mod.SupportsAllPacks))
+                {
+                    var universal = removedAddOns.Where(mod => mod.SupportsAllPacks).ToArray();
+                    foreach (var order in settings.Content.ModLoadOrders.ToArray())
+                        if (order != null)
+                            RemoveModSelection(
+                                settings.Content,
+                                order.PackID,
+                                order.PackVersion,
+                                universal
+                            );
+                }
                 foreach (
-                    var group in (removedMods ?? Array.Empty<InstalledModContent>()).GroupBy(mod =>
-                        (mod.BasePackID, mod.BasePackVersion)
-                    )
+                    var group in removedAddOns
+                        .Where(mod => !mod.SupportsAllPacks)
+                        .GroupBy(mod => (mod.BasePackID, mod.BasePackVersion))
                 )
                     RemoveModSelection(
                         settings.Content,
@@ -340,12 +353,37 @@ public sealed class UserSettingsManager
                         group.Key.BasePackVersion,
                         group
                     );
+                // A universal release stays unbound in the registry. Only this user's
+                // selection belongs to the current pack and version.
+                string active = settings.Content.ActivePackID;
+                string activeVersion = null;
+                if (mods.Any(mod => mod.SupportsAllPacks))
+                {
+                    if (string.IsNullOrWhiteSpace(active))
+                        active = ContentPackLoader.GetDefaultPackID(contentRoot);
+                    activeVersion =
+                        settings.Content.GetPackVersion(active)
+                        ?? ContentPackLoader
+                            .DiscoverPacks(contentRoot)
+                            .First(pack => pack.ID == active)
+                            .Version;
+                }
+                var selections = mods.GroupBy(mod =>
+                        (
+                            BasePackID: mod.SupportsAllPacks ? active : mod.BasePackID,
+                            BasePackVersion: mod.SupportsAllPacks
+                                ? activeVersion
+                                : mod.BasePackVersion
+                        )
+                    )
+                    .ToArray();
                 if (
                     enabled
-                    && mods.GroupBy(mod => mod.BasePackID)
+                    && selections
+                        .GroupBy(group => group.Key.BasePackID)
                         .Any(group =>
                             group
-                                .Select(mod => mod.BasePackVersion)
+                                .Select(selection => selection.Key.BasePackVersion)
                                 .Distinct(StringComparer.Ordinal)
                                 .Count() > 1
                         )
@@ -353,7 +391,7 @@ public sealed class UserSettingsManager
                     throw new InvalidOperationException(
                         "These add-ons require different versions of the same game pack. Choose a compatible set for this campaign."
                     );
-                foreach (var group in mods.GroupBy(mod => (mod.BasePackID, mod.BasePackVersion)))
+                foreach (var group in selections)
                     UpdateModSelection(
                         contentRoot,
                         settings.Content,
@@ -670,7 +708,10 @@ public sealed class UserSettingsManager
             })
             .Select(mod => mod.ID)
             .ToHashSet(StringComparer.Ordinal);
-        selection.SetDisabledModsForPack(removedIDs, removedIDs);
+        selection.SetDisabledModsForPack(
+            removedIDs,
+            removed.Where(mod => !mod.SupportsAllPacks).Select(mod => mod.ID)
+        );
         if (previous == null || removedIDs.Count == 0)
             return;
         var remaining = previous
@@ -746,7 +787,10 @@ public sealed class UserSettingsManager
                 selection.ActiveScenarioID = string.Empty;
             selection.SetActivePack(packID, nextVersion, selection.ActiveScenarioID);
         }
-        selection.SetDisabledModsForPack(ids, enabled ? Array.Empty<string>() : ids);
+        string[] scopedIDs = mods.Where(mod => !mod.SupportsAllPacks)
+            .Select(mod => mod.ID)
+            .ToArray();
+        selection.SetDisabledModsForPack(ids, enabled ? Array.Empty<string>() : scopedIDs);
         string[] requested = enabled
             ? previous.Union(ids, StringComparer.Ordinal).ToArray()
             : previous.Except(ids, StringComparer.Ordinal).ToArray();
