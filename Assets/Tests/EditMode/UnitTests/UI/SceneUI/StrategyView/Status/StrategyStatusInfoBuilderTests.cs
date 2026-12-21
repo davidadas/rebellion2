@@ -7,6 +7,7 @@ using Rebellion.Game.Factions;
 using Rebellion.Game.FogOfWar;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Missions;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 using Rebellion.SceneGraph;
@@ -854,6 +855,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Status
                 InstanceID = "damaged-ship",
                 DisplayName = "Carrier",
                 OwnerInstanceID = _ownerId,
+                ManufacturingStatus = ManufacturingStatus.Complete,
                 MaxHullStrength = 100,
                 CurrentHullStrength = 60,
                 Hyperdrive = 2,
@@ -865,6 +867,8 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Status
                 InstanceID = "escort",
                 DisplayName = "Escort",
                 OwnerInstanceID = _ownerId,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+                Hyperdrive = 2,
                 MaxHullStrength = 80,
                 CurrentHullStrength = 80,
                 StarfighterCapacity = 1,
@@ -932,6 +936,23 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Status
             Assert.AreEqual("2", info.Rows.Single(row => row.Left == "Personnel:").Right);
             Assert.AreEqual("1", info.Rows.Single(row => row.Left == "Damaged Ships:").Right);
             Assert.AreEqual("Yes", info.Rows.Single(row => row.Left == "Hyperdrive Rating:").Right);
+        }
+
+        [Test]
+        public void Build_FleetWithOneStrandedShip_ReportsDamageAndUnavailableHyperdrive()
+        {
+            GameFleet fleet = new GameFleet { InstanceID = "fleet", OwnerInstanceID = _ownerId };
+            _game.AttachNode(fleet, _planet);
+            CapitalShip stranded = CreateIntactShip("stranded");
+            stranded.Hyperdrives.Single().CurrentHealth = 0;
+            _game.AttachNode(CreateIntactShip("ready"), fleet);
+            _game.AttachNode(stranded, fleet);
+
+            StrategyStatusInfo info = _builder.Build(new StrategyStatusTarget(_mapPlanet, fleet));
+
+            CollectionAssert.Contains(info.Images, StatusWindowImage.FleetBannerDamaged);
+            Assert.AreEqual("1", info.Rows.Single(row => row.Left == "Damaged Ships:").Right);
+            Assert.AreEqual("No", info.Rows.Single(row => row.Left == "Hyperdrive Rating:").Right);
         }
 
         [Test]
@@ -1064,7 +1085,11 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Status
                 info.Rows.Single(row => row.Left == "Damage Control Rating:").Right
             );
             Assert.AreEqual(
-                "7",
+                "100:100",
+                info.Rows.Single(row => row.Left == "Hyperdrive Rating:").Right
+            );
+            Assert.AreEqual(
+                "7:7",
                 info.Rows.Single(row => row.Left == "Shield Recharge Rate:").Right
             );
             Assert.AreEqual(
@@ -1088,6 +1113,83 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Status
             );
             CollectionAssert.IsEmpty(info.Images);
             CollectionAssert.AreEqual(new[] { ship }, info.ImageItems);
+        }
+
+        [TestCase(0, "0:80")]
+        [TestCase(100, "180:80")]
+        public void Build_DisabledPrimaryDrive_ShowsWorkingRatingAgainstPrimaryRating(
+            int backupHealth,
+            string expected
+        )
+        {
+            CapitalShip ship = CreateIntactShip("ship");
+            ship.Hyperdrives.Single().CurrentHealth = 0;
+            ship.Components.Items.Add(
+                new Hyperdrive { Rating = 180, CurrentHealth = backupHealth }
+            );
+
+            StrategyStatusInfo info = _builder.Build(new StrategyStatusTarget(_mapPlanet, ship));
+
+            Assert.AreEqual("Yes", info.Rows.Single(row => row.Left == "Ship Damaged:").Right);
+            Assert.AreEqual(
+                expected,
+                info.Rows.Single(row => row.Left == "Hyperdrive Rating:").Right
+            );
+        }
+
+        [TestCase(0, "0:10")]
+        [TestCase(50, "5:10")]
+        [TestCase(75, "8:10")]
+        public void Build_DamagedGenerator_ShowsReducedRechargeAndInstalledCapacity(
+            int health,
+            string expected
+        )
+        {
+            CapitalShip ship = CreateIntactShip("ship");
+            ship.ShieldGenerator = new ShieldGenerator
+            {
+                Capacity = 200,
+                RechargeRate = 10,
+                CurrentHealth = health,
+            };
+
+            StrategyStatusInfo info = _builder.Build(new StrategyStatusTarget(_mapPlanet, ship));
+
+            Assert.AreEqual(
+                expected,
+                info.Rows.Single(row => row.Left == "Shield Recharge Rate:").Right
+            );
+            Assert.AreEqual(
+                "200",
+                info.Rows.Single(row => row.Left == "Maximum Shield Strength:").Right
+            );
+            Assert.AreEqual("Yes", info.Rows.Single(row => row.Left == "Ship Damaged:").Right);
+        }
+
+        [Test]
+        public void Build_OneOfTwoGeneratorsDisabled_ShowsCombinedRatings()
+        {
+            CapitalShip ship = CreateIntactShip("ship");
+            ship.Components.Items.Add(
+                new ShieldGenerator
+                {
+                    Capacity = 120,
+                    RechargeRate = 6,
+                    CurrentHealth = 0,
+                }
+            );
+            ship.Components.Items.Add(new ShieldGenerator { Capacity = 80, RechargeRate = 4 });
+
+            StrategyStatusInfo info = _builder.Build(new StrategyStatusTarget(_mapPlanet, ship));
+
+            Assert.AreEqual(
+                "5:10",
+                info.Rows.Single(row => row.Left == "Shield Recharge Rate:").Right
+            );
+            Assert.AreEqual(
+                "200",
+                info.Rows.Single(row => row.Left == "Maximum Shield Strength:").Right
+            );
         }
 
         [Test]
@@ -1454,6 +1556,22 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Status
                 info.Rows.Single(row => row.Left == "ETA Destination:").Right
             );
         }
+
+        /// <summary>
+        /// Creates a completed ship with an undamaged hull and a working primary drive.
+        /// </summary>
+        /// <param name="id">The ship's instance ID.</param>
+        /// <returns>The ship before any component damage is applied.</returns>
+        private static CapitalShip CreateIntactShip(string id) =>
+            new()
+            {
+                InstanceID = id,
+                OwnerInstanceID = _ownerId,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+                CurrentHullStrength = 100,
+                MaxHullStrength = 100,
+                Hyperdrive = 80,
+            };
 
         /// <summary>
         /// Records a moving enemy officer through the espionage observation boundary.

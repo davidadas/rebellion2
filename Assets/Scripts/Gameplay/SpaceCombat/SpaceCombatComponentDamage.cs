@@ -86,6 +86,37 @@ namespace Rebellion.Gameplay
         internal int GetLevel(TacticalShipSystem system) => _levels[(int)system];
 
         /// <summary>
+        /// Reads installed shield capacity and recharge, applying generator damage to recharge only.
+        /// </summary>
+        /// <param name="components">The ship's installed equipment.</param>
+        /// <returns>The current recharge rating, undamaged rating and installed capacity.</returns>
+        internal static (int Recharge, int NominalRecharge, int Capacity) GetShieldRatings(
+            ShipComponentCollection components
+        )
+        {
+            int capacity = 0;
+            int recharge = 0;
+            double loss = 0;
+            int count = 0;
+            foreach (ShipComponent part in components.Items)
+            {
+                if (part is not ShieldGenerator generator)
+                    continue;
+
+                capacity += generator.Capacity.GetValueOrDefault();
+                recharge += generator.RechargeRate.GetValueOrDefault();
+                if (generator.Health <= 0)
+                    continue;
+
+                loss += 1 - (generator.CurrentHealth ?? generator.Health) / generator.Health;
+                count++;
+            }
+
+            int penalty = (int)((long)recharge * GetLevel(loss, count) / _maximumSystemDamageLevel);
+            return (recharge - penalty, recharge, capacity);
+        }
+
+        /// <summary>
         /// Applies one of the original damage steps to a shield, weapon, or engine system.
         /// </summary>
         /// <param name="system">The system selected by combat.</param>
@@ -248,7 +279,7 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Projects a collection's lost health onto the original four damage levels.
+        /// Reads system damage using the current encounter's component health.
         /// </summary>
         /// <param name="parts">The parts supplying that system.</param>
         /// <returns>The number of damage levels represented by their condition.</returns>
@@ -259,8 +290,21 @@ namespace Rebellion.Gameplay
             double loss = 0;
             foreach (ShipComponent part in parts)
                 loss += 1 - (GetHealth(part) ?? part.Health) / part.Health;
+            return GetLevel(loss, parts.Count);
+        }
+
+        /// <summary>
+        /// Converts the mean fraction of lost health into a system damage level.
+        /// </summary>
+        /// <param name="loss">The sum of the health fractions lost by contributing parts.</param>
+        /// <param name="count">The number of contributing parts with positive maximum health.</param>
+        /// <returns>The number of quarter-strength reductions.</returns>
+        private static int GetLevel(double loss, int count)
+        {
+            if (count == 0)
+                return 0;
             return Math.Clamp(
-                (int)Math.Round(loss * _maximumSystemDamageLevel / parts.Count),
+                (int)Math.Round(loss * _maximumSystemDamageLevel / count),
                 0,
                 _maximumSystemDamageLevel
             );

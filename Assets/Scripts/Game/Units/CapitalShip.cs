@@ -84,8 +84,17 @@ namespace Rebellion.Game.Units
         [PersistableMember(Name = nameof(DamageControl))]
         private int _damageControl;
 
+        /// <summary>
+        /// Whether hull points need restoring. Use <see cref="IsDamaged"/> for overall condition.
+        /// </summary>
+        internal bool HasHullDamage => CurrentHullStrength < MaxHullStrength;
+
+        /// <summary>
+        /// Whether any installed part or weapon mount still needs a repair roll.
+        /// </summary>
         internal bool HasDamagedComponents =>
-            Components.EnumerateComponents().Any(component => component.NeedsRepair);
+            Components.Items.Exists(component => component.NeedsRepair)
+            || Components.Hardpoints.Exists(mount => mount.NeedsRepair);
 
         [PersistableIgnore]
         public ShipModel Model { get; set; }
@@ -1016,10 +1025,10 @@ namespace Rebellion.Game.Units
         }
 
         /// <summary>
-        /// Returns true if this ship has hull damage that can be repaired.
+        /// Checks whether the ship still needs repairs.
         /// </summary>
-        /// <returns>True if current hull strength is below maximum hull strength.</returns>
-        public bool IsDamaged() => CurrentHullStrength < MaxHullStrength;
+        /// <returns>True if the hull or any installed component is damaged.</returns>
+        public bool IsDamaged() => HasHullDamage || HasDamagedComponents;
 
         /// <summary>
         /// Repairs hull damage by the specified amount, capped at MaxHullStrength.
