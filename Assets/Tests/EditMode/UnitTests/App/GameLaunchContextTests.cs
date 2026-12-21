@@ -235,6 +235,11 @@ namespace Rebellion.Tests.UI.SceneUI
             Assert.That(selected.FileResolver.Mods, Is.Empty);
         }
 
+        /// <summary>
+        /// Installs a pack fixture with an optional retained earlier release.
+        /// </summary>
+        /// <param name="updateInstalledVersion">Whether to retain the installed release and replace it with a newer release.</param>
+        /// <returns>The originally installed pack fixture.</returns>
         private ContentPack InstallVersionedFixture(bool updateInstalledVersion = true)
         {
             _directory = Path.Combine(
@@ -260,6 +265,12 @@ namespace Rebellion.Tests.UI.SceneUI
             return installed;
         }
 
+        /// <summary>
+        /// Creates a detached pack wrapper with a different identity.
+        /// </summary>
+        /// <param name="source">The source pack.</param>
+        /// <param name="packID">The replacement pack identifier.</param>
+        /// <returns>The detached pack wrapper.</returns>
         private static ContentPack CopyWithIdentity(ContentPack source, string packID) =>
             new(
                 source.ContentRootPath,
@@ -272,6 +283,11 @@ namespace Rebellion.Tests.UI.SceneUI
                 new Dictionary<string, ContentPreloadManifest>()
             );
 
+        /// <summary>
+        /// Copies every file below one directory into another directory.
+        /// </summary>
+        /// <param name="source">The source directory.</param>
+        /// <param name="destination">The destination directory.</param>
         private static void CopyDirectory(string source, string destination)
         {
             foreach (
