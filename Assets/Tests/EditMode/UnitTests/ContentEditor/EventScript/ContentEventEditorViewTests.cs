@@ -1110,14 +1110,15 @@ namespace Rebellion.Tests.ContentEditor.EventScript
         }
 
         [Test]
-        public void Show_ActionPalette_ShowsSingleActionsThenAlphabeticalTopics()
+        public void Show_ActionPalette_ListsActionsUnderAlphabeticalTopics()
         {
             OpenEvent();
             var palette = Editor
                 .GetComponentsInChildren<ScrollAreaLayout>()
                 .Single(scroll => scroll.name == "PaletteBlocks");
+            var headings = palette.GetComponentsInChildren<ContentEventEditorRow>();
             Assert.That(
-                palette.GetComponentsInChildren<ContentEventEditorRow>().Select(InspectorCaption),
+                headings.Select(InspectorCaption),
                 Is.EqualTo(
                     new[]
                     {
@@ -1131,13 +1132,18 @@ namespace Rebellion.Tests.ContentEditor.EventScript
                     }
                 )
             );
-            Assert.That(
-                palette
-                    .GetComponentsInChildren<ContentEventPaletteButton>()
-                    .Take(2)
-                    .Select(item => item.name),
-                Is.EqualTo(new[] { "Palette-CreateOffMapLocation", "Palette-TriggerDuel" })
-            );
+            foreach (
+                var (block, topic) in new[]
+                {
+                    ("CreateOffMapLocation", "Planets"),
+                    ("TriggerDuel", "Officers"),
+                }
+            )
+            {
+                int index = PaletteItem(block).transform.GetSiblingIndex();
+                var heading = headings.Last(row => row.transform.GetSiblingIndex() < index);
+                Assert.That(InspectorCaption(heading), Is.EqualTo(topic), block);
+            }
         }
 
         [TestCase("Ownership", "ChangeOwner")]

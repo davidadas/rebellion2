@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
@@ -10,6 +11,7 @@ using Rebellion.UI.SceneUI.MainMenu.Multiplayer;
 using TMPro;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.TestTools;
 using UnityEngine.UI;
 using Object = UnityEngine.Object;
@@ -61,8 +63,7 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu.Integration
             if (Application.isPlaying)
             {
                 Object.Destroy(_gameObject);
-                if (AppBootstrap.Instance != null)
-                    Object.Destroy(AppBootstrap.Instance.gameObject);
+                DestroyBootstrap();
                 if (MultiplayerCoordinator.Instance != null)
                     Object.Destroy(MultiplayerCoordinator.Instance.gameObject);
                 yield return null;
@@ -81,6 +82,148 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu.Integration
                 SessionState.EraseString(_settingsBackupKey);
             }
             GameLaunchContext.Reset(TestContent.Pack);
+        }
+
+        [UnityTest]
+        public IEnumerator StartGameRequested_FactionSelected_TakesOffAfter200Milliseconds()
+        {
+            Transform camera = _gameObject.transform.Find("PlanetRig/Camera");
+            Vector3 position = camera.localPosition;
+            Quaternion rotation = camera.localRotation;
+            string factionId = TestContent.Pack.Scenario.PlayableFactionIDs[0];
+            double takeoffTime = Time.unscaledTimeAsDouble + 0.2;
+            _view.GetFactionButton(factionId).GetComponent<Button>().onClick.Invoke();
+
+            while (Time.unscaledTimeAsDouble < takeoffTime)
+            {
+                Assert.AreEqual(position, camera.localPosition);
+                Assert.That(Quaternion.Angle(rotation, camera.localRotation), Is.LessThan(0.01f));
+                yield return null;
+            }
+
+            yield return null;
+            Assert.AreNotEqual(position, camera.localPosition);
+        }
+
+        [UnityTest]
+        public IEnumerator StartGameRequested_SkipDuringTurn_FinishesOnceWithoutStartingJump()
+        {
+            yield return CheckDepartureSkip(1f, 0);
+        }
+
+        [UnityTest]
+        public IEnumerator StartGameRequested_SkipAfterJump_FinishesOnceWithoutReplayingJump()
+        {
+            yield return CheckDepartureSkip(2.5f, 1);
+        }
+
+        [Test]
+        public void StartCustomGame_ActiveContent_FliesWithSelectedCampaignSettings()
+        {
+            GameSummary summary = GameLaunchContext.CreateDefaultSummary(TestContent.Pack);
+            summary.PlayerFactionID = summary.StartingFactionIDs.Single(id =>
+                id != summary.PlayerFactionID
+            );
+            summary.Difficulty = GameDifficulty.Hard;
+
+            ApplyCustomGame(TestContent.Pack, summary);
+
+            Assert.IsTrue(_gameObject.GetComponentInChildren<MainMenuDeparture>().IsActive);
+            Assert.IsNull(_gameObject.GetComponentInChildren<NewGameSettingsView>());
+            Assert.AreEqual(summary.PlayerFactionID, GameLaunchContext.Summary.PlayerFactionID);
+            Assert.AreEqual(summary.Difficulty, GameLaunchContext.Summary.Difficulty);
+            Assert.IsFalse(AppBootstrap.Instance.IsSceneTransitionInProgress);
+        }
+
+        [Test]
+        public void StartCustomGame_ChangedContent_DefersPackSwitchUntilDepartureEnds()
+        {
+            ContentPack selected = ContentPackLoader.OpenActive();
+            selected.Definition.Version += "-test";
+            GameSummary summary = GameLaunchContext.CreateDefaultSummary(selected);
+            Assert.IsFalse(TestContent.Pack.MatchesContentIdentity(summary));
+
+            ApplyCustomGame(selected, summary);
+
+            Assert.IsTrue(_gameObject.GetComponentInChildren<MainMenuDeparture>().IsActive);
+            Assert.IsFalse(LoadingScreenController.IsLoadInProgress);
+            Assert.AreSame(TestContent.Pack, AppBootstrap.Instance.GetContentPack());
+        }
+
+        [UnityTest]
+        public IEnumerator StartGameRequested_FactionSelected_PlaysChimeWithoutEngineNoise()
+        {
+            AudioManager audio = AudioManager.Instance;
+            float chimeDuration = audio.GetLoadedSfxDuration(
+                "Application/MainMenu/Audio/faction-select"
+            );
+            Assert.Greater(chimeDuration, 0f);
+            string factionId = TestContent.Pack.Scenario.PlayableFactionIDs[1];
+            _view.GetFactionButton(factionId).GetComponent<Button>().onClick.Invoke();
+
+            Assert.IsTrue(
+                audio.GetComponents<AudioSource>().Any(source => !source.loop && source.isPlaying)
+            );
+            yield return new WaitForSecondsRealtime(chimeDuration + 0.2f);
+            Assert.IsFalse(
+                audio.GetComponents<AudioSource>().Any(source => !source.loop && source.isPlaying)
+            );
+        }
+
+        [UnityTest]
+        public IEnumerator StartGameRequested_TurnEnds_CrossfadesMusicIntoHyperspace()
+        {
+            AudioManager audio = AudioManager.Instance;
+            AudioSource[] sources = audio.GetComponents<AudioSource>();
+            float deadline = Time.realtimeSinceStartup + 10f;
+            while (
+                !sources.Any(source => source.loop && source.isPlaying)
+                && Time.realtimeSinceStartup < deadline
+            )
+                yield return null;
+            AudioSource music = sources.Single(source => source.loop && source.isPlaying);
+            float volume = music.volume;
+            bool jumped = false;
+            _gameObject.GetComponentInChildren<MainMenuDeparture>().JumpStarted += () =>
+                jumped = true;
+            string factionId = TestContent.Pack.Scenario.PlayableFactionIDs[0];
+            _view.GetFactionButton(factionId).GetComponent<Button>().onClick.Invoke();
+
+            yield return new WaitForSecondsRealtime(1.5f);
+            Assert.IsTrue(music.isPlaying);
+            Assert.AreEqual(volume, music.volume);
+
+            deadline = Time.realtimeSinceStartup + 2f;
+            while (!jumped && Time.realtimeSinceStartup < deadline)
+                yield return null;
+            Assert.IsTrue(jumped);
+            Assert.Greater(
+                audio.GetLoadedSfxDuration("Application/MainMenu/Audio/hyperspace-jump"),
+                0f
+            );
+            Assert.IsTrue(sources.Any(source => !source.loop && source.isPlaying));
+            Assert.Less(music.volume, volume);
+
+            yield return new WaitForSecondsRealtime(0.9f);
+            Assert.IsFalse(music.isPlaying);
+            Assert.IsTrue(sources.Any(source => !source.loop && source.isPlaying));
+        }
+
+        [UnityTest]
+        public IEnumerator StartGameRequested_ReenabledMenu_UsesReplacementBootstrap()
+        {
+            MainMenuController controller = _view.GetComponent<MainMenuController>();
+            controller.enabled = false;
+            DestroyBootstrap();
+            yield return null;
+
+            AppBootstrap.EnsureExists(TestContent.Pack);
+            controller.enabled = true;
+            string factionId = TestContent.Pack.Scenario.PlayableFactionIDs[1];
+            _view.GetFactionButton(factionId).GetComponent<Button>().onClick.Invoke();
+
+            Assert.AreEqual(factionId, GameLaunchContext.Summary.PlayerFactionID);
+            Assert.IsTrue(_gameObject.GetComponentInChildren<MainMenuDeparture>().IsActive);
         }
 
         [Test]
@@ -129,16 +272,82 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu.Integration
         }
 
         [UnityTest]
-        public IEnumerator ExitLever_InitializedMenu_AdvancesAnimation()
+        public IEnumerator GalaxySizeLever_ShiftedCockpit_ReceivesClickAtHandle()
         {
-            Image lever = _gameObject
-                .GetComponentsInChildren<Image>(true)
-                .Single(image => image.name == "ExitButton");
-            Sprite initial = lever.sprite;
+            MainMenuArtwork artwork = _gameObject.GetComponentInChildren<MainMenuArtwork>();
+            artwork.Prepare(
+                new MainMenuLayout
+                {
+                    Controls = new()
+                    {
+                        new MainMenuControlLayout
+                        {
+                            ID = "Cockpit",
+                            X = 85,
+                            Y = 10,
+                        },
+                    },
+                }
+            );
+            yield return null;
 
-            yield return new WaitForSecondsRealtime(0.1f);
+            RectTransform handle = (RectTransform)
+                artwork.transform.Find("Cockpit/GalaxySizeLever/Handle");
+            GraphicRaycaster raycaster = handle.GetComponentInParent<GraphicRaycaster>();
+            var pointer = new PointerEventData(EventSystem.current)
+            {
+                position = RectTransformUtility.WorldToScreenPoint(
+                    raycaster.eventCamera,
+                    handle.TransformPoint(handle.rect.center)
+                ),
+                button = PointerEventData.InputButton.Left,
+            };
+            var hits = new List<RaycastResult>();
+            raycaster.Raycast(pointer, hits);
 
-            Assert.AreNotSame(initial, lever.sprite);
+            Assert.IsNotEmpty(hits);
+            GameObject receiver = ExecuteEvents.ExecuteHierarchy(
+                hits[0].gameObject,
+                pointer,
+                ExecuteEvents.pointerClickHandler
+            );
+            Assert.AreSame(handle.parent.gameObject, receiver);
+            Assert.AreEqual(GameSize.Medium, GameLaunchContext.Summary.GalaxySize);
+        }
+
+        [UnityTest]
+        public IEnumerator ExitLever_PressAndRelease_MovesAndReturnsTheHandle()
+        {
+            Transform handle = _gameObject.transform.Find("LeverRig/Exit/Handle");
+            EventTrigger trigger = _gameObject
+                .transform.Find("UI/Canvas/Viewport/MainMenuControls/ExitButton")
+                .GetComponent<EventTrigger>();
+            PointerEventData pointer = new(EventSystem.current)
+            {
+                button = PointerEventData.InputButton.Left,
+            };
+            Quaternion rest = handle.localRotation;
+
+            trigger.OnPointerDown(pointer);
+            yield return new WaitForSecondsRealtime(0.15f);
+            Assert.That(Quaternion.Angle(rest, handle.localRotation), Is.EqualTo(79f).Within(0.1f));
+
+            trigger.OnPointerUp(pointer);
+            yield return new WaitForSecondsRealtime(0.15f);
+            Assert.That(Quaternion.Angle(rest, handle.localRotation), Is.LessThan(0.1f));
+        }
+
+        [UnityTest]
+        public IEnumerator CockpitLights_InitializedMenu_AdvancesPanelLighting()
+        {
+            RawImage strip = _gameObject
+                .transform.Find("UI/Canvas/Viewport/CockpitLights/Port outer strip")
+                .GetComponent<RawImage>();
+            float initial = strip.uvRect.y;
+
+            yield return new WaitForSecondsRealtime(0.3f);
+
+            Assert.AreNotEqual(initial, strip.uvRect.y);
         }
 
         [Test]
@@ -225,7 +434,7 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu.Integration
             _accept.onClick.Invoke();
             _settings.Save();
             Object.Destroy(_gameObject);
-            Object.Destroy(AppBootstrap.Instance.gameObject);
+            DestroyBootstrap();
             Object.Destroy(MultiplayerCoordinator.Instance.gameObject);
             yield return null;
 
@@ -271,6 +480,48 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu.Integration
         }
 
         /// <summary>
+        /// Checks that a fresh skip finishes the flight once and leaves the screen black.
+        /// </summary>
+        /// <param name="elapsed">Flight time before the skip.</param>
+        /// <param name="expectedJumps">Number of jumps expected before the skip.</param>
+        /// <returns>The selection and skip sequence across two frames.</returns>
+        private IEnumerator CheckDepartureSkip(float elapsed, int expectedJumps)
+        {
+            MainMenuDeparture departure = _gameObject.GetComponentInChildren<MainMenuDeparture>();
+            int jumps = 0;
+            departure.JumpStarted += () => jumps++;
+            string factionId = TestContent.Pack.Scenario.PlayableFactionIDs[0];
+            _view.GetFactionButton(factionId).GetComponent<Button>().onClick.Invoke();
+            yield return null;
+
+            Assert.IsFalse(departure.Advance(elapsed));
+            Assert.IsTrue(departure.Advance(0f, skipRequested: true));
+            Assert.IsFalse(departure.Advance(0f, skipRequested: true));
+            Assert.IsFalse(departure.Advance(5f));
+            Assert.AreEqual(expectedJumps, jumps);
+            RawImage fade = _gameObject
+                .transform.Find("UI/Canvas/DepartureFade")
+                .GetComponent<RawImage>();
+            Assert.AreEqual(Color.black, fade.color);
+        }
+
+        /// <summary>
+        /// Starts a custom campaign through the menu's settings window.
+        /// </summary>
+        /// <param name="pack">The chosen content.</param>
+        /// <param name="summary">The custom campaign settings.</param>
+        private void ApplyCustomGame(ContentPack pack, GameSummary summary)
+        {
+            _gameObject
+                .GetComponentsInChildren<Button>()
+                .Single(button => button.name == "NewGameSettingsButton")
+                .onClick.Invoke();
+            NewGameSettingsView window = _gameObject.GetComponentInChildren<NewGameSettingsView>();
+            window.Initialize(pack, summary);
+            window.transform.Find("ContentRoot/Apply").GetComponent<Button>().onClick.Invoke();
+        }
+
+        /// <summary>
         /// Starts a fresh runtime and the authored menu using the current saved settings.
         /// </summary>
         /// <returns>The menu initialization sequence.</returns>
@@ -299,6 +550,16 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu.Integration
                 yield return null;
             Assert.IsTrue(canvas.enabled, "The main-menu controller did not finish starting.");
             Assert.IsFalse(_documents.IsVisible);
+        }
+
+        /// <summary>
+        /// Stops pending menu music before Unity disables the bootstrap's audio sources.
+        /// </summary>
+        private static void DestroyBootstrap()
+        {
+            AudioManager.Instance?.StopMusic();
+            if (AppBootstrap.Instance != null)
+                Object.Destroy(AppBootstrap.Instance.gameObject);
         }
 
         /// <summary>

@@ -328,6 +328,8 @@ public sealed class ContentPackEditorProject : IDisposable
                 SetFactionColor(field, value);
             else
                 field.SetValue(value);
+            if (field.IsExitArtwork && !string.IsNullOrWhiteSpace(value))
+                RemoveAlternateExitArtwork(field);
             RemoveInapplicableTraitModifierScope(field, value);
             if (field.Document.IsModManifest)
                 Mod = ModManifest.ReadModDefinition();
@@ -338,10 +340,30 @@ public sealed class ContentPackEditorProject : IDisposable
                     .Any(element =>
                         element.Name == nameof(WindowBackgroundArtwork)
                         || element.Name == nameof(ButtonArtworkOverride)
+                        || element.Name == nameof(MainMenuLayout)
+                        || field.Record.Kind == nameof(ContentPack)
+                            && element.Name == nameof(InterfaceLayer)
                     ) == true
             )
                 RefreshDefinition();
         }
+    }
+
+    /// <summary>
+    /// Keeps the pressed image when switching between static and animated exit artwork.
+    /// </summary>
+    /// <param name="field">The newly assigned exit artwork.</param>
+    private static void RemoveAlternateExitArtwork(ContentPackEditorField field)
+    {
+        string alternate = field.IsExitAnimation
+            ? nameof(MainMenuControlLayout.ImagePath)
+            : nameof(MainMenuControlLayout.AnimationImagePath);
+        XElement previous = field.Container.Element(alternate);
+        if (previous == null)
+            return;
+
+        previous.Remove();
+        field.Record.Catalog.Commit();
     }
 
     /// <summary>
@@ -749,6 +771,8 @@ public sealed class ContentPackEditorProject : IDisposable
                     throw new ArgumentException(
                         field.IsMediaDirectory ? "Folder not found." : "File not found. Use Import."
                     );
+                if (field.IsExitAnimation)
+                    ContentEditorMediaValidator.ValidateExitAnimation(file);
             }
             catch (ArgumentException exception) when (exception.ParamName != null)
             {
@@ -1052,7 +1076,7 @@ public sealed class ContentPackEditorProject : IDisposable
         bool weaponBank = collection.ItemType == typeof(WeaponBank);
         entry ??= weaponBank
             ? ContentEditorUnitFactory.CreateWeaponBank(collection, Mod?.ID)
-            : ContentEditorGenerationFactory.Create(collection.ItemType);
+            : ContentEditorGenerationFactory.Create(collection.ItemType, collection.Entries);
         entry.Name = collection.ItemName;
         using (
             BeginEdit(

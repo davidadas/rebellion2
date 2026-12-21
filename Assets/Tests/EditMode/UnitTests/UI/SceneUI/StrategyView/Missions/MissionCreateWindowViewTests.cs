@@ -252,10 +252,17 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Missions
             Assert.IsTrue(FindObject("TargetPreviewImage").activeSelf);
         }
 
-        [Test]
-        public void Render_PlanetTarget_UsesOriginalCenteredSize()
+        [TestCase(37, 37, 232, 37)]
+        [TestCase(833, 833, 232, 37)]
+        [TestCase(74, 37, 241, 18)]
+        public void Render_PlanetTarget_FillsCenteredPreviewRegardlessOfResolution(
+            int width,
+            int height,
+            int expectedY,
+            int expectedHeight
+        )
         {
-            Texture2D planetTexture = new Texture2D(833, 833);
+            Texture2D planetTexture = new Texture2D(width, height);
             try
             {
                 MissionCreateWindowRenderData data = CreateRenderData(
@@ -271,16 +278,127 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Missions
                 _view.Render(data);
 
                 Assert.AreEqual(
-                    new RectInt(115, 232, 37, 37),
+                    new RectInt(115, expectedY, 37, expectedHeight),
                     UILayout.GetSourceRect(
                         FindComponent<RawImage>("TargetPreviewImage").rectTransform
                     )
+                );
+                Assert.AreSame(
+                    planetTexture,
+                    FindComponent<RawImage>("TargetPreviewImage").texture
+                );
+                Assert.AreEqual(
+                    new Rect(0, 0, 1, 1),
+                    FindComponent<RawImage>("TargetPreviewImage").uvRect
                 );
             }
             finally
             {
                 UnityEngine.Object.DestroyImmediate(planetTexture);
             }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Render_CustomTargetSlot_FitsTheImageAndRestoresTheOriginal(bool planet)
+        {
+            var data = CreateRenderData(
+                MissionCreateWindowTab.Mission,
+                false,
+                Array.Empty<StrategyDropdownItemRenderData>(),
+                Array.Empty<MissionParticipantRowRenderData>(),
+                Array.Empty<MissionParticipantRowRenderData>(),
+                _texture,
+                planet
+            );
+            var image = FindComponent<RawImage>("TargetPreviewImage").rectTransform;
+            _view.Render(data);
+            RectInt original = UILayout.GetSourceRect(image);
+            var area = new SourceRectLayout
+            {
+                X = 30,
+                Y = 70,
+                Width = 120,
+                Height = 100,
+            };
+            _view.ApplyLayout(new MissionCreateWindowLayout { TargetImageArea = area });
+            _view.Render(data);
+            _view.Render(data);
+            var slot = new RectInt(30, 70, 120, 100);
+            RectInt expected = planet
+                ? new RectInt(66, 107, 47, 24)
+                : UILayout.GetFittedImageRect(
+                    new Vector2Int(_texture.width, _texture.height),
+                    slot
+                );
+            Assert.That(UILayout.GetSourceRect(image), Is.EqualTo(expected));
+            Assert.That(
+                _view.LayoutRegions[nameof(MissionCreateWindowLayout.TargetImageArea)].Bounds,
+                Is.EqualTo(new RectInt(30, 70, 120, 100))
+            );
+            _view.ApplyLayout(null);
+            _view.Render(data);
+            Assert.That(UILayout.GetSourceRect(image), Is.EqualTo(original));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Render_MovingTargetSlot_TranslatesItsArtworkWithoutResizing(bool planet)
+        {
+            var data = CreateRenderData(
+                MissionCreateWindowTab.Mission,
+                false,
+                Array.Empty<StrategyDropdownItemRenderData>(),
+                Array.Empty<MissionParticipantRowRenderData>(),
+                Array.Empty<MissionParticipantRowRenderData>(),
+                _texture,
+                planet
+            );
+            _view.Render(data);
+            RectTransform image = FindComponent<RawImage>("TargetPreviewImage").rectTransform;
+            RectInt before = UILayout.GetSourceRect(image);
+            RectInt slot = _view
+                .LayoutRegions[nameof(MissionCreateWindowLayout.TargetImageArea)]
+                .Bounds;
+            var other = CreateRenderData(
+                MissionCreateWindowTab.Mission,
+                false,
+                Array.Empty<StrategyDropdownItemRenderData>(),
+                Array.Empty<MissionParticipantRowRenderData>(),
+                Array.Empty<MissionParticipantRowRenderData>(),
+                _texture,
+                !planet
+            );
+            _view.Render(other);
+            RectInt beforeOther = UILayout.GetSourceRect(image);
+            Assert.That(
+                _view.LayoutRegions[nameof(MissionCreateWindowLayout.TargetImageArea)].Bounds,
+                Is.EqualTo(slot)
+            );
+            _view.ApplyLayout(
+                new MissionCreateWindowLayout
+                {
+                    TargetImageArea = new SourceRectLayout
+                    {
+                        X = slot.x + 4,
+                        Y = slot.y + 11,
+                        Width = slot.width,
+                        Height = slot.height,
+                    },
+                }
+            );
+            _view.Render(data);
+            Assert.That(
+                UILayout.GetSourceRect(image),
+                Is.EqualTo(new RectInt(before.position + new Vector2Int(4, 11), before.size))
+            );
+            _view.Render(other);
+            Assert.That(
+                UILayout.GetSourceRect(image),
+                Is.EqualTo(
+                    new RectInt(beforeOther.position + new Vector2Int(4, 11), beforeOther.size)
+                )
+            );
         }
 
         [Test]

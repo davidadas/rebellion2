@@ -104,7 +104,7 @@ jobs:
           git config lfs.transfer.batchSize 20
           for attempt in 1 2 3 4; do
             if git lfs pull \
-              --include="Content/**,Models/MainMenu/**,UnityAssets/**" \
+              --include="Content/**,UnityAssets/**" \
               --exclude="Content/**/*.mp4"; then
               break
             fi
@@ -117,7 +117,7 @@ jobs:
             sleep "$delay"
           done
           find Content -type f -name '*.mp4' -exec sh -c ': > "$1"' _ {} \;
-          if grep -RIl '^version https://git-lfs.github.com/spec/v1$' Content Models/MainMenu UnityAssets; then
+          if grep -RIl '^version https://git-lfs.github.com/spec/v1$' Content UnityAssets; then
             echo "Media checkout still contains Git LFS pointers."
             exit 1
           fi
@@ -133,7 +133,7 @@ jobs:
 
       - name: Install media
         run: |
-          python Tools/install_build_media.py .ci/rebellion2-media Assets
+          python Tools/install_build_media.py --ci .ci/rebellion2-media Assets
           rm -rf .ci
 
       - name: Install multiplayer build configuration

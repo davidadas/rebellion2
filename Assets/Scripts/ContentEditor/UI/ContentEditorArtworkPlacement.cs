@@ -121,7 +121,7 @@ internal sealed class ContentEditorArtworkPlacement
     )
     {
         ContentPackEditorField[] fields = CreateRectangleFields(record, owner, member, bounds);
-        return new ContentEditorArtworkPlacement(fields[0], fields[1]);
+        return new ContentEditorArtworkPlacement(fields[0], fields[1], new(fields[2], fields[3]));
     }
 
     /// <summary>

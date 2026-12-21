@@ -457,11 +457,22 @@ internal static class ContentPackEditorFieldMetadata
     /// <returns>The help text, or an empty string for undocumented extensions.</returns>
     internal static string GetDescription(ContentPackEditorField field)
     {
-        if (
-            field.ContainerType == typeof(InterfaceLayer)
-            && field.MemberName == nameof(InterfaceLayer.Order)
-        )
-            return "Higher numbers draw in front of lower numbers in the same interface group.";
+        if (field.ContainerType == typeof(InterfaceLayer))
+        {
+            switch (field.MemberName)
+            {
+                case nameof(InterfaceLayer.Order):
+                    return "Higher numbers draw in front of lower numbers in the same interface group.";
+                case nameof(InterfaceLayer.X):
+                    return "Distance in pixels from the left edge of the parent to the left edge of this control.";
+                case nameof(InterfaceLayer.Y):
+                    return "Distance in pixels from the top edge of the parent to the top edge of this control.";
+                case nameof(InterfaceLayer.Width):
+                    return "Width of this control in pixels.";
+                case nameof(InterfaceLayer.Height):
+                    return "Height of this control in pixels.";
+            }
+        }
         if (
             field.Container?.Name == nameof(FactionTheme.GalacticInformationDisplay)
             && field.MemberName == nameof(GalacticInformationDisplayTheme.BackgroundImagePath)
