@@ -949,7 +949,7 @@ namespace Rebellion.Tests.Gameplay
             game.AttachNode(mission, planet);
             game.MoveNode(officer, mission);
             mission.Initiate(0);
-            new PersonnelCommands(game, new PersonnelQueries(game)).KillOfficer(officer);
+            new PersonnelCommands(game, new PersonnelQueries(game)).MarkOfficerKilled(officer);
             MissionCommands system = TestSystems.CreateMissionCommands(
                 game,
                 new ThrowingRNG(),
@@ -991,7 +991,7 @@ namespace Rebellion.Tests.Gameplay
             game.MoveNode(survivor, mission);
             mission.Initiate(2);
             mission.DetectionResolved = true;
-            new PersonnelCommands(game, new PersonnelQueries(game)).KillOfficer(officer);
+            new PersonnelCommands(game, new PersonnelQueries(game)).MarkOfficerKilled(officer);
             MissionCommands system = TestSystems.CreateMissionCommands(
                 game,
                 new ThrowingRNG(),

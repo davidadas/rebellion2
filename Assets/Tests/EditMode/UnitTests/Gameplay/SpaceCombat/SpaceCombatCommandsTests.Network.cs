@@ -123,12 +123,12 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ResolvePending_ActiveManualBattle_RejectsCompetingResolution()
+        public void AutoResolvePending_ActiveManualBattle_RejectsCompetingResolution()
         {
             (_, SpaceCombatCommands commands, _) = CreateNetworkEncounter();
             AdmitNetworkBattle(commands);
 
-            Assert.Throws<InvalidOperationException>(() => commands.ResolvePending(true));
+            Assert.Throws<InvalidOperationException>(() => commands.AutoResolvePending());
             Assert.Throws<InvalidOperationException>(() =>
                 commands.ResolvePendingRetreat("FNEMP1")
             );

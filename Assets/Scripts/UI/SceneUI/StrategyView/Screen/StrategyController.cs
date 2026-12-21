@@ -767,7 +767,7 @@ public sealed class StrategyController
             () =>
                 session
                     .GetService<FogOfWarQueries>()
-                    .BuildKnownOfficerRoster(uiContext.GetPlayerFactionInstanceID())
+                    .GetOwnedOfficerSnapshots(uiContext.GetPlayerFactionInstanceID())
         );
         advisorReportWindowController = new AdvisorReportWindowController(
             () => uiContext,

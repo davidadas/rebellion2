@@ -743,7 +743,7 @@ namespace Rebellion.Tests.Managers
             Assert.IsFalse(_sessionManager.CanSave);
             Assert.IsNull(_sessionManager.ActiveSaveKind);
 
-            session.Tick.ResolveCombat(true);
+            session.Tick.AutoResolveCombat();
 
             Assert.IsTrue(await CaptureScheduledAutosaveAsync());
             string autosavePath = _saveGameManager.GetSaveFilePath(
@@ -988,7 +988,7 @@ namespace Rebellion.Tests.Managers
             );
             Assert.That(pending.AttackerHasResponded || pending.DefenderHasResponded, Is.False);
             Assert.That(_sessionManager.CanSave, Is.False);
-            session.Tick.ResolveCombat(autoResolve: true);
+            session.Tick.AutoResolveCombat();
             Assert.That(_sessionManager.CanSave, Is.True);
             Assert.That(session.Game.CurrentTick, Is.EqualTo(completedTick + 1));
         }

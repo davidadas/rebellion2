@@ -149,7 +149,7 @@ namespace Rebellion.PlayerRequests
             return Complete(
                 _session
                     .GetService<ManufacturingCommands>()
-                    .CancelManufacturing(items, actor.InstanceID)
+                    .CancelManufacturingOrders(items, actor.InstanceID) > 0
             );
         }
 
@@ -352,7 +352,12 @@ namespace Rebellion.PlayerRequests
                 return Reject("The selected fleets cannot execute this bombardment.");
             CombatReport report = _session
                 .GetService<BombardmentCommands>()
-                .TryExecuteReport(fleets, request.ObservedTarget, request.Type, actor.InstanceID);
+                .TryExecuteWithReport(
+                    fleets,
+                    request.ObservedTarget,
+                    request.Type,
+                    actor.InstanceID
+                );
             return report == null
                 ? Reject("The bombardment is unavailable.")
                 : new PlayerRequestOutcome(true, combatReport: report);
@@ -373,7 +378,7 @@ namespace Rebellion.PlayerRequests
                 return Reject("The selected fleets cannot execute this assault.");
             CombatReport report = _session
                 .GetService<PlanetaryAssaultCommands>()
-                .TryExecuteReport(fleets, request.ObservedTarget, actor.InstanceID);
+                .TryExecuteWithReport(fleets, request.ObservedTarget, actor.InstanceID);
             return report == null
                 ? Reject("The assault is unavailable.")
                 : new PlayerRequestOutcome(true, combatReport: report);

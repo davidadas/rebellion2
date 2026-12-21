@@ -1105,7 +1105,7 @@ namespace Rebellion.Tests.AI
                 Location = target,
                 MainParticipants = new List<IMissionParticipant> { spy },
             };
-            MissionOdds referenceOdds = context.MissionQueries.GetMissionOdds(
+            MissionOdds referenceOdds = context.MissionQueries.GetDisplayedMissionOdds(
                 new MissionContext
                 {
                     MissionTypeID = MissionTypeIDs.Espionage,

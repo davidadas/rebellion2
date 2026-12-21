@@ -73,7 +73,7 @@ namespace Rebellion.Gameplay
         /// <returns>True when the mission can be created.</returns>
         public bool CanCreateMission(MissionContext context)
         {
-            return TryCreateMission(context, out _);
+            return TryBuildMission(context, out _);
         }
 
         /// <summary>
@@ -82,7 +82,7 @@ namespace Rebellion.Gameplay
         /// <param name="context">The mission context to resolve.</param>
         /// <param name="mission">The created mission when successful.</param>
         /// <returns>True when the context creates a valid mission.</returns>
-        public bool TryCreateMission(MissionContext context, out Mission mission)
+        internal bool TryBuildMission(MissionContext context, out Mission mission)
         {
             MissionContext resolvedContext = ResolveMissionContext(context);
             if (resolvedContext == null)
@@ -165,7 +165,7 @@ namespace Rebellion.Gameplay
         )
         {
             return departure == null
-                ? TryCreateMission(context, out mission)
+                ? TryBuildMission(context, out mission)
                 : TryCreateProjectedDepartureMission(
                     context,
                     departure,
@@ -369,7 +369,7 @@ namespace Rebellion.Gameplay
         /// </param>
         /// <param name="includePersonnelLoss">Whether to calculate personnel-loss risk.</param>
         /// <returns>The complete mission odds, or null when the request cannot create a mission.</returns>
-        public MissionOdds GetMissionOdds(
+        public MissionOdds GetDisplayedMissionOdds(
             MissionContext context,
             IReadOnlyList<ISceneNode> observedDetectors = null,
             bool includePersonnelLoss = true
@@ -570,7 +570,7 @@ namespace Rebellion.Gameplay
         {
             using var evaluation = _detection.BeginEvaluation();
             Mission mission = projectedMission;
-            if (mission == null && !TryCreateMission(context, out mission))
+            if (mission == null && !TryBuildMission(context, out mission))
                 return null;
 
             // Creation has already validated every member's active state for this synchronous evaluation.

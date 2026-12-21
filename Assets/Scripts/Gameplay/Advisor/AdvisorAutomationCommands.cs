@@ -98,7 +98,7 @@ namespace Rebellion.Gameplay
             )
                 return false;
 
-            return _manufacturing.StartManufacturing(
+            return _manufacturing.QueueOrReplaceProduction(
                 producer,
                 template,
                 destination,
@@ -429,7 +429,7 @@ namespace Rebellion.Gameplay
 
             Building template = GetAvailableBuilding(faction, nextType);
             return template != null
-                && _manufacturing.StartManufacturing(
+                && _manufacturing.QueueOrReplaceProduction(
                     producer,
                     template,
                     destination,

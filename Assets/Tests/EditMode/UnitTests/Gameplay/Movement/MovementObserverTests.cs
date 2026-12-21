@@ -999,7 +999,7 @@ namespace Rebellion.Tests.Gameplay
             Officer officer = EntityFactory.CreateOfficer("killed-officer", "empire");
             scene.game.AttachNode(officer, scene.carrier);
             PersonnelCommands personnel = new(scene.game, new PersonnelQueries(scene.game));
-            personnel.KillOfficer(officer);
+            personnel.MarkOfficerKilled(officer);
             scene.game.DeleteNode(scene.carrier);
 
             scene.resultBus.Publish(
@@ -1032,7 +1032,7 @@ namespace Rebellion.Tests.Gameplay
             officer.CanEscape = false;
             scene.game.AttachNode(officer, scene.carrier);
             PersonnelCommands personnel = new(scene.game, new PersonnelQueries(scene.game));
-            personnel.KillOfficer(officer);
+            personnel.MarkOfficerKilled(officer);
             scene.game.DeleteNode(scene.carrier);
             long draws = scene.game.RandomIndex;
             int escapeTick = officer.NextEscapeAttemptTick;

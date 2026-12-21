@@ -15,17 +15,14 @@ namespace Rebellion.Gameplay
     public sealed class SpaceCombatAftermath
     {
         private readonly GameRoot _game;
-        private readonly PersonnelCommands _personnel;
 
         /// <summary>
         /// Creates the campaign aftermath owner for manually played space battles.
         /// </summary>
         /// <param name="game">The campaign whose retained losses and current military values are read.</param>
-        /// <param name="personnel">The commands applying loyalty changes.</param>
-        public SpaceCombatAftermath(GameRoot game, PersonnelCommands personnel)
+        public SpaceCombatAftermath(GameRoot game)
         {
             _game = game ?? throw new ArgumentNullException(nameof(game));
-            _personnel = personnel ?? throw new ArgumentNullException(nameof(personnel));
         }
 
         /// <summary>
@@ -109,7 +106,7 @@ namespace Rebellion.Gameplay
                     secondID
                 );
                 Faction controller = survivingSide == 1 ? first : second;
-                int loyalty = PersonnelCommands.CalculateBattleLossLoyalty(
+                int loyalty = OfficerLoyalty.CalculateBattleLossLoyalty(
                     survivingSide == 1 ? firstLoss : secondLoss,
                     survivingSide == 1 ? secondLoss : firstLoss,
                     controller.Settings.BattleLossLoyaltyDivisor
@@ -128,7 +125,8 @@ namespace Rebellion.Gameplay
                 );
 
                 List<GameResult> support = CreateSupportRequests(result, first, second, adjustment);
-                _personnel.ApplyGlobalLoyaltyShift(
+                OfficerLoyalty.ApplyShift(
+                    _game,
                     controller,
                     loyalty,
                     survivingSide == 1 ? second : first

@@ -431,7 +431,7 @@ namespace Rebellion.Tests.Gameplay
             StubMission mission = CreateMission(game, planet, officer);
             game.MoveNode(officer, mission);
             mission.Initiate(1);
-            new PersonnelCommands(game, new PersonnelQueries(game)).KillOfficer(officer);
+            new PersonnelCommands(game, new PersonnelQueries(game)).MarkOfficerKilled(officer);
             MissionCommands system = TestSystems.CreateMissionCommands(
                 game,
                 new StubRNG(),
@@ -475,7 +475,7 @@ namespace Rebellion.Tests.Gameplay
             game.MoveNode(officer, mission);
             game.MoveNode(survivor, mission);
             mission.Initiate(1);
-            new PersonnelCommands(game, new PersonnelQueries(game)).KillOfficer(officer);
+            new PersonnelCommands(game, new PersonnelQueries(game)).MarkOfficerKilled(officer);
             MissionCommands commands = TestSystems.CreateMissionCommands(
                 game,
                 new ThrowingRNG(),
@@ -527,7 +527,7 @@ namespace Rebellion.Tests.Gameplay
             game.MoveNode(officer, mission);
             game.MoveNode(decoy, mission);
             mission.Initiate(1);
-            new PersonnelCommands(game, new PersonnelQueries(game)).KillOfficer(decoy);
+            new PersonnelCommands(game, new PersonnelQueries(game)).MarkOfficerKilled(decoy);
             MissionCommands commands = TestSystems.CreateMissionCommands(
                 game,
                 new ThrowingRNG(),
@@ -705,7 +705,7 @@ namespace Rebellion.Tests.Gameplay
             StubMission mission = CreateMission(game, planet, officer);
             game.MoveNode(officer, mission);
             mission.Initiate(1);
-            new PersonnelCommands(game, new PersonnelQueries(game)).KillOfficer(officer);
+            new PersonnelCommands(game, new PersonnelQueries(game)).MarkOfficerKilled(officer);
             MissionCommands commands = TestSystems.CreateMissionCommands(
                 game,
                 new StubRNG(),
@@ -853,7 +853,7 @@ namespace Rebellion.Tests.Gameplay
             );
             StubMission mission = CreateMission(game, planet, officer);
             game.MoveNode(officer, mission);
-            new PersonnelCommands(game, new PersonnelQueries(game)).KillOfficer(officer);
+            new PersonnelCommands(game, new PersonnelQueries(game)).MarkOfficerKilled(officer);
             MissionCommands commands = TestSystems.CreateMissionCommands(
                 game,
                 new StubRNG(),

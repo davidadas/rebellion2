@@ -325,7 +325,7 @@ namespace Rebellion.Gameplay
         /// <param name="newOwner">The faction receiving ownership.</param>
         /// <param name="reason">The cause of the ownership change.</param>
         /// <returns>The ownership-change result, or null when the owner is unchanged or the planet is destroyed.</returns>
-        public PlanetOwnershipChangedResult TransferPlanet(
+        internal PlanetOwnershipChangedResult TransferPlanet(
             Planet planet,
             Faction newOwner,
             PlanetOwnershipChangeReason reason = PlanetOwnershipChangeReason.None
@@ -340,7 +340,7 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="planet">The planet whose ownership is being cleared.</param>
         /// <returns>The ownership-change result, or null when the planet is already neutral or destroyed.</returns>
-        public PlanetOwnershipChangedResult ClearPlanetOwnership(Planet planet)
+        internal PlanetOwnershipChangedResult ClearPlanetOwnership(Planet planet)
         {
             PlanetOwnershipChangedResult result = ApplyPlanetOwnershipChange(
                 planet,

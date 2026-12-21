@@ -111,7 +111,7 @@ namespace Rebellion.Sessions
             services.AddSingleton<ManufacturingQueries>();
             services.AddSingleton<ManufacturingCommands>();
             services.AddSingleton<ResourceProductionQueries>();
-            services.AddSingleton<NamingCommands>();
+            services.AddSingleton<ShipNamingAutomation>();
             services.AddSingleton<CaptiveCommands>();
             services.AddSingleton<AdvisorAutomationCommands>(locator =>
             {
@@ -157,10 +157,7 @@ namespace Rebellion.Sessions
                 TacticalCombatPlanner.Attach,
                 starfighterTypes: locator.GetService<GameDataCatalog>().Starfighters
             ));
-            services.AddSingleton<SpaceCombatAftermath>(locator => new SpaceCombatAftermath(
-                locator.GetService<GameRoot>(),
-                locator.GetService<PersonnelCommands>()
-            ));
+            services.AddSingleton<SpaceCombatAftermath>();
             services.AddSingleton<SpaceCombatCommands>(locator => new SpaceCombatCommands(
                 locator.GetService<GameRoot>(),
                 locator.GetService<MovementCommands>(),

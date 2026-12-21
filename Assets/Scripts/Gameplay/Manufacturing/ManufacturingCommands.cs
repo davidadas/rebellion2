@@ -59,7 +59,7 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Creates and queues copies of a manufacturing template for one destination.
+        /// Adds the requested quantity to matching production. A different product replaces the current queue.
         /// </summary>
         /// <param name="producer">The planet performing the manufacturing.</param>
         /// <param name="template">The unit or facility template to manufacture.</param>
@@ -67,7 +67,7 @@ namespace Rebellion.Gameplay
         /// <param name="count">The number of copies to queue.</param>
         /// <param name="ownerInstanceId">The faction requesting the order.</param>
         /// <returns>True when the complete order was queued.</returns>
-        public bool StartManufacturing(
+        public bool QueueOrReplaceProduction(
             Planet producer,
             IManufacturable template,
             ISceneNode destination,
@@ -78,7 +78,7 @@ namespace Rebellion.Gameplay
             producer = _queries.ResolveRegisteredPlanet(producer);
             destination = _queries.ResolveRegisteredNode(destination);
             if (
-                !_queries.CanStartManufacturing(
+                !_queries.CanQueueOrReplaceProduction(
                     producer,
                     template,
                     destination,
@@ -104,7 +104,7 @@ namespace Rebellion.Gameplay
         /// <param name="addedMaintenance">Receives maintenance committed by queued items.</param>
         /// <param name="releasedMaintenance">Receives maintenance released by removed items.</param>
         /// <returns>True when the complete order was queued.</returns>
-        internal bool StartManufacturing(
+        internal bool QueueOrReplaceProduction(
             Planet producer,
             IManufacturable template,
             ISceneNode destination,
@@ -121,7 +121,7 @@ namespace Rebellion.Gameplay
             producer = _queries.ResolveRegisteredPlanet(producer);
             destination = _queries.ResolveRegisteredNode(destination);
             if (
-                !ManufacturingQueries.CanAcceptManufacturingOrder(
+                !ManufacturingQueries.HasOrderCapacity(
                     producer,
                     template,
                     destination,
@@ -224,7 +224,7 @@ namespace Rebellion.Gameplay
             try
             {
                 if (
-                    ManufacturingQueries.CanAcceptManufacturingOrder(
+                    ManufacturingQueries.HasOrderCapacity(
                         producer,
                         template,
                         destination,
@@ -1100,18 +1100,20 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="items">The manufacturing items to cancel.</param>
         /// <param name="ownerInstanceId">The faction authorized to cancel the items.</param>
-        /// <returns>True when at least one selected item was cancelled.</returns>
-        public bool CancelManufacturing(
+        /// <returns>The number of items cancelled. Unavailable or unauthorized items are skipped.</returns>
+        public int CancelManufacturingOrders(
             IReadOnlyList<IManufacturable> items,
             string ownerInstanceId
         )
         {
             if (items == null || items.Count == 0)
-                return false;
+                return 0;
 
-            bool cancelled = false;
-            foreach (IManufacturable item in items)
-                cancelled |= CancelManufacturing(item, ownerInstanceId);
+            // A caller can pass the producer's live queue, which shrinks as each item is detached.
+            int cancelled = 0;
+            foreach (IManufacturable item in items.ToArray())
+                if (CancelManufacturing(item, ownerInstanceId))
+                    cancelled++;
 
             return cancelled;
         }

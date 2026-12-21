@@ -62,6 +62,7 @@ namespace Rebellion.Gameplay
                 return false;
 
             List<IManufacturable> liveItems = new List<IManufacturable>(items.Count);
+            HashSet<string> selectedIds = new HashSet<string>(StringComparer.Ordinal);
             foreach (IManufacturable item in items)
             {
                 ISceneNode selectedNode = item;
@@ -70,6 +71,7 @@ namespace Rebellion.Gameplay
                 );
                 if (
                     liveNode is not IManufacturable liveItem
+                    || !selectedIds.Add(liveNode.InstanceID)
                     || liveNode.GetParent() == null
                     || !string.Equals(
                         liveNode.GetOwnerInstanceID(),

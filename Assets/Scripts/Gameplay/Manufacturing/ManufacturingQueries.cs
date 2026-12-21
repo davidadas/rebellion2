@@ -83,7 +83,7 @@ namespace Rebellion.Gameplay
         /// <param name="count">The number of copies to queue.</param>
         /// <param name="ownerInstanceId">The faction requesting the order.</param>
         /// <returns>True when the complete order can be queued.</returns>
-        public bool CanStartManufacturing(
+        public bool CanQueueOrReplaceProduction(
             Planet producer,
             IManufacturable template,
             ISceneNode destination,
@@ -94,7 +94,7 @@ namespace Rebellion.Gameplay
             producer = ResolveRegisteredPlanet(producer);
             destination = ResolveRegisteredNode(destination);
             if (
-                !CanAcceptManufacturingOrder(
+                !HasOrderCapacity(
                     producer,
                     template,
                     destination,
@@ -280,7 +280,7 @@ namespace Rebellion.Gameplay
         /// <param name="removedItems">Additional units assumed to be removed before construction.</param>
         /// <param name="game">The campaign evaluating the destination blockade.</param>
         /// <returns>True when the order is structurally valid without considering maintenance.</returns>
-        public static bool CanAcceptManufacturingOrder(
+        internal static bool HasOrderCapacity(
             Planet producer,
             IManufacturable template,
             ISceneNode destination,

@@ -381,7 +381,7 @@ namespace Rebellion.Gameplay
                     },
                     sourceEventInstanceID
                 );
-                new PersonnelCommands(_game, new PersonnelQueries(_game)).KillOfficer(
+                new PersonnelCommands(_game, new PersonnelQueries(_game)).MarkOfficerKilled(
                     injuredOfficer
                 );
                 reactions.Add(killed);

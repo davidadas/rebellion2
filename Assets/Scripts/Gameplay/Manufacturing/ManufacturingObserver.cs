@@ -280,7 +280,7 @@ namespace Rebellion.Gameplay
                         && ReferenceEquals(sceneNode.GetParent(), destination)
                     )
                     .ToList();
-                _commands.CancelManufacturing(invalidOrders, producerOwnerInstanceId);
+                _commands.CancelManufacturingOrders(invalidOrders, producerOwnerInstanceId);
             }
         }
 

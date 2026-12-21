@@ -316,7 +316,7 @@ namespace Rebellion.Gameplay
         {
             if (Mission.ApplyEvasionInjury(officer, null, planet, _game, _movementRandom, results))
             {
-                _personnelCommands.KillOfficer(officer);
+                _personnelCommands.MarkOfficerKilled(officer);
                 return;
             }
 

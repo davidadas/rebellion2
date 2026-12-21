@@ -10,11 +10,11 @@ using Rebellion.Gameplay;
 namespace Rebellion.Tests.Gameplay
 {
     [TestFixture]
-    public class NamingCommandsTests
+    public class ShipNamingAutomationTests
     {
         private GameRoot _game;
         private Faction _faction;
-        private NamingCommands _system;
+        private ShipNamingAutomation _system;
 
         /// <summary>
         /// Sets up.
@@ -32,7 +32,7 @@ namespace Rebellion.Tests.Gameplay
                 }
             );
             _game.GetFactions().Add(_faction);
-            _system = new NamingCommands(_game);
+            _system = new ShipNamingAutomation(_game);
         }
 
         [Test]
@@ -47,12 +47,12 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ProcessFaction_EligibleShips_AssignsSequentialNames()
+        public void AssignShipNames_EligibleShips_AssignsSequentialNames()
         {
             CapitalShip firstShip = AddShip("FIRST", ManufacturingStatus.Complete);
             CapitalShip secondShip = AddShip("SECOND", ManufacturingStatus.Complete);
 
-            int assignedCount = _system.ProcessFaction(_faction);
+            int assignedCount = _system.AssignShipNames(_faction);
 
             Assert.AreEqual(2, assignedCount);
             Assert.AreEqual("First", firstShip.DisplayName);
@@ -62,7 +62,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ProcessFaction_PlayerFactionWithManagement_AssignsName()
+        public void AssignShipNames_PlayerFactionWithManagement_AssignsName()
         {
             _game
                 .GetPlayers()
@@ -77,19 +77,19 @@ namespace Rebellion.Tests.Gameplay
             _faction.ManageNaming = true;
             CapitalShip ship = AddShip("SHIP", ManufacturingStatus.Complete);
 
-            int assignedCount = _system.ProcessFaction(_faction);
+            int assignedCount = _system.AssignShipNames(_faction);
 
             Assert.AreEqual(1, assignedCount);
             Assert.AreEqual("First", ship.DisplayName);
         }
 
         [Test]
-        public void ProcessFaction_ExhaustedPools_AssignsGenericName()
+        public void AssignShipNames_ExhaustedPools_AssignsGenericName()
         {
             _faction.ShipNamePools.Single().NextNameIndex = 3;
             CapitalShip ship = AddShip("SHIP", ManufacturingStatus.Complete);
 
-            int assignedCount = _system.ProcessFaction(_faction);
+            int assignedCount = _system.AssignShipNames(_faction);
 
             Assert.AreEqual(1, assignedCount);
             Assert.AreEqual("Generic SHIP 1", ship.DisplayName);
@@ -97,7 +97,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ProcessFaction_MoreThanTenEligibleShips_AssignsAllNames()
+        public void AssignShipNames_MoreThanTenEligibleShips_AssignsAllNames()
         {
             _faction.ShipNamePools.Single().Names = Enumerable
                 .Range(1, 11)
@@ -108,49 +108,49 @@ namespace Rebellion.Tests.Gameplay
                 .Select(index => AddShip($"SHIP_{index}", ManufacturingStatus.Complete))
                 .ToList();
 
-            int assignedCount = _system.ProcessFaction(_faction);
+            int assignedCount = _system.AssignShipNames(_faction);
 
             Assert.AreEqual(11, assignedCount);
             Assert.AreEqual(11, ships.Count(ship => ship.HasAssignedName));
         }
 
         [Test]
-        public void ProcessFaction_ShipUnderConstruction_DoesNotAssignName()
+        public void AssignShipNames_ShipUnderConstruction_DoesNotAssignName()
         {
             CapitalShip ship = AddShip("SHIP", ManufacturingStatus.Building);
 
-            int assignedCount = _system.ProcessFaction(_faction);
+            int assignedCount = _system.AssignShipNames(_faction);
 
             Assert.AreEqual(0, assignedCount);
             Assert.IsFalse(ship.HasAssignedName);
         }
 
         [Test]
-        public void ProcessFaction_AlreadyNamedShip_DoesNotReplaceName()
+        public void AssignShipNames_AlreadyNamedShip_DoesNotReplaceName()
         {
             CapitalShip ship = AddShip("SHIP", ManufacturingStatus.Complete);
             ship.AssignName("Existing Name");
 
-            int assignedCount = _system.ProcessFaction(_faction);
+            int assignedCount = _system.AssignShipNames(_faction);
 
             Assert.AreEqual(0, assignedCount);
             Assert.AreEqual("Existing Name", ship.DisplayName);
         }
 
         [Test]
-        public void ProcessFaction_ShipWithoutNamePool_DoesNotAssignName()
+        public void AssignShipNames_ShipWithoutNamePool_DoesNotAssignName()
         {
             CapitalShip ship = AddShip("SHIP", ManufacturingStatus.Complete);
             ship.ShipNamePoolID = null;
 
-            int assignedCount = _system.ProcessFaction(_faction);
+            int assignedCount = _system.AssignShipNames(_faction);
 
             Assert.AreEqual(0, assignedCount);
             Assert.IsFalse(ship.HasAssignedName);
         }
 
         [Test]
-        public void ProcessFaction_PlayerFactionWithoutManagement_DoesNotAssignName()
+        public void AssignShipNames_PlayerFactionWithoutManagement_DoesNotAssignName()
         {
             _game
                 .GetPlayers()
@@ -164,16 +164,16 @@ namespace Rebellion.Tests.Gameplay
                 );
             CapitalShip ship = AddShip("SHIP", ManufacturingStatus.Complete);
 
-            int assignedCount = _system.ProcessFaction(_faction);
+            int assignedCount = _system.AssignShipNames(_faction);
 
             Assert.AreEqual(0, assignedCount);
             Assert.IsFalse(ship.HasAssignedName);
         }
 
         [Test]
-        public void ProcessFaction_NullFaction_ThrowsArgumentNullException()
+        public void AssignShipNames_NullFaction_ThrowsArgumentNullException()
         {
-            Assert.Throws<ArgumentNullException>(() => _system.ProcessFaction(null));
+            Assert.Throws<ArgumentNullException>(() => _system.AssignShipNames(null));
         }
 
         /// <summary>

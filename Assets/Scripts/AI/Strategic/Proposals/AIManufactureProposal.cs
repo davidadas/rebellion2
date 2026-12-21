@@ -338,7 +338,7 @@ namespace Rebellion.AI.Proposals
 
             if (IsCountedManufacturingDemand())
             {
-                bool started = context.Manufacturing.StartManufacturing(
+                bool started = context.Manufacturing.QueueOrReplaceProduction(
                     ProducerPlanet,
                     Product.GetReferenceCopy(),
                     Destination,
@@ -562,7 +562,7 @@ namespace Rebellion.AI.Proposals
                 Demand.Kind != AIProductionDemandKind.BuildingUpgrade
                 && IsCountedManufacturingDemand()
                 && validateOrderAcceptance
-                && !ManufacturingQueries.CanAcceptManufacturingOrder(
+                && !ManufacturingQueries.HasOrderCapacity(
                     ProducerPlanet,
                     Product.GetReference(),
                     Destination,

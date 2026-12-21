@@ -116,7 +116,7 @@ namespace Rebellion.PlayerRequests
                 SetOfficerRankRequest request => Complete(
                     _session
                         .GetService<PersonnelCommands>()
-                        .TrySetRank(request.OfficerID, request.Rank, actor.InstanceID)
+                        .TryToggleRank(request.OfficerID, request.Rank, actor.InstanceID)
                 ),
                 RenameRequest request => Rename(actor, request),
                 ToggleAdvisorOptionRequest request => ToggleAdvisorOption(actor, request),

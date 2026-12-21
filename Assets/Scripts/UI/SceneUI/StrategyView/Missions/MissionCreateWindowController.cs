@@ -106,7 +106,7 @@ public sealed class MissionCreateWindowController
             getUIContext,
             request =>
                 this.services.GetService<MissionQueries>()
-                    .GetMissionOdds(request, includePersonnelLoss: false),
+                    .GetDisplayedMissionOdds(request, includePersonnelLoss: false),
             getObservedPlanet
         );
     }

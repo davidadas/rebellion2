@@ -700,7 +700,7 @@ namespace Rebellion.Tests.Gameplay.Scripting
             GameRoot game = BuildHierarchy(out Planet planet, out _, out _);
             Officer officer = EntityFactory.CreateOfficer("officer", "faction");
             game.AttachNode(officer, planet);
-            new PersonnelCommands(game, new PersonnelQueries(game)).KillOfficer(officer);
+            new PersonnelCommands(game, new PersonnelQueries(game)).MarkOfficerKilled(officer);
             IsKilledConditional condition = new IsKilledConditional
             {
                 OfficerInstanceID = officer.InstanceID,

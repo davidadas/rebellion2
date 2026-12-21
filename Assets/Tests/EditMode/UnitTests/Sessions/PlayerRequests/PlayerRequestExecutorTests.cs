@@ -248,7 +248,7 @@ namespace Rebellion.Tests.PlayerRequests
                 _ownerID,
                 new RenameRequest { EntityID = ship.InstanceID, Name = "Manual" }
             );
-            _session.GetService<NamingCommands>().ProcessFaction(_actor);
+            _session.GetService<ShipNamingAutomation>().AssignShipNames(_actor);
 
             Assert.IsTrue(result.Accepted);
             Assert.IsTrue(ship.HasAssignedName);

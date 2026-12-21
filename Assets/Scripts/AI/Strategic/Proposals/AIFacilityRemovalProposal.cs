@@ -146,7 +146,7 @@ namespace Rebellion.AI.Proposals
             if (completed.Count > 0)
                 context.Maintenance.TryScrap(completed, context.Faction.InstanceID);
 
-            context.Manufacturing.CancelManufacturing(
+            context.Manufacturing.CancelManufacturingOrders(
                 _surplus
                     .Where(building => building.ManufacturingStatus != ManufacturingStatus.Complete)
                     .Cast<IManufacturable>()

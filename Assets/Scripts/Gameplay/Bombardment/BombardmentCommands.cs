@@ -171,7 +171,7 @@ namespace Rebellion.Gameplay
         /// <param name="type">The bombardment target profile.</param>
         /// <param name="perspectiveOwnerInstanceId">The faction receiving the report.</param>
         /// <returns>The faction-visible report, or null when bombardment cannot execute.</returns>
-        public CombatReport TryExecuteReport(
+        internal CombatReport TryExecuteWithReport(
             IReadOnlyList<Fleet> attackingFleets,
             Planet targetPlanet,
             BombardmentType type,
@@ -719,7 +719,7 @@ namespace Rebellion.Gameplay
                     continue;
 
                 ISceneNode parentAtDeath = officer.GetParent();
-                _personnelCommands.KillOfficer(officer);
+                _personnelCommands.MarkOfficerKilled(officer);
                 result.Events.Add(
                     new OfficerKilledResult
                     {

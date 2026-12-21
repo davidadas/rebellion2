@@ -25,7 +25,7 @@ namespace Rebellion.Tests.Gameplay
 
         [TestCase(true)]
         [TestCase(false)]
-        public void CanStartManufacturing_DestroyedProducerOrDestination_RejectsStaleSnapshots(
+        public void CanQueueOrReplaceProduction_DestroyedProducerOrDestination_RejectsStaleSnapshots(
             bool destroyProducer
         )
         {
@@ -42,7 +42,7 @@ namespace Rebellion.Tests.Gameplay
             ManufacturingQueries queries = new ManufacturingQueries(game);
 
             Assert.IsFalse(
-                queries.CanStartManufacturing(
+                queries.CanQueueOrReplaceProduction(
                     producerSnapshot,
                     template,
                     destinationSnapshot,
@@ -60,13 +60,7 @@ namespace Rebellion.Tests.Gameplay
                 )
             );
             Assert.IsFalse(
-                ManufacturingQueries.CanAcceptManufacturingOrder(
-                    producer,
-                    template,
-                    destination,
-                    1,
-                    "empire"
-                )
+                ManufacturingQueries.HasOrderCapacity(producer, template, destination, 1, "empire")
             );
         }
 
@@ -81,7 +75,7 @@ namespace Rebellion.Tests.Gameplay
                 new FleetCommands(game),
                 new ManufacturingQueries(game)
             );
-            Assert.IsTrue(manager.StartManufacturing(planet, template, planet, 3, "empire"));
+            Assert.IsTrue(manager.QueueOrReplaceProduction(planet, template, planet, 3, "empire"));
 
             ManufacturingOrder order = ManufacturingQueries.GetManufacturingOrder(
                 planet,
@@ -159,7 +153,7 @@ namespace Rebellion.Tests.Gameplay
                 new FleetCommands(game),
                 new ManufacturingQueries(game)
             );
-            Assert.IsTrue(manager.StartManufacturing(planet, template, planet, 2, "empire"));
+            Assert.IsTrue(manager.QueueOrReplaceProduction(planet, template, planet, 2, "empire"));
             planet.GetManufacturingQueue()[ManufacturingType.Building][0].ManufacturingProgress = 4;
 
             int? estimate = ManufacturingQueries.EstimateManufacturingOrderTicks(
@@ -186,7 +180,9 @@ namespace Rebellion.Tests.Gameplay
                 new FleetCommands(game),
                 new ManufacturingQueries(game)
             );
-            Assert.IsTrue(manager.StartManufacturing(planet, activeTemplate, planet, 1, "empire"));
+            Assert.IsTrue(
+                manager.QueueOrReplaceProduction(planet, activeTemplate, planet, 1, "empire")
+            );
 
             bool canSet = new ManufacturingQueries(game).CanSetManufacturingOrder(
                 planet,
@@ -241,7 +237,9 @@ namespace Rebellion.Tests.Gameplay
                 new FleetCommands(game),
                 new ManufacturingQueries(game)
             );
-            Assert.IsTrue(manager.StartManufacturing(planet, activeTemplate, planet, 1, "empire"));
+            Assert.IsTrue(
+                manager.QueueOrReplaceProduction(planet, activeTemplate, planet, 1, "empire")
+            );
 
             bool canSet = new ManufacturingQueries(game).CanSetManufacturingOrder(
                 planet,
@@ -283,7 +281,9 @@ namespace Rebellion.Tests.Gameplay
                 new FleetCommands(game),
                 new ManufacturingQueries(game)
             );
-            Assert.IsTrue(manager.StartManufacturing(producer, activeTemplate, fleet, 1, "empire"));
+            Assert.IsTrue(
+                manager.QueueOrReplaceProduction(producer, activeTemplate, fleet, 1, "empire")
+            );
 
             bool canSet = new ManufacturingQueries(game).CanSetManufacturingOrder(
                 producer,
@@ -325,7 +325,9 @@ namespace Rebellion.Tests.Gameplay
                 new FleetCommands(game),
                 new ManufacturingQueries(game)
             );
-            Assert.IsTrue(manager.StartManufacturing(producer, activeTemplate, fleet, 1, "empire"));
+            Assert.IsTrue(
+                manager.QueueOrReplaceProduction(producer, activeTemplate, fleet, 1, "empire")
+            );
             carrier.Movement = TestMovement.Create(transitTicks: 10);
 
             bool canSet = new ManufacturingQueries(game).CanSetManufacturingOrder(
@@ -365,7 +367,9 @@ namespace Rebellion.Tests.Gameplay
                 new FleetCommands(game),
                 new ManufacturingQueries(game)
             );
-            Assert.IsTrue(manager.StartManufacturing(producer, activeTemplate, fleet, 1, "empire"));
+            Assert.IsTrue(
+                manager.QueueOrReplaceProduction(producer, activeTemplate, fleet, 1, "empire")
+            );
             carrier.Movement = TestMovement.Create(transitTicks: 10);
 
             bool canSet = new ManufacturingQueries(game).CanSetManufacturingOrder(
@@ -380,7 +384,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void CanStartManufacturing_DifferentProject_DoesNotCancelExistingWork()
+        public void CanQueueOrReplaceProduction_DifferentProject_DoesNotCancelExistingWork()
         {
             GameRoot game = CreateOrderTestGame();
             Planet producer = CreateOrderTestConstructionPlanet(game, "p1", "empire");
@@ -390,7 +394,7 @@ namespace Rebellion.Tests.Gameplay
                 new ManufacturingQueries(game)
             );
             Assert.IsTrue(
-                manager.StartManufacturing(
+                manager.QueueOrReplaceProduction(
                     producer,
                     CreateOrderTestBuildingTemplate("mine"),
                     producer,
@@ -402,7 +406,7 @@ namespace Rebellion.Tests.Gameplay
                 .GetManufacturingQueue()[ManufacturingType.Building]
                 .Single();
 
-            bool eligible = new ManufacturingQueries(game).CanStartManufacturing(
+            bool eligible = new ManufacturingQueries(game).CanQueueOrReplaceProduction(
                 producer,
                 CreateOrderTestBuildingTemplate("refinery"),
                 producer,
@@ -419,7 +423,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void CanAcceptManufacturingOrder_WithoutMaintenanceHeadroom_ReturnsTrue()
+        public void HasOrderCapacity_WithoutMaintenanceHeadroom_ReturnsTrue()
         {
             GameRoot game = CreateOrderTestGame();
             Planet planet = CreateOrderTestShipyardPlanet(game, "p1", "empire");
@@ -430,7 +434,7 @@ namespace Rebellion.Tests.Gameplay
                 1
             );
 
-            bool canAccept = ManufacturingQueries.CanAcceptManufacturingOrder(
+            bool canAccept = ManufacturingQueries.HasOrderCapacity(
                 planet,
                 template,
                 planet,
@@ -440,7 +444,7 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.IsTrue(canAccept);
             Assert.IsFalse(
-                new ManufacturingQueries(game).CanStartManufacturing(
+                new ManufacturingQueries(game).CanQueueOrReplaceProduction(
                     planet,
                     template,
                     planet,
@@ -452,7 +456,7 @@ namespace Rebellion.Tests.Gameplay
 
         [TestCase(1, false)]
         [TestCase(2, true)]
-        public void CanAcceptManufacturingOrder_ReclaimingBuildingsOnOverCapacityPlanet_AccountsForEnergyDeficit(
+        public void HasOrderCapacity_ReclaimingBuildingsOnOverCapacityPlanet_AccountsForEnergyDeficit(
             int retiredCount,
             bool expected
         )
@@ -473,7 +477,7 @@ namespace Rebellion.Tests.Gameplay
             planet.EnergyCapacity = planet.GetEnergyUsed() - 1;
             Building yard = CreateOrderTestConstructionFacility("new-yard", "empire", 2);
 
-            bool canAccept = ManufacturingQueries.CanAcceptManufacturingOrder(
+            bool canAccept = ManufacturingQueries.HasOrderCapacity(
                 planet,
                 yard,
                 planet,
@@ -487,7 +491,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void CanAcceptManufacturingOrder_StarfighterForBlockadedPlanet_ReturnsFalse()
+        public void HasOrderCapacity_StarfighterForBlockadedPlanet_ReturnsFalse()
         {
             GameRoot game = CreateOrderTestGame();
             game.GetFactions().Add(new Faction { InstanceID = "rebels" });
@@ -506,7 +510,7 @@ namespace Rebellion.Tests.Gameplay
             game.AttachNode(blockadingShip, blockadingFleet);
             Starfighter template = CreateOrderTestStarfighterTemplate("fighter", "empire");
 
-            bool canAccept = ManufacturingQueries.CanAcceptManufacturingOrder(
+            bool canAccept = ManufacturingQueries.HasOrderCapacity(
                 producer,
                 template,
                 destination,
@@ -579,14 +583,14 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void CanStartManufacturing_ResourceFacilityWithoutMaintenanceHeadroom_ReturnsTrue()
+        public void CanQueueOrReplaceProduction_ResourceFacilityWithoutMaintenanceHeadroom_ReturnsTrue()
         {
             GameRoot game = CreateOrderTestGame();
             Planet planet = CreateOrderTestConstructionPlanet(game, "p1", "empire");
             Building mine = CreateOrderTestBuildingTemplate("mine");
             mine.MaintenanceCost = 1;
 
-            bool canStart = new ManufacturingQueries(game).CanStartManufacturing(
+            bool canStart = new ManufacturingQueries(game).CanQueueOrReplaceProduction(
                 planet,
                 mine,
                 planet,
@@ -598,7 +602,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void CanStartManufacturing_MineAtRawResourceNodeCapacity_ReturnsFalse()
+        public void CanQueueOrReplaceProduction_MineAtRawResourceNodeCapacity_ReturnsFalse()
         {
             GameRoot game = CreateOrderTestGame();
             Planet planet = CreateOrderTestConstructionPlanet(game, "p1", "empire");
@@ -624,7 +628,7 @@ namespace Rebellion.Tests.Gameplay
                 planet
             );
 
-            bool canStart = new ManufacturingQueries(game).CanStartManufacturing(
+            bool canStart = new ManufacturingQueries(game).CanQueueOrReplaceProduction(
                 planet,
                 CreateOrderTestBuildingTemplate("mine"),
                 planet,
@@ -636,7 +640,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void CanStartManufacturing_MineWithAvailableResourceNodes_ReturnsTrue()
+        public void CanQueueOrReplaceProduction_MineWithAvailableResourceNodes_ReturnsTrue()
         {
             GameRoot game = CreateOrderTestGame();
             Planet planet = CreateOrderTestConstructionPlanet(game, "p1", "empire");
@@ -652,7 +656,7 @@ namespace Rebellion.Tests.Gameplay
                 planet
             );
 
-            bool canStart = new ManufacturingQueries(game).CanStartManufacturing(
+            bool canStart = new ManufacturingQueries(game).CanQueueOrReplaceProduction(
                 planet,
                 CreateOrderTestBuildingTemplate("mine"),
                 planet,
@@ -664,7 +668,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void CanStartManufacturing_NonMineBuildingAtRawResourceNodeCapacity_ReturnsTrue()
+        public void CanQueueOrReplaceProduction_NonMineBuildingAtRawResourceNodeCapacity_ReturnsTrue()
         {
             GameRoot game = CreateOrderTestGame();
             Planet planet = CreateOrderTestConstructionPlanet(game, "p1", "empire");
@@ -683,7 +687,7 @@ namespace Rebellion.Tests.Gameplay
             Building refinery = CreateOrderTestBuildingTemplate("refinery");
             refinery.BuildingType = BuildingType.Refinery;
 
-            bool canStart = new ManufacturingQueries(game).CanStartManufacturing(
+            bool canStart = new ManufacturingQueries(game).CanQueueOrReplaceProduction(
                 planet,
                 refinery,
                 planet,
@@ -695,7 +699,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void CanStartManufacturing_HardAiMaintenanceBonus_AllowsBonusHeadroom()
+        public void CanQueueOrReplaceProduction_HardAiMaintenanceBonus_AllowsBonusHeadroom()
         {
             GameRoot game = CreateOrderTestGame();
             Faction empire = game.GetFactions().Single();
@@ -728,7 +732,7 @@ namespace Rebellion.Tests.Gameplay
                 planet
             );
 
-            bool canStart = new ManufacturingQueries(game).CanStartManufacturing(
+            bool canStart = new ManufacturingQueries(game).CanQueueOrReplaceProduction(
                 planet,
                 CreateOrderTestCapitalShipTemplate("ship", "Ship", maintenanceCost: 60),
                 planet,
@@ -740,7 +744,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void CanStartManufacturing_SpecialForcesDestinationFleetHasAvailableShip_ReturnsTrue()
+        public void CanQueueOrReplaceProduction_SpecialForcesDestinationFleetHasAvailableShip_ReturnsTrue()
         {
             GameRoot game = CreateOrderTestGame();
             Planet producer = CreateOrderTestTrainingPlanet(game, "producer", "empire");
@@ -755,7 +759,7 @@ namespace Rebellion.Tests.Gameplay
             game.AttachNode(fleet, destination);
             game.AttachNode(ship, fleet);
 
-            bool canStart = new ManufacturingQueries(game).CanStartManufacturing(
+            bool canStart = new ManufacturingQueries(game).CanQueueOrReplaceProduction(
                 producer,
                 CreateOrderTestSpecialForcesTemplate(),
                 fleet,
@@ -767,7 +771,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void CanStartManufacturing_SpecialForcesDestinationIsAvailableShip_ReturnsTrue()
+        public void CanQueueOrReplaceProduction_SpecialForcesDestinationIsAvailableShip_ReturnsTrue()
         {
             GameRoot game = CreateOrderTestGame();
             Planet producer = CreateOrderTestTrainingPlanet(game, "producer", "empire");
@@ -782,7 +786,7 @@ namespace Rebellion.Tests.Gameplay
             game.AttachNode(fleet, destination);
             game.AttachNode(ship, fleet);
 
-            bool canStart = new ManufacturingQueries(game).CanStartManufacturing(
+            bool canStart = new ManufacturingQueries(game).CanQueueOrReplaceProduction(
                 producer,
                 CreateOrderTestSpecialForcesTemplate(),
                 ship,

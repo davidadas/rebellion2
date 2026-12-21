@@ -129,7 +129,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void StartManufacturing_DestroyedDestinationSnapshot_DoesNotDeploy()
+        public void QueueOrReplaceProduction_DestroyedDestinationSnapshot_DoesNotDeploy()
         {
             Planet destination = CreateOrderTestPlanet(_game, "destination", "EMPIRE");
             Planet snapshot = (Planet)destination.CreateCopy();
@@ -137,7 +137,7 @@ namespace Rebellion.Tests.Gameplay
             Building template = CreateOrderTestBuildingTemplate("mine");
 
             Assert.IsFalse(
-                _manager.StartManufacturing(_coruscant, template, snapshot, 1, "EMPIRE")
+                _manager.QueueOrReplaceProduction(_coruscant, template, snapshot, 1, "EMPIRE")
             );
             Assert.IsEmpty(_coruscant.GetManufacturingQueue());
             Assert.IsEmpty(destination.GetChildren<Building>());
@@ -152,7 +152,7 @@ namespace Rebellion.Tests.Gameplay
             Planet destination = CreateOrderTestPlanet(_game, "destination", "EMPIRE");
             Building template = CreateOrderTestBuildingTemplate("mine");
             Assert.IsTrue(
-                _manager.StartManufacturing(_coruscant, template, destination, 3, "EMPIRE")
+                _manager.QueueOrReplaceProduction(_coruscant, template, destination, 3, "EMPIRE")
             );
             destination.IsDestroyed = true;
 
@@ -3215,7 +3215,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void StartManufacturing_RegimentToOwnedUncolonizedPlanet_QueuesOrder()
+        public void QueueOrReplaceProduction_RegimentToOwnedUncolonizedPlanet_QueuesOrder()
         {
             AddProductionFacility("TRAINING", ManufacturingType.Troop);
             Planet destination = CreateOwnedUncolonizedDestination();
@@ -3226,7 +3226,7 @@ namespace Rebellion.Tests.Gameplay
                 BaseBuildSpeed = 1,
             };
 
-            bool started = _manager.StartManufacturing(
+            bool started = _manager.QueueOrReplaceProduction(
                 _coruscant,
                 template,
                 destination,
@@ -3243,7 +3243,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void StartManufacturing_StarfighterToOwnedUncolonizedPlanet_QueuesOrder()
+        public void QueueOrReplaceProduction_StarfighterToOwnedUncolonizedPlanet_QueuesOrder()
         {
             AddProductionFacility("FIGHTER_YARD", ManufacturingType.Ship);
             Planet destination = CreateOwnedUncolonizedDestination();
@@ -3254,7 +3254,7 @@ namespace Rebellion.Tests.Gameplay
                 BaseBuildSpeed = 1,
             };
 
-            bool started = _manager.StartManufacturing(
+            bool started = _manager.QueueOrReplaceProduction(
                 _coruscant,
                 template,
                 destination,
@@ -3271,7 +3271,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void StartManufacturing_SpecialForcesToOwnedUncolonizedPlanet_QueuesOrder()
+        public void QueueOrReplaceProduction_SpecialForcesToOwnedUncolonizedPlanet_QueuesOrder()
         {
             AddProductionFacility("TRAINING", ManufacturingType.Troop);
             Planet destination = CreateOwnedUncolonizedDestination();
@@ -3282,7 +3282,7 @@ namespace Rebellion.Tests.Gameplay
                 BaseBuildSpeed = 1,
             };
 
-            bool started = _manager.StartManufacturing(
+            bool started = _manager.QueueOrReplaceProduction(
                 _coruscant,
                 template,
                 destination,
@@ -3875,7 +3875,13 @@ namespace Rebellion.Tests.Gameplay
             );
             Building template = CreateOrderTestBuildingTemplate("mine");
 
-            bool started = manager.StartManufacturing(producer, template, destination, 2, "empire");
+            bool started = manager.QueueOrReplaceProduction(
+                producer,
+                template,
+                destination,
+                2,
+                "empire"
+            );
             List<IManufacturable> queued = new List<IManufacturable>(
                 producer.GetManufacturingQueue()[ManufacturingType.Building]
             );
@@ -3980,7 +3986,9 @@ namespace Rebellion.Tests.Gameplay
                 new ManufacturingQueries(game)
             );
             Building template = CreateOrderTestBuildingTemplate("mine");
-            Assert.IsTrue(manager.StartManufacturing(producer, template, destination, 2, "empire"));
+            Assert.IsTrue(
+                manager.QueueOrReplaceProduction(producer, template, destination, 2, "empire")
+            );
             List<IManufacturable> queue = producer.GetManufacturingQueue()[
                 ManufacturingType.Building
             ];
@@ -3998,8 +4006,11 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreSame(destination, ((ISceneNode)retained).GetParent());
         }
 
-        [Test]
-        public void CancelManufacturing_QueuedItems_RemovesCompleteSelection()
+        [TestCase(true)]
+        [TestCase(false)]
+        public void CancelManufacturingOrders_QueuedItems_RemovesCompleteSelection(
+            bool useLiveQueue
+        )
         {
             GameRoot game = CreateOrderTestGame();
             Planet producer = CreateOrderTestConstructionPlanet(game, "p1", "empire");
@@ -4010,18 +4021,51 @@ namespace Rebellion.Tests.Gameplay
                 new ManufacturingQueries(game)
             );
             Building template = CreateOrderTestBuildingTemplate("mine");
-            Assert.IsTrue(manager.StartManufacturing(producer, template, destination, 2, "empire"));
+            Assert.IsTrue(
+                manager.QueueOrReplaceProduction(producer, template, destination, 2, "empire")
+            );
             List<IManufacturable> queued = producer
                 .GetManufacturingQueue()[ManufacturingType.Building]
                 .ToList();
 
-            bool result = manager.CancelManufacturing(queued, "empire");
+            IReadOnlyList<IManufacturable> selection = useLiveQueue
+                ? producer.GetManufacturingQueue()[ManufacturingType.Building]
+                : queued;
+            int cancelled = manager.CancelManufacturingOrders(selection, "empire");
 
-            Assert.IsTrue(result);
+            Assert.AreEqual(2, cancelled);
             Assert.IsFalse(
                 producer.GetManufacturingQueue().ContainsKey(ManufacturingType.Building)
             );
             Assert.IsTrue(queued.All(item => ((ISceneNode)item).GetParent() == null));
+        }
+
+        [Test]
+        public void CancelManufacturingOrders_AlreadyCancelledItem_CountsOnlyNewCancellations()
+        {
+            GameRoot game = CreateOrderTestGame();
+            Planet producer = CreateOrderTestConstructionPlanet(game, "p1", "empire");
+            Planet destination = CreateOrderTestPlanet(game, "p2", "empire");
+            ManufacturingCommands manager = new ManufacturingCommands(
+                game,
+                new FleetCommands(game),
+                new ManufacturingQueries(game)
+            );
+            Building template = CreateOrderTestBuildingTemplate("mine");
+            Assert.IsTrue(
+                manager.QueueOrReplaceProduction(producer, template, destination, 2, "empire")
+            );
+            List<IManufacturable> queued = producer
+                .GetManufacturingQueue()[ManufacturingType.Building]
+                .ToList();
+            Assert.IsTrue(manager.CancelManufacturing(queued[0], "empire"));
+
+            int cancelled = manager.CancelManufacturingOrders(queued, "empire");
+
+            Assert.AreEqual(1, cancelled);
+            Assert.IsFalse(
+                producer.GetManufacturingQueue().ContainsKey(ManufacturingType.Building)
+            );
         }
 
         [Test]
@@ -4039,7 +4083,7 @@ namespace Rebellion.Tests.Gameplay
                 "Dreadnaught",
                 0
             );
-            Assert.IsTrue(manager.StartManufacturing(planet, template, planet, 1, "empire"));
+            Assert.IsTrue(manager.QueueOrReplaceProduction(planet, template, planet, 1, "empire"));
             IManufacturable queued = planet.GetManufacturingQueue()[ManufacturingType.Ship][0];
 
             bool result = manager.CancelManufacturing(queued, "empire");
@@ -4061,7 +4105,9 @@ namespace Rebellion.Tests.Gameplay
                 new ManufacturingQueries(game)
             );
             Building template = CreateOrderTestBuildingTemplate("mine");
-            Assert.IsTrue(manager.StartManufacturing(producer, template, destination, 1, "empire"));
+            Assert.IsTrue(
+                manager.QueueOrReplaceProduction(producer, template, destination, 1, "empire")
+            );
             IManufacturable queued = producer.GetManufacturingQueue()[ManufacturingType.Building][
                 0
             ];
@@ -4858,7 +4904,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void StartManufacturing_CapitalShips_CreatesOneDestinationFleet()
+        public void QueueOrReplaceProduction_CapitalShips_CreatesOneDestinationFleet()
         {
             GameRoot game = CreateOrderTestGame();
             Planet planet = CreateOrderTestShipyardPlanet(game, "p1", "empire");
@@ -4873,7 +4919,7 @@ namespace Rebellion.Tests.Gameplay
                 0
             );
 
-            bool started = manager.StartManufacturing(planet, template, planet, 2, "empire");
+            bool started = manager.QueueOrReplaceProduction(planet, template, planet, 2, "empire");
 
             Assert.IsTrue(started);
             List<Fleet> fleets = planet.GetChildren<Fleet>().ToList();
@@ -4891,7 +4937,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void StartManufacturing_OverflowingBatchMaintenance_RejectsEntireOrder()
+        public void QueueOrReplaceProduction_OverflowingBatchMaintenance_RejectsEntireOrder()
         {
             GameRoot game = CreateOrderTestGame();
             Planet planet = CreateOrderTestShipyardPlanet(game, "p1", "empire");
@@ -4906,7 +4952,7 @@ namespace Rebellion.Tests.Gameplay
                 1_073_741_824
             );
 
-            bool started = manager.StartManufacturing(planet, template, planet, 4, "empire");
+            bool started = manager.QueueOrReplaceProduction(planet, template, planet, 4, "empire");
 
             Assert.IsFalse(started);
             Assert.IsFalse(planet.GetManufacturingQueue().ContainsKey(ManufacturingType.Ship));
@@ -4937,7 +4983,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void StartManufacturing_VisiblePlanetSnapshots_UpdatesRegisteredPlanets()
+        public void QueueOrReplaceProduction_VisiblePlanetSnapshots_UpdatesRegisteredPlanets()
         {
             GameRoot game = CreateOrderTestGame();
             Planet producer = CreateOrderTestShipyardPlanet(game, "producer", "empire");
@@ -4955,7 +5001,7 @@ namespace Rebellion.Tests.Gameplay
             Planet producerView = new Planet { InstanceID = producer.InstanceID };
             Planet destinationView = new Planet { InstanceID = destination.InstanceID };
 
-            bool started = manager.StartManufacturing(
+            bool started = manager.QueueOrReplaceProduction(
                 producerView,
                 template,
                 destinationView,
@@ -4996,7 +5042,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void StartManufacturing_CapitalShipWithExistingFleets_AddsToFirstFleet()
+        public void QueueOrReplaceProduction_CapitalShipWithExistingFleets_AddsToFirstFleet()
         {
             GameRoot game = CreateOrderTestGame();
             Planet planet = CreateOrderTestShipyardPlanet(game, "p1", "empire");
@@ -5015,7 +5061,7 @@ namespace Rebellion.Tests.Gameplay
                 0
             );
 
-            bool started = manager.StartManufacturing(planet, template, planet, 1, "empire");
+            bool started = manager.QueueOrReplaceProduction(planet, template, planet, 1, "empire");
 
             Assert.IsTrue(started);
             Assert.AreEqual(2, planet.GetChildren<Fleet>().Count);
@@ -5024,7 +5070,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void StartManufacturing_SameProject_AppendsRequestedCopies()
+        public void QueueOrReplaceProduction_SameProject_AppendsRequestedCopies()
         {
             GameRoot game = CreateOrderTestGame();
             Planet planet = CreateOrderTestConstructionPlanet(game, "p1", "empire");
@@ -5034,9 +5080,9 @@ namespace Rebellion.Tests.Gameplay
                 new ManufacturingQueries(game)
             );
             Building template = CreateOrderTestBuildingTemplate("mine");
-            Assert.IsTrue(manager.StartManufacturing(planet, template, planet, 2, "empire"));
+            Assert.IsTrue(manager.QueueOrReplaceProduction(planet, template, planet, 2, "empire"));
 
-            bool started = manager.StartManufacturing(planet, template, planet, 1, "empire");
+            bool started = manager.QueueOrReplaceProduction(planet, template, planet, 1, "empire");
 
             Assert.IsTrue(started);
             List<IManufacturable> queue = planet.GetManufacturingQueue()[
@@ -5057,7 +5103,7 @@ namespace Rebellion.Tests.Gameplay
                 new ManufacturingQueries(game)
             );
             Building template = CreateOrderTestBuildingTemplate("mine");
-            Assert.IsTrue(manager.StartManufacturing(planet, template, planet, 2, "empire"));
+            Assert.IsTrue(manager.QueueOrReplaceProduction(planet, template, planet, 2, "empire"));
             List<IManufacturable> originalItems = planet
                 .GetManufacturingQueue()[ManufacturingType.Building]
                 .ToList();
@@ -5085,7 +5131,7 @@ namespace Rebellion.Tests.Gameplay
                 new ManufacturingQueries(game)
             );
             Building template = CreateOrderTestBuildingTemplate("mine");
-            Assert.IsTrue(manager.StartManufacturing(planet, template, planet, 3, "empire"));
+            Assert.IsTrue(manager.QueueOrReplaceProduction(planet, template, planet, 3, "empire"));
             List<IManufacturable> originalItems = planet
                 .GetManufacturingQueue()[ManufacturingType.Building]
                 .ToList();
@@ -5115,7 +5161,7 @@ namespace Rebellion.Tests.Gameplay
                 new ManufacturingQueries(game)
             );
             Building template = CreateOrderTestBuildingTemplate("mine");
-            Assert.IsTrue(manager.StartManufacturing(planet, template, planet, 2, "empire"));
+            Assert.IsTrue(manager.QueueOrReplaceProduction(planet, template, planet, 2, "empire"));
             List<IManufacturable> originalItems = planet
                 .GetManufacturingQueue()[ManufacturingType.Building]
                 .ToList();
@@ -5146,7 +5192,7 @@ namespace Rebellion.Tests.Gameplay
             );
             Building mines = CreateOrderTestBuildingTemplate("mine");
             Building refineries = CreateOrderTestBuildingTemplate("refinery");
-            Assert.IsTrue(manager.StartManufacturing(planet, mines, planet, 3, "empire"));
+            Assert.IsTrue(manager.QueueOrReplaceProduction(planet, mines, planet, 3, "empire"));
             List<IManufacturable> replacedItems = planet
                 .GetManufacturingQueue()[ManufacturingType.Building]
                 .ToList();
@@ -5183,7 +5229,7 @@ namespace Rebellion.Tests.Gameplay
                 0
             );
             Assert.IsTrue(
-                manager.StartManufacturing(planet, originalTemplate, planet, 1, "empire")
+                manager.QueueOrReplaceProduction(planet, originalTemplate, planet, 1, "empire")
             );
             Fleet productionFleet = planet.GetChildren<Fleet>().Single();
             IManufacturable original = planet
@@ -5210,7 +5256,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void StartManufacturing_DifferentProject_ReplacesEntireProductionLane()
+        public void QueueOrReplaceProduction_DifferentProject_ReplacesEntireProductionLane()
         {
             GameRoot game = CreateOrderTestGame();
             Planet planet = CreateOrderTestConstructionPlanet(game, "p1", "empire");
@@ -5221,12 +5267,18 @@ namespace Rebellion.Tests.Gameplay
             );
             Building mines = CreateOrderTestBuildingTemplate("mine");
             Building refineries = CreateOrderTestBuildingTemplate("refinery");
-            Assert.IsTrue(manager.StartManufacturing(planet, mines, planet, 3, "empire"));
+            Assert.IsTrue(manager.QueueOrReplaceProduction(planet, mines, planet, 3, "empire"));
             List<IManufacturable> replacedItems = planet
                 .GetManufacturingQueue()[ManufacturingType.Building]
                 .ToList();
 
-            bool started = manager.StartManufacturing(planet, refineries, planet, 2, "empire");
+            bool started = manager.QueueOrReplaceProduction(
+                planet,
+                refineries,
+                planet,
+                2,
+                "empire"
+            );
 
             Assert.IsTrue(started);
             List<IManufacturable> queue = planet.GetManufacturingQueue()[
@@ -5258,7 +5310,9 @@ namespace Rebellion.Tests.Gameplay
                 movementSystem
             );
             Building template = CreateOrderTestBuildingTemplate("mine");
-            Assert.IsTrue(manager.StartManufacturing(producer, template, producer, 2, "empire"));
+            Assert.IsTrue(
+                manager.QueueOrReplaceProduction(producer, template, producer, 2, "empire")
+            );
 
             bool retargeted = manager.RetargetManufacturingDestination(
                 producer,
@@ -5277,7 +5331,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void StartManufacturing_CapitalShipRejected_RemovesEmptyDestinationFleet()
+        public void QueueOrReplaceProduction_CapitalShipRejected_RemovesEmptyDestinationFleet()
         {
             GameRoot game = CreateOrderTestGame();
             Planet planet = CreateOrderTestShipyardPlanet(game, "p1", "empire");
@@ -5292,7 +5346,7 @@ namespace Rebellion.Tests.Gameplay
                 1
             );
 
-            bool started = manager.StartManufacturing(planet, template, planet, 1, "empire");
+            bool started = manager.QueueOrReplaceProduction(planet, template, planet, 1, "empire");
 
             Assert.IsFalse(started);
             Assert.AreEqual(0, planet.GetChildren<Fleet>().Count);
@@ -5300,7 +5354,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void StartManufacturing_OrderExceedsDestinationCapacity_DoesNotQueuePartialOrder()
+        public void QueueOrReplaceProduction_OrderExceedsDestinationCapacity_DoesNotQueuePartialOrder()
         {
             GameRoot game = CreateOrderTestGame();
             Planet producer = CreateOrderTestConstructionPlanet(game, "p1", "empire");
@@ -5313,7 +5367,13 @@ namespace Rebellion.Tests.Gameplay
             );
             Building template = CreateOrderTestBuildingTemplate("mine");
 
-            bool started = manager.StartManufacturing(producer, template, destination, 2, "empire");
+            bool started = manager.QueueOrReplaceProduction(
+                producer,
+                template,
+                destination,
+                2,
+                "empire"
+            );
 
             Assert.IsFalse(started);
             Assert.AreEqual(0, destination.GetChildren<Building>().Count);
@@ -5323,7 +5383,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void StartManufacturing_SpecialForcesDestinationFleet_BoardsAvailableShip()
+        public void QueueOrReplaceProduction_SpecialForcesDestinationFleet_BoardsAvailableShip()
         {
             GameRoot game = CreateOrderTestGame();
             Planet producer = CreateOrderTestPlanet(game, "producer", "empire");
@@ -5364,7 +5424,7 @@ namespace Rebellion.Tests.Gameplay
                 ManufacturingFactionInstanceIDs = new List<string> { "empire" },
             };
 
-            bool started = manager.StartManufacturing(producer, template, fleet, 1, "empire");
+            bool started = manager.QueueOrReplaceProduction(producer, template, fleet, 1, "empire");
 
             Assert.IsTrue(started);
             SpecialForces queued = producer

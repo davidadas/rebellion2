@@ -697,7 +697,7 @@ namespace Rebellion.Gameplay
 
                 result.ParentAtDeath ??= officer.GetParent();
                 if (!officer.IsKilled && handledOfficers.Add(officer))
-                    _personnelCommands.KillOfficer(officer);
+                    _personnelCommands.MarkOfficerKilled(officer);
             }
         }
 

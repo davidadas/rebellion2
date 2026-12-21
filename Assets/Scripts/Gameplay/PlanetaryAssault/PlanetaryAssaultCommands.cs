@@ -91,7 +91,7 @@ namespace Rebellion.Gameplay
         /// <param name="targetPlanet">The visible target planet snapshot.</param>
         /// <param name="perspectiveOwnerInstanceId">The faction receiving the report.</param>
         /// <returns>The faction-visible report, or null when the assault cannot execute.</returns>
-        public CombatReport TryExecuteReport(
+        internal CombatReport TryExecuteWithReport(
             IReadOnlyList<Fleet> attackingFleets,
             Planet targetPlanet,
             string perspectiveOwnerInstanceId

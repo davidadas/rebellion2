@@ -1881,7 +1881,7 @@ public sealed class ContentPackEditorProject : IDisposable
                 typeof(GameEvent[]),
                 new GameSerializerSettings { RootName = "GameEvents", Schemas = schemas }
             ).Deserialize(document);
-        GameEventCommands.ValidateDefinition(definitions.Single());
+        GameEventValidator.ValidateDefinition(definitions.Single());
         string identity = replacement.Element("InstanceID")?.Value;
         if (
             GetCatalogs()

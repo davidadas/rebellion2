@@ -210,7 +210,7 @@ namespace Rebellion.Gameplay
             }
             if (killed)
             {
-                _personnelCommands.KillOfficer(officer);
+                _personnelCommands.MarkOfficerKilled(officer);
                 return;
             }
             if (evaded)
