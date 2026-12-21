@@ -436,7 +436,7 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         }
 
         [Test]
-        public void RunInBackground_OnlyChangesRuntimeWhenApplied()
+        public void RunInBackground_ChangedBeforeCommit_AppliesOnlyWhenCommitted()
         {
             Assert.IsFalse(Application.runInBackground);
             _session.ToggleGameplay(UserGameplayOption.RunInBackground);

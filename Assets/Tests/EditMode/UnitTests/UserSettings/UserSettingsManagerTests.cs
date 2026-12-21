@@ -18,12 +18,18 @@ namespace Rebellion.Tests.Managers
     {
         private bool _previousRunInBackground;
 
+        /// <summary>
+        /// Captures the application background setting before each test.
+        /// </summary>
         [SetUp]
         public void SetUp()
         {
             _previousRunInBackground = Application.runInBackground;
         }
 
+        /// <summary>
+        /// Restores the application background setting after each test.
+        /// </summary>
         [TearDown]
         public void TearDown()
         {

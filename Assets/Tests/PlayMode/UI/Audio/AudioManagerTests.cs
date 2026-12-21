@@ -17,6 +17,10 @@ namespace Rebellion.Tests.UI.Audio
         private AudioSource track;
         private bool previousRunInBackground;
 
+        /// <summary>
+        /// Creates an audio manager with a playing test track.
+        /// </summary>
+        /// <returns>The setup sequence.</returns>
         [UnitySetUp]
         public IEnumerator SetUp()
         {
@@ -43,6 +47,10 @@ namespace Rebellion.Tests.UI.Audio
             Assert.IsNotNull(track, "The test music track did not start.");
         }
 
+        /// <summary>
+        /// Restores the background setting and releases the test audio manager.
+        /// </summary>
+        /// <returns>The cleanup sequence.</returns>
         [UnityTearDown]
         public IEnumerator TearDown()
         {

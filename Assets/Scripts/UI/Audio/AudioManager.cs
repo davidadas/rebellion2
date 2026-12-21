@@ -102,6 +102,8 @@ public sealed class AudioManager : MonoBehaviour
     /// </summary>
     public float AmbienceVolume => ambienceVolume;
 
+    private bool CanPlayMusic => _applicationHasFocus || Application.runInBackground;
+
     /// <summary>
     /// Binds this manager to the application-owned external content assets.
     /// </summary>
@@ -781,8 +783,6 @@ public sealed class AudioManager : MonoBehaviour
             musicSource.timeSamples = resumeTimeSamples;
         }
     }
-
-    private bool CanPlayMusic => _applicationHasFocus || Application.runInBackground;
 
     /// <summary>
     /// Stops the active playlist coroutine.
