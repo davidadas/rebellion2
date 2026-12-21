@@ -231,7 +231,7 @@ public sealed class ContentPack
                 string.IsNullOrEmpty(installed) ? "missing"
                 : string.IsNullOrEmpty(required) ? "unexpected"
                 : "different";
-            return $"The gameplay DLL for '{mods[i].ID}' version {mods[i].Version} is {issue}. Restore the copy used by this save and restart.";
+            return $"The gameplay DLL for '{mods[i].ID}' version {mods[i].Version} is {issue}. Install the matching mod files and restart.";
         }
 
         return null;

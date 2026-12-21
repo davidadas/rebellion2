@@ -4,7 +4,6 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Rebellion.Game;
-using Rebellion.Modding;
 using Rebellion.Util.Logging;
 using UnityEngine;
 
@@ -377,10 +376,19 @@ namespace Rebellion.Multiplayer
             {
                 if (cancellationToken.IsCancellationRequested)
                     return;
-                Disconnect();
-                Failure = exception;
-                SetStatus($"Connection failed: {exception.Message}");
+                FailJoin(exception);
             }
+        }
+
+        /// <summary>
+        /// Leaves a failed connection and keeps the reason available to the game browser.
+        /// </summary>
+        /// <param name="exception">The connection or admission failure.</param>
+        private void FailJoin(Exception exception)
+        {
+            Disconnect();
+            Failure = exception;
+            SetStatus($"Connection failed: {exception.Message}");
         }
 
         /// <summary>
@@ -731,6 +739,12 @@ namespace Rebellion.Multiplayer
             {
                 if (_waitingForRejoin || _returningToRecovery)
                     FailRecovery(exception);
+                else if (
+                    packet.Type == MultiplayerMessageType.Welcome
+                    && _role == MultiplayerRole.Guest
+                    && IsConnecting
+                )
+                    FailJoin(exception);
                 else
                     SetStatus($"Network state rejected: {exception.Message}");
             }
@@ -1049,7 +1063,8 @@ namespace Rebellion.Multiplayer
         }
 
         /// <summary>
-        /// Produces a stable content identity used by the connection handshake and browser.
+        /// Identifies the advertised content using only the transmitted summary. The lobby
+        /// compares loaded gameplay and Harmony separately before either player can ready up.
         /// </summary>
         /// <param name="summary">The active launch summary.</param>
         /// <returns>The stable identity string.</returns>
@@ -1067,7 +1082,7 @@ namespace Rebellion.Multiplayer
             string content = $"{summary.PackID}|{summary.PackVersion}|{summary.ScenarioID}|{mods}";
             return summary.ModCodeHashes.Length == 0
                 ? content
-                : $"{content}|{string.Join(",", summary.ModCodeHashes)}|{CodeModRuntime.HarmonyDigest}";
+                : $"{content}|{string.Join(",", summary.ModCodeHashes)}";
         }
 
         /// <summary>

@@ -137,25 +137,31 @@ namespace Rebellion.Tests.Multiplayer
             Assert.That(_coordinator.IsCompatible(game, CreateSummary()), Is.True);
         }
 
-        [Test]
-        public void IsCompatible_SameModReleaseDifferentCode_RejectsListing()
+        [TestCase("host-build", true)]
+        [TestCase("rebuilt", false)]
+        [TestCase(null, false)]
+        public void IsCompatible_SameModRelease_RequiresAdvertisedCodeHash(
+            string codeHash,
+            bool compatible
+        )
         {
             var summary = CreateSummary();
             summary.ModIDs = new[] { "raid" };
             summary.ModVersions = new[] { "1.0.0" };
-            summary.ModCodeHashes = new[] { "original" };
+            summary.ModCodeHashes = codeHash == null ? Array.Empty<string>() : new[] { codeHash };
             var listing = new MultiplayerGameListing
             {
                 transport = EpicLobbyListing.Transport,
                 contentFingerprint = EpicLobbyListing.HashContent(
-                    "pack|1|scenario|raid@1.0.0|original|"
+                    "pack|1|scenario|raid@1.0.0|host-build"
                 ),
             };
-            Assert.IsTrue(_coordinator.IsCompatible(listing, summary));
-            var changed = summary.CreateCopy();
-            changed.ModCodeHashes[0] = "rebuilt";
-            Assert.IsFalse(_coordinator.IsCompatible(listing, changed));
-            Assert.IsTrue(_coordinator.IsCompatible(listing, summary));
+
+            var received = MultiplayerSnapshotCodec.DeserializeSummary(
+                MultiplayerSnapshotCodec.SerializeSummary(summary)
+            );
+
+            Assert.AreEqual(compatible, _coordinator.IsCompatible(listing, received));
         }
 
         [Test]
