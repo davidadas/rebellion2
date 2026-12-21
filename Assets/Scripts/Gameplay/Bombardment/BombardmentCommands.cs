@@ -288,7 +288,7 @@ namespace Rebellion.Gameplay
                 if (damage <= 0)
                     continue;
 
-                bool wasDamaged = ship.IsDamaged();
+                bool hadHullDamage = ship.HasHullDamage;
                 int hullBefore = ship.CurrentHullStrength;
                 ship.CurrentHullStrength = Math.Max(0, hullBefore - damage);
                 result.AttackerShipDamage.Add(
@@ -302,7 +302,7 @@ namespace Rebellion.Gameplay
 
                 if (ship.CurrentHullStrength > 0)
                 {
-                    if (!wasDamaged && ship.IsDamaged())
+                    if (!hadHullDamage && ship.HasHullDamage)
                     {
                         shipyardLocations ??= RecoveryLocationRules.BuildShipyardIndex(_game);
                         ship.ScheduleRepair(

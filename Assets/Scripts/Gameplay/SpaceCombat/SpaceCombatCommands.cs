@@ -672,7 +672,7 @@ namespace Rebellion.Gameplay
                 .Select(destruction => destruction.DestroyedObject)
                 .OfType<ISceneNode>();
             IEnumerable<ISceneNode> damaged = result
-                .ShipDamage.Where(damage => ShipRecoveryRules.HasRepairableDamage(damage.Ship))
+                .ShipDamage.Where(damage => damage.Ship.IsDamaged())
                 .Select(damage => (ISceneNode)damage.Ship)
                 .Concat(
                     result
@@ -1963,7 +1963,7 @@ namespace Rebellion.Gameplay
                 ))
                 .ToList();
             IEnumerable<ISceneNode> damagedUnits = ships
-                .Where(ShipRecoveryRules.HasRepairableDamage)
+                .Where(ship => ship.IsDamaged())
                 .Cast<ISceneNode>()
                 .Concat(
                     fighters
@@ -2307,7 +2307,7 @@ namespace Rebellion.Gameplay
                 if (ship == null)
                     continue;
 
-                bool wasDamaged = ShipRecoveryRules.HasRepairableDamage(ship);
+                bool wasDamaged = ship.IsDamaged();
                 if (damage.HullAfter > 0 && damage.ComponentDamage is { Length: > 0 } changes)
                 {
                     var installed = ship.GetInstalledComponents()
@@ -2352,7 +2352,7 @@ namespace Rebellion.Gameplay
                     events.Add(CreateCombatDestructionResult(ship, planet, _game.CurrentTick));
                     GameLogger.Log($"Ship destroyed: {ship.GetDisplayName()}");
                 }
-                else if (!wasDamaged && ShipRecoveryRules.HasRepairableDamage(ship))
+                else if (!wasDamaged && ship.IsDamaged())
                 {
                     shipyardLocations ??= RecoveryLocationRules.BuildShipyardIndex(_game);
                     ship.ScheduleRepair(

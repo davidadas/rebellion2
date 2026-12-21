@@ -749,7 +749,7 @@ namespace Rebellion.Game.Results
     }
 
     /// <summary>
-    /// A capital ship's hull took damage.
+    /// A capital ship finished repairs. Hull values match when the last repair was a component.
     /// </summary>
     public class ShipHullDamageResult : GameResult
     {

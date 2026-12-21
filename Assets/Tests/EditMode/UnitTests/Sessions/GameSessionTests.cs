@@ -2464,6 +2464,40 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
+        public void Tick_HullRepairsBeforeDrivesAndShields_DeliversOneNoticeAfterLastRepair()
+        {
+            (GameSession manager, _, CapitalShip ship, _) = CreateRecoveryGame();
+            ship.Hyperdrives = new[]
+            {
+                new Hyperdrive { Rating = 80, CurrentHealth = 0 },
+                new Hyperdrive { Rating = 180, CurrentHealth = 0 },
+            };
+            ship.ShieldGenerator = new ShieldGenerator { RechargeRate = 10, CurrentHealth = 50 };
+            ship.DamageControl = 0;
+            int notices = 0;
+            manager.Pipeline.MessageDelivered += result =>
+            {
+                if (result.Message.ResultType == MessageResultType.CapitalShipRepaired)
+                    notices++;
+            };
+
+            manager.Tick.ProcessTick();
+
+            Assert.AreEqual(ship.MaxHullStrength, ship.CurrentHullStrength);
+            Assert.AreEqual(0, notices);
+            ship.DamageControl = 100;
+            for (int pulse = 0; pulse < 3; pulse++)
+                manager.Tick.ProcessTick();
+
+            Assert.AreEqual(0, notices);
+            manager.Tick.ProcessTick();
+            Assert.IsFalse(ship.HasDamagedComponents);
+            Assert.AreEqual(1, notices);
+            manager.Tick.ProcessTick();
+            Assert.AreEqual(1, notices);
+        }
+
+        [Test]
         public void Tick_InjuredOfficerAtFriendlyPlanet_Heals()
         {
             GameConfig config = TestConfig.Create();
