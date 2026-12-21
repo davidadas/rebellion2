@@ -305,10 +305,15 @@ public sealed partial class ContentEditorFormView
                     continue;
                 }
             }
-            var target = binding.GetComponent<ContentEditorArtworkEditTarget>();
-            var existing = controls
-                .Select(control => control.GetComponent<ContentEditorArtworkEditTarget>())
-                .FirstOrDefault(handle => handle is { CanMove: true, CanResize: true });
+            // Repeated controls share one placement. The first visible instance may have
+            // no artwork, for example when only one planet in the sector is destroyed.
+            var targets = controls.Select(control =>
+                control.GetComponent<ContentEditorArtworkEditTarget>()
+            );
+            var target = targets.FirstOrDefault(handle => handle?.Field != null);
+            var existing = targets.FirstOrDefault(handle =>
+                handle is { CanMove: true, CanResize: true }
+            );
             if (!sharedBackground && existing != null)
             {
                 // Pooled instances with dynamic artwork use the same layout as the template.
@@ -322,7 +327,14 @@ public sealed partial class ContentEditorFormView
                 }
                 continue;
             }
-            var bounds = GetLayerBoundsFields(record, binding);
+            // A shared window can contain faction artwork. Its bounds must follow the
+            // artwork's theme just like its draw order, including when dragged.
+            var owner =
+                record.Kind == nameof(ContentPack)
+                && target?.Field?.Record is { Kind: nameof(FactionTheme) } theme
+                    ? theme
+                    : record;
+            var bounds = GetLayerBoundsFields(owner, binding);
             var position = new ContentEditorArtworkPlacement(
                 bounds[0],
                 bounds[1],

@@ -261,7 +261,7 @@ internal static class ContentEditorControlBuilder
         image.color = InputColor;
         Outline outline = image.GetComponent<Outline>() ?? image.gameObject.AddComponent<Outline>();
         outline.effectColor = new Color32(88, 88, 90, 255);
-        outline.effectDistance = new Vector2(2, -2);
+        outline.effectDistance = new Vector2(1, -1);
         outline.useGraphicAlpha = false;
         input.transition = Selectable.Transition.ColorTint;
         ColorBlock colors = input.colors;

@@ -1,4 +1,7 @@
 using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using NUnit.Framework;
 using Rebellion.Game;
 
@@ -8,6 +11,8 @@ namespace Rebellion.Tests.UI.SceneUI
     [Category("RequiresMedia")]
     public class GameLaunchContextTests
     {
+        private string _directory;
+
         /// <summary>
         /// Sets up.
         /// </summary>
@@ -24,6 +29,8 @@ namespace Rebellion.Tests.UI.SceneUI
         public void TearDown()
         {
             GameLaunchContext.Reset(TestContent.Pack);
+            if (_directory != null && Directory.Exists(_directory))
+                Directory.Delete(_directory, true);
         }
 
         [Test]
@@ -160,6 +167,137 @@ namespace Rebellion.Tests.UI.SceneUI
             var missing = Assert.Throws<ContentPackNotFoundException>(() => loadPack());
 
             Assert.That(missing.RequiredVersion, Is.EqualTo(requestedVersion));
+        }
+
+        [Test]
+        public void PrepareDefaultScenarioLoad_SelectedReleaseDiffersFromPreference_UsesSelectedRelease()
+        {
+            ContentPack activePack = TestContent.Pack;
+            string packID = activePack.Definition.ID;
+            UserContentSettings preferences = new();
+            preferences.SetPackVersion(packID, "999.0.0");
+
+            Func<ContentPack> loadPack = GameLaunchContext.PrepareDefaultScenarioLoad(
+                activePack,
+                packID,
+                preferences,
+                activePack.Definition.Version
+            );
+
+            ContentPack selected = loadPack();
+
+            Assert.That(selected.Definition.Version, Is.EqualTo(activePack.Definition.Version));
+        }
+
+        [TestCase("1.0.0", "1.0.0")]
+        [TestCase("999.0.0", "2.0.0")]
+        [TestCase(null, "2.0.0")]
+        public void DiscoverDefaultScenarioPacks_RememberedReleaseAvailability_SelectsExpectedRelease(
+            string rememberedVersion,
+            string expectedVersion
+        )
+        {
+            ContentPack installed = InstallVersionedFixture();
+            UserContentSettings preferences = new();
+            preferences.SetPackVersion(installed.Definition.ID, rememberedVersion);
+            preferences.Normalize();
+
+            ContentPackDefinition selected = GameLaunchContext
+                .DiscoverDefaultScenarioPacks(installed.ContentRootPath, preferences)
+                .Single(pack => pack.ID == installed.Definition.ID);
+
+            Assert.That(selected.Version, Is.EqualTo(expectedVersion));
+        }
+
+        [Test]
+        public void PrepareDefaultScenarioLoad_ClearedReleaseWithDifferentActivePack_DoesNotRestoreVersionedMods()
+        {
+            ContentPack installed = InstallVersionedFixture(updateInstalledVersion: false);
+            ContentPack activePack = CopyWithIdentity(installed, "other-pack");
+            UserContentSettings preferences = new();
+            preferences.SetModLoadOrder(
+                installed.Definition.ID,
+                new[] { "missing-gameplay-mod" },
+                new[] { "1.0.0" },
+                installed.Definition.Version
+            );
+            preferences.SetPackVersion(installed.Definition.ID, null);
+            preferences.Normalize();
+
+            ContentPack selected = GameLaunchContext.PrepareDefaultScenarioLoad(
+                activePack,
+                installed.Definition.ID,
+                preferences,
+                installed.Definition.Version
+            )();
+
+            Assert.That(selected.Definition.Version, Is.EqualTo(installed.Definition.Version));
+            Assert.That(selected.FileResolver.Mods, Is.Empty);
+        }
+
+        /// <summary>
+        /// Installs a pack fixture with an optional retained earlier release.
+        /// </summary>
+        /// <param name="updateInstalledVersion">Whether to retain the installed release and replace it with a newer release.</param>
+        /// <returns>The originally installed pack fixture.</returns>
+        private ContentPack InstallVersionedFixture(bool updateInstalledVersion = true)
+        {
+            _directory = Path.Combine(
+                Path.GetTempPath(),
+                "launch-context-" + Guid.NewGuid().ToString("N")
+            );
+            string contentRoot = Path.Combine(_directory, "Content");
+            ContentPack installed = TestPackFixture.Install(contentRoot);
+            if (!updateInstalledVersion)
+                return installed;
+
+            string retained = Path.Combine(
+                ContentFileResolver.ResolveModsRootPath(contentRoot),
+                ".versions",
+                installed.Definition.ID + "-" + installed.Definition.Version
+            );
+            CopyDirectory(installed.PackRootPath, retained);
+            string definitionPath = Path.Combine(installed.PackRootPath, "pack.xml");
+            ContentPackDefinition definition =
+                ContentDefinitionSerializer.Deserialize<ContentPackDefinition>(definitionPath);
+            definition.Version = "2.0.0";
+            ContentDefinitionSerializer.Serialize(definitionPath, definition);
+            return installed;
+        }
+
+        /// <summary>
+        /// Creates a detached pack wrapper with a different identity.
+        /// </summary>
+        /// <param name="source">The source pack.</param>
+        /// <param name="packID">The replacement pack identifier.</param>
+        /// <returns>The detached pack wrapper.</returns>
+        private static ContentPack CopyWithIdentity(ContentPack source, string packID) =>
+            new(
+                source.ContentRootPath,
+                source.PackRootPath,
+                source.FileResolver,
+                new ContentPackDefinition { ID = packID, Version = source.Definition.Version },
+                source.Scenario,
+                source.Factions,
+                source.GameData,
+                new Dictionary<string, ContentPreloadManifest>()
+            );
+
+        /// <summary>
+        /// Copies every file below one directory into another directory.
+        /// </summary>
+        /// <param name="source">The source directory.</param>
+        /// <param name="destination">The destination directory.</param>
+        private static void CopyDirectory(string source, string destination)
+        {
+            foreach (
+                string file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories)
+            )
+            {
+                string target = Path.Combine(destination, Path.GetRelativePath(source, file));
+                Directory.CreateDirectory(Path.GetDirectoryName(target));
+                File.Copy(file, target);
+            }
         }
     }
 }

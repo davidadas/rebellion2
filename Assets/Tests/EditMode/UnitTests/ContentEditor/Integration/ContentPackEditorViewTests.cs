@@ -772,9 +772,9 @@ namespace Rebellion.Tests.ContentEditor.Integration
                 .Single(dropdown => dropdown.name == "CollectionSelection");
             var scroll = outcomes.GetComponentInParent<ScrollAreaLayout>().ScrollArea;
             RectInt[] panels = scroll
-                .ContentRoot.GetComponentsInChildren<RawImage>()
-                .Where(image => image.name.StartsWith("TableRow", StringComparison.Ordinal))
-                .Select(image => UILayout.GetSourceRect(image.rectTransform))
+                .ContentRoot.GetComponentsInChildren<ContentEditorCardView>()
+                .Where(card => card.transform.parent == scroll.ContentRoot)
+                .Select(card => UILayout.GetSourceRect(card.RectTransform))
                 .OrderBy(panel => panel.y)
                 .ToArray();
             Assert.That(panels.Length, Is.EqualTo(2));
@@ -1960,11 +1960,27 @@ namespace Rebellion.Tests.ContentEditor.Integration
                     .Count(rect => rect.name == "InterfaceWorkspace"),
                 Is.EqualTo(1)
             );
-            Assert.That(
-                view.GetComponentsInChildren<ContentEditorFieldView>()
-                    .All(field => field.Field.Record.Key == themeKey),
-                Is.True
+            var fields = view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Select(row => row.Field)
+                .ToArray();
+            Assert.That(fields.Select(field => field.Record.Key), Is.All.EqualTo(themeKey));
+
+            ContentPackEditorField x = fields.Single(field =>
+                field.MemberName == nameof(InterfaceLayer.X)
             );
+            var manifest = project
+                .GetCatalogs()
+                .First(catalog => catalog.Document.Address == "Pack/pack.xml")
+                .DocumentRecord;
+            var original = new XElement(manifest.Element);
+            project.SetField(x, "97");
+
+            Assert.That(
+                x.Container.Parent,
+                Is.SameAs(x.Record.Element.Element(nameof(FactionTheme.InterfaceLayers)))
+            );
+            Assert.That(x.Container.Element(nameof(InterfaceLayer.X))?.Value, Is.EqualTo("97"));
+            Assert.That(XNode.DeepEquals(original, manifest.Element), Is.True);
         }
 
         [Test]
