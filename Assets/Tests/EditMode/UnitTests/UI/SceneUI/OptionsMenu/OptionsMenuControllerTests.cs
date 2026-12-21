@@ -1133,11 +1133,8 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
             row.GetComponentInChildren<Button>(true).onClick.Invoke();
             _controller.RenderWindows();
 
-            Assert.IsFalse(_bootstrap.GetUserSettingsManager().Settings.Audio.ChatSoundsEnabled);
-            Assert.That(
-                row.GetComponentsInChildren<TMP_Text>(true).Select(text => text.text),
-                Does.Contain("OFF")
-            );
+            Assert.IsTrue(_bootstrap.GetUserSettingsManager().Settings.Audio.ChatSoundsEnabled);
+            AssertToggleState(row, false);
         }
 
         [Test]
@@ -1207,6 +1204,7 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
 
         [TestCase(UserGameplayOption.PauseAfterEnemyBombardment)]
         [TestCase(UserGameplayOption.PauseWhenSpaceBattleBegins)]
+        [TestCase(UserGameplayOption.RunInBackground)]
         public void HandleGameplayToggle_OptionClicked_TogglesOption(UserGameplayOption option)
         {
             OptionsMenuView view = OpenAndRender();
@@ -1219,8 +1217,10 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
                 .Single(row => row.OptionIndex == (int)option);
 
             GetField<Button>(gameplayRow, "_button").onClick.Invoke();
+            _controller.RenderWindows();
 
-            Assert.AreEqual(!wasEnabled, gameplay.IsEnabled(option));
+            Assert.AreEqual(wasEnabled, gameplay.IsEnabled(option));
+            AssertToggleState(gameplayRow, !wasEnabled);
         }
 
         [Test]
@@ -1238,11 +1238,13 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
             Assert.AreEqual((int)UserGameplayOption.DisableBriefings, gameplayRows[0].OptionIndex);
 
             GetField<Button>(gameplayRows[0], "_button").onClick.Invoke();
+            _controller.RenderWindows();
 
             Assert.AreEqual(
-                !initiallyDisabled,
+                initiallyDisabled,
                 _bootstrap.GetUserSettingsManager().Settings.Gameplay.DisableBriefings
             );
+            AssertToggleState(gameplayRows[0], !initiallyDisabled);
         }
 
         [Test]
@@ -1291,40 +1293,28 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
             );
 
             GetField<Button>(quickOpenRow, "_button").onClick.Invoke();
-            Assert.AreEqual(
-                !initiallyQuickOpening,
-                _bootstrap.GetUserSettingsManager().Settings.UserInterface.QuickOpenMapItems
-            );
-
             GetField<Button>(showRow, "_button").onClick.Invoke();
-            Assert.AreEqual(
-                !initiallyVisible,
-                _bootstrap.GetUserSettingsManager().Settings.UserInterface.ShowIdleBar
-            );
-
             GetField<Button>(pinRow, "_button").onClick.Invoke();
-            Assert.AreEqual(
-                !initiallyAlwaysOpen,
-                _bootstrap.GetUserSettingsManager().Settings.UserInterface.KeepIdleBarOpen
-            );
-
             GetField<Button>(layerRow, "_button").onClick.Invoke();
-            Assert.AreEqual(
-                !initiallyAboveWindows,
-                _bootstrap.GetUserSettingsManager().Settings.UserInterface.KeepIdleBarAboveWindows
-            );
-
             GetField<Button>(statsRow, "_button").onClick.Invoke();
-            Assert.AreEqual(
-                !initiallyShowingStats,
-                _bootstrap.GetUserSettingsManager().Settings.UserInterface.ShowUnitCardStats
-            );
-
             GetField<Button>(frameRateRow, "_button").onClick.Invoke();
-            Assert.AreEqual(
-                !initiallyShowingFrameRate,
-                _bootstrap.GetUserSettingsManager().Settings.UserInterface.ShowFrameRate
-            );
+            _controller.RenderWindows();
+
+            UserInterfaceSettings active = _bootstrap
+                .GetUserSettingsManager()
+                .Settings.UserInterface;
+            Assert.AreEqual(initiallyQuickOpening, active.QuickOpenMapItems);
+            Assert.AreEqual(initiallyVisible, active.ShowIdleBar);
+            Assert.AreEqual(initiallyAlwaysOpen, active.KeepIdleBarOpen);
+            Assert.AreEqual(initiallyAboveWindows, active.KeepIdleBarAboveWindows);
+            Assert.AreEqual(initiallyShowingStats, active.ShowUnitCardStats);
+            Assert.AreEqual(initiallyShowingFrameRate, active.ShowFrameRate);
+            AssertToggleState(quickOpenRow, !initiallyQuickOpening);
+            AssertToggleState(showRow, !initiallyVisible);
+            AssertToggleState(pinRow, !initiallyAlwaysOpen);
+            AssertToggleState(layerRow, !initiallyAboveWindows);
+            AssertToggleState(statsRow, !initiallyShowingStats);
+            AssertToggleState(frameRateRow, !initiallyShowingFrameRate);
         }
 
         [Test]
@@ -1332,11 +1322,16 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         {
             OptionsMenuView view = OpenAndRender(OptionsMenuTab.UserInterface);
             TMP_Dropdown dropdown = GetField<TMP_Dropdown>(view, "_idleBarLocationDropdown");
+            IdleBarLocation activeLocation = _bootstrap
+                .GetUserSettingsManager()
+                .Settings.UserInterface.IdleBarLocation;
 
             dropdown.value = (int)IdleBarLocation.BottomLeft;
+            _controller.RenderWindows();
 
+            Assert.AreEqual((int)IdleBarLocation.BottomLeft, dropdown.value);
             Assert.AreEqual(
-                IdleBarLocation.BottomLeft,
+                activeLocation,
                 _bootstrap.GetUserSettingsManager().Settings.UserInterface.IdleBarLocation
             );
         }
@@ -1346,11 +1341,16 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         {
             OptionsMenuView view = OpenAndRender(OptionsMenuTab.Gameplay);
             TMP_Dropdown dropdown = GetField<TMP_Dropdown>(view, "_gameLaunchSpeedDropdown");
+            GameLaunchSpeed activeSpeed = _bootstrap
+                .GetUserSettingsManager()
+                .Settings.Gameplay.GameLaunchSpeed;
 
             dropdown.value = (int)GameLaunchSpeed.Fast;
+            _controller.RenderWindows();
 
+            Assert.AreEqual((int)GameLaunchSpeed.Fast, dropdown.value);
             Assert.AreEqual(
-                GameLaunchSpeed.Fast,
+                activeSpeed,
                 _bootstrap.GetUserSettingsManager().Settings.Gameplay.GameLaunchSpeed
             );
         }
@@ -2429,6 +2429,19 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
                 .Single(button => button.name == "StrategyControlsTab")
                 .onClick.Invoke();
             return view;
+        }
+
+        /// <summary>
+        /// Verifies the rendered state text for one toggle row.
+        /// </summary>
+        /// <param name="row">The toggle row.</param>
+        /// <param name="enabled">The expected staged state.</param>
+        private static void AssertToggleState(OptionsToggleRowView row, bool enabled)
+        {
+            Assert.That(
+                row.GetComponentsInChildren<TMP_Text>(true).Select(text => text.text),
+                Does.Contain(enabled ? "ON" : "OFF")
+            );
         }
 
         /// <summary>
