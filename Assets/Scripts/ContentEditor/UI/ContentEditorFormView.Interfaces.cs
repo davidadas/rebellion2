@@ -1522,31 +1522,41 @@ public sealed partial class ContentEditorFormView
                 );
         if (!statusWindow && drawOrder != null)
             y += PlaceField(drawOrder, fieldIndex++, 4, y, width - 8, 132) + 8;
+        // Keep position and size on the same grid, including the help markers.
+        void PlaceCoordinatePair(ContentPackEditorField first, ContentPackEditorField second)
+        {
+            const int labelWidth = 88;
+            bool sideBySide = width >= 2 * (labelWidth + 72);
+            float cellWidth = sideBySide ? width / 2 : width;
+            int firstHeight = PlaceField(
+                first,
+                fieldIndex++,
+                0,
+                y,
+                cellWidth,
+                labelWidth,
+                _inspectorRowHeight,
+                compact: true
+            );
+            if (!sideBySide)
+                y += firstHeight;
+            int secondHeight = PlaceField(
+                second,
+                fieldIndex++,
+                sideBySide ? cellWidth : 0,
+                y,
+                cellWidth,
+                labelWidth,
+                _inspectorRowHeight,
+                compact: true
+            );
+            y += sideBySide ? Mathf.Max(firstHeight, secondHeight) : secondHeight;
+        }
+
         if (region)
         {
-            for (int row = 0; row < regionFields.Length / 2; row++)
-            {
-                int rowHeight = PlaceField(
-                    regionFields[row * 2],
-                    fieldIndex++,
-                    0,
-                    y,
-                    width / 2,
-                    row == 0 ? 52 : 76
-                );
-                rowHeight = Mathf.Max(
-                    rowHeight,
-                    PlaceField(
-                        regionFields[row * 2 + 1],
-                        fieldIndex++,
-                        width / 2,
-                        y,
-                        width / 2,
-                        row == 0 ? 52 : 76
-                    )
-                );
-                y += rowHeight + 8;
-            }
+            for (int i = 0; i + 1 < regionFields.Length; i += 2)
+                PlaceCoordinatePair(regionFields[i], regionFields[i + 1]);
         }
         else if (sharedPosition || planetaryPosition || selectedTarget?.Placements.Count == 1)
         {
@@ -1565,13 +1575,7 @@ public sealed partial class ContentEditorFormView
             {
                 if (pair == null)
                     continue;
-                int labelWidth = pair == placement ? 20 : 76;
-                int rowHeight = PlaceField(pair.XField, fieldIndex++, 0, y, width / 2, labelWidth);
-                rowHeight = Mathf.Max(
-                    rowHeight,
-                    PlaceField(pair.YField, fieldIndex++, width / 2, y, width / 2, labelWidth)
-                );
-                y += rowHeight + 8;
+                PlaceCoordinatePair(pair.XField, pair.YField);
             }
         }
         else if (!statusWindow && !background && selectedTarget?.CanMove == false)

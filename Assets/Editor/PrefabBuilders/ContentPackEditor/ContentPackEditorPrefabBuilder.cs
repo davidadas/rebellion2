@@ -1422,7 +1422,7 @@ public static class ContentPackEditorPrefabBuilder
         ((RectTransform)import.transform).anchorMin = ((RectTransform)import.transform).anchorMax =
             Vector2.one;
         ((RectTransform)import.transform).anchoredPosition = new Vector2(-100, -8);
-        Button preview = PlainButton("Preview", root, "Preview");
+        Button preview = Button("Preview", root, "Preview");
         Rect((RectTransform)preview.transform, 0, 8, 80, 34);
         ((RectTransform)preview.transform).anchorMin = (
             (RectTransform)preview.transform
@@ -1432,6 +1432,7 @@ public static class ContentPackEditorPrefabBuilder
         Stretch((RectTransform)choice.transform, 244, 8, 14, 22);
         UICheckboxView checkbox = Checkbox(root);
         Rect((RectTransform)checkbox.transform, 244, 12, 160, 28);
+        Stretch(checkbox.GetComponentInChildren<TMP_Text>(true).rectTransform, 32);
         TextMeshProUGUI error = Label("Error", root, string.Empty, 12);
         Button revert = PlainButton("Revert", root, "Revert");
         revert
