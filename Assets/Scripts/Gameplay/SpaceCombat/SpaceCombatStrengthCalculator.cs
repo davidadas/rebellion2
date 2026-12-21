@@ -273,7 +273,9 @@ namespace Rebellion.Gameplay
             return 1;
         }
 
-        /// <summary>Applies the configured capital-target effectiveness to a primary rating.</summary>
+        /// <summary>
+        /// Applies the configured capital-target effectiveness to a primary rating.
+        /// </summary>
         /// <param name="type">The weapon category being evaluated.</param>
         /// <param name="config">The active damage multipliers.</param>
         /// <returns>The damage multiplier against capital ships.</returns>

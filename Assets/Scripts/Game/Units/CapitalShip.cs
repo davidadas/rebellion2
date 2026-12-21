@@ -735,7 +735,9 @@ namespace Rebellion.Game.Units
             public int IonCannons => (int)_ionCannons;
             public int LaserCannons => (int)_laserCannons;
 
-            /// <summary>Accumulates the volley of one primary weapon bank.</summary>
+            /// <summary>
+            /// Accumulates the volley of one primary weapon bank.
+            /// </summary>
             /// <param name="bank">The next bank facing this direction.</param>
             internal void Add(WeaponBank bank)
             {
@@ -754,7 +756,9 @@ namespace Rebellion.Game.Units
             }
         }
 
-        /// <summary>Reads all primary ratings in a single pass over the current mounts.</summary>
+        /// <summary>
+        /// Reads all primary ratings in a single pass over the current mounts.
+        /// </summary>
         /// <param name="batteries">Scratch storage indexed by the four tactical arcs.</param>
         /// <param name="operationalOnly">Whether to skip disabled mounts.</param>
         internal void ReadPrimaryBatteries(Span<PrimaryBattery> batteries, bool operationalOnly)
@@ -768,7 +772,9 @@ namespace Rebellion.Game.Units
                 batteries[(int)mount.BatteryArc].Add(bank);
         }
 
-        /// <summary>Totals the independently truncated primary ratings across all arcs.</summary>
+        /// <summary>
+        /// Totals the independently truncated primary ratings across all arcs.
+        /// </summary>
         /// <param name="operationalOnly">Whether to skip disabled mounts.</param>
         /// <returns>Turbolaser, ion cannon and laser cannon totals.</returns>
         internal (int Turbolasers, int IonCannons, int LaserCannons) GetPrimaryWeaponTotals(

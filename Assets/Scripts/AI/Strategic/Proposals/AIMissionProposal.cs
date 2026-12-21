@@ -362,7 +362,9 @@ namespace Rebellion.AI.Proposals
             return returning;
         }
 
-        /// <summary>Checks whether the team already forms a single return group.</summary>
+        /// <summary>
+        /// Checks whether the team already forms a single return group.
+        /// </summary>
         /// <returns>True when every participant has the same departure container identifier.</returns>
         private bool HasSharedReturnOrigin()
         {

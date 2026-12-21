@@ -799,6 +799,12 @@ namespace Rebellion.AI.Scorers
             private (int Construction, int Shipyards, int Training, int Defenses)? _facilityCounts;
 
             /// <summary>
+            /// Gets the placement scorer for the current physical infrastructure.
+            /// </summary>
+            public AIInfrastructurePlacementScorer Placement =>
+                _placement ??= new AIInfrastructurePlacementScorer(_context);
+
+            /// <summary>
             /// Creates the infrastructure assessment for a scoring pass.
             /// </summary>
             /// <param name="context">The faction turn supplying live planets and strategic targets.</param>
@@ -806,12 +812,6 @@ namespace Rebellion.AI.Scorers
             {
                 _context = context;
             }
-
-            /// <summary>
-            /// Gets the placement scorer for the current physical infrastructure.
-            /// </summary>
-            public AIInfrastructurePlacementScorer Placement =>
-                _placement ??= new AIInfrastructurePlacementScorer(_context);
 
             /// <summary>
             /// Groups eligible infrastructure planets by sector in assessment order.

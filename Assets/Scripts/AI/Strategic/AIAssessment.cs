@@ -4060,7 +4060,9 @@ namespace Rebellion.AI
             return availability.Damaged && !availability.Stationary ? availability.MobileRating : 0;
         }
 
-        /// <summary>Reads the fleet's limiting drive once while planning and live during execution.</summary>
+        /// <summary>
+        /// Reads the fleet's limiting drive once while planning and live during execution.
+        /// </summary>
         /// <param name="fleet">The fleet moving intact.</param>
         /// <param name="movement">The campaign movement rules.</param>
         /// <returns>The slowest effective drive rating for the current fleet.</returns>
