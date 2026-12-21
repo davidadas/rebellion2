@@ -52,34 +52,34 @@ public sealed class ContentEditorAppearance : MonoBehaviour
         {
             ContentEditorColorRole.Background => light
                 ? new Color32(241, 244, 249, 255)
-                : new Color32(24, 24, 26, 255),
+                : new Color32(21, 23, 29, 255),
             ContentEditorColorRole.Panel => light
                 ? new Color32(227, 233, 242, 255)
-                : new Color32(35, 36, 41, 255),
+                : new Color32(34, 38, 47, 255),
             ContentEditorColorRole.Input => light
                 ? new Color32(252, 253, 255, 255)
-                : new Color32(46, 46, 48, 255),
+                : new Color32(24, 28, 36, 255),
             ContentEditorColorRole.OverrideInput => light
                 ? new Color32(255, 241, 209, 255)
                 : new Color32(70, 58, 36, 255),
             ContentEditorColorRole.Muted => light
                 ? new Color32(96, 99, 104, 255)
-                : new Color32(150, 150, 151, 255),
+                : new Color32(161, 169, 185, 255),
             ContentEditorColorRole.Divider => light
                 ? new Color32(202, 199, 192, 255)
-                : new Color32(68, 68, 70, 255),
+                : new Color32(56, 63, 76, 255),
             ContentEditorColorRole.Border => light
                 ? new Color32(132, 132, 133, 255)
-                : new Color32(150, 150, 151, 255),
+                : new Color32(99, 111, 132, 255),
             ContentEditorColorRole.Button => light
                 ? new Color32(212, 222, 236, 255)
-                : new Color32(88, 88, 90, 255),
+                : new Color32(63, 74, 94, 255),
             ContentEditorColorRole.Selection => light
                 ? new Color32(207, 222, 240, 255)
-                : new Color32(88, 88, 90, 255),
+                : new Color32(65, 74, 91, 255),
             ContentEditorColorRole.Accent => light
                 ? new Color32(116, 78, 15, 255)
-                : new Color32(218, 178, 111, 255),
+                : new Color32(234, 191, 120, 255),
             ContentEditorColorRole.Checkmark => light
                 ? ColorFor(mode, ContentEditorColorRole.Accent)
                 : Color.white,
@@ -94,14 +94,14 @@ public sealed class ContentEditorAppearance : MonoBehaviour
             ContentEditorColorRole.WarningText => new Color32(32, 27, 19, 255),
             ContentEditorColorRole.ScrollTrack => light
                 ? new Color32(211, 216, 225, 255)
-                : new Color32(44, 45, 50, 255),
+                : new Color32(33, 37, 46, 255),
             ContentEditorColorRole.ScrollThumb => light
                 ? new Color32(110, 77, 24, 255)
-                : new Color32(218, 178, 111, 255),
+                : new Color32(234, 191, 120, 255),
             ContentEditorColorRole.TextSelection => light
                 ? new Color(0.21f, 0.48f, 0.84f, 0.68f)
                 : new Color(0.34f, 0.58f, 0.94f, 0.78f),
-            _ => light ? new Color32(42, 46, 52, 255) : new Color32(208, 196, 169, 255),
+            _ => light ? new Color32(42, 46, 52, 255) : new Color32(222, 227, 236, 255),
         };
     }
 
