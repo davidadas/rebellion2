@@ -978,7 +978,11 @@ internal static class ContentEditorContentSections
     /// <returns>Whether this coordinate can be edited on the strategy surface.</returns>
     internal static bool IsAdvisorPlacementField(ContentPackEditorField field) =>
         field.Record.Kind == "FactionTheme"
-        && field.MemberName is nameof(SourceRectLayout.X) or nameof(SourceRectLayout.Y)
+        && field.MemberName
+            is nameof(SourceRectLayout.X)
+                or nameof(SourceRectLayout.Y)
+                or nameof(SourceRectLayout.Width)
+                or nameof(SourceRectLayout.Height)
         && field.XmlElement.Parent?.Name.LocalName
             is nameof(StrategyAdvisorTheme.ProtocolSourceLayout)
                 or nameof(StrategyAdvisorTheme.DroidSourceLayout)
@@ -1588,7 +1592,8 @@ internal static class ContentEditorContentSections
                 "Finder layouts and artwork for systems, fleets, ships, troops, officers, and special forces.",
             GalacticInformationDisplayCategory => "Artwork for galaxy map filters.",
             "Advisor" => "Advisor animations, reports, objectives, and briefing artwork.",
-            "Window title bars" => "Title bar artwork for active and inactive windows.",
+            "Window title bars" =>
+                "Choose active and inactive artwork. Position and size are set in each window.",
             "Default backgrounds" =>
                 "The default officer, capital-ship, and starfighter backgrounds used when a unit does not provide an override.",
             _ => "Interface artwork outside the previews.",

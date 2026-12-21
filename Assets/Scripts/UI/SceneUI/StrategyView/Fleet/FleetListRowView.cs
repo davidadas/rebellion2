@@ -204,8 +204,8 @@ public sealed class FleetListRowView : MonoBehaviour, IStrategyStatusDoubleClick
             texture,
             iconRect.x + (offset?.X ?? 0),
             iconRect.y + (offset?.Y ?? 0),
-            size.x,
-            size.y
+            offset?.Width is > 0 ? offset.Width.Value : size.x,
+            offset?.Height is > 0 ? offset.Height.Value : size.y
         );
     }
 

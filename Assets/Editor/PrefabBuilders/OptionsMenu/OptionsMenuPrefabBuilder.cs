@@ -322,9 +322,7 @@ public static class OptionsMenuPrefabBuilder
         const int infoSize = 16;
         Image detailsIcon = CreateChildLayer("ModDetailsIcon", rowTemplate.Trailing)
             .gameObject.AddComponent<Image>();
-        detailsIcon.sprite =
-            AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Art/ContentEditor/Information.png")
-            ?? throw new FileNotFoundException("The information icon is missing.");
+        detailsIcon.sprite = MenuPrefabBuilder.LoadInformationIcon();
         detailsIcon.preserveAspect = true;
         SetSourceRect(
             detailsIcon.rectTransform,

@@ -439,7 +439,7 @@ internal static class ContentEditorControlBuilder
         target.canvasRenderer.cullTransparentMesh = false;
         Rect(target.rectTransform, 0, 0, 24, 24);
         Image icon = Surface("Glyph", target.transform, ContentEditorColorRole.Muted);
-        icon.sprite = LoadIcon("Information");
+        icon.sprite = MenuPrefabBuilder.LoadInformationIcon();
         icon.preserveAspect = true;
         Stretch(icon.rectTransform);
         HelpTooltipView help = target.gameObject.AddComponent<HelpTooltipView>();

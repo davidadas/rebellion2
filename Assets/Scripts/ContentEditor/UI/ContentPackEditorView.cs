@@ -665,6 +665,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         }
         form.AddMessageRequested += ShowAddMessageMenu;
         form.AddShipComponentMenuRequested += ShowAddShipComponentMenu;
+        form.ArtworkMenuRequested += ShowMenu;
         form.WeaponPreviewSoundRequested += PlayWeaponPreviewAudio;
         form.ModelSectionRequested += ShowModelSection;
         form.MissionReportOverrideRequested += ForwardMissionReportOverride;
@@ -772,6 +773,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             form.LayoutChanged -= HandleFieldAreaResize;
             form.AddMessageRequested -= ShowAddMessageMenu;
             form.AddShipComponentMenuRequested -= ShowAddShipComponentMenu;
+            form.ArtworkMenuRequested -= ShowMenu;
             form.WeaponPreviewSoundRequested -= PlayWeaponPreviewAudio;
             form.ModelSectionRequested -= ShowModelSection;
             form.MissionReportOverrideRequested -= ForwardMissionReportOverride;

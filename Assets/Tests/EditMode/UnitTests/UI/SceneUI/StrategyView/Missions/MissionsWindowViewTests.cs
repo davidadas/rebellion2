@@ -440,8 +440,10 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Missions
         {
             int pressedIndex = -1;
             int releasedIndex = -1;
+            int droppedIndex = -1;
             PointerEventData pressedEvent = null;
             PointerEventData releasedEvent = null;
+            PointerEventData droppedEvent = null;
             _view.ParticipantPressed += (_, index, eventData) =>
             {
                 pressedIndex = index;
@@ -451,6 +453,11 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Missions
             {
                 releasedIndex = index;
                 releasedEvent = eventData;
+            };
+            _view.ParticipantDropped += (_, index, eventData) =>
+            {
+                droppedIndex = index;
+                droppedEvent = eventData;
             };
             _view.Render(
                 CreateRenderData(
@@ -469,11 +476,14 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Missions
             UIPointerGestureRelay relay = row.GetComponent<UIPointerGestureRelay>();
             relay.OnPointerDown(eventData);
             relay.OnPointerClick(eventData);
+            relay.OnDrop(eventData);
 
             Assert.AreEqual(1, pressedIndex);
             Assert.AreSame(eventData, pressedEvent);
             Assert.AreEqual(1, releasedIndex);
             Assert.AreSame(eventData, releasedEvent);
+            Assert.AreEqual(1, droppedIndex);
+            Assert.AreSame(eventData, droppedEvent);
         }
 
         [Test]

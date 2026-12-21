@@ -1184,8 +1184,9 @@ namespace Rebellion.Multiplayer
         /// <param name="enabled">Whether the game should run without focus.</param>
         public static void ApplyBackgroundPreference(bool enabled)
         {
-            if (Instance != null && Instance._backgroundOwned)
-                Instance._previousRunInBackground = enabled;
+            MultiplayerCoordinator instance = Instance;
+            if (instance?._backgroundOwned == true)
+                instance._previousRunInBackground = enabled;
             else
                 Application.runInBackground = enabled;
         }

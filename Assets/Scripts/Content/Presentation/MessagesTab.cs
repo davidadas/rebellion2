@@ -1,3 +1,5 @@
+using Rebellion.Util.Serialization;
+
 /// <summary>
 /// Identifies a semantic tab in the authored Messages window order.
 /// </summary>
@@ -11,6 +13,9 @@ public enum MessagesTab
     Manufacturing = 5,
     Defense = 6,
     Conflict = 7,
+
+    [PersistableReadAlias("Chat", Deprecated = true)]
     Story = 8,
+
     Advice = 9,
 }
