@@ -145,6 +145,7 @@ public static class ContentPackEditorBuild
             NamedBuildTarget.Standalone
         );
         bool originalResizableWindow = PlayerSettings.resizableWindow;
+        bool originalRunInBackground = PlayerSettings.runInBackground;
         FullScreenMode originalFullScreenMode = PlayerSettings.fullScreenMode;
         int originalScreenWidth = PlayerSettings.defaultScreenWidth;
         int originalScreenHeight = PlayerSettings.defaultScreenHeight;
@@ -157,6 +158,7 @@ public static class ContentPackEditorBuild
                 originalIdentifier + ".editor"
             );
             PlayerSettings.resizableWindow = true;
+            PlayerSettings.runInBackground = true;
             PlayerSettings.fullScreenMode = FullScreenMode.Windowed;
             PlayerSettings.defaultScreenWidth = 1280;
             PlayerSettings.defaultScreenHeight = 720;
@@ -184,6 +186,7 @@ public static class ContentPackEditorBuild
                 originalIdentifier
             );
             PlayerSettings.resizableWindow = originalResizableWindow;
+            PlayerSettings.runInBackground = originalRunInBackground;
             PlayerSettings.fullScreenMode = originalFullScreenMode;
             PlayerSettings.defaultScreenWidth = originalScreenWidth;
             PlayerSettings.defaultScreenHeight = originalScreenHeight;

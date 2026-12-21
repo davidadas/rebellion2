@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Rebellion.Multiplayer;
 using Rebellion.Util.IO;
 using Rebellion.Util.Logging;
 using UnityEngine;
@@ -844,6 +845,7 @@ public sealed class UserSettingsManager
         Settings ??= CreateDefaults();
         Settings.Normalize();
 
+        MultiplayerCoordinator.ApplyBackgroundPreference(Settings.Gameplay.RunInBackground);
         _audioManager?.ApplySettings(Settings.Audio);
         _inputManager?.LoadBindingOverrides(Settings.Input.BindingOverridesJson);
         _displayManager.Apply(Settings.Video);
@@ -858,6 +860,15 @@ public sealed class UserSettingsManager
     {
         Settings ??= CreateDefaults();
         CaptureRuntimeSettings();
+        SaveToDisk(Settings);
+    }
+
+    /// <summary>
+    /// Writes the active settings without sampling temporary runtime previews.
+    /// </summary>
+    internal void SaveActiveSettings()
+    {
+        Settings ??= CreateDefaults();
         SaveToDisk(Settings);
     }
 
