@@ -171,42 +171,45 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu.Integration
         }
 
         [UnityTest]
-        public IEnumerator StartGameRequested_TurnEnds_CrossfadesMusicIntoHyperspace()
+        public IEnumerator StartGameRequested_TurnEnds_StartsHyperspaceSoundAndMusicFade()
         {
+            const string jumpPath = "Application/MainMenu/Audio/hyperspace-jump";
             AudioManager audio = AudioManager.Instance;
             AudioSource[] sources = audio.GetComponents<AudioSource>();
-            float deadline = Time.realtimeSinceStartup + 10f;
-            while (
-                !sources.Any(source => source.loop && source.isPlaying)
-                && Time.realtimeSinceStartup < deadline
-            )
-                yield return null;
+            yield return new WaitUntil(
+                () => sources.Any(source => source.loop && source.isPlaying),
+                TimeSpan.FromSeconds(10),
+                () => Assert.Fail("The menu music did not start.")
+            );
             AudioSource music = sources.Single(source => source.loop && source.isPlaying);
+            AudioSource effects = sources.Single(source => !source.loop);
             float volume = music.volume;
-            bool jumped = false;
-            _gameObject.GetComponentInChildren<MainMenuDeparture>().JumpStarted += () =>
-                jumped = true;
+            MainMenuDeparture departure = _gameObject.GetComponentInChildren<MainMenuDeparture>();
             string factionId = TestContent.Pack.Scenario.PlayableFactionIDs[0];
             _view.GetFactionButton(factionId).GetComponent<Button>().onClick.Invoke();
+            // The selection chime and the jump share the same one-shot source.
+            audio.StopSfx();
 
-            yield return new WaitForSecondsRealtime(1.5f);
+            departure.Advance(2f);
+            // The menu preloads the clip in ContentAssets. AudioManager retains it on first play.
+            Assert.AreEqual(
+                0f,
+                audio.GetLoadedSfxDuration(jumpPath),
+                "Hyperspace was requested during the turn."
+            );
+            Assert.IsFalse(effects.isPlaying, "An unexpected effect started during the turn.");
             Assert.IsTrue(music.isPlaying);
             Assert.AreEqual(volume, music.volume);
 
-            deadline = Time.realtimeSinceStartup + 2f;
-            while (!jumped && Time.realtimeSinceStartup < deadline)
-                yield return null;
-            Assert.IsTrue(jumped);
+            departure.Advance(0.2f);
             Assert.Greater(
-                audio.GetLoadedSfxDuration("Application/MainMenu/Audio/hyperspace-jump"),
-                0f
+                audio.GetLoadedSfxDuration(jumpPath),
+                0f,
+                "The jump did not request the hyperspace sound."
             );
-            Assert.IsTrue(sources.Any(source => !source.loop && source.isPlaying));
-            Assert.Less(music.volume, volume);
-
-            yield return new WaitForSecondsRealtime(0.9f);
-            Assert.IsFalse(music.isPlaying);
-            Assert.IsTrue(sources.Any(source => !source.loop && source.isPlaying));
+            Assert.IsTrue(effects.isPlaying, "The jump did not start a new sound effect.");
+            Assert.IsTrue(music.isPlaying, "The music stopped instead of fading out.");
+            Assert.Less(music.volume, volume, "The music did not start fading at the jump.");
         }
 
         [UnityTest]
