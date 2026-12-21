@@ -793,7 +793,11 @@ public sealed class GameFlowController : MonoBehaviour
                     "The generated strategy scene has no victory screen."
                 );
 
-            VictorySummary summary = VictorySummary.Capture(activeSession.Game, campaignResult);
+            VictorySummary summary = VictorySummary.Capture(
+                activeSession.Game,
+                campaignResult,
+                bootstrap.GetContentPack().Definition
+            );
             string artworkPath =
                 themeLibrary?.TryGetTheme(player.InstanceID, out FactionTheme theme) == true
                     ? theme.VictoryScreenBackgroundImagePath

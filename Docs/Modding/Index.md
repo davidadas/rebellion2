@@ -270,8 +270,11 @@ save lists, and custom game presets.
 
 Use a faction's **Default backgrounds > Victory screen** image to replace the built-in
 victory summary background. A 16:9 image is recommended; leave the field empty to use
-the placeholder. The summary counts completed facilities on intact owned planets and
-shows officers currently held captive, rather than lifetime capture totals.
+the placeholder. The heading identifies the winning faction ("Rebel Victory" or
+"Imperial Victory" for the standard factions), and the first row names the selected
+base game pack, not its active mods. The summary counts completed facilities on
+intact owned planets and shows officers currently held captive, rather than lifetime
+capture totals.
 See the [example victory screen](../Assets/victory-screen-mockup.png) for a mockup
 with fictional statistics.
 

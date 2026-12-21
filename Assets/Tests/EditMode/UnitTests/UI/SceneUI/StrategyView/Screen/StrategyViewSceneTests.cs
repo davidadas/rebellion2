@@ -79,8 +79,15 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Screen
             }
         }
 
-        [Test]
-        public void AuthoredPrefab_VictoryScreen_RendersAndContinues()
+        [TestCase("Alliance", "Rebel Victory")]
+        [TestCase("Empire", "Imperial Victory")]
+        [TestCase("Rebel Alliance", "Rebel Victory")]
+        [TestCase("Galactic Empire", "Imperial Victory")]
+        [TestCase("Custom Faction", "Custom Faction Victory")]
+        public void AuthoredPrefab_VictoryScreen_RendersAndContinues(
+            string factionName,
+            string expectedTitle
+        )
         {
             GameObject prefabRoot = PrefabUtility.LoadPrefabContents(_prefabPath);
             try
@@ -100,12 +107,17 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Screen
                 Assert.IsNotNull(background.texture);
                 Texture placeholder = background.texture;
                 UIComponentTestHelper.InvokeLifecycle(view, "Awake");
-                Faction winner = new Faction { InstanceID = "winner", DisplayName = "Alliance" };
+                Faction winner = new Faction { InstanceID = "winner", DisplayName = factionName };
                 GameRoot game = new GameRoot();
                 game.GetFactions().Add(winner);
                 VictorySummary summary = VictorySummary.Capture(
                     game,
-                    new VictoryResult { Winner = winner, Tick = 42 }
+                    new VictoryResult { Winner = winner, Tick = 42 },
+                    new ContentPackDefinition
+                    {
+                        ID = "test-pack",
+                        DisplayName = "Fall of the Galaxy",
+                    }
                 );
                 int continued = 0;
 
@@ -114,7 +126,15 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Screen
                 Assert.IsTrue(view.gameObject.activeSelf);
                 Assert.AreSame(Texture2D.whiteTexture, background.texture);
                 Assert.AreEqual(
-                    "Alliance",
+                    expectedTitle,
+                    view.transform.Find("SummaryPanel/Title").GetComponent<TextMeshProUGUI>().text
+                );
+                Assert.AreEqual(
+                    "Base game pack",
+                    view.transform.Find("SummaryPanel/Label0").GetComponent<TextMeshProUGUI>().text
+                );
+                Assert.AreEqual(
+                    "Fall of the Galaxy",
                     view.transform.Find("SummaryPanel/Value0").GetComponent<TextMeshProUGUI>().text
                 );
                 Assert.AreEqual(

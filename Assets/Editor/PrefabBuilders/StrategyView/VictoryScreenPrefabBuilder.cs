@@ -46,7 +46,7 @@ internal static class VictoryScreenPrefabBuilder
 
         string[] captions =
         {
-            "Faction",
+            "Base game pack",
             "Galaxy size",
             "Difficulty",
             "Day of victory",
@@ -88,6 +88,7 @@ internal static class VictoryScreenPrefabBuilder
         buttonText.characterSpacing = 2;
 
         Assign(view, "background", background);
+        Assign(view, "title", title);
         SerializedObject serializedView = new SerializedObject(view);
         SerializedProperty valueFields = serializedView.FindProperty("values");
         if (valueFields == null)

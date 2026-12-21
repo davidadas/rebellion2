@@ -14,6 +14,9 @@ public sealed class VictoryScreenView : MonoBehaviour
     private RawImage background;
 
     [SerializeField]
+    private TextMeshProUGUI title;
+
+    [SerializeField]
     private TextMeshProUGUI[] values;
 
     [SerializeField]
@@ -26,6 +29,7 @@ public sealed class VictoryScreenView : MonoBehaviour
     {
         if (
             background == null
+            || title == null
             || values == null
             || values.Length != 10
             || Array.Exists(values, value => value == null)
@@ -51,12 +55,18 @@ public sealed class VictoryScreenView : MonoBehaviour
         onContinue = completed ?? throw new ArgumentNullException(nameof(completed));
         gameObject.SetActive(true);
         background.texture = artwork != null ? artwork : placeholder;
+        title.text = summary.Faction switch
+        {
+            "Alliance" or "Rebel Alliance" => "Rebel Victory",
+            "Empire" or "Galactic Empire" => "Imperial Victory",
+            _ => summary.Faction + " Victory",
+        };
         string difficulty = summary.Difficulty.ToString();
         if (summary.IsCustomGame)
             difficulty += " (Custom)";
         string[] entries =
         {
-            summary.Faction,
+            summary.GamePack,
             summary.GalaxySize.ToString(),
             difficulty,
             summary.Day.ToString("N0", CultureInfo.CurrentCulture),

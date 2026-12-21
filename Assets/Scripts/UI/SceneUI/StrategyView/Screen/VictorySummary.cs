@@ -12,6 +12,7 @@ using Rebellion.Game.Units;
 internal sealed class VictorySummary
 {
     public string Faction { get; private set; }
+    public string GamePack { get; private set; }
     public GameSize GalaxySize { get; private set; }
     public GameDifficulty Difficulty { get; private set; }
     public bool IsCustomGame { get; private set; }
@@ -24,12 +25,18 @@ internal sealed class VictorySummary
     public int FriendlyCaptives { get; private set; }
     public int OpposingCaptives { get; private set; }
 
-    public static VictorySummary Capture(GameRoot game, VictoryResult result)
+    public static VictorySummary Capture(
+        GameRoot game,
+        VictoryResult result,
+        ContentPackDefinition pack
+    )
     {
         if (game == null)
             throw new ArgumentNullException(nameof(game));
         if (result?.Winner == null)
             throw new ArgumentException("A victory must have a winner.", nameof(result));
+        if (pack == null)
+            throw new ArgumentNullException(nameof(pack));
 
         Faction winner = result.Winner;
         Planet[] planets = winner
@@ -59,6 +66,7 @@ internal sealed class VictorySummary
         return new VictorySummary
         {
             Faction = winner.GetDisplayName(),
+            GamePack = string.IsNullOrWhiteSpace(pack.DisplayName) ? pack.ID : pack.DisplayName,
             GalaxySize = settings.GalaxySize,
             Difficulty = settings.Difficulty,
             IsCustomGame = settings.IsCustomGame,

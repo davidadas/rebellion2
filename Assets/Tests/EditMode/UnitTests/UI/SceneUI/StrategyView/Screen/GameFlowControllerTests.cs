@@ -123,8 +123,13 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Screen
             Assert.AreEqual("alliance-defeat", path);
         }
 
-        [Test]
-        public void VictorySummary_CapturesOwnedFinishedFacilitiesAndCurrentCaptives()
+        [TestCase("Fall of the Galaxy", "Fall of the Galaxy")]
+        [TestCase(null, "test-pack")]
+        [TestCase(" ", "test-pack")]
+        public void VictorySummary_CapturesOwnedFinishedFacilitiesAndCurrentCaptives(
+            string packName,
+            string expectedPackName
+        )
         {
             GameRoot game = new GameRoot();
             game.Summary.GalaxySize = GameSize.Small;
@@ -174,10 +179,12 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Screen
 
             VictorySummary summary = VictorySummary.Capture(
                 game,
-                new VictoryResult { Winner = player, Tick = 42 }
+                new VictoryResult { Winner = player, Tick = 42 },
+                new ContentPackDefinition { ID = "test-pack", DisplayName = packName }
             );
 
             Assert.AreEqual("Alliance", summary.Faction);
+            Assert.AreEqual(expectedPackName, summary.GamePack);
             Assert.AreEqual(GameSize.Small, summary.GalaxySize);
             Assert.AreEqual(GameDifficulty.Hard, summary.Difficulty);
             Assert.IsTrue(summary.IsCustomGame);
