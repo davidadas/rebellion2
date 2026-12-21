@@ -2140,7 +2140,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                     viewport.InverseTransformPoint(slot.position) + new Vector3(80, -50, 0)
                 )
             );
-            Assert.IsNotNull(viewport.Find("Cockpit"));
+            Assert.IsNotNull(viewport.Find("Cockpit/GalaxySizeLever/Handle"));
             Assert.AreEqual(
                 2,
                 view.GetComponentsInChildren<ContentEditorFieldView>()
@@ -2438,31 +2438,119 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
-        public void Render_MainMenuExitArtwork_ExposesStaticAnimatedAndPressedArtwork()
+        public void Render_DefaultExit_ShowsOnlyThe3DLever()
         {
-            ContentEditorNavigation navigation = new();
-            navigation.Render(project.GetCatalogs());
-            SelectPage(navigation.Find(ContentEditorMainMenuSettings.PageKey));
+            SelectMainMenu();
+            ContentEditorFieldView field = ExitImageFields().Single();
 
-            ContentPackEditorField[] images = view.GetComponentsInChildren<ContentEditorFieldView>()
-                .Select(control => control.Field)
-                .Where(field =>
-                    field?.MediaType == ContentPackEditorMediaType.Image
-                    && (string)field.Container.Attribute("ID") == "ExitButton"
+            Assert.AreEqual(nameof(MainMenuControlLayout.ImagePath), field.Field.MemberName);
+            Assert.AreEqual(
+                "3D lever",
+                field
+                    .GetComponentsInChildren<TMP_Text>()
+                    .Single(label => label.name == "SelectedMedia")
+                    .text
+            );
+        }
+
+        [TestCase("Image...", nameof(MainMenuControlLayout.ImagePath))]
+        [TestCase("Animation sheet...", nameof(MainMenuControlLayout.AnimationImagePath))]
+        public void Render_ExitPicker_ImportsTheChosenReplacement(string choice, string member)
+        {
+            SelectMainMenu();
+            ContentPackEditorField requested = null;
+            view.ImportRequested += field => requested = field;
+
+            ChooseExitArtwork(choice);
+
+            Assert.AreEqual(member, requested.MemberName);
+            Assert.AreEqual("ExitButton", (string)requested.Container.Attribute("ID"));
+        }
+
+        [TestCase("Image...", "Animation sheet...")]
+        [TestCase("Animation sheet...", "Image...")]
+        public void Render_ExitArtworkTypeChanged_KeepsPressedImageAndSupportsUndo(
+            string initial,
+            string replacement
+        )
+        {
+            const string image = "Application/MainMenu/UI/ui_mainmenu_multiplayer_icon";
+            const string animation = "Application/MainMenu/UI/ui_mainmenu_exit_animation";
+            const string pressed = "Application/MainMenu/UI/ui_mainmenu_exit_pressed";
+            SelectMainMenu();
+            view.ImportRequested += field =>
+                project.SetField(
+                    field,
+                    field.MemberName == "AnimationImagePath" ? animation : image
+                );
+            ChooseExitArtwork(initial);
+            SelectMainMenu();
+            project.SetField(
+                ExitImageFields().Single(item => item.Field.MemberName == "PressedImagePath").Field,
+                pressed
+            );
+            SelectMainMenu();
+
+            ChooseExitArtwork(replacement);
+            SelectMainMenu();
+
+            MainMenuControlLayout exit = project.Definition.MainMenuLayout.FindControl(
+                "ExitButton"
+            );
+            Assert.AreEqual(replacement == "Image..." ? image : null, exit.ImagePath);
+            Assert.AreEqual(
+                replacement == "Animation sheet..." ? animation : null,
+                exit.AnimationImagePath
+            );
+            Assert.AreEqual(pressed, exit.PressedImagePath);
+            CollectionAssert.AreEquivalent(
+                new[] { replacement == "Image..." ? image : animation, pressed },
+                ExitImageFields().Select(item => item.Field.Value)
+            );
+            Assert.IsTrue(project.Undo());
+            SelectMainMenu();
+            exit = project.Definition.MainMenuLayout.FindControl("ExitButton");
+            Assert.AreEqual(initial == "Image..." ? image : null, exit.ImagePath);
+            Assert.AreEqual(
+                initial == "Animation sheet..." ? animation : null,
+                exit.AnimationImagePath
+            );
+            CollectionAssert.AreEquivalent(
+                new[] { initial == "Image..." ? image : animation, pressed },
+                ExitImageFields().Select(item => item.Field.Value)
+            );
+        }
+
+        [Test]
+        public void Render_ExitOverrides_RestoresTheLeverInOneUndoableEdit()
+        {
+            SelectMainMenu();
+            project.SetField(
+                ExitImageFields().Single().Field,
+                "Application/MainMenu/UI/ui_mainmenu_multiplayer_icon"
+            );
+            SelectMainMenu();
+            ContentPackEditorField pressed = ExitImageFields()
+                .Single(item =>
+                    item.Field.MemberName == nameof(MainMenuControlLayout.PressedImagePath)
                 )
-                .ToArray();
+                .Field;
+            project.SetField(pressed, "Application/MainMenu/UI/ui_mainmenu_exit_pressed");
+            SelectMainMenu();
 
+            ChooseExitArtwork("Use 3D lever");
+            SelectMainMenu();
+
+            Assert.IsEmpty(ExitImageFields().Single().Field.Value);
+            Assert.IsTrue(project.Undo());
+            SelectMainMenu();
             CollectionAssert.AreEquivalent(
                 new[]
                 {
-                    nameof(MainMenuControlLayout.ImagePath),
-                    nameof(MainMenuControlLayout.AnimationImagePath),
-                    nameof(MainMenuControlLayout.PressedImagePath),
+                    "Application/MainMenu/UI/ui_mainmenu_multiplayer_icon",
+                    "Application/MainMenu/UI/ui_mainmenu_exit_pressed",
                 },
-                images.Select(field => field.MemberName)
-            );
-            Assert.IsFalse(
-                images.Single(field => field.MemberName == "AnimationImagePath").IsMediaDirectory
+                ExitImageFields().Select(item => item.Field.Value)
             );
         }
 
@@ -2485,23 +2573,49 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
-        public void Render_MainMenuDefaultLeverArtwork_ShowsBothBuiltInTextures()
+        public void Render_DefaultExit_UsesTheMountedHandleForItsThumbnail()
         {
-            ContentEditorNavigation navigation = new();
-            navigation.Render(project.GetCatalogs());
-            SelectPage(navigation.Find(ContentEditorMainMenuSettings.PageKey));
+            SelectMainMenu();
+            ContentEditorMainMenuPreview preview =
+                view.GetComponentInChildren<ContentEditorMainMenuPreview>();
+            RawImage handle = preview
+                .EditableControls.Single(item => item.ID == "ExitButton")
+                .Target.Find("ExitPlate/Handle")
+                .GetComponent<RawImage>();
+            RawImage thumbnail = MenuThumbnail("ExitButton").GetComponent<RawImage>();
 
-            Texture[] thumbnails = view.GetComponentsInChildren<RawImage>()
-                .Select(image => image.texture)
-                .ToArray();
-            CollectionAssert.Contains(
-                thumbnails,
-                assets.GetTexture("Application/MainMenu/UI/ui_mainmenu_exit_animation")
+            Assert.IsInstanceOf<RenderTexture>(handle.texture);
+            Assert.AreSame(handle.texture, thumbnail.texture);
+            Assert.AreEqual(handle.uvRect, thumbnail.uvRect);
+        }
+
+        [Test]
+        public void Render_DefaultExitThumbnail_OffersBothReplacementTypes()
+        {
+            SelectMainMenu();
+            ContentEditorMenuCommand[] choices = null;
+            view.ArtworkMenuRequested += (_, commands) => choices = commands;
+
+            MenuThumbnail("ExitButton")
+                .OnPointerClick(new PointerEventData(null) { clickCount = 2 });
+
+            CollectionAssert.AreEqual(
+                new[] { "Image...", "Animation sheet..." },
+                choices.Select(item => item.Text)
             );
-            CollectionAssert.Contains(
-                thumbnails,
-                assets.GetTexture("Application/MainMenu/UI/ui_mainmenu_exit_pressed")
-            );
+        }
+
+        [Test]
+        public void Render_MainMenuMultiplayerThumbnail_OpensImageImportDirectly()
+        {
+            SelectMainMenu();
+            ContentPackEditorField requested = null;
+            view.ImportRequested += field => requested = field;
+            ContentEditorArtworkEditTarget thumbnail = MenuThumbnail("MultiplayerButton");
+
+            thumbnail.OnPointerClick(new PointerEventData(null) { clickCount = 2 });
+
+            Assert.AreSame(thumbnail.Field, requested);
         }
 
         [Test]
@@ -2651,19 +2765,25 @@ namespace Rebellion.Tests.ContentEditor.UI
                         .Any(label => label.name == "Label" && label.text == "Disabled missions")
                 );
             Assert.IsNull(control.GetComponentInChildren<TMP_InputField>());
-            UICheckboxView checkbox = control
-                .GetComponentsInChildren<UICheckboxView>()
-                .Single(choice =>
-                    choice.GetComponentsInChildren<TMP_Text>().Any(text => text.text == "Diplomacy")
-                );
+            var options = control.GetComponentsInChildren<UICheckboxView>();
+            UICheckboxView checkbox = options.Single(choice =>
+                choice.GetComponentInChildren<TMP_Text>().text == "Diplomacy"
+            );
             ContentPackEditorField field = page.Fields.Single(item =>
                 item.MemberName == "DisallowedMissionTypeIDs"
             );
             Assert.AreEqual(field.Values.Contains("Diplomacy"), checkbox.IsChecked);
-            Assert.AreEqual(
-                field.Choices.Count,
-                control.GetComponentsInChildren<UICheckboxView>().Length
-            );
+            Assert.AreEqual(field.Choices.Count, options.Length);
+            Canvas.ForceUpdateCanvases();
+            foreach (UICheckboxView option in options)
+            {
+                TMP_Text caption = option.GetComponentInChildren<TMP_Text>();
+                Assert.That(
+                    caption.rectTransform.rect.width,
+                    Is.GreaterThanOrEqualTo(caption.GetPreferredValues(caption.text).x),
+                    caption.text
+                );
+            }
             Assert.IsFalse(project.IsDirty);
         }
 
@@ -2692,6 +2812,79 @@ namespace Rebellion.Tests.ContentEditor.UI
             );
         }
 
+        [TestCase(420)]
+        [TestCase(800)]
+        [TestCase(1700)]
+        public void Render_FactionIcon_KeepsActionsBesideTheIconAndFileName(int width)
+        {
+            ((RectTransform)view.transform).sizeDelta = new Vector2(width, 900);
+            Canvas.ForceUpdateCanvases();
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            ContentEditorTreeNode page = navigation.Find("factions/Alliance");
+            ContentPackEditorField icon = page.Fields.Single(field =>
+                field.MemberName == nameof(ContentFactionDefinition.EditorIconImagePath)
+            );
+            project.SetField(icon, "Pack/Factions/Alliance/faction-icon");
+            SelectPage(page);
+            Canvas.ForceUpdateCanvases();
+
+            RectTransform row = (RectTransform)
+                view.GetComponentsInChildren<ContentEditorFieldView>()
+                    .Single(field => field.Field.MemberName == icon.MemberName)
+                    .transform;
+            RectInt preview = UILayout.GetSourceRect((RectTransform)row.Find("Preview"));
+            RectInt change = UILayout.GetSourceRect((RectTransform)row.Find("Import"));
+            RectInt file = UILayout.GetSourceRect((RectTransform)row.Find("SelectedMedia"));
+            Assert.That(preview.xMin, Is.LessThanOrEqualTo(144));
+            Assert.That(change.xMin - preview.xMax, Is.InRange(4, 12));
+            Assert.That(change.xMax, Is.LessThanOrEqualTo(row.rect.width));
+            Assert.That(file.yMax, Is.LessThanOrEqualTo(row.rect.height));
+            Assert.That(file.Overlaps(change), Is.False);
+            Assert.That(file.Overlaps(preview), Is.False);
+            if (width == 1700)
+                Assert.That(file.xMin - change.xMax, Is.InRange(4, 16));
+        }
+
+        [TestCase("Officer", "Audio")]
+        [TestCase("Officer", "Encyclopedia")]
+        [TestCase("GameGenerationConfig", "Support")]
+        [TestCase("Faction", "Ship names")]
+        [TestCase("Faction", "Messages")]
+        [TestCase("Faction", "Cutscenes")]
+        public void Render_InspectorSections_KeepFieldsInsidePaddedPanels(string kind, string tab)
+        {
+            if (kind == "Faction")
+            {
+                ContentEditorNavigation navigation = new();
+                navigation.Render(project.GetCatalogs());
+                SelectPage(navigation.Find("factions/Alliance"));
+            }
+            else
+                SelectRecord(
+                    project
+                        .GetCatalogs()
+                        .SelectMany(catalog => catalog.Records)
+                        .First(record => record.Kind == kind)
+                );
+            RenderSection(tab);
+            Canvas.ForceUpdateCanvases();
+            ScrollAreaView scroll = view.GetComponent<ScrollAreaLayout>().ScrollArea;
+            var fields = scroll.ContentRoot.GetComponentsInChildren<ContentEditorFieldView>();
+            Assert.That(fields, Is.Not.Empty);
+            foreach (var field in fields)
+            {
+                var card = field.transform.parent.GetComponent<ContentEditorCardView>();
+                Assert.That(card, Is.Not.Null, field.name);
+                Assert.That(card.transform.parent, Is.SameAs(scroll.ContentRoot));
+                Assert.That(
+                    card.RectTransform.rect.width,
+                    Is.EqualTo(scroll.ViewportWidth).Within(1)
+                );
+                AssertPaddedChild(card, (RectTransform)field.transform);
+            }
+        }
+
         [Test]
         public void Render_FactionIcon_PlacesPickerWithIdentityFields()
         {
@@ -2709,9 +2902,11 @@ namespace Rebellion.Tests.ContentEditor.UI
             ContentEditorFieldView headquarters = fields.Single(control =>
                 control.Field.MemberName == "HQInstanceID"
             );
-            RectInt iconBounds = UILayout.GetSourceRect((RectTransform)icon.transform);
+            var root = view.GetComponent<ScrollAreaLayout>().ScrollArea.ContentRoot;
+            RectInt iconBounds = UILayout.GetSourceRect((RectTransform)icon.transform, root);
             RectInt headquartersBounds = UILayout.GetSourceRect(
-                (RectTransform)headquarters.transform
+                (RectTransform)headquarters.transform,
+                root
             );
             Assert.That(iconBounds.yMax, Is.LessThan(headquartersBounds.yMin));
         }
@@ -2749,20 +2944,18 @@ namespace Rebellion.Tests.ContentEditor.UI
                 project.GetCatalogs().First(catalog => catalog.Name == "Officers").Records.First()
             );
             Canvas.ForceUpdateCanvases();
-            ContentEditorFieldView target = view.GetComponentsInChildren<ContentEditorFieldView>()
-                .OrderBy(field => ((RectTransform)field.transform).anchoredPosition.y)
+            RectTransform root = fields.ScrollArea.ContentRoot;
+            var target = view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Select(row =>
+                    (Row: row, Top: UILayout.GetSourceRect((RectTransform)row.transform, root).y)
+                )
+                .Where(candidate => candidate.Top > 120)
+                .OrderBy(candidate => candidate.Top)
                 .First();
-            RectTransform targetRect = (RectTransform)target.transform;
-            float expectedOffset = -targetRect.anchoredPosition.y;
-            Assert.Greater(expectedOffset, 0);
 
-            Assert.IsTrue(view.FocusField(target.Field));
+            Assert.IsTrue(view.FocusField(target.Row.Field));
 
-            Assert.AreEqual(
-                expectedOffset,
-                fields.ScrollArea.ContentRoot.anchoredPosition.y,
-                0.01f
-            );
+            Assert.AreEqual(target.Top, root.anchoredPosition.y, 0.01f);
         }
 
         [Test]
@@ -3407,15 +3600,20 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .GetCatalogs()
                 .SelectMany(catalog => catalog.Records)
                 .First(record => record.Kind == nameof(Starfighter));
-            ShipModel artwork = TestContent
-                .Pack.GameData.Starfighters.First(unit =>
-                    unit.Model?.LevelOfDetails is { Count: > 0 } levels
-                    && levels.All(level => level.SpritePaths != null)
-                )
-                .Model;
+            ShipModel artwork = new()
+            {
+                LevelOfDetails = new()
+                {
+                    new() { SpritePaths = new() { "Pack/near" } },
+                    new()
+                    {
+                        SpritePaths = new() { "Pack/far" },
+                        MaxScreenHeight = 0.15f,
+                    },
+                },
+            };
             XElement model = XElement.Parse(SerializationHelper.Serialize(artwork));
             model.Name = nameof(Starfighter.Model);
-            model.Element(nameof(ShipModel.ModelPath))?.Remove();
             fighter.Element.Elements(model.Name).Remove();
             fighter.Element.Add(model);
             SelectRecord(fighter);
@@ -4777,6 +4975,19 @@ namespace Rebellion.Tests.ContentEditor.UI
                     Is.LessThanOrEqualTo(caption.rectTransform.rect.width)
                 );
             }
+            Assert.That(
+                fields
+                    .Where(control => control.Field.MemberName != "Order")
+                    .Select(control =>
+                        ((RectTransform)control.GetComponentInChildren<TMP_InputField>().transform)
+                            .offsetMin
+                            .x
+                    )
+                    .Distinct()
+                    .Count(),
+                Is.EqualTo(1),
+                "Position and size inputs must share one label column."
+            );
             Assert.Throws<ArgumentException>(() =>
                 project.SetField(
                     fields.Single(control => control.Field.MemberName == "Width").Field,
@@ -8444,9 +8655,21 @@ namespace Rebellion.Tests.ContentEditor.UI
                 _ => { },
                 (_, _, _) => { }
             );
+            control.SetLayout(new Rect(0, 0, 340, 0), 0);
+            Canvas.ForceUpdateCanvases();
             MenuDropdown selector = control.GetComponentInChildren<MenuDropdown>();
             Assert.IsNotNull(selector);
             Assert.Greater(selector.options.Count, 1);
+            var preview = (RectTransform)control.transform.Find("Preview");
+            var chooser = (RectTransform)selector.transform;
+            Assert.That(
+                preview.rect.yMin + preview.localPosition.y,
+                Is.EqualTo(chooser.rect.yMin + chooser.localPosition.y).Within(1)
+            );
+            Assert.That(
+                preview.rect.xMin + preview.localPosition.x,
+                Is.GreaterThan(chooser.rect.xMax + chooser.localPosition.x)
+            );
             selector.value = 1;
             Assert.AreEqual(original, field.Value);
             Assert.IsFalse(project.IsDirty);
@@ -8572,6 +8795,10 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .GetComponentsInChildren<RawImage>()
                 .Single(item => item.name == "Frame")
                 .rectTransform;
+            Assert.That(
+                frame.TransformPoint(frame.rect.max).x,
+                Is.LessThan(label.TransformPoint(label.rect.min).x)
+            );
             Assert.That(
                 frame.TransformPoint(frame.rect.center).y,
                 Is.EqualTo(label.TransformPoint(label.rect.center).y).Within(0.5)
@@ -8782,6 +9009,76 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.AreEqual("InvalidKind", building.GetField("BuildingType").Value);
         }
 
+        [TestCase("Faction", 2088)]
+        [TestCase("Officer", 1650)]
+        [TestCase("CapitalShip", 2088)]
+        [TestCase("Starfighter", 1650)]
+        public void Render_GeneralSections_KeepFieldsInsideBothColumnsWhenResized(
+            string kind,
+            int width
+        )
+        {
+            if (kind == "Faction")
+            {
+                ContentEditorNavigation navigation = new();
+                navigation.Render(project.GetCatalogs());
+                SelectPage(navigation.Find("factions/Alliance"));
+            }
+            else
+                SelectRecord(
+                    project
+                        .GetCatalogs()
+                        .SelectMany(catalog => catalog.Records)
+                        .First(record => record.Kind == kind)
+                );
+
+            ScrollAreaView scroll = view.GetComponent<ScrollAreaLayout>().ScrollArea;
+            foreach (int size in new[] { width, 800, width })
+            {
+                ((RectTransform)view.transform).sizeDelta = new Vector2(size, 900);
+                Canvas.ForceUpdateCanvases();
+                RenderSection("General");
+                Canvas.ForceUpdateCanvases();
+                RectInt[] panels = scroll
+                    .ContentRoot.GetComponentsInChildren<ContentEditorCardView>()
+                    .Where(card => card.transform.parent == scroll.ContentRoot)
+                    .Select(card => UILayout.GetSourceRect(card.RectTransform))
+                    .ToArray();
+                Assert.That(
+                    panels.Select(panel => panel.x).Distinct().Count(),
+                    Is.EqualTo(size == width ? 2 : 1)
+                );
+                Assert.That(
+                    panels.Max(panel => panel.xMax),
+                    Is.EqualTo(scroll.ViewportWidth).Within(1)
+                );
+                for (int i = 0; i < panels.Length; i++)
+                for (int j = i + 1; j < panels.Length; j++)
+                    Assert.That(panels[i].Overlaps(panels[j]), Is.False);
+
+                var rows = scroll.ContentRoot.GetComponentsInChildren<ContentEditorFieldView>();
+                Assert.That(rows, Is.Not.Empty);
+                if (kind == "Officer")
+                {
+                    RectTransform Value(string member, string control) =>
+                        (RectTransform)
+                            rows.Single(row => row.Field.MemberName == member)
+                                .transform.Find(control);
+                    Assert.That(
+                        Value("OwnerInstanceID", "Choice").offsetMin.x,
+                        Is.EqualTo(Value("InstanceID", "Value").offsetMin.x)
+                    );
+                }
+                foreach (var row in rows)
+                {
+                    var card = row.transform.parent.GetComponent<ContentEditorCardView>();
+                    Assert.That(card, Is.Not.Null, row.name);
+                    Assert.That(card.transform.parent, Is.SameAs(scroll.ContentRoot));
+                    AssertPaddedChild(card, (RectTransform)row.transform);
+                }
+            }
+        }
+
         [TestCase("Faction")]
         [TestCase("CapitalShip")]
         [TestCase("Mission artwork")]
@@ -8810,10 +9107,9 @@ namespace Rebellion.Tests.ContentEditor.UI
 
             ScrollAreaView scroll = view.GetComponent<ScrollAreaLayout>().ScrollArea;
             RectInt[] panels = scroll
-                .ContentRoot.GetComponentsInChildren<RawImage>()
-                .Where(image => image.name.StartsWith("TableRow", StringComparison.Ordinal))
-                .Where(image => image.transform.parent == scroll.ContentRoot)
-                .Select(image => UILayout.GetSourceRect(image.rectTransform))
+                .ContentRoot.GetComponentsInChildren<ContentEditorCardView>()
+                .Where(card => card.transform.parent == scroll.ContentRoot)
+                .Select(card => UILayout.GetSourceRect(card.RectTransform))
                 .Where(rect => page != "Mission rules" || rect.x == 0)
                 .OrderBy(rect => rect.y)
                 .ToArray();
@@ -9069,28 +9365,36 @@ namespace Rebellion.Tests.ContentEditor.UI
             foreach (ContentEditorCardView card in cards)
             {
                 Assert.Greater(card.transform.childCount, 0, card.name);
-                float right = card.RectTransform.rect.width - ContentEditorCardView.ContentInset;
-                float bottom = card.RectTransform.rect.height - ContentEditorCardView.ContentInset;
                 foreach (
                     RectTransform child in card.GetComponentsInChildren<RectTransform>()
                         .Where(rect => rect.parent == card.transform && rect.gameObject.activeSelf)
                 )
-                {
-                    RectInt bounds = UILayout.GetSourceRect(child);
-                    Assert.GreaterOrEqual(
-                        bounds.xMin,
-                        ContentEditorCardView.ContentInset,
-                        card.name + "/" + child.name
-                    );
-                    Assert.LessOrEqual(bounds.xMax, right + 1, card.name + "/" + child.name);
-                    Assert.GreaterOrEqual(
-                        bounds.yMin,
-                        ContentEditorCardView.ContentInset,
-                        card.name + "/" + child.name
-                    );
-                    Assert.LessOrEqual(bounds.yMax, bottom + 1, card.name + "/" + child.name);
-                }
+                    AssertPaddedChild(card, child);
             }
+        }
+
+        /// <summary>
+        /// Checks the child's actual local edges against its owning card's content area.
+        /// </summary>
+        /// <param name="card">The visible inspector panel.</param>
+        /// <param name="child">A direct child of that panel.</param>
+        private static void AssertPaddedChild(ContentEditorCardView card, RectTransform child)
+        {
+            float right = card.RectTransform.rect.width - ContentEditorCardView.ContentInset;
+            float bottom = card.RectTransform.rect.height - ContentEditorCardView.ContentInset;
+            RectInt bounds = UILayout.GetSourceRect(child);
+            Assert.GreaterOrEqual(
+                bounds.xMin,
+                ContentEditorCardView.ContentInset,
+                card.name + "/" + child.name
+            );
+            Assert.LessOrEqual(bounds.xMax, right + 1, card.name + "/" + child.name);
+            Assert.GreaterOrEqual(
+                bounds.yMin,
+                ContentEditorCardView.ContentInset,
+                card.name + "/" + child.name
+            );
+            Assert.LessOrEqual(bounds.yMax, bottom + 1, card.name + "/" + child.name);
         }
 
         [Test]
@@ -9102,11 +9406,16 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .First(record => record.Kind == "Officer");
             SelectRecord(unit);
             RenderSection("Artwork");
-            Assert.IsNotEmpty(view.GetComponentsInChildren<ContentEditorCardView>());
+            string[] artworkCards = view.GetComponentsInChildren<ContentEditorCardView>()
+                .Select(card => card.name)
+                .ToArray();
+            Assert.IsNotEmpty(artworkCards);
 
             RenderSection("General");
 
-            Assert.IsEmpty(view.GetComponentsInChildren<ContentEditorCardView>());
+            var cards = view.GetComponentsInChildren<ContentEditorCardView>();
+            Assert.IsNotEmpty(cards);
+            Assert.IsEmpty(cards.Select(card => card.name).Intersect(artworkCards));
         }
 
         [Test]
@@ -13237,6 +13546,58 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .BuildSelection(record, null, null, "General")
                 .Section;
             RenderForm();
+        }
+
+        /// <summary>
+        /// Opens the main menu inspector against the current working manifest.
+        /// </summary>
+        private void SelectMainMenu()
+        {
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(navigation.Find(ContentEditorMainMenuSettings.PageKey));
+        }
+
+        /// <summary>
+        /// Locates an inline image thumbnail outside the cockpit preview.
+        /// </summary>
+        /// <param name="id">The menu control to inspect.</param>
+        /// <returns>The target bound to the control's main image.</returns>
+        private ContentEditorArtworkEditTarget MenuThumbnail(string id) =>
+            view.GetComponentsInChildren<ContentEditorArtworkEditTarget>()
+                .Single(item =>
+                    item.Field?.MemberName == nameof(MainMenuControlLayout.ImagePath)
+                    && (string)item.Field.Container.Attribute("ID") == id
+                    && item.transform.parent.name != id
+                );
+
+        /// <summary>
+        /// Finds the image fields currently shown for Exit.
+        /// </summary>
+        /// <returns>The visible Exit artwork fields.</returns>
+        private IEnumerable<ContentEditorFieldView> ExitImageFields() =>
+            view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Where(item =>
+                    item.Field?.MediaType == ContentPackEditorMediaType.Image
+                    && (string)item.Field.Container.Attribute("ID") == "ExitButton"
+                );
+
+        /// <summary>
+        /// Opens the Exit picker and executes one of its offered commands.
+        /// </summary>
+        /// <param name="choice">The caption of the command to execute.</param>
+        private void ChooseExitArtwork(string choice)
+        {
+            ContentEditorMenuCommand[] choices = null;
+            view.ArtworkMenuRequested += (_, commands) => choices = commands;
+            ExitImageFields()
+                .Single(item =>
+                    item.Field.MemberName != nameof(MainMenuControlLayout.PressedImagePath)
+                )
+                .GetComponentsInChildren<Button>()
+                .Single(button => button.name == "Import")
+                .onClick.Invoke();
+            choices.Single(command => command.Text == choice).Execute();
         }
 
         /// <summary>

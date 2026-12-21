@@ -519,6 +519,44 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         }
 
         [Test]
+        public void GameplayPage_RunInBackground_AppearsInGlobalSectionAndForwardsClicks()
+        {
+            UserGameplayOption? requested = null;
+            _view.GameplayToggleRequested += option => requested = option;
+            _view.Render(
+                CreateRenderDataForTab(
+                    OptionsMenuTab.Gameplay,
+                    gameplayStates: new Dictionary<UserGameplayOption, bool>
+                    {
+                        [UserGameplayOption.RunInBackground] = true,
+                    }
+                )
+            );
+
+            ScrollAreaView area = GetField<ScrollAreaView>("_gameplayScrollArea");
+            Transform header = area.ContentRoot.Find("GlobalHeader");
+            OptionsToggleRowView row = area
+                .ContentRoot.Find("GameplayRunInBackground")
+                .GetComponent<OptionsToggleRowView>();
+            RectInt headerBounds = UILayout.GetSourceRect((RectTransform)header, area.ContentRoot);
+            RectInt rowBounds = UILayout.GetSourceRect(
+                (RectTransform)row.transform,
+                area.ContentRoot
+            );
+            RectInt nextHeaderBounds = UILayout.GetSourceRect(
+                (RectTransform)area.ContentRoot.Find("SavingHeader"),
+                area.ContentRoot
+            );
+
+            Assert.AreEqual("GLOBAL", header.GetComponentInChildren<TextMeshProUGUI>().text);
+            Assert.LessOrEqual(headerBounds.yMax, rowBounds.y);
+            Assert.LessOrEqual(rowBounds.yMax, nextHeaderBounds.y);
+            Assert.AreEqual("ON", row.GetComponentsInChildren<TextMeshProUGUI>()[1].text);
+            row.GetComponentInChildren<Button>().onClick.Invoke();
+            Assert.AreEqual(UserGameplayOption.RunInBackground, requested);
+        }
+
+        [Test]
         public void Render_UserInterfaceTab_ShowsOnlyUserInterfacePage()
         {
             _view.Render(CreateRenderDataForTab(OptionsMenuTab.UserInterface));
@@ -1987,6 +2025,7 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         /// <param name="statusIsError">Whether the result represents an error.</param>
         /// <param name="inTacticalCombat">Whether a battle owns the Options window.</param>
         /// <param name="hasCodeApprovals">Whether the player has approvals to clear.</param>
+        /// <param name="gameplayStates">Gameplay option values to render.</param>
         /// <returns>The created render data for tab.</returns>
         private static OptionsMenuRenderData CreateRenderDataForTab(
             OptionsMenuTab activeTab,
@@ -2000,7 +2039,8 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
             string statusMessage = "",
             bool statusIsError = false,
             bool inTacticalCombat = false,
-            bool hasCodeApprovals = false
+            bool hasCodeApprovals = false,
+            Dictionary<UserGameplayOption, bool> gameplayStates = null
         )
         {
             return new OptionsMenuRenderData(
@@ -2018,6 +2058,7 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
                 true,
                 -1,
                 false,
+                gameplayStates: gameplayStates,
                 idleBarLocation: idleBarLocation,
                 gameLaunchSpeed: gameLaunchSpeed,
                 mods: mods,

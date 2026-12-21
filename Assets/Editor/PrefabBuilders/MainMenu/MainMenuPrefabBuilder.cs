@@ -30,6 +30,8 @@ public static class MainMenuPrefabBuilder
 
     // Prefab + authored-asset paths.
     private const string _prefabPath = "Assets/Prefabs/UI/MainMenu/MainMenuRoot.prefab";
+    private const string _cockpitPath = "Assets/Art/MainMenu/Cockpit/";
+    internal const string IconPreviewPath = _cockpitPath + "IconPreview.png";
     private const string _standardVictorySpriteAddress =
         "Application/MainMenu/UI/ui_mainmenu_hq_icon";
     private const string _victoryTextFontPath =
@@ -46,8 +48,7 @@ public static class MainMenuPrefabBuilder
     // Resource paths for the SFX cues authored on pointer event triggers.
     private const string _selectSfxPath = "Application/MainMenu/Audio/select";
     private const string _galaxySizeSelectSfxPath = "Application/MainMenu/Audio/galaxysize-select";
-    private const string _factionSelectSfxPath = "Application/MainMenu/Audio/faction-select";
-    private const string _exitSelectSfxPath = _factionSelectSfxPath;
+    private const string _exitSelectSfxPath = "Application/MainMenu/Audio/faction-select";
 
     private const float _medallionTurnDegreesPerSecond = 240f;
     private const float _difficultyTurnDegreesPerSecond = 180f;
@@ -63,14 +64,7 @@ public static class MainMenuPrefabBuilder
     private const string _multiplayerMaterialPath =
         "Assets/Prefabs/UI/MainMenu/MultiplayerAnimation.mat";
     private const string _planetPrefabPath = _planetAssetRoot + "/Planet.prefab";
-    private const string _terrestrialSurfaceMaterialPath =
-        _planetAssetRoot + "/Materials/TerrestrialSurface.mat";
-    private const string _terrestrialAtmosphereMaterialPath =
-        _planetAssetRoot + "/Materials/TerrestrialAtmosphere.mat";
-    private const string _thunderstormSurfaceMaterialPath =
-        _planetAssetRoot + "/Materials/PlanetSurface.mat";
-    private const string _thunderstormAtmosphereMaterialPath =
-        _planetAssetRoot + "/Materials/PlanetAtmosphere.mat";
+    private const string _pelagosMaterialPath = _planetAssetRoot + "/Materials/Pelagos.mat";
     private const string _stellarFlareMeshPath = _planetAssetRoot + "/Flare/PurpleFlareMesh.asset";
     private const string _stellarFlareMaterialPath =
         _planetAssetRoot + "/Flare/PurpleFlareMaterial.mat";
@@ -79,7 +73,10 @@ public static class MainMenuPrefabBuilder
     private const string _rigName = "PlanetRig";
     private const string _backdropName = "SpaceBackdrop";
     private const string _foregroundName = "Cockpit";
-    private static readonly Vector3 _planetRigOrigin = new Vector3(12000f, 12000f, 12000f);
+
+    // Keep this unit-radius scene behind the main camera and close to the origin.
+    // At large world coordinates projection rounding amplifies URP's subpixel TAA jitter.
+    private static readonly Vector3 _planetRigOrigin = new Vector3(0f, 0f, -8f);
 
     // Spinning 3D icon rigs.
     private const string _iconRigsName = "IconRigs"; // container for the lights and all icon rigs
@@ -139,25 +136,21 @@ public static class MainMenuPrefabBuilder
             1f,
             new Vector3(270f, 0f, 0f)
         ),
-        // Easy difficulty toggle -> the 3D X-Wing, replacing its spinning flipbook icon.
-        // Nose points left and slightly down; it barrel-rolls counter-clockwise on its long
-        // (nose-to-tail, X) axis. RT is landscape to fit the
-        // toggle without squashing.
+        // The three difficulty controls fill square displays. Keep the atlas crops square
+        // so a rotating model retains its proportions at every angle.
         new Face(
             "EasyDifficulty",
             "Application/MainMenu/Models/xwing",
             _generatedRoot + "XWing.renderTexture",
             "EasyDifficultyToggle",
             _difficultyTurnDegreesPerSecond,
-            Vector3.up, // vertical-axis turntable (basketball-on-a-finger), CCW
+            Vector3.up,
             1.05f,
-            new Vector3(90f, 180f, 0f), // upright, nose to screen-left at rest
-            new Vector3(-18f, 0f, 0f), // negative pitch looks down on it (birds-eye), not up
-            512,
-            360,
-            true
+            new Vector3(90f, 180f, 0f),
+            new Vector3(-18f, 0f, 0f),
+            textureSize: 360,
+            isToggle: true
         ),
-        // Medium difficulty toggle -> 3D Star Destroyer (upright side profile, vertical turntable).
         new Face(
             "MediumDifficulty",
             "Application/MainMenu/Models/stardestroyer",
@@ -165,17 +158,12 @@ public static class MainMenuPrefabBuilder
             "MediumDifficultyToggle",
             _difficultyTurnDegreesPerSecond,
             Vector3.up,
-            1.55f,
-            // The FBX imports tipped onto its back; -90 about X stands it deck-up and level.
+            1.1f,
             new Vector3(-90f, 0f, 0f),
-            // Negative pitch looks down on the deck (from above);
-            // a positive pitch looked up at the belly (worm's-eye).
             new Vector3(-18f, 0f, 0f),
-            512,
-            360,
-            true
+            textureSize: 360,
+            isToggle: true
         ),
-        // Hard difficulty toggle -> 3D Death Star (sphere, vertical turntable).
         new Face(
             "HardDifficulty",
             "Application/MainMenu/Models/deathstar",
@@ -184,14 +172,10 @@ public static class MainMenuPrefabBuilder
             _difficultyTurnDegreesPerSecond,
             Vector3.up,
             1.167f,
-            // Same tipped-on-its-back import; -90 about X brings a pole up so the trench sits
-            // horizontal and the superlaser dish faces front instead of looking down the pole.
             new Vector3(-90f, 0f, 0f),
-            // Negative pitch views from slightly above like the ships (subtle on a sphere).
             new Vector3(-10f, 0f, 0f),
-            512,
-            360,
-            true,
+            textureSize: 360,
+            isToggle: true,
             underLightIntensity: 2.5f
         ),
         new Face(
@@ -201,11 +185,10 @@ public static class MainMenuPrefabBuilder
             "NewGameSettingsButton",
             -_secondaryIconTurnDegreesPerSecond,
             Vector3.up,
-            0.875f,
+            0.77f,
             Vector3.zero,
             new Vector3(-18f, 0f, 0f),
-            256,
-            256,
+            textureSize: 256,
             normalizeModel: true,
             pivotPosition: new Vector3(0.13642858f, 0.049285717f, 0f),
             localFillIntensity: 0.75f
@@ -224,7 +207,8 @@ public static class MainMenuPrefabBuilder
             UrpRenderTargetBuilder.AddPlanetPostProcessingVolume(root.transform);
             RectTransform viewport = BuildBaseHierarchy(root);
             RebuildViewBindings(root);
-            InstallPlanet(root, viewport);
+            InstallPlanet(root, viewport, FindRequiredComponent<MainMenuController>(root));
+            InstallLeverRig(root.transform, viewport);
             Dictionary<string, ContentModelBinding> models = InstallSpinning3DIcons(
                 root,
                 root.transform
@@ -260,6 +244,7 @@ public static class MainMenuPrefabBuilder
         UrpRenderTargetBuilder.AddPlanetPostProcessingVolume(world.transform);
         RectTransform viewport = BuildViewport(root.transform);
         InstallPlanet(world, viewport);
+        InstallLeverRig(world.transform, viewport);
         Dictionary<string, ContentModelBinding> models = InstallSpinning3DIcons(
             root,
             world.transform
@@ -279,6 +264,64 @@ public static class MainMenuPrefabBuilder
         );
         return preview;
     }
+
+    /// <summary>
+    /// Installs the lever rig shared by the playable cockpit and the layout preview.
+    /// </summary>
+    /// <param name="world">The parent of the isolated camera and hinges.</param>
+    /// <param name="viewport">The screen-space controls for this menu instance.</param>
+    private static void InstallLeverRig(Transform world, RectTransform viewport)
+    {
+        GameObject rig = (GameObject)
+            PrefabUtility.InstantiatePrefab(
+                LoadRequiredAsset<GameObject>(_cockpitPath + "LeverRig.prefab"),
+                world
+            );
+        RenderTexture target = rig.GetComponentInChildren<Camera>(true).targetTexture;
+
+        RectTransform selector = (RectTransform)FindDeep(viewport, "GalaxySizeLever");
+        RawImage switchImage = NewRawImage(selector, "Handle", target);
+        FillParent(switchImage.rectTransform);
+        switchImage.uvRect = LeverRegion(728, 598, 801, 693);
+        MainMenuLever galaxy = selector.gameObject.AddComponent<MainMenuLever>();
+        galaxy.Configure(rig.transform.Find("Galaxy/Handle"), switchImage.gameObject, 360f);
+
+        RectTransform exit = (RectTransform)FindDeep(viewport, "ExitButton");
+        RawImage plate = NewRawImage(
+            exit,
+            "ExitPlate",
+            LoadRequiredAsset<Texture2D>(_cockpitPath + "ExitPlate.png")
+        );
+        FillParent(plate.rectTransform);
+        RawImage pull = NewRawImage(plate.transform, "Handle", target);
+        FillParent(pull.rectTransform);
+        pull.uvRect = LeverRegion(1432, 812, 1592, 972);
+        MainMenuLever lever = exit.gameObject.AddComponent<MainMenuLever>();
+        lever.Configure(rig.transform.Find("Exit/Handle"), plate.gameObject, 900f);
+
+        MainMenuView view = world.GetComponentInChildren<MainMenuView>(true);
+        if (view != null)
+        {
+            AssignReference(view, "galaxyLever", galaxy);
+            AssignReference(view, "exitLever", lever);
+        }
+    }
+
+    /// <summary>
+    /// Converts deck coordinates to the matching portion of the shared, cropped lever camera.
+    /// </summary>
+    /// <param name="left">The left deck coordinate.</param>
+    /// <param name="top">The upper deck coordinate.</param>
+    /// <param name="right">The right deck coordinate.</param>
+    /// <param name="bottom">The lower deck coordinate.</param>
+    /// <returns>The texture region with an upward-facing vertical axis.</returns>
+    private static Rect LeverRegion(float left, float top, float right, float bottom) =>
+        Rect.MinMaxRect(
+            (left - 704f) / 896f,
+            (1008f - bottom) / 448f,
+            (right - 704f) / 896f,
+            (1008f - top) / 448f
+        );
 
     /// <summary>
     /// Binds the visible controls and backgrounds to their shared gameplay and editor layout.
@@ -309,6 +352,11 @@ public static class MainMenuPrefabBuilder
             ("VictoryConditionControl", "Victory condition", "Citadel", "Headquarters crosshair"),
             ("VictoryConditionText", "Victory label", null, null),
         };
+        Image cockpit = FindDeep(viewport, "Cockpit").GetComponent<Image>();
+        Animator lights = viewport.Find("CockpitLights").GetComponent<Animator>();
+        RectTransform galaxyGroup = (RectTransform)FindDeep(viewport, "GalaxySizeGroup");
+        MainMenuLever selector = FindDeep(viewport, "GalaxySizeLever")
+            .GetComponent<MainMenuLever>();
         MainMenuArtwork artwork = viewport.gameObject.AddComponent<MainMenuArtwork>();
         artwork.Configure(
             items
@@ -341,14 +389,31 @@ public static class MainMenuPrefabBuilder
                         item.artworkName,
                         item.selectionName,
                         selection,
-                        backing
+                        backing,
+                        item.id == _foregroundName ? (RectTransform)lights.transform : null,
+                        item.id == _foregroundName ? galaxyGroup : null
                     );
                 })
                 .ToArray(),
-            FindDeep(viewport, "Cockpit").GetComponent<Image>(),
+            cockpit,
+            lights,
+            selector,
             _faces.Select(face => (RectTransform)FindDeep(viewport, face.ButtonName)).ToArray()
         );
         InterfaceLayerPrefabBuilder.BindChildren(viewport, "MainMenu");
+
+        // Preserve the pack's layer IDs before mounting the lever and covers on the cockpit.
+        selector.transform.SetParent(cockpit.rectTransform, false);
+        foreach (MainMenuArtwork.Control control in artwork.Controls)
+        {
+            if (control.BakedBacking == null)
+                continue;
+            Rect crop = ((RawImage)control.Graphic).uvRect;
+            RectTransform backing = control.BakedBacking.rectTransform;
+            backing.SetParent(cockpit.rectTransform, false);
+            backing.SetAsFirstSibling();
+            SetAnchoredRect(backing, crop.min, crop.max);
+        }
     }
 
     /// <summary>
@@ -406,12 +471,6 @@ public static class MainMenuPrefabBuilder
 
         Image backing = NewChild(target.name + "Backing", group, typeof(Image))
             .GetComponent<Image>();
-        SetAnchoredRect(
-            backing.rectTransform,
-            target.anchorMin,
-            target.anchorMax,
-            target.sizeDelta
-        );
         backing.rectTransform.SetAsFirstSibling();
         backing.color = Color.black;
         backing.raycastTarget = false;
@@ -499,10 +558,6 @@ public static class MainMenuPrefabBuilder
             FindRequiredComponent<Button>(root, "LoadGameButton");
         serializedView.FindProperty("exitButton").objectReferenceValue =
             FindRequiredComponent<Button>(root, "ExitButton");
-        serializedView.FindProperty("exitPressedImage").objectReferenceValue =
-            FindRequiredComponent<Button>(root, "ExitButton")
-                .transform.Find("PressedImage")
-                .gameObject;
         serializedView.FindProperty("exitConfirmationDialog").objectReferenceValue =
             FindRequiredComponent<ConfirmationDialogView>(root, "ConfirmDialog");
         serializedView.FindProperty("creditsButton").objectReferenceValue =
@@ -563,10 +618,9 @@ public static class MainMenuPrefabBuilder
             ("SmallGalaxyToggle", EventTriggerType.PointerUp, _galaxySizeSelectSfxPath),
             ("MediumGalaxyToggle", EventTriggerType.PointerUp, _galaxySizeSelectSfxPath),
             ("LargeGalaxyToggle", EventTriggerType.PointerUp, _galaxySizeSelectSfxPath),
+            ("GalaxySizeLever", EventTriggerType.PointerUp, _galaxySizeSelectSfxPath),
             ("ExitButton", EventTriggerType.PointerDown, _exitSelectSfxPath),
             ("CreditsButton", EventTriggerType.PointerUp, _selectSfxPath),
-            ("LeftFactionLaunchButton", EventTriggerType.PointerUp, _factionSelectSfxPath),
-            ("RightFactionLaunchButton", EventTriggerType.PointerUp, _factionSelectSfxPath),
             ("VictoryConditionButton", EventTriggerType.PointerUp, _selectSfxPath),
             ("VictoryConditionIcon", EventTriggerType.PointerUp, _selectSfxPath),
             ("NewGameSettingsButton", EventTriggerType.PointerUp, _selectSfxPath),
@@ -730,6 +784,13 @@ public static class MainMenuPrefabBuilder
         cockpit.raycastTarget = false;
 
         BuildControls(viewport.transform);
+        GameObject lights = (GameObject)
+            PrefabUtility.InstantiatePrefab(
+                LoadRequiredAsset<GameObject>(_cockpitPath + "CockpitLights.prefab"),
+                viewport.transform
+            );
+        FillParent((RectTransform)lights.transform);
+        BuildExitConfirmationDialog(viewport.transform);
         return viewportRect;
     }
 
@@ -1049,6 +1110,7 @@ public static class MainMenuPrefabBuilder
 
         BuildDifficultyGroup(controls.transform);
         BuildGalaxySizeGroup(controls.transform);
+        BuildGalaxyLever(controls.transform);
         BuildExitButton(controls.transform);
         BuildCreditsButton(controls.transform);
         BuildNewGameSettingsButton(controls.transform);
@@ -1067,7 +1129,6 @@ public static class MainMenuPrefabBuilder
             new Vector2(0.72275f, 0.36911112f)
         );
         BuildVictoryConditionGroup(controls.transform);
-        BuildExitConfirmationDialog(controls.transform);
     }
 
     /// <summary>
@@ -1114,26 +1175,32 @@ public static class MainMenuPrefabBuilder
         );
         buttonObject.layer = 5;
         PerspectiveImage image = buttonObject.GetComponent<PerspectiveImage>();
-        Rect bounds = new Rect(0.1722801f, 0.05278285f, 0.065058485f, 0.13881326f);
-        UIQuadrilateral corners = new UIQuadrilateral(
-            new Vector2(0.026555566f, -2.6678687e-11f),
-            new Vector2(8.031459e-11f, 0.97144955f),
-            new Vector2(0.9871366f, 1.0000001f),
-            new Vector2(1f, 0.042613905f)
+        SetAnchoredRect(
+            image.rectTransform,
+            new Vector2(223f / 1792f, 55f / 1008f),
+            new Vector2(333f / 1792f, 176f / 1008f)
         );
-        UIQuadrilateral surface = new UIQuadrilateral(
+        UIQuadrilateral screen = new UIQuadrilateral(
+            new Vector2(0.07f, 0.003f),
+            new Vector2(0.005f, 0.892f),
+            new Vector2(0.966f, 0.996f),
+            new Vector2(0.996f, 0.166f)
+        );
+        // Each frame already contains a tilted image. Map its visible edges onto the glass.
+        UIQuadrilateral artwork = new UIQuadrilateral(
             new Vector2(12f / 51f, 0),
             new Vector2(0, 42f / 61f),
             new Vector2(40f / 51f, 1),
             new Vector2(1, 22f / 61f)
         );
-        image.rectTransform.anchorMin = bounds.min;
-        image.rectTransform.anchorMax = bounds.max;
-        image.rectTransform.offsetMin = image.rectTransform.offsetMax = Vector2.zero;
-        image.rectTransform.localRotation = Quaternion.identity;
-        image.Configure(corners, surface.Transform(corners.ToMatrix()));
+        Matrix4x4 projection = screen.ToMatrix() * artwork.ToMatrix().inverse;
+        image.Configure(UIQuadrilateral.Unit.Transform(projection), screen);
         image.material = LoadOrCreateMaterial(_multiplayerMaterialPath, "UI/Crisp Sprite");
-        SetBoundSprite(image, "Application/MainMenu/UI/ui_mainmenu_multiplayer_icon");
+        SetBoundSprite(
+            image,
+            "Application/MainMenu/UI/ui_mainmenu_multiplayer_icon",
+            previewAddress: "Application/MainMenu/UI/ui_mainmenu_multiplayer_08"
+        );
         Button button = buttonObject.GetComponent<Button>();
         button.transition = Selectable.Transition.SpriteSwap;
         button.targetGraphic = image;
@@ -1330,6 +1397,32 @@ public static class MainMenuPrefabBuilder
     }
 
     /// <summary>
+    /// Adds the selector beside the three galaxy displays without changing their toggle group.
+    /// </summary>
+    /// <param name="parent">The control surface of the cockpit.</param>
+    private static void BuildGalaxyLever(Transform parent)
+    {
+        GameObject selector = NewChild(
+            "GalaxySizeLever",
+            parent,
+            typeof(Image),
+            typeof(Button),
+            typeof(EventTrigger)
+        );
+        selector.layer = 5;
+        SetAnchoredRect(
+            (RectTransform)selector.transform,
+            new Vector2(728f / 1792f, 315f / 1008f),
+            new Vector2(801f / 1792f, 410f / 1008f)
+        );
+        Image hitArea = selector.GetComponent<Image>();
+        hitArea.color = Color.clear;
+        Button button = selector.GetComponent<Button>();
+        button.targetGraphic = hitArea;
+        button.transition = Selectable.Transition.None;
+    }
+
+    /// <summary>
     /// Authors one galaxy-size toggle with its transparent hit graphic and selection overlay.
     /// </summary>
     /// <param name="parent">The galaxy-size group transform.</param>
@@ -1419,8 +1512,8 @@ public static class MainMenuPrefabBuilder
         RectTransform rect = buttonObject.GetComponent<RectTransform>();
         SetAnchoredRect(
             rect,
-            new Vector2(0.7641539f, 0.011382718f),
-            new Vector2(0.84987485f, 0.16755562f)
+            new Vector2(1432f / 1792f, 36f / 1008f),
+            new Vector2(1592f / 1792f, 196f / 1008f)
         );
         rect.pivot = new Vector2(1f, 1f);
 
@@ -1429,13 +1522,7 @@ public static class MainMenuPrefabBuilder
         button.transition = Selectable.Transition.ColorTint;
         button.targetGraphic = image;
 
-        // The exit-button controller is assigned to the animator by RebuildViewBindings.
-
-        GameObject pressed = BuildPressedImage(
-            buttonObject.transform,
-            "Application/MainMenu/UI/ui_mainmenu_exit_pressed"
-        );
-        pressed.GetComponent<RectTransform>().pivot = new Vector2(1f, 1f);
+        image.color = Color.clear;
 
         AddPointerTrigger(
             buttonObject.GetComponent<EventTrigger>(),
@@ -1549,10 +1636,11 @@ public static class MainMenuPrefabBuilder
     /// installation content.
     /// </summary>
     /// <param name="image">The image whose sprite is authored and bound.</param>
-    /// <param name="address">The content address resolved at author time and runtime.</param>
-    private static void SetBoundSprite(Image image, string address)
+    /// <param name="address">The content address restored at runtime.</param>
+    /// <param name="previewAddress">An optional representative animation frame for Edit Mode.</param>
+    private static void SetBoundSprite(Image image, string address, string previewAddress = null)
     {
-        image.sprite = LoadSprite(address);
+        image.sprite = LoadSprite(previewAddress ?? address);
         ContentSpriteBinding binding = image.gameObject.AddComponent<ContentSpriteBinding>();
         binding.SetAddress(address);
     }
@@ -1589,7 +1677,7 @@ public static class MainMenuPrefabBuilder
     }
 
     /// <summary>
-    /// Authors one faction launch button, its animator, and its 3D-icon RawImage placeholder.
+    /// Authors the clickable area for a faction medallion.
     /// </summary>
     /// <param name="parent">The MainMenuControls transform.</param>
     /// <param name="name">The button object name.</param>
@@ -1602,20 +1690,12 @@ public static class MainMenuPrefabBuilder
         Vector2 anchorMax
     )
     {
-        GameObject buttonObject = NewChild(
-            name,
-            parent,
-            typeof(RectTransform),
-            typeof(Button),
-            typeof(EventTrigger)
-        );
+        GameObject buttonObject = NewChild(name, parent, typeof(RectTransform), typeof(Button));
         buttonObject.layer = 5;
         SetAnchoredRect(buttonObject.GetComponent<RectTransform>(), anchorMin, anchorMax);
 
         Button button = buttonObject.GetComponent<Button>();
         button.transition = Selectable.Transition.None;
-
-        AddPointerUpTrigger(buttonObject.GetComponent<EventTrigger>());
     }
 
     /// <summary>
@@ -1935,9 +2015,6 @@ public static class MainMenuPrefabBuilder
             audioCues
         );
         SerializedObject serializedView = new SerializedObject(view);
-        serializedView.FindProperty("exitPressedImage").objectReferenceValue = exitButton
-            .transform.Find("PressedImage")
-            .gameObject;
         serializedView.FindProperty("exitConfirmationDialog").objectReferenceValue =
             FindRequiredComponent<ConfirmationDialogView>(root, "ConfirmDialog");
         serializedView.ApplyModifiedPropertiesWithoutUndo();
@@ -2581,11 +2658,16 @@ public static class MainMenuPrefabBuilder
     /// </summary>
     /// <param name="root">The prefab root.</param>
     /// <param name="viewport">The shared menu viewport that receives the backdrop.</param>
-    private static void InstallPlanet(GameObject root, RectTransform viewport)
+    /// <param name="controller">The playable menu controller, omitted for the layout preview.</param>
+    private static void InstallPlanet(
+        GameObject root,
+        RectTransform viewport,
+        MainMenuController controller = null
+    )
     {
         RenderTexture rt = LoadOrCreateRenderTexture();
 
-        BuildPlanetRig(root, rt);
+        Camera camera = BuildPlanetRig(root, rt);
 
         // The cockpit image is on the root Canvas GameObject itself -> the backmost layer of
         // that canvas, so nothing under it can render behind it (and a separate canvas did not
@@ -2636,23 +2718,30 @@ public static class MainMenuPrefabBuilder
             _planetCompositeMaterialPath,
             _planetCompositeShaderName
         );
-        // Tilted and positioned in the windshield canopy; values tuned in the editor.
-        ApplyPlanetBackdropRect(planet.rectTransform);
-    }
+        // The camera renders the same 16:9 frame as the fitted cockpit and starfield.
+        FillParent(planet.rectTransform);
 
-    /// <summary>
-    /// Applies the shared placement of the planet backdrop layer (globe and its atmosphere) so both
-    /// overlay the same region and stay aligned.
-    /// </summary>
-    /// <param name="rect">The RectTransform to place.</param>
-    private static void ApplyPlanetBackdropRect(RectTransform rect)
-    {
-        rect.anchorMin = new Vector2(0.5f, 0.5f);
-        rect.anchorMax = new Vector2(0.5f, 0.5f);
-        rect.pivot = new Vector2(0.5f, 0.5f);
-        rect.sizeDelta = new Vector2(3770.957f, 3526.246f);
-        rect.anchoredPosition = Vector2.zero;
-        rect.localRotation = Quaternion.identity;
+        if (controller == null)
+            return;
+
+        RawImage fade = NewRawImage(viewport.parent, "DepartureFade", null);
+        FillParent(fade.rectTransform);
+        fade.color = Color.clear;
+
+        MainMenuDeparture departure = backdrop.AddComponent<MainMenuDeparture>();
+        AssignReference(departure, "_planetCamera", camera);
+        AssignReference(departure, "_flare", camera.transform.Find("Stellar Flare"));
+        AssignReference(departure, "_starfield", stars);
+        AssignReference(departure, "_planet", planet);
+        AssignReference(departure, "_cockpit", fgImage);
+        AssignReference(departure, "_fade", fade);
+        AssignReference(departure, "_controls", viewport.gameObject.AddComponent<CanvasGroup>());
+        AssignReference(
+            departure,
+            "_shader",
+            LoadRequiredAsset<Shader>("Assets/Shaders/UI/MainMenuDeparture.shader")
+        );
+        AssignReference(controller, "_departure", departure);
     }
 
     /// <summary>
@@ -2660,7 +2749,8 @@ public static class MainMenuPrefabBuilder
     /// </summary>
     /// <param name="root">The prefab root to parent the rig under.</param>
     /// <param name="renderTexture">The texture the rig camera renders into.</param>
-    private static void BuildPlanetRig(GameObject root, RenderTexture renderTexture)
+    /// <returns>The perspective camera rendering the planet.</returns>
+    private static Camera BuildPlanetRig(GameObject root, RenderTexture renderTexture)
     {
         GameObject rig = new GameObject(_rigName);
         rig.transform.SetParent(root.transform, false);
@@ -2670,53 +2760,38 @@ public static class MainMenuPrefabBuilder
         pivot.transform.SetParent(rig.transform, false);
 
         const int planetLayer = PresentationLayers.MainMenuPlanet;
-        BuildStellarFlare(pivot.transform, planetLayer);
-        BuildPlanet(
-            pivot.transform,
-            "Terrestrial 02",
-            Vector3.zero,
-            Quaternion.identity,
-            2f,
-            _terrestrialSurfaceMaterialPath,
-            _terrestrialAtmosphereMaterialPath,
-            planetLayer
-        );
-        BuildPlanet(
-            pivot.transform,
-            "Thunderstorm Moon",
-            new Vector3(0.86f, 0.88f, 0.3f),
-            Quaternion.Euler(0f, -35f, 0f),
-            0.48f,
-            _thunderstormSurfaceMaterialPath,
-            _thunderstormAtmosphereMaterialPath,
-            planetLayer
-        );
+        BuildPelagos(pivot.transform, planetLayer);
         BuildPlanetSun(pivot.transform, planetLayer);
 
         GameObject cameraObject = new GameObject("Camera", typeof(Camera));
         cameraObject.transform.SetParent(rig.transform, false);
-        cameraObject.transform.localPosition = new Vector3(0f, 0f, -6f);
+        // Look across the day/night boundary with the horizon below the upper displays.
+        Quaternion orbit = Quaternion.Euler(0f, -19f, 0f);
+        cameraObject.transform.localPosition = orbit * (Vector3.back * 1.3f);
+        cameraObject.transform.localRotation = orbit * Quaternion.Euler(-38f, 0f, 5f);
         Camera camera = cameraObject.GetComponent<Camera>();
         camera.clearFlags = CameraClearFlags.SolidColor;
         camera.backgroundColor = new Color(0f, 0f, 0f, 0f);
-        camera.orthographic = true;
-        camera.orthographicSize = 3.25f;
-        camera.nearClipPlane = 0.1f;
+        camera.orthographic = false;
+        camera.fieldOfView = 54f;
+        camera.nearClipPlane = 0.02f;
         camera.farClipPlane = 50f;
         camera.cullingMask = 1 << planetLayer;
         camera.allowMSAA = false;
         camera.targetTexture = renderTexture;
+        BuildStellarFlare(camera.transform, planetLayer);
         UrpRenderTargetBuilder.ConfigureCamera(
             camera,
             includePlanetPostProcessing: true,
             antialiasing: AntialiasingMode.SubpixelMorphologicalAntiAliasing
         );
+        return camera;
     }
 
     /// <summary>
     /// Builds the package-authored stellar flare that peeks over the primary planet.
     /// </summary>
-    /// <param name="parent">The planetary-system pivot that owns the flare.</param>
+    /// <param name="parent">The camera that keeps the flare in the upper left windshield.</param>
     /// <param name="layer">The isolated render layer used by the planet camera.</param>
     private static void BuildStellarFlare(Transform parent, int layer)
     {
@@ -2727,7 +2802,7 @@ public static class MainMenuPrefabBuilder
         );
         flare.layer = layer;
         flare.transform.SetParent(parent, false);
-        flare.transform.localPosition = new Vector3(-1.55f, 0.95f, 0.75f);
+        flare.transform.localPosition = new Vector3(-1.658f, 0.95f, 2.605f);
         flare.transform.localRotation = Quaternion.identity;
         flare.transform.localScale = Vector3.one * 0.11f;
 
@@ -2741,51 +2816,36 @@ public static class MainMenuPrefabBuilder
     }
 
     /// <summary>
-    /// Instantiates one authored planet body and applies its surface and atmosphere materials.
+    /// Builds the unit-radius Pelagos globe with its integrated atmosphere.
     /// </summary>
     /// <param name="parent">The planetary-system pivot that owns the body.</param>
-    /// <param name="name">The generated body's scene name.</param>
-    /// <param name="position">The body's local position within the planetary system.</param>
-    /// <param name="rotation">The body's local rotation.</param>
-    /// <param name="scale">The body's uniform local scale.</param>
-    /// <param name="surfaceMaterialPath">The authored surface-material asset path.</param>
-    /// <param name="atmosphereMaterialPath">The authored atmosphere-material asset path.</param>
     /// <param name="layer">The isolated render layer used by the planet camera.</param>
-    private static void BuildPlanet(
-        Transform parent,
-        string name,
-        Vector3 position,
-        Quaternion rotation,
-        float scale,
-        string surfaceMaterialPath,
-        string atmosphereMaterialPath,
-        int layer
-    )
+    private static void BuildPelagos(Transform parent, int layer)
     {
         GameObject prefab = LoadRequiredAsset<GameObject>(_planetPrefabPath);
         GameObject planet = (GameObject)PrefabUtility.InstantiatePrefab(prefab, parent);
-        planet.name = name;
-        planet.transform.localPosition = position;
-        planet.transform.localRotation = rotation;
-        planet.transform.localScale = Vector3.one * scale;
+        planet.name = "Pelagos";
+        planet.transform.localPosition = Vector3.zero;
+        planet.transform.localRotation = Quaternion.identity;
+        planet.transform.localScale = Vector3.one * 2f;
 
         MeshRenderer surfaceRenderer = planet.GetComponent<MeshRenderer>();
         if (surfaceRenderer == null)
             throw new InvalidOperationException($"{_planetPrefabPath} has no surface renderer.");
-        surfaceRenderer.sharedMaterial = LoadRequiredAsset<Material>(surfaceMaterialPath);
+        surfaceRenderer.sharedMaterial = LoadRequiredAsset<Material>(_pelagosMaterialPath);
 
         Transform atmosphere = planet.transform.Find("Atmosphere");
         MeshRenderer atmosphereRenderer = atmosphere?.GetComponent<MeshRenderer>();
         if (atmosphereRenderer == null)
             throw new InvalidOperationException($"{_planetPrefabPath} has no atmosphere renderer.");
-        atmosphereRenderer.sharedMaterial = LoadRequiredAsset<Material>(atmosphereMaterialPath);
+        atmosphereRenderer.enabled = false;
 
         foreach (Transform child in planet.GetComponentsInChildren<Transform>(true))
             child.gameObject.layer = layer;
     }
 
     /// <summary>
-    /// Builds the shared stellar light used by every body in the planet rig.
+    /// Builds the directional light for the isolated planet rig.
     /// </summary>
     /// <param name="parent">The planetary-system pivot that owns the light.</param>
     /// <param name="layer">The isolated render layer used by the planet camera.</param>
@@ -2814,21 +2874,22 @@ public static class MainMenuPrefabBuilder
     /// <returns>The planet RenderTexture asset.</returns>
     private static RenderTexture LoadOrCreateRenderTexture()
     {
-        const int size = 2048; // matches the ~1965px on-screen planet so the HD texture reads crisp
+        const int width = MainMenuLayout.ReferenceWidth;
+        const int height = MainMenuLayout.ReferenceHeight;
         RenderTexture existing = AssetDatabase.LoadAssetAtPath<RenderTexture>(_renderTexturePath);
         if (existing != null)
         {
             if (
-                existing.width != size
-                || existing.height != size
+                existing.width != width
+                || existing.height != height
                 || existing.format != RenderTextureFormat.ARGBHalf
                 || existing.antiAliasing != 1
                 || existing.useDynamicScale
             )
             {
                 existing.Release();
-                existing.width = size;
-                existing.height = size;
+                existing.width = width;
+                existing.height = height;
                 existing.format = RenderTextureFormat.ARGBHalf;
                 existing.antiAliasing = 1;
                 existing.useDynamicScale = false;
@@ -2837,7 +2898,7 @@ public static class MainMenuPrefabBuilder
             return existing;
         }
 
-        RenderTexture created = new RenderTexture(size, size, 16, RenderTextureFormat.ARGBHalf)
+        RenderTexture created = new RenderTexture(width, height, 16, RenderTextureFormat.ARGBHalf)
         {
             name = "Planet",
             antiAliasing = 1,
@@ -2934,10 +2995,7 @@ public static class MainMenuPrefabBuilder
 
         public readonly Vector3 PivotPosition;
 
-        // Target aspect of the RenderTexture. Coins are square; the ship icon matches the flipbook
-        // it replaces (255x180 landscape) so it is not squashed when it fills the toggle.
-        public readonly int RtWidth;
-        public readonly int RtHeight;
+        public readonly int TextureSize;
 
         // When true the target is a Toggle (difficulty icon): only its own flipbook graphic is
         // replaced, leaving the selection overlay and toggle behaviour intact.
@@ -2963,8 +3021,7 @@ public static class MainMenuPrefabBuilder
         /// <param name="modelScale">The model scale.</param>
         /// <param name="tilt">The tilt.</param>
         /// <param name="pivotTilt">The pivot tilt.</param>
-        /// <param name="rtWidth">The rt width.</param>
-        /// <param name="rtHeight">The rt height.</param>
+        /// <param name="textureSize">The side length of the square icon texture in pixels.</param>
         /// <param name="isToggle">Whether is toggle.</param>
         /// <param name="underLightIntensity">The under light intensity.</param>
         /// <param name="normalizeModel">Whether to normalize the loaded model before applying its presentation scale.</param>
@@ -2980,8 +3037,7 @@ public static class MainMenuPrefabBuilder
             float modelScale,
             Vector3 tilt,
             Vector3 pivotTilt = default,
-            int rtWidth = 512,
-            int rtHeight = 512,
+            int textureSize = 512,
             bool isToggle = false,
             float underLightIntensity = 0f,
             bool normalizeModel = false,
@@ -2999,8 +3055,7 @@ public static class MainMenuPrefabBuilder
             Tilt = tilt;
             PivotTilt = pivotTilt;
             PivotPosition = pivotPosition;
-            RtWidth = rtWidth;
-            RtHeight = rtHeight;
+            TextureSize = textureSize;
             IsToggle = isToggle;
             UnderLightIntensity = underLightIntensity;
             LocalFillIntensity = localFillIntensity;
@@ -3032,8 +3087,7 @@ public static class MainMenuPrefabBuilder
 
             RenderTexture renderTexture = LoadOrCreateRenderTexture(
                 face.RenderTexturePath,
-                face.RtWidth,
-                face.RtHeight
+                face.TextureSize
             );
 
             ContentModelBinding model = BuildRig(iconRigs, renderTexture, face, i);
@@ -3118,11 +3172,7 @@ public static class MainMenuPrefabBuilder
                 "Icon rigs container not found; run InstallHqCitadel after InstallSpinning3DIcons."
             );
 
-        RenderTexture renderTexture = LoadOrCreateRenderTexture(
-            _citadelRenderTexturePath,
-            256,
-            256
-        );
+        RenderTexture renderTexture = LoadOrCreateRenderTexture(_citadelRenderTexturePath, 256);
         (AutoRotate citadelSpinner, ContentModelBinding citadelModel) = BuildCitadelRig(
             iconRigs.gameObject,
             renderTexture,
@@ -3239,6 +3289,9 @@ public static class MainMenuPrefabBuilder
         MainMenuController menu = root.GetComponentInChildren<MainMenuController>(true);
         if (menu == null)
             return;
+        // The GLB models are loaded only at runtime. Show their resting poses when editing.
+        renderer.Display(LoadRequiredAsset<Texture2D>(IconPreviewPath));
+
         SerializedObject controller = new SerializedObject(menu);
         controller.FindProperty("_iconPreviews").objectReferenceValue = renderer;
         controller.ApplyModifiedPropertiesWithoutUndo();
@@ -3320,14 +3373,13 @@ public static class MainMenuPrefabBuilder
     /// Loads an icon slot's RenderTexture asset, creating it if it does not yet exist.
     /// </summary>
     /// <param name="path">The RenderTexture asset path.</param>
-    /// <param name="width">The RenderTexture width.</param>
-    /// <param name="height">The RenderTexture height.</param>
+    /// <param name="size">The side length of the square render target in pixels.</param>
     /// <returns>The icon RenderTexture asset.</returns>
-    private static RenderTexture LoadOrCreateRenderTexture(string path, int width, int height)
+    private static RenderTexture LoadOrCreateRenderTexture(string path, int size)
     {
         RenderTextureDescriptor descriptor = new(
-            width,
-            height,
+            size,
+            size,
             GraphicsFormat.R8G8B8A8_UNorm,
             GraphicsFormat.D16_UNorm
         )

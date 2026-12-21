@@ -1522,31 +1522,41 @@ public sealed partial class ContentEditorFormView
                 );
         if (!statusWindow && drawOrder != null)
             y += PlaceField(drawOrder, fieldIndex++, 4, y, width - 8, 132) + 8;
+        // Keep position and size on the same grid, including the help markers.
+        void PlaceCoordinatePair(ContentPackEditorField first, ContentPackEditorField second)
+        {
+            const int labelWidth = 88;
+            bool sideBySide = width >= 2 * (labelWidth + 72);
+            float cellWidth = sideBySide ? width / 2 : width;
+            int firstHeight = PlaceField(
+                first,
+                fieldIndex++,
+                0,
+                y,
+                cellWidth,
+                labelWidth,
+                _inspectorRowHeight,
+                compact: true
+            );
+            if (!sideBySide)
+                y += firstHeight;
+            int secondHeight = PlaceField(
+                second,
+                fieldIndex++,
+                sideBySide ? cellWidth : 0,
+                y,
+                cellWidth,
+                labelWidth,
+                _inspectorRowHeight,
+                compact: true
+            );
+            y += sideBySide ? Mathf.Max(firstHeight, secondHeight) : secondHeight;
+        }
+
         if (region)
         {
-            for (int row = 0; row < regionFields.Length / 2; row++)
-            {
-                int rowHeight = PlaceField(
-                    regionFields[row * 2],
-                    fieldIndex++,
-                    0,
-                    y,
-                    width / 2,
-                    row == 0 ? 52 : 76
-                );
-                rowHeight = Mathf.Max(
-                    rowHeight,
-                    PlaceField(
-                        regionFields[row * 2 + 1],
-                        fieldIndex++,
-                        width / 2,
-                        y,
-                        width / 2,
-                        row == 0 ? 52 : 76
-                    )
-                );
-                y += rowHeight + 8;
-            }
+            for (int i = 0; i + 1 < regionFields.Length; i += 2)
+                PlaceCoordinatePair(regionFields[i], regionFields[i + 1]);
         }
         else if (sharedPosition || planetaryPosition || selectedTarget?.Placements.Count == 1)
         {
@@ -1565,13 +1575,7 @@ public sealed partial class ContentEditorFormView
             {
                 if (pair == null)
                     continue;
-                int labelWidth = pair == placement ? 20 : 76;
-                int rowHeight = PlaceField(pair.XField, fieldIndex++, 0, y, width / 2, labelWidth);
-                rowHeight = Mathf.Max(
-                    rowHeight,
-                    PlaceField(pair.YField, fieldIndex++, width / 2, y, width / 2, labelWidth)
-                );
-                y += rowHeight + 8;
+                PlaceCoordinatePair(pair.XField, pair.YField);
             }
         }
         else if (!statusWindow && !background && selectedTarget?.CanMove == false)
@@ -3410,6 +3414,7 @@ public sealed partial class ContentEditorFormView
         public IReadOnlyList<string> Sections { get; }
         public string BuiltInAddress { get; }
         public RectTransform LayerTarget { get; }
+        public ContentEditorMenuCommand[] Choices { get; }
         public ContentPackEditorField[] Bounds { get; }
 
         /// <summary>
@@ -3423,6 +3428,7 @@ public sealed partial class ContentEditorFormView
         /// <param name="sections">The group headings above the slot.</param>
         /// <param name="builtInAddress">The default file available for preview.</param>
         /// <param name="layerTarget">The visible control organized by the draw-order setting.</param>
+        /// <param name="choices">Optional replacement choices for the artwork button.</param>
         /// <param name="bounds">The position and size of a control without a dedicated layout setting.</param>
         public InterfaceArtworkRow(
             string caption,
@@ -3433,9 +3439,11 @@ public sealed partial class ContentEditorFormView
             IReadOnlyList<string> sections = null,
             string builtInAddress = null,
             RectTransform layerTarget = null,
+            ContentEditorMenuCommand[] choices = null,
             ContentPackEditorField[] bounds = null
         )
         {
+            Choices = choices;
             Caption = caption;
             BuiltInAddress = builtInAddress;
             Field = field;
@@ -3494,11 +3502,12 @@ public sealed partial class ContentEditorFormView
         int maxWidth = beside ? 300 : 360;
         int maxHeight = beside ? 140 : 160;
         int previewBottom = y;
+        ContentEditorArtworkEditTarget thumbnail = null;
         if (row.LiveGraphic != null)
         {
             int availableWidth = Mathf.Max(1, Mathf.FloorToInt(previewWidth - 8));
             int height = Mathf.Min(maxHeight, 72);
-            PlaceLiveArtworkThumbnail(
+            thumbnail = PlaceLiveArtworkThumbnail(
                 field,
                 row.LiveGraphic,
                 new Rect(4, y, Mathf.Min(availableWidth, 112), height),
@@ -3556,8 +3565,12 @@ public sealed partial class ContentEditorFormView
         int fieldTop = beside ? y : previewBottom;
         int index = fieldIndex++;
         int fieldHeight = PlaceField(field, index, fieldX, fieldTop, width - fieldX, 0);
+        ContentEditorFieldView fieldView = fieldViews[index];
+        if (row.Choices != null)
+            fieldView.SetImportMenu(anchor => ArtworkMenuRequested?.Invoke(anchor, row.Choices));
+        thumbnail?.Bind(field, _ => fieldView.InvokePrimaryMediaAction(), default);
         if (row.BuiltInName != null && string.IsNullOrWhiteSpace(field.Value))
-            fieldViews[index].ShowBuiltInArtwork(row.BuiltInName, row.BuiltInAddress);
+            fieldView.ShowBuiltInArtwork(row.BuiltInName, row.BuiltInAddress);
         int bottom = Mathf.Max(previewBottom, fieldTop + fieldHeight);
         if (drawOrder != null)
             bottom += PlaceField(drawOrder, fieldIndex++, 4, bottom + 6, width - 8, 132) + 6;

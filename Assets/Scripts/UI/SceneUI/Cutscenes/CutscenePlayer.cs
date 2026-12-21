@@ -31,6 +31,16 @@ public sealed class CutscenePlayer : MonoBehaviour
     private Texture2D decodedTexture;
 
     /// <summary>
+    /// Gets whether a fresh key or pointer press can skip an unrestricted sequence.
+    /// </summary>
+    internal static bool AnySkipInputPressed =>
+        Input.anyKeyDown
+        || Input.GetMouseButtonDown(0)
+        || Input.GetMouseButtonDown(1)
+        || Input.GetKeyDown(KeyCode.Space)
+        || Input.GetKeyDown(KeyCode.Escape);
+
+    /// <summary>
     /// Applies the effective volume for video playback.
     /// </summary>
     /// <param name="volume">The master-scaled video volume.</param>
@@ -280,11 +290,7 @@ public sealed class CutscenePlayer : MonoBehaviour
         if (skipInput == CutsceneSkipInput.EscapeOrPrimaryPointer)
             return Time.frameCount != skipInputStartFrame
                 && (Input.GetKeyDown(KeyCode.Escape) || Input.GetMouseButtonDown(0));
-        return Input.anyKeyDown
-            || Input.GetMouseButtonDown(0)
-            || Input.GetMouseButtonDown(1)
-            || Input.GetKeyDown(KeyCode.Space)
-            || Input.GetKeyDown(KeyCode.Escape);
+        return AnySkipInputPressed;
     }
 
     /// <summary>

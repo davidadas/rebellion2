@@ -33,6 +33,10 @@
 
 ## Third-party assets
 
+- Pelagos cloud coverage uses [Earth Clouds 8K by Solar System Scope](https://www.solarsystemscope.com/textures/),
+  licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The shader reprojects,
+  distorts, animates and shades the original cloud data.
+
 - ["Star Wars Lambda Imperial Shuttle"](https://sketchfab.com/3d-models/star-wars-lambda-imperial-shuttle-4db774b7ea41489ca7bb683ed0f0b60a)
   by tegnemaskin, licensed under
   [Creative Commons Attribution](https://creativecommons.org/licenses/by/4.0/).

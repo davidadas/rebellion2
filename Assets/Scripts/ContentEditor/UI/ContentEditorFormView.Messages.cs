@@ -252,14 +252,23 @@ public sealed partial class ContentEditorFormView
             columns ? new Vector2(browserWidth + 20, 0) : new Vector2(0, browserHeight + 16)
         );
         RenderMessageList();
-        float width = fieldScroll.ScrollArea.ViewportWidth;
-        int y = 4,
+        float panelWidth = fieldScroll.ScrollArea.ViewportWidth;
+        float width = ContentEditorInspectorLayout.ContentWidth(panelWidth);
+        const int left = _inspectorPadding;
+        int y = BeginInspectorCard("StartingMessage", 0, panelWidth),
             label = 0,
             index = 0;
         if (selectedCollection == null)
         {
-            y += PlaceLabel("Add a starting message to begin.", label, 4, y, width - 8, false);
-            fieldScroll.SetContentHeight(y);
+            y += PlaceLabel(
+                "Add a starting message to begin.",
+                label,
+                left + 4,
+                y,
+                width - 8,
+                false
+            );
+            fieldScroll.SetContentHeight(CompleteInspectorCard(y));
             return;
         }
         ContentPackEditorField[] fields = selectedPage
@@ -276,22 +285,30 @@ public sealed partial class ContentEditorFormView
                     )
                 )
                 .ToArray();
-        y += PlaceLabel("Edit message", label++, 4, y, width - 148, true) + 12;
+        y += PlaceLabel("Edit message", label++, left + 4, y, width - 148, true) + 12;
         removeMessageButton.gameObject.SetActive(true);
-        UILayout.SetSourceRect(
+        SetFormRect(
             (RectTransform)removeMessageButton.transform,
-            Mathf.FloorToInt(width - 140),
-            0,
+            Mathf.FloorToInt(left + width - 140),
+            _inspectorPadding,
             132,
             32
         );
         foreach (string member in new[] { "Title", "Type" })
-            y = PlaceMessageField(fields, member, 0, y, width, ref index, ref label);
+            y = PlaceMessageField(fields, member, left, y, width, ref index, ref label);
         bool previewAlongside = width >= 720;
         float bodyWidth = previewAlongside ? Mathf.Floor((width - 20) * 0.66f) : width;
-        int bodyBottom = PlaceMessageField(fields, "Body", 0, y, bodyWidth, ref index, ref label);
-        float backgroundX = previewAlongside ? bodyWidth + 20 : 0;
-        float backgroundWidth = previewAlongside ? width - backgroundX : width;
+        int bodyBottom = PlaceMessageField(
+            fields,
+            "Body",
+            left,
+            y,
+            bodyWidth,
+            ref index,
+            ref label
+        );
+        float backgroundX = previewAlongside ? left + bodyWidth + 20 : left;
+        float backgroundWidth = left + width - backgroundX;
         int backgroundBottom = PlaceMessageField(
             fields,
             "BackgroundImageKey",
@@ -302,7 +319,7 @@ public sealed partial class ContentEditorFormView
             ref label
         );
         messagePreviewSlot.gameObject.SetActive(true);
-        UILayout.SetSourceRect(
+        SetFormRect(
             messagePreviewSlot,
             Mathf.RoundToInt(backgroundX + 4),
             backgroundBottom,
@@ -319,14 +336,14 @@ public sealed partial class ContentEditorFormView
             y += PlaceLabel(
                 field.MemberName == "Read" ? "Already read when the game starts" : field.Caption,
                 label++,
-                4,
+                left + 4,
                 y,
                 width - 8,
                 false
             );
-            y += PlaceField(field, index++, 0, y, width, 0);
+            y += PlaceField(field, index++, left, y, width, 0);
         }
-        fieldScroll.SetContentHeight(y, !reflowingFields);
+        fieldScroll.SetContentHeight(CompleteInspectorCard(y), !reflowingFields);
     }
 
     /// <summary>

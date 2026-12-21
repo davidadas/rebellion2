@@ -126,6 +126,24 @@ namespace Rebellion.Tests.Multiplayer
             Assert.That(Application.runInBackground, Is.False);
         }
 
+        [TestCase(false, true)]
+        [TestCase(true, false)]
+        public void BackgroundPreference_ChangedDuringBrowser_AppliesAfterClose(
+            bool original,
+            bool updated
+        )
+        {
+            UIComponentTestHelper.InvokeLifecycle(_coordinator, "Awake");
+            Application.runInBackground = original;
+            _coordinator.OpenBrowser();
+
+            MultiplayerCoordinator.ApplyBackgroundPreference(updated);
+
+            Assert.IsTrue(Application.runInBackground);
+            _coordinator.CloseBrowser();
+            Assert.AreEqual(updated, Application.runInBackground);
+        }
+
         [Test]
         public void IsCompatible_MatchingEpicContent_ReturnsTrue()
         {

@@ -392,11 +392,27 @@ public static class OptionsMenuPrefabBuilder
             out RectTransform gameplayContent
         );
         AssignReference(view, "_gameplayScrollArea", gameplayScrollArea);
+        const int globalSectionHeight = 54;
+        CreateOptionsSectionHeader(
+            gameplayContent,
+            "GlobalHeader",
+            "GLOBAL",
+            _optionsPageTopInset,
+            accent
+        );
+        OptionsToggleRowView runInBackgroundRow = CreateOptionsToggleRow(
+            gameplayContent,
+            "GameplayRunInBackground",
+            (int)UserGameplayOption.RunInBackground,
+            "Run in Background",
+            20,
+            44
+        );
         CreateOptionsSectionHeader(
             gameplayContent,
             "SavingHeader",
             "SAVING",
-            _optionsPageTopInset,
+            _optionsPageTopInset + globalSectionHeight,
             accent
         );
         OptionsToggleRowView autosaveRow = CreateOptionsToggleRow(
@@ -405,30 +421,36 @@ public static class OptionsMenuPrefabBuilder
             (int)UserGameplayOption.AutosaveEnabled,
             "Enable Autosave",
             20,
-            44
+            44 + globalSectionHeight
         );
         TMP_InputField autosaveIntervalInput = CreateOptionsNumericFieldRow(
             gameplayContent,
             "AutosaveInterval",
             "Autosave Interval (Ticks)",
-            70,
+            70 + globalSectionHeight,
             out Image autosaveIntervalBadge
         );
         TMP_InputField autosavesToKeepInput = CreateOptionsNumericFieldRow(
             gameplayContent,
             "AutosavesToKeep",
             "Autosaves to Keep",
-            97,
+            97 + globalSectionHeight,
             out Image autosavesToKeepBadge
         );
 
-        CreateOptionsSectionHeader(gameplayContent, "GalaxyViewHeader", "GALAXY VIEW", 134, accent);
+        CreateOptionsSectionHeader(
+            gameplayContent,
+            "GalaxyViewHeader",
+            "GALAXY VIEW",
+            134 + globalSectionHeight,
+            accent
+        );
         TMP_Dropdown gameLaunchSpeedDropdown = CreateOptionsDropdownRow(
             gameplayContent,
             "GameLaunchSpeed",
             "Galaxy speed override",
             new[] { "None", "Paused", "Very slow", "Slow", "Medium", "Fast" },
-            162
+            162 + globalSectionHeight
         );
         OptionsToggleRowView disableBriefingsRow = CreateOptionsToggleRow(
             gameplayContent,
@@ -436,7 +458,7 @@ public static class OptionsMenuPrefabBuilder
             (int)UserGameplayOption.DisableBriefings,
             "Disable Briefings",
             20,
-            188
+            188 + globalSectionHeight
         );
         UserGameplayOption[] options =
         {
@@ -444,11 +466,12 @@ public static class OptionsMenuPrefabBuilder
             UserGameplayOption.PauseWhenSpaceBattleBegins,
         };
         string[] labels = { "Pause After Enemy Bombardment", "Pause on Space Battles" };
-        const int firstToggleY = 214;
+        const int firstToggleY = 214 + globalSectionHeight;
         const int toggleSpacing = 26;
-        OptionsToggleRowView[] rows = new OptionsToggleRowView[options.Length + 2];
+        OptionsToggleRowView[] rows = new OptionsToggleRowView[options.Length + 3];
         rows[0] = disableBriefingsRow;
         rows[1] = autosaveRow;
+        rows[options.Length + 2] = runInBackgroundRow;
         for (int i = 0; i < options.Length; i++)
         {
             rows[i + 2] = CreateOptionsToggleRow(

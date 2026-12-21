@@ -3,45 +3,40 @@ using UnityEngine;
 using UnityEngine.UI;
 
 /// <summary>
-/// Configures the main-menu Exit control from built-in or pack-provided sprite artwork.
+/// Configures the main-menu Exit control from the mechanical lever or pack-provided artwork.
 /// </summary>
 public static class MainMenuExitPresentation
 {
-    private const string _defaultAnimationAddress =
+    private const string _pressedOverrideAnimationAddress =
         "Application/MainMenu/UI/ui_mainmenu_exit_animation";
-    private const string _defaultPressedSpriteAddress =
-        "Application/MainMenu/UI/ui_mainmenu_exit_pressed";
     private const int _frameCount = 30;
+    private const int _columns = 6;
     private const float _frameIntervalSeconds = 1f / 60f;
 
     /// <summary>
-    /// Resolves the Exit lever artwork used by the game and content editor.
+    /// Checks that the exit animation can be divided into the frames used by the menu.
     /// </summary>
-    /// <param name="layout">The optional artwork override.</param>
-    /// <returns>The effective animation sheet and pressed image addresses.</returns>
-    public static (string Animation, string Pressed) GetArtworkAddresses(
-        MainMenuControlLayout layout
-    )
-    {
-        bool staticOverride = !string.IsNullOrWhiteSpace(layout?.ImagePath);
-        bool animationOverride = !string.IsNullOrWhiteSpace(layout?.AnimationImagePath);
-        string animation =
-            staticOverride ? null
-            : animationOverride ? layout.AnimationImagePath
-            : _defaultAnimationAddress;
-        string pressed = layout?.PressedImagePath;
-        if (string.IsNullOrWhiteSpace(pressed) && !staticOverride && !animationOverride)
-            pressed = _defaultPressedSpriteAddress;
-        return (animation, pressed);
-    }
+    /// <param name="sheet">The decoded exit animation sheet.</param>
+    public static void ValidateAnimationSheet(Texture2D sheet) =>
+        UISpriteAnimation.GetFrameSize(sheet, _frameCount, _columns);
 
     /// <summary>
-    /// Configures one Exit image as the default animation, a pack animation, or a static image.
+    /// Identifies the built-in handle when the pack supplies no replacement artwork.
+    /// </summary>
+    /// <param name="layout">The optional Exit control settings.</param>
+    /// <returns>Whether to show the 3D lever.</returns>
+    public static bool UsesLever(MainMenuControlLayout layout) =>
+        string.IsNullOrWhiteSpace(layout?.ImagePath)
+        && string.IsNullOrWhiteSpace(layout?.AnimationImagePath)
+        && string.IsNullOrWhiteSpace(layout?.PressedImagePath);
+
+    /// <summary>
+    /// Selects the mounted lever, a pack animation, or a static Exit image.
     /// </summary>
     /// <param name="image">The image displayed by the Exit control.</param>
     /// <param name="contentAssets">The active content source.</param>
     /// <param name="layout">The optional pack override for the Exit control.</param>
-    /// <returns>The animation component controlling the image.</returns>
+    /// <returns>The sprite animation when using image artwork, otherwise null.</returns>
     public static UISpriteAnimation Configure(
         Image image,
         IContentAssetSource contentAssets,
@@ -62,18 +57,32 @@ public static class MainMenuExitPresentation
             );
         }
 
-        (string animationAddress, string pressedAddress) = GetArtworkAddresses(layout);
-        Texture2D animationSheet =
-            animationAddress == null
-                ? null
-                : ContentBindings.RequireTexture(contentAssets, animationAddress);
-        Sprite pressedSprite = string.IsNullOrWhiteSpace(pressedAddress)
+        MainMenuLever lever = image.GetComponent<MainMenuLever>();
+        bool useLever = UsesLever(layout);
+        lever.SetVisible(useLever);
+        image.color = useLever ? Color.clear : Color.white;
+        if (useLever)
+            return null;
+
+        Texture2D animationSheet = staticOverride
             ? null
-            : ContentBindings.RequireSprite(contentAssets, pressedAddress);
+            : ContentBindings.RequireTexture(
+                contentAssets,
+                animationOverride ? layout.AnimationImagePath : _pressedOverrideAnimationAddress
+            );
+        Sprite pressedSprite = string.IsNullOrWhiteSpace(layout.PressedImagePath)
+            ? null
+            : ContentBindings.RequireSprite(contentAssets, layout.PressedImagePath);
         UISpriteAnimation animation =
             image.GetComponent<UISpriteAnimation>()
             ?? image.gameObject.AddComponent<UISpriteAnimation>();
-        animation.Configure(animationSheet, _frameCount, 6, _frameIntervalSeconds, pressedSprite);
+        animation.Configure(
+            animationSheet,
+            _frameCount,
+            _columns,
+            _frameIntervalSeconds,
+            pressedSprite
+        );
         return animation;
     }
 }

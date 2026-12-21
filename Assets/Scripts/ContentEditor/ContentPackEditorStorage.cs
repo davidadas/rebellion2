@@ -879,6 +879,8 @@ public static class ContentPackEditorStorage
             )
         )
             throw new ArgumentException("Unsupported file type.");
+        if (field.IsExitAnimation)
+            ContentEditorMediaValidator.ValidateExitAnimation(sourcePath);
         string unitAddress = ContentEditorArtworkPaths.GetAddress(field, preserveCurrent: false);
         if (unitAddress != null)
         {
@@ -1057,7 +1059,39 @@ public static class ContentPackEditorStorage
         if (string.Equals(source, target, StringComparison.OrdinalIgnoreCase))
             return;
 
+        if (field.IsExitAnimation || IsSharedExitAnimation(project, field, target))
+            ContentEditorMediaValidator.ValidateExitAnimation(source);
         project.CopyAsset(target, source);
+    }
+
+    /// <summary>
+    /// Checks whether replacing another image would overwrite the exit animation as well.
+    /// </summary>
+    /// <param name="project">The project being edited.</param>
+    /// <param name="field">The field requesting the replacement.</param>
+    /// <param name="target">The file to overwrite in the pack.</param>
+    /// <returns>Whether the exit animation uses the same file.</returns>
+    private static bool IsSharedExitAnimation(
+        ContentPackEditorProject project,
+        ContentPackEditorField field,
+        string target
+    )
+    {
+        if (field.MediaType != ContentPackEditorMediaType.Image)
+            return false;
+
+        ContentPackEditorField animation = project
+            .GetCatalogs()
+            .Single(catalog => catalog.Document.Address == _packDefinitionAddress)
+            .DocumentRecord.GetFields()
+            .FirstOrDefault(candidate => candidate.IsExitAnimation);
+        if (string.IsNullOrWhiteSpace(animation?.Value))
+            return false;
+
+        string sheet = project
+            .CreateResolver()
+            .ResolveFile(animation.GetMediaAddress(animation.Value), animation.MediaExtensions);
+        return string.Equals(sheet, target, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>

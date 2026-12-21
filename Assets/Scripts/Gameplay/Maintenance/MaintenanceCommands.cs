@@ -51,36 +51,61 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Scraps owned manufacturable units selected by the player.
+        /// Scraps owned manufacturable units or complete fleets selected by the player.
         /// </summary>
-        /// <param name="items">The units selected for scrapping.</param>
-        /// <param name="ownerInstanceId">The faction authorized to scrap the units.</param>
-        /// <returns>True when every selected unit was scrapped.</returns>
-        public bool TryScrap(IReadOnlyList<IManufacturable> items, string ownerInstanceId)
+        /// <param name="items">The units or fleets selected for scrapping.</param>
+        /// <param name="ownerInstanceId">The faction authorized to scrap the selection.</param>
+        /// <returns>True when every selected item was scrapped.</returns>
+        public bool TryScrap(IReadOnlyList<ISceneNode> items, string ownerInstanceId)
         {
             if (items == null || items.Count == 0 || string.IsNullOrEmpty(ownerInstanceId))
                 return false;
 
             List<IManufacturable> liveItems = new List<IManufacturable>(items.Count);
-            foreach (IManufacturable item in items)
+            List<Fleet> liveFleets = new List<Fleet>();
+            HashSet<string> selectedItemIds = new HashSet<string>(StringComparer.Ordinal);
+            foreach (ISceneNode item in items)
             {
-                ISceneNode selectedNode = item;
-                ISceneNode liveNode = _game.GetSceneNodeByInstanceID<ISceneNode>(
-                    selectedNode?.InstanceID
-                );
+                ISceneNode liveNode = _game.GetSceneNodeByInstanceID<ISceneNode>(item?.InstanceID);
                 if (
-                    liveNode is not IManufacturable liveItem
+                    liveNode == null
                     || liveNode.GetParent() == null
                     || !string.Equals(
                         liveNode.GetOwnerInstanceID(),
                         ownerInstanceId,
                         StringComparison.Ordinal
                     )
-                    || liveItem.GetManufacturingStatus() != ManufacturingStatus.Complete
                 )
                     return false;
 
-                liveItems.Add(liveItem);
+                if (liveNode is Fleet fleet)
+                {
+                    if (((IMovable)fleet).GetTransitMovement() != null)
+                        return false;
+
+                    List<CapitalShip> fleetShips = fleet
+                        .GetChildren<CapitalShip>(includeDisabled: true)
+                        .ToList();
+                    if (fleetShips.Any(ship => !CanScrap(ship, ownerInstanceId)))
+                        return false;
+
+                    liveFleets.Add(fleet);
+                    foreach (CapitalShip ship in fleetShips)
+                    {
+                        if (selectedItemIds.Add(ship.InstanceID))
+                            liveItems.Add(ship);
+                    }
+                    continue;
+                }
+
+                if (
+                    liveNode is not IManufacturable liveItem
+                    || !CanScrap(liveItem, ownerInstanceId)
+                )
+                    return false;
+
+                if (selectedItemIds.Add(liveItem.InstanceID))
+                    liveItems.Add(liveItem);
             }
 
             List<GameResult> results = new List<GameResult>();
@@ -96,6 +121,9 @@ namespace Rebellion.Gameplay
                 );
                 Scrap(item, results);
             }
+
+            foreach (Fleet fleet in liveFleets)
+                _fleetSystem.RemoveEmptyFleet(fleet);
 
             ResultsProduced?.Invoke(results);
             return true;
@@ -123,6 +151,26 @@ namespace Rebellion.Gameplay
                 return;
 
             ScrapRandomEligibleUnit(faction, results);
+        }
+
+        /// <summary>
+        /// Returns whether a live manufacturable is complete, stationary, and owned by the
+        /// faction issuing the scrap command.
+        /// </summary>
+        /// <param name="item">The manufacturable to validate.</param>
+        /// <param name="ownerInstanceId">The faction authorized to scrap the item.</param>
+        /// <returns>True when the item can be scrapped.</returns>
+        private static bool CanScrap(IManufacturable item, string ownerInstanceId)
+        {
+            ISceneNode node = item;
+            return node.GetParent() != null
+                && string.Equals(
+                    node.GetOwnerInstanceID(),
+                    ownerInstanceId,
+                    StringComparison.Ordinal
+                )
+                && item.GetManufacturingStatus() == ManufacturingStatus.Complete
+                && item.GetTransitMovement() == null;
         }
 
         /// <summary>

@@ -49,6 +49,7 @@ public sealed class ContentEditorMainMenuPreview
     private Texture2D planetOverridePixels;
     private Camera planetCamera;
     private MeshRenderer[] planetRenderers;
+    private MeshRenderer planetSurfaceRenderer;
     private ContentEditorArtworkEditTarget[] hotspots;
     private int hoveredSlot = -1;
     private int selectedSlot = -1;
@@ -141,7 +142,10 @@ public sealed class ContentEditorMainMenuPreview
         MainMenuArtwork menuArtwork = still.viewport.GetComponent<MainMenuArtwork>();
         ContentBindings.Apply(still.viewport.gameObject, assets);
         menuArtwork.Prepare(layout);
+        menuArtwork.SetLightingPlayback(false);
         menuArtwork.ApplyImages(assets);
+        still.artwork = menuArtwork;
+        still.ConfigureExitPresentation(assets, layout);
         foreach (RawImage image in still.viewport.GetComponentsInChildren<RawImage>(true))
             if (image.texture is RenderTexture)
                 image.enabled = false;
@@ -201,6 +205,7 @@ public sealed class ContentEditorMainMenuPreview
         viewport.anchoredPosition = Vector2.zero;
         viewport.sizeDelta = referenceResolution;
         artwork.Prepare(controlArtwork, applyLayoutPositions: false);
+        artwork.SetLightingPlayback(false);
         if (!Application.isPlaying)
             ConfigureExitPresentation(assets, controlArtwork);
         foreach (Graphic graphic in viewport.GetComponentsInChildren<Graphic>(true))
@@ -241,6 +246,10 @@ public sealed class ContentEditorMainMenuPreview
             planetCamera == null
                 ? Array.Empty<MeshRenderer>()
                 : planetCamera.transform.parent.GetComponentsInChildren<MeshRenderer>();
+        planetSurfaceRenderer = planetRenderers
+            .Where(renderer => renderer.enabled)
+            .OrderByDescending(renderer => renderer.bounds.size.sqrMagnitude)
+            .FirstOrDefault();
         Camera[] authoredCameras = cameras.Where(camera => camera.enabled).ToArray();
         foreach (Camera camera in authoredCameras)
             camera.enabled = false;
@@ -264,6 +273,7 @@ public sealed class ContentEditorMainMenuPreview
     internal void SetPlayback(bool playing)
     {
         IsPlaying = playing;
+        artwork?.SetLightingPlayback(playing);
         if (exitAnimation != null)
             exitAnimation.enabled = playing;
         if (renderCameras == null)
@@ -478,8 +488,28 @@ public sealed class ContentEditorMainMenuPreview
             return false;
         Ray ray = planetCamera.ViewportPointToRay(uv);
         return planetRenderers.Any(renderer =>
-            renderer.enabled && renderer.bounds.IntersectRay(ray)
+            renderer.enabled
+            && (
+                renderer == planetSurfaceRenderer
+                    ? HitsBoundingSphere(renderer.bounds, ray)
+                    : renderer.bounds.IntersectRay(ray)
+            )
         );
+    }
+
+    /// <summary>
+    /// Tests a renderer's spherical silhouette instead of its rectangular world-space bounds.
+    /// </summary>
+    /// <param name="bounds">The renderer bounds that enclose the globe.</param>
+    /// <param name="ray">The pointer ray in the render camera's world space.</param>
+    /// <returns>Whether the ray intersects the visible globe.</returns>
+    private static bool HitsBoundingSphere(Bounds bounds, Ray ray)
+    {
+        float radius = Mathf.Max(bounds.extents.x, bounds.extents.y, bounds.extents.z);
+        Vector3 toCenter = bounds.center - ray.origin;
+        float projection = Vector3.Dot(toCenter, ray.direction);
+        float discriminant = projection * projection - (toCenter.sqrMagnitude - radius * radius);
+        return discriminant >= 0f && projection + Mathf.Sqrt(discriminant) >= 0f;
     }
 
     /// <summary>
@@ -815,7 +845,8 @@ public sealed class ContentEditorMainMenuPreview
             assets,
             controlArtwork?.FindControl(exit.ID)
         );
-        exitAnimation.enabled = IsPlaying;
+        if (exitAnimation != null)
+            exitAnimation.enabled = IsPlaying;
     }
 
     /// <summary>
