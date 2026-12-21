@@ -591,7 +591,11 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
             _newGameSettingsView.ContentPackRequested += SelectCustomGameContentPack;
             _newGameSettingsView.ScenarioRequested += SelectCustomGameScenario;
             ContentPack contentPack = bootstrap.GetContentPack();
-            _customGamePacks = ContentPackLoader.DiscoverPacks(contentPack.ContentRootPath);
+            UserContentSettings preferences = bootstrap.GetUserSettingsManager().Settings.Content;
+            _customGamePacks = GameLaunchContext.DiscoverDefaultScenarioPacks(
+                contentPack.ContentRootPath,
+                preferences
+            );
             _newGameSettingsView.Initialize(
                 contentPack,
                 GameLaunchContext.Summary,
@@ -628,7 +632,8 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
         Func<ContentPack> loadPack = GameLaunchContext.PrepareDefaultScenarioLoad(
             current,
             definition.ID,
-            preferences
+            preferences,
+            definition.Version
         );
         ContentPack selected = loadPack();
         _newGameSettingsView.Initialize(

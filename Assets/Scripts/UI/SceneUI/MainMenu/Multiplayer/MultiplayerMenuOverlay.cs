@@ -232,8 +232,13 @@ namespace Rebellion.UI.SceneUI.MainMenu.Multiplayer
             _initialSummary =
                 launchSummary ?? throw new ArgumentNullException(nameof(launchSummary));
             _coordinator.OpenBrowser();
-            ContentPack current = AppBootstrap.EnsureExists().GetContentPack();
-            _packs = ContentPackLoader.DiscoverPacks(current.ContentRootPath);
+            AppBootstrap bootstrap = AppBootstrap.EnsureExists();
+            ContentPack current = bootstrap.GetContentPack();
+            UserContentSettings preferences = bootstrap.GetUserSettingsManager().Settings.Content;
+            _packs = GameLaunchContext.DiscoverDefaultScenarioPacks(
+                current.ContentRootPath,
+                preferences
+            );
             contentPackDropdown.ClearOptions();
             contentPackDropdown.AddOptions(_packs.Select(pack => pack.DisplayName).ToList());
             contentPackDropdown.SetValueWithoutNotify(
@@ -696,7 +701,8 @@ namespace Rebellion.UI.SceneUI.MainMenu.Multiplayer
             Func<ContentPack> loadPack = GameLaunchContext.PrepareDefaultScenarioLoad(
                 active,
                 definition.ID,
-                preferences
+                preferences,
+                definition.Version
             );
             ContentPack selected = await Task.Run(loadPack);
             token.ThrowIfCancellationRequested();
