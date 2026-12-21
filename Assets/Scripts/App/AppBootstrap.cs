@@ -614,7 +614,7 @@ public sealed class AppBootstrap : MonoBehaviour
         _sessionManager?.EndGame();
         if (_analyticsManager is IAnalyticsEventSink analyticsSink)
             analyticsSink.Flush();
-        _userSettingsManager?.Save();
+        _userSettingsManager?.SaveActiveSettings();
     }
 
     /// <summary>

@@ -864,6 +864,15 @@ public sealed class UserSettingsManager
     }
 
     /// <summary>
+    /// Writes the active settings without sampling temporary runtime previews.
+    /// </summary>
+    internal void SaveActiveSettings()
+    {
+        Settings ??= CreateDefaults();
+        SaveToDisk(Settings);
+    }
+
+    /// <summary>
     /// Saves an explicit acceptance without retaining it in memory if persistence fails.
     /// </summary>
     /// <param name="agreement">The agreement the player explicitly accepted.</param>

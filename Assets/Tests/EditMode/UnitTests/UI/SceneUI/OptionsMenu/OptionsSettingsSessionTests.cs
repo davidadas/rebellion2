@@ -453,6 +453,35 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         }
 
         [Test]
+        public void ToggleGameplay_BeforeCommit_DoesNotPersistDraft()
+        {
+            _session.ToggleGameplay(UserGameplayOption.DisableBriefings);
+            _session.ToggleGameplay(UserGameplayOption.RunInBackground);
+
+            _userSettings.SaveActiveSettings();
+
+            UserSettingsManager reopened = new(null, _displayManager, null, _settingsPath);
+            global::UserSettings persisted = reopened.Load();
+            Assert.IsTrue(_session.Gameplay.DisableBriefings);
+            Assert.IsTrue(_session.Gameplay.RunInBackground);
+            Assert.IsFalse(persisted.Gameplay.DisableBriefings);
+            Assert.IsFalse(persisted.Gameplay.RunInBackground);
+        }
+
+        [Test]
+        public void SetVolume_BeforeCommit_DoesNotPersistPreviewOnShutdown()
+        {
+            _session.SetVolume(0, 0.25f);
+
+            _userSettings.SaveActiveSettings();
+
+            UserSettingsManager reopened = new(null, _displayManager, null, _settingsPath);
+            global::UserSettings persisted = reopened.Load();
+            Assert.AreEqual(0.25f, _session.Audio.MasterVolume);
+            Assert.AreEqual(1f, persisted.Audio.MasterVolume);
+        }
+
+        [Test]
         public void RestoreDefaults_UserInterfaceSelected_RestoresUserInterfaceAndPreservesGameplaySettings()
         {
             _session.ToggleUserInterface(UserInterfaceOption.QuickOpenMapItems);
