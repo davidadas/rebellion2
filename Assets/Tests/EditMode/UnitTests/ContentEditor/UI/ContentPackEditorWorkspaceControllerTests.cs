@@ -11,6 +11,7 @@ using TMPro;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.Rendering;
 using UnityEngine.TestTools;
 using UnityEngine.UI;
 
@@ -575,10 +576,10 @@ namespace Rebellion.Tests.ContentEditor.UI
             {
                 SerializedProperty reference = serialized.FindProperty("camera");
                 var original = (Camera)reference.objectReferenceValue;
-                reference.objectReferenceValue = UnityEngine.Object.Instantiate(
-                    original,
-                    view.transform
-                );
+                Camera camera = UnityEngine.Object.Instantiate(original, view.transform);
+                if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
+                    camera.gameObject.SetActive(false);
+                reference.objectReferenceValue = camera;
                 serialized.ApplyModifiedPropertiesWithoutUndo();
             }
             ButtonNamed("ModelTab").onClick.Invoke();
