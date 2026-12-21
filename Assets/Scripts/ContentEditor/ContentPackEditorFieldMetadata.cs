@@ -640,6 +640,16 @@ internal static class ContentPackEditorFieldMetadata
             };
         if (IsAIDecisionInterval(field))
             return "Decision interval (ticks)";
+        if (field.XmlElement?.Parent?.Parent?.Name == "TickRanges")
+            return field.MemberName == "Base" ? "Base ticks" : "Random additional ticks";
+        if (field.Group == "DifficultyModifiers")
+            return field.MemberName switch
+            {
+                "MissionSuccessChancePoints" => "Mission success bonus (points)",
+                "MissionFoilChancePoints" => "Mission foil bonus (points)",
+                "MissionExecutionSpeedIncreasePercent" => "Mission speed bonus (%)",
+                _ => fallback,
+            };
         if (
             field.Group == nameof(CapitalShip.MaximumVelocity)
             && field.MemberName == nameof(System.Numerics.Vector3.Z)

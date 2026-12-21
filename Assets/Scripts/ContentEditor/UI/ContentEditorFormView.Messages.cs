@@ -253,9 +253,9 @@ public sealed partial class ContentEditorFormView
         );
         RenderMessageList();
         float panelWidth = fieldScroll.ScrollArea.ViewportWidth;
-        float width = InspectorContentWidth(panelWidth);
+        float width = ContentEditorInspectorLayout.ContentWidth(panelWidth);
         const int left = _inspectorPadding;
-        int y = _inspectorPadding,
+        int y = BeginInspectorCard("StartingMessage", 0, panelWidth),
             label = 0,
             index = 0;
         if (selectedCollection == null)
@@ -268,7 +268,7 @@ public sealed partial class ContentEditorFormView
                 width - 8,
                 false
             );
-            fieldScroll.SetContentHeight(CompleteInspectorSection(0, panelWidth, y));
+            fieldScroll.SetContentHeight(CompleteInspectorCard(y));
             return;
         }
         ContentPackEditorField[] fields = selectedPage
@@ -287,7 +287,7 @@ public sealed partial class ContentEditorFormView
                 .ToArray();
         y += PlaceLabel("Edit message", label++, left + 4, y, width - 148, true) + 12;
         removeMessageButton.gameObject.SetActive(true);
-        UILayout.SetSourceRect(
+        SetFormRect(
             (RectTransform)removeMessageButton.transform,
             Mathf.FloorToInt(left + width - 140),
             _inspectorPadding,
@@ -319,7 +319,7 @@ public sealed partial class ContentEditorFormView
             ref label
         );
         messagePreviewSlot.gameObject.SetActive(true);
-        UILayout.SetSourceRect(
+        SetFormRect(
             messagePreviewSlot,
             Mathf.RoundToInt(backgroundX + 4),
             backgroundBottom,
@@ -343,7 +343,7 @@ public sealed partial class ContentEditorFormView
             );
             y += PlaceField(field, index++, left, y, width, 0);
         }
-        fieldScroll.SetContentHeight(CompleteInspectorSection(0, panelWidth, y), !reflowingFields);
+        fieldScroll.SetContentHeight(CompleteInspectorCard(y), !reflowingFields);
     }
 
     /// <summary>

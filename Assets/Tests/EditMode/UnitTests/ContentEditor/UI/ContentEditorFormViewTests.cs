@@ -2651,25 +2651,25 @@ namespace Rebellion.Tests.ContentEditor.UI
                         .Any(label => label.name == "Label" && label.text == "Disabled missions")
                 );
             Assert.IsNull(control.GetComponentInChildren<TMP_InputField>());
-            UICheckboxView checkbox = control
-                .GetComponentsInChildren<UICheckboxView>()
-                .Single(choice =>
-                    choice.GetComponentsInChildren<TMP_Text>().Any(text => text.text == "Diplomacy")
-                );
+            var options = control.GetComponentsInChildren<UICheckboxView>();
+            UICheckboxView checkbox = options.Single(choice =>
+                choice.GetComponentInChildren<TMP_Text>().text == "Diplomacy"
+            );
             ContentPackEditorField field = page.Fields.Single(item =>
                 item.MemberName == "DisallowedMissionTypeIDs"
             );
             Assert.AreEqual(field.Values.Contains("Diplomacy"), checkbox.IsChecked);
+            Assert.AreEqual(field.Choices.Count, options.Length);
             Canvas.ForceUpdateCanvases();
-            TMP_Text caption = checkbox.GetComponentInChildren<TMP_Text>();
-            Assert.That(
-                caption.rectTransform.rect.width,
-                Is.GreaterThanOrEqualTo(caption.GetPreferredValues("Death Star Sabotage").x)
-            );
-            Assert.AreEqual(
-                field.Choices.Count,
-                control.GetComponentsInChildren<UICheckboxView>().Length
-            );
+            foreach (UICheckboxView option in options)
+            {
+                TMP_Text caption = option.GetComponentInChildren<TMP_Text>();
+                Assert.That(
+                    caption.rectTransform.rect.width,
+                    Is.GreaterThanOrEqualTo(caption.GetPreferredValues(caption.text).x),
+                    caption.text
+                );
+            }
             Assert.IsFalse(project.IsDirty);
         }
 
@@ -2756,29 +2756,18 @@ namespace Rebellion.Tests.ContentEditor.UI
             RenderSection(tab);
             Canvas.ForceUpdateCanvases();
             ScrollAreaView scroll = view.GetComponent<ScrollAreaLayout>().ScrollArea;
-            RectInt[] panels = scroll
-                .ContentRoot.GetComponentsInChildren<RawImage>()
-                .Where(image => image.name.StartsWith("TableRow", StringComparison.Ordinal))
-                .Select(image => UILayout.GetSourceRect(image.rectTransform))
-                .Where(bounds =>
-                    bounds.x == 0 && bounds.width == Mathf.FloorToInt(scroll.ViewportWidth)
-                )
-                .ToArray();
             var fields = scroll.ContentRoot.GetComponentsInChildren<ContentEditorFieldView>();
             Assert.That(fields, Is.Not.Empty);
             foreach (var field in fields)
             {
-                RectInt bounds = UILayout.GetSourceRect((RectTransform)field.transform);
+                var card = field.transform.parent.GetComponent<ContentEditorCardView>();
+                Assert.That(card, Is.Not.Null, field.name);
+                Assert.That(card.transform.parent, Is.SameAs(scroll.ContentRoot));
                 Assert.That(
-                    panels.Any(panel =>
-                        bounds.xMin >= panel.xMin + ContentEditorCardView.ContentInset
-                        && bounds.xMax <= panel.xMax - ContentEditorCardView.ContentInset
-                        && bounds.yMin >= panel.yMin + ContentEditorCardView.ContentInset
-                        && bounds.yMax <= panel.yMax - ContentEditorCardView.ContentInset
-                    ),
-                    Is.True,
-                    field.name
+                    card.RectTransform.rect.width,
+                    Is.EqualTo(scroll.ViewportWidth).Within(1)
                 );
+                AssertPaddedChild(card, (RectTransform)field.transform);
             }
         }
 
@@ -2799,9 +2788,11 @@ namespace Rebellion.Tests.ContentEditor.UI
             ContentEditorFieldView headquarters = fields.Single(control =>
                 control.Field.MemberName == "HQInstanceID"
             );
-            RectInt iconBounds = UILayout.GetSourceRect((RectTransform)icon.transform);
+            var root = view.GetComponent<ScrollAreaLayout>().ScrollArea.ContentRoot;
+            RectInt iconBounds = UILayout.GetSourceRect((RectTransform)icon.transform, root);
             RectInt headquartersBounds = UILayout.GetSourceRect(
-                (RectTransform)headquarters.transform
+                (RectTransform)headquarters.transform,
+                root
             );
             Assert.That(iconBounds.yMax, Is.LessThan(headquartersBounds.yMin));
         }
@@ -2839,20 +2830,18 @@ namespace Rebellion.Tests.ContentEditor.UI
                 project.GetCatalogs().First(catalog => catalog.Name == "Officers").Records.First()
             );
             Canvas.ForceUpdateCanvases();
-            ContentEditorFieldView target = view.GetComponentsInChildren<ContentEditorFieldView>()
-                .OrderBy(field => ((RectTransform)field.transform).anchoredPosition.y)
+            RectTransform root = fields.ScrollArea.ContentRoot;
+            var target = view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Select(row =>
+                    (Row: row, Top: UILayout.GetSourceRect((RectTransform)row.transform, root).y)
+                )
+                .Where(candidate => candidate.Top > 120)
+                .OrderBy(candidate => candidate.Top)
                 .First();
-            RectTransform targetRect = (RectTransform)target.transform;
-            float expectedOffset = -targetRect.anchoredPosition.y;
-            Assert.Greater(expectedOffset, 0);
 
-            Assert.IsTrue(view.FocusField(target.Field));
+            Assert.IsTrue(view.FocusField(target.Row.Field));
 
-            Assert.AreEqual(
-                expectedOffset,
-                fields.ScrollArea.ContentRoot.anchoredPosition.y,
-                0.01f
-            );
+            Assert.AreEqual(target.Top, root.anchoredPosition.y, 0.01f);
         }
 
         [Test]
@@ -3497,15 +3486,20 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .GetCatalogs()
                 .SelectMany(catalog => catalog.Records)
                 .First(record => record.Kind == nameof(Starfighter));
-            ShipModel artwork = TestContent
-                .Pack.GameData.Starfighters.First(unit =>
-                    unit.Model?.LevelOfDetails is { Count: > 0 } levels
-                    && levels.All(level => level.SpritePaths != null)
-                )
-                .Model;
+            ShipModel artwork = new()
+            {
+                LevelOfDetails = new()
+                {
+                    new() { SpritePaths = new() { "Pack/near" } },
+                    new()
+                    {
+                        SpritePaths = new() { "Pack/far" },
+                        MaxScreenHeight = 0.15f,
+                    },
+                },
+            };
             XElement model = XElement.Parse(SerializationHelper.Serialize(artwork));
             model.Name = nameof(Starfighter.Model);
-            model.Element(nameof(ShipModel.ModelPath))?.Remove();
             fighter.Element.Elements(model.Name).Remove();
             fighter.Element.Add(model);
             SelectRecord(fighter);
@@ -8932,9 +8926,9 @@ namespace Rebellion.Tests.ContentEditor.UI
                 RenderSection("General");
                 Canvas.ForceUpdateCanvases();
                 RectInt[] panels = scroll
-                    .ContentRoot.GetComponentsInChildren<RawImage>()
-                    .Where(image => image.name.StartsWith("TableRow", StringComparison.Ordinal))
-                    .Select(image => UILayout.GetSourceRect(image.rectTransform))
+                    .ContentRoot.GetComponentsInChildren<ContentEditorCardView>()
+                    .Where(card => card.transform.parent == scroll.ContentRoot)
+                    .Select(card => UILayout.GetSourceRect(card.RectTransform))
                     .ToArray();
                 Assert.That(
                     panels.Select(panel => panel.x).Distinct().Count(),
@@ -8963,17 +8957,10 @@ namespace Rebellion.Tests.ContentEditor.UI
                 }
                 foreach (var row in rows)
                 {
-                    RectInt bounds = UILayout.GetSourceRect((RectTransform)row.transform);
-                    Assert.That(
-                        panels.Count(panel =>
-                            panel.xMin <= bounds.xMin
-                            && panel.xMax >= bounds.xMax
-                            && panel.yMin <= bounds.yMin
-                            && panel.yMax >= bounds.yMax
-                        ),
-                        Is.EqualTo(1),
-                        row.name
-                    );
+                    var card = row.transform.parent.GetComponent<ContentEditorCardView>();
+                    Assert.That(card, Is.Not.Null, row.name);
+                    Assert.That(card.transform.parent, Is.SameAs(scroll.ContentRoot));
+                    AssertPaddedChild(card, (RectTransform)row.transform);
                 }
             }
         }
@@ -9006,10 +8993,9 @@ namespace Rebellion.Tests.ContentEditor.UI
 
             ScrollAreaView scroll = view.GetComponent<ScrollAreaLayout>().ScrollArea;
             RectInt[] panels = scroll
-                .ContentRoot.GetComponentsInChildren<RawImage>()
-                .Where(image => image.name.StartsWith("TableRow", StringComparison.Ordinal))
-                .Where(image => image.transform.parent == scroll.ContentRoot)
-                .Select(image => UILayout.GetSourceRect(image.rectTransform))
+                .ContentRoot.GetComponentsInChildren<ContentEditorCardView>()
+                .Where(card => card.transform.parent == scroll.ContentRoot)
+                .Select(card => UILayout.GetSourceRect(card.RectTransform))
                 .Where(rect => page != "Mission rules" || rect.x == 0)
                 .OrderBy(rect => rect.y)
                 .ToArray();
@@ -9265,28 +9251,36 @@ namespace Rebellion.Tests.ContentEditor.UI
             foreach (ContentEditorCardView card in cards)
             {
                 Assert.Greater(card.transform.childCount, 0, card.name);
-                float right = card.RectTransform.rect.width - ContentEditorCardView.ContentInset;
-                float bottom = card.RectTransform.rect.height - ContentEditorCardView.ContentInset;
                 foreach (
                     RectTransform child in card.GetComponentsInChildren<RectTransform>()
                         .Where(rect => rect.parent == card.transform && rect.gameObject.activeSelf)
                 )
-                {
-                    RectInt bounds = UILayout.GetSourceRect(child);
-                    Assert.GreaterOrEqual(
-                        bounds.xMin,
-                        ContentEditorCardView.ContentInset,
-                        card.name + "/" + child.name
-                    );
-                    Assert.LessOrEqual(bounds.xMax, right + 1, card.name + "/" + child.name);
-                    Assert.GreaterOrEqual(
-                        bounds.yMin,
-                        ContentEditorCardView.ContentInset,
-                        card.name + "/" + child.name
-                    );
-                    Assert.LessOrEqual(bounds.yMax, bottom + 1, card.name + "/" + child.name);
-                }
+                    AssertPaddedChild(card, child);
             }
+        }
+
+        /// <summary>
+        /// Checks the child's actual local edges against its owning card's content area.
+        /// </summary>
+        /// <param name="card">The visible inspector panel.</param>
+        /// <param name="child">A direct child of that panel.</param>
+        private static void AssertPaddedChild(ContentEditorCardView card, RectTransform child)
+        {
+            float right = card.RectTransform.rect.width - ContentEditorCardView.ContentInset;
+            float bottom = card.RectTransform.rect.height - ContentEditorCardView.ContentInset;
+            RectInt bounds = UILayout.GetSourceRect(child);
+            Assert.GreaterOrEqual(
+                bounds.xMin,
+                ContentEditorCardView.ContentInset,
+                card.name + "/" + child.name
+            );
+            Assert.LessOrEqual(bounds.xMax, right + 1, card.name + "/" + child.name);
+            Assert.GreaterOrEqual(
+                bounds.yMin,
+                ContentEditorCardView.ContentInset,
+                card.name + "/" + child.name
+            );
+            Assert.LessOrEqual(bounds.yMax, bottom + 1, card.name + "/" + child.name);
         }
 
         [Test]
@@ -9298,11 +9292,16 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .First(record => record.Kind == "Officer");
             SelectRecord(unit);
             RenderSection("Artwork");
-            Assert.IsNotEmpty(view.GetComponentsInChildren<ContentEditorCardView>());
+            string[] artworkCards = view.GetComponentsInChildren<ContentEditorCardView>()
+                .Select(card => card.name)
+                .ToArray();
+            Assert.IsNotEmpty(artworkCards);
 
             RenderSection("General");
 
-            Assert.IsEmpty(view.GetComponentsInChildren<ContentEditorCardView>());
+            var cards = view.GetComponentsInChildren<ContentEditorCardView>();
+            Assert.IsNotEmpty(cards);
+            Assert.IsEmpty(cards.Select(card => card.name).Intersect(artworkCards));
         }
 
         [Test]
