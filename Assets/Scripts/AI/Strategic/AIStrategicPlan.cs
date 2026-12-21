@@ -1050,26 +1050,35 @@ namespace Rebellion.AI
         /// </summary>
         /// <param name="destination">A planet identifying the sector to develop.</param>
         /// <param name="selectedBuildings">Additional facilities reserved during this selection pass.</param>
+        /// <param name="sectorCandidates">Eligible colonized planets in the destination's sector, if already indexed.</param>
         /// <returns>The next facility category and the fraction of the paired hubs already covered.</returns>
         internal (BuildingType NextType, double Completion) GetInfrastructureDevelopmentStep(
             Planet destination,
-            IReadOnlyDictionary<string, Dictionary<BuildingType, int>> selectedBuildings
+            IReadOnlyDictionary<string, Dictionary<BuildingType, int>> selectedBuildings,
+            IReadOnlyList<Planet> sectorCandidates = null
         )
         {
             if (destination == null)
                 return default;
 
-            string sectorId = _assessment.GetPlanetSystemId(destination);
-            List<Planet> planets = _assessment
-                .OwnedPlanets.Where(planet => _assessment.GetPlanetSystemId(planet) == sectorId)
-                .ToList();
+            if (sectorCandidates == null)
+            {
+                string sectorId = _assessment.GetPlanetSystemId(destination);
+                sectorCandidates = _assessment
+                    .OwnedPlanets.Where(planet =>
+                        _assessment.GetPlanetSystemId(planet) == sectorId
+                        && !planet.IsDestroyed
+                        && planet.IsColonized
+                    )
+                    .ToList();
+            }
             var construction = GetPrimaryInfrastructureProgress(
-                planets,
+                sectorCandidates,
                 BuildingType.ConstructionFacility,
                 selectedBuildings
             );
             var shipyards = GetPrimaryInfrastructureProgress(
-                planets,
+                sectorCandidates,
                 BuildingType.Shipyard,
                 selectedBuildings
             );
@@ -1098,20 +1107,17 @@ namespace Rebellion.AI
         /// <summary>
         /// Measures the strongest feasible primary hub, including queued and selected facilities.
         /// </summary>
-        /// <param name="planets">Owned planets in one sector.</param>
+        /// <param name="candidates">Owned, colonized planets in one sector.</param>
         /// <param name="buildingType">The industrial category to measure.</param>
         /// <param name="selectedBuildings">Additional facilities reserved during this selection pass.</param>
         /// <returns>The committed count and achievable primary target.</returns>
         private (int Committed, int Target) GetPrimaryInfrastructureProgress(
-            IEnumerable<Planet> planets,
+            IReadOnlyList<Planet> candidates,
             BuildingType buildingType,
             IReadOnlyDictionary<string, Dictionary<BuildingType, int>> selectedBuildings
         )
         {
             int preferred = GetInfrastructureHubTargets(buildingType).FirstOrDefault();
-            List<Planet> candidates = planets
-                .Where(planet => !planet.IsDestroyed && planet.IsColonized)
-                .ToList();
             bool hasAllocation = candidates.Any(planet =>
                 GetAllocatedInfrastructureTarget(planet, buildingType) > 0
             );

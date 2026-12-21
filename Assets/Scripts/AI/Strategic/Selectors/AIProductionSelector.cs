@@ -33,6 +33,11 @@ namespace Rebellion.AI.Selectors
             string,
             Dictionary<BuildingType, int>
         > _reservedDestinationBuildings = new(StringComparer.Ordinal);
+        private readonly Dictionary<
+            string,
+            (BuildingType NextType, double Completion)
+        > _sectorDevelopment = new(StringComparer.Ordinal);
+        private AIProductionProposalScorer.InfrastructureAssessment _developmentAssessment;
         private readonly Dictionary<string, BuildingType> _reservedFacilityRoles = new(
             StringComparer.Ordinal
         );
@@ -746,10 +751,13 @@ namespace Rebellion.AI.Selectors
         )
         {
             List<AIProposal> ordered = proposals.ToList();
-            Dictionary<string, (BuildingType NextType, double Completion)> development = new(
-                StringComparer.Ordinal
-            );
             Dictionary<AIProposal, (bool NextStep, double Investment)> priorities = new();
+            var infrastructure = context.InfrastructureScoring;
+            if (!ReferenceEquals(_developmentAssessment, infrastructure))
+            {
+                _developmentAssessment = infrastructure;
+                _sectorDevelopment.Clear();
+            }
             foreach (AIManufactureProposal proposal in ordered.OfType<AIManufactureProposal>())
             {
                 if (
@@ -763,13 +771,14 @@ namespace Rebellion.AI.Selectors
                     continue;
 
                 string sectorId = context.Assessment.GetPlanetSystemId(destination);
-                if (!development.TryGetValue(sectorId, out var step))
+                if (!_sectorDevelopment.TryGetValue(sectorId, out var step))
                 {
                     step = context.StrategicPlan.GetInfrastructureDevelopmentStep(
                         destination,
-                        _reservedDestinationBuildings
+                        _reservedDestinationBuildings,
+                        infrastructure.GetColonizedSectorPlanets(sectorId)
                     );
-                    development.Add(sectorId, step);
+                    _sectorDevelopment.Add(sectorId, step);
                 }
                 bool nextStep =
                     proposal.Demand.InfrastructureHubIndex == 0
@@ -795,7 +804,7 @@ namespace Rebellion.AI.Selectors
                     )
                     : 0;
                 double availabilityCost = AIUtility.Evaluate(
-                    AIProductionProposalScorer.GetFacilityAvailabilityInput(context, proposal),
+                    infrastructure.GetFacilityAvailability(proposal),
                     context.Game.Config.AI.Selection.ProductionUtility.FacilityAvailability
                 );
                 priorities.Add(
@@ -1208,6 +1217,10 @@ namespace Rebellion.AI.Selectors
             }
             buildings.TryGetValue(buildingType, out int reserved);
             buildings[buildingType] = reserved + count;
+            if (buildingType is BuildingType.ConstructionFacility or BuildingType.Shipyard)
+                _sectorDevelopment.Remove(
+                    destination.GetParentOfType<PlanetSector>()?.InstanceID ?? string.Empty
+                );
         }
 
         /// <summary>

@@ -15,6 +15,10 @@ namespace Rebellion.AI.Selectors
     {
         private readonly HashSet<AISelectionReservation> _reservations = new();
         private readonly Dictionary<string, List<CapitalShip>> _fleetReinforcements = new();
+
+        // Alternate yards evaluate the same immutable request until another hull is committed.
+        private AIProductionDemand _lastFleetRequest;
+        private AIProductionDemand _remainingFleetRequest;
         private readonly HashSet<CapitalShip> _departingCapitalShips = new();
         private readonly HashSet<string> _capitalShipTransferTargets = new();
         private Dictionary<string, int> _orbitalDepartureLosses;
@@ -417,6 +421,8 @@ namespace Rebellion.AI.Selectors
             if (!_fleetReinforcements.TryGetValue(fleet.InstanceID, out List<CapitalShip> selected))
                 _fleetReinforcements[fleet.InstanceID] = selected = new();
             selected.Add(hull);
+            _lastFleetRequest = null;
+            _remainingFleetRequest = null;
         }
 
         /// <summary>
@@ -465,10 +471,16 @@ namespace Rebellion.AI.Selectors
             AIProductionDemand demand
         )
         {
-            return demand.WithoutCommittedShips(
-                context.Assessment,
-                GetCommittedFleetHulls(demand.DestinationFleet)
-            );
+            if (!ReferenceEquals(demand, _lastFleetRequest))
+            {
+                _remainingFleetRequest = demand.WithoutCommittedShips(
+                    context.Assessment,
+                    GetCommittedFleetHulls(demand.DestinationFleet)
+                );
+                _lastFleetRequest = demand;
+            }
+
+            return _remainingFleetRequest;
         }
     }
 }

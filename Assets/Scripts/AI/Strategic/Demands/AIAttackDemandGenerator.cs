@@ -30,22 +30,21 @@ namespace Rebellion.AI.Demands
                 IReadOnlyList<Fleet> hostileFleets = context.Assessment.GetHostileFleets(
                     demand.TargetPlanet
                 );
-                bool hasMultipleFleets = hostileFleets
-                    .Select(fleet => fleet.InstanceID)
-                    .Distinct(StringComparer.Ordinal)
-                    .Skip(1)
-                    .Any();
+                bool hasMultipleFleets =
+                    hostileFleets.Count > 1
+                    && hostileFleets.Any(fleet => fleet.InstanceID != hostileFleets[0].InstanceID);
                 bool hasInbound =
-                    hostileFleets.Any(fleet =>
-                        fleet.Movement != null
-                        || fleet
-                            .GetChildren<CapitalShip>()
-                            .Any(ship =>
-                                ship.Movement != null
-                                || ship.GetChildren<Starfighter>()
-                                    .Any(fighter => fighter.Movement != null)
-                            )
-                    )
+                    hostileFleets.Count > 0
+                        && hostileFleets.Any(fleet =>
+                            fleet.Movement != null
+                            || fleet
+                                .GetChildren<CapitalShip>()
+                                .Any(ship =>
+                                    ship.Movement != null
+                                    || ship.GetChildren<Starfighter>()
+                                        .Any(fighter => fighter.Movement != null)
+                                )
+                        )
                     || demand
                         .TargetPlanet.GetAllBuildings()
                         .Any(building =>
@@ -55,22 +54,23 @@ namespace Rebellion.AI.Demands
                                 || building.Movement != null
                             )
                         )
-                    || demand
-                        .TargetPlanet.GetAllStarfighters()
-                        .Any(fighter => fighter.Movement != null);
-                if (
-                    !hasInbound
-                    && !hasMultipleFleets
-                    && !IsSupportOpportunityTarget(context, demand.TargetPlanet)
-                    && !IsLocalAttackTarget(context, demand.TargetPlanet)
-                )
+                    || demand.TargetPlanet.DirectOrbitalStarfighters.Any(fighter =>
+                        fighter.Movement != null
+                    );
+                bool support = IsSupportOpportunityTarget(context, demand.TargetPlanet);
+                bool local = IsLocalAttackTarget(context, demand.TargetPlanet);
+                if (!hasInbound && !hasMultipleFleets && !support && !local)
                     continue;
-                foreach (
-                    Fleet fleet in context.Assessment.OwnedFleets.Where(fleet =>
-                        fleet.RoleType == FleetRoleType.Battle
-                    )
-                )
-                    context.SetFleetAttackDemand(fleet, BuildArrivalDemand(context, fleet, demand));
+
+                foreach (Fleet fleet in context.Assessment.OwnedFleets)
+                {
+                    if (fleet.RoleType != FleetRoleType.Battle)
+                        continue;
+                    context.SetFleetAttackDemand(
+                        fleet,
+                        BuildArrivalDemand(context, fleet, demand, (support, local))
+                    );
+                }
             }
         }
 
@@ -80,11 +80,13 @@ namespace Rebellion.AI.Demands
         /// <param name="context">The current faction assessment.</param>
         /// <param name="fleet">The prospective attacking fleet.</param>
         /// <param name="demand">The target's current ground and orbital requirements.</param>
+        /// <param name="target">Opportunity eligibility shared by all attackers.</param>
         /// <returns>The requirements for this fleet's arrival, without changing any orders.</returns>
         private static AIAttackDemand BuildArrivalDemand(
             AITurnContext context,
             Fleet fleet,
-            AIAttackDemand demand
+            AIAttackDemand demand,
+            (bool Support, bool Local) target
         )
         {
             Planet origin = context.Assessment.GetFleetPlanet(fleet);
@@ -101,14 +103,13 @@ namespace Rebellion.AI.Demands
                 config.AttackStrengthPercentOfStrongestHostileFleet
             );
             bool supportOpportunity =
-                IsSupportOpportunityTarget(context, demand.TargetPlanet)
+                target.Support
                 && arrivalTicks <= Math.Max(0, config.SupportOpportunityMaximumTravelTicks)
                 && (long)context.Assessment.GetPlanetOrbitalIntelAge(demand.TargetPlanet)
                     + arrivalTicks
                     <= Math.Max(0, config.SupportOpportunityMaximumIntelAgeTicks);
             bool localAttack =
-                IsLocalAttackTarget(context, demand.TargetPlanet)
-                && arrivalTicks <= Math.Max(0, config.LocalAttackMaximumTravelTicks);
+                target.Local && arrivalTicks <= Math.Max(0, config.LocalAttackMaximumTravelTicks);
             int localMinimumPercent = 100;
             if (localAttack)
             {
@@ -336,15 +337,18 @@ namespace Rebellion.AI.Demands
         /// <returns>The required orbital strength.</returns>
         private static int GetOrbitalStrength(AITurnContext context, Planet planet)
         {
+            int fighters = 0;
+            var starfighters = planet.DirectOrbitalStarfighters;
+            for (int i = 0; i < starfighters.Count; i++)
+            {
+                Starfighter fighter = starfighters[i];
+                string owner = fighter.GetOwnerInstanceID();
+                if (!string.IsNullOrEmpty(owner) && owner != context.Faction.InstanceID)
+                    fighters = checked(fighters + fighter.GetCombatValue());
+            }
             int hostileStrength =
                 context.Assessment.GetStrongestHostileFleetCombatValueAgainstCapitalShips(planet)
-                + planet
-                    .GetAllStarfighters()
-                    .Where(starfighter =>
-                        !string.IsNullOrEmpty(starfighter.GetOwnerInstanceID())
-                        && starfighter.GetOwnerInstanceID() != context.Faction.InstanceID
-                    )
-                    .Sum(starfighter => starfighter.GetCombatValue());
+                + fighters;
             return hostileStrength > 0
                 ? IntegerMath.ScaleByPercent(
                     hostileStrength,

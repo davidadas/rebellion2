@@ -60,13 +60,15 @@ namespace Rebellion.Game.FogOfWar
         /// Records an ordered group of planet observations with one transient entity-location index.
         /// </summary>
         /// <param name="observations">The lazily resolved faction, planet, sector, and tick for each observation.</param>
+        /// <param name="activeChildren">The optional occupancy lookup for this observation group.</param>
         internal void RecordPlanetSnapshots(
             IEnumerable<(
                 Faction Faction,
                 Planet Planet,
                 PlanetSector Sector,
                 int Tick
-            )> observations
+            )> observations,
+            Func<Planet, IReadOnlyList<ISceneNode>> activeChildren = null
         )
         {
             if (observations == null)
@@ -85,7 +87,19 @@ namespace Rebellion.Game.FogOfWar
                     batch = new ObservationBatch();
                     batches.Add(faction, batch);
                 }
-                if (RecordPlanetSnapshot(faction, planet, sector, tick, false, true, false, batch))
+                if (
+                    RecordPlanetSnapshot(
+                        faction,
+                        planet,
+                        sector,
+                        tick,
+                        false,
+                        true,
+                        false,
+                        batch,
+                        activeChildren
+                    )
+                )
                     recordedFactions.Add(faction);
             }
             foreach (Faction faction in recordedFactions)
@@ -1481,6 +1495,7 @@ namespace Rebellion.Game.FogOfWar
         /// <param name="includePersonnel">Whether officers and special forces are observable.</param>
         /// <param name="includeManufacturingIntelligence">Whether current manufacturing queues are observable.</param>
         /// <param name="batch">The optional index shared only by this synchronous observation group.</param>
+        /// <param name="activeChildrenAt">The optional occupancy lookup shared with visibility checks.</param>
         /// <returns>True when a planet snapshot was recorded.</returns>
         private bool RecordPlanetSnapshot(
             Faction faction,
@@ -1490,7 +1505,8 @@ namespace Rebellion.Game.FogOfWar
             bool includeEspionageIntelligence,
             bool includePersonnel,
             bool includeManufacturingIntelligence,
-            ObservationBatch batch = null
+            ObservationBatch batch = null,
+            Func<Planet, IReadOnlyList<ISceneNode>> activeChildrenAt = null
         )
         {
             if (faction == null || planet == null || sector == null)
@@ -1507,26 +1523,28 @@ namespace Rebellion.Game.FogOfWar
 
             PlanetSnapshot planetSnapshot = CreatePlanetSnapshot(planet, currentTick);
             planetSnapshot.FleetsObservedAtTick = currentTick;
-            IReadOnlyList<ISceneNode> activeChildren = planet.GetChildren();
+            IReadOnlyList<ISceneNode> activeChildren =
+                activeChildrenAt?.Invoke(planet) ?? planet.GetChildren();
+            batch?.GroupChildren(activeChildren);
             if (includePersonnel)
             {
                 AddOfficersToSnapshot(
                     faction,
-                    activeChildren.OfType<Officer>(),
+                    batch?.Officers ?? activeChildren.OfType<Officer>(),
                     planetSnapshot,
                     includeEspionageIntelligence
                 );
             }
             AddFleetsToSnapshot(
                 faction,
-                activeChildren.OfType<Fleet>(),
+                batch?.Fleets ?? activeChildren.OfType<Fleet>(),
                 planetSnapshot,
                 includeEspionageIntelligence,
                 includeInTransit: includeEspionageIntelligence,
                 includePersonnel: includePersonnel
             );
             AddEntityCopiesToSnapshot(
-                activeChildren.OfType<Regiment>(),
+                batch?.Regiments ?? activeChildren.OfType<Regiment>(),
                 planetSnapshot.Regiments,
                 faction,
                 includeEspionageIntelligence,
@@ -1535,7 +1553,7 @@ namespace Rebellion.Game.FogOfWar
             if (includePersonnel)
             {
                 AddEntityCopiesToSnapshot(
-                    activeChildren.OfType<SpecialForces>(),
+                    batch?.SpecialForces ?? activeChildren.OfType<SpecialForces>(),
                     planetSnapshot.SpecialForces,
                     faction,
                     includeEspionageIntelligence,
@@ -1543,16 +1561,17 @@ namespace Rebellion.Game.FogOfWar
                 );
             }
             AddBuildingCopiesToSnapshot(
-                planet.GetChildren<Building>(includeDisabled: true),
+                planet.DirectBuildings,
                 planetSnapshot.Buildings,
                 faction,
                 planet.InstanceID,
                 previousSnapshot,
                 includeEspionageIntelligence,
-                currentTick
+                currentTick,
+                batch?.ReplacedBuildings
             );
             AddEntityCopiesToSnapshot(
-                activeChildren.OfType<Starfighter>(),
+                batch?.Starfighters ?? activeChildren.OfType<Starfighter>(),
                 planetSnapshot.Starfighters,
                 faction,
                 includeEspionageIntelligence,
@@ -1675,8 +1694,12 @@ namespace Rebellion.Game.FogOfWar
         )
         {
             if (
-                previousSnapshot?.HasIntelligence(PlanetIntelligenceCategory.CapitalShips) != true
-                && previousSnapshot?.HasIntelligence(PlanetIntelligenceCategory.Fleets) != true
+                previousSnapshot?.Fleets is { Count: 0 }
+                || (
+                    previousSnapshot?.HasIntelligence(PlanetIntelligenceCategory.CapitalShips)
+                        != true
+                    && previousSnapshot?.HasIntelligence(PlanetIntelligenceCategory.Fleets) != true
+                )
             )
                 return;
 
@@ -1705,7 +1728,7 @@ namespace Rebellion.Game.FogOfWar
             ObservationBatch batch = null
         )
         {
-            HashSet<string> snapshotEntityIds = GetSnapshotEntityIDs(snapshot);
+            HashSet<string> snapshotEntityIds = GetSnapshotEntityIDs(snapshot, batch?.ObservedIds);
             List<string> absentEntityIds =
                 batch == null || faction.Fog.EntityLastSeenAt == null
                     ? FindAbsentEntityIDs(faction.Fog.EntityLastSeenAt, planetId, snapshotEntityIds)
@@ -1750,21 +1773,29 @@ namespace Rebellion.Game.FogOfWar
             Dictionary<string, HashSet<string>> retainedEntityIDs = faction
                 .Fog.Snapshots.Values.SelectMany(sector => sector.Planets)
                 .ToDictionary(entry => entry.Key, entry => GetSnapshotEntityIDs(entry.Value));
-            foreach (KeyValuePair<string, string> entry in faction.Fog.EntityLastSeenAt.ToArray())
+            List<string> stale = null;
+            foreach (KeyValuePair<string, string> entry in faction.Fog.EntityLastSeenAt)
                 if (
                     entry.Value == null
                     || !retainedEntityIDs.TryGetValue(entry.Value, out HashSet<string> retainedIDs)
                     || !retainedIDs.Contains(entry.Key)
                 )
-                    faction.Fog.EntityLastSeenAt.Remove(entry.Key);
+                    (stale ??= new List<string>()).Add(entry.Key);
+            if (stale != null)
+                foreach (string id in stale)
+                    faction.Fog.EntityLastSeenAt.Remove(id);
         }
 
         /// <summary>
         /// Collects every entity instance ID represented by a planet snapshot.
         /// </summary>
         /// <param name="snapshot">The snapshot to inspect.</param>
+        /// <param name="buffer">Optional scratch set reused only within a synchronous batch.</param>
         /// <returns>The represented entity instance IDs.</returns>
-        private static HashSet<string> GetSnapshotEntityIDs(PlanetSnapshot snapshot)
+        private static HashSet<string> GetSnapshotEntityIDs(
+            PlanetSnapshot snapshot,
+            HashSet<string> buffer = null
+        )
         {
             List<Fleet> fleets = snapshot.Fleets ?? throw new ArgumentNullException("source");
             List<Mission> missions = snapshot.Missions ?? throw new ArgumentNullException("source");
@@ -1777,7 +1808,18 @@ namespace Rebellion.Game.FogOfWar
                 snapshot.Buildings ?? throw new ArgumentNullException("second");
             List<Starfighter> starfighters =
                 snapshot.Starfighters ?? throw new ArgumentNullException("second");
-            HashSet<string> entityIds = new HashSet<string>();
+            HashSet<string> entityIds =
+                buffer
+                ?? new HashSet<string>(
+                    officers.Count
+                        + fleets.Count
+                        + missions.Count
+                        + regiments.Count
+                        + specialForces.Count
+                        + buildings.Count
+                        + starfighters.Count
+                );
+            entityIds.Clear();
             foreach (Officer officer in officers)
                 AddSnapshotEntityID(entityIds, officer);
             foreach (Fleet fleet in fleets)
@@ -2245,6 +2287,7 @@ namespace Rebellion.Game.FogOfWar
         /// <param name="previousSnapshot">The observation being replaced.</param>
         /// <param name="includeEspionageIntelligence">Whether hidden intelligence should be included.</param>
         /// <param name="observedAtTick">The tick when the state was observed.</param>
+        /// <param name="replacedBuildingIds">Optional batch scratch set for clearing prior building observations.</param>
         private void AddBuildingCopiesToSnapshot(
             IEnumerable<Building> source,
             List<Building> destination,
@@ -2252,10 +2295,11 @@ namespace Rebellion.Game.FogOfWar
             string planetId,
             PlanetSnapshot previousSnapshot,
             bool includeEspionageIntelligence,
-            int observedAtTick
+            int observedAtTick,
+            HashSet<string> replacedBuildingIds
         )
         {
-            HashSet<string> replacedBuildingIds = null;
+            replacedBuildingIds?.Clear();
             foreach (Building building in source)
             {
                 if (building.OwnerInstanceID == faction.InstanceID)
@@ -2295,7 +2339,7 @@ namespace Rebellion.Game.FogOfWar
                 destination.Add(CopyEntityForObservation(building, observedAtTick));
             }
 
-            if (replacedBuildingIds != null)
+            if (replacedBuildingIds is { Count: > 0 })
                 RemoveEntitiesFromSnapshot(
                     previousSnapshot,
                     entity => replacedBuildingIds.Contains(entity.InstanceID)
@@ -2670,7 +2714,7 @@ namespace Rebellion.Game.FogOfWar
                 return CopyEntityForSnapshot(entity);
 
             return entity?.CreateCopy(
-                    recursive: true,
+                    recursive: entity is not LeafNode,
                     includeDisabled: entity is Mission,
                     configureCopy: copy =>
                     {
@@ -2709,7 +2753,7 @@ namespace Rebellion.Game.FogOfWar
             where T : class, ISceneNode
         {
             return entity?.CreateCopy(
-                    recursive: true,
+                    recursive: entity is not LeafNode,
                     includeDisabled: entity is Mission,
                     configureCopy: copy =>
                     {
@@ -2733,7 +2777,10 @@ namespace Rebellion.Game.FogOfWar
         internal static T CopyEntityForSnapshot<T>(T entity)
             where T : class, ISceneNode
         {
-            return entity?.CreateCopy(recursive: true, includeDisabled: entity is Mission) as T;
+            return entity?.CreateCopy(
+                    recursive: entity is not LeafNode,
+                    includeDisabled: entity is Mission
+                ) as T;
         }
 
         /// <summary>
@@ -3024,6 +3071,47 @@ namespace Rebellion.Game.FogOfWar
             );
             private Dictionary<string, List<string>> _candidatesByPlanet;
             private Dictionary<string, string> _indexedLocations;
+            private readonly List<string> _absent = new();
+            public HashSet<string> ObservedIds { get; } = new(StringComparer.Ordinal);
+            public HashSet<string> ReplacedBuildings { get; } = new(StringComparer.Ordinal);
+
+            public List<Officer> Officers { get; } = new();
+            public List<Fleet> Fleets { get; } = new();
+            public List<Regiment> Regiments { get; } = new();
+            public List<SpecialForces> SpecialForces { get; } = new();
+            public List<Starfighter> Starfighters { get; } = new();
+
+            /// <summary>
+            /// Groups one planet's occupancy in a single pass while preserving observation order within each category.
+            /// </summary>
+            /// <param name="children">Active children in their existing order.</param>
+            public void GroupChildren(IReadOnlyList<ISceneNode> children)
+            {
+                Officers.Clear();
+                Fleets.Clear();
+                Regiments.Clear();
+                SpecialForces.Clear();
+                Starfighters.Clear();
+                for (int i = 0; i < children.Count; i++)
+                    switch (children[i])
+                    {
+                        case Officer officer:
+                            Officers.Add(officer);
+                            break;
+                        case Fleet fleet:
+                            Fleets.Add(fleet);
+                            break;
+                        case Regiment regiment:
+                            Regiments.Add(regiment);
+                            break;
+                        case SpecialForces unit:
+                            SpecialForces.Add(unit);
+                            break;
+                        case Starfighter fighter:
+                            Starfighters.Add(fighter);
+                            break;
+                    }
+            }
 
             /// <summary>
             /// Starts an empty observation index that is populated at its first reconciliation.
@@ -3059,9 +3147,9 @@ namespace Rebellion.Game.FogOfWar
                         snapshotEntityIds
                     );
 
-                List<string> absent = new List<string>();
+                _absent.Clear();
                 if (!_candidatesByPlanet.TryGetValue(planetId, out List<string> candidates))
-                    return absent;
+                    return _absent;
                 foreach (string entityId in candidates)
                 {
                     if (
@@ -3069,9 +3157,9 @@ namespace Rebellion.Game.FogOfWar
                         && currentPlanetId == planetId
                         && !snapshotEntityIds.Contains(entityId)
                     )
-                        absent.Add(entityId);
+                        _absent.Add(entityId);
                 }
-                return absent;
+                return _absent;
             }
 
             /// <summary>

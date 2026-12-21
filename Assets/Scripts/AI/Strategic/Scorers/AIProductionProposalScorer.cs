@@ -267,18 +267,17 @@ namespace Rebellion.AI.Scorers
 
             GameConfig.AIInfrastructureConfig config = context.Game.Config.AI.Infrastructure;
             string systemId = context.Assessment.GetPlanetSystemId(destination);
-            List<IGrouping<string, Planet>> sectors = context
-                .StrategicPlan.GetInfrastructurePlanets(demand.BuildingType)
-                .GroupBy(context.Assessment.GetPlanetSystemId)
-                .OrderBy(group => group.Key, StringComparer.Ordinal)
-                .ToList();
-            IGrouping<string, Planet> sector = sectors.FirstOrDefault(group =>
-                group.Key == systemId
-            );
-            if (sector == null)
+            InfrastructureAssessment infrastructure = context.InfrastructureScoring;
+            ILookup<string, Planet> sectors = infrastructure.GetSectors(demand.BuildingType);
+            if (!sectors.Contains(systemId))
                 return 0;
 
-            double placementUtility = GetFacilityPlacementUtility(context, demand);
+            IEnumerable<Planet> sector = sectors[systemId];
+            double placementUtility = GetFacilityPlacementUtility(
+                infrastructure.Placement,
+                demand,
+                sector
+            );
             int currentCount = destination.GetTotalBuildingTypeCount(demand.BuildingType);
             int deficit = Math.Max(1, demand.TargetCount - currentCount);
             double investmentDeficit = deficit / (double)demand.TargetCount;
@@ -298,10 +297,7 @@ namespace Rebellion.AI.Scorers
 
             double colonyFoundation = GetColonyFoundationInput(sector, demand.BuildingType);
             if (colonyFoundation <= 0)
-                pressure += GetPortfolioPressure(context, demand.Kind);
-            IReadOnlyList<int> hubTargets = context.StrategicPlan.GetInfrastructureHubTargets(
-                demand.BuildingType
-            );
+                pressure += GetPortfolioPressure(context, demand.Kind, infrastructure);
             int sectorFacilityCount = sector.Sum(planet =>
                 planet.GetTotalBuildingTypeCount(demand.BuildingType)
             );
@@ -317,12 +313,7 @@ namespace Rebellion.AI.Scorers
                 colonyFoundation,
                 config.DemandUtility.ColonyFoundation
             );
-            pressure += GetFacilityCategoryBalancePressure(
-                sectors,
-                demand.BuildingType,
-                hubTargets,
-                config.DemandUtility.FacilityBalance
-            );
+            pressure += infrastructure.GetCategoryBalancePressure(demand.BuildingType);
             pressure += demand.BaseDemandPercent * placementUtility;
             pressure += demand.BaseDemandPercent * currentCount / demand.TargetCount;
             return pressure;
@@ -331,30 +322,27 @@ namespace Rebellion.AI.Scorers
         /// <summary>
         /// Calculates the normalized placement utility for a facility demand destination.
         /// </summary>
-        /// <param name="context">The current AI turn context.</param>
+        /// <param name="placement">The current infrastructure placement index.</param>
         /// <param name="demand">The facility-capacity demand.</param>
+        /// <param name="sector">The eligible infrastructure destinations in the demand's sector.</param>
         /// <returns>The destination's placement utility.</returns>
         private static double GetFacilityPlacementUtility(
-            AITurnContext context,
-            AIProductionDemand demand
+            AIInfrastructurePlacementScorer placement,
+            AIProductionDemand demand,
+            IEnumerable<Planet> sector
         )
         {
-            Planet destination = demand?.DestinationPlanet;
-            if (destination == null)
-                return 0;
-            string systemId = context.Assessment.GetPlanetSystemId(destination);
-            List<Planet> candidates = GetFacilityCandidates(context, demand);
-            return new AIInfrastructurePlacementScorer(context)
-                .ScoreDestinations(
-                    candidates,
-                    demand.ReferencePlanet,
-                    GetFacilityOutputManufacturingType(demand.BuildingType),
-                    demand.BuildingType,
-                    planet => planet?.GetAvailableEnergy() ?? 0
-                )
-                .Where(candidate => candidate.Planet == destination)
-                .Select(candidate => candidate.Score)
-                .FirstOrDefault();
+            List<Planet> candidates = sector
+                .Where(planet => planet.GetAvailableEnergy() > 0)
+                .ToList();
+            return placement.ScoreDestination(
+                candidates,
+                demand.ReferencePlanet,
+                GetFacilityOutputManufacturingType(demand.BuildingType),
+                demand.BuildingType,
+                planet => planet.GetAvailableEnergy(),
+                demand.DestinationPlanet
+            );
         }
 
         /// <summary>
@@ -372,30 +360,6 @@ namespace Rebellion.AI.Scorers
                 BuildingType.TrainingFacility => ManufacturingType.Troop,
                 _ => ManufacturingType.Building,
             };
-        }
-
-        /// <summary>
-        /// Returns destinations normalized together for facility placement.
-        /// </summary>
-        /// <param name="context">The current AI turn context.</param>
-        /// <param name="demand">The facility-capacity demand.</param>
-        /// <returns>The eligible destinations in assessment order.</returns>
-        private static List<Planet> GetFacilityCandidates(
-            AITurnContext context,
-            AIProductionDemand demand
-        )
-        {
-            Planet destination = demand?.DestinationPlanet;
-            if (destination == null)
-                return new List<Planet>();
-            string systemId = context.Assessment.GetPlanetSystemId(destination);
-            return context
-                .StrategicPlan.GetInfrastructurePlanets(demand.BuildingType)
-                .Where(planet =>
-                    context.Assessment.GetPlanetSystemId(planet) == systemId
-                    && planet.GetAvailableEnergy() > 0
-                )
-                .ToList();
         }
 
         /// <summary>
@@ -433,7 +397,7 @@ namespace Rebellion.AI.Scorers
         /// <param name="consideration">The configured category-balance consideration.</param>
         /// <returns>The centered category-balance pressure.</returns>
         private static double GetFacilityCategoryBalancePressure(
-            IReadOnlyCollection<IGrouping<string, Planet>> sectors,
+            ILookup<string, Planet> sectors,
             BuildingType buildingType,
             IReadOnlyList<int> hubTargets,
             GameConfig.AIConsiderationConfig consideration
@@ -819,15 +783,173 @@ namespace Rebellion.AI.Scorers
         }
 
         /// <summary>
+        /// Holds physical infrastructure measurements for one synchronous production scoring pass.
+        /// </summary>
+        internal sealed class InfrastructureAssessment
+        {
+            private readonly AITurnContext _context;
+            private readonly Dictionary<BuildingType, ILookup<string, Planet>> _sectors = new();
+            private readonly Dictionary<BuildingType, double> _categoryBalance = new();
+            private readonly Dictionary<string, IReadOnlyList<Planet>> _colonizedSectors = new(
+                StringComparer.Ordinal
+            );
+            private readonly Dictionary<AIManufactureProposal, double> _facilityAvailability =
+                new();
+            private AIInfrastructurePlacementScorer _placement;
+            private (int Construction, int Shipyards, int Training, int Defenses)? _facilityCounts;
+
+            /// <summary>
+            /// Creates the infrastructure assessment for a scoring pass.
+            /// </summary>
+            /// <param name="context">The faction turn supplying live planets and strategic targets.</param>
+            public InfrastructureAssessment(AITurnContext context)
+            {
+                _context = context;
+            }
+
+            /// <summary>
+            /// Gets the placement scorer for the current physical infrastructure.
+            /// </summary>
+            public AIInfrastructurePlacementScorer Placement =>
+                _placement ??= new AIInfrastructurePlacementScorer(_context);
+
+            /// <summary>
+            /// Groups eligible infrastructure planets by sector in assessment order.
+            /// </summary>
+            /// <param name="buildingType">The facility category whose eligibility is used.</param>
+            /// <returns>The eligible planets indexed by sector.</returns>
+            public ILookup<string, Planet> GetSectors(BuildingType buildingType)
+            {
+                if (!_sectors.TryGetValue(buildingType, out var sectors))
+                {
+                    sectors = _context
+                        .StrategicPlan.GetInfrastructurePlanets(buildingType)
+                        .ToLookup(_context.Assessment.GetPlanetSystemId, StringComparer.Ordinal);
+                    _sectors.Add(buildingType, sectors);
+                }
+
+                return sectors;
+            }
+
+            /// <summary>
+            /// Returns the settled, undestroyed planets eligible for development in a sector.
+            /// </summary>
+            /// <param name="sectorId">The sector being developed.</param>
+            /// <returns>The eligible planets in assessment order.</returns>
+            public IReadOnlyList<Planet> GetColonizedSectorPlanets(string sectorId)
+            {
+                if (!_colonizedSectors.TryGetValue(sectorId, out var planets))
+                {
+                    planets = GetSectors(BuildingType.Shipyard)[sectorId].ToArray();
+                    _colonizedSectors.Add(sectorId, planets);
+                }
+
+                return planets;
+            }
+
+            /// <summary>
+            /// Reuses production and delivery estimates during repeated ordering of the same proposal.
+            /// </summary>
+            /// <param name="proposal">The exact facility order.</param>
+            /// <returns>The normalized facility availability.</returns>
+            public double GetFacilityAvailability(AIManufactureProposal proposal)
+            {
+                if (!_facilityAvailability.TryGetValue(proposal, out double availability))
+                {
+                    availability = GetFacilityAvailabilityInput(_context, proposal);
+                    _facilityAvailability.Add(proposal, availability);
+                }
+
+                return availability;
+            }
+
+            /// <summary>
+            /// Returns the physical facility category's progress toward configured hub targets.
+            /// </summary>
+            /// <param name="buildingType">The facility category.</param>
+            /// <returns>The centered category-balance pressure.</returns>
+            public double GetCategoryBalancePressure(BuildingType buildingType)
+            {
+                if (!_categoryBalance.TryGetValue(buildingType, out double pressure))
+                {
+                    pressure = GetFacilityCategoryBalancePressure(
+                        GetSectors(buildingType),
+                        buildingType,
+                        _context.StrategicPlan.GetInfrastructureHubTargets(buildingType),
+                        _context.Game.Config.AI.Infrastructure.DemandUtility.FacilityBalance
+                    );
+                    _categoryBalance.Add(buildingType, pressure);
+                }
+
+                return pressure;
+            }
+
+            /// <summary>
+            /// Returns counts of the faction's production and defensive facilities.
+            /// </summary>
+            /// <returns>Counts by industry and static defense.</returns>
+            public (int Construction, int Shipyards, int Training, int Defenses) GetFacilityCounts()
+            {
+                return _facilityCounts ??= CountFacilities(_context);
+            }
+        }
+
+        /// <summary>
         /// Calculates signed pressure from the current strategic-facility portfolio.
         /// </summary>
         /// <param name="context">The current AI turn context.</param>
         /// <param name="kind">The facility category being evaluated.</param>
+        /// <param name="infrastructure">The active infrastructure assessment, if already resolved.</param>
         /// <returns>The signed portfolio pressure.</returns>
         private static double GetPortfolioPressure(
             AITurnContext context,
-            AIProductionDemandKind kind
+            AIProductionDemandKind kind,
+            InfrastructureAssessment infrastructure = null
         )
+        {
+            var (constructionFacilities, shipyards, trainingFacilities, staticDefenses) = (
+                infrastructure ?? context.InfrastructureScoring
+            ).GetFacilityCounts();
+            int total = constructionFacilities + shipyards + trainingFacilities + staticDefenses;
+            GameConfig.AIInfrastructureConfig config = context.Game.Config.AI.Infrastructure;
+            (int count, int targetPercent) = kind switch
+            {
+                AIProductionDemandKind.ConstructionFacility => (
+                    constructionFacilities,
+                    config.ConstructionFacilityPortfolioPercent
+                ),
+                AIProductionDemandKind.Shipyard => (shipyards, config.ShipyardPortfolioPercent),
+                AIProductionDemandKind.TrainingFacility => (
+                    trainingFacilities,
+                    config.TrainingFacilityPortfolioPercent
+                ),
+                AIProductionDemandKind.PlanetaryDefense => (
+                    staticDefenses,
+                    config.StaticDefensePortfolioPercent
+                ),
+                _ => (0, 0),
+            };
+            if (total <= 0 || targetPercent <= 0)
+                return 0;
+            double deviation = (targetPercent - count * 100.0 / total) / targetPercent;
+            double normalized = AIUtility.Fulfillment(Math.Abs(deviation), 1);
+            GameConfig.AIConsiderationConfig consideration = config.DemandUtility.FacilityPortfolio;
+            return deviation >= 0
+                ? AIUtility.EvaluatePressure(normalized, consideration)
+                : -AIUtility.EvaluatePressure(normalized, consideration);
+        }
+
+        /// <summary>
+        /// Counts the physical facilities owned by the acting faction.
+        /// </summary>
+        /// <param name="context">The current AI turn context.</param>
+        /// <returns>Counts by industry and static defense.</returns>
+        private static (
+            int Construction,
+            int Shipyards,
+            int Training,
+            int Defenses
+        ) CountFacilities(AITurnContext context)
         {
             int constructionFacilities = 0;
             int shipyards = 0;
@@ -857,33 +979,7 @@ namespace Rebellion.AI.Scorers
                     }
                 }
             }
-            int total = constructionFacilities + shipyards + trainingFacilities + staticDefenses;
-            GameConfig.AIInfrastructureConfig config = context.Game.Config.AI.Infrastructure;
-            (int count, int targetPercent) = kind switch
-            {
-                AIProductionDemandKind.ConstructionFacility => (
-                    constructionFacilities,
-                    config.ConstructionFacilityPortfolioPercent
-                ),
-                AIProductionDemandKind.Shipyard => (shipyards, config.ShipyardPortfolioPercent),
-                AIProductionDemandKind.TrainingFacility => (
-                    trainingFacilities,
-                    config.TrainingFacilityPortfolioPercent
-                ),
-                AIProductionDemandKind.PlanetaryDefense => (
-                    staticDefenses,
-                    config.StaticDefensePortfolioPercent
-                ),
-                _ => (0, 0),
-            };
-            if (total <= 0 || targetPercent <= 0)
-                return 0;
-            double deviation = (targetPercent - count * 100.0 / total) / targetPercent;
-            double normalized = AIUtility.Fulfillment(Math.Abs(deviation), 1);
-            GameConfig.AIConsiderationConfig consideration = config.DemandUtility.FacilityPortfolio;
-            return deviation >= 0
-                ? AIUtility.EvaluatePressure(normalized, consideration)
-                : -AIUtility.EvaluatePressure(normalized, consideration);
+            return (constructionFacilities, shipyards, trainingFacilities, staticDefenses);
         }
 
         /// <summary>

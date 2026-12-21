@@ -26,6 +26,7 @@ namespace Rebellion.AI
         /// </summary>
         private enum FleetCapability
         {
+            TravelRating,
             ReadyCapitalStrength,
             ProjectedCapitalStrength,
             ReadyRegiments,
@@ -115,7 +116,7 @@ namespace Rebellion.AI
             new Dictionary<string, List<ISceneNode>>(StringComparer.Ordinal);
         private readonly Dictionary<
             (string FactionId, bool Orbital),
-            IReadOnlyList<ISceneNode>
+            (IReadOnlyList<ISceneNode> Detectors, long Strength)
         > _missionDefenseBaselines = new();
         private readonly Dictionary<
             (Planet Target, string Owner),
@@ -443,7 +444,14 @@ namespace Rebellion.AI
             var key = (planet.InstanceID, horizon);
             if (_arrivalOrbitalCapabilities.TryGetValue(key, out var cached))
                 return cached;
-            List<Fleet> hostileFleets = GetHostileFleets(planet)
+            var observedFleets = GetHostileFleets(planet);
+            if (observedFleets.Count == 0 && planet.DirectOrbitalStarfighters.Count == 0)
+            {
+                _arrivalOrbitalCapabilities.Add(key, default);
+                return default;
+            }
+
+            List<Fleet> hostileFleets = observedFleets
                 .GroupBy(fleet => fleet.InstanceID, StringComparer.Ordinal)
                 .Select(group => group.Last())
                 .Where(fleet =>
@@ -453,8 +461,7 @@ namespace Rebellion.AI
                 )
                 .ToList();
             List<Starfighter> planetaryFighters = planet
-                .GetAllStarfighters()
-                .Where(fighter =>
+                .DirectOrbitalStarfighters.Where(fighter =>
                     !string.IsNullOrEmpty(fighter.GetOwnerInstanceID())
                     && fighter.GetOwnerInstanceID() != _faction.InstanceID
                     && fighter.ManufacturingStatus != ManufacturingStatus.Building
@@ -846,6 +853,23 @@ namespace Rebellion.AI
             GalaxyMap factionView,
             IReadOnlyDictionary<string, OfficerAIBehavior> officerBehaviors = null
         )
+            : this(game, faction, factionView, officerBehaviors, includeDecisionPlanning: true) { }
+
+        /// <summary>
+        /// Captures the faction information needed by the current turn's scheduled planners.
+        /// </summary>
+        /// <param name="game">The game being assessed.</param>
+        /// <param name="faction">The faction being assessed.</param>
+        /// <param name="factionView">The faction-visible galaxy state.</param>
+        /// <param name="officerBehaviors">Content-authored officer behaviors evaluated for this assessment.</param>
+        /// <param name="includeDecisionPlanning">Whether mission and production planners will run this turn.</param>
+        internal AIAssessment(
+            GameRoot game,
+            Faction faction,
+            GalaxyMap factionView,
+            IReadOnlyDictionary<string, OfficerAIBehavior> officerBehaviors,
+            bool includeDecisionPlanning
+        )
         {
             _game = game;
             _faction = faction;
@@ -857,18 +881,11 @@ namespace Rebellion.AI
                     .Select(candidate => candidate.InstanceID)
                     .ToList()
                 ?? new List<string>();
-            AvailableResourceNodeCapacity = ResourceProductionQueries.GetAvailableResourceNodes(
-                _game,
-                faction
-            );
-            AvailableMinedResourceCapacity = ResourceProductionQueries.GetAvailableMinedResources(
-                _game,
-                faction
-            );
-            AvailableRefinementCapacity = ResourceProductionQueries.GetAvailableRefinementCapacity(
-                _game,
-                faction
-            );
+            (
+                AvailableResourceNodeCapacity,
+                AvailableMinedResourceCapacity,
+                AvailableRefinementCapacity
+            ) = ResourceProductionQueries.GetAvailableInputCapacities(_game, faction);
             AvailableMaterialCapacity = Math.Min(
                 AvailableResourceNodeCapacity,
                 Math.Min(AvailableMinedResourceCapacity, AvailableRefinementCapacity)
@@ -879,9 +896,10 @@ namespace Rebellion.AI
                 AvailableMaterialCapacity,
                 MaintenanceCapacityPerResourcePair
             );
+            int maintenanceCost = faction?.GetTotalProjectedMaintenanceCost() ?? 0;
             ProjectedMaintenanceHeadroom = IntegerMath.SaturateToInt(
                 (long)AvailableMaterialCapacity * MaintenanceCapacityPerResourcePair
-                    - (faction?.GetTotalProjectedMaintenanceCost() ?? 0)
+                    - maintenanceCost
             );
             ProjectedResourceNodeCapacity = faction?.GetTotalRawResourceNodes() ?? 0;
             ProjectedMinedResourceCapacity = faction?.GetTotalRawMinedResources() ?? 0;
@@ -892,7 +910,7 @@ namespace Rebellion.AI
             );
             ProjectedEconomyMaintenanceHeadroom = IntegerMath.SaturateToInt(
                 (long)ProjectedMaterialCapacity * MaintenanceCapacityPerResourcePair
-                    - (faction?.GetTotalProjectedMaintenanceCost() ?? 0)
+                    - maintenanceCost
             );
             RefinedMaterialSupply = IntegerMath.SaturatingMultiply(
                 AvailableMaterialCapacity,
@@ -948,8 +966,9 @@ namespace Rebellion.AI
                 )
                     _knownGarrisonedPlanetIds.Add(planet.InstanceID);
             }
-            BuildMissionDetectorIndex();
-            BuildMissionDefenseBaselines();
+            BuildVisibleForceIndex(includeDecisionPlanning);
+            if (includeDecisionPlanning)
+                BuildMissionDefenseBaselines();
             OwnedPlanets = BuildOwnedPlanets();
             foreach (Planet planet in OwnedPlanets)
                 _ownedPlanetsById[planet.InstanceID] = planet;
@@ -963,7 +982,7 @@ namespace Rebellion.AI
                     starfighter.ManufacturingStatus != ManufacturingStatus.Complete
                 );
             NearTermRefinedMaterialCommitment = GetNearTermRefinedMaterialCommitment();
-            if (game?.Config != null && faction != null)
+            if (includeDecisionPlanning && game?.Config != null && faction != null)
             {
                 var operating = new ResourceProductionQueries(game).GetOperatingEconomy(
                     faction,
@@ -1011,7 +1030,9 @@ namespace Rebellion.AI
                     participant => participant.GetParentOfType<Planet>()
                 );
             BuildMissionAgentIndex();
-            TargetableEnemyOfficerMissionTargets = BuildTargetableEnemyOfficerMissionTargets();
+            TargetableEnemyOfficerMissionTargets = includeDecisionPlanning
+                ? BuildTargetableEnemyOfficerMissionTargets()
+                : Array.Empty<(Planet, Officer)>();
             OwnedFleets = BuildOwnedFleets();
             BuildFleetCompositionIndex();
             AttackOrderedFleets = BuildAttackOrderedFleets();
@@ -1855,11 +1876,7 @@ namespace Rebellion.AI
             if (planet == null)
                 return Array.Empty<Building>();
 
-            return GetOrAdd(
-                _planetBuildings,
-                planet.InstanceID,
-                () => planet.GetAllBuildings().ToList()
-            );
+            return GetOrAdd(_planetBuildings, planet.InstanceID, planet.GetAllBuildings);
         }
 
         /// <summary>
@@ -1987,11 +2004,7 @@ namespace Rebellion.AI
             if (planet == null)
                 return Array.Empty<Starfighter>();
 
-            return GetOrAdd(
-                _planetStarfighters,
-                planet.InstanceID,
-                () => planet.GetAllStarfighters().ToList()
-            );
+            return GetOrAdd(_planetStarfighters, planet.InstanceID, planet.GetAllStarfighters);
         }
 
         /// <summary>
@@ -2512,20 +2525,17 @@ namespace Rebellion.AI
                         continue;
                     (string, bool) key = (group.Key, orbital);
                     if (
-                        !_missionDefenseBaselines.TryGetValue(
-                            key,
-                            out IReadOnlyList<ISceneNode> existing
-                        )
-                        || candidateStrength > GetMissionDefenseStrength(queries, existing)
-                        || candidateStrength == GetMissionDefenseStrength(queries, existing)
+                        !_missionDefenseBaselines.TryGetValue(key, out var existing)
+                        || candidateStrength > existing.Strength
+                        || candidateStrength == existing.Strength
                             && (
-                                candidate.Count > existing.Count
-                                || candidate.Count == existing.Count
+                                candidate.Count > existing.Detectors.Count
+                                || candidate.Count == existing.Detectors.Count
                                     && GetMissionDefenseCommanderCombat(candidate)
-                                        > GetMissionDefenseCommanderCombat(existing)
+                                        > GetMissionDefenseCommanderCombat(existing.Detectors)
                             )
                     )
-                        _missionDefenseBaselines[key] = candidate;
+                        _missionDefenseBaselines[key] = (candidate, candidateStrength);
                 }
             }
         }
@@ -2564,10 +2574,10 @@ namespace Rebellion.AI
         private IReadOnlyList<ISceneNode> GetMissionDefenseBaseline(string enemyId, bool orbital)
         {
             (string, bool) key = (enemyId, orbital);
-            if (_missionDefenseBaselines.TryGetValue(key, out IReadOnlyList<ISceneNode> detectors))
-                return detectors;
-            detectors = CreateMissionDefenseFallback(enemyId, orbital);
-            _missionDefenseBaselines[key] = detectors;
+            if (_missionDefenseBaselines.TryGetValue(key, out var baseline))
+                return baseline.Detectors;
+            IReadOnlyList<ISceneNode> detectors = CreateMissionDefenseFallback(enemyId, orbital);
+            _missionDefenseBaselines[key] = (detectors, 0);
             return detectors;
         }
 
@@ -2695,9 +2705,10 @@ namespace Rebellion.AI
         }
 
         /// <summary>
-        /// Indexes detector candidates in runtime encounter order using one graph traversal.
+        /// Indexes visible fighting forces and the detector candidates used by mission planning.
         /// </summary>
-        private void BuildMissionDetectorIndex()
+        /// <param name="includeMissionDetectors">Whether mission planners need detection groups this turn.</param>
+        private void BuildVisibleForceIndex(bool includeMissionDetectors)
         {
             if (_factionView == null)
                 return;
@@ -2716,7 +2727,7 @@ namespace Rebellion.AI
                     case Fleet fleet:
                         IndexHostileFleet(fleet);
                         break;
-                    case Building building:
+                    case Building building when includeMissionDetectors:
                         IndexMissionDetectionBlocker(building);
                         break;
                     case Starfighter starfighter:
@@ -2724,7 +2735,8 @@ namespace Rebellion.AI
                         {
                             IndexHostilePlanetaryStarfighter(starfighter);
                             if (
-                                starfighter.GetParent() is Planet
+                                includeMissionDetectors
+                                && starfighter.GetParent() is Planet
                                 && Mission.IsEligibleDetectorForOwner(
                                     starfighter,
                                     _faction.InstanceID
@@ -2734,7 +2746,7 @@ namespace Rebellion.AI
                         }
                         IndexMissionDetector(starfighter, starfightersByCapitalShip);
                         break;
-                    case Regiment regiment:
+                    case Regiment regiment when includeMissionDetectors:
                         if (
                             regiment.GetParent() is Planet
                             && Mission.IsEligibleDetectorForOwner(regiment, _faction.InstanceID)
@@ -2777,7 +2789,8 @@ namespace Rebellion.AI
                 }
 
                 if (
-                    fleet == null
+                    !includeMissionDetectors
+                    || fleet == null
                     || fleet.GetOwnerInstanceID() == _faction.InstanceID
                     || fleet.Movement != null
                 )
@@ -2933,35 +2946,29 @@ namespace Rebellion.AI
                 _fleetDriveAvailability[fleetId] = availability;
             }
 
-            if (isReady)
+            int capitalFirepower = 0;
+            int fighterFirepower = 0;
+            if (isReady || includeProjected && isProjected)
             {
-                AddIndexedAmount(
-                    _readyCapitalFirepowerByFleetId,
-                    fleetId,
+                capitalFirepower =
                     SpaceCombatStrengthCalculator.GetCapitalShipFirepowerAgainstCapitalShips(
                         capitalShip
-                    )
-                );
-                AddIndexedAmount(
-                    _readyStarfighterFirepowerByFleetId,
-                    fleetId,
-                    GetCapitalShipFirepowerAgainstStarfighters(capitalShip)
-                );
+                    );
+                fighterFirepower = GetCapitalShipFirepowerAgainstStarfighters(capitalShip);
+            }
+            if (isReady)
+            {
+                AddIndexedAmount(_readyCapitalFirepowerByFleetId, fleetId, capitalFirepower);
+                AddIndexedAmount(_readyStarfighterFirepowerByFleetId, fleetId, fighterFirepower);
             }
 
             if (includeProjected && isProjected)
             {
-                AddIndexedAmount(
-                    _projectedCapitalFirepowerByFleetId,
-                    fleetId,
-                    SpaceCombatStrengthCalculator.GetCapitalShipFirepowerAgainstCapitalShips(
-                        capitalShip
-                    )
-                );
+                AddIndexedAmount(_projectedCapitalFirepowerByFleetId, fleetId, capitalFirepower);
                 AddIndexedAmount(
                     _projectedStarfighterFirepowerByFleetId,
                     fleetId,
-                    GetCapitalShipFirepowerAgainstStarfighters(capitalShip)
+                    fighterFirepower
                 );
                 if (IsArmedEscort(capitalShip))
                     AddIndexedAmount(_projectedArmedEscortCountByFleetId, fleetId, 1);
@@ -3623,10 +3630,11 @@ namespace Rebellion.AI
         /// <returns>The strongest hostile fleet's capital-target strength.</returns>
         public int GetStrongestHostileFleetCombatValueAgainstCapitalShips(Planet planet)
         {
-            if (planet == null)
+            var fleets = GetHostileFleets(planet);
+            if (fleets.Count == 0)
                 return 0;
 
-            return GetHostileFleets(planet)
+            return fleets
                 .Where(fleet =>
                     fleet.Movement == null
                     && !string.IsNullOrEmpty(fleet.GetOwnerInstanceID())
@@ -3644,10 +3652,11 @@ namespace Rebellion.AI
         /// <returns>The strongest hostile fleet's fighter-target strength.</returns>
         public int GetStrongestHostileFleetFirepowerAgainstStarfighters(Planet planet)
         {
-            if (planet == null)
+            var fleets = GetHostileFleets(planet);
+            if (fleets.Count == 0)
                 return 0;
 
-            return GetHostileFleets(planet)
+            return fleets
                 .Where(fleet => fleet.Movement == null)
                 .Select(GetReadyFleetFirepowerAgainstStarfighters)
                 .DefaultIfEmpty()
@@ -3661,10 +3670,11 @@ namespace Rebellion.AI
         /// <returns>The strongest hostile fleet's capital-target firepower.</returns>
         public int GetStrongestHostileFleetFirepowerAgainstCapitalShips(Planet planet)
         {
-            if (planet == null)
+            var fleets = GetHostileFleets(planet);
+            if (fleets.Count == 0)
                 return 0;
 
-            return GetHostileFleets(planet)
+            return fleets
                 .Where(fleet => fleet.Movement == null)
                 .Select(GetReadyFleetFirepowerAgainstCapitalShips)
                 .DefaultIfEmpty()
@@ -3678,10 +3688,11 @@ namespace Rebellion.AI
         /// <returns>The largest hostile carried-starfighter count.</returns>
         public int GetStrongestHostileFleetStarfighterCount(Planet planet)
         {
-            if (planet == null)
+            var fleets = GetHostileFleets(planet);
+            if (fleets.Count == 0)
                 return 0;
 
-            return GetHostileFleets(planet)
+            return fleets
                 .Where(fleet => fleet.Movement == null)
                 .Select(fleet =>
                     GetIndexedAmount(_readyStarfighterCountByFleetId, fleet.InstanceID)
@@ -4047,6 +4058,21 @@ namespace Rebellion.AI
         {
             var availability = _fleetDriveAvailability.GetValueOrDefault(fleet.InstanceID);
             return availability.Damaged && !availability.Stationary ? availability.MobileRating : 0;
+        }
+
+        /// <summary>Reads the fleet's limiting drive once while planning and live during execution.</summary>
+        /// <param name="fleet">The fleet moving intact.</param>
+        /// <param name="movement">The campaign movement rules.</param>
+        /// <returns>The slowest effective drive rating for the current fleet.</returns>
+        internal int GetFleetTravelRating(Fleet fleet, MovementQueries movement)
+        {
+            var key = (fleet, FleetCapability.TravelRating);
+            if (_fleetCapabilities != null && _fleetCapabilities.TryGetValue(key, out int rating))
+                return rating;
+
+            rating = movement.GetMovementHyperdrive(fleet);
+            _fleetCapabilities?.Add(key, rating);
+            return rating;
         }
 
         /// <summary>
@@ -4812,6 +4838,12 @@ namespace Rebellion.AI
                         )
                     )
                         return (true, key, string.Empty);
+
+                    return (
+                        false,
+                        context.MainParticipants[0]?.InstanceID ?? string.Empty,
+                        string.Empty
+                    );
                 }
                 else
                 {

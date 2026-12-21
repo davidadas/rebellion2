@@ -116,7 +116,17 @@ namespace Rebellion.AI.Proposals
         /// <param name="context">The current AI turn context.</param>
         public override void Execute(AITurnContext context)
         {
-            if (!CanExecute(context) || Unit is not ISceneNode sceneNode)
+            if (CanExecute(context))
+                ExecuteValidated(context);
+        }
+
+        /// <summary>
+        /// Submits the validated transfer to the movement command.
+        /// </summary>
+        /// <param name="context">The unchanged context in which transfer eligibility was checked.</param>
+        internal override void ExecuteValidated(AITurnContext context)
+        {
+            if (Unit is not ISceneNode sceneNode)
                 return;
 
             context.Movement.TryRequestMove(

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Rebellion.AI.Demands;
 using Rebellion.AI.Proposals;
+using Rebellion.AI.Scorers;
 using Rebellion.AI.Selectors;
 using Rebellion.Game;
 using Rebellion.Game.Factions;
@@ -121,6 +122,57 @@ namespace Rebellion.AI
         private readonly HashSet<string> _unlockedSpecialForcesMissionTypes;
         private bool _hasManufacturingBudget;
         private int _availableManufacturingHeadroom;
+        private AIProductionProposalScorer.InfrastructureAssessment _infrastructureScoring;
+
+        /// <summary>
+        /// Gets the infrastructure input shared by the current synchronous scoring pass.
+        /// </summary>
+        internal AIProductionProposalScorer.InfrastructureAssessment InfrastructureScoring =>
+            _infrastructureScoring ?? new AIProductionProposalScorer.InfrastructureAssessment(this);
+
+        /// <summary>
+        /// Reuses physical infrastructure measurements while a synchronous pass leaves the map unchanged.
+        /// </summary>
+        /// <returns>A scope to dispose before yielding control or executing commands.</returns>
+        internal InfrastructureScoringScope BeginInfrastructureScoring()
+        {
+            InfrastructureScoringScope scope = new(this, _infrastructureScoring);
+            _infrastructureScoring ??= new AIProductionProposalScorer.InfrastructureAssessment(
+                this
+            );
+            return scope;
+        }
+
+        /// <summary>
+        /// Restores the previous scoring scope when a synchronous pass completes.
+        /// </summary>
+        internal readonly struct InfrastructureScoringScope : IDisposable
+        {
+            private readonly AITurnContext _context;
+            private readonly AIProductionProposalScorer.InfrastructureAssessment _previous;
+
+            /// <summary>
+            /// Captures the assessment previously assigned to the context.
+            /// </summary>
+            /// <param name="context">The turn context holding the assessment.</param>
+            /// <param name="previous">The enclosing assessment, if any.</param>
+            public InfrastructureScoringScope(
+                AITurnContext context,
+                AIProductionProposalScorer.InfrastructureAssessment previous
+            )
+            {
+                _context = context;
+                _previous = previous;
+            }
+
+            /// <summary>
+            /// Ends reuse of the assessment when the scoring pass finishes.
+            /// </summary>
+            public void Dispose()
+            {
+                _context._infrastructureScoring = _previous;
+            }
+        }
 
         /// <summary>
         /// Creates a turn context.
@@ -503,10 +555,11 @@ namespace Rebellion.AI
             {
                 int splitRating =
                     fleet.Movement == null ? Assessment.GetSplitFleetTravelRating(fleet) : 0;
-                arrivalTicks +=
+                int rating =
                     splitRating > 0
-                        ? MovementQueries.CalculateShipTransitTicks(origin, planet, splitRating)
-                        : MovementQueries.CalculateTransitTicks(fleet, origin, planet);
+                        ? splitRating
+                        : Assessment.GetFleetTravelRating(fleet, MovementQueries);
+                arrivalTicks += MovementQueries.CalculateShipTransitTicks(origin, planet, rating);
             }
             return (int)Math.Min(int.MaxValue, arrivalTicks);
         }

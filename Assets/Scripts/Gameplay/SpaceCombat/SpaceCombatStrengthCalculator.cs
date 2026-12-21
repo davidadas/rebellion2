@@ -17,13 +17,6 @@ namespace Rebellion.Gameplay
         private const int _fighterTargetWeaponScale = 10;
         private const int _fighterSpeedDivisor = 8;
 
-        private static readonly HardpointWeaponType[] _capitalWeaponTypes =
-        {
-            HardpointWeaponType.Turbolaser,
-            HardpointWeaponType.IonCannon,
-            HardpointWeaponType.LaserCannon,
-        };
-
         /// <summary>
         /// Returns the ready strength of a fleet against capital ships.
         /// </summary>
@@ -280,6 +273,21 @@ namespace Rebellion.Gameplay
             return 1;
         }
 
+        /// <summary>Applies the configured capital-target effectiveness to a primary rating.</summary>
+        /// <param name="type">The weapon category being evaluated.</param>
+        /// <param name="config">The active damage multipliers.</param>
+        /// <returns>The damage multiplier against capital ships.</returns>
+        private static double GetCapitalTargetWeight(
+            HardpointWeaponType type,
+            GameConfig.SpaceCombatConfig config
+        ) =>
+            GetPrimaryWeaponTargetMultiplier(
+                type,
+                false,
+                config.LaserCannonCapitalDamageMultiplier,
+                config.TurbolaserFighterDamageMultiplier
+            );
+
         /// <summary>
         /// Calculates one capital ship's durability-adjusted value against capital ships.
         /// </summary>
@@ -295,15 +303,13 @@ namespace Rebellion.Gameplay
             SpaceCombatCommandModifiers command
         )
         {
-            double attackStrength = _capitalWeaponTypes.Sum(weapon =>
-                ship.GetWeaponStrength(weapon, operationalOnly: true)
-                * GetPrimaryWeaponTargetMultiplier(
-                    weapon,
-                    targetsFighters: false,
-                    config.LaserCannonCapitalDamageMultiplier,
-                    config.TurbolaserFighterDamageMultiplier
-                )
-            );
+            var weapons = ship.GetPrimaryWeaponTotals(operationalOnly: true);
+            double attackStrength =
+                weapons.Turbolasers * GetCapitalTargetWeight(HardpointWeaponType.Turbolaser, config)
+                + weapons.IonCannons * GetCapitalTargetWeight(HardpointWeaponType.IonCannon, config)
+                + weapons.LaserCannons
+                    * GetCapitalTargetWeight(HardpointWeaponType.LaserCannon, config);
+
             long durability = Math.Max(0L, hullStrength) + Math.Max(0L, ship.MaxShieldStrength);
             // Sustained fire scales with the Admiral's additive weapon-recharge budget.
             double rechargeBonus =
@@ -472,13 +478,16 @@ namespace Rebellion.Gameplay
             if (ship == null)
                 return 0;
 
+            Span<CapitalShip.PrimaryBattery> batteries = stackalloc CapitalShip.PrimaryBattery[4];
+            ship.ReadPrimaryBatteries(batteries, operationalOnly: true);
             double strongestWeighted = 0;
             int strongestWeaponCount = 0;
             foreach (TacticalWeaponArc arc in CapitalShip.WeaponArcs)
             {
-                int turbolasers = GetWeaponArcValue(ship, HardpointWeaponType.Turbolaser, arc);
-                int ionCannons = GetWeaponArcValue(ship, HardpointWeaponType.IonCannon, arc);
-                int laserCannons = GetWeaponArcValue(ship, HardpointWeaponType.LaserCannon, arc);
+                var battery = batteries[(int)arc];
+                int turbolasers = Math.Max(0, battery.Turbolasers);
+                int ionCannons = Math.Max(0, battery.IonCannons);
+                int laserCannons = Math.Max(0, battery.LaserCannons);
                 double weighted =
                     turbolasers * turbolaserWeight
                     + ionCannons * ionCannonWeight
@@ -504,19 +513,6 @@ namespace Rebellion.Gameplay
                 / Math.Max(1, weightDivisor);
             return value >= int.MaxValue ? int.MaxValue : (int)value;
         }
-
-        /// <summary>
-        /// Returns one weapon type's value in one firing arc.
-        /// </summary>
-        /// <param name="ship">The capital ship to inspect.</param>
-        /// <param name="weaponType">The weapon type.</param>
-        /// <param name="arc">The firing direction.</param>
-        /// <returns>The weapon count in the requested arc.</returns>
-        private static int GetWeaponArcValue(
-            CapitalShip ship,
-            HardpointWeaponType weaponType,
-            TacticalWeaponArc arc
-        ) => Math.Max(0, ship.GetWeaponStrength(weaponType, arc));
 
         /// <summary>
         /// Returns the ready strength of a carried fighter squadron.

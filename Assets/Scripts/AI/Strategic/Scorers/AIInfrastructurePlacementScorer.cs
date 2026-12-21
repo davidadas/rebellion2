@@ -12,6 +12,13 @@ namespace Rebellion.AI.Scorers
     /// </summary>
     public sealed class AIInfrastructurePlacementScorer
     {
+        private static readonly BuildingType[] _productionFacilityTypes =
+        {
+            BuildingType.ConstructionFacility,
+            BuildingType.Shipyard,
+            BuildingType.TrainingFacility,
+        };
+
         private readonly AITurnContext _context;
         private readonly Dictionary<string, int> _ownedPlanetCountsBySystem = new(
             StringComparer.Ordinal
@@ -130,8 +137,70 @@ namespace Rebellion.AI.Scorers
             Func<Planet, int> availableEnergy
         )
         {
+            return EvaluateDestinationScores(
+                    candidates,
+                    demandPlanet,
+                    manufacturingType,
+                    buildingType,
+                    availableEnergy
+                )
+                .OrderByDescending(candidate => candidate.Score)
+                .ThenBy(candidate => candidate.Planet.InstanceID, StringComparer.Ordinal)
+                .ToList();
+        }
+
+        /// <summary>
+        /// Scores the requested planet against all eligible destinations in its sector.
+        /// </summary>
+        /// <param name="candidates">Eligible destination planets.</param>
+        /// <param name="demandPlanet">The planet whose demand prompted expansion.</param>
+        /// <param name="manufacturingType">The manufacturing category being expanded.</param>
+        /// <param name="buildingType">The production-facility type being expanded.</param>
+        /// <param name="availableEnergy">Returns currently available planetary energy.</param>
+        /// <param name="destination">The eligible planet whose score is needed.</param>
+        /// <returns>The destination score, or zero when it is ineligible.</returns>
+        internal double ScoreDestination(
+            IReadOnlyList<Planet> candidates,
+            Planet demandPlanet,
+            ManufacturingType manufacturingType,
+            BuildingType buildingType,
+            Func<Planet, int> availableEnergy,
+            Planet destination
+        )
+        {
+            return EvaluateDestinationScores(
+                    candidates,
+                    demandPlanet,
+                    manufacturingType,
+                    buildingType,
+                    availableEnergy,
+                    destination
+                )
+                .FirstOrDefault()
+                .Score;
+        }
+
+        /// <summary>
+        /// Scores destinations using the maxima across the complete eligible set.
+        /// </summary>
+        /// <param name="candidates">Eligible destination planets.</param>
+        /// <param name="demandPlanet">The planet whose demand prompted expansion.</param>
+        /// <param name="manufacturingType">The manufacturing category being expanded.</param>
+        /// <param name="buildingType">The production-facility type being expanded.</param>
+        /// <param name="availableEnergy">Returns currently available planetary energy.</param>
+        /// <param name="destination">An optional destination to score on its own.</param>
+        /// <returns>Scores in candidate order.</returns>
+        private IEnumerable<(Planet Planet, double Score)> EvaluateDestinationScores(
+            IReadOnlyList<Planet> candidates,
+            Planet demandPlanet,
+            ManufacturingType manufacturingType,
+            BuildingType buildingType,
+            Func<Planet, int> availableEnergy,
+            Planet destination = null
+        )
+        {
             if (candidates == null || candidates.Count == 0)
-                return Array.Empty<(Planet Planet, double Score)>();
+                yield break;
 
             double highestProductionRate = 0;
             double highestPlanetValue = 0;
@@ -163,27 +232,26 @@ namespace Rebellion.AI.Scorers
                     );
             }
 
-            return candidates
-                .Select(candidate =>
-                    (
-                        Planet: candidate,
-                        Score: Score(
-                            candidate,
-                            demandPlanet,
-                            manufacturingType,
-                            buildingType,
-                            availableEnergyByPlanet[candidate.InstanceID],
-                            highestProductionRate,
-                            highestPlanetValue,
-                            highestAvailableEnergy,
-                            highestUnminedResourceCount,
-                            greatestDistance
-                        )
+            foreach (Planet candidate in candidates)
+            {
+                if (destination != null && candidate != destination)
+                    continue;
+                yield return (
+                    candidate,
+                    Score(
+                        candidate,
+                        demandPlanet,
+                        manufacturingType,
+                        buildingType,
+                        availableEnergyByPlanet[candidate.InstanceID],
+                        highestProductionRate,
+                        highestPlanetValue,
+                        highestAvailableEnergy,
+                        highestUnminedResourceCount,
+                        greatestDistance
                     )
-                )
-                .OrderByDescending(candidate => candidate.Score)
-                .ThenBy(candidate => candidate.Planet.InstanceID, StringComparer.Ordinal)
-                .ToList();
+                );
+            }
         }
 
         /// <summary>
@@ -212,37 +280,78 @@ namespace Rebellion.AI.Scorers
                     buildingType,
                     availableEnergy
                 )
-                .OrderByDescending(candidate =>
-                    GetAchievableFacilityCount(
+                .OrderBy(candidate =>
+                    GetHubRank(
                         candidate.Planet,
+                        candidate.Score,
                         buildingType,
                         targetCount,
                         availableEnergy
                     )
                 )
-                .ThenByDescending(candidate =>
-                    _context.Assessment.GetPlanetBuildingCount(candidate.Planet, buildingType)
-                )
-                .ThenBy(candidate => GetFacilityAssignmentTier(candidate.Planet, buildingType))
-                .ThenBy(candidate =>
-                    GetOtherProductionFacilityCount(candidate.Planet, buildingType)
-                )
-                .ThenByDescending(candidate => candidate.Score)
-                .ThenBy(candidate => candidate.Planet.InstanceID, StringComparer.Ordinal)
                 .Select(candidate => candidate.Planet)
                 .ToList();
         }
 
         /// <summary>
-        /// Returns the facility count a destination could reach with its current free energy.
+        /// Selects the highest-ranked hub without sorting the remaining destinations.
+        /// </summary>
+        /// <param name="candidates">Eligible destination planets.</param>
+        /// <param name="demandPlanet">The planet whose demand prompted expansion.</param>
+        /// <param name="manufacturingType">The manufacturing category being expanded.</param>
+        /// <param name="buildingType">The production-facility type being expanded.</param>
+        /// <param name="targetCount">The completed hub size the destination must support.</param>
+        /// <param name="availableEnergy">Returns currently available planetary energy.</param>
+        /// <returns>The preferred hub, or null when no site qualifies.</returns>
+        internal Planet SelectHubDestination(
+            IReadOnlyList<Planet> candidates,
+            Planet demandPlanet,
+            ManufacturingType manufacturingType,
+            BuildingType buildingType,
+            int targetCount,
+            Func<Planet, int> availableEnergy
+        )
+        {
+            Planet best = null;
+            HubRank bestRank = default;
+            foreach (
+                (Planet planet, double score) in EvaluateDestinationScores(
+                    candidates,
+                    demandPlanet,
+                    manufacturingType,
+                    buildingType,
+                    availableEnergy
+                )
+            )
+            {
+                HubRank rank = GetHubRank(
+                    planet,
+                    score,
+                    buildingType,
+                    targetCount,
+                    availableEnergy
+                );
+                if (best != null && rank.CompareTo(bestRank) >= 0)
+                    continue;
+                best = planet;
+                bestRank = rank;
+            }
+
+            return best;
+        }
+
+        /// <summary>
+        /// Computes the capacity and specialization keys for a hub candidate.
         /// </summary>
         /// <param name="planet">The candidate destination.</param>
-        /// <param name="buildingType">The facility category.</param>
+        /// <param name="score">The normalized placement score.</param>
+        /// <param name="buildingType">The facility category being placed.</param>
         /// <param name="targetCount">The desired hub size.</param>
         /// <param name="availableEnergy">Returns currently available planetary energy.</param>
-        /// <returns>The target-capped achievable facility count.</returns>
-        private int GetAchievableFacilityCount(
+        /// <returns>The hub comparison keys.</returns>
+        private HubRank GetHubRank(
             Planet planet,
+            double score,
             BuildingType buildingType,
             int targetCount,
             Func<Planet, int> availableEnergy
@@ -250,28 +359,23 @@ namespace Rebellion.AI.Scorers
         {
             int existingCount = _context.Assessment.GetPlanetBuildingCount(planet, buildingType);
             int freeEnergy = Math.Max(0, availableEnergy?.Invoke(planet) ?? 0);
-            return Math.Min(Math.Max(0, targetCount), existingCount + freeEnergy);
-        }
-
-        /// <summary>
-        /// Returns the deterministic specialization tier for a facility destination.
-        /// </summary>
-        /// <param name="planet">The candidate destination.</param>
-        /// <param name="buildingType">The facility category being placed.</param>
-        /// <returns>Zero for a dedicated destination, one for a mixed same-type hub, and two for a conflicting hub.</returns>
-        private int GetFacilityAssignmentTier(Planet planet, BuildingType buildingType)
-        {
             int targetFacilityCount = Math.Max(
-                _context.Assessment.GetPlanetBuildingCount(planet, buildingType),
+                existingCount,
                 _context.StrategicPlan.GetAllocatedInfrastructureTarget(planet, buildingType)
             );
             int otherFacilityCount = GetOtherProductionFacilityCount(planet, buildingType);
-            if (otherFacilityCount == 0)
-                return 0;
-            if (targetFacilityCount > 0)
-                return 1;
-
-            return 2;
+            int assignmentTier =
+                otherFacilityCount == 0 ? 0
+                : targetFacilityCount > 0 ? 1
+                : 2;
+            return new HubRank(
+                Math.Min(Math.Max(0, targetCount), existingCount + freeEnergy),
+                existingCount,
+                assignmentTier,
+                otherFacilityCount,
+                score,
+                planet.InstanceID
+            );
         }
 
         /// <summary>
@@ -285,20 +389,84 @@ namespace Rebellion.AI.Scorers
             if (planet == null)
                 return 0;
 
-            BuildingType[] productionFacilityTypes =
+            int count = 0;
+            foreach (BuildingType type in _productionFacilityTypes)
             {
-                BuildingType.ConstructionFacility,
-                BuildingType.Shipyard,
-                BuildingType.TrainingFacility,
-            };
-            return productionFacilityTypes
-                .Where(type => type != buildingType)
-                .Sum(type =>
-                    Math.Max(
-                        _context.Assessment.GetPlanetBuildingCount(planet, type),
-                        _context.StrategicPlan.GetAllocatedInfrastructureTarget(planet, type)
-                    )
-                );
+                if (type != buildingType)
+                    count = checked(
+                        count
+                        + Math.Max(
+                            _context.Assessment.GetPlanetBuildingCount(planet, type),
+                            _context.StrategicPlan.GetAllocatedInfrastructureTarget(planet, type)
+                        )
+                    );
+            }
+
+            return count;
+        }
+
+        /// <summary>
+        /// Contains the capacity, specialization, utility, and deterministic tie keys for a hub.
+        /// </summary>
+        private readonly struct HubRank : IComparable<HubRank>
+        {
+            private readonly int _achievableCount;
+            private readonly int _existingCount;
+            private readonly int _assignmentTier;
+            private readonly int _otherCount;
+            private readonly double _score;
+            private readonly string _planetId;
+
+            /// <summary>
+            /// Creates the rank for one eligible hub.
+            /// </summary>
+            /// <param name="achievableCount">Facilities the planet could host, capped at the target.</param>
+            /// <param name="existingCount">Existing facilities of the requested type.</param>
+            /// <param name="assignmentTier">Compatibility with existing and allocated facilities.</param>
+            /// <param name="otherCount">Other production facilities on the planet.</param>
+            /// <param name="score">Normalized placement utility.</param>
+            /// <param name="planetId">The deterministic tie key.</param>
+            public HubRank(
+                int achievableCount,
+                int existingCount,
+                int assignmentTier,
+                int otherCount,
+                double score,
+                string planetId
+            )
+            {
+                _achievableCount = achievableCount;
+                _existingCount = existingCount;
+                _assignmentTier = assignmentTier;
+                _otherCount = otherCount;
+                _score = score;
+                _planetId = planetId;
+            }
+
+            /// <summary>
+            /// Compares two hubs in preferred order.
+            /// </summary>
+            /// <param name="other">The hub to compare with this one.</param>
+            /// <returns>A negative value when this hub is preferred.</returns>
+            public int CompareTo(HubRank other)
+            {
+                int order = other._achievableCount.CompareTo(_achievableCount);
+                if (order != 0)
+                    return order;
+                order = other._existingCount.CompareTo(_existingCount);
+                if (order != 0)
+                    return order;
+                order = _assignmentTier.CompareTo(other._assignmentTier);
+                if (order != 0)
+                    return order;
+                order = _otherCount.CompareTo(other._otherCount);
+                if (order != 0)
+                    return order;
+                order = other._score.CompareTo(_score);
+                return order != 0
+                    ? order
+                    : StringComparer.Ordinal.Compare(_planetId, other._planetId);
+            }
         }
 
         /// <summary>

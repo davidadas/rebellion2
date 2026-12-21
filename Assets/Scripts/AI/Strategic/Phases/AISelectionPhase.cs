@@ -105,6 +105,7 @@ namespace Rebellion.AI.Phases
             if (context?.Proposals == null || candidates == null)
                 return selectedProposals;
 
+            using var infrastructure = context.BeginInfrastructureScoring();
             AIFleetSelector fleetSelector = new AIFleetSelector(selectionState);
             AIMissionSelector missionSelector = new AIMissionSelector(selectionState, context);
             float minimumSelectableScore = GetMinimumSelectableScore(context);
