@@ -55,21 +55,20 @@ The game supplies Harmony. Test patches after game updates, especially when targ
 
 ### Querying the active campaign
 
-Use `Context.GetService<T>()` to get the same query instance the game UI uses. Query services are
-available in `OnGameLoaded` and while playing. Fetch them again for each campaign. Access during
-startup or unload throws. This accessor accepts gameplay queries only.
+Type `Context.Queries.` in your IDE to browse the available queries, including `Movement`,
+`Missions` and `SpaceCombat`. Each property returns the same instance the game UI uses.
+Access them in `OnGameLoaded` or while playing. Fetch them again for each campaign.
+Accessing an individual query during startup or unload throws.
 
 ```csharp
 using Rebellion.Game;
-using Rebellion.Gameplay;
 using Rebellion.Modding;
 
 public sealed class Mod : GameMod
 {
     public override void OnGameLoaded(GameRoot game)
     {
-        var victory = Context.GetService<VictoryQueries>();
-        if (victory.IsConquestGame())
+        if (Context.Queries.Victory.IsConquestGame())
             Context.Log("Conquest objectives are active.");
     }
 }

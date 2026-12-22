@@ -14,7 +14,7 @@ namespace Rebellion.Gameplay
     /// <summary>
     /// Projects the galaxy and evaluates visibility using a faction's permitted information.
     /// </summary>
-    public class FogOfWarQueries : IGameQuery
+    public class FogOfWarQueries
     {
         private readonly GameRoot _game;
 

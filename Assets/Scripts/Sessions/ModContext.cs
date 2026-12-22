@@ -16,9 +16,21 @@ namespace Rebellion.Modding
         public ModData Data { get; }
 
         /// <summary>
+        /// Gameplay queries available from OnGameLoaded until campaign unloading begins.
+        /// </summary>
+        public ModQueries Queries { get; }
+
+        /// <summary>
         /// The active campaign, or null outside a campaign. Available throughout unload callbacks.
         /// </summary>
         public GameRoot Game { get; private set; }
+
+        internal GameSession ActiveSession =>
+            _session != null && ReferenceEquals(_session.Game, Game)
+                ? _session
+                : throw new InvalidOperationException(
+                    $"[{ID}] Queries require an active campaign."
+                );
 
         private readonly List<Func<GameResultBus, IDisposable>> _observers = new();
         private readonly List<IDisposable> _connections = new();
@@ -37,20 +49,7 @@ namespace Rebellion.Modding
                 throw new InvalidOperationException("Client-only mods cannot run gameplay code.");
             ID = mod.ID;
             Data = new ModData(ID);
-        }
-
-        /// <summary>
-        /// Resolves the active campaign's configured query service, as used by the game UI.
-        /// </summary>
-        /// <typeparam name="T">The registered gameplay query type.</typeparam>
-        /// <returns>The instance for this campaign.</returns>
-        /// <exception cref="InvalidOperationException">No campaign is active or the query is unregistered.</exception>
-        public T GetService<T>()
-            where T : class, IGameQuery
-        {
-            if (_session == null || !ReferenceEquals(_session.Game, Game))
-                throw new InvalidOperationException($"[{ID}] Queries require an active campaign.");
-            return _session.GetService<T>();
+            Queries = new ModQueries(this);
         }
 
         /// <summary>

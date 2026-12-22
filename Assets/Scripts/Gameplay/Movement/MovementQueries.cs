@@ -16,7 +16,7 @@ namespace Rebellion.Gameplay
     /// <summary>
     /// Evaluates movement eligibility, routes, destinations, and travel times without moving units.
     /// </summary>
-    public class MovementQueries : IGameQuery
+    public class MovementQueries
     {
         private readonly GameRoot _game;
         private Func<Building, bool> _completedBuildingMovementPolicy;

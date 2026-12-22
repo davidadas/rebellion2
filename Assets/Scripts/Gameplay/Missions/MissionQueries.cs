@@ -15,7 +15,7 @@ namespace Rebellion.Gameplay
     /// <summary>
     /// Evaluates mission eligibility and odds without starting or advancing missions.
     /// </summary>
-    public sealed class MissionQueries : IGameQuery
+    public sealed class MissionQueries
     {
         internal static readonly IReadOnlyList<MissionEncounterPhase> DepartureEncounterPhases =
             new[] { MissionEncounterPhase.DepartureStart, MissionEncounterPhase.DepartureComplete };

@@ -10,7 +10,7 @@ namespace Rebellion.Gameplay
     /// <summary>
     /// Evaluates whether fleets can assault a planet without resolving combat.
     /// </summary>
-    public sealed class PlanetaryAssaultQueries : IGameQuery
+    public sealed class PlanetaryAssaultQueries
     {
         private readonly GameRoot _game;
 

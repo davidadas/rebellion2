@@ -16,14 +16,40 @@ namespace Rebellion.Tests.Sessions
     public sealed class ModContextTests
     {
         [Test]
-        public void GetService_BeforeFirstCampaign_RejectsQuery()
+        public void Queries_BeforeFirstCampaign_RejectsQuery()
         {
             var mod = CreateMod(_ => { });
-            Assert.Throws<InvalidOperationException>(() => mod.GetService<MovementQueries>());
+            Assert.Throws<InvalidOperationException>(() => _ = mod.Queries.Movement);
         }
 
         [Test]
-        public void GetService_ReconnectedMod_UsesCurrentCampaignQueries()
+        public void Queries_ActiveCampaign_UsesSessionInstances()
+        {
+            var game = TestGame.Create(TestConfig.Create());
+            using var session = new GameSession(game, TestGameData.Create(game.Config));
+            var mod = CreateMod(_ => { });
+            mod.Connect(session, false);
+            var queries = mod.Queries;
+            Assert.AreSame(session.GetService<BombardmentQueries>(), queries.Bombardment);
+            Assert.AreSame(session.GetService<FogOfWarQueries>(), queries.FogOfWar);
+            Assert.AreSame(session.GetService<HeadquartersQueries>(), queries.Headquarters);
+            Assert.AreSame(session.GetService<ManufacturingQueries>(), queries.Manufacturing);
+            Assert.AreSame(session.GetService<MissionQueries>(), queries.Missions);
+            Assert.AreSame(session.GetService<MovementQueries>(), queries.Movement);
+            Assert.AreSame(session.GetService<PersonnelQueries>(), queries.Personnel);
+            Assert.AreSame(session.GetService<PlanetaryAssaultQueries>(), queries.PlanetaryAssault);
+            Assert.AreSame(session.GetService<PlanetaryControlQueries>(), queries.PlanetaryControl);
+            Assert.AreSame(
+                session.GetService<ResourceProductionQueries>(),
+                queries.ResourceProduction
+            );
+            Assert.AreSame(session.GetService<SpaceCombatQueries>(), queries.SpaceCombat);
+            Assert.AreSame(session.GetService<VictoryQueries>(), queries.Victory);
+            mod.Disconnect();
+        }
+
+        [Test]
+        public void Queries_ReconnectedMod_UsesCurrentCampaignQueries()
         {
             var first = TestGame.Create(TestConfig.Create());
             var next = TestGame.Create(TestConfig.Create());
@@ -31,21 +57,16 @@ namespace Rebellion.Tests.Sessions
             using var nextSession = new GameSession(next, TestGameData.Create(next.Config));
             var mod = CreateMod(_ => { });
             mod.Connect(firstSession, false);
-            Assert.AreSame(
-                firstSession.GetService<MovementQueries>(),
-                mod.GetService<MovementQueries>()
-            );
+            var queries = mod.Queries;
+            Assert.AreSame(firstSession.GetService<MovementQueries>(), queries.Movement);
             mod.Disconnect();
             mod.Connect(nextSession, false);
-            Assert.AreSame(
-                nextSession.GetService<MovementQueries>(),
-                mod.GetService<MovementQueries>()
-            );
+            Assert.AreSame(nextSession.GetService<MovementQueries>(), queries.Movement);
             mod.Disconnect();
         }
 
         [Test]
-        public void GetService_DuringUnload_DoesNotResolveReplacementServices()
+        public void Queries_DuringUnload_DoesNotResolveReplacementServices()
         {
             var game = TestGame.Create(TestConfig.Create());
             using var session = new GameSession(game, TestGameData.Create(game.Config));
@@ -53,17 +74,17 @@ namespace Rebellion.Tests.Sessions
             InvalidOperationException failure = null;
             mod = CreateMod(
                 _ => { },
-                unloaded: _ =>
+                unloaded: outgoing =>
                     failure = Assert.Throws<InvalidOperationException>(() =>
-                        mod.GetService<MovementQueries>()
+                        _ = mod.Queries.Movement
                     )
             );
             mod.Connect(session, false);
             session.ReplaceGame(TestGame.Create(TestConfig.Create()));
-            Assert.Throws<InvalidOperationException>(() => mod.GetService<MovementQueries>());
+            Assert.Throws<InvalidOperationException>(() => _ = mod.Queries.Movement);
             mod.Disconnect();
             Assert.IsNotNull(failure);
-            Assert.Throws<InvalidOperationException>(() => mod.GetService<MovementQueries>());
+            Assert.Throws<InvalidOperationException>(() => _ = mod.Queries.Movement);
         }
 
         [Test]

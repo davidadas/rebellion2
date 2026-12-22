@@ -9,7 +9,7 @@ namespace Rebellion.Gameplay
     /// <summary>
     /// Evaluates headquarters movement eligibility without changing the game graph.
     /// </summary>
-    public sealed class HeadquartersQueries : IGameQuery
+    public sealed class HeadquartersQueries
     {
         private readonly GameRoot _game;
 

@@ -13,7 +13,7 @@ namespace Rebellion.Gameplay
     /// <summary>
     /// Answers encounter and withdrawal questions without starting or resolving combat.
     /// </summary>
-    public sealed class SpaceCombatQueries : IGameQuery
+    public sealed class SpaceCombatQueries
     {
         private readonly GameRoot _game;
         private readonly SpaceCombatWithdrawalPlanner _withdrawalPlanner;

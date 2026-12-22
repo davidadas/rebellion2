@@ -123,7 +123,6 @@ namespace Rebellion.Tests.ContentEditor
                 Path.Combine(code.Source, "Mod.cs"),
                 @"using HarmonyLib;
 using Rebellion.Game;
-using Rebellion.Gameplay;
 using Rebellion.Modding;
 using System.Runtime.CompilerServices;
 
@@ -134,7 +133,7 @@ public sealed class Mod : ModBase
 {
     public override void OnGameLoaded(GameRoot game)
     {
-        if (Context.GetService<MovementQueries>() == null)
+        if (Context.Queries.Movement == null)
             throw new System.InvalidOperationException();
         if (Context.Data.TryGet(game, ""value"", out var value))
             Context.Data.Set(game, ""restored"", value);
