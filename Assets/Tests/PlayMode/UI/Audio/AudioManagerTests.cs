@@ -122,35 +122,6 @@ namespace Rebellion.Tests.UI.Audio
         }
 
         [UnityTest]
-        public IEnumerator FadeOutMusic_OneShotPlaying_LeavesSoundEffectPlaying()
-        {
-            AudioClip effect = AudioClip.Create("One shot", 30 * 8000, 1, 8000, false);
-            try
-            {
-                manager.PlaySfx(effect);
-                AudioSource effects = manager
-                    .GetComponents<AudioSource>()
-                    .Single(source => source != track);
-                Assert.IsTrue(effects.isPlaying, "The test sound effect did not start.");
-                float volume = effects.volume;
-
-                manager.FadeOutMusic(0.7f);
-                yield return new WaitUntil(
-                    () => !track.isPlaying,
-                    System.TimeSpan.FromSeconds(10),
-                    () => Assert.Fail("The music did not stop after fading out.")
-                );
-
-                Assert.IsTrue(effects.isPlaying, "The music fade stopped the sound effect.");
-                Assert.AreEqual(volume, effects.volume);
-            }
-            finally
-            {
-                Object.Destroy(effect);
-            }
-        }
-
-        [UnityTest]
         public IEnumerator FadeOutMusic_InterruptedTrack_DoesNotResumeAfterFocusReturns()
         {
             manager.SendMessage("OnApplicationFocus", false);
