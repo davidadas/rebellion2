@@ -1256,15 +1256,35 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(fleet.InstanceID, viewPlanet.GetChildren<Fleet>().Single().InstanceID);
         }
 
-        [Test]
-        public void ProcessResults_SuccessfulAssault_HidesReinforcementsUnderConstruction()
+        [TestCase(ManufacturingStatus.Building)]
+        [TestCase(ManufacturingStatus.Delivering)]
+        [TestCase(ManufacturingStatus.Complete)]
+        public void ProcessResults_SuccessfulAssault_HidesAbsentReinforcements(
+            ManufacturingStatus status
+        )
         {
             Fleet fleet = CreateFleet("ATTACKERS", _alliance);
             _game.AttachNode(fleet, _coruscant);
             CapitalShip transport = AddCapitalShip(fleet, _alliance, "TRANSPORT");
-            CapitalShip queued = AddCapitalShip(fleet, _alliance, "QUEUED");
-            queued.ManufacturingStatus = ManufacturingStatus.Building;
-            queued.ProducerPlanetID = _hoth.InstanceID;
+            transport.StarfighterCapacity = 2;
+            _game.AttachNode(CreateStarfighter("PRESENT", _alliance), transport);
+            CapitalShip reinforcement = AddCapitalShip(fleet, _alliance, "REINFORCEMENT");
+            Starfighter fighter = CreateStarfighter("FIGHTER", _alliance);
+            _game.AttachNode(fighter, transport);
+            foreach (IManufacturable unit in new IManufacturable[] { reinforcement, fighter })
+            {
+                unit.ManufacturingStatus = status;
+                unit.ProducerPlanetID = _hoth.InstanceID;
+                if (status != ManufacturingStatus.Building)
+                    unit.Movement = TestMovement.Create(transitTicks: 10, ticksElapsed: 3);
+            }
+            Officer officer = CreateOfficer("INBOUND", _alliance);
+            officer.Movement = TestMovement.Create(transitTicks: 10, ticksElapsed: 2);
+            _game.AttachNode(officer, transport);
+            Fleet pending = CreateFleet("PENDING", _alliance);
+            _game.AttachNode(pending, _coruscant);
+            AddCapitalShip(pending, _alliance, "ORDER").ManufacturingStatus =
+                ManufacturingStatus.Building;
             _game.ChangeOwnership(_coruscant, _alliance.InstanceID);
 
             _observer.ProcessResults(
@@ -1273,7 +1293,7 @@ namespace Rebellion.Tests.Gameplay
                     new PlanetaryAssaultResult
                     {
                         Planet = _coruscant,
-                        AttackingFleets = new List<Fleet> { fleet },
+                        AttackingFleets = new List<Fleet> { fleet, pending },
                         AttackerOwnerInstanceID = _alliance.InstanceID,
                         DefenderOwnerInstanceID = _empire.InstanceID,
                         Success = true,
@@ -1282,15 +1302,20 @@ namespace Rebellion.Tests.Gameplay
                 }
             );
 
-            PlanetSnapshot snapshot = _empire.Fog.Snapshots[_coreSector.InstanceID].Planets[
-                _coruscant.InstanceID
-            ];
-            CollectionAssert.AreEqual(
-                new[] { transport.InstanceID },
-                snapshot.Fleets.Single().GetChildren<CapitalShip>().Select(ship => ship.InstanceID)
+            Fleet observed = _empire
+                .Fog.Snapshots[_coreSector.InstanceID]
+                .Planets[_coruscant.InstanceID]
+                .Fleets.Single();
+            CollectionAssert.AreEquivalent(
+                new[] { transport.InstanceID, "PRESENT" },
+                observed.GetChildren<ISceneNode>(recursive: true).Select(unit => unit.InstanceID)
             );
-            Assert.That(_empire.Fog.EntityLastSeenAt.ContainsKey(queued.InstanceID), Is.False);
+            foreach (
+                ISceneNode hidden in new ISceneNode[] { reinforcement, fighter, officer, pending }
+            )
+                Assert.That(_empire.Fog.EntityLastSeenAt.ContainsKey(hidden.InstanceID), Is.False);
             Assert.That(fleet.GetChildren<CapitalShip>(), Has.Count.EqualTo(2));
+            Assert.That(transport.GetChildren<Starfighter>(), Has.Count.EqualTo(2));
         }
 
         [Test]

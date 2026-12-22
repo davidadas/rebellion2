@@ -23,6 +23,12 @@ namespace Rebellion.Game.FogOfWar
         [PersistableMember(Name = nameof(PlanetToSector))]
         private Dictionary<string, string> _planetToSector;
 
+        /// <summary>
+        /// Prevents subsequent loads from treating deliberate fleet reports as old assault sightings.
+        /// </summary>
+        [PersistableMember]
+        internal bool AssaultSightingsReconciled { get; set; }
+
         [PersistableIgnore]
         public Dictionary<string, PlanetSectorSnapshot> Snapshots
         {
