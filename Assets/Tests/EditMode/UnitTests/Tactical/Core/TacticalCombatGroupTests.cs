@@ -144,6 +144,82 @@ namespace Rebellion.Tests.Tactical
             Assert.AreEqual(-movement, group.GetMemberMovement(member, 106, null));
         }
 
+        [TestCase(false, 1f)]
+        [TestCase(true, 1f)]
+        [TestCase(true, 0.5f)]
+        public void GetMemberMovement_TargetPullsAway_LineCatchesUpWithoutTurningWingBack(
+            bool restore,
+            float traveledFraction
+        )
+        {
+            CombatUnit leader = CreateCapital(1, new[] { 1, 1, 1, 1, 17 }, speed: 10);
+            CombatUnit wing = CreateCapital(2, new[] { 1, 1, 1, 1, 17 }, speed: 10);
+            wing.Position = new Vector3(-12, 0, 0);
+            CombatUnit target = CreateCapital(1000001, new int[5], CombatSide.Defender);
+            target.Position = new Vector3(0, 0, 15);
+            TacticalCombatGroup group = new(10, new[] { leader, wing }, Vector3.UnitZ);
+            group.SetTarget(target);
+            group.Refresh(new[] { leader, wing, target }, 0);
+            group.Advance(50, 106, 0);
+            wing.Position += traveledFraction * group.GetMemberMovement(wing, 106, null);
+            Assert.Greater(wing.Position.Z, 1);
+
+            if (restore)
+            {
+                string xml = SerializationHelper.Serialize(group.Formation.CaptureState());
+                var state = SerializationHelper.Deserialize<ActiveBattle.FormationState>(xml);
+                group.Formation.RestoreState(state, id => id == leader.InstanceID ? leader : wing);
+            }
+            target.Position += 25 * Vector3.UnitZ;
+            group.Advance(50, 106, 0);
+            Assert.Greater(group.Formation.Velocity.Z, 0);
+            Assert.Less(group.Formation.GetMemberMovement(wing).Z, -1);
+            Assert.That(group.GetMemberMovement(wing, 106, null), Is.EqualTo(Vector3.Zero));
+            Assert.That(group.GetMemberHeading(wing), Is.EqualTo(Vector3.UnitZ));
+
+            for (
+                int step = 0;
+                step < 200 && group.Formation.Position.Z < wing.Position.Z + 2;
+                step++
+            )
+                group.Advance(50, 106, 0);
+
+            Vector3 slotMovement = group.Formation.GetMemberMovement(wing);
+            Assert.Greater(slotMovement.Z, 1);
+            Assert.AreEqual(slotMovement, group.GetMemberMovement(wing, 106, null));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void GetMemberMovement_PursuingNewTarget_UsesAssignedSlotEvenWhenWingIsAhead(
+            bool advancedToFire
+        )
+        {
+            CombatUnit leader = CreateCapital(1, new[] { 1, 1, 1, 1, 17 }, speed: 10);
+            CombatUnit wing = CreateCapital(2, new[] { 1, 1, 1, 1, 17 }, speed: 10);
+            wing.Position = new Vector3(-12, 0, 0);
+            TacticalCombatGroup group = new(10, new[] { leader, wing }, Vector3.UnitZ);
+            if (advancedToFire)
+            {
+                CombatUnit first = CreateCapital(1000001, new int[5], CombatSide.Defender);
+                first.Position = new Vector3(0, 0, 15);
+                group.SetTarget(first);
+                wing.Position += group.GetMemberMovement(wing, 106, null);
+            }
+            else
+                wing.Position += 4 * Vector3.UnitZ;
+            CombatUnit next = CreateCapital(1000002, new int[5], CombatSide.Defender);
+            next.Position = new Vector3(0, 0, 40);
+            group.SetTarget(next);
+            group.Refresh(new[] { leader, wing, next }, 0);
+            group.Advance(50, 106, 0);
+
+            Vector3 slotMovement = group.Formation.GetMemberMovement(wing);
+            Assert.Greater(group.Formation.Velocity.Z, 0);
+            Assert.Less(slotMovement.Z, -1);
+            Assert.AreEqual(slotMovement, group.GetMemberMovement(wing, 106, null));
+        }
+
         [Test]
         public void GetMemberMovement_LineAttack_RespectsOrdersAndTargetLoss()
         {
@@ -552,16 +628,19 @@ namespace Rebellion.Tests.Tactical
         /// <param name="id">The battle-local identifier.</param>
         /// <param name="weapons">The four strengths followed by their range.</param>
         /// <param name="side">The owning combat side.</param>
+        /// <param name="speed">The ship's sublight speed.</param>
         /// <returns>The captured tactical capital ship.</returns>
         private static CombatUnit CreateCapital(
             int id,
             int[] weapons,
-            CombatSide side = CombatSide.Attacker
+            CombatSide side = CombatSide.Attacker,
+            int speed = 0
         )
         {
             CapitalShip ship = new()
             {
                 InstanceID = "capital-" + id,
+                SublightSpeed = speed,
                 MaxHullStrength = 100,
                 CurrentHullStrength = 100,
             };

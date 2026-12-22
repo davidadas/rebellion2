@@ -101,6 +101,8 @@ namespace Rebellion.Tactical
                     {
                         UnitID = unit.InstanceID,
                         Offset = member.Offset,
+                        FiringAdvance =
+                            member.FiringAdvance == Vector3.Zero ? null : member.FiringAdvance,
                         Recovery = member.Recovery,
                         HasRecovery = member.HasRecovery,
                     };
@@ -141,6 +143,7 @@ namespace Rebellion.Tactical
                     new Member
                     {
                         Offset = member.Offset,
+                        FiringAdvance = member.FiringAdvance.GetValueOrDefault(),
                         Recovery = member.Recovery,
                         HasRecovery = member.HasRecovery,
                     }
@@ -331,50 +334,100 @@ namespace Rebellion.Tactical
         /// </summary>
         /// <param name="unit">The moving member.</param>
         /// <returns>The displacement toward its formation position, or a direct flight velocity.</returns>
-        public Vector3 GetMemberMovement(CombatUnit unit) => GetMemberMovement(unit, default, 0);
-
-        /// <summary>
-        /// Keeps the assigned position unless a stationary line needs to close on a target.
-        /// Collision recovery takes precedence over both destinations.
-        /// </summary>
-        /// <param name="unit">The moving member.</param>
-        /// <param name="target">The designated target's position.</param>
-        /// <param name="range">The member's usable weapon range, or zero for ordinary movement.</param>
-        /// <returns>The displacement toward the member's current destination.</returns>
-        internal Vector3 GetMemberMovement(CombatUnit unit, Vector3 target, float range)
+        public Vector3 GetMemberMovement(CombatUnit unit)
         {
             if (!_members.TryGetValue(unit, out Member member))
                 return Vector3.Zero;
-            if (Kind != TacticalCombatFormationKind.Direct && member.HasRecovery)
-                return member.Recovery;
-            Vector3 offset = member.Offset;
-            if (range > 0)
-            {
-                float rangeSquared = range * range;
-                if (Vector3.DistanceSquared(Position - offset, target) > rangeSquared)
-                    offset = TacticalCombatFormationMath.FiringOffset(
-                        offset,
-                        Heading,
-                        target - Position,
-                        range
-                    );
+            return Kind != TacticalCombatFormationKind.Direct && member.HasRecovery
+                ? member.Recovery
+                : GetSlotMovement(unit, member.Offset);
+        }
 
-                // The usual arrival tolerance must not strand a ship just outside firing range.
-                Vector3 destination = Position - offset;
-                if (
-                    Vector3.DistanceSquared(unit.Position, target) > rangeSquared
-                    && Vector3.DistanceSquared(destination, target) <= rangeSquared
-                )
-                    return destination - unit.Position;
-            }
-            return TacticalCombatFormationMath.MemberTarget(
+        /// <summary>
+        /// Assigns a firing position to a member of a stopped line.
+        /// </summary>
+        /// <param name="unit">The moving member.</param>
+        /// <param name="target">The designated target's position.</param>
+        /// <param name="range">The member's usable weapon range.</param>
+        /// <returns>The displacement toward the reachable firing position or the ordinary slot.</returns>
+        internal Vector3 GetFiringMovement(CombatUnit unit, Vector3 target, float range)
+        {
+            if (!_members.TryGetValue(unit, out Member member))
+                return Vector3.Zero;
+            member.FiringAdvance = Vector3.Zero;
+            if (member.HasRecovery || !(range > 0))
+                return GetMemberMovement(unit);
+
+            float rangeSquared = range * range;
+            Vector3 offset = member.Offset;
+            if (Vector3.DistanceSquared(Position - offset, target) > rangeSquared)
+                offset = TacticalCombatFormationMath.FiringOffset(
+                    offset,
+                    Heading,
+                    target - Position,
+                    range
+                );
+            member.FiringAdvance = member.Offset - offset;
+
+            // The usual arrival tolerance must not strand a ship just outside firing range.
+            Vector3 destination = Position - offset;
+            if (
+                Vector3.DistanceSquared(unit.Position, target) > rangeSquared
+                && Vector3.DistanceSquared(destination, target) <= rangeSquared
+            )
+                return destination - unit.Position;
+            return GetSlotMovement(unit, offset);
+        }
+
+        /// <summary>
+        /// Lets a pursuing line catch up to a member that advanced to fire before the marker moved.
+        /// </summary>
+        /// <param name="unit">The moving member.</param>
+        /// <returns>The displacement toward its lane, subject to the normal arrival tolerance.</returns>
+        internal Vector3 GetPursuitMovement(CombatUnit unit)
+        {
+            if (
+                !_members.TryGetValue(unit, out Member member)
+                || member.FiringAdvance == Vector3.Zero
+            )
+                return GetMemberMovement(unit);
+            if (member.HasRecovery)
+                return member.Recovery;
+
+            Vector3 advance = member.FiringAdvance;
+            Vector3 fromSlot = unit.Position - (Position - member.Offset);
+            float along = Vector3.Dot(fromSlot, advance);
+            float lengthSquared = advance.LengthSquared();
+            if (Vector3.Dot(advance, Velocity) <= 0 || along <= 0)
+                member.FiringAdvance = Vector3.Zero;
+            else if (along < lengthSquared)
+                member.FiringAdvance = advance * (along / lengthSquared);
+            return GetSlotMovement(unit, member.Offset - member.FiringAdvance);
+        }
+
+        /// <summary>
+        /// Releases the old attack's firing positions when a new order or target takes over.
+        /// </summary>
+        internal void ClearFiringPositions()
+        {
+            foreach (Member member in _members.Values)
+                member.FiringAdvance = Vector3.Zero;
+        }
+
+        /// <summary>
+        /// Resolves movement toward a marker-relative slot with the formation's arrival tolerance.
+        /// </summary>
+        /// <param name="unit">The moving member.</param>
+        /// <param name="offset">The offset subtracted from the marker position.</param>
+        /// <returns>The requested displacement or the direct formation's fallback velocity.</returns>
+        private Vector3 GetSlotMovement(CombatUnit unit, Vector3 offset) =>
+            TacticalCombatFormationMath.MemberTarget(
                 Position,
                 offset,
                 unit.Position,
                 Velocity,
                 Kind == TacticalCombatFormationKind.Direct
             );
-        }
 
         /// <summary>
         /// Moves the formation reference point toward a navigation or engagement point.
@@ -522,6 +575,8 @@ namespace Rebellion.Tactical
             {
                 Member member = _members[_memberOrder[index]];
                 member.Offset = RotateOffset(member.Offset, cosine, sine);
+                if (member.FiringAdvance != Vector3.Zero)
+                    member.FiringAdvance = RotateOffset(member.FiringAdvance, cosine, sine);
                 if (member.HasRecovery)
                     member.Recovery = RotateOffset(member.Recovery, cosine, sine);
             }
@@ -557,6 +612,7 @@ namespace Rebellion.Tactical
         private sealed class Member
         {
             public Vector3 Offset;
+            public Vector3 FiringAdvance;
             public Vector3 Recovery;
             public bool HasRecovery;
         }
