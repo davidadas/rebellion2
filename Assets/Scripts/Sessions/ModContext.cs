@@ -8,18 +8,6 @@ using Rebellion.Util.Logging;
 namespace Rebellion.Modding
 {
     /// <summary>
-    /// One instance is initialized at startup, before the first campaign.
-    /// </summary>
-    public interface IGameMod
-    {
-        /// <summary>
-        /// Registers campaign callbacks before attributed Harmony patches are applied.
-        /// </summary>
-        /// <param name="context">The context granted to this enabled gameplay mod.</param>
-        void Initialize(ModContext context);
-    }
-
-    /// <summary>
     /// Provides persistent storage and session-scoped gameplay notifications.
     /// </summary>
     public sealed class ModContext
@@ -32,10 +20,10 @@ namespace Rebellion.Modding
         /// </summary>
         public GameRoot Game { get; private set; }
 
-        private readonly List<Action<GameRoot>> _loaded = new();
-        private readonly List<Action<GameRoot>> _unloaded = new();
         private readonly List<Func<GameResultBus, IDisposable>> _observers = new();
         private readonly List<IDisposable> _connections = new();
+        private GameMod _mod;
+        private GameSession _session;
         private bool _initializing;
         private bool _coordinated;
 
@@ -49,6 +37,20 @@ namespace Rebellion.Modding
                 throw new InvalidOperationException("Client-only mods cannot run gameplay code.");
             ID = mod.ID;
             Data = new ModData(ID);
+        }
+
+        /// <summary>
+        /// Resolves the active campaign's configured query service, as used by the game UI.
+        /// </summary>
+        /// <typeparam name="T">The registered gameplay query type.</typeparam>
+        /// <returns>The instance for this campaign.</returns>
+        /// <exception cref="InvalidOperationException">No campaign is active or the query is unregistered.</exception>
+        public T GetService<T>()
+            where T : class, IGameQuery
+        {
+            if (_session == null || !ReferenceEquals(_session.Game, Game))
+                throw new InvalidOperationException($"[{ID}] Queries require an active campaign.");
+            return _session.GetService<T>();
         }
 
         /// <summary>
@@ -66,26 +68,6 @@ namespace Rebellion.Modding
             GameLogger.Log($"[{ID}] {message}", level);
 
         /// <summary>
-        /// Registers a callback during initialization for new, restored and replaced campaigns.
-        /// </summary>
-        /// <param name="handler">Receives the newly active campaign.</param>
-        public void OnGameLoaded(Action<GameRoot> handler)
-        {
-            CheckRegistration(handler);
-            _loaded.Add(handler);
-        }
-
-        /// <summary>
-        /// Registers a cleanup callback during initialization for each departing campaign.
-        /// </summary>
-        /// <param name="handler">Receives the outgoing campaign after its observers detach.</param>
-        public void OnGameUnloaded(Action<GameRoot> handler)
-        {
-            CheckRegistration(handler);
-            _unloaded.Add(handler);
-        }
-
-        /// <summary>
         /// Observes settled results across campaign loads and reconnects.
         /// </summary>
         /// <typeparam name="T">The result type to observe.</typeparam>
@@ -93,7 +75,12 @@ namespace Rebellion.Modding
         public void Observe<T>(Action<GameRoot, T> handler)
             where T : GameResult
         {
-            CheckRegistration(handler);
+            if (handler == null)
+                throw new ArgumentNullException(nameof(handler));
+            if (!_initializing)
+                throw new InvalidOperationException(
+                    $"[{ID}] Register observers during GameMod.Initialize."
+                );
             _observers.Add(bus =>
                 bus.ObserveAll(results =>
                 {
@@ -119,8 +106,10 @@ namespace Rebellion.Modding
         /// Limits registration to the entry point so reloading cannot multiply callbacks.
         /// </summary>
         /// <param name="mod">The approved mod instance.</param>
-        internal void Initialize(IGameMod mod)
+        internal void Initialize(GameMod mod)
         {
+            _mod = mod;
+            mod.Context = this;
             _initializing = true;
             try
             {
@@ -139,11 +128,19 @@ namespace Rebellion.Modding
         /// <param name="coordinated">Whether failures must abort coordinated gameplay.</param>
         internal void Connect(GameSession session, bool coordinated)
         {
+            _session = session;
             Game = session.Game;
             _coordinated = coordinated;
             foreach (var observe in _observers)
                 _connections.Add(observe(session.Results));
-            Notify(_loaded, nameof(OnGameLoaded));
+            try
+            {
+                _mod.OnGameLoaded(Game);
+            }
+            catch (Exception error)
+            {
+                ReportFailure(nameof(GameMod.OnGameLoaded), error);
+            }
         }
 
         /// <summary>
@@ -156,48 +153,19 @@ namespace Rebellion.Modding
             foreach (var connection in _connections)
                 connection.Dispose();
             _connections.Clear();
+            _session = null;
             _coordinated = false;
             try
             {
-                Notify(_unloaded, nameof(OnGameUnloaded));
+                _mod.OnGameUnloaded(Game);
+            }
+            catch (Exception error)
+            {
+                ReportFailure(nameof(GameMod.OnGameUnloaded), error);
             }
             finally
             {
                 Game = null;
-            }
-        }
-
-        /// <summary>
-        /// Rejects callbacks that would miss a connection or be registered more than once.
-        /// </summary>
-        /// <param name="handler">The requested callback.</param>
-        private void CheckRegistration(Delegate handler)
-        {
-            if (handler == null)
-                throw new ArgumentNullException(nameof(handler));
-            if (!_initializing)
-                throw new InvalidOperationException(
-                    $"[{ID}] Register callbacks during IGameMod.Initialize."
-                );
-        }
-
-        /// <summary>
-        /// Delivers a lifecycle notification in registration order.
-        /// </summary>
-        /// <param name="handlers">The handlers for this transition.</param>
-        /// <param name="name">The callback name for diagnostics.</param>
-        private void Notify(List<Action<GameRoot>> handlers, string name)
-        {
-            foreach (var handler in handlers)
-            {
-                try
-                {
-                    handler(Game);
-                }
-                catch (Exception error)
-                {
-                    ReportFailure(name, error);
-                }
             }
         }
 

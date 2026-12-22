@@ -24,13 +24,13 @@ internal sealed class ContentEditorCodeProject
     private const string _starter =
         @"using Rebellion.Modding;
 
-public sealed class Mod : IGameMod
+public sealed class Mod : GameMod
 {
     /// <summary>
     /// Initializes the mod once at startup.
     /// </summary>
-    /// <param name=""context"">Storage and campaign callbacks for this mod.</param>
-    public void Initialize(ModContext context) { }
+    /// <param name=""context"">Storage and result subscriptions for this mod.</param>
+    public override void Initialize(ModContext context) { }
 }
 ";
     private const string _projectName = "RebellionMod.csproj";

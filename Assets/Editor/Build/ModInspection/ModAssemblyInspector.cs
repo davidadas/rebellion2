@@ -23,7 +23,7 @@ namespace Rebellion.Modding
                 ModEntryPoint.RequireOne(
                     module
                         .GetTypes()
-                        .Where(type => !type.IsAbstract && IsVisible(type) && ImplementsMod(type)),
+                        .Where(type => !type.IsAbstract && IsVisible(type) && IsGameMod(type)),
                     type =>
                         type.IsClass
                         && !type.IsValueType
@@ -62,38 +62,23 @@ namespace Rebellion.Modding
         }
 
         /// <summary>
-        /// Follows local base classes and inherited interfaces to the game's contract.
+        /// Follows local base classes to the game's mod entry point.
         /// A gameplay mod consists of one DLL, so external files never need to be resolved.
         /// </summary>
         /// <param name="type">A concrete exported type.</param>
-        /// <returns>Whether the type implements the gameplay interface from the game assembly.</returns>
-        private static bool ImplementsMod(TypeDefinition type)
+        /// <returns>Whether the type derives from GameMod in the game assembly.</returns>
+        private static bool IsGameMod(TypeDefinition type)
         {
-            Stack<TypeReference> pending = new();
             HashSet<TypeDefinition> seen = new();
-            pending.Push(type);
-            while (pending.Count > 0)
+            while (type?.BaseType != null && seen.Add(type))
             {
-                TypeReference candidate = pending.Pop().GetElementType();
+                TypeReference candidate = type.BaseType.GetElementType();
                 if (candidate.Scope is AssemblyNameReference assembly)
-                {
-                    if (
-                        candidate.FullName == typeof(IGameMod).FullName
-                        && assembly.Name == typeof(IGameMod).Assembly.GetName().Name
-                    )
-                        return true;
-                    continue;
-                }
+                    return candidate.FullName == typeof(GameMod).FullName
+                        && assembly.Name == typeof(GameMod).Assembly.GetName().Name;
                 if (candidate.Scope != type.Module)
-                    continue;
-                TypeDefinition local =
-                    candidate as TypeDefinition ?? type.Module.GetType(candidate.FullName);
-                if (local == null || !seen.Add(local))
-                    continue;
-                if (local.BaseType != null)
-                    pending.Push(local.BaseType);
-                foreach (InterfaceImplementation implemented in local.Interfaces)
-                    pending.Push(implemented.InterfaceType);
+                    return false;
+                type = candidate as TypeDefinition ?? type.Module.GetType(candidate.FullName);
             }
             return false;
         }

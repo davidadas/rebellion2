@@ -11,7 +11,7 @@ namespace Rebellion.Gameplay
     /// <summary>
     /// Answers bombardment eligibility, strength, and target questions without changing game state.
     /// </summary>
-    public sealed class BombardmentQueries
+    public sealed class BombardmentQueries : IGameQuery
     {
         private readonly GameRoot _game;
 

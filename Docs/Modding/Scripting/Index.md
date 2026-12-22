@@ -35,21 +35,50 @@ lost `Source/RebellionMod.csproj`, restore it before testing or exporting. For a
 without source, the editor checks the packaged DLL's entry point without running it or requiring
 the .NET SDK.
 
-Provide one public, parameterless `IGameMod` implementation. The game calls
-`Initialize(ModContext mod)` once on startup and applies the assembly's Harmony patches. The game
-supplies Harmony. Test patches after game updates, especially when targeting internal methods.
+Provide one public, concrete subclass of `GameMod` with a public parameterless constructor.
+The game keeps one instance across campaigns. Override only the methods your mod needs.
 
-Register callbacks only inside `Initialize`. Later registrations throw. At startup `mod.Game` is
-null. The game manages subscriptions across campaign changes.
+- `Initialize(ModContext context)` runs once at startup, before Harmony patches are applied.
+  Register `context.Observe<T>((game, result) => ...)` here to receive settled gameplay results.
+  Later registrations throw. The game reconnects observers when the campaign changes.
+- `OnGameLoaded(GameRoot game)` runs after observers attach to a new campaign, a loaded save or a
+  replacement during resync. Rebuild temporary state here. Avoid granting rewards again on reload.
+- `OnGameUnloaded(GameRoot game)` runs after observers detach. Release campaign references here.
+  `Context.Game` still refers to the outgoing campaign until cleanup finishes.
 
-- `mod.OnGameLoaded(game => ...)` runs for a new campaign, a loaded save or a replacement
-  during resync. Rebuild temporary state here. Avoid granting rewards again on reload.
-- `mod.Observe<T>((game, result) => ...)` receives each settled result of type `T`.
-- `mod.OnGameUnloaded(game => ...)` runs after observers detach. Release references here.
-  `mod.Game` still refers to the outgoing campaign until cleanup finishes.
-- `mod.Log(message)` logs at Info level and includes the mod ID. With
-  `using Rebellion.Util.Logging;`, use `mod.Log(message, GameLogger.LogLevel.Warning)` to
-  log a warning. You can also select Error or Debug.
+The inherited `Context` property is available from initialization onward. `Context.Game` is null
+outside a campaign. `Context.Log(message)` logs at Info level and includes the mod ID. With
+`using Rebellion.Util.Logging;`, use `Context.Log(message, GameLogger.LogLevel.Warning)` to
+log a warning. You can also select Error or Debug.
+
+The game supplies Harmony. Test patches after game updates, especially when targeting internal methods.
+
+### Querying the active campaign
+
+Use `Context.GetService<T>()` to get the same query instance the game UI uses. Query services are
+available in `OnGameLoaded` and while playing. Fetch them again for each campaign. Access during
+startup or unload throws. This accessor accepts gameplay queries only.
+
+```csharp
+using Rebellion.Game;
+using Rebellion.Gameplay;
+using Rebellion.Modding;
+
+public sealed class Mod : GameMod
+{
+    public override void OnGameLoaded(GameRoot game)
+    {
+        var victory = Context.GetService<VictoryQueries>();
+        if (victory.IsConquestGame())
+            Context.Log("Conquest objectives are active.");
+    }
+}
+```
+
+Some queries return live objects. Treat them as read-only. Use `FogOfWarQueries.BuildFactionView`
+for a map limited to what a faction knows.
+
+### Handling errors and approvals
 
 Single-player callback errors are logged and later callbacks still run. Changes made before
 the error remain in effect. In multiplayer, load and result errors propagate to the session
@@ -72,17 +101,17 @@ the mod version is unchanged, a missing or different DLL prevents loading that c
 
 ### Saving mod data
 
-Use the `ModContext` passed to `Initialize`. Its `Data` accessor scopes keys to the mod ID across
+Use the inherited `Context` property. Its `Data` accessor scopes keys to the mod ID across
 versions. Client-only mods cannot supply gameplay code.
 
 For a working example, copy [LastArrival.cs](../../../Tools/Modding/Examples/LastArrival.cs)
 over `Source/Mod.cs`. It records the last arrival and preserves it across reloads.
 
 ```csharp
-mod.Data.Set(game, "phase", "started");
-mod.Data.Set(fighter, "origin", planet.InstanceID);
-if (mod.Data.TryGet(fighter, "origin", out string origin) && origin == destination.InstanceID)
-    mod.Data.Remove(fighter, "origin");
+Context.Data.Set(game, "phase", "started");
+Context.Data.Set(fighter, "origin", planet.InstanceID);
+if (Context.Data.TryGet(fighter, "origin", out string origin) && origin == destination.InstanceID)
+    Context.Data.Remove(fighter, "origin");
 ```
 
 Keys are case-sensitive and must contain a non-whitespace character. Values are XML-safe

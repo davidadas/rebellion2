@@ -10,7 +10,7 @@ namespace Rebellion.Gameplay
     /// <summary>
     /// Evaluates whether configured victory requirements are satisfied.
     /// </summary>
-    public sealed class VictoryQueries
+    public sealed class VictoryQueries : IGameQuery
     {
         private readonly GameRoot _game;
 

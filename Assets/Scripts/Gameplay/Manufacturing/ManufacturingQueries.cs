@@ -12,7 +12,7 @@ namespace Rebellion.Gameplay
     /// <summary>
     /// Evaluates manufacturing eligibility, capacity and completion estimates without changing the game.
     /// </summary>
-    public sealed class ManufacturingQueries
+    public sealed class ManufacturingQueries : IGameQuery
     {
         private const int _percentageScale = 100;
         private readonly GameRoot _game;

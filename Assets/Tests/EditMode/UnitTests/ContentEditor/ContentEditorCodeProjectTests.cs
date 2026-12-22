@@ -27,7 +27,11 @@ namespace Rebellion.Tests.ContentEditor
             code.Create();
 
             string source = File.ReadAllText(Path.Combine(code.Source, "Mod.cs"));
-            Assert.That(source, Does.Match(@"Initialize\s*\(\s*ModContext\s+\w+\s*\)\s*\{\s*\}"));
+            Assert.That(source, Does.Contain("public sealed class Mod : GameMod"));
+            Assert.That(
+                source,
+                Does.Contain("public override void Initialize(ModContext context) { }")
+            );
         }
 
         [Test]
@@ -87,13 +91,9 @@ namespace Rebellion.Tests.ContentEditor
 
         [TestCase(null)]
         [TestCase("public class Helper {}")]
-        [TestCase("public class Mod<T> : IGameMod { public void Initialize(ModContext c) {} }")]
-        [TestCase(
-            "public class Mod : IGameMod { private Mod() {} public void Initialize(ModContext c) {} }"
-        )]
-        [TestCase(
-            "public class Mod : IGameMod { public void Initialize(ModContext c) {} } public class Second : Mod {}"
-        )]
+        [TestCase("public class Mod<T> : GameMod {}")]
+        [TestCase("public class Mod : GameMod { private Mod() {} }")]
+        [TestCase("public class Mod : GameMod {} public class Second : Mod {}")]
         public async Task BuildAsync_InvalidEntryPoint_PreservesLastWorkingDllAsync(string source)
         {
             using var mod = CreateMod();
@@ -109,7 +109,7 @@ namespace Rebellion.Tests.ContentEditor
 
             var issues = await BuildWithSdkAsync(code);
             Assert.That(issues, Has.Count.EqualTo(1));
-            Assert.That(issues[0].Message, Does.Contain("one public IGameMod"));
+            Assert.That(issues[0].Message, Does.Contain("one public GameMod"));
             Assert.That(File.ReadAllText(code.Output), Is.EqualTo("previous"));
         }
 
@@ -122,23 +122,28 @@ namespace Rebellion.Tests.ContentEditor
             File.WriteAllText(
                 Path.Combine(code.Source, "Mod.cs"),
                 @"using HarmonyLib;
+using Rebellion.Game;
+using Rebellion.Gameplay;
 using Rebellion.Modding;
 using System.Runtime.CompilerServices;
 
+public abstract class ModBase : GameMod { }
+
 [HarmonyPatch(typeof(Mod), nameof(Mod.Probe))]
-public sealed class Mod : IGameMod
+public sealed class Mod : ModBase
 {
-    public void Initialize(ModContext context)
+    public override void OnGameLoaded(GameRoot game)
     {
-        context.OnGameLoaded(game =>
-        {
-            if (context.Data.TryGet(game, ""value"", out var value))
-                context.Data.Set(game, ""restored"", value);
-            else
-                context.Data.Set(game, ""value"", Probe());
-        });
-        context.OnGameUnloaded(game => context.Data.Set(game, ""unloaded"", ""yes""));
+        if (Context.GetService<MovementQueries>() == null)
+            throw new System.InvalidOperationException();
+        if (Context.Data.TryGet(game, ""value"", out var value))
+            Context.Data.Set(game, ""restored"", value);
+        else
+            Context.Data.Set(game, ""value"", Probe());
     }
+
+    public override void OnGameUnloaded(GameRoot game) =>
+        Context.Data.Set(game, ""unloaded"", ""yes"");
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static string Probe() => ""unpatched"";
@@ -261,9 +266,9 @@ public sealed class Mod : IGameMod
                 Path.Combine(code.Source, "Mod.cs"),
                 @"using Rebellion.Modding;
 using System.Runtime.CompilerServices;
-public sealed class Mod : IGameMod {
+public sealed class Mod : GameMod {
     static string Where([CallerFilePath] string file = """") => file;
-    public void Initialize(ModContext c) => c.Log(Where());
+    public override void Initialize(ModContext c) => c.Log(Where());
 }"
             );
             await BuildStarterAsync(code);
@@ -301,7 +306,7 @@ public sealed class Mod : IGameMod {
             Directory.CreateDirectory(Path.GetDirectoryName(code.Output));
             File.Copy(typeof(GameRoot).Assembly.Location, code.Output);
             byte[] before = File.ReadAllBytes(code.Output);
-            await AssertBlockedAsync<InvalidDataException>(mod, "one public IGameMod");
+            await AssertBlockedAsync<InvalidDataException>(mod, "one public GameMod");
             CollectionAssert.AreEqual(before, File.ReadAllBytes(code.Output));
         }
 
@@ -320,7 +325,7 @@ public sealed class Mod : IGameMod {
                 .Single();
             File.Copy(helper, code.Output, true);
             Directory.Move(code.Source, Path.Combine(contentRoot, "backup"));
-            await AssertBlockedAsync<InvalidDataException>(mod, "one public IGameMod");
+            await AssertBlockedAsync<InvalidDataException>(mod, "one public GameMod");
         }
 
         [Test]

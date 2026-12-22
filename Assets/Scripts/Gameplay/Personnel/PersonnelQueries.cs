@@ -11,7 +11,7 @@ namespace Rebellion.Gameplay
     /// <summary>
     /// Evaluates personnel eligibility against the active game graph without changing it.
     /// </summary>
-    public sealed class PersonnelQueries
+    public sealed class PersonnelQueries : IGameQuery
     {
         private readonly GameRoot _game;
 

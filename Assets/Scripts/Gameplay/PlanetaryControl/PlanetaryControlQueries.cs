@@ -10,7 +10,7 @@ namespace Rebellion.Gameplay
     /// <summary>
     /// Calculates planetary control and support resistance without changing game state.
     /// </summary>
-    public sealed class PlanetaryControlQueries
+    public sealed class PlanetaryControlQueries : IGameQuery
     {
         private readonly GameRoot _game;
 

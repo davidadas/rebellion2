@@ -105,7 +105,7 @@ namespace Rebellion.Modding
                     Assembly assembly = Assembly.Load(mod.Image);
                     if (!names.Add(assembly.GetName().Name))
                         throw new InvalidDataException("The assembly name is already loaded.");
-                    Type entry = ModEntryPoint.Find(assembly, typeof(IGameMod));
+                    Type entry = ModEntryPoint.Find(assembly);
                     pending.Add((new ModContext(mod.Manifest), entry));
                 }
                 catch (Exception error)
@@ -119,7 +119,7 @@ namespace Rebellion.Modding
             {
                 try
                 {
-                    mod.Context.Initialize((IGameMod)Activator.CreateInstance(mod.Entry));
+                    mod.Context.Initialize((GameMod)Activator.CreateInstance(mod.Entry));
                     object patcher = Activator.CreateInstance(
                         harmony,
                         "rebellion2." + mod.Context.ID

@@ -12,7 +12,7 @@ namespace Rebellion.Gameplay
     /// <summary>
     /// Answers resource-production and maintenance questions from the active game state.
     /// </summary>
-    public sealed class ResourceProductionQueries
+    public sealed class ResourceProductionQueries : IGameQuery
     {
         private const int _percentScale = 100;
 

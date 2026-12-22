@@ -1,6 +1,7 @@
 using System;
 using System.Text.RegularExpressions;
 using NUnit.Framework;
+using Rebellion.Game;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Results;
 using Rebellion.Game.Units;
@@ -14,6 +15,57 @@ namespace Rebellion.Tests.Sessions
 {
     public sealed class ModContextTests
     {
+        [Test]
+        public void GetService_BeforeFirstCampaign_RejectsQuery()
+        {
+            var mod = CreateMod(_ => { });
+            Assert.Throws<InvalidOperationException>(() => mod.GetService<MovementQueries>());
+        }
+
+        [Test]
+        public void GetService_ReconnectedMod_UsesCurrentCampaignQueries()
+        {
+            var first = TestGame.Create(TestConfig.Create());
+            var next = TestGame.Create(TestConfig.Create());
+            using var firstSession = new GameSession(first, TestGameData.Create(first.Config));
+            using var nextSession = new GameSession(next, TestGameData.Create(next.Config));
+            var mod = CreateMod(_ => { });
+            mod.Connect(firstSession, false);
+            Assert.AreSame(
+                firstSession.GetService<MovementQueries>(),
+                mod.GetService<MovementQueries>()
+            );
+            mod.Disconnect();
+            mod.Connect(nextSession, false);
+            Assert.AreSame(
+                nextSession.GetService<MovementQueries>(),
+                mod.GetService<MovementQueries>()
+            );
+            mod.Disconnect();
+        }
+
+        [Test]
+        public void GetService_DuringUnload_DoesNotResolveReplacementServices()
+        {
+            var game = TestGame.Create(TestConfig.Create());
+            using var session = new GameSession(game, TestGameData.Create(game.Config));
+            ModContext mod = null;
+            InvalidOperationException failure = null;
+            mod = CreateMod(
+                _ => { },
+                unloaded: _ =>
+                    failure = Assert.Throws<InvalidOperationException>(() =>
+                        mod.GetService<MovementQueries>()
+                    )
+            );
+            mod.Connect(session, false);
+            session.ReplaceGame(TestGame.Create(TestConfig.Create()));
+            Assert.Throws<InvalidOperationException>(() => mod.GetService<MovementQueries>());
+            mod.Disconnect();
+            Assert.IsNotNull(failure);
+            Assert.Throws<InvalidOperationException>(() => mod.GetService<MovementQueries>());
+        }
+
         [Test]
         public void Observe_ReconnectedMod_ReceivesCurrentCampaign()
         {
@@ -130,8 +182,6 @@ namespace Rebellion.Tests.Sessions
             Assert.Throws<InvalidOperationException>(() =>
                 mod.Observe<UnitArrivedResult>((_, _) => { })
             );
-            Assert.Throws<InvalidOperationException>(() => mod.OnGameLoaded(_ => { }));
-            Assert.Throws<InvalidOperationException>(() => mod.OnGameUnloaded(_ => { }));
         }
 
         [Test]
@@ -196,18 +246,21 @@ namespace Rebellion.Tests.Sessions
         }
 
         [Test]
-        public void OnGameLoaded_LocalCallbackThrows_StillCallsNextHandler()
+        public void Connect_LocalLoadThrows_KeepsObserversConnected()
         {
             var game = TestGame.Create(TestConfig.Create());
             using var session = new GameSession(game, TestGameData.Create(game.Config));
-            var mod = CreateMod(context =>
-            {
-                context.OnGameLoaded(_ => throw new Exception("broken"));
-                context.OnGameLoaded(active => context.Data.Set(active, "loaded", "yes"));
-            });
+            var mod = CreateMod(
+                context =>
+                    context.Observe<OtherResult>(
+                        (active, _) => context.Data.Set(active, "observed", "yes")
+                    ),
+                loaded: _ => throw new Exception("broken")
+            );
             LogAssert.Expect(LogType.Error, new Regex(@"\[raid\] OnGameLoaded failed: .*broken"));
             mod.Connect(session, false);
-            Assert.IsTrue(mod.Data.TryGet(game, "loaded", out _));
+            session.Results.Publish(new OtherResult());
+            Assert.IsTrue(mod.Data.TryGet(game, "observed", out _));
         }
 
         [Test]
@@ -234,20 +287,21 @@ namespace Rebellion.Tests.Sessions
         }
 
         [Test]
-        public void OnGameUnloaded_FailedCleanup_ReleasesGameAfterRemainingCallbacks()
+        public void Disconnect_FailedCleanup_ReleasesOutgoingGameOnce()
         {
             var game = TestGame.Create(TestConfig.Create());
             using var session = new GameSession(game, TestGameData.Create(game.Config));
             int calls = 0;
-            var mod = CreateMod(context =>
-            {
-                context.OnGameUnloaded(_ => throw new Exception("broken"));
-                context.OnGameUnloaded(outgoing =>
+            ModContext mod = null;
+            mod = CreateMod(
+                _ => { },
+                unloaded: outgoing =>
                 {
-                    if (outgoing == game && context.Game == game)
+                    if (outgoing == game && mod.Game == game)
                         calls++;
-                });
-            });
+                    throw new Exception("broken");
+                }
+            );
             mod.Connect(session, true);
             LogAssert.Expect(LogType.Error, new Regex(@"\[raid\] OnGameUnloaded failed: .*broken"));
             mod.Disconnect();
@@ -262,8 +316,14 @@ namespace Rebellion.Tests.Sessions
         /// Registers the test callbacks through the mod entry point.
         /// </summary>
         /// <param name="initialize">The registrations for this test.</param>
+        /// <param name="loaded">Optional action when a campaign is ready.</param>
+        /// <param name="unloaded">Optional action when a campaign ends.</param>
         /// <returns>The initialized context.</returns>
-        private static ModContext CreateMod(Action<ModContext> initialize)
+        private static ModContext CreateMod(
+            Action<ModContext> initialize,
+            Action<GameRoot> loaded = null,
+            Action<GameRoot> unloaded = null
+        )
         {
             var context = new ModContext(
                 ContentModDefinition.Create(
@@ -273,25 +333,50 @@ namespace Rebellion.Tests.Sessions
                     new ContentPackDefinition { ID = "base", Version = "1" }
                 )
             );
-            context.Initialize(new TestMod(initialize));
+            context.Initialize(new TestMod(initialize, loaded, unloaded));
             return context;
         }
 
-        private sealed class TestMod : IGameMod
+        private sealed class TestMod : GameMod
         {
             private readonly Action<ModContext> _initialize;
+            private readonly Action<GameRoot> _loaded;
+            private readonly Action<GameRoot> _unloaded;
 
             /// <summary>
-            /// Captures the registrations to perform at startup.
+            /// Captures the actions to run at each stage of the mod lifecycle.
             /// </summary>
-            /// <param name="initialize">The test's registration callback.</param>
-            public TestMod(Action<ModContext> initialize) => _initialize = initialize;
+            /// <param name="initialize">Startup action.</param>
+            /// <param name="loaded">Campaign load action.</param>
+            /// <param name="unloaded">Campaign cleanup action.</param>
+            public TestMod(
+                Action<ModContext> initialize,
+                Action<GameRoot> loaded,
+                Action<GameRoot> unloaded
+            )
+            {
+                _initialize = initialize;
+                _loaded = loaded;
+                _unloaded = unloaded;
+            }
 
             /// <summary>
-            /// Runs the registrations with the supplied context.
+            /// Registers result observers for this test.
             /// </summary>
-            /// <param name="context">The mod under test.</param>
-            public void Initialize(ModContext context) => _initialize(context);
+            /// <param name="context">The mod's context.</param>
+            public override void Initialize(ModContext context) => _initialize(context);
+
+            /// <summary>
+            /// Runs the test's campaign load action.
+            /// </summary>
+            /// <param name="game">The incoming campaign.</param>
+            public override void OnGameLoaded(GameRoot game) => _loaded?.Invoke(game);
+
+            /// <summary>
+            /// Runs the test's campaign cleanup action.
+            /// </summary>
+            /// <param name="game">The outgoing campaign.</param>
+            public override void OnGameUnloaded(GameRoot game) => _unloaded?.Invoke(game);
         }
     }
 }

@@ -1841,14 +1841,14 @@ namespace Rebellion.Tests.Managers
             Assert.IsFalse(await waiting);
         }
 
-        private sealed class FailingMod : IGameMod
+        private sealed class FailingMod : GameMod
         {
             /// <summary>
-            /// Registers a failure after the session owner binds.
+            /// Fails after the session owner binds.
             /// </summary>
-            /// <param name="context">The mod receiving the campaign.</param>
-            public void Initialize(ModContext context) =>
-                context.OnGameLoaded(_ => throw new InvalidOperationException("broken"));
+            /// <param name="game">The campaign being loaded.</param>
+            public override void OnGameLoaded(GameRoot game) =>
+                throw new InvalidOperationException("broken");
         }
 
         private class TestSessionOwner : IGameSessionOwner
