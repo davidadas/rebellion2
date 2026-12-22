@@ -84,8 +84,13 @@ namespace Rebellion.Tests.Tactical
             Assert.IsNull(group.CaptureState(true).AttackApproachDirection);
         }
 
-        [Test]
-        public void GetMemberMovement_StandOff_StopsWithinTheOriginalFormationTolerance()
+        [TestCase(46f, false)]
+        [TestCase(47.6f, false)]
+        [TestCase(47.9f, true)]
+        public void GetMemberMovement_WithinFormationTolerance_ClosesOnlyWhenOutOfRange(
+            float distance,
+            bool shouldClose
+        )
         {
             CombatUnit leader = CreateCapital(1, new[] { 1, 1, 1, 1, 17 });
             CombatUnit member = CreateCapital(2, new[] { 1, 1, 1, 1, 50 });
@@ -95,7 +100,7 @@ namespace Rebellion.Tests.Tactical
                 new[] { 0, 0, 0, 0, 0 },
                 CombatSide.Defender
             );
-            target.Position = new Vector3(0, 0, 47.9f);
+            target.Position = new Vector3(0, 0, distance);
             TacticalCombatGroup group = new(10, new[] { leader, member }, Vector3.UnitZ);
             group.SetTarget(target);
             group.Refresh(new[] { leader, member, target }, 0);
@@ -104,7 +109,98 @@ namespace Rebellion.Tests.Tactical
 
             Assert.AreEqual(Vector3.Zero, group.Formation.Position);
             Assert.AreEqual(Vector3.Zero, group.Formation.Velocity);
+            Vector3 movement = group.GetMemberMovement(member, 106, null);
+            Assert.AreEqual(0, movement.X);
+            Assert.AreEqual(0, movement.Y);
+            if (shouldClose)
+                Assert.Greater(movement.Z, 0);
+            else
+                Assert.AreEqual(0, movement.Z);
+        }
+
+        [Test]
+        public void GetMemberMovement_MixedRanges_OnlyShortRangeShipAdvancesAndReturnsWhenCleared()
+        {
+            CombatUnit leader = CreateCapital(1, new[] { 1, 1, 1, 1, 50 });
+            CombatUnit member = CreateCapital(2, new[] { 1, 1, 1, 1, 17 });
+            member.Position = new Vector3(-12, 0, 0);
+            CombatUnit target = CreateCapital(1000001, new int[5], CombatSide.Defender);
+            target.Position = new Vector3(0, 0, 30);
+            TacticalCombatGroup group = new(10, new[] { leader, member }, Vector3.UnitZ);
+            group.SetTarget(target);
+            group.Refresh(new[] { leader, member, target }, 0);
+            group.Advance(50, 106, 0);
+
+            Vector3 movement = group.GetMemberMovement(member, 106, null);
+
+            Assert.AreEqual(Vector3.Zero, group.GetMemberMovement(leader, 106, null));
+            Assert.AreEqual(0, movement.X);
+            Assert.AreEqual(0, movement.Y);
+            Assert.That(movement.Z, Is.InRange(17f, 20f));
+            member.Position += movement;
+            Assert.LessOrEqual(Vector3.Distance(member.Position, target.Position), 17);
             Assert.AreEqual(Vector3.Zero, group.GetMemberMovement(member, 106, null));
+            group.RemoveTarget(target, requested: false);
+            Assert.AreEqual(-movement, group.GetMemberMovement(member, 106, null));
+        }
+
+        [Test]
+        public void GetMemberMovement_LineAttack_RespectsOrdersAndTargetLoss()
+        {
+            CombatUnit leader = CreateCapital(1, new[] { 1, 1, 1, 1, 17 });
+            CombatUnit member = CreateCapital(2, new[] { 1, 1, 1, 1, 17 });
+            member.Position = new Vector3(-12, 0, 0);
+            CombatUnit target = CreateCapital(1000001, new int[5], CombatSide.Defender);
+            target.Position = new Vector3(0, 0, 15);
+            TacticalCombatGroup group = new(10, new[] { leader, member }, Vector3.UnitZ);
+            group.SetTarget(target);
+            group.Refresh(new[] { leader, member, target }, 0);
+            group.Advance(50, 106, 0);
+            Vector3 movement = group.GetMemberMovement(member, 106, null);
+            Assert.Greater(movement.Z, 0);
+            member.Position += movement;
+
+            group.ApplyOrder(TacticalCombatOrder.Stop);
+            Assert.AreEqual(-movement, group.GetMemberMovement(member, 106, null));
+            group.ApplyOrder(TacticalCombatOrder.None);
+            Assert.AreEqual(Vector3.Zero, group.GetMemberMovement(member, 106, null));
+            group.SetWaypoint(Vector3.UnitZ);
+            Assert.AreEqual(-movement, group.GetMemberMovement(member, 106, null));
+            group.RemoveWaypoint(Vector3.UnitZ, requested: false);
+            target.Destroy();
+            Assert.AreEqual(-movement, group.GetMemberMovement(member, 106, null));
+        }
+
+        [Test]
+        public void GetMemberMovement_SlightlyWideOfFiringPosition_ClosesTheRemainingGap()
+        {
+            CombatUnit leader = CreateCapital(1, new[] { 1, 1, 1, 1, 17 });
+            CombatUnit member = CreateCapital(2, new[] { 1, 1, 1, 1, 17 });
+            CombatUnit target = CreateCapital(1000001, new int[5], CombatSide.Defender);
+            target.Position = new Vector3(0, 0, 15);
+            TacticalCombatGroup group = new(10, new[] { leader, member }, Vector3.UnitZ);
+            group.SetTarget(target);
+            member.Position = new Vector3(-12.5f, 0, 3.2f);
+
+            Assert.Greater(Vector3.Distance(member.Position, target.Position), 17);
+            Vector3 movement = group.GetMemberMovement(member, 106, null);
+            Assert.Less(movement.Length(), 1);
+            Assert.LessOrEqual(Vector3.Distance(member.Position + movement, target.Position), 17);
+        }
+
+        [Test]
+        public void GetMemberMovement_WideLine_DoesNotCrossIntoAnotherShipsLane()
+        {
+            CombatUnit[] members = new CombatUnit[4];
+            for (int index = 0; index < members.Length; index++)
+                members[index] = CreateCapital(index, new[] { 1, 1, 1, 1, 17 });
+            members[3].Position = new Vector3(-24, 0, 0);
+            CombatUnit target = CreateCapital(1000001, new int[5], CombatSide.Defender);
+            target.Position = new Vector3(0, 0, 15);
+            TacticalCombatGroup group = new(10, members, Vector3.UnitZ);
+            group.SetTarget(target);
+
+            Assert.AreEqual(Vector3.Zero, group.GetMemberMovement(members[3], 106, null));
         }
 
         [Test]

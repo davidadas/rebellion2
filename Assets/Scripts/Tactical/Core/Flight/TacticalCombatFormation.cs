@@ -331,15 +331,45 @@ namespace Rebellion.Tactical
         /// </summary>
         /// <param name="unit">The moving member.</param>
         /// <returns>The displacement toward its formation position, or a direct flight velocity.</returns>
-        public Vector3 GetMemberMovement(CombatUnit unit)
+        public Vector3 GetMemberMovement(CombatUnit unit) => GetMemberMovement(unit, default, 0);
+
+        /// <summary>
+        /// Keeps the assigned position unless a stationary line needs to close on a target.
+        /// Collision recovery takes precedence over both destinations.
+        /// </summary>
+        /// <param name="unit">The moving member.</param>
+        /// <param name="target">The designated target's position.</param>
+        /// <param name="range">The member's usable weapon range, or zero for ordinary movement.</param>
+        /// <returns>The displacement toward the member's current destination.</returns>
+        internal Vector3 GetMemberMovement(CombatUnit unit, Vector3 target, float range)
         {
             if (!_members.TryGetValue(unit, out Member member))
                 return Vector3.Zero;
             if (Kind != TacticalCombatFormationKind.Direct && member.HasRecovery)
                 return member.Recovery;
+            Vector3 offset = member.Offset;
+            if (range > 0)
+            {
+                float rangeSquared = range * range;
+                if (Vector3.DistanceSquared(Position - offset, target) > rangeSquared)
+                    offset = TacticalCombatFormationMath.FiringOffset(
+                        offset,
+                        Heading,
+                        target - Position,
+                        range
+                    );
+
+                // The usual arrival tolerance must not strand a ship just outside firing range.
+                Vector3 destination = Position - offset;
+                if (
+                    Vector3.DistanceSquared(unit.Position, target) > rangeSquared
+                    && Vector3.DistanceSquared(destination, target) <= rangeSquared
+                )
+                    return destination - unit.Position;
+            }
             return TacticalCombatFormationMath.MemberTarget(
                 Position,
-                member.Offset,
+                offset,
                 unit.Position,
                 Velocity,
                 Kind == TacticalCombatFormationKind.Direct
@@ -537,6 +567,8 @@ namespace Rebellion.Tactical
     /// </summary>
     internal static class TacticalCombatFormationMath
     {
+        private const float _arrivalTolerance = 1;
+
         /// <summary>
         /// Calculates the staggered offset of a direct formation member.
         /// </summary>
@@ -651,6 +683,36 @@ namespace Rebellion.Tactical
         }
 
         /// <summary>
+        /// Finds the nearest firing position in the member's lane without changing its assigned offset.
+        /// </summary>
+        /// <param name="offset">The offset subtracted from the formation marker.</param>
+        /// <param name="heading">The formation's forward direction.</param>
+        /// <param name="target">The target relative to the marker.</param>
+        /// <param name="range">The member's usable weapon range.</param>
+        /// <returns>The temporary offset, or the original if this lane cannot reach the target.</returns>
+        internal static Vector3 FiringOffset(
+            Vector3 offset,
+            Vector3 heading,
+            Vector3 target,
+            float range
+        )
+        {
+            Vector3 toTarget = target + offset;
+            Vector3 lateral = TacticalCombatGeometry.Normalize(
+                Vector3.Cross(Vector3.UnitY, heading)
+            );
+            float across = Vector3.Dot(toTarget, lateral);
+            float depthSquared = range * range - across * across;
+            if (depthSquared <= 0)
+                return offset;
+
+            // Aim one arrival tolerance inside the near edge of the weapon's reach.
+            Vector3 approach = toTarget - lateral * across;
+            float depth = Math.Max(0, MathF.Sqrt(depthSquared) - _arrivalTolerance);
+            return offset - approach + TacticalCombatGeometry.Normalize(approach) * depth;
+        }
+
+        /// <summary>
         /// Computes displacement and returns the applicable fallback within the formation's movement threshold.
         /// </summary>
         /// <param name="marker">The formation reference position.</param>
@@ -677,7 +739,9 @@ namespace Rebellion.Tactical
                 return squared > 4 ? new Vector3(x, storedY, z) : velocity;
             }
             double otherSquared = (double)x * x + (double)z * z + y * y;
-            return otherSquared > 1 ? new Vector3(x, (float)y, z) : Vector3.Zero;
+            return otherSquared > _arrivalTolerance * _arrivalTolerance
+                ? new Vector3(x, (float)y, z)
+                : Vector3.Zero;
         }
 
         /// <summary>

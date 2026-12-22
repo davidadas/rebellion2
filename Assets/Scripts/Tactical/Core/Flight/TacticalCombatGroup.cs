@@ -735,6 +735,22 @@ namespace Rebellion.Tactical
                         ? new Vector3(0, 0, destinationZ - unit.Position.Z)
                         : Vector3.Zero;
             }
+            else if (
+                !unit.IsFighter
+                && Members.Count > 1
+                && ActiveOrder is TacticalCombatOrder.None or TacticalCombatOrder.AttackCapitalShips
+                && !HasWaypoints
+                && !ActiveCloseAttack
+                && Formation.Kind == TacticalCombatFormationKind.Line
+                && Formation.Velocity == Vector3.Zero
+                && PrimaryTarget is { IsTargetable: true, IsFighter: false } target
+                && target.Side != Side
+            )
+                movement = Formation.GetMemberMovement(
+                    unit,
+                    target.Position,
+                    TacticalCombatFireControl.GetMaximumRange(unit)
+                );
             else
                 movement = Formation.GetMemberMovement(unit);
             unit.DesiredMovement = movement;
