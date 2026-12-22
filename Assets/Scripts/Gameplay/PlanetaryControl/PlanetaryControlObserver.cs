@@ -697,6 +697,7 @@ namespace Rebellion.Gameplay
                         force: !isStationedFighter,
                         opposingBlockadeAtDeparture: opposingBlockadeAtDeparture,
                         preferFriendlyPlanets: isStationedFighter,
+                        resolveOfficerBlockadeEncounter: true,
                         noDestinationLogLevel: isStationedFighter
                             ? GameLogger.LogLevel.Debug
                             : GameLogger.LogLevel.Warning
