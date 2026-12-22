@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
 using Rebellion.Game.Galaxy;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using UnityEngine;
 using GalaxyMapModel = Rebellion.Game.Galaxy.GalaxyMap;
@@ -100,6 +101,48 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.IdleBar
                 .ToArray();
 
             CollectionAssert.Contains(paths, fleetTexturePath);
+        }
+
+        [Test]
+        public void Project_FleetsWithAndWithoutRatedHyperdrives_OnlyIncludesReadyEquippedShips()
+        {
+            GameFleet station = CreateFleet("Station");
+            station.GetChildren<CapitalShip>().Single().Hyperdrive = 0;
+            GameFleet mixed = CreateFleet("Mixed");
+            mixed.AddChild(
+                new CapitalShip
+                {
+                    OwnerInstanceID = _playerFactionId,
+                    ManufacturingStatus = ManufacturingStatus.Complete,
+                }
+            );
+            GameFleet damagedDrive = CreateFleet("Damaged Drive");
+            damagedDrive.GetChildren<CapitalShip>().Single().Hyperdrives = new[]
+            {
+                new Hyperdrive { Rating = 0 },
+                new Hyperdrive { Rating = 50, CurrentHealth = 0 },
+            };
+            GameFleet buildingDrive = CreateFleet("Building Drive");
+            buildingDrive.GetChildren<CapitalShip>().Single().Hyperdrive = 0;
+            buildingDrive.AddChild(
+                new CapitalShip
+                {
+                    OwnerInstanceID = _playerFactionId,
+                    ManufacturingStatus = ManufacturingStatus.Building,
+                    Hyperdrive = 50,
+                }
+            );
+
+            IdleBarRenderData result = new IdleBarProjector(() => null).Project(
+                _factionView,
+                _playerFactionId,
+                new RectInt()
+            );
+
+            CollectionAssert.AreEquivalent(
+                new[] { mixed, damagedDrive },
+                result.Entries.Select(entry => entry.Entity)
+            );
         }
 
         [Test]
@@ -268,6 +311,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.IdleBar
                 InstanceID = displayName + " Ship",
                 OwnerInstanceID = _playerFactionId,
                 ManufacturingStatus = status,
+                Hyperdrive = 50,
             };
             fleet.AddChild(capitalShip);
             capitalShip.SetParent(fleet);
