@@ -320,13 +320,14 @@ namespace Rebellion.Game.Combat
             public List<FormationMember> Members { get; set; } = new();
 
             /// <summary>
-            /// Records one formation offset and its current collision recovery.
+            /// Records a member's assigned slot, advance to firing range, and collision recovery.
             /// </summary>
             [PersistableObject]
             internal sealed class FormationMember
             {
                 public string UnitID { get; set; }
                 public Vector3 Offset { get; set; }
+                public Vector3? FiringAdvance { get; set; }
                 public Vector3 Recovery { get; set; }
                 public bool HasRecovery { get; set; }
             }
