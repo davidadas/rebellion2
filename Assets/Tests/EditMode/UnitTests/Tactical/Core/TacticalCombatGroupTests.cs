@@ -53,7 +53,7 @@ namespace Rebellion.Tests.Tactical
         [Test]
         public void Advance_AssignedFiringLane_ApproachesAndHoldsAtRange()
         {
-            CombatUnit member = CreateCapital(1, new[] { 1, 1, 1, 1, 35 });
+            CombatUnit member = CreateCapital(1, new[] { 1, 1, 1, 1, 35 }, mobile: true);
             member.Position = new Vector3(0, 0, -30);
             CombatUnit target = CreateCapital(
                 1000001,
@@ -119,6 +119,7 @@ namespace Rebellion.Tests.Tactical
                     MaxHullStrength = 100,
                     CurrentHullStrength = 100,
                     WeaponRecharge = 1,
+                    MaximumVelocity = new Vector3(0, 0, float.Epsilon * 4),
                 };
                 ship.SetPrimaryWeapon(HardpointWeaponType.Turbolaser, new[] { 1, 1, 1, 1, 100 });
                 members[index] = TacticalCombatDeployment.CreateUnit(
@@ -460,7 +461,8 @@ namespace Rebellion.Tests.Tactical
         private static CombatUnit CreateCapital(
             int id,
             int[] weapons,
-            CombatSide side = CombatSide.Attacker
+            CombatSide side = CombatSide.Attacker,
+            bool mobile = false
         )
         {
             CapitalShip ship = new()
@@ -468,6 +470,7 @@ namespace Rebellion.Tests.Tactical
                 InstanceID = "capital-" + id,
                 MaxHullStrength = 100,
                 CurrentHullStrength = 100,
+                MaximumVelocity = mobile ? new Vector3(0, 0, float.Epsilon * 4) : Vector3.Zero,
             };
             ship.SetPrimaryWeapon(HardpointWeaponType.LaserCannon, weapons);
             return TacticalCombatDeployment.CreateUnit(ship, side, id);

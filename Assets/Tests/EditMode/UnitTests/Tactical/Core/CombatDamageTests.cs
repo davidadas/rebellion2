@@ -433,12 +433,12 @@ namespace Rebellion.Tests.Tactical
         }
 
         [Test]
-        public void GetMovementRatio_ZeroStoredEngines_DoesNotDivideLiveCommandSupport()
+        public void GetMovementRatio_ZeroSpeedCapital_IgnoresLiveCommandSupport()
         {
             CombatUnit systems = CreateUnitWithPools(false, 100, 100, 0, 0, 0, 0, 0, 0, 1, 0);
 
             Assert.AreEqual(0d, TacticalCombatMotion.GetMovementRatio(systems, 9, 0));
-            Assert.AreEqual(9d, TacticalCombatMotion.GetMovementBudget(systems, 9, 0));
+            Assert.AreEqual(0d, TacticalCombatMotion.GetMovementBudget(systems, 9, 0));
         }
 
         [TestCase(false, 5f)]
@@ -448,7 +448,19 @@ namespace Rebellion.Tests.Tactical
             float expected
         )
         {
-            CombatUnit systems = CreateUnitWithPools(isFighter, 100, 100, 0, 0, 0, 0, 5, 0, 1, 0);
+            CombatUnit systems = CreateUnitWithPools(
+                isFighter,
+                100,
+                100,
+                0,
+                0,
+                0,
+                isFighter ? 0 : float.Epsilon * 3,
+                5,
+                0,
+                1,
+                0
+            );
             for (int index = 0; index < 3; index++)
                 TacticalCombatDamage.ApplyComponentEvent(
                     systems,

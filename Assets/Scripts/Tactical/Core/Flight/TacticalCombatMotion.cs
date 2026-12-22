@@ -112,7 +112,10 @@ namespace Rebellion.Tactical
             float tractorRestraint
         )
         {
-            if (unit.MovementDelay != 0 && !float.IsNaN(unit.MovementDelay))
+            if (
+                !unit.IsFighter && unit.MovementBudget == 0
+                || unit.MovementDelay != 0 && !float.IsNaN(unit.MovementDelay)
+            )
                 return 0;
             double total = commandBudget + unit.MovementBudget;
             double consumed =

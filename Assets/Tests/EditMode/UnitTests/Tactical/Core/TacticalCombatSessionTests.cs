@@ -21,6 +21,25 @@ namespace Rebellion.Tests.Tactical
     [TestFixture]
     public sealed class TacticalCombatSessionTests
     {
+        [Test]
+        public void Advance_ZeroSpeedStationWithCommandSupport_RemainsAtItsDeploymentPosition()
+        {
+            CapitalShip station = CreateShip("station", 1000, 0);
+            station.SublightSpeed = 0;
+            station.Hyperdrive = 0;
+            TacticalCombatSession session = CreateSession(station, CreateShip("enemy", 1000, 0));
+            CombatUnit unit = session.GetUnit("station");
+            Vector3 initialPosition = unit.Position;
+            TacticalCombatGroup group = session.GetGroup(unit);
+            session.SetWaypoint(group, initialPosition + new Vector3(0, 10, 100));
+
+            AdvanceSeconds(session, 20);
+
+            Assert.Greater(unit.CommandBudget, 0);
+            Assert.AreEqual(0, session.GetMovementBudget(unit));
+            Assert.AreEqual(initialPosition, unit.Position);
+        }
+
         [TestCase(1, 1, TacticalWeaponArc.Forward)]
         [TestCase(1, -1, TacticalWeaponArc.Starboard)]
         [TestCase(0, -1, TacticalWeaponArc.Aft)]
