@@ -377,7 +377,7 @@ namespace Rebellion.Gameplay
                 if (template is not ISceneNode templateNode)
                     return queued;
 
-                ISceneNode sceneNode = templateNode.CreateCopy();
+                ISceneNode sceneNode = templateNode.CreateCopy(includeModData: false);
                 sceneNode.InstanceID = null;
                 IManufacturable item = (IManufacturable)sceneNode;
 

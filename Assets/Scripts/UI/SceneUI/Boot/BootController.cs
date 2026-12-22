@@ -1,4 +1,5 @@
 using System;
+using Rebellion.Modding;
 using Rebellion.Util.Logging;
 using UnityEngine;
 
@@ -16,6 +17,7 @@ public sealed class BootController : MonoBehaviour
     /// </summary>
     private async void Start()
     {
+        bool loadingCode = false;
         try
         {
             NewGameLaunchRequest request = NewGameLaunchRequest.Read(
@@ -24,6 +26,16 @@ public sealed class BootController : MonoBehaviour
             AppBootstrap bootstrap = AppBootstrap.EnsureExists(
                 request?.OpenContent(ContentPackLoader.ResolveContentRootPath())
             );
+            loadingCode = true;
+            var pack = bootstrap.GetContentPack();
+            var mods = pack.CodeMods;
+            CodeModRuntime.RequireCodeSupport(mods);
+            if (CodeModApprovals.Player.Pending(mods) != null)
+                throw new InvalidOperationException(
+                    "The selected code changed. Enable the mod again to review it."
+                );
+            CodeModRuntime.Start(mods);
+            loadingCode = false;
             await bootstrap.InitializeMainMenuContentAsync();
             if (request != null)
             {
@@ -37,7 +49,7 @@ public sealed class BootController : MonoBehaviour
         catch (Exception exception)
         {
             GameLogger.LogException(exception);
-            LoadingScreenController.ShowStartupFailure(exception);
+            LoadingScreenController.ShowStartupFailure(exception, loadingCode);
         }
     }
 

@@ -708,6 +708,83 @@ namespace Rebellion.Tests.Content
             Assert.AreSame(_previous, operation.MenuPack);
         }
 
+        [TestCase("initial", null, "missing")]
+        [TestCase("initial", "updated", "different")]
+        [TestCase(null, "new", "unexpected")]
+        public void PrepareSavedGameAsync_SameModVersionWithChangedCode_IdentifiesRequiredRelease(
+            string original,
+            string replacement,
+            string issue
+        )
+        {
+            CreateMod("layer-without-code");
+            string id = CreateMod("raid");
+            string file = Path.Combine(_modDirectory, "Assemblies", "Mod.dll");
+            Directory.CreateDirectory(Path.GetDirectoryName(file));
+            if (original != null)
+                File.WriteAllText(file, original);
+            var initial = OpenModSelection();
+            var summary = initial.CreateDefaultGameSummary();
+            _saves.SaveGameData(new GameRoot { Summary = summary }, "campaign");
+            var metadata = _saves.GetSaveMetadataForLoad("campaign");
+            var loaded = _saves.LoadGameData("campaign");
+            Assert.IsTrue(initial.MatchesContentIdentity(metadata));
+            Assert.IsTrue(initial.MatchesContentIdentity(loaded.Summary));
+            if (original != null)
+            {
+                Assert.AreEqual(2, metadata.ModCodeHashes.Length);
+                Assert.AreEqual(
+                    initial.CodeMods.Single().Digest,
+                    metadata.ModCodeHashes[Array.IndexOf(metadata.ModIDs, id)]
+                );
+            }
+
+            if (replacement == null)
+                File.Delete(file);
+            else
+                File.WriteAllText(file, replacement);
+            Assert.IsTrue(initial.MatchesContentIdentity(metadata));
+            var restarted = OpenModSelection();
+            Assert.IsFalse(restarted.MatchesContentIdentity(metadata));
+            Assert.IsFalse(restarted.MatchesContentIdentity(loaded.Summary));
+            var operation = new ContentLoadOperation(
+                restarted,
+                _settings.Settings.Content,
+                Array.Empty<string>()
+            );
+            var error = Assert.ThrowsAsync<InvalidOperationException>(() =>
+                operation.PrepareSavedGameAsync(_saves, "campaign")
+            );
+            StringAssert.Contains(issue, error.Message);
+            StringAssert.Contains(id, error.Message);
+            StringAssert.Contains("1.0.0", error.Message);
+            var manager = new GameSessionManager(restarted, _saves);
+            var direct = Assert.Throws<InvalidOperationException>(() =>
+                manager.StartLoadedGame(loaded)
+            );
+            StringAssert.Contains(issue, direct.Message);
+            Assert.IsFalse(manager.HasActiveGame);
+        }
+
+        [Test]
+        public void PrepareSavedGameAsync_MatchingPackWithUnloadedCode_RequiresRestart()
+        {
+            var current = TestPackFixture.WithCodeMod(_fixturePack);
+            _saves.SaveGameData(
+                new GameRoot { Summary = current.CreateDefaultGameSummary() },
+                "campaign"
+            );
+            var operation = new ContentLoadOperation(
+                current,
+                _settings.Settings.Content,
+                Array.Empty<string>()
+            );
+            var error = Assert.ThrowsAsync<InvalidOperationException>(() =>
+                operation.PrepareSavedGameAsync(_saves, "campaign")
+            );
+            StringAssert.Contains("restart", error.Message);
+        }
+
         [Test]
         public async Task PrepareSavedGameAsync_MatchingContent_ReusesContentWithoutSavingPreferencesAsync()
         {
@@ -948,6 +1025,18 @@ namespace Rebellion.Tests.Content
                 content.DisabledModIDs
             );
         }
+
+        /// <summary>
+        /// Reopens the fixture with all installed mods enabled.
+        /// </summary>
+        /// <returns>The freshly resolved content selection.</returns>
+        private ContentPack OpenModSelection() =>
+            ContentPackLoader.OpenExact(
+                _fixturePack.ContentRootPath,
+                _fixturePack.Definition.ID,
+                _fixturePack.Scenario.ID,
+                Array.Empty<string>()
+            );
 
         /// <summary>
         /// Creates a pending operation over the fixture's committed content preferences.

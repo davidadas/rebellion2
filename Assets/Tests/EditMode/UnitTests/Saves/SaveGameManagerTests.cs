@@ -17,6 +17,7 @@ using Rebellion.Game.ShipComponents;
 using Rebellion.Game.UIState;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
+using Rebellion.Modding;
 using Rebellion.Util.Serialization;
 using Thread = global::System.Threading.Thread;
 
@@ -223,6 +224,52 @@ namespace Rebellion.Tests.Managers
             GameRoot restored = _saveGameManager.LoadGameData(_saveFileName);
             Assert.AreEqual(GameDifficulty.Hard, restored.Summary.Difficulty);
             Assert.AreEqual("FNALL1", restored.Summary.PlayerFactionID);
+        }
+
+        [Test]
+        public void LoadGameData_ModValues_RestoresCampaignAndUnitIndependently()
+        {
+            GameRoot game = new();
+            PlanetSector sector = new() { InstanceID = "sector" };
+            Planet planet = new() { InstanceID = "home" };
+            Starfighter fighter = new() { InstanceID = "squadron" };
+            game.AttachNode(sector, game.Galaxy);
+            game.AttachNode(planet, sector);
+            game.AttachNode(fighter, planet);
+            ContentPackDefinition pack = new() { ID = "pack", Version = "1" };
+            ModData data = new ModContext(
+                ContentModDefinition.Create("patrol", "1", "Patrol", pack)
+            ).Data;
+            data.Set(game, "origin", "campaign");
+            data.Set(fighter, "origin", planet.InstanceID);
+
+            _saveGameManager.SaveGameData(game, _saveFileName);
+            GameRoot restored = _saveGameManager.LoadGameData(_saveFileName);
+            ModData updated = new ModContext(
+                ContentModDefinition.Create("patrol", "2", "Renamed", pack)
+            ).Data;
+            Starfighter loaded = restored.GetSceneNodeByInstanceID<Starfighter>(fighter.InstanceID);
+
+            Assert.That(updated.TryGet(restored, "origin", out string campaignValue), Is.True);
+            Assert.That(campaignValue, Is.EqualTo("campaign"));
+            Assert.That(updated.TryGet(loaded, "origin", out string unitValue), Is.True);
+            Assert.That(unitValue, Is.EqualTo(planet.InstanceID));
+        }
+
+        [TestCase("")]
+        [TestCase(" \t\r\n")]
+        [TestCase("🛰 <ship> & \"text\"")]
+        public void SaveGameData_ModText_RestoresExactValue(string text)
+        {
+            GameRoot game = new();
+            ModData data = new("patrol");
+            data.Set(game, "key<&", text);
+
+            _saveGameManager.SaveGameData(game, _saveFileName);
+            GameRoot restored = _saveGameManager.LoadGameData(_saveFileName);
+
+            Assert.That(data.TryGet(restored, "key<&", out string value), Is.True);
+            Assert.That(value, Is.EqualTo(text));
         }
 
         [Test]
@@ -2218,6 +2265,29 @@ namespace Rebellion.Tests.Managers
             Assert.AreEqual(campaignID, parsedCampaignID);
             Assert.IsFalse(isHost);
             Assert.AreEqual("save_20261027_010203", logicalName);
+        }
+
+        [Test]
+        public void SaveGameDataWithMetadata_DifferentModCode_RejectsPeerCheckpointBeforeWriting()
+        {
+            GameRoot host = BuildMultiplayerGame();
+            host.Metadata.SaveID = Guid.NewGuid().ToString("N");
+            host.Metadata.ModCodeHashes = new[] { "host-build" };
+            GameRoot guest = BuildMultiplayerGame();
+            guest.Summary = new GameSummary { ModCodeHashes = new[] { "guest-build" } };
+            GameMetadata previous = guest.Metadata;
+            string file = SaveGameManager.GetMultiplayerSaveFileName(
+                host.Metadata.CampaignID,
+                false,
+                "checkpoint"
+            );
+
+            Assert.Throws<InvalidDataException>(() =>
+                _saveGameManager.SaveGameDataWithMetadata(guest, file, host.Metadata)
+            );
+
+            Assert.AreSame(previous, guest.Metadata);
+            Assert.IsFalse(File.Exists(_saveGameManager.GetSaveFilePath(file)));
         }
 
         [Test]

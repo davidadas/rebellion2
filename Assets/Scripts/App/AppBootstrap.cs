@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using Rebellion.Modding;
 using Rebellion.Multiplayer;
 using Rebellion.Util.Logging;
 using UnityEngine;
@@ -162,6 +163,7 @@ public sealed class AppBootstrap : MonoBehaviour
         if (_sceneLoader == null)
             _sceneLoader = gameObject.AddComponent<SceneLoader>();
         UserContentSettings startupContent = null;
+        ContentPack unfiltered = null;
         if (_contentPack == null)
         {
             // Content is required before the settings system can apply runtime preferences.
@@ -180,6 +182,8 @@ public sealed class AppBootstrap : MonoBehaviour
                 startupContent.GetModVersions,
                 startupContent.GetPackVersion
             );
+            unfiltered = _contentPack;
+            _contentPack = CodeModApprovals.Player.FilterStartup(unfiltered);
         }
         _mainMenuApplicationPreload = ContentPackLoader.LoadApplicationPreloadManifest(
             _contentPack.FileResolver,
@@ -240,6 +244,26 @@ public sealed class AppBootstrap : MonoBehaviour
             if (preferences.ActivePackID == _contentPack.Definition.ID)
                 preferences.ActiveScenarioID = _contentPack.Scenario.ID;
         }
+        if (unfiltered != null && !ReferenceEquals(unfiltered, _contentPack))
+        {
+            string[] disabled = unfiltered
+                .FileResolver.Mods.Select(mod => mod.ID)
+                .Except(
+                    _contentPack.FileResolver.Mods.Select(mod => mod.ID),
+                    StringComparer.Ordinal
+                )
+                .ToArray();
+            UserContentSettings selection = _userSettingsManager.Settings.Content;
+            selection.SetDisabledModsForPack(disabled, disabled);
+            selection.SetActivePack(
+                _contentPack.Definition.ID,
+                _contentPack.Definition.Version,
+                _contentPack.Scenario.ID
+            );
+            _userSettingsManager.Save();
+            ContentRecoveryMessage =
+                "Unapproved code and dependent mods were disabled. Enable them here to review.";
+        }
         FrameRateMonitor.EnsureExists(
             transform,
             () => _userSettingsManager?.Settings?.UserInterface?.ShowFrameRate == true
@@ -248,7 +272,8 @@ public sealed class AppBootstrap : MonoBehaviour
             _contentPack,
             getGameplaySettings: () => _userSettingsManager.Settings.Gameplay,
             analyticsSink: _analyticsManager,
-            presentSaveIndicator: PresentSaveIndicatorAsync
+            presentSaveIndicator: PresentSaveIndicatorAsync,
+            mods: CodeModRuntime.Contexts
         );
         _sessionManager.PersistenceFailed += HandlePersistenceFailure;
         if (inputController == null)

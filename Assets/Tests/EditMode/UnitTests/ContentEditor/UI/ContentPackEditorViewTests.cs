@@ -927,6 +927,29 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(navigated, Is.EqualTo(closes));
         }
 
+        [Test]
+        public void RenderProject_GameplayMod_ShowsCodeMenuOnlyInProjectWorkspace()
+        {
+            var button = view.GetComponentsInChildren<Button>(true)
+                .Single(b => b.name == "Code" && b.transform.parent.name == "MenuBar");
+            Assert.IsFalse(button.gameObject.activeSelf);
+            using var mod = ContentPackEditorStorage.CreateInFolder(
+                TestContent.Pack.ContentRootPath,
+                TestContent.Pack.Definition.ID,
+                Path.Combine(folder, "raid"),
+                "raid",
+                "Raid",
+                "1.0.0",
+                asMod: true
+            );
+            workspace.RenderProject(mod, assets);
+            Assert.IsTrue(button.gameObject.activeSelf);
+            button.onClick.Invoke();
+            Assert.AreEqual(1, view.GetComponentsInChildren<ContextMenuCommandView>().Length);
+            view.SetWorkspaceNavigation(ContentEditorPage.Library);
+            Assert.IsFalse(button.gameObject.activeSelf);
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void RenderProject_FinderButtonOverrideCleared_RestoresItsAuthoredPosition(

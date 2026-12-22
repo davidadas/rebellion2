@@ -213,11 +213,16 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
     [SerializeField]
     private Button _contentPackNextButton;
 
+    [SerializeField]
+    private Button _forgetCodeApprovalsButton;
+
     private OptionsChoiceFieldView _resolutionChoice;
     private OptionsChoiceFieldView _fullScreenChoice;
     private OptionsChoiceFieldView _contentPackChoice;
     private bool _bound;
     private IContentAssetSource _contentAssets;
+    private ContentAssets _approvalAssets;
+    private Action _restoreConfirmation;
     private OptionsMenuTab? _previousTab;
     private RectInt[] _tabSourceRects = Array.Empty<RectInt>();
 
@@ -244,6 +249,7 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
     public event Action<IdleBarLocation> IdleBarLocationRequested;
     public event Action<GameLaunchSpeed> GameLaunchSpeedRequested;
     public event Action<int> ModToggleRequested;
+    internal event Action ForgetCodeApprovalsRequested;
     internal event Action<string, int> ModMoveRequested;
     public event Action<int> ContentPackStepRequested;
     public event Action<string> AutosaveIntervalChanged;
@@ -295,6 +301,7 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
     private void OnDestroy()
     {
         UnbindControls();
+        _approvalAssets?.Dispose();
         Destroyed?.Invoke(this);
     }
 
@@ -597,6 +604,7 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
     private void RenderModsPage(OptionsMenuRenderData data, bool resetScroll)
     {
         _contentPackChoice.Render(data.ContentPackLabel);
+        _forgetCodeApprovalsButton.gameObject.SetActive(data.HasCodeApprovals);
         int errorCount = data.Mods.Count(mod => mod.HasError);
         int orderedCount = data.Mods.Count(mod => mod.LoadOrder > 0);
         string status =
@@ -762,6 +770,9 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
         _saveListView.RenameEditingChanged += HandleTextEditingChanged;
         _applyButton.onClick.AddListener(HandleApplyClicked);
         _defaultsButton.onClick.AddListener(() => DefaultsRequested?.Invoke());
+        _forgetCodeApprovalsButton.onClick.AddListener(() =>
+            ForgetCodeApprovalsRequested?.Invoke()
+        );
         _confirmDialog.Confirmed += HandleConfirmAccepted;
         _confirmDialog.Canceled += HandleConfirmDeclined;
 
@@ -1158,11 +1169,47 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
     }
 
     /// <summary>
+    /// Presents the plain-text release identity without focusing the affirmative button.
+    /// </summary>
+    /// <param name="message">The release and code warning.</param>
+    /// <param name="contentRoot">The installed game content without mod overrides.</param>
+    internal void ShowCodeApproval(string message, string contentRoot)
+    {
+        _approvalAssets ??= new ContentAssets(new ContentFileResolver(contentRoot, contentRoot));
+        _confirmDialog.InitializeContent(_approvalAssets);
+        var text = _confirmDialog.MessageAreaTransform.GetComponent<TextMeshProUGUI>();
+        bool richText = text.richText;
+        bool parse = text.parseCtrlCharacters;
+        bool autoSize = text.enableAutoSizing;
+        float minimum = text.fontSizeMin;
+        float maximum = text.fontSizeMax;
+        float size = text.fontSize;
+        _restoreConfirmation = () =>
+        {
+            text.richText = richText;
+            text.parseCtrlCharacters = parse;
+            text.enableAutoSizing = autoSize;
+            text.fontSizeMin = minimum;
+            text.fontSizeMax = maximum;
+            text.fontSize = size;
+            _confirmDialog.InitializeContent(_contentAssets);
+        };
+        text.richText = false;
+        text.parseCtrlCharacters = false;
+        text.fontSizeMax = text.fontSize;
+        text.fontSizeMin = 10;
+        text.enableAutoSizing = true;
+        _confirmDialog.Show(message, takeFocus: false);
+    }
+
+    /// <summary>
     /// Hides the confirmation prompt.
     /// </summary>
     public void HideConfirm()
     {
         _confirmDialog?.Hide();
+        _restoreConfirmation?.Invoke();
+        _restoreConfirmation = null;
     }
 
     /// <summary>
@@ -1259,6 +1306,7 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
             || _contentPackValueField == null
             || _contentPackPrevButton == null
             || _contentPackNextButton == null
+            || _forgetCodeApprovalsButton == null
             || _modsScrollArea == null
             || _modRowTemplate == null
         )

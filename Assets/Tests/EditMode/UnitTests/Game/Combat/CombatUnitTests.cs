@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Xml.Linq;
 using NUnit.Framework;
+using Rebellion.Game;
 using Rebellion.Game.Combat;
 using Rebellion.Game.Results;
 using Rebellion.Game.ShipComponents;
@@ -13,6 +14,22 @@ namespace Rebellion.Tests.Game.Combat
     [TestFixture]
     public sealed class CombatUnitTests
     {
+        [Test]
+        public void Create_FighterWithModData_CopiesIndependentValues()
+        {
+            Starfighter fighter = new();
+            ModData data = new("patrol");
+            data.Set(fighter, "origin", "home");
+
+            CombatUnit combatant = CombatUnit.Create(fighter);
+            Assert.That(data.TryGet(combatant.Unit, "origin", out string original), Is.True);
+            Assert.That(original, Is.EqualTo("home"));
+            data.Set(combatant.Unit, "origin", "battle");
+
+            Assert.That(data.TryGet(fighter, "origin", out string value), Is.True);
+            Assert.That(value, Is.EqualTo("home"));
+        }
+
         [Test]
         public void Create_CapitalShip_CopiesMutableState()
         {

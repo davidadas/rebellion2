@@ -338,7 +338,7 @@ namespace Rebellion.Multiplayer
                 MultiplayerSnapshot snapshot = MultiplayerSnapshotCodec.Capture(game);
                 command.snapshotHash = snapshot.Hash;
                 command.simulationBuild = MultiplayerCompatibility.SimulationBuild;
-                command.gameplayContent = GetGameplayContentIdentity(content);
+                command.gameplayContent = _contentIdentity.GetFor(content);
                 return new MultiplayerSaveCheckpoint
                 {
                     Command = command,
@@ -407,7 +407,7 @@ namespace Rebellion.Multiplayer
                 ValidateLoadedCheckpoint(content, game);
                 MultiplayerCompatibility.ValidateBuild(command.simulationBuild);
                 MultiplayerCompatibility.ValidateContent(
-                    GetGameplayContentIdentity(content),
+                    _contentIdentity.GetFor(content),
                     command.gameplayContent
                 );
                 await RestoreLocalCheckpointPresentationAsync(

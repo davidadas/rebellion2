@@ -108,6 +108,10 @@ public sealed class ContentPackEditorController : MonoBehaviour
         view.CloseRequested += ClosePack;
         view.ExitRequested += RequestQuit;
         view.PlayRequested += PlayGame;
+        view.BuildRequested += Build;
+        view.CreateCodeRequested += CreateCode;
+        view.OpenCodeRequested += OpenCode;
+        view.CleanCodeRequested += CleanCode;
         view.PreviewRequested += PreviewMedia;
         view.PreviewCancelled += InvalidateMediaPreview;
         Application.wantsToQuit += CanQuit;
@@ -326,6 +330,10 @@ public sealed class ContentPackEditorController : MonoBehaviour
             view.EditingModeChanged -= RememberEditingMode;
             view.LayoutChanged -= RememberLayout;
             view.PlayRequested -= PlayGame;
+            view.BuildRequested -= Build;
+            view.CreateCodeRequested -= CreateCode;
+            view.OpenCodeRequested -= OpenCode;
+            view.CleanCodeRequested -= CleanCode;
             view.PreviewRequested -= PreviewMedia;
             view.PreviewCancelled -= InvalidateMediaPreview;
         }
@@ -466,6 +474,87 @@ public sealed class ContentPackEditorController : MonoBehaviour
         RunOperation(() => settingsManager.SaveLayout(zoom, split));
 
     /// <summary>
+    /// Creates an editable starter project and opens it in the preferred IDE.
+    /// </summary>
+    private void CreateCode() =>
+        RunOperation(() =>
+        {
+            var code = new ContentEditorCodeProject(project);
+            code.Create();
+            view.RenderStatus("Created Source/RebellionMod.csproj.", false);
+            ContentEditorIde.Open(code);
+        });
+
+    /// <summary>
+    /// Opens the project or reveals its source folder.
+    /// </summary>
+    /// <param name="choice">Optional preferred application.</param>
+    /// <param name="folder">Whether to reveal the directory instead.</param>
+    private void OpenCode(string choice, bool folder) =>
+        RunOperation(() =>
+            ContentEditorIde.Open(new ContentEditorCodeProject(project), choice, folder: folder)
+        );
+
+    /// <summary>
+    /// Removes the generated gameplay assembly without touching source files.
+    /// </summary>
+    private void CleanCode() =>
+        RunOperation(() =>
+        {
+            new ContentEditorCodeProject(project).Clean();
+            view.RenderStatus("Removed the compiled mod DLL.", false);
+        });
+
+    /// <summary>
+    /// Runs an explicit code build using the standard cancellation controls.
+    /// </summary>
+    private async void Build() =>
+        await RunOperationAsync(async token =>
+        {
+            if (await EnsureBuiltAsync(token))
+                view.RenderStatus(
+                    "Build succeeded. "
+                        + Path.GetFileName(new ContentEditorCodeProject(project).Output),
+                    false
+                );
+        });
+
+    /// <summary>
+    /// Prevents test or release operations from consuming an outdated DLL.
+    /// </summary>
+    /// <param name="token">The active operation token.</param>
+    /// <returns>Whether the operation may continue.</returns>
+    private async Task<bool> EnsureBuiltAsync(CancellationToken token)
+    {
+        if (!ContentEditorCodeProject.Available(project))
+            return true;
+        var code = new ContentEditorCodeProject(project);
+        if (!code.RequiresBuild(token))
+            return true;
+        view.RenderStatus("Building C# mod. Press Escape to cancel.", false);
+        try
+        {
+            var issues = await code.BuildAsync(token);
+            if (issues.Count == 0)
+                return true;
+            if (view.Publishing.IsOpen)
+                ClosePublishing();
+            view.RenderBuildErrors(
+                issues,
+                issue => RunOperation(() => ContentEditorIde.Open(code, issue: issue))
+            );
+        }
+        catch (ContentEditorCodeProject.MissingSdkException error)
+        {
+            if (view.Publishing.IsOpen)
+                ClosePublishing();
+            view.RenderStatus(error.Message, true);
+            view.ShowMissingSdk();
+        }
+        return false;
+    }
+
+    /// <summary>
     /// Launches the actual game using an isolated snapshot of the current authored content.
     /// </summary>
     /// <param name="options">The requested playable faction and generation choices.</param>
@@ -475,12 +564,31 @@ public sealed class ContentPackEditorController : MonoBehaviour
         {
             if (project == null || !view.CheckEventConnections() || !view.CommitFields())
                 return;
+            if (!await EnsureBuiltAsync(cancellationToken))
+                return;
             view.RenderStatus("Preparing test game. Press Escape to cancel.", false);
             ContentEditorPlaySession session = await ContentEditorPlaySession.PrepareAsync(
                 project,
                 options,
                 cancellationToken
             );
+            if (session.PendingApproval is CodeModApproval pending)
+            {
+                session.Dispose();
+                view.RenderStatus("Test game requires code approval.", false);
+                view.ShowPackageAction(
+                    pending.Message,
+                    "Approve and test",
+                    () =>
+                        RunOperation(() =>
+                        {
+                            pending.Approve();
+                            PlayGame(options);
+                        }),
+                    "This choice is remembered for this version and DLL."
+                );
+                return;
+            }
             try
             {
                 session.Launch(Application.dataPath, Application.platform);
@@ -2749,6 +2857,8 @@ public sealed class ContentPackEditorController : MonoBehaviour
                 view.RenderValidationErrors(fieldErrors);
                 return;
             }
+            if (!await EnsureBuiltAsync(cancellationToken))
+                return;
             view.RenderStatus("Validating project. Press Escape to cancel.", false);
             IReadOnlyList<string> warnings =
                 await ContentPackEditorExporter.ValidateWorkingCopyAsync(
@@ -3232,6 +3342,8 @@ public sealed class ContentPackEditorController : MonoBehaviour
                         "Connect Thunderstore and choose a publishing team."
                     );
                 settings = PersistPublishingDraft();
+                if (!await EnsureBuiltAsync(cancellationToken))
+                    return;
                 string archive = Path.Combine(
                     Path.GetTempPath(),
                     "rebellion2-publish-" + Guid.NewGuid().ToString("N") + ".zip"
@@ -3314,6 +3426,8 @@ public sealed class ContentPackEditorController : MonoBehaviour
             if (string.IsNullOrEmpty(destination))
                 return;
             settings = PersistPublishingDraft();
+            if (!await EnsureBuiltAsync(cancellationToken))
+                return;
             view.RenderStatus("Validating and exporting release. Press Escape to cancel.", false);
             IReadOnlyList<string> warnings = await ThunderstorePackageExporter.WriteArchiveAsync(
                 project,
@@ -3341,6 +3455,8 @@ public sealed class ContentPackEditorController : MonoBehaviour
                 new[] { ".zip" }
             );
             if (string.IsNullOrEmpty(filePath))
+                return;
+            if (!await EnsureBuiltAsync(cancellationToken))
                 return;
             view.RenderStatus("Validating and exporting. Press Escape to cancel.", false);
             IReadOnlyList<string> warnings = await ContentPackEditorExporter.WriteArchiveAsync(

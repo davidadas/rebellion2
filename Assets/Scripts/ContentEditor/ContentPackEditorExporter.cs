@@ -240,7 +240,10 @@ internal static class ContentPackEditorExporter
         {
             IEnumerable<string> documents = Directory
                 .EnumerateFiles(project.ProjectRootPath, "*", SearchOption.AllDirectories)
-                .Where(IsValidationDocument);
+                .Where(path =>
+                    IsValidationDocument(path)
+                    || path.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)
+                );
             await WriteSnapshotAsync(project, staging, cancellationToken, documents);
             using ContentPackEditorProject snapshot = ContentPackEditorStorage.OpenFolder(
                 project.ContentRootPath,
@@ -507,6 +510,12 @@ internal static class ContentPackEditorExporter
                         ContentEditorPublishingStorage.DirectoryName,
                         StringComparison.OrdinalIgnoreCase
                     )
+                && (
+                    project.Mod == null
+                    || !Path.GetRelativePath(root, source)
+                        .Split(Path.DirectorySeparatorChar)[0]
+                        .Equals("Source", StringComparison.OrdinalIgnoreCase)
+                )
                 && !IsEditorFile(project.PackRootPath, source)
                 && !removed.Contains(source)
             )
@@ -542,5 +551,6 @@ internal static class ContentPackEditorExporter
             File.WriteAllText(document.Path, document.Text);
             await Task.Yield();
         }
+        ContentEditorCodeProject.ValidateSnapshot(project, staging, cancellationToken);
     }
 }

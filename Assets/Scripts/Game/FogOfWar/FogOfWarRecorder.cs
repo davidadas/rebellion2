@@ -2640,6 +2640,7 @@ namespace Rebellion.Game.FogOfWar
             return entity?.CreateCopy(
                     recursive: true,
                     includeDisabled: entity is Mission,
+                    includeModData: false,
                     configureCopy: copy =>
                     {
                         if (copy is IMovable { Movement: { } movement })
@@ -2679,6 +2680,7 @@ namespace Rebellion.Game.FogOfWar
             return entity?.CreateCopy(
                     recursive: true,
                     includeDisabled: entity is Mission,
+                    includeModData: false,
                     configureCopy: copy =>
                     {
                         if (copy is IMovable { Movement: { } movement })
@@ -2701,7 +2703,11 @@ namespace Rebellion.Game.FogOfWar
         internal static T CopyEntityForSnapshot<T>(T entity)
             where T : class, ISceneNode
         {
-            return entity?.CreateCopy(recursive: true, includeDisabled: entity is Mission) as T;
+            return entity?.CreateCopy(
+                    recursive: true,
+                    includeDisabled: entity is Mission,
+                    includeModData: false
+                ) as T;
         }
 
         /// <summary>
@@ -2711,7 +2717,7 @@ namespace Rebellion.Game.FogOfWar
         /// <returns>The copied officer.</returns>
         internal static Officer CopyOfficerForSnapshot(Officer officer)
         {
-            return officer?.CreateCopy() as Officer;
+            return officer?.CreateCopy(includeModData: false) as Officer;
         }
 
         /// <summary>
@@ -2724,7 +2730,7 @@ namespace Rebellion.Game.FogOfWar
             if (fleet == null)
                 return null;
 
-            Fleet copy = fleet.CreateCopy(recursive: true) as Fleet;
+            Fleet copy = fleet.CreateCopy(recursive: true, includeModData: false) as Fleet;
             copy.Order = null;
             copy.Waypoints.Clear();
             return copy;

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Rebellion.Game;
+using Rebellion.Modding;
 using Rebellion.Util.Logging;
 using UnityEngine;
 
@@ -26,6 +27,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
     private readonly ContentPack _contentPack;
     private readonly IReadOnlyList<InstalledContentPack> _availablePacks;
     private readonly bool _showModsTab;
+    private bool _hasCodeApprovals;
     private readonly bool _allowSaveLoad;
     private readonly bool _inTacticalCombat;
 
@@ -191,6 +193,8 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         ResetContentSelection();
         _bindingSession.Rebuild();
         _activeTab = IsTabAvailable(initialTab) ? initialTab : OptionsMenuTab.Gameplay;
+        _hasCodeApprovals =
+            _activeTab == OptionsMenuTab.Mods && CodeModApprovals.Player.HasApprovals;
         _selectedSlot = -1;
         _saveSlotsLoaded = false;
         if (_activeTab == OptionsMenuTab.SaveLoad)
@@ -316,7 +320,8 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
                 canLoad: _allowSaveLoad,
                 inputSettings: _settingsSession.Input,
                 inTacticalCombat: _inTacticalCombat,
-                chatSoundsEnabled: _settingsSession.Audio.ChatSoundsEnabled
+                chatSoundsEnabled: _settingsSession.Audio.ChatSoundsEnabled,
+                hasCodeApprovals: _hasCodeApprovals
             )
         );
     }
@@ -378,6 +383,22 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
     }
 
     /// <summary>
+    /// Forgets the player's choices without changing the enabled mods or unloading live patches.
+    /// </summary>
+    private void HandleForgetCodeApprovals()
+    {
+        RequestConfirm(
+            "Forget all code approvals? Loaded mods will run until you quit. Enable them again to approve their code.",
+            () =>
+            {
+                CodeModApprovals.Player.ForgetAll();
+                _hasCodeApprovals = false;
+                SetStatus("Approvals cleared. Code mods will be disabled next launch.", false);
+            }
+        );
+    }
+
+    /// <summary>
     /// Toggles one compatible mod in the pending content selection.
     /// </summary>
     /// <param name="index">The compatible mod's displayed index.</param>
@@ -387,11 +408,69 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         if (mod?.CanToggle != true)
             return;
 
-        string id = mod.ID;
-        if (!_selectedDisabledModIDs.Add(id))
-            _selectedDisabledModIDs.Remove(id);
+        StageModToggle(mod.ID);
+    }
+
+    /// <summary>
+    /// Stages the change only after all newly active code has been reviewed.
+    /// </summary>
+    /// <param name="id">The stable ID from the selected row.</param>
+    private void StageModToggle(string id)
+    {
+        bool enabling = _selectedDisabledModIDs.Remove(id);
+        if (!enabling)
+            _selectedDisabledModIDs.Add(id);
         RefreshSelectedModResolver();
+        if (
+            enabling
+            && _selectedModResolver != null
+            && !CheckCodeApproval(() => StageModToggle(id))
+        )
+        {
+            _selectedDisabledModIDs.Add(id);
+            RefreshSelectedModResolver();
+            return;
+        }
         MarkDirty();
+    }
+
+    /// <summary>
+    /// Requests one exact approval before staging or applying a change. Rechecks on acceptance.
+    /// </summary>
+    /// <param name="retry">The pending selection to validate again on approval.</param>
+    /// <returns>Whether the selection can proceed without a prompt.</returns>
+    private bool CheckCodeApproval(Action retry)
+    {
+        try
+        {
+            CodeModApproval pending = CodeModApprovals.Player.Pending(
+                CodeMod.Read(_selectedModResolver)
+            );
+            if (pending == null)
+                return true;
+            RequestConfirm(
+                pending.GamePrompt,
+                () =>
+                {
+                    try
+                    {
+                        pending.Approve();
+                        _hasCodeApprovals = true;
+                        retry();
+                    }
+                    catch (Exception exception)
+                    {
+                        SetStatus(exception.Message, true);
+                    }
+                },
+                codeApproval: true
+            );
+        }
+        catch (Exception exception)
+        {
+            SetStatus(exception.Message, true);
+        }
+        return false;
     }
 
     /// <summary>
@@ -714,6 +793,8 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
             return;
         }
 
+        if (!CheckCodeApproval(ApplyContentSelection))
+            return;
         InstalledContentPack selectedPack = GetSelectedPack();
         if (
             selectedPack != null
@@ -800,6 +881,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         target.IdleBarLocationRequested += HandleIdleBarLocationRequested;
         target.GameLaunchSpeedRequested += HandleGameLaunchSpeedRequested;
         target.ModToggleRequested += HandleModToggle;
+        target.ForgetCodeApprovalsRequested += HandleForgetCodeApprovals;
         target.ModMoveRequested += HandleModMove;
         target.CheckModMove = GetModMoveRestriction;
         target.ContentPackStepRequested += HandleContentPackStep;
@@ -861,6 +943,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
     private void SwitchTab(OptionsMenuTab tab)
     {
         _activeTab = tab;
+        _hasCodeApprovals = tab == OptionsMenuTab.Mods && CodeModApprovals.Player.HasApprovals;
         if (tab == OptionsMenuTab.SaveLoad && !_saveSlotsLoaded)
         {
             RefreshSaveSlots();
@@ -1347,15 +1430,20 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
     /// <param name="message">The prompt text.</param>
     /// <param name="onConfirmed">The action to run on acceptance.</param>
     /// <param name="keepVisibleWhileExecuting">Whether the prompt remains during a scene exit.</param>
+    /// <param name="codeApproval">Whether to use the installation's trusted artwork.</param>
     private void RequestConfirm(
         string message,
         Action onConfirmed,
-        bool keepVisibleWhileExecuting = false
+        bool keepVisibleWhileExecuting = false,
+        bool codeApproval = false
     )
     {
+        if (codeApproval)
+            _view?.ShowCodeApproval(message, _bootstrap.GetContentPack().ContentRootPath);
+        else
+            _view?.ShowConfirm(message);
         _pendingConfirmAction = onConfirmed;
         _pendingConfirmKeepsVisible = keepVisibleWhileExecuting;
-        _view?.ShowConfirm(message);
     }
 
     /// <summary>
@@ -1626,6 +1714,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         destroyed.IdleBarLocationRequested -= HandleIdleBarLocationRequested;
         destroyed.GameLaunchSpeedRequested -= HandleGameLaunchSpeedRequested;
         destroyed.ModToggleRequested -= HandleModToggle;
+        destroyed.ForgetCodeApprovalsRequested -= HandleForgetCodeApprovals;
         destroyed.ModMoveRequested -= HandleModMove;
         destroyed.CheckModMove = null;
         destroyed.ContentPackStepRequested -= HandleContentPackStep;

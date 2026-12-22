@@ -37,8 +37,7 @@ namespace Rebellion.Multiplayer
         private Func<Exception, bool> _recoverInterruptedLoad;
         private bool _initialized;
         private GameSummary _hostSummary;
-        private ContentPack _identityContent;
-        private string _gameplayContentIdentity;
+        private GameplayContentIdentity _contentIdentity = new();
         private MultiplayerRole _role;
         private string _playerName;
         private string _hostPlayerName;
@@ -315,6 +314,7 @@ namespace Rebellion.Multiplayer
                     _hostSummary,
                     _getContentSettings?.Invoke()
                 );
+                _contentIdentity.GetFor(_lobbyContent);
                 SetStatus("Signing in for multiplayer");
                 await _leaveTask;
                 cancellationToken.ThrowIfCancellationRequested();
@@ -384,10 +384,19 @@ namespace Rebellion.Multiplayer
             {
                 if (cancellationToken.IsCancellationRequested)
                     return;
-                Disconnect();
-                Failure = exception;
-                SetStatus($"Connection failed: {exception.Message}");
+                FailJoin(exception);
             }
+        }
+
+        /// <summary>
+        /// Leaves a failed connection and keeps the reason available to the game browser.
+        /// </summary>
+        /// <param name="exception">The connection or admission failure.</param>
+        private void FailJoin(Exception exception)
+        {
+            Disconnect();
+            Failure = exception;
+            SetStatus($"Connection failed: {exception.Message}");
         }
 
         /// <summary>
@@ -472,6 +481,7 @@ namespace Rebellion.Multiplayer
             _sessionCancellation.Cancel();
             _sessionCancellation.Dispose();
             _sessionCancellation = new CancellationTokenSource();
+            _contentIdentity = new GameplayContentIdentity();
             _browseVersion++;
             IsSearchingGames = false;
             _leaveTask = LeaveLobbyAsync();
@@ -737,6 +747,12 @@ namespace Rebellion.Multiplayer
             {
                 if (_waitingForRejoin || _returningToRecovery)
                     FailRecovery(exception);
+                else if (
+                    packet.Type == MultiplayerMessageType.Welcome
+                    && _role == MultiplayerRole.Guest
+                    && IsConnecting
+                )
+                    FailJoin(exception);
                 else
                     SetStatus($"Network state rejected: {exception.Message}");
             }
@@ -805,7 +821,7 @@ namespace Rebellion.Multiplayer
             {
                 accepted = error == null,
                 simulationBuild = MultiplayerCompatibility.SimulationBuild,
-                gameplayContent = GetGameplayContentIdentity(_lobbyContent),
+                gameplayContent = _contentIdentity.GetFor(_lobbyContent),
                 error = error,
                 hostPlayerName = _hostPlayerName,
                 hostFactionID = hostFaction,
@@ -1055,7 +1071,8 @@ namespace Rebellion.Multiplayer
         }
 
         /// <summary>
-        /// Produces a stable content identity used by the connection handshake and browser.
+        /// Identifies the advertised content using only the transmitted summary. The lobby
+        /// compares loaded gameplay and Harmony separately before either player can ready up.
         /// </summary>
         /// <param name="summary">The active launch summary.</param>
         /// <returns>The stable identity string.</returns>
@@ -1070,25 +1087,10 @@ namespace Rebellion.Multiplayer
                         $"{id}@{(index < (summary.ModVersions?.Length ?? 0) ? summary.ModVersions[index] : "?")}"
                 )
             );
-            return $"{summary.PackID}|{summary.PackVersion}|{summary.ScenarioID}|{mods}";
-        }
-
-        /// <summary>
-        /// Computes admission identity once per fully loaded content selection.
-        /// Runtime custom settings are checked separately as shared simulation state.
-        /// </summary>
-        /// <param name="content">The loaded selection used by simulation factories.</param>
-        /// <returns>The actual gameplay-data identity.</returns>
-        private string GetGameplayContentIdentity(ContentPack content)
-        {
-            if (content == null)
-                throw new InvalidOperationException("Gameplay content has not finished loading.");
-            if (!ReferenceEquals(_identityContent, content))
-            {
-                _gameplayContentIdentity = GameplayContentIdentity.Compute(content.GameData);
-                _identityContent = content;
-            }
-            return _gameplayContentIdentity;
+            string content = $"{summary.PackID}|{summary.PackVersion}|{summary.ScenarioID}|{mods}";
+            return summary.ModCodeHashes.Length == 0
+                ? content
+                : $"{content}|{string.Join(",", summary.ModCodeHashes)}";
         }
 
         /// <summary>

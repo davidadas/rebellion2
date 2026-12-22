@@ -95,7 +95,8 @@ namespace Rebellion.Gameplay
 
             foreach (PlanetSector masterSector in _game.Galaxy.GetChildren<PlanetSector>())
             {
-                PlanetSector viewSector = (PlanetSector)masterSector.CreateCopy();
+                PlanetSector viewSector = (PlanetSector)
+                    masterSector.CreateCopy(includeModData: false);
                 viewSector.SetProjectedSectorSuppression(
                     masterSector.GetSectorSuppressionDivisor()
                 );
@@ -161,7 +162,11 @@ namespace Rebellion.Gameplay
                     )
                     {
                         Mission viewMission = (Mission)
-                            mission.CreateCopy(recursive: true, includeDisabled: true);
+                            mission.CreateCopy(
+                                recursive: true,
+                                includeDisabled: true,
+                                includeModData: false
+                            );
                         viewMission.SetParent(viewPlanet);
                         viewPlanet.AddChild(viewMission);
                     }
@@ -401,7 +406,7 @@ namespace Rebellion.Gameplay
         /// <returns>A blank planet view with empty entity lists.</returns>
         private Planet BlankPlanetView(Planet masterPlanet)
         {
-            Planet viewPlanet = (Planet)masterPlanet.CreateCopy();
+            Planet viewPlanet = (Planet)masterPlanet.CreateCopy(includeModData: false);
             viewPlanet.SetChildren(
                 Enumerable.Empty<Fleet>(),
                 Enumerable.Empty<Officer>(),

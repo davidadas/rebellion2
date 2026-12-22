@@ -51,7 +51,7 @@ namespace Rebellion.Game.Units
                     $"Unit TypeID '{typeID}' is not a {typeof(T).Name}."
                 );
 
-            T unit = (T)typedTemplate.CreateCopy();
+            T unit = (T)typedTemplate.CreateCopy(includeModData: false);
             unit.InstanceID = null;
             unit.SetParent(null);
             unit.SetOwnerInstanceID(ownerInstanceID);

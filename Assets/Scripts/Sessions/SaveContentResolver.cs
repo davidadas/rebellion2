@@ -61,6 +61,7 @@ internal static class SaveContentResolver
                 ScenarioID = summary.ScenarioID,
                 ModIDs = summary.ModIDs,
                 ModVersions = summary.ModVersions,
+                ModCodeHashes = summary.ModCodeHashes,
             },
             preferences
         ).Pack;
@@ -115,6 +116,8 @@ internal static class SaveContentResolver
             )
             .Select(mod => mod.ID)
             .ToArray();
+        if (requiredPack.CodeMismatch(metadata.ModCodeHashes) is string error)
+            throw new InvalidOperationException(error);
         if (!requiredPack.MatchesContentIdentity(metadata))
         {
             throw new InvalidOperationException(

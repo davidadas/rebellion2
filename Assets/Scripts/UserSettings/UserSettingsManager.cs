@@ -197,7 +197,8 @@ public sealed class UserSettingsManager
     /// <param name="packVersion">The selected pack release, or null to retain its remembered release.</param>
     /// <param name="removedPacks">Pack releases removed from the installed inventory.</param>
     /// <param name="removedMods">Add-on releases already removed from disk, whose saved membership must be cleared without loading their content.</param>
-    public static void UpdateContentSelection(
+    /// <returns>The required code approval, or null when the selection was saved.</returns>
+    public static CodeModApproval UpdateContentSelection(
         string contentRoot,
         string packID,
         string scenarioID,
@@ -227,8 +228,8 @@ public sealed class UserSettingsManager
     /// <param name="mods">The exact mod releases to enable or disable.</param>
     /// <param name="enabled">Whether to enable the releases.</param>
     /// <param name="cancellationToken">Cancels validation before the selection is published.</param>
-    /// <returns>A task that completes after the validated settings have been saved.</returns>
-    public static Task UpdateModSelectionAsync(
+    /// <returns>The required code approval, or null when the selection was saved.</returns>
+    public static Task<CodeModApproval> UpdateModSelectionAsync(
         string contentRoot,
         IReadOnlyList<InstalledModContent> requestedMods,
         IReadOnlyList<InstalledModContent> mods,
@@ -267,7 +268,8 @@ public sealed class UserSettingsManager
     /// <param name="removedMods">The removed mod releases to clear from settings.</param>
     /// <param name="requestedMods">The package entries that determine the target releases for their dependencies.</param>
     /// <param name="cancellationToken">Cancels validation before publication.</param>
-    private static void UpdateContentSelectionAtPath(
+    /// <returns>The first outstanding decision, or null after publication.</returns>
+    private static CodeModApproval UpdateContentSelectionAtPath(
         string path,
         string contentRoot,
         string packID,
@@ -281,7 +283,9 @@ public sealed class UserSettingsManager
         CancellationToken cancellationToken = default
     )
     {
-        AtomicTextFile.UpdateAllText(
+        CodeModApproval pending = null;
+        var approvals = new CodeModApprovals(Path.GetDirectoryName(path));
+        AtomicTextFile.UpdateIfReady(
             path,
             () =>
             {
@@ -387,7 +391,8 @@ public sealed class UserSettingsManager
                         "These add-ons require different versions of the same game pack. Choose a compatible set for this campaign."
                     );
                 foreach (var target in targets)
-                    UpdateModSelection(
+                {
+                    ContentPack candidate = UpdateModSelection(
                         contentRoot,
                         settings.Content,
                         target.ID,
@@ -396,11 +401,19 @@ public sealed class UserSettingsManager
                         target.Version,
                         cancellationToken
                     );
+                    if (enabled && candidate != null)
+                    {
+                        pending = approvals.Pending(candidate.CodeMods);
+                        if (pending != null)
+                            return null;
+                    }
+                }
                 string document = JsonUtility.ToJson(settings, true);
                 cancellationToken.ThrowIfCancellationRequested();
                 return document;
             }
         );
+        return pending;
     }
 
     /// <summary>
@@ -731,7 +744,8 @@ public sealed class UserSettingsManager
     /// <param name="enabled">Whether the selected add-ons should load.</param>
     /// <param name="packVersion">The pack release required by these add-ons.</param>
     /// <param name="cancellationToken">Cancels validation before saving the selection.</param>
-    private static void UpdateModSelection(
+    /// <returns>The resolved release set, or null if disabling made no change.</returns>
+    private static ContentPack UpdateModSelection(
         string contentRoot,
         UserContentSettings selection,
         string packID,
@@ -790,7 +804,7 @@ public sealed class UserSettingsManager
             ? previous.Union(ids, StringComparer.Ordinal).ToArray()
             : previous.Except(ids, StringComparer.Ordinal).ToArray();
         if (!enabled && requested.Length == previous.Count)
-            return;
+            return null;
 
         string[] preferredOrder = (selection.GetPreferredModOrder(packID, packVersion) ?? previous)
             .Union(requested, StringComparer.Ordinal)
@@ -853,6 +867,7 @@ public sealed class UserSettingsManager
             candidate.Definition.Version,
             preferredOrder
         );
+        return candidate;
     }
 
     /// <summary>
