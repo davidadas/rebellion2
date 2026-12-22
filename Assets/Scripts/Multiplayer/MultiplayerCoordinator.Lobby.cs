@@ -176,8 +176,9 @@ namespace Rebellion.Multiplayer
             try
             {
                 ContentPack active = _getActiveContent();
+                UserContentSettings preferences = _getContentSettings?.Invoke();
                 ContentPack content = await Task.Run(() =>
-                    SaveContentResolver.Resolve(active, entry.Metadata).Pack
+                    SaveContentResolver.Resolve(active, entry.Metadata, preferences).Pack
                 );
                 GameRoot game = await _saveGames.LoadGameDataAsync(entry.FileName);
                 cancellationToken.ThrowIfCancellationRequested();
@@ -312,8 +313,9 @@ namespace Rebellion.Multiplayer
                     if (_verifiedFingerprint != fingerprint)
                     {
                         ContentPack active = _getActiveContent();
+                        UserContentSettings preferences = _getContentSettings?.Invoke();
                         ContentPack opened = await Task.Run(() =>
-                            SaveContentResolver.Open(active, summary)
+                            SaveContentResolver.Open(active, summary, preferences)
                         );
                         cancellationToken.ThrowIfCancellationRequested();
                         _lobbyContent = opened;

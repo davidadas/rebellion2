@@ -29,6 +29,7 @@ namespace Rebellion.Multiplayer
         private GameSessionManager _sessionManager;
         private MultiplayerAnalyticsTracker _analyticsTracker;
         private Func<ContentPack> _getActiveContent;
+        private Func<UserContentSettings> _getContentSettings;
         private SaveGameManager _saveGames;
         private Func<IAnalyticsEventSink> _getAnalyticsSink;
         private Func<bool> _isContentTransitionInProgress;
@@ -163,13 +164,15 @@ namespace Rebellion.Multiplayer
         /// <param name="isContentTransitionInProgress">Reports whether the application is changing content.</param>
         /// <param name="launchGame">Starts the scene handoff for a negotiated campaign.</param>
         /// <param name="recoverInterruptedLoad">Recovers an interrupted application content transition.</param>
+        /// <param name="getContentSettings">Returns the current player?s pack-specific mod choices.</param>
         internal void Initialize(
             Func<ContentPack> getActiveContent,
             SaveGameManager saveGames,
             Func<IAnalyticsEventSink> getAnalyticsSink,
             Func<bool> isContentTransitionInProgress,
             Action<ContentPack, MultiplayerLaunchConfiguration> launchGame,
-            Func<Exception, bool> recoverInterruptedLoad
+            Func<Exception, bool> recoverInterruptedLoad,
+            Func<UserContentSettings> getContentSettings = null
         )
         {
             if (_initialized)
@@ -178,6 +181,7 @@ namespace Rebellion.Multiplayer
                 );
             _getActiveContent =
                 getActiveContent ?? throw new ArgumentNullException(nameof(getActiveContent));
+            _getContentSettings = getContentSettings;
             _saveGames = saveGames ?? throw new ArgumentNullException(nameof(saveGames));
             _getAnalyticsSink =
                 getAnalyticsSink ?? throw new ArgumentNullException(nameof(getAnalyticsSink));
@@ -305,7 +309,11 @@ namespace Rebellion.Multiplayer
                 );
                 ValidatePlayableFactions(_hostSummary);
                 _password = password ?? string.Empty;
-                _lobbyContent = SaveContentResolver.Open(_getActiveContent(), _hostSummary);
+                _lobbyContent = SaveContentResolver.Open(
+                    _getActiveContent(),
+                    _hostSummary,
+                    _getContentSettings?.Invoke()
+                );
                 _contentIdentity.GetFor(_lobbyContent);
                 SetStatus("Signing in for multiplayer");
                 await _leaveTask;

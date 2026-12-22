@@ -79,13 +79,16 @@ public sealed class ContentEditorPlaySession : IDisposable
             cancellationToken.ThrowIfCancellationRequested();
             using ContentPackEditorProject snapshot = ContentPackEditorStorage.OpenFolder(
                 project.ContentRootPath,
-                session.PackPath
+                session.PackPath,
+                project.Definition
             );
             ContentEditorPackValidator.ValidateFields(snapshot);
             ContentPack pack = ContentPackLoader.OpenFolder(
                 project.ContentRootPath,
                 session.PackPath,
-                options.ScenarioID
+                options.ScenarioID,
+                project.Definition.ID,
+                project.Definition.Version
             );
             CampaignContentValidator.ValidateDefinitions(pack);
             GameSummary summary = pack.CreateDefaultGameSummary();

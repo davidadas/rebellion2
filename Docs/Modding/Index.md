@@ -70,15 +70,21 @@ pack release the mod supports.
 
 Existing mods with a `mod.xml` manifest continue to load.
 
-For a mod that changes only local presentation, add this to its manifest:
+For artwork, interface layouts or audio, choose **Visuals and audio** when creating a mod.
+**Compatible with** defaults to **All game packs**. **Preview using** chooses the game pack
+you see while editing. Change either choice later in **Mod settings**.
+
+In the manifest, omit both `BasePackID` and `BasePackVersion` for all packs, or include both
+to require one release. Both types of presentation mod use this setting.
 
 ```xml
 <ClientOnly>true</ClientOnly>
 ```
 
 Client-only mods can replace PNG/JPEG images, WAV/OGG/MP3 audio, MP4/WebM videos, GLB models,
-artwork aliases, and UI theme XML files already declared by the game pack. Other files, including
-unit definitions, rules, scenarios, events, schemas, and pack-manifest overrides, are rejected.
+artwork aliases, and UI themes. A pack uses only the themes it declares. Overrides in
+`Content/Pack/pack.xml` are limited to interface layouts, artwork, music and videos.
+Unit definitions, rules, scenarios, events and schemas remain gameplay content.
 `ExtendsPack` must be omitted or `false`. Without `ClientOnly`, a mod remains shared gameplay content.
 
 Multiplayer requires matching shared mods, versions, load order, and gameplay data. Each player can

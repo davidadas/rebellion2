@@ -40,8 +40,13 @@ internal static class SaveContentResolver
     /// </summary>
     /// <param name="activePack">The application's current content root.</param>
     /// <param name="summary">The complete launch content identity.</param>
+    /// <param name="preferences">The local mod choices for other game pack releases.</param>
     /// <returns>The verified installed content.</returns>
-    internal static ContentPack Open(ContentPack activePack, GameSummary summary)
+    internal static ContentPack Open(
+        ContentPack activePack,
+        GameSummary summary,
+        UserContentSettings preferences = null
+    )
     {
         if (summary == null)
             throw new ArgumentNullException(nameof(summary));
@@ -57,7 +62,8 @@ internal static class SaveContentResolver
                 ModIDs = summary.ModIDs,
                 ModVersions = summary.ModVersions,
                 ModCodeHashes = summary.ModCodeHashes,
-            }
+            },
+            preferences
         ).Pack;
     }
 
@@ -66,8 +72,13 @@ internal static class SaveContentResolver
     /// </summary>
     /// <param name="activePack">The active pack that identifies the shared content root.</param>
     /// <param name="metadata">The save metadata declaring the required content.</param>
+    /// <param name="preferences">The local mod choices for other game pack releases.</param>
     /// <returns>The verified content selection.</returns>
-    internal static SaveContentSelection Resolve(ContentPack activePack, GameMetadata metadata)
+    internal static SaveContentSelection Resolve(
+        ContentPack activePack,
+        GameMetadata metadata,
+        UserContentSettings preferences = null
+    )
     {
         if (activePack == null)
             throw new ArgumentNullException(nameof(activePack));
@@ -97,7 +108,7 @@ internal static class SaveContentResolver
         ContentPack requiredPack = ContentPackLoader.OpenSaved(
             activePack.ContentRootPath,
             metadata,
-            activePack.FileResolver.Mods.Where(mod => mod.ClientOnly).ToArray()
+            GetLocalMods(activePack, metadata, preferences)
         );
         string[] disabledModIDs = requiredPack
             .FileResolver.AvailableMods.Where(mod =>
@@ -118,5 +129,44 @@ internal static class SaveContentResolver
         }
 
         return new SaveContentSelection(requiredPack, disabledModIDs);
+    }
+
+    /// <summary>
+    /// Keeps the active visual and audio mods for the current release. Other releases use their own applied
+    /// order, with gameplay supplied exclusively by the host or save.
+    /// </summary>
+    /// <param name="activePack">The currently loaded content.</param>
+    /// <param name="metadata">The release requested by the save or lobby.</param>
+    /// <param name="preferences">The player's local per-release selections.</param>
+    /// <returns>Installed presentation mods in the player's applied order.</returns>
+    private static IReadOnlyList<ContentModDefinition> GetLocalMods(
+        ContentPack activePack,
+        GameMetadata metadata,
+        UserContentSettings preferences
+    )
+    {
+        string id = metadata.PackID;
+        string version = metadata.PackVersion;
+        if (activePack.Definition.ID == id && activePack.Definition.Version == version)
+            return activePack.FileResolver.Mods.Where(mod => mod.ClientOnly).ToArray();
+
+        IReadOnlyList<string> order = preferences?.GetModLoadOrder(id, version);
+        if (order == null || order.Count == 0)
+            return Array.Empty<ContentModDefinition>();
+
+        var installed = ContentPackLoader.DiscoverModResolver(
+            activePack.ContentRootPath,
+            id,
+            Array.Empty<string>(),
+            preferredModOrder: order,
+            appliedModIDs: order,
+            packVersion: version,
+            preferredModVersions: preferences.GetModVersions(id, version),
+            reportedMissingModIDs: order
+        );
+        var local = installed
+            .AvailableMods.Where(mod => mod.ClientOnly)
+            .ToDictionary(mod => mod.ID, StringComparer.Ordinal);
+        return order.Where(local.ContainsKey).Select(modID => local[modID]).ToArray();
     }
 }

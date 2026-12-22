@@ -400,6 +400,8 @@ public sealed partial class ModPackageStore
                     return new InvalidDataException(
                         "The installed content definition differs from its package record. Reinstall or import the edited content again."
                     );
+                if (actual.SupportsAllPacks)
+                    continue;
                 string packID = actual.IsPack ? actual.ID : actual.BasePackID;
                 ContentPackLoader.CreatePackResolver(
                     _contentRoot,
@@ -2167,7 +2169,7 @@ public sealed partial class ModPackageStore
         }
         else
         {
-            ContentModDefinition mod = ContentFileResolver.ReadModDefinition(manifest);
+            ContentModDefinition mod = ContentFileResolver.ReadValidatedMod(folder);
             content = new InstalledModContent
             {
                 ID = mod.ID,
@@ -2176,13 +2178,6 @@ public sealed partial class ModPackageStore
                 BasePackID = mod.BasePackID,
                 BasePackVersion = mod.BasePackVersion,
             };
-            if (
-                string.IsNullOrWhiteSpace(content.BasePackID)
-                || string.IsNullOrWhiteSpace(content.BasePackVersion)
-            )
-                throw new InvalidDataException(
-                    "Add-on mods must declare their required base pack and version."
-                );
         }
         if (
             string.IsNullOrWhiteSpace(content.ID)
@@ -2363,15 +2358,18 @@ public sealed partial class ModPackageStore
     {
         ContentModDefinition[] compatible = installed
             .Where(mod =>
-                mod.BasePackID == content.BasePackID
-                && mod.BasePackVersion == content.BasePackVersion
+                mod.SupportsPack(content.BasePackID, content.BasePackVersion)
+                || content.SupportsAllPacks
             )
             .ToArray();
         ContentModDefinition dependent = compatible.FirstOrDefault(mod =>
             mod.ID != content.ID
             && mod.Requires.Any(requirement =>
                 requirement.MatchesRelease(content.ID, content.Version)
-                && !compatible.Any(other => requirement.MatchesRelease(other.ID, other.Version))
+                && !compatible.Any(other =>
+                    other.SupportsPack(mod.BasePackID, mod.BasePackVersion)
+                    && requirement.MatchesRelease(other.ID, other.Version)
+                )
             )
         );
         if (dependent != null)
