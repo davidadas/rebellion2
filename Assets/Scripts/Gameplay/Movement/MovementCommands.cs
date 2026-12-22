@@ -2142,7 +2142,12 @@ namespace Rebellion.Gameplay
             try
             {
                 CompleteArrival(movable, destination, destinationPlanet, results);
-                TransferArrivingBuildingOwnership(movable, destinationPlanet, results);
+                TransferArrivingBuildingOwnership(
+                    movable,
+                    destinationPlanet,
+                    results,
+                    sourceEventInstanceID
+                );
                 if (completesManufacturingDelivery)
                     CompleteManufacturingDelivery(movable);
                 CaptureArrivalSnapshot(movable, destinationPlanet);
@@ -2228,6 +2233,31 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
+        /// Records the movement's source event before removing a unit lost on arrival.
+        /// </summary>
+        /// <param name="movable">The arriving unit.</param>
+        /// <param name="destinationPlanet">The planet where the unit was lost.</param>
+        /// <param name="blockadingFleet">The fleet responsible for the loss, if any.</param>
+        /// <returns>The destruction result for the arrival.</returns>
+        private GameObjectDestroyedOnArrivalResult DestroyOnArrival(
+            IMovable movable,
+            Planet destinationPlanet,
+            Fleet blockadingFleet = null
+        )
+        {
+            GameObjectDestroyedOnArrivalResult destroyed = new()
+            {
+                DestroyedObject = movable,
+                DestroyedBy = blockadingFleet,
+                Context = destinationPlanet,
+                SourceEventInstanceID = movable.Movement?.SourceEventInstanceID,
+                Tick = _game.CurrentTick,
+            };
+            _game.DeleteNode(movable);
+            return destroyed;
+        }
+
+        /// <summary>
         /// Destroys a delivered facility when its reserved destination no longer has capacity.
         /// </summary>
         /// <param name="movable">The unit completing arrival.</param>
@@ -2249,18 +2279,14 @@ namespace Rebellion.Gameplay
                 return false;
             }
 
-            _game.DeleteNode(building);
+            GameObjectDestroyedOnArrivalResult destroyed = DestroyOnArrival(
+                building,
+                destinationPlanet
+            );
             GameLogger.Log(
                 $"{building.GetDisplayName()} destroyed on arrival at full {destinationPlanet.GetDisplayName()}."
             );
-            results.Add(
-                new GameObjectDestroyedOnArrivalResult
-                {
-                    DestroyedObject = building,
-                    Context = destinationPlanet,
-                    Tick = _game.CurrentTick,
-                }
-            );
+            results.Add(destroyed);
             return true;
         }
 
@@ -2291,10 +2317,12 @@ namespace Rebellion.Gameplay
         /// <param name="movable">The unit completing arrival.</param>
         /// <param name="destinationPlanet">The planet receiving the unit.</param>
         /// <param name="results">The collection receiving the ownership transition.</param>
+        /// <param name="sourceEventInstanceID">The event that sent the building, if any.</param>
         private void TransferArrivingBuildingOwnership(
             IMovable movable,
             Planet destinationPlanet,
-            ICollection<GameResult> results
+            ICollection<GameResult> results,
+            string sourceEventInstanceID
         )
         {
             if (
@@ -2315,7 +2343,10 @@ namespace Rebellion.Gameplay
                 newOwner
             );
             if (result != null)
+            {
+                result.SourceEventInstanceID = sourceEventInstanceID;
                 results.Add(result);
+            }
         }
 
         /// <summary>
@@ -2347,19 +2378,15 @@ namespace Rebellion.Gameplay
             if (blockadingFleet == null)
                 return false;
 
-            _game.DeleteNode(movable);
+            GameObjectDestroyedOnArrivalResult destroyed = DestroyOnArrival(
+                movable,
+                destinationPlanet,
+                blockadingFleet
+            );
             GameLogger.Log(
                 $"{movable.GetDisplayName()} destroyed on arrival at blockaded {destinationPlanet.GetDisplayName()}."
             );
-            results.Add(
-                new GameObjectDestroyedOnArrivalResult
-                {
-                    DestroyedObject = movable,
-                    DestroyedBy = blockadingFleet,
-                    Context = destinationPlanet,
-                    Tick = _game.CurrentTick,
-                }
-            );
+            results.Add(destroyed);
             return true;
         }
 
@@ -2381,18 +2408,14 @@ namespace Rebellion.Gameplay
                 return;
             }
 
-            _game.DeleteNode(movable);
+            GameObjectDestroyedOnArrivalResult destroyed = DestroyOnArrival(
+                building,
+                destinationPlanet
+            );
             GameLogger.Log(
                 $"Building {movable.GetDisplayName()} destroyed: destination changed sides during transit."
             );
-            results.Add(
-                new GameObjectDestroyedOnArrivalResult
-                {
-                    DestroyedObject = building,
-                    Context = destinationPlanet,
-                    Tick = _game.CurrentTick,
-                }
-            );
+            results.Add(destroyed);
         }
 
         /// <summary>
