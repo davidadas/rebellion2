@@ -180,31 +180,75 @@ namespace Rebellion.Gameplay
 
             List<AssaultTroop> attackers = SnapshotAttackers(fleets, projected);
             minimumRemainingRegiments = Math.Max(1, minimumRemainingRegiments);
+            return attackers.Count < minimumRemainingRegiments
+                ? 0
+                : EstimateSuccessPercent(
+                    attackers,
+                    GetAssaultDefense(planet, config),
+                    config,
+                    minimumRemainingRegiments
+                );
+        }
+
+        /// <summary>
+        /// Collects the forces and leadership defending a planet.
+        /// </summary>
+        /// <param name="planet">The planet being defended.</param>
+        /// <param name="config">The planetary-assault rules.</param>
+        /// <returns>The defenders and facilities used in the assault estimate.</returns>
+        internal static AssaultDefense GetAssaultDefense(
+            Planet planet,
+            GameConfig.PlanetaryAssaultConfig config
+        )
+        {
+            string defenderId = planet.GetOwnerInstanceID();
+            return new(
+                GetActiveDefenders(planet, defenderId),
+                planet
+                    .GetAllBuildings()
+                    .Where(building =>
+                        IsActiveAssaultUnit(building) && IsAssaultDefenseFacility(building)
+                    )
+                    .ToList(),
+                GetLeadershipBonus(planet.GetAllOfficers(), OfficerRank.General, defenderId, config)
+            );
+        }
+
+        /// <summary>
+        /// Estimates an assault using a force whose departing troops have already been determined.
+        /// </summary>
+        /// <param name="attackers">The attacking regiments and transports.</param>
+        /// <param name="defense">The defending regiments, weapons, and leadership.</param>
+        /// <param name="config">The planetary-assault rules.</param>
+        /// <param name="minimumRemainingRegiments">The troops that must survive capture.</param>
+        /// <param name="attackerLeadershipBonus">The projected command bonus, or null to read the live fleet.</param>
+        /// <returns>The conservative capture chance with the required survivors.</returns>
+        internal static int EstimateSuccessPercent(
+            IReadOnlyList<AssaultTroop> attackers,
+            AssaultDefense defense,
+            GameConfig.PlanetaryAssaultConfig config,
+            int minimumRemainingRegiments,
+            int? attackerLeadershipBonus = null
+        )
+        {
+            minimumRemainingRegiments = Math.Max(1, minimumRemainingRegiments);
             if (attackers.Count < minimumRemainingRegiments)
                 return 0;
 
-            string defenderId = planet.GetOwnerInstanceID();
-            List<Regiment> defenders = GetActiveDefenders(planet, defenderId);
-            List<Building> defenseFacilities = planet
-                .GetAllBuildings()
-                .Where(building =>
-                    IsActiveAssaultUnit(building) && IsAssaultDefenseFacility(building)
-                )
-                .ToList();
             double[] casualtyProbabilities = CalculateDefenseFireCasualtyProbabilities(
                 attackers.Count,
-                defenseFacilities,
-                config
-            );
-            int defenderBonus = GetLeadershipBonus(
-                planet.GetAllOfficers(),
-                OfficerRank.General,
-                defenderId,
+                defense.Facilities,
                 config
             );
             List<double> attackerWinProbabilities = attackers
                 .Select(attacker =>
-                    GetMinimumContestWinProbability(attacker, defenders, defenderBonus, config)
+                    GetMinimumContestWinProbability(
+                        attacker,
+                        defense.Regiments,
+                        defense.LeadershipBonus,
+                        config,
+                        attackerLeadershipBonus
+                    )
                 )
                 .OrderBy(probability => probability)
                 .ToList();
@@ -223,11 +267,11 @@ namespace Rebellion.Gameplay
                     minimumRemainingRegiments == 1
                         ? CalculateGroundSuccessProbability(
                             attackerWinProbabilities.Take(survivorCount),
-                            defenders.Count
+                            defense.Regiments.Count
                         )
                         : CalculateGroundOccupationProbability(
                             attackerWinProbabilities.Take(survivorCount).ToArray(),
-                            defenders.Count,
+                            defense.Regiments.Count,
                             minimumRemainingRegiments
                         );
                 successProbability += casualtyProbabilities[casualties] * groundSuccessProbability;
@@ -563,24 +607,32 @@ namespace Rebellion.Gameplay
         /// <param name="defenders">The regiments defending the planet.</param>
         /// <param name="defenderBonus">The leadership bonus applied to every defender.</param>
         /// <param name="config">The planetary-assault rules.</param>
+        /// <param name="attackerLeadershipBonus">The projected command bonus when provided.</param>
         /// <returns>The attacker's lowest contest win probability.</returns>
         private static double GetMinimumContestWinProbability(
             AssaultTroop attacker,
             IReadOnlyList<Regiment> defenders,
             int defenderBonus,
-            GameConfig.PlanetaryAssaultConfig config
+            GameConfig.PlanetaryAssaultConfig config,
+            int? attackerLeadershipBonus
         )
         {
             if (defenders.Count == 0)
                 return 1;
 
-            Fleet fleet = attacker.Ship.GetParentOfType<Fleet>();
-            int attackerBonus = GetLeadershipBonus(
-                fleet?.GetOfficers(),
-                OfficerRank.General,
-                fleet?.GetOwnerInstanceID(),
-                config
-            );
+            int attackerBonus;
+            if (attackerLeadershipBonus.HasValue)
+                attackerBonus = attackerLeadershipBonus.Value;
+            else
+            {
+                Fleet fleet = attacker.Ship.GetParentOfType<Fleet>();
+                attackerBonus = GetLeadershipBonus(
+                    fleet?.GetOfficers(),
+                    OfficerRank.General,
+                    fleet?.GetOwnerInstanceID(),
+                    config
+                );
+            }
             int possibleRolls = config.ContestRollMaximum + 1;
             return defenders.Min(defender =>
             {
@@ -737,7 +789,34 @@ namespace Rebellion.Gameplay
             return building.IsDefenseFacility();
         }
 
-        private sealed class AssaultTroop
+        /// <summary>
+        /// Holds the defending units and leadership used in an assault estimate.
+        /// </summary>
+        internal readonly struct AssaultDefense
+        {
+            internal IReadOnlyList<Regiment> Regiments { get; }
+            internal IReadOnlyList<Building> Facilities { get; }
+            internal int LeadershipBonus { get; }
+
+            /// <summary>
+            /// Captures the defenders and their active weapons and command bonus.
+            /// </summary>
+            /// <param name="regiments">Available defending troops.</param>
+            /// <param name="facilities">Active ground-defense facilities.</param>
+            /// <param name="leadershipBonus">The defender's command bonus.</param>
+            internal AssaultDefense(
+                IReadOnlyList<Regiment> regiments,
+                IReadOnlyList<Building> facilities,
+                int leadershipBonus
+            )
+            {
+                Regiments = regiments;
+                Facilities = facilities;
+                LeadershipBonus = leadershipBonus;
+            }
+        }
+
+        internal sealed class AssaultTroop
         {
             internal Regiment Regiment;
             internal CapitalShip Ship;

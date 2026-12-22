@@ -206,20 +206,18 @@ namespace Rebellion.AI.Scorers
             double missionTimeDiscount = 1;
             if (usesMissionTime && includeTravelTime)
             {
-                long completeTravelTicks =
-                    (travelTicks ?? missionProposal.EstimateTravelTicks(context))
-                    + interceptionWait;
-                outboundTicks = travelTicks.HasValue
-                    ? Math.Max(
-                        0,
-                        completeTravelTicks
-                            - (
-                                staging == null
-                                    ? missionProposal.EstimateReturnTravelTicks(context)
-                                    : stagingTravel.ReturnTicks
-                            )
-                    )
+                long directOutbound = travelTicks.HasValue
+                    ? 0
                     : missionProposal.EstimateOutboundTravelTicks(context);
+                long returnTicks =
+                    staging == null
+                        ? missionProposal.EstimateReturnTravelTicks(context)
+                        : stagingTravel.ReturnTicks;
+                long completeTravelTicks =
+                    (travelTicks ?? (directOutbound + returnTicks)) + interceptionWait;
+                outboundTicks = travelTicks.HasValue
+                    ? Math.Max(0, completeTravelTicks - returnTicks)
+                    : directOutbound;
                 if (isSabotage)
                 {
                     double scoredTravel =
@@ -227,15 +225,7 @@ namespace Rebellion.AI.Scorers
                             completeTravelTicks,
                             stagingTravel.MissionTicks
                         ) ?? completeTravelTicks;
-                    outboundTicks = Math.Max(
-                        0,
-                        scoredTravel
-                            - (
-                                staging == null
-                                    ? missionProposal.EstimateReturnTravelTicks(context)
-                                    : stagingTravel.ReturnTicks
-                            )
-                    );
+                    outboundTicks = Math.Max(0, scoredTravel - returnTicks);
                     missionTimeDiscount = GetElapsedDiscount(
                         scoredTravel + EstimateExecutionTicks(context, missionProposal),
                         utility.Objective.TravelTime ?? utility.Objective.TravelCost

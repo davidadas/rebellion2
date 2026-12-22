@@ -35,6 +35,77 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
+        public void GetCapitalShipFirepowerAgainstStarfighters_EqualWeightedArcs_UsesFirstArc()
+        {
+            CapitalShip ship = CreateTurbolaserShip();
+            ship.SetPrimaryWeaponStrength(
+                HardpointWeaponType.LaserCannon,
+                TacticalWeaponArc.Aft,
+                2
+            );
+            var config = new GameConfig.SpaceCombatConfig
+            {
+                TurbolaserFighterDamageMultiplier = 0.5,
+            };
+
+            Assert.AreEqual(
+                30,
+                SpaceCombatStrengthCalculator.GetCapitalShipFirepowerAgainstStarfighters(
+                    ship,
+                    config
+                )
+            );
+        }
+
+        [Test]
+        public void GetCapitalShipFirepowerAgainstStarfighters_FractionalBanks_TruncatesPerTypeAndArc()
+        {
+            CapitalShip ship = CreateTurbolaserShip();
+            var banks = ship.Components.Hardpoints.Single().Banks;
+            banks.Clear();
+            banks.Add(
+                new WeaponBank
+                {
+                    WeaponType = HardpointWeaponType.Turbolaser,
+                    Projectile = new() { Damage = 0.75 },
+                }
+            );
+            banks.Add(
+                new WeaponBank
+                {
+                    WeaponType = HardpointWeaponType.Turbolaser,
+                    Projectile = new() { Damage = 0.75 },
+                }
+            );
+            banks.Add(
+                new WeaponBank
+                {
+                    WeaponType = HardpointWeaponType.LaserCannon,
+                    Projectile = new() { Damage = 0.75 },
+                }
+            );
+            banks.Add(
+                new WeaponBank
+                {
+                    WeaponType = HardpointWeaponType.TorpedoLauncher,
+                    Projectile = new() { Damage = 20 },
+                }
+            );
+            var config = new GameConfig.SpaceCombatConfig
+            {
+                TurbolaserFighterDamageMultiplier = 0.5,
+            };
+
+            Assert.AreEqual(
+                30,
+                SpaceCombatStrengthCalculator.GetCapitalShipFirepowerAgainstStarfighters(
+                    ship,
+                    config
+                )
+            );
+        }
+
+        [Test]
         public void IsArmedEscort_DisabledTurbolaserEffectiveness_RejectsTurbolaserOnlyShip()
         {
             CapitalShip ship = CreateTurbolaserShip();

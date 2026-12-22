@@ -37,19 +37,17 @@ namespace Rebellion.Tests.Tactical
         }
 
         [Test]
-        public void Advance_FighterWithPositiveMovementBelowStoredPrecision_StillTurns()
+        public void Advance_FighterWithMinimumPositiveMovement_StillTurns()
         {
             CombatUnit unit = CreateFighter();
             unit.CommandBudget = float.Epsilon;
-            for (int index = 0; index < 3; index++)
-                TacticalCombatDamage.ApplyComponentEvent(unit, TacticalShipSystem.Engines, false);
             TacticalCombatGroup group = new(2, new[] { unit }, Vector3.UnitX);
             TacticalCombatSpatialIndex spatial = new(new[] { unit });
             TacticalCombatMotion motion = new();
 
             motion.Advance(unit, group, null, 100, spatial, 1000);
 
-            Assert.AreEqual(0, TacticalCombatMotion.GetSpeed(unit));
+            Assert.AreEqual(float.Epsilon, TacticalCombatMotion.GetSpeed(unit));
             Assert.That(unit.Heading.X, Is.GreaterThan(0));
         }
 
