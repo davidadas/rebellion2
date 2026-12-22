@@ -181,6 +181,16 @@ namespace Rebellion.Game.FogOfWar
             if (planet == null || sector == null)
                 return false;
 
+            if (observation is Fleet selectedFleet)
+            {
+                Fleet sighting = CopyFleetForObservation(selectedFleet, currentTick);
+                RemoveUnitsUnderConstruction(sighting);
+                if (sighting.GetChildren<CapitalShip>().Count == 0)
+                    return false;
+
+                observation = sighting;
+            }
+
             PlanetSnapshot snapshot = GetOrCreateObservedPlanetSnapshot(
                 faction,
                 planet,
@@ -244,7 +254,7 @@ namespace Rebellion.Game.FogOfWar
                     RecordUnitIntelligence(snapshot, officer);
                     break;
                 case Fleet fleet:
-                    Upsert(snapshot.Fleets, CopyFleetForObservation(fleet, snapshot.TickCaptured));
+                    Upsert(snapshot.Fleets, fleet);
                     break;
                 case CapitalShip capitalShip:
                     AddCapitalShipObservation(snapshot, capitalShip);
@@ -1887,6 +1897,7 @@ namespace Rebellion.Game.FogOfWar
                 )
                 {
                     faction.Fog.PlanetToSector[planetEntry.Key] = sectorEntry.Key;
+                    ReconcileFleetSightings(planetEntry.Value);
                     foreach (string entityId in GetSnapshotEntityIDs(planetEntry.Value))
                     {
                         if (
@@ -2728,6 +2739,36 @@ namespace Rebellion.Game.FogOfWar
             copy.Order = null;
             copy.Waypoints.Clear();
             return copy;
+        }
+
+        /// <summary>
+        /// Removes construction orders copied into saved fleet sightings without orbital intelligence.
+        /// </summary>
+        /// <param name="snapshot">The saved planet knowledge being reconciled.</param>
+        private static void ReconcileFleetSightings(PlanetSnapshot snapshot)
+        {
+            if (
+                snapshot.Fleets.Count == 0
+                || snapshot.FleetsObservedAtTick >= 0
+                || snapshot.HasIntelligence(PlanetIntelligenceCategory.Fleets)
+                || snapshot.HasIntelligence(PlanetIntelligenceCategory.CapitalShips)
+            )
+                return;
+
+            foreach (Fleet fleet in snapshot.Fleets)
+                RemoveUnitsUnderConstruction(fleet);
+            snapshot.Fleets.RemoveAll(fleet => fleet.GetChildren<CapitalShip>().Count == 0);
+        }
+
+        /// <summary>
+        /// Excludes orders assigned to a fleet before a sighting can disclose their identities.
+        /// </summary>
+        /// <param name="fleet">A detached fleet sighting.</param>
+        private static void RemoveUnitsUnderConstruction(Fleet fleet)
+        {
+            fleet.RemoveChildren<CapitalShip>(IsManufacturingInProgress);
+            foreach (CapitalShip ship in fleet.GetChildren<CapitalShip>())
+                ship.RemoveChildren<IManufacturable>(IsManufacturingInProgress);
         }
 
         /// <summary>

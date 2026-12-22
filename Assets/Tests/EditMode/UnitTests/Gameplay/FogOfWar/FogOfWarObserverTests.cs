@@ -1257,6 +1257,43 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
+        public void ProcessResults_SuccessfulAssault_HidesReinforcementsUnderConstruction()
+        {
+            Fleet fleet = CreateFleet("ATTACKERS", _alliance);
+            _game.AttachNode(fleet, _coruscant);
+            CapitalShip transport = AddCapitalShip(fleet, _alliance, "TRANSPORT");
+            CapitalShip queued = AddCapitalShip(fleet, _alliance, "QUEUED");
+            queued.ManufacturingStatus = ManufacturingStatus.Building;
+            queued.ProducerPlanetID = _hoth.InstanceID;
+            _game.ChangeOwnership(_coruscant, _alliance.InstanceID);
+
+            _observer.ProcessResults(
+                new GameResult[]
+                {
+                    new PlanetaryAssaultResult
+                    {
+                        Planet = _coruscant,
+                        AttackingFleets = new List<Fleet> { fleet },
+                        AttackerOwnerInstanceID = _alliance.InstanceID,
+                        DefenderOwnerInstanceID = _empire.InstanceID,
+                        Success = true,
+                        Tick = 42,
+                    },
+                }
+            );
+
+            PlanetSnapshot snapshot = _empire.Fog.Snapshots[_coreSector.InstanceID].Planets[
+                _coruscant.InstanceID
+            ];
+            CollectionAssert.AreEqual(
+                new[] { transport.InstanceID },
+                snapshot.Fleets.Single().GetChildren<CapitalShip>().Select(ship => ship.InstanceID)
+            );
+            Assert.That(_empire.Fog.EntityLastSeenAt.ContainsKey(queued.InstanceID), Is.False);
+            Assert.That(fleet.GetChildren<CapitalShip>(), Has.Count.EqualTo(2));
+        }
+
+        [Test]
         public void ProcessResults_ShipDestroyedInCombat_RemovesShipForBothParticipants()
         {
             Fleet fleet = CreateFleet("FLEET", _empire);
