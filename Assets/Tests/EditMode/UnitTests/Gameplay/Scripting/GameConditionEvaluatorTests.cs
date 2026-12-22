@@ -360,6 +360,27 @@ namespace Rebellion.Tests.Gameplay.Scripting
             Assert.IsTrue(result);
         }
 
+        [TestCase("empire", true)]
+        [TestCase("rebels", false)]
+        public void IsMet_FactionComparedWithBoundID_MatchesByInstanceID(
+            string factionID,
+            bool matches
+        )
+        {
+            GameRoot game = BuildConditionGame(out _, out _);
+            GameEvaluationContext context = new(null, sourceKind: "Event");
+            context.Bind("recipient", game.GetFactionByOwnerInstanceID("empire"));
+            context.Bind("id", factionID);
+            EvaluateBindingConditional condition = new()
+            {
+                Binding = "id",
+                Comparison = ComparisonOperator.Equal,
+                CompareToBinding = "recipient",
+            };
+
+            Assert.AreEqual(matches, GameConditionEvaluator.IsMet(condition, game, context));
+        }
+
         [Test]
         public void IsMet_EvaluateBindingIncompatibleBindingComparison_ThrowsInvalidOperationException()
         {

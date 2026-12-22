@@ -40,13 +40,14 @@ namespace Rebellion.Gameplay
         /// Includes inactive headquarters because planet transfers also change their ownership.
         /// </summary>
         /// <param name="planet">The planet changing hands.</param>
-        /// <returns>The stationary headquarters at this point in the transfer.</returns>
-        internal static Building[] GetStationaryHeadquarters(Planet planet) =>
+        /// <returns>Each headquarters and the journey it was on, if any.</returns>
+        internal static (Building Headquarters, MovementState Journey)[] GetHeadquartersAtChange(
+            Planet planet
+        ) =>
             planet
                 .GetChildren<Building>(includeDisabled: true)
-                .Where(building =>
-                    building.BuildingType == BuildingType.Headquarters && building.Movement == null
-                )
+                .Where(building => building.BuildingType == BuildingType.Headquarters)
+                .Select(building => (building, building.Movement))
                 .ToArray();
 
         /// <summary>

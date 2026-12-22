@@ -555,7 +555,10 @@ namespace Rebellion.Gameplay
                 wasBlockaded
             );
             if (blockade != null)
+            {
+                blockade.SourceEventInstanceID = change.SourceEventInstanceID;
                 results.Add(blockade);
+            }
 
             int shift;
             switch (change.Reason)

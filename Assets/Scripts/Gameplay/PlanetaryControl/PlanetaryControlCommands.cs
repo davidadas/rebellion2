@@ -541,7 +541,7 @@ namespace Rebellion.Gameplay
                     .Distinct()
                     .ToList(),
                 BlockadedFactionInstanceIDs = blockadedFactionInstanceIDs,
-                StationaryHeadquarters = HeadquartersQueries.GetStationaryHeadquarters(planet),
+                HeadquartersAtChange = HeadquartersQueries.GetHeadquartersAtChange(planet),
             };
         }
 

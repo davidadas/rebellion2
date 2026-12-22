@@ -177,7 +177,7 @@ namespace Rebellion.Gameplay
             if (!AllRequiredOfficersCaptured(faction))
                 return true;
 
-            // In the original two-sided matchup the Alliance wins a simultaneous decision.
+            // When both sides meet their objectives in the same batch, the mobile side wins.
             // VictoryCommands retains a winner declared in an earlier batch.
             return faction.Settings.Headquarters.IsMobile
                 && _game.GetFactions().Count == 2

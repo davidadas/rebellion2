@@ -145,8 +145,9 @@ namespace Rebellion.Gameplay
                 return;
 
             List<IMovable> inboundUnits = result
-                .Planet.GetChildren<IMovable>(recursive: true)
+                .Planet.GetChildren<IMovable>(recursive: true, includeDisabled: true)
                 .Where(unit => unit.Movement != null)
+                .Where(unit => unit.IsActive() || unit is Building hq && IsInboundHeadquarters(hq))
                 .Where(unit => unit.GetOwnerInstanceID() != blockadingOwner)
                 .ToList();
             foreach (IMovable unit in inboundUnits)
@@ -156,6 +157,7 @@ namespace Rebellion.Gameplay
                         unit,
                         result.Planet,
                         result.BlockadingFleet,
+                        result.SourceEventInstanceID,
                         reactions
                     );
             }
@@ -187,11 +189,18 @@ namespace Rebellion.Gameplay
                 if (planet == null)
                     continue;
 
-                foreach (
-                    Building headquarters in planet.GetChildren<Building>(includeDisabled: true)
-                )
+                var affected =
+                    (result as PlanetOwnershipChangedResult)?.HeadquartersAtChange
+                    ?? HeadquartersQueries.GetHeadquartersAtChange(planet);
+                foreach (var (headquarters, journey) in affected)
                 {
-                    if (!IsInboundHeadquarters(headquarters))
+                    // A later order in the same publication may already have moved this building.
+                    if (
+                        journey == null
+                        || headquarters.Movement != journey
+                        || headquarters.GetParent() != planet
+                        || !IsInboundHeadquarters(headquarters)
+                    )
                         continue;
 
                     // At the end of the journey, arrival resolves whether the building can change sides.
@@ -204,7 +213,13 @@ namespace Rebellion.Gameplay
                     )
                         continue;
 
-                    RedirectOrDestroyInboundUnit(headquarters, planet, cause, reactions);
+                    RedirectOrDestroyInboundUnit(
+                        headquarters,
+                        planet,
+                        cause,
+                        result.SourceEventInstanceID,
+                        reactions
+                    );
                 }
             }
             return reactions;
@@ -242,11 +257,13 @@ namespace Rebellion.Gameplay
         /// <param name="unit">The unit in transit.</param>
         /// <param name="planet">The destination that became unsafe.</param>
         /// <param name="cause">The blockading fleet, attacker, or new controller, if any.</param>
+        /// <param name="sourceEventInstanceID">The event that interrupted the journey, if any.</param>
         /// <param name="reactions">The resulting movement or destruction.</param>
         private void RedirectOrDestroyInboundUnit(
             IMovable unit,
             Planet planet,
             IGameEntity cause,
+            string sourceEventInstanceID,
             ICollection<GameResult> reactions
         )
         {
@@ -273,7 +290,8 @@ namespace Rebellion.Gameplay
                 DestroyedObject = unit,
                 DestroyedBy = cause,
                 Context = planet,
-                SourceEventInstanceID = unit.Movement?.SourceEventInstanceID,
+                SourceEventInstanceID =
+                    unit.Movement?.SourceEventInstanceID ?? sourceEventInstanceID,
                 Tick = _game.CurrentTick,
             };
             _game.DeleteNode(unit);

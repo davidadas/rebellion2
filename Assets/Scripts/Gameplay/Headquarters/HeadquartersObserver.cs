@@ -17,6 +17,7 @@ namespace Rebellion.Gameplay
     {
         private readonly GameRoot _game;
         private IDisposable _subscription;
+        private IDisposable _settledOwnership;
 
         /// <summary>
         /// Creates the headquarters result observer.
@@ -39,6 +40,9 @@ namespace Rebellion.Gameplay
             _subscription = (
                 results ?? throw new ArgumentNullException(nameof(results))
             ).Subscribe<GameResult>(HandleResults);
+            _settledOwnership = results.Observe<PlanetOwnershipChangedResult>(changes =>
+                ReportNeutralizations(results, changes)
+            );
         }
 
         /// <summary>
@@ -97,14 +101,18 @@ namespace Rebellion.Gameplay
         /// <summary>
         /// Stops receiving headquarters lifecycle changes.
         /// </summary>
-        public void Dispose() => _subscription?.Dispose();
+        public void Dispose()
+        {
+            _subscription?.Dispose();
+            _settledOwnership?.Dispose();
+        }
 
         /// <summary>
         /// Applies headquarters changes in publication order so a later removal cannot
         /// turn an earlier capture into a destruction.
         /// </summary>
         /// <param name="results">The ordered results for this batch.</param>
-        /// <returns>The headquarters losses in the order they occurred.</returns>
+        /// <returns>Captures and destructions in order. Neutrality is reported after control settles.</returns>
         public List<GameResult> HandleResults(IReadOnlyList<GameResult> results)
         {
             List<GameResult> reactions = new();
@@ -384,18 +392,17 @@ namespace Rebellion.Gameplay
         {
             Planet planet = result.Planet;
             Faction newOwner = result.NewOwner;
-            HeadquartersLostResult loss = UpdateFixedHeadquartersMarker(result);
-            if (loss != null)
-                reactions.Add(loss);
-
             if (planet == null || newOwner == result.PreviousOwner)
                 return;
 
             foreach (
-                Building headquarters in result.StationaryHeadquarters
-                    ?? HeadquartersQueries.GetStationaryHeadquarters(planet)
+                var (headquarters, journey) in result.HeadquartersAtChange
+                    ?? HeadquartersQueries.GetHeadquartersAtChange(planet)
             )
             {
+                if (journey != null)
+                    continue;
+
                 Faction owner = FindHeadquartersFaction(headquarters);
                 if (owner is not { HasLostHeadquarters: false } || newOwner == owner)
                     continue;
@@ -411,22 +418,59 @@ namespace Rebellion.Gameplay
                 )
                     _game.DeleteNode(headquarters);
             }
+
+            // A mobile headquarters can be stationed on the other side's captured capital.
+            // Removing it clears the shared marker, so restore the fixed marker last.
+            HeadquartersCapturedResult capture = UpdateFixedHeadquartersMarker(result);
+            if (capture != null)
+                reactions.Add(capture);
+        }
+
+        /// <summary>
+        /// Reports neutrality only when the capital is still neutral after sector support changes.
+        /// </summary>
+        /// <param name="results">The bus that delivers the settled headquarters result.</param>
+        /// <param name="changes">The ownership transitions in this publication.</param>
+        private void ReportNeutralizations(
+            GameResultBus results,
+            IReadOnlyList<PlanetOwnershipChangedResult> changes
+        )
+        {
+            foreach (var group in changes.GroupBy(change => change.Planet))
+            {
+                PlanetOwnershipChangedResult change = group.Last();
+                if (
+                    change.NewOwner != null
+                    || change.Planet is not { IsDestroyed: false } planet
+                    || change.PreviousOwner is not Faction defender
+                    || defender.Settings.Headquarters.IsMobile
+                    || defender.HQInstanceID != planet.InstanceID
+                )
+                    continue;
+
+                results.Publish(
+                    new HeadquartersNeutralizedResult
+                    {
+                        Planet = planet,
+                        Defender = defender,
+                        Tick = _game.CurrentTick,
+                        SourceEventInstanceID = change.SourceEventInstanceID,
+                    }
+                );
+            }
         }
 
         /// <summary>
         /// Updates a fixed headquarters marker after its configured planet changes hands.
         /// </summary>
         /// <param name="result">The completed change of control.</param>
-        /// <returns>A headquarters-loss result for a takeover or neutralization, or null.</returns>
-        private HeadquartersLostResult UpdateFixedHeadquartersMarker(
+        /// <returns>The capture when an enemy takes the capital, otherwise null.</returns>
+        private HeadquartersCapturedResult UpdateFixedHeadquartersMarker(
             PlanetOwnershipChangedResult result
         )
         {
             Planet planet = result.Planet;
             Faction newOwner = result.NewOwner;
-            if (planet == null)
-                return null;
-
             Faction headquartersFaction = HeadquartersQueries.GetFixedHeadquartersFaction(
                 _game,
                 planet
@@ -435,26 +479,13 @@ namespace Rebellion.Gameplay
                 return null;
 
             planet.IsHeadquarters = newOwner == headquartersFaction;
-            // Loss of control can trigger a script, but a neutral capital is still a live objective.
             headquartersFaction.HasLostHeadquarters =
                 newOwner != null && newOwner != headquartersFaction;
             if (
-                newOwner == headquartersFaction
-                || newOwner == result.PreviousOwner
+                !headquartersFaction.HasLostHeadquarters
                 || (result.PreviousOwner != null && result.PreviousOwner != headquartersFaction)
             )
                 return null;
-
-            if (newOwner == null)
-            {
-                return new HeadquartersNeutralizedResult
-                {
-                    Planet = planet,
-                    Defender = headquartersFaction,
-                    Tick = _game.CurrentTick,
-                    SourceEventInstanceID = result.SourceEventInstanceID,
-                };
-            }
 
             return new HeadquartersCapturedResult
             {

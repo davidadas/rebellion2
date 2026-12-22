@@ -169,9 +169,12 @@ namespace Rebellion.Game.Results
         public List<string> BlockadedFactionInstanceIDs { get; set; }
 
         /// <summary>
-        /// Headquarters present at transfer time, before later actions can move or remove them.
+        /// Captures the building and its journey at transfer time, before later orders run.
         /// </summary>
-        internal IReadOnlyList<Building> StationaryHeadquarters { get; set; }
+        internal IReadOnlyList<(
+            Building Headquarters,
+            MovementState Journey
+        )> HeadquartersAtChange { get; set; }
     }
 
     /// <summary>

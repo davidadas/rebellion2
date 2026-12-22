@@ -104,9 +104,15 @@ namespace Rebellion.Tests.Game.GameEvents
         <Bindings>
           <Bind Argument=""Planet"" As=""$location""/>
           <Bind Argument=""Headquarters"" As=""$headquarters""/>
+          <Bind Argument=""Defender"" As=""$defender""/>
         </Bindings>
       </HeadquartersLost>
     </Triggers>
+    <Actions>
+      <SendMessage RecipientFactionBinding=""$defender"" LocationBinding=""$location"">
+        <Subject>Headquarters lost</Subject>
+      </SendMessage>
+    </Actions>
   </GameEvent>
 </GameEvents>";
 
