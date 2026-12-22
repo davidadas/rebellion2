@@ -104,7 +104,6 @@ namespace Rebellion.Tests.Game.FogOfWar
             AddCapitalShip(fleet, _empire, "ORDER").ManufacturingStatus =
                 ManufacturingStatus.Building;
             FogOfWarRecorder recorder = new FogOfWarRecorder();
-            recorder.ReconcileEntityLocations(_alliance);
             recorder.RecordPlanetLossSnapshot(_alliance, _coruscant, _coreSector, 10);
             recorder.RecordSelectedObservations(_game, _alliance, new[] { fleet }, 10);
             _alliance.Fog = SerializationHelper.Deserialize<FogState>(
@@ -116,37 +115,6 @@ namespace Rebellion.Tests.Game.FogOfWar
             Fleet observed = GetSnapshot(_coreSector, _coruscant).Fleets.Single();
             Assert.AreEqual("ORDER", observed.GetChildren<CapitalShip>().Single().InstanceID);
             Assert.AreEqual(_coruscant.InstanceID, _alliance.Fog.EntityLastSeenAt["ORDER"]);
-        }
-
-        [Test]
-        public void ReconcileEntityLocations_PlanetLossWithAbsentReinforcements_KeepsOnlyPresentShips()
-        {
-            Fleet fleet = CreateFleet("FLEET", _empire);
-            _game.AttachNode(fleet, _coruscant);
-            AddCapitalShip(fleet, _empire, "PRESENT");
-            AddCapitalShip(fleet, _empire, "ORDER").ManufacturingStatus =
-                ManufacturingStatus.Building;
-            AddCapitalShip(fleet, _empire, "INBOUND").Movement = TestMovement.Create(
-                transitTicks: 10,
-                ticksElapsed: 2
-            );
-            FogOfWarRecorder recorder = new FogOfWarRecorder();
-            recorder.RecordPlanetLossSnapshot(_alliance, _coruscant, _coreSector, 10);
-            PlanetSnapshot snapshot = GetSnapshot(_coreSector, _coruscant);
-            snapshot.RevealedCategories =
-                PlanetIntelligenceCategory.Buildings | PlanetIntelligenceCategory.Manufacturing;
-            snapshot.Fleets.Add((Fleet)fleet.CreateCopy(recursive: true));
-            _alliance.Fog.EntityLastSeenAt["ORDER"] = _coruscant.InstanceID;
-            _alliance.Fog.EntityLastSeenAt["INBOUND"] = _coruscant.InstanceID;
-
-            recorder.ReconcileEntityLocations(_alliance);
-
-            Assert.That(
-                snapshot.Fleets.Single().GetChildren<CapitalShip>().Single().InstanceID,
-                Is.EqualTo("PRESENT")
-            );
-            Assert.That(_alliance.Fog.EntityLastSeenAt.ContainsKey("ORDER"), Is.False);
-            Assert.That(_alliance.Fog.EntityLastSeenAt.ContainsKey("INBOUND"), Is.False);
         }
 
         [Test]

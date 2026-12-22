@@ -14,15 +14,6 @@ namespace Rebellion.Game.FogOfWar
     /// </summary>
     public sealed class FogOfWarRecorder
     {
-        private const PlanetIntelligenceCategory _categoriesLostWithPlanet =
-            PlanetIntelligenceCategory.CapitalShips
-            | PlanetIntelligenceCategory.Starfighters
-            | PlanetIntelligenceCategory.GroundForces
-            | PlanetIntelligenceCategory.Regiments
-            | PlanetIntelligenceCategory.SpecialForces
-            | PlanetIntelligenceCategory.Officers
-            | PlanetIntelligenceCategory.Fleets;
-
         /// <summary>
         /// Default constructor.
         /// </summary>
@@ -1466,9 +1457,17 @@ namespace Rebellion.Game.FogOfWar
             );
 
             PlanetSnapshot snapshot = CreatePlanetSnapshot(planet, currentTick);
+            PlanetIntelligenceCategory discardedCategories =
+                PlanetIntelligenceCategory.CapitalShips
+                | PlanetIntelligenceCategory.Starfighters
+                | PlanetIntelligenceCategory.GroundForces
+                | PlanetIntelligenceCategory.Regiments
+                | PlanetIntelligenceCategory.SpecialForces
+                | PlanetIntelligenceCategory.Officers
+                | PlanetIntelligenceCategory.Fleets;
             snapshot.RevealedCategories =
                 (previousSnapshot?.RevealedCategories ?? PlanetIntelligenceCategory.None)
-                & ~_categoriesLostWithPlanet;
+                & ~discardedCategories;
             snapshot.Buildings.AddRange(
                 planet
                     .GetChildren<Building>(includeDisabled: true)
@@ -1949,8 +1948,6 @@ namespace Rebellion.Game.FogOfWar
                 )
                 {
                     faction.Fog.PlanetToSector[planetEntry.Key] = sectorEntry.Key;
-                    if (!faction.Fog.AssaultSightingsReconciled)
-                        ReconcileFleetSightings(planetEntry.Value, faction.InstanceID);
                     foreach (string entityId in GetSnapshotEntityIDs(planetEntry.Value))
                     {
                         if (
@@ -2009,7 +2006,6 @@ namespace Rebellion.Game.FogOfWar
             {
                 faction.Fog.EntityLastSeenAt[repairedLocation.Key] = repairedLocation.Value;
             }
-            faction.Fog.AssaultSightingsReconciled = true;
         }
 
         /// <summary>
@@ -2796,35 +2792,6 @@ namespace Rebellion.Game.FogOfWar
         }
 
         /// <summary>
-        /// Repairs fleets saved with a planet loss before rebuilding the last-seen index.
-        /// </summary>
-        /// <param name="snapshot">The saved knowledge of the planet.</param>
-        /// <param name="observerFactionInstanceID">The faction whose knowledge is being restored.</param>
-        private static void ReconcileFleetSightings(
-            PlanetSnapshot snapshot,
-            string observerFactionInstanceID
-        )
-        {
-            if (
-                snapshot.Fleets.Count == 0
-                || snapshot.FleetsObservedAtTick >= 0
-                || snapshot.FullyObservedAtTick < 0
-                || snapshot.FullyObservedAtTick != snapshot.TickCaptured
-                || (snapshot.RevealedCategories & _categoriesLostWithPlanet) != 0
-            )
-                return;
-
-            foreach (Fleet fleet in snapshot.Fleets)
-                FilterFleetContents(
-                    fleet,
-                    observerFactionInstanceID,
-                    includeManufacturing: false,
-                    includeInTransit: false
-                );
-            snapshot.Fleets.RemoveAll(fleet => fleet.GetChildren<CapitalShip>().Count == 0);
-        }
-
-        /// <summary>
         /// Copies the completed portion of an observed fleet for fog state.
         /// </summary>
         /// <param name="fleet">The observed fleet to copy.</param>
@@ -2850,40 +2817,51 @@ namespace Rebellion.Game.FogOfWar
             if (copy == null)
                 return null;
 
-            FilterFleetContents(
-                copy,
-                observerFactionInstanceID,
-                includeManufacturing,
-                includeInTransit
-            );
-            return copy.GetChildren<CapitalShip>().Count > 0 ? copy : null;
-        }
-
-        /// <summary>
-        /// Restricts a detached fleet and its cargo to the units covered by an observation.
-        /// </summary>
-        /// <param name="fleet">The detached fleet to filter.</param>
-        /// <param name="observerFactionInstanceID">The faction receiving the observation.</param>
-        /// <param name="includeManufacturing">Whether to keep unfinished units.</param>
-        /// <param name="includeInTransit">Whether to keep units in transit.</param>
-        private static void FilterFleetContents(
-            Fleet fleet,
-            string observerFactionInstanceID,
-            bool includeManufacturing,
-            bool includeInTransit
-        )
-        {
-            bool IsHidden(IMovable unit) =>
-                (!includeInTransit && !IsObservableAtPlanet(unit, observerFactionInstanceID))
+            copy.RemoveChildren<CapitalShip>(ship =>
+                (!includeInTransit && !IsObservableAtPlanet(ship, observerFactionInstanceID))
                 || (
                     !includeManufacturing
-                    && unit
-                        is IManufacturable { ManufacturingStatus: not ManufacturingStatus.Complete }
+                    && ship.ManufacturingStatus != ManufacturingStatus.Complete
+                )
+            );
+            foreach (CapitalShip ship in copy.GetChildren<CapitalShip>())
+            {
+                ship.RemoveChildren<Officer>(officer =>
+                    !includeInTransit && !IsObservableAtPlanet(officer, observerFactionInstanceID)
                 );
+                ship.RemoveChildren<Regiment>(regiment =>
+                    (
+                        !includeInTransit
+                        && !IsObservableAtPlanet(regiment, observerFactionInstanceID)
+                    )
+                    || (
+                        !includeManufacturing
+                        && regiment.ManufacturingStatus != ManufacturingStatus.Complete
+                    )
+                );
+                ship.RemoveChildren<SpecialForces>(specialForces =>
+                    (
+                        !includeInTransit
+                        && !IsObservableAtPlanet(specialForces, observerFactionInstanceID)
+                    )
+                    || (
+                        !includeManufacturing
+                        && specialForces.ManufacturingStatus != ManufacturingStatus.Complete
+                    )
+                );
+                ship.RemoveChildren<Starfighter>(starfighter =>
+                    (
+                        !includeInTransit
+                        && !IsObservableAtPlanet(starfighter, observerFactionInstanceID)
+                    )
+                    || (
+                        !includeManufacturing
+                        && starfighter.ManufacturingStatus != ManufacturingStatus.Complete
+                    )
+                );
+            }
 
-            fleet.RemoveChildren<CapitalShip>(IsHidden);
-            foreach (CapitalShip ship in fleet.GetChildren<CapitalShip>())
-                ship.RemoveChildren<IMovable>(IsHidden);
+            return copy.GetChildren<CapitalShip>().Count > 0 ? copy : null;
         }
 
         /// <summary>
