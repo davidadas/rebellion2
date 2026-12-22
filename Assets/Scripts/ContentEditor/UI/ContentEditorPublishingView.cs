@@ -100,7 +100,7 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
     private bool _busy;
     private Texture2D _iconTexture;
     private string _iconPath;
-    private (string ID, string Version, string BasePackID) _release;
+    private (string ID, string Version, string BasePackID, bool AllPacks) _release;
     private bool _bound;
     private int _step;
 
@@ -223,7 +223,12 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
     internal void Show(ContentPackEditorProject project, ContentEditorPublishingSettings settings)
     {
         BindControls();
-        _release = (project.ID, project.Version, project.BasePackID);
+        _release = (
+            project.ID,
+            project.Version,
+            project.BasePackID,
+            project.Mod?.SupportsAllPacks == true
+        );
         _preferredTeam = settings.TeamName;
         RenderConnection(_teams);
         _packageName.SetTextWithoutNotify(settings.PackageName ?? string.Empty);
@@ -474,8 +479,9 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
     {
         if (_release.ID == null)
             return;
-        string basePack = string.IsNullOrEmpty(_release.BasePackID)
-            ? "Standalone game pack"
+        string basePack =
+            _release.AllPacks ? "All game packs"
+            : string.IsNullOrEmpty(_release.BasePackID) ? "Standalone game pack"
             : "Requires " + _release.BasePackID;
         _preview.text =
             _packageName.text
@@ -493,7 +499,11 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
             + " · "
             + _release.Version
             + "\n\nRequired game pack\n"
-            + (string.IsNullOrEmpty(_release.BasePackID) ? "None" : _release.BasePackID)
+            + (
+                _release.AllPacks ? "All game packs"
+                : string.IsNullOrEmpty(_release.BasePackID) ? "None"
+                : _release.BasePackID
+            )
             + "\n\nRequired Thunderstore packages\n"
             + dependencies
             + "\n\nIncludes your project files, icon, readme, and release notes."

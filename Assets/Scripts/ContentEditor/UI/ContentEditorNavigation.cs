@@ -25,6 +25,7 @@ public sealed class ContentEditorNavigation
     private readonly Dictionary<string, string> factionNames = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> factionCatalogIDs = new(StringComparer.Ordinal);
     private (ContentPackEditorCatalog Catalog, int Revision)[] renderedCatalogs;
+    private bool presentationOnly;
     private FactionTheme[] messageThumbnailThemes = Array.Empty<FactionTheme>();
 
     /// <summary>
@@ -44,16 +45,19 @@ public sealed class ContentEditorNavigation
     /// Refreshes the hierarchy when a catalog or its authored XML changes.
     /// </summary>
     /// <param name="catalogs">The project's editable catalogs.</param>
-    public void Render(IReadOnlyList<ContentPackEditorCatalog> catalogs)
+    /// <param name="visualsOnly">Show only editable presentation settings for local mods.</param>
+    public void Render(IReadOnlyList<ContentPackEditorCatalog> catalogs, bool visualsOnly = false)
     {
         if (
-            catalogs.Count == renderedCatalogs?.Length
+            presentationOnly == visualsOnly
+            && catalogs.Count == renderedCatalogs?.Length
             && !catalogs
                 .Where((catalog, index) => renderedCatalogs[index] != (catalog, catalog.Revision))
                 .Any()
         )
             return;
 
+        presentationOnly = visualsOnly;
         renderedCatalogs = null;
         roots.Clear();
         factionNames.Clear();
@@ -73,6 +77,26 @@ public sealed class ContentEditorNavigation
             }
         }
         RefreshMessageThumbnailThemes(catalogs);
+        if (visualsOnly)
+        {
+            var settings = catalogs.Where(catalog => catalog.Document.IsModManifest).ToArray();
+            if (settings.Length > 0)
+                roots.Add(CreateCatalogGroup("category/Mod settings", "Mod settings", 0, settings));
+        }
+        else
+            AddGameplayPages(catalogs);
+
+        AddInterfacePages(catalogs);
+        SortRows(roots);
+        renderedCatalogs = catalogs.Select(catalog => (catalog, catalog.Revision)).ToArray();
+    }
+
+    /// <summary>
+    /// Builds the campaign and unit pages shared by game packs and gameplay mods.
+    /// </summary>
+    /// <param name="catalogs">The catalogs available in the current project.</param>
+    private void AddGameplayPages(IReadOnlyList<ContentPackEditorCatalog> catalogs)
+    {
         HashSet<string> entities = new HashSet<string>(
             catalogs
                 .SelectMany(catalog =>
@@ -200,6 +224,22 @@ public sealed class ContentEditorNavigation
                     )
                 );
         }
+        ContentEditorTreeNode missions = CreateMissions(
+            catalogs,
+            missionArticles,
+            roots.FirstOrDefault(node => node.Key == "factions")?.Children
+                ?? new List<ContentEditorTreeNode>()
+        );
+        if (missions.Children.Count > 0)
+            roots.Add(missions);
+    }
+
+    /// <summary>
+    /// Builds the shared interface workspaces and links each faction to its theme.
+    /// </summary>
+    /// <param name="catalogs">The pack and theme records used by the interface editor.</param>
+    private void AddInterfacePages(IReadOnlyList<ContentPackEditorCatalog> catalogs)
+    {
         ContentPackEditorCatalog pack = catalogs.FirstOrDefault(catalog => catalog.CanAddFaction);
         if (pack != null)
         {
@@ -398,20 +438,84 @@ public sealed class ContentEditorNavigation
                     )
                 );
 
-            factions.Children.Add(
-                new ContentEditorTreeNode("factions/add", "+ Add faction", 1, creationCatalog: pack)
-            );
+            if (presentationOnly)
+                AddPresentationPages(pack, interfaceThemes, factions);
+            else
+                factions.Children.Add(
+                    new ContentEditorTreeNode(
+                        "factions/add",
+                        "+ Add faction",
+                        1,
+                        creationCatalog: pack
+                    )
+                );
         }
-        ContentEditorTreeNode missions = CreateMissions(
-            catalogs,
-            missionArticles,
-            roots.FirstOrDefault(node => node.Key == "factions")?.Children
-                ?? new List<ContentEditorTreeNode>()
-        );
-        if (missions.Children.Count > 0)
-            roots.Add(missions);
-        SortRows(roots);
-        renderedCatalogs = catalogs.Select(catalog => (catalog, catalog.Revision)).ToArray();
+    }
+
+    /// <summary>
+    /// Uses theme records directly so editing a local mod never writes faction or unit definitions.
+    /// </summary>
+    /// <param name="pack">The game pack supplying the main menu.</param>
+    /// <param name="themes">The faction themes supplying visual and audio settings.</param>
+    /// <param name="factions">The branch containing the faction appearance pages.</param>
+    private void AddPresentationPages(
+        ContentPackEditorCatalog pack,
+        IEnumerable<ContentPackEditorRecord> themes,
+        ContentEditorTreeNode factions
+    )
+    {
+        ContentEditorTreeNode audio = new("audio", "Audio", 0);
+        foreach (var record in themes.Prepend(pack.DocumentRecord))
+        {
+            string id = (string)record.Element.Element(nameof(FactionTheme.FactionInstanceID));
+            string caption =
+                record.Catalog == pack ? "Main menu"
+                : FactionThemes.IsNeutral(id) ? "Neutral"
+                : factionNames.GetValueOrDefault(id, record.Catalog.Faction);
+            if (record.Catalog != pack && !FactionThemes.IsNeutral(id))
+            {
+                var appearance = record
+                    .GetFields()
+                    .Where(field => field.Group == nameof(FactionTheme.ColorScheme))
+                    .Concat(ContentEditorContentSections.FactionArtworkFields(record))
+                    .Concat(ContentEditorContentSections.FactionCutsceneFields(record))
+                    .ToArray();
+                factions.Children.Add(
+                    new ContentEditorTreeNode(
+                        "factions/" + id,
+                        caption,
+                        1,
+                        record,
+                        record.Catalog,
+                        appearance,
+                        new[] { record }
+                    )
+                );
+            }
+            var clips = record
+                .GetFields()
+                .Where(field =>
+                    field.MediaType == ContentPackEditorMediaType.Audio
+                    && (
+                        record.Catalog != pack
+                        || field.MemberName == nameof(ContentPackDefinition.MainMenuMusicPath)
+                    )
+                )
+                .ToArray();
+            if (clips.Length > 0)
+                audio.Children.Add(
+                    new ContentEditorTreeNode(
+                        "audio/" + record.Key,
+                        caption,
+                        1,
+                        record,
+                        record.Catalog,
+                        clips
+                    )
+                );
+        }
+        if (audio.Children.Count > 0)
+            roots.Add(audio);
     }
 
     /// <summary>
@@ -825,6 +929,7 @@ public sealed class ContentEditorNavigation
     /// <returns>The visible hierarchy rows.</returns>
     public IReadOnlyList<ContentEditorTreeNode> GetRows(string filter, bool advanced = true)
     {
+        advanced |= presentationOnly;
         List<ContentEditorTreeNode> rows = new List<ContentEditorTreeNode>();
         string text = filter?.Trim() ?? string.Empty;
         if (text.Length == 0)

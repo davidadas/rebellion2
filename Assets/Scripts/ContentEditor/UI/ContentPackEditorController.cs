@@ -71,8 +71,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
             contentRootPath,
             GetProtectedContentIDs,
             view.ShowPackageAction,
-            () =>
-                view.Initialize(ContentPackLoader.DiscoverPacks(contentRootPath), contentRootPath),
+            RefreshPackChoices,
             packageStore,
             view.ShowMissingPack,
             page =>
@@ -102,6 +101,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
         view.Publishing.CancelRequested += CancelPublishingOperation;
         view.ValidateRequested += ValidatePack;
         view.ModRuleRequested += ShowModRule;
+        view.ModCompatibilityRequested += ApplyModCompatibility;
         view.MapLayoutRequested += ArrangeMap;
         view.UndoRequested += Undo;
         view.RedoRequested += Redo;
@@ -152,7 +152,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
                 new ContentFileResolver(contentRootPath, contentRootPath)
             );
             ContentBindings.Apply(view.gameObject, applicationAssets);
-            view.Initialize(ContentPackLoader.DiscoverPacks(contentRootPath), contentRootPath);
+            RefreshPackChoices();
             string[] arguments = Environment.GetCommandLineArgs();
             int packPathIndex = Array.IndexOf(arguments, "-packPath");
             int pageIndex = Array.IndexOf(arguments, "-startPage");
@@ -316,6 +316,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
             view.Publishing.CancelRequested -= CancelPublishingOperation;
             view.ValidateRequested -= ValidatePack;
             view.ModRuleRequested -= ShowModRule;
+            view.ModCompatibilityRequested -= ApplyModCompatibility;
             view.MapLayoutRequested -= ArrangeMap;
             view.UndoRequested -= Undo;
             view.RedoRequested -= Redo;
@@ -497,16 +498,25 @@ public sealed class ContentPackEditorController : MonoBehaviour
     }
 
     /// <summary>
+    /// Refreshes all selectable releases at startup and after the installed library changes.
+    /// </summary>
+    private void RefreshPackChoices() =>
+        view.Initialize(
+            ContentPackLoader.DiscoverPackReleases(contentRootPath, includeInstalledReleases: true),
+            contentRootPath
+        );
+
+    /// <summary>
     /// Creates a derived working pack after the author handles pending edits.
     /// </summary>
-    /// <param name="basePackID">The installed inheritance source.</param>
+    /// <param name="basePack">The installed inheritance source.</param>
     /// <param name="packID">The new identity.</param>
     /// <param name="displayName">The new display name.</param>
     /// <param name="version">The initial version.</param>
     /// <param name="folder">The new working folder.</param>
     /// <param name="asMod">Whether to create a stackable mod.</param>
     private void CreatePack(
-        string basePackID,
+        ContentPackDefinition basePack,
         string packID,
         string displayName,
         string version,
@@ -514,6 +524,8 @@ public sealed class ContentPackEditorController : MonoBehaviour
         bool asMod
     )
     {
+        bool clientOnly = asMod && view.CreatesVisualMod;
+        bool allPacks = asMod && view.CreatesUniversalMod;
         ContinueAfterChanges(() =>
         {
             try
@@ -521,12 +533,15 @@ public sealed class ContentPackEditorController : MonoBehaviour
                 OpenProject(
                     ContentPackEditorStorage.CreateInFolder(
                         contentRootPath,
-                        basePackID,
+                        basePack.ID,
                         Path.Combine(folder, packID),
                         packID,
                         displayName,
                         version,
-                        asMod: asMod
+                        asMod: asMod,
+                        basePackVersion: basePack.Version,
+                        clientOnly: clientOnly,
+                        allPacks: allPacks
                     )
                 );
             }
@@ -538,7 +553,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
                 GameLogger.Warning(exception.ToString());
                 modManager.RecoverMissingPack(
                     ContentPackNotFoundException.FromException(exception),
-                    () => CreatePack(basePackID, packID, displayName, version, folder, asMod)
+                    () => CreatePack(basePack, packID, displayName, version, folder, asMod)
                 );
             }
         });
@@ -2754,6 +2769,32 @@ public sealed class ContentPackEditorController : MonoBehaviour
     }
 
     /// <summary>
+    /// Resolves pending edits before changing the mod's compatibility or its preview.
+    /// </summary>
+    /// <param name="preview">The chosen working pack.</param>
+    /// <param name="clientOnly">Whether to limit edits to visuals and audio.</param>
+    /// <param name="allPacks">Whether to omit a specific game pack requirement.</param>
+    private void ApplyModCompatibility(
+        ContentPackDefinition preview,
+        bool clientOnly,
+        bool allPacks
+    )
+    {
+        ContinueAfterChanges(() =>
+        {
+            OpenProject(
+                ContentPackEditorStorage.SaveModCompatibility(
+                    project,
+                    preview,
+                    clientOnly,
+                    allPacks
+                )
+            );
+            view.RenderStatus("Previewing " + preview.DisplayName + ".", false);
+        });
+    }
+
+    /// <summary>
     /// Shows a mod's requirement or relative placement rule using compatible installed targets.
     /// </summary>
     /// <param name="rule">The author rule selected from Mod settings.</param>
@@ -2773,10 +2814,12 @@ public sealed class ContentPackEditorController : MonoBehaviour
             var choices = ContentPackLoader
                 .DiscoverCompatibleMods(
                     contentRootPath,
-                    project.Mod.BasePackID,
-                    project.Mod.BasePackVersion
+                    project.Definition.ID,
+                    project.Definition.Version
                 )
-                .Where(mod => mod.ID != project.ID)
+                .Where(mod =>
+                    mod.ID != project.ID && (!project.Mod.SupportsAllPacks || mod.SupportsAllPacks)
+                )
                 .ToDictionary(mod => mod.ID, mod => mod.DisplayName, StringComparer.Ordinal);
             IReadOnlyList<string> current = ContentEditorModRules.GetIDs(project.Mod, rule);
             view.ShowModRuleChoices(

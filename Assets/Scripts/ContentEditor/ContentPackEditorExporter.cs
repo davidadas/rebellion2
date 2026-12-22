@@ -244,7 +244,8 @@ internal static class ContentPackEditorExporter
             await WriteSnapshotAsync(project, staging, cancellationToken, documents);
             using ContentPackEditorProject snapshot = ContentPackEditorStorage.OpenFolder(
                 project.ContentRootPath,
-                staging
+                staging,
+                project.Definition
             );
             ContentFileResolver mediaResolver = project.CreateResolver(snapshot.Definition);
             if (snapshot.Mod?.ClientOnly == true)
@@ -299,7 +300,8 @@ internal static class ContentPackEditorExporter
         await WriteSnapshotAsync(project, staging, cancellationToken);
         using ContentPackEditorProject snapshot = ContentPackEditorStorage.OpenFolder(
             project.ContentRootPath,
-            staging
+            staging,
+            project.Definition
         );
         ContentPackEditorStorage.Save(snapshot);
         if (snapshot.Mod == null && !string.IsNullOrWhiteSpace(snapshot.Definition.BasePackID))
