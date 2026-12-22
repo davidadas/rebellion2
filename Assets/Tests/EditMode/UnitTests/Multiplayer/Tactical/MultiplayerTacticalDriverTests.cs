@@ -149,71 +149,147 @@ namespace Rebellion.Tests.Multiplayer.Tactical
         public void Advance_LastArmedSquadronsDestroyed_EndsTrappedEncounter(int seed)
         {
             using PeerPair peers = new("FNALL1");
-            foreach (var simulation in peers.Simulations)
-            {
-                var game = simulation.Game;
-                foreach (string owner in new[] { "FNALL1", "FNEMP1" })
-                {
-                    Fleet fleet = game.GetSceneNodeByInstanceID<Fleet>("fleet-0-" + owner);
-                    CapitalShip ship = fleet.GetChildren<CapitalShip>().Single();
-                    ship.Components.Hardpoints.Clear();
-                    var home = game.GetSceneNodeByInstanceID<Planet>("home-" + owner);
-                    string enemy = owner == "FNALL1" ? "FNEMP1" : "FNALL1";
-                    var invaders = EntityFactory.CreateFleet("blockaders-" + owner, enemy);
-                    game.AttachNode(invaders, home);
-                    CapitalShip patrol = TacticalTestData
-                        .CreateUnitFactory(game.Config)
-                        .Create<CapitalShip>(enemy == "FNALL1" ? "ALCS008" : "CSEM006", enemy);
-                    patrol.InstanceID = "patrol-" + owner;
-                    patrol.StarfighterCapacity = 0;
-                    game.AttachNode(patrol, invaders);
-                    Assert.IsTrue(BlockadeQueries.IsBlockadedFor(game, home, owner));
-                    game.DeleteNode(ship.GetChildren<Starfighter>().Last());
-                    Starfighter fighter = ship.GetChildren<Starfighter>().Single();
-                    fighter.MaxSquadronSize = 1;
-                    fighter.CurrentSquadronSize = 1;
-                    fighter.Hyperdrive = 0;
-                    fighter.BackupHyperdrive = 0;
-                    fighter.Components.Hardpoints.Clear();
-                    fighter.LaserCannon = 1000;
-                    fighter.LaserRange = 300;
-                }
-            }
-            peers.StartDay();
-            string battleID = Guid.NewGuid().ToString("N");
-            foreach (string owner in new[] { "FNALL1", "FNEMP1" })
-                Assert.IsTrue(
-                    peers.HostCommands.TrySubmitTacticalResponse(
-                        owner,
-                        battleID,
-                        (uint)seed,
-                        42,
-                        out _
-                    )
-                );
-            TacticalCombatSession host = peers.HostCommands.ActiveTacticalCombat;
+            TacticalCombatSession host = StartFighterDuel(peers, seed, blockade: true);
             List<bool> losses = new();
             host.UnitDestroyed += unit => losses.Add(unit.IsFighter);
-            CombatUnit[] fighters = host.Units.Where(unit => unit.IsFighter).ToArray();
-            bool targeted = false;
-            for (int frame = 0; frame < 3000 && !host.IsComplete; frame++)
-            {
-                if (
-                    !targeted
-                    && !host.IsArriving
-                    && fighters.All(unit => unit.IsTargetable && host.GetGroup(unit) != null)
-                )
-                {
-                    host.SetTarget(host.GetGroup(fighters[0]), fighters[1]);
-                    host.SetTarget(host.GetGroup(fighters[1]), fighters[0]);
-                    targeted = true;
-                }
-                host.Advance(50);
-            }
-            Assert.IsTrue(targeted);
+            AdvanceFighterDuel(host);
             CollectionAssert.AreEqual(new[] { true, true, false, false }, losses);
             Assert.IsTrue(host.IsComplete);
             Assert.IsTrue(host.Units.All(unit => !unit.IsAlive));
+        }
+
+        [TestCase(2)]
+        [TestCase(4)]
+        [TestCase(5)]
+        public void Advance_OpposingGravityWellsTrapUnarmedSurvivors_EndsEncounter(int seed)
+        {
+            using PeerPair peers = new("FNALL1");
+            var host = StartFighterDuel(
+                peers,
+                seed,
+                blockade: false,
+                ship => ship.HasGravityWell = true
+            );
+            Assert.IsTrue(host.GetSide(CombatSide.Attacker).HasWithdrawalDestination);
+            Assert.IsTrue(host.GetSide(CombatSide.Defender).HasWithdrawalDestination);
+
+            AdvanceFighterDuel(host);
+
+            Assert.IsTrue(host.IsComplete);
+            Assert.AreEqual(SpaceCombatResult.BattleOutcome.Draw, host.Winner);
+            Assert.IsFalse(host.Units.Any(unit => unit.IsAlive));
+        }
+
+        [TestCase("FNALL1")]
+        [TestCase("FNEMP1")]
+        public void Advance_OnlyOneGravityWell_PreservesTheAvailableWithdrawal(string owner)
+        {
+            using PeerPair peers = new("FNALL1");
+            var host = StartFighterDuel(
+                peers,
+                2,
+                blockade: false,
+                ship => ship.HasGravityWell = ship.OwnerInstanceID == owner
+            );
+
+            AdvanceFighterDuel(host);
+
+            Assert.IsFalse(host.IsComplete);
+            Assert.AreEqual(2, host.Units.Count(unit => unit.IsAlive && !unit.IsFighter));
+            Assert.IsFalse(host.Units.Any(unit => unit.IsFighter && unit.IsAlive));
+            CombatUnit departing = host.Units.Single(unit => unit.HasGravityWell);
+            Assert.IsFalse(
+                host.CanWithdraw(
+                    departing.Side == CombatSide.Attacker
+                        ? CombatSide.Defender
+                        : CombatSide.Attacker
+                )
+            );
+            Assert.IsTrue(host.BeginWithdrawal(departing.Side));
+            for (int frame = 0; frame < 3000 && !host.IsComplete; frame++)
+                host.Advance(50);
+            Assert.IsTrue(host.HasDeparted(departing));
+            Assert.IsTrue(departing.IsAlive);
+        }
+
+        [TestCase(2)]
+        [TestCase(3)]
+        public void Advance_FinalRepairLeavesAnUnmatchedHit_EndsTrappedEncounter(int seed)
+        {
+            using PeerPair peers = new("FNALL1");
+            var host = StartFighterDuel(
+                peers,
+                seed,
+                blockade: true,
+                ship =>
+                {
+                    ship.MaxShieldStrength = 10;
+                    ship.DamageControl = 100;
+                }
+            );
+            CombatUnit carrier = host.Units.First(unit => !unit.IsFighter);
+            bool repaired = false;
+            host.SystemChanged += (unit, change) =>
+            {
+                if (unit == carrier && change.IsRepair)
+                    repaired = true;
+            };
+            host.UnitDestroyed += unit =>
+            {
+                if (!unit.IsFighter || host.Units.Any(other => other.IsFighter && other.IsAlive))
+                    return;
+                // A hit on an empty mount leaves one more event than the shield can repair.
+                TacticalCombatDamage.ApplyComponentEvent(
+                    carrier,
+                    TacticalShipSystem.Weapons,
+                    false
+                );
+                TacticalCombatDamage.ApplyComponentEvent(
+                    carrier,
+                    TacticalShipSystem.Shields,
+                    false
+                );
+            };
+
+            AdvanceFighterDuel(host, maxFrames: 12000);
+
+            Assert.IsTrue(repaired);
+            Assert.AreEqual(1, carrier.DamageEventCount);
+            Assert.IsTrue(host.IsComplete);
+        }
+
+        [Test]
+        public void Advance_OneArmedSquadronSurvives_KeepsEncounterOpen()
+        {
+            using PeerPair peers = new("FNALL1");
+            var host = StartFighterDuel(peers, 11, blockade: true);
+
+            AdvanceFighterDuel(host);
+
+            Assert.AreEqual(1, host.Units.Count(unit => unit.IsAlive && unit.IsFighter));
+            Assert.IsFalse(host.IsComplete);
+        }
+
+        [Test]
+        public void Advance_NoDamageControl_EndsTrappedEncounterDespiteShieldDamage()
+        {
+            using PeerPair peers = new("FNALL1");
+            var host = StartFighterDuel(
+                peers,
+                2,
+                blockade: true,
+                ship =>
+                {
+                    ship.DamageControl = 0;
+                    ship.MaxShieldStrength = 10;
+                    ship.Components.Items.OfType<ShieldGenerator>().Single().CurrentHealth = 75;
+                }
+            );
+            Assert.IsTrue(host.Units.Any(unit => unit.DamageEventCount > 0));
+
+            AdvanceFighterDuel(host);
+
+            Assert.IsTrue(host.IsComplete);
         }
 
         [TestCase(0, false, true, null, false, false)]
@@ -639,6 +715,99 @@ namespace Rebellion.Tests.Multiplayer.Tactical
 
             Assert.Contains("DeathStarApproaching", messages);
             Assert.IsNull(peers.Host.Failure);
+        }
+
+        /// <summary>
+        /// Starts a shared battle in which only the two squadrons can damage hulls.
+        /// </summary>
+        /// <param name="peers">The two campaign replicas.</param>
+        /// <param name="seed">The battle seed.</param>
+        /// <param name="blockade">Whether to block both fallback planets.</param>
+        /// <param name="configure">Optional changes to each carrier before deployment.</param>
+        /// <returns>The host session controlling combat.</returns>
+        private static TacticalCombatSession StartFighterDuel(
+            PeerPair peers,
+            int seed,
+            bool blockade,
+            Action<CapitalShip> configure = null
+        )
+        {
+            foreach (var simulation in peers.Simulations)
+            {
+                var game = simulation.Game;
+                foreach (string owner in new[] { "FNALL1", "FNEMP1" })
+                {
+                    Fleet fleet = game.GetSceneNodeByInstanceID<Fleet>("fleet-0-" + owner);
+                    CapitalShip ship = fleet.GetChildren<CapitalShip>().Single();
+                    ship.Components.Hardpoints.Clear();
+                    configure?.Invoke(ship);
+                    ship.Components.AssignMissingComponentIDs();
+                    var home = game.GetSceneNodeByInstanceID<Planet>("home-" + owner);
+                    if (blockade)
+                    {
+                        string enemy = owner == "FNALL1" ? "FNEMP1" : "FNALL1";
+                        var invaders = EntityFactory.CreateFleet("blockaders-" + owner, enemy);
+                        game.AttachNode(invaders, home);
+                        CapitalShip patrol = TacticalTestData
+                            .CreateUnitFactory(game.Config)
+                            .Create<CapitalShip>(enemy == "FNALL1" ? "ALCS008" : "CSEM006", enemy);
+                        patrol.InstanceID = "patrol-" + owner;
+                        patrol.StarfighterCapacity = 0;
+                        game.AttachNode(patrol, invaders);
+                        Assert.IsTrue(BlockadeQueries.IsBlockadedFor(game, home, owner));
+                    }
+                    else
+                        home.PositionX = owner == "FNALL1" ? 60 : 40;
+                    game.DeleteNode(ship.GetChildren<Starfighter>().Last());
+                    Starfighter fighter = ship.GetChildren<Starfighter>().Single();
+                    fighter.MaxSquadronSize = 1;
+                    fighter.CurrentSquadronSize = 1;
+                    fighter.Hyperdrive = 0;
+                    fighter.BackupHyperdrive = 0;
+                    fighter.Components.Hardpoints.Clear();
+                    fighter.LaserCannon = 1000;
+                    fighter.LaserRange = 300;
+                }
+            }
+            peers.StartDay();
+            string battleID = Guid.NewGuid().ToString("N");
+            foreach (string owner in new[] { "FNALL1", "FNEMP1" })
+                Assert.IsTrue(
+                    peers.HostCommands.TrySubmitTacticalResponse(
+                        owner,
+                        battleID,
+                        (uint)seed,
+                        42,
+                        out _
+                    )
+                );
+            return peers.HostCommands.ActiveTacticalCombat;
+        }
+
+        /// <summary>
+        /// Targets the opposing squadron after arrival and advances the host through combat.
+        /// </summary>
+        /// <param name="host">The authoritative battle.</param>
+        /// <param name="maxFrames">The maximum number of 50 ms steps to advance.</param>
+        private static void AdvanceFighterDuel(TacticalCombatSession host, int maxFrames = 3000)
+        {
+            CombatUnit[] fighters = host.Units.Where(unit => unit.IsFighter).ToArray();
+            bool targeted = false;
+            for (int frame = 0; frame < maxFrames && !host.IsComplete; frame++)
+            {
+                if (
+                    !targeted
+                    && !host.IsArriving
+                    && fighters.All(unit => unit.IsTargetable && host.GetGroup(unit) != null)
+                )
+                {
+                    host.SetTarget(host.GetGroup(fighters[0]), fighters[1]);
+                    host.SetTarget(host.GetGroup(fighters[1]), fighters[0]);
+                    targeted = true;
+                }
+                host.Advance(50);
+            }
+            Assert.IsTrue(targeted);
         }
 
         /// <summary>

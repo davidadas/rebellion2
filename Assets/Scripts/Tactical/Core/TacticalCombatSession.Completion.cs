@@ -39,6 +39,8 @@ namespace Rebellion.Tactical
                     return;
 
             _checkRemainingWeapons = false;
+            bool attackerRoute = HasWithdrawalRoute(GetSide(CombatSide.Attacker));
+            bool defenderRoute = HasWithdrawalRoute(GetSide(CombatSide.Defender));
             bool attacker = false,
                 defender = false;
             foreach (CombatUnit unit in _registeredMobileUnits)
@@ -46,8 +48,9 @@ namespace Rebellion.Tactical
                 if (!unit.IsAlive || unit.Status == CombatUnitStatus.Withdrawn)
                     continue;
                 if (
-                    unit.DamageEventCount > 0
-                    || GetSide(unit.Side).HasWithdrawalDestination && unit.HasHyperdrive
+                    TacticalCombatDamage.CanRepairComponent(unit)
+                    || (unit.Side == CombatSide.Attacker ? attackerRoute : defenderRoute)
+                        && unit.HasHyperdrive
                 )
                     return;
                 if (unit.IsEngaged)

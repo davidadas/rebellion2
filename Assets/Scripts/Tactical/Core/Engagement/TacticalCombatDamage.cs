@@ -15,6 +15,15 @@ namespace Rebellion.Tactical
 
         private const int _systemDamageSteps = 4;
 
+        private static readonly TacticalShipSystem[] _repairOrder =
+        {
+            TacticalShipSystem.Engines,
+            TacticalShipSystem.Shields,
+            TacticalShipSystem.Hyperdrive,
+            TacticalShipSystem.TractorBeam,
+            TacticalShipSystem.Weapons,
+        };
+
         internal event Action<CombatUnit, TacticalSystemEvent> SystemChangeRequested;
         internal event Action<CombatUnit, string> LethalHit;
         internal event Action<
@@ -439,6 +448,17 @@ namespace Rebellion.Tactical
         }
 
         /// <summary>
+        /// Checks whether any damage-control roll can select a damaged system.
+        /// Hits on missing or fully disabled parts can outnumber the remaining repair steps.
+        /// </summary>
+        /// <param name="unit">The participant whose repair work is being checked.</param>
+        /// <returns>Whether a repair can still change the participant's equipment.</returns>
+        internal static bool CanRepairComponent(CombatUnit unit) =>
+            unit.DamageEventCount > 0
+            && unit.DamageControl >= 1
+            && FindRepairTarget(unit, 1).HasValue;
+
+        /// <summary>
         /// Selects a damaged component after a successful damage-control roll.
         /// </summary>
         /// <param name="unit">The battle unit undergoing repairs.</param>
@@ -455,24 +475,26 @@ namespace Rebellion.Tactical
                 unit.DamageEventCount > 1
                     ? (uint)random.NextInt(1, (int)unit.DamageEventCount + 1)
                     : 1;
-            TacticalShipSystem[] repairOrder =
-            {
-                TacticalShipSystem.Engines,
-                TacticalShipSystem.Shields,
-                TacticalShipSystem.Hyperdrive,
-                TacticalShipSystem.TractorBeam,
-                TacticalShipSystem.Weapons,
-            };
-            foreach (TacticalShipSystem system in repairOrder)
+            if (FindRepairTarget(unit, roll) is TacticalShipSystem system)
+                SystemChangeRequested?.Invoke(unit, new TacticalSystemEvent(system, true));
+        }
+
+        /// <summary>
+        /// Maps a one-based repair roll to a remaining damage step in system order.
+        /// </summary>
+        /// <param name="unit">The participant undergoing repairs.</param>
+        /// <param name="roll">The damage step selected for repair.</param>
+        /// <returns>The affected system, or null when the roll exceeds the damage left.</returns>
+        private static TacticalShipSystem? FindRepairTarget(CombatUnit unit, uint roll)
+        {
+            foreach (TacticalShipSystem system in _repairOrder)
             {
                 uint damage = GetDamage(unit, system);
                 if (roll <= damage)
-                {
-                    SystemChangeRequested?.Invoke(unit, new TacticalSystemEvent(system, true));
-                    return;
-                }
+                    return system;
                 roll -= damage;
             }
+            return null;
         }
     }
 

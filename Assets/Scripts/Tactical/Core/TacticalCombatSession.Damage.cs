@@ -132,7 +132,11 @@ namespace Rebellion.Tactical
             else
             {
                 TacticalCombatDamage.ApplyComponentEvent(source, change.System, change.IsRepair);
-                if (_synchronizationAuthority && change.IsRepair && source.DamageEventCount == 0)
+                if (
+                    _synchronizationAuthority
+                    && change.IsRepair
+                    && !TacticalCombatDamage.CanRepairComponent(source)
+                )
                     _checkRemainingWeapons = true;
                 if (
                     !change.IsRepair
