@@ -1616,6 +1616,59 @@ namespace Rebellion.Tests.Tactical
         }
 
         [Test]
+        public void Advance_LineAttack_BothShipsFireWithoutSeparateOrders()
+        {
+            CombatUnit Corvette(int id)
+            {
+                CapitalShip ship = CreateShip("corvette-" + id, 500, 0);
+                ship.SetPrimaryWeapon(
+                    HardpointWeaponType.LaserCannon,
+                    new[] { 120, 120, 90, 120, 17 }
+                );
+                ship.WeaponRecharge = 8;
+                return TacticalCombatDeployment.CreateUnit(ship, CombatSide.Attacker, id);
+            }
+
+            CombatUnit leader = Corvette(0);
+            CombatUnit wing = Corvette(1);
+            CombatUnit target = TacticalCombatDeployment.CreateUnit(
+                CreateShip("target", 10000, 0),
+                CombatSide.Defender,
+                1000000
+            );
+            leader.Position = new Vector3(0, 0, -30);
+            wing.Position = new Vector3(-12, 0, -30);
+            TacticalCombatGroup group = new(10, new[] { leader, wing }, Vector3.UnitZ);
+            TacticalCombatSession session = new(
+                new[] { leader, wing, target },
+                new[] { group, new TacticalCombatGroup(20, new[] { target }, -Vector3.UnitZ) },
+                CreateSide(CombatSide.Attacker, 0, Vector3.UnitZ),
+                CreateSide(CombatSide.Defender, 1, -Vector3.UnitZ),
+                CombatSide.Attacker,
+                106,
+                new SystemRandomProvider(42),
+                _ => { }
+            );
+            HashSet<CombatUnit> shooters = new();
+            session.ShotFired += shot =>
+            {
+                if (shot.Target == target)
+                    shooters.Add(shot.Source);
+            };
+            session.SetObjectGroup(CombatSide.Attacker, 0, group);
+            session.Selection.QueueObjectCategory(0);
+            session.Selection.QueueObject(target);
+
+            AdvanceSeconds(session, 40);
+
+            CollectionAssert.AreEquivalent(new[] { leader, wing }, shooters);
+            Assert.AreSame(group, session.GetGroup(wing));
+            Assert.AreEqual(-12, wing.Position.X, 0.1f);
+            Assert.Greater(wing.Position.Z, leader.Position.Z);
+            Assert.LessOrEqual(Vector3.Distance(wing.Position, target.Position), 17);
+        }
+
+        [Test]
         public void CreateGroup_DuplicateMember_LeavesPreviousFormationIntact()
         {
             TacticalCombatSession session = CreateSession(

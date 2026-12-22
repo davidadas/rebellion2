@@ -105,11 +105,7 @@ namespace Rebellion.Tests.Tactical
         {
             CapitalShip ship = CreateShip();
             ship.SublightSpeed = 1;
-            CombatUnit unit = TacticalCombatDeployment.CreateUnit(
-                ship,
-                CombatSide.Attacker,
-                1
-            );
+            CombatUnit unit = TacticalCombatDeployment.CreateUnit(ship, CombatSide.Attacker, 1);
 
             Assert.That(unit.TurnRate, Is.GreaterThan(0.001f));
             Assert.AreEqual(0, unit.MaximumTurnRate);
