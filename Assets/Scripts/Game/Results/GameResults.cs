@@ -872,22 +872,21 @@ namespace Rebellion.Game.Results
         }
 
         /// <summary>
-        /// Captures every unit carried by the supplied fleets.
+        /// Captures fleet units present at the battle.
         /// </summary>
         /// <param name="fleets">The fleets whose units will be captured.</param>
         /// <returns>The detached unit snapshots in scene-graph order.</returns>
         public static List<CombatUnitSnapshot> CaptureFleetUnits(IEnumerable<Fleet> fleets)
         {
-            return (fleets ?? Enumerable.Empty<Fleet>())
-                .Where(fleet => fleet != null)
-                .SelectMany(fleet => fleet.GetChildren<ISceneNode>(recursive: true))
-                .Distinct()
-                .Select(unit => new CombatUnitSnapshot(unit))
-                .ToList();
+            IEnumerable<ISceneNode> units = (fleets ?? Enumerable.Empty<Fleet>())
+                .Where(fleet => fleet != null && fleet.Movement == null)
+                .SelectMany(fleet => fleet.GetOperationalCapitalShips())
+                .SelectMany(ship => ship.GetChildren<ISceneNode>().Prepend(ship));
+            return CaptureStationaryUnits(units);
         }
 
         /// <summary>
-        /// Captures one owner's planetary units, excluding units assigned to fleets.
+        /// Captures one owner's units present on the planet, excluding units assigned to fleets.
         /// </summary>
         /// <param name="planet">The planet whose units will be captured.</param>
         /// <param name="ownerInstanceId">The owner whose units will be captured.</param>
@@ -897,17 +896,33 @@ namespace Rebellion.Game.Results
             string ownerInstanceId
         )
         {
-            return planet
-                    ?.GetChildren<ISceneNode>(recursive: true)
-                    .Where(unit =>
-                        unit.GetOwnerInstanceID() == ownerInstanceId
-                        && unit is not Fleet
-                        && unit.GetParentOfType<Fleet>() == null
-                    )
-                    .Distinct()
-                    .Select(unit => new CombatUnitSnapshot(unit))
-                    .ToList()
-                ?? new List<CombatUnitSnapshot>();
+            if (planet == null)
+                return new List<CombatUnitSnapshot>();
+
+            IEnumerable<ISceneNode> units = planet
+                .GetChildren<ISceneNode>(recursive: true)
+                .Where(unit =>
+                    unit.GetOwnerInstanceID() == ownerInstanceId
+                    && unit is not Fleet
+                    && unit.GetParentOfType<Fleet>() == null
+                );
+            return CaptureStationaryUnits(units);
+        }
+
+        /// <summary>
+        /// Checks for travel inherited from a ship or fleet before detaching units for the report.
+        /// </summary>
+        /// <param name="units">The live units at the battle location.</param>
+        /// <returns>Snapshots of units that are not in transit.</returns>
+        private static List<CombatUnitSnapshot> CaptureStationaryUnits(
+            IEnumerable<ISceneNode> units
+        )
+        {
+            return units
+                .Where(unit => unit is not IMovable movable || movable.GetTransitMovement() == null)
+                .Distinct()
+                .Select(unit => new CombatUnitSnapshot(unit))
+                .ToList();
         }
 
         /// <summary>
