@@ -686,7 +686,8 @@ public sealed class AppBootstrap : MonoBehaviour
                 GetAnalyticsEventSink,
                 () => LoadingScreenController.IsLoadInProgress,
                 StartMultiplayerGame,
-                RecoverInterruptedMultiplayerLoad
+                RecoverInterruptedMultiplayerLoad,
+                () => Instance.GetUserSettingsManager().Settings.Content
             );
         }
         return _multiplayerCoordinator;

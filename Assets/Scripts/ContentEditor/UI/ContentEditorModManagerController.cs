@@ -1184,6 +1184,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
                 token =>
                     UserSettingsManager.UpdateModSelectionAsync(
                         contentRoot,
+                        current.Content,
                         mods,
                         shouldEnable,
                         token

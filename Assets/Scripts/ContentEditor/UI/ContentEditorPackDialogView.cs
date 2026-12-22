@@ -83,8 +83,8 @@ public sealed class ContentEditorPackDialogView : MonoBehaviour, ICancelable
     [SerializeField]
     private Button dialogCancelButton;
 
-    private IReadOnlyList<ContentPackDefinition> packs = Array.Empty<ContentPackDefinition>();
-    private string chosenPackID;
+    private readonly List<ContentPackDefinition> packs = new();
+    private ContentPackDefinition chosenPack;
     private string defaultLocation;
     private string automaticPackID = string.Empty;
     private bool bound;
@@ -94,7 +94,14 @@ public sealed class ContentEditorPackDialogView : MonoBehaviour, ICancelable
     internal bool VisualsOnly => createAsMod && modType.value == 1;
     internal bool AllPacks => VisualsOnly && packChoiceDropdown.value == 0;
 
-    public event Action<string, string, string, string, string, bool> CreateRequested;
+    public event Action<
+        ContentPackDefinition,
+        string,
+        string,
+        string,
+        string,
+        bool
+    > CreateRequested;
     public event Action<string> BrowseRequested;
     public bool IsOpen => gameObject.activeSelf;
     public bool HasOpenChoice =>
@@ -181,8 +188,11 @@ public sealed class ContentEditorPackDialogView : MonoBehaviour, ICancelable
     public void Initialize(IReadOnlyList<ContentPackDefinition> definitions, string modsFolder)
     {
         BindControls();
-        packs = definitions ?? Array.Empty<ContentPackDefinition>();
-        chosenPackID = packs.FirstOrDefault()?.ID;
+        packs.Clear();
+        if (definitions != null)
+            packs.AddRange(definitions);
+        chosenPack =
+            packs.Count == 0 ? null : ContentEditorModCatalog.SelectPackRelease(packs, packs[0].ID);
         defaultLocation = modsFolder;
     }
 
@@ -226,7 +236,16 @@ public sealed class ContentEditorPackDialogView : MonoBehaviour, ICancelable
         BindControls();
         applyCompatibility = apply;
         createAsMod = true;
-        chosenPackID = project.Definition.ID;
+        chosenPack = ContentEditorModCatalog.SelectPackRelease(
+            packs,
+            project.Definition.ID,
+            project.Definition.Version
+        );
+        if (chosenPack == null)
+        {
+            chosenPack = project.Definition;
+            packs.Add(chosenPack);
+        }
         modType.SetValueWithoutNotify(project.Mod.ClientOnly ? 1 : 0);
         heading.text = "Mod compatibility";
         dialogConfirmButton.GetComponentInChildren<TMP_Text>(true).text = "Apply";
@@ -241,17 +260,11 @@ public sealed class ContentEditorPackDialogView : MonoBehaviour, ICancelable
     /// <param name="allPacks">Whether to select all packs for a presentation mod.</param>
     private void RefreshPackOptions(bool allPacks)
     {
-        var names = packs
-            .Select(pack =>
-                pack.DisplayName
-                + (string.IsNullOrEmpty(pack.Version) ? string.Empty : " (" + pack.Version + ")")
-            )
-            .ToList();
-        int selected = Math.Max(
-            0,
-            Array.FindIndex(packs.ToArray(), pack => pack.ID == chosenPackID)
+        var names = packs.ConvertAll(pack =>
+            pack.DisplayName
+            + (string.IsNullOrEmpty(pack.Version) ? string.Empty : " (" + pack.Version + ")")
         );
-        chosenPackID = packs.ElementAtOrDefault(selected)?.ID;
+        int selected = Math.Max(0, packs.IndexOf(chosenPack));
         previewPack.ClearOptions();
         previewPack.AddOptions(names);
         previewPack.SetValueWithoutNotify(selected);
@@ -419,7 +432,7 @@ public sealed class ContentEditorPackDialogView : MonoBehaviour, ICancelable
     /// <param name="index">The selected preview pack.</param>
     private void SelectPreview(int index)
     {
-        chosenPackID = packs.ElementAtOrDefault(index)?.ID;
+        chosenPack = packs.ElementAtOrDefault(index);
         previewPack.SetValueWithoutNotify(index);
         UpdateCreateAvailability();
     }
@@ -450,7 +463,7 @@ public sealed class ContentEditorPackDialogView : MonoBehaviour, ICancelable
                 + Path.DirectorySeparatorChar
                 + newIDInput.text;
         dialogConfirmButton.interactable =
-            packs.Any(pack => pack.ID == chosenPackID)
+            chosenPack != null
             && (
                 applyCompatibility != null
                 || (
@@ -486,11 +499,11 @@ public sealed class ContentEditorPackDialogView : MonoBehaviour, ICancelable
         errorNotice.Show(string.Empty);
         if (applyCompatibility != null)
         {
-            applyCompatibility(packs.First(pack => pack.ID == chosenPackID), VisualsOnly, AllPacks);
+            applyCompatibility(chosenPack, VisualsOnly, AllPacks);
             return;
         }
         CreateRequested?.Invoke(
-            chosenPackID,
+            chosenPack,
             newIDInput.text,
             newNameInput.text,
             newVersionInput.text,

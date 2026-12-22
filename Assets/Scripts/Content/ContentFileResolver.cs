@@ -783,6 +783,7 @@ public sealed class ContentFileResolver
         if (
             !TrySelectWorkingRequirements(
                 workingMod.Requires.ToArray(),
+                workingMod.SupportsAllPacks,
                 byID,
                 selected,
                 out string issue
@@ -810,12 +811,14 @@ public sealed class ContentFileResolver
     /// Finds one installed release per required mod, trying older alternatives when a newer chain conflicts.
     /// </summary>
     /// <param name="pending">The requirements still to resolve for this project.</param>
+    /// <param name="allPacks">Whether every dependency must also support all packs.</param>
     /// <param name="available">Installed releases grouped by ID, newest first.</param>
     /// <param name="selected">The releases selected along the current dependency path.</param>
     /// <param name="issue">The missing or conflicting requirement when no selection is possible.</param>
     /// <returns>Whether all project requirements can be satisfied together.</returns>
     private static bool TrySelectWorkingRequirements(
         IReadOnlyList<ContentModRequirement> pending,
+        bool allPacks,
         ILookup<string, ContentModDefinition> available,
         IDictionary<string, ContentModDefinition> selected,
         out string issue
@@ -837,7 +840,13 @@ public sealed class ContentFileResolver
         if (selected.TryGetValue(requirement.ID, out ContentModDefinition chosen))
         {
             if (requirement.MatchesRelease(chosen.ID, chosen.Version))
-                return TrySelectWorkingRequirements(remaining, available, selected, out issue);
+                return TrySelectWorkingRequirements(
+                    remaining,
+                    allPacks,
+                    available,
+                    selected,
+                    out issue
+                );
             issue = "Required mod '" + requirement.ID + "' has incompatible version requirements.";
             return false;
         }
@@ -856,10 +865,17 @@ public sealed class ContentFileResolver
                 .Where(mod => requirement.MatchesRelease(mod.ID, mod.Version))
         )
         {
+            if (allPacks && !candidate.SupportsAllPacks)
+            {
+                issue =
+                    $"Required mod '{candidate.ID}' version '{candidate.Version}' only supports {candidate.BasePackID} {candidate.BasePackVersion}. Choose a release that supports all game packs.";
+                continue;
+            }
             selected.Add(candidate.ID, candidate);
             if (
                 TrySelectWorkingRequirements(
                     candidate.Requires.Concat(remaining).ToArray(),
+                    allPacks,
                     available,
                     selected,
                     out issue

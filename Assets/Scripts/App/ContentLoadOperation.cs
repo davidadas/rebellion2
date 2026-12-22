@@ -169,7 +169,8 @@ internal sealed class ContentLoadOperation
 
                 SaveContentSelection required = SaveContentResolver.Resolve(
                     _previousPack,
-                    metadata
+                    metadata,
+                    _previousSettings
                 );
                 ValidateApplicationPreloads(required.Pack);
                 return required;

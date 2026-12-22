@@ -2020,6 +2020,47 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [UnityTest]
+        public IEnumerator Activate_InactivePack_EnablesUniversalDependencyOnlyForItsParent()
+        {
+            yield return PrepareLibrary(universalDependency: true);
+            string root = Path.Combine(folder, "library", "Content");
+            var store = new ModPackageStore(root, new ThunderstoreClient());
+            var alternate = InstallSelectionFixtureAsync(
+                store,
+                null,
+                "1.0.0",
+                "1.0.0",
+                gamePack: true
+            );
+            while (!alternate.IsCompleted)
+                yield return null;
+            var pack = alternate.GetAwaiter().GetResult().Content.Single();
+            var preferences = UnityEngine.JsonUtility.FromJson<UserSettingsModel>(
+                File.ReadAllText(settingsPath)
+            );
+            preferences.Content.SetActivePack(pack.ID, pack.Version, string.Empty);
+            preferences.Content.SetModLoadOrder(
+                pack.ID,
+                Array.Empty<string>(),
+                packVersion: pack.Version
+            );
+            File.WriteAllText(settingsPath, UnityEngine.JsonUtility.ToJson(preferences));
+
+            string failure = null;
+            view.ModManager.FailureRequested += (message, _, _, _) => failure = message;
+            yield return Toggle("Parent");
+
+            Assert.That(failure, Is.Null);
+            var saved = UserSettingsManager.ReadContentSelection();
+            Assert.That(saved.ActivePackID, Is.EqualTo(pack.ID));
+            Assert.That(saved.GetModLoadOrder(pack.ID, pack.Version), Is.Empty);
+            Assert.That(
+                saved.GetModLoadOrder(_eraId, "1.0.0"),
+                Is.EqualTo(new[] { "Dependency", "Parent" })
+            );
+        }
+
+        [UnityTest]
         public IEnumerator Activate_EnabledDependent_RejectsDisablingItsDependency()
         {
             yield return PrepareLibrary();
@@ -2781,15 +2822,16 @@ namespace Rebellion.Tests.ContentEditor.UI
         /// <summary>
         /// Installs a dependent add-on pair in an isolated content root and opens its library.
         /// </summary>
+        /// <param name="universalDependency">Uses a pack-specific visual mod requiring an all-packs visual mod.</param>
         /// <returns>The asynchronous fixture preparation.</returns>
-        private IEnumerator PrepareLibrary()
+        private IEnumerator PrepareLibrary(bool universalDependency = false)
         {
             string root = Path.Combine(folder, "library", "Content");
             ContentPack fixture = TestPackFixture.Install(root);
             Directory.CreateDirectory(Path.GetDirectoryName(settingsPath));
             File.WriteAllText(settingsPath, "{\"Content\":{\"HasModLoadOrderPreferences\":true}}");
             ModPackageStore store = new(root, new ThunderstoreClient());
-            Task install = InstallAddOnsAsync(store, fixture.Definition);
+            Task install = InstallAddOnsAsync(store, fixture.Definition, universalDependency);
             while (!install.IsCompleted)
                 yield return null;
             install.GetAwaiter().GetResult();
@@ -2871,8 +2913,13 @@ namespace Rebellion.Tests.ContentEditor.UI
         /// </summary>
         /// <param name="store">The fixture-owned package store.</param>
         /// <param name="gamePack">The compatible game pack for the test add-ons.</param>
+        /// <param name="universalDependency">Whether to include a shared visual dependency in the package and native manifest.</param>
         /// <returns>The installation completion.</returns>
-        private async Task InstallAddOnsAsync(ModPackageStore store, ContentPackDefinition gamePack)
+        private async Task InstallAddOnsAsync(
+            ModPackageStore store,
+            ContentPackDefinition gamePack,
+            bool universalDependency = false
+        )
         {
             ThunderstorePackage[] listings = new ThunderstorePackage[2];
             string[] names = { "Dependency", "Parent" };
@@ -2888,7 +2935,17 @@ namespace Rebellion.Tests.ContentEditor.UI
                         + "</ID><DisplayName>"
                         + name
                         + "</DisplayName><Version>1.0.0</Version>"
-                        + $"<BasePackID>{gamePack.ID}</BasePackID><BasePackVersion>{gamePack.Version}</BasePackVersion></ContentModDefinition>"
+                        + (
+                            universalDependency && index == 0
+                                ? "<ClientOnly>true</ClientOnly>"
+                                : $"<BasePackID>{gamePack.ID}</BasePackID><BasePackVersion>{gamePack.Version}</BasePackVersion>"
+                        )
+                        + (
+                            universalDependency && index == 1
+                                ? "<ClientOnly>true</ClientOnly><Requires><Mod><ID>Dependency</ID></Mod></Requires>"
+                                : string.Empty
+                        )
+                        + "</ContentModDefinition>"
                 );
                 File.WriteAllText(
                     Path.Combine(source, "manifest.json"),

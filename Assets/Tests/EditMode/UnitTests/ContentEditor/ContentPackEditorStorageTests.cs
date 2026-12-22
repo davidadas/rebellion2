@@ -72,6 +72,65 @@ namespace Rebellion.Tests.ContentEditor
             Assert.That(universal.Mod.SupportsAllPacks, Is.True);
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void SaveModCompatibility_ScopedRequirement_RejectsConversionBeforeWriting(
+            bool transitive
+        )
+        {
+            string mods = ContentFileResolver.ResolveModsRootPath(contentRoot);
+            using var support = ContentPackEditorStorage.CreateInFolder(
+                contentRoot,
+                "base-pack",
+                Path.Combine(mods, "support"),
+                "support",
+                "Support",
+                "1.0.0",
+                asMod: true,
+                clientOnly: true
+            );
+            string required = "support";
+            if (transitive)
+            {
+                required = "intermediate";
+                string folder = Path.Combine(mods, required);
+                Directory.CreateDirectory(folder);
+                File.WriteAllText(
+                    Path.Combine(folder, "mod.xml"),
+                    "<ContentModDefinition><ID>intermediate</ID><Version>1.0.0</Version>"
+                        + "<DisplayName>Intermediate</DisplayName><ClientOnly>true</ClientOnly>"
+                        + "<Requires><Mod><ID>support</ID></Mod></Requires></ContentModDefinition>"
+                );
+            }
+            string path = Path.Combine(mods, "visual");
+            using var project = ContentPackEditorStorage.CreateInFolder(
+                contentRoot,
+                "base-pack",
+                path,
+                "visual",
+                "Visual",
+                "1.0.0",
+                asMod: true,
+                clientOnly: true
+            );
+            using var pinned = ContentPackEditorStorage.SaveModRule(
+                project,
+                ContentEditorModRule.Requires,
+                new[] { required }
+            );
+            string manifest = Path.Combine(path, "pack.xml");
+            byte[] before = File.ReadAllBytes(manifest);
+
+            var error = Assert.Throws<InvalidOperationException>(() =>
+                ContentPackEditorStorage.SaveModCompatibility(pinned, pinned.Definition, true, true)
+            );
+
+            Assert.That(error.Message, Does.Contain("support").And.Contain("base-pack"));
+            Assert.That(File.ReadAllBytes(manifest), Is.EqualTo(before));
+            using var reopened = ContentPackEditorStorage.OpenFolder(contentRoot, path);
+            Assert.That(reopened.Mod.BasePackID, Is.EqualTo("base-pack"));
+        }
+
         [Test]
         public void SaveModCompatibility_GameplayFiles_RejectsConversionWithoutChangingManifest()
         {

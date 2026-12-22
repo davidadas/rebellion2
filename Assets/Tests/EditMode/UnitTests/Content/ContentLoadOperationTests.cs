@@ -595,6 +595,91 @@ namespace Rebellion.Tests.Content
             StringAssert.Contains($"uses format version {version}", error.Message);
         }
 
+        [TestCase(true, false)]
+        [TestCase(false, true)]
+        [TestCase(true, true)]
+        [TestCase(false, false)]
+        public async Task PrepareSavedGameAsync_AnotherRelease_UsesItsOwnVisualsForSavesAndLobbiesAsync(
+            bool enableOnTarget,
+            bool samePackID
+        )
+        {
+            var source = _fixturePack.Definition;
+            string root = _fixturePack.ContentRootPath;
+            var target = TestPackFixture.Install(Path.Combine(_directory, "Second"));
+            string id = samePackID ? source.ID : "other-pack";
+            target.Definition.ID = id;
+            target.Definition.Version = "2.0.0";
+            ContentDefinitionSerializer.Serialize(
+                Path.Combine(target.PackRootPath, "pack.xml"),
+                target.Definition
+            );
+            Directory.Move(target.PackRootPath, Path.Combine(root, "Packs", "Second"));
+
+            CreateMod("ui");
+            File.WriteAllText(
+                Path.Combine(_modDirectory, "mod.xml"),
+                "<ContentModDefinition><ID>ui</ID><Version>1.0.0</Version><DisplayName>UI</DisplayName>"
+                    + "<ClientOnly>true</ClientOnly></ContentModDefinition>"
+            );
+            var active = ContentPackLoader.OpenDefaultScenario(
+                root,
+                source.ID,
+                enableOnTarget ? new[] { "ui" } : Array.Empty<string>(),
+                packVersion: source.Version
+            );
+            CreateMod("host");
+            File.WriteAllText(
+                Path.Combine(_modDirectory, "mod.xml"),
+                "<ContentModDefinition><ID>host</ID><Version>1.0.0</Version><DisplayName>Host</DisplayName>"
+                    + $"<BasePackID>{id}</BasePackID><BasePackVersion>2.0.0</BasePackVersion>"
+                    + (
+                        enableOnTarget
+                            ? ""
+                            : "<IncompatibleWith><ModID>ui</ModID></IncompatibleWith>"
+                    )
+                    + "</ContentModDefinition>"
+            );
+            var required = ContentPackLoader.OpenDefaultScenario(
+                root,
+                id,
+                new[] { "ui" },
+                packVersion: "2.0.0"
+            );
+            SaveGame(required);
+            var preferences = _settings.Settings.Content;
+            preferences.SetModLoadOrder(
+                source.ID,
+                active.FileResolver.Mods.Select(mod => mod.ID),
+                packVersion: source.Version
+            );
+            preferences.SetModLoadOrder(
+                id,
+                enableOnTarget ? new[] { "ui", "unrelated-gameplay" } : Array.Empty<string>(),
+                enableOnTarget ? new[] { "1.0.0", "1.0.0" } : Array.Empty<string>(),
+                "2.0.0"
+            );
+            var operation = new ContentLoadOperation(
+                active,
+                preferences,
+                new[] { "main-menu", "strategy" }
+            );
+
+            await operation.PrepareSavedGameAsync(_saves, "campaign");
+            var host = required.CreateDefaultGameSummary();
+            var joined = SaveContentResolver.Open(active, host, preferences);
+
+            Assert.That(host.ModIDs, Is.EqualTo(new[] { "host" }));
+            foreach (var opened in new[] { operation.Pack, joined })
+            {
+                Assert.That(opened.MatchesContentIdentity(host), Is.True);
+                Assert.That(
+                    opened.FileResolver.Mods.Select(mod => mod.ID),
+                    Is.EqualTo(enableOnTarget ? new[] { "host", "ui" } : new[] { "host" })
+                );
+            }
+        }
+
         [Test]
         public async Task PrepareSavedGameAsync_DifferentModSelection_PreservesNewGamePreferencesAsync()
         {

@@ -332,7 +332,14 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     private GameDifficulty previewDifficulty = GameDifficulty.Medium;
     private string previewScenario;
 
-    public event Action<string, string, string, string, string, bool> CreateRequested;
+    public event Action<
+        ContentPackDefinition,
+        string,
+        string,
+        string,
+        string,
+        bool
+    > CreateRequested;
     public event Action OpenRequested;
     public event Action<string> BrowseFolderRequested;
     public event Action<ContentPackEditorField> ImportRequested;
@@ -4065,20 +4072,20 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <summary>
     /// Forwards a completed creation form to the application controller.
     /// </summary>
-    /// <param name="basePackID">The selected inheritance source.</param>
+    /// <param name="basePack">The selected inheritance source.</param>
     /// <param name="packID">The authored pack identifier.</param>
     /// <param name="displayName">The entered display name.</param>
     /// <param name="version">The entered version.</param>
     /// <param name="folder">The complete working-pack directory.</param>
     /// <param name="asMod">Whether to create a stackable mod.</param>
     private void ForwardCreateRequest(
-        string basePackID,
+        ContentPackDefinition basePack,
         string packID,
         string displayName,
         string version,
         string folder,
         bool asMod
-    ) => CreateRequested?.Invoke(basePackID, packID, displayName, version, folder, asMod);
+    ) => CreateRequested?.Invoke(basePack, packID, displayName, version, folder, asMod);
 
     /// <summary>
     /// Requests application-owned native folder selection for the creation form.

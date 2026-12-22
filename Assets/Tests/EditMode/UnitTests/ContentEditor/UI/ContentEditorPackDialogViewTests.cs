@@ -104,12 +104,72 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .Single(item => item.name == "PackChoice");
             selector.value = 1;
             string chosen = null;
-            view.CreateRequested += (source, _, _, _, _, _) => chosen = source;
+            view.CreateRequested += (source, _, _, _, _, _) => chosen = source.ID;
             view.GetComponentsInChildren<Button>()
                 .Single(button => button.name == "Confirm")
                 .onClick.Invoke();
             Assert.AreEqual("second", chosen);
             Assert.IsFalse(project.IsDirty);
+        }
+
+        [Test]
+        public void ShowCompatibility_OlderRelease_KeepsTheExactPinUntilAnotherReleaseIsChosen()
+        {
+            string root = Path.Combine(folder, "isolated", "Content");
+            var installed = TestPackFixture.Install(root);
+            var original = installed.Definition;
+            string mods = ContentFileResolver.ResolveModsRootPath(root);
+            string path = Path.Combine(mods, "pinned");
+            using var pinned = ContentPackEditorStorage.CreateInFolder(
+                root,
+                original.ID,
+                path,
+                "pinned",
+                "Pinned",
+                "1.0.0",
+                asMod: true,
+                basePackVersion: original.Version,
+                clientOnly: true
+            );
+            string manifest = Path.Combine(path, "pack.xml");
+            string before = File.ReadAllText(manifest);
+            var newer = TestPackFixture.Install(Path.Combine(folder, "newer", "Content"));
+            newer.Definition.Version = "2.0.0";
+            ContentDefinitionSerializer.Serialize(
+                Path.Combine(newer.PackRootPath, "pack.xml"),
+                newer.Definition
+            );
+            Directory.Move(newer.PackRootPath, Path.Combine(root, "Packs", "A-Newer"));
+            view.Initialize(
+                ContentPackLoader.DiscoverPackReleases(root, includeInstalledReleases: true),
+                mods
+            );
+            ContentPackDefinition selected = null;
+            view.ShowCompatibility(pinned, (pack, _, _) => selected = pack);
+            var choice = view.GetComponentsInChildren<MenuDropdown>()
+                .Single(item => item.name == "PackChoice");
+            var apply = view.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "Confirm");
+
+            apply.onClick.Invoke();
+            Assert.That(selected.Version, Is.EqualTo(original.Version));
+            using var unchanged = ContentPackEditorStorage.SaveModCompatibility(
+                pinned,
+                selected,
+                true,
+                false
+            );
+            Assert.That(File.ReadAllText(manifest), Is.EqualTo(before));
+            choice.value = choice.options.FindIndex(option => option.text.Contains("2.0.0"));
+            apply.onClick.Invoke();
+            Assert.That(selected.Version, Is.EqualTo("2.0.0"));
+            using var changed = ContentPackEditorStorage.SaveModCompatibility(
+                unchanged,
+                selected,
+                true,
+                false
+            );
+            Assert.That(changed.Mod.BasePackVersion, Is.EqualTo("2.0.0"));
         }
 
         [Test]
@@ -186,7 +246,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .Single(input => input.name == "DisplayName")
                 .text = "New UI";
             string chosen = null;
-            view.CreateRequested += (source, _, _, _, _, _) => chosen = source;
+            view.CreateRequested += (source, _, _, _, _, _) => chosen = source.ID;
             view.GetComponentsInChildren<Button>()
                 .Single(button => button.name == "Confirm")
                 .onClick.Invoke();
