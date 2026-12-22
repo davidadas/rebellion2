@@ -47,7 +47,9 @@ null. The game manages subscriptions across campaign changes.
 - `mod.Observe<T>((game, result) => ...)` receives each settled result of type `T`.
 - `mod.OnGameUnloaded(game => ...)` runs after observers detach. Release references here.
   `mod.Game` still refers to the outgoing campaign until cleanup finishes.
-- `mod.Log(message)` writes a log entry tagged with the mod ID.
+- `mod.Log(message)` logs at Info level and includes the mod ID. With
+  `using Rebellion.Util.Logging;`, use `mod.Log(message, GameLogger.LogLevel.Warning)` to
+  log a warning. You can also select Error or Debug.
 
 Single-player callback errors are logged and later callbacks still run. Changes made before
 the error remain in effect. In multiplayer, load and result errors propagate to the session

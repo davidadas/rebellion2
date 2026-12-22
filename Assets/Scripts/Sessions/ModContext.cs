@@ -52,10 +52,18 @@ namespace Rebellion.Modding
         }
 
         /// <summary>
-        /// Writes a diagnostic tagged with this mod's manifest ID.
+        /// Writes an informational message tagged with this mod's manifest ID.
         /// </summary>
         /// <param name="message">The message to log.</param>
-        public void Log(string message) => GameLogger.Log($"[{ID}] {message}");
+        public void Log(string message) => Log(message, GameLogger.LogLevel.Info);
+
+        /// <summary>
+        /// Writes a diagnostic tagged with this mod's manifest ID at the specified level.
+        /// </summary>
+        /// <param name="message">The message to log.</param>
+        /// <param name="level">The severity of this message.</param>
+        public void Log(string message, GameLogger.LogLevel level) =>
+            GameLogger.Log($"[{ID}] {message}", level);
 
         /// <summary>
         /// Registers a callback during initialization for new, restored and replaced campaigns.

@@ -165,8 +165,29 @@ namespace Rebellion.Tests.Sessions
             try
             {
                 GameLogger.SetMinimumLevel(GameLogger.LogLevel.Info);
-                LogAssert.Expect(LogType.Log, new Regex(@"\[raid\] ready"));
+                LogAssert.Expect(LogType.Log, new Regex(@"\[Info\] \[raid\] ready"));
                 CreateMod(context => context.Log("ready"));
+            }
+            finally
+            {
+                GameLogger.SetMinimumLevel(previous);
+            }
+        }
+
+        [TestCase(GameLogger.LogLevel.Warning, LogType.Warning)]
+        [TestCase(GameLogger.LogLevel.Error, LogType.Error)]
+        [TestCase(GameLogger.LogLevel.Debug, LogType.Log)]
+        public void Log_ExplicitLevel_EmitsTaggedMessageAtRequestedSeverity(
+            GameLogger.LogLevel level,
+            LogType expectedType
+        )
+        {
+            var previous = GameLogger.MinimumLevel;
+            try
+            {
+                GameLogger.SetMinimumLevel(GameLogger.LogLevel.Debug);
+                LogAssert.Expect(expectedType, new Regex($@"\[{level}\] \[raid\] ready"));
+                CreateMod(context => context.Log("ready", level));
             }
             finally
             {
