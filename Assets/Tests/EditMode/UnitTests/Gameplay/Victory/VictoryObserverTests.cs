@@ -41,6 +41,7 @@ namespace Rebellion.Tests.Gameplay
         public void HandleResults_HeadquartersLostWithoutAttacker_UsesSoleOpponent()
         {
             (GameRoot game, Faction defender, Faction attacker, Planet headquarters) = BuildScene();
+            attacker.HasLostHeadquarters = true;
             VictoryObserver observer = CreateObserver(game);
 
             List<GameResult> results = observer.HandleResults(
@@ -54,9 +55,9 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void HandleResults_AttackerlessHeadquartersLossWithDefeatedThirdFaction_ProducesVictory()
+        public void HandleResults_AttackerlessHeadquartersLossWithTwoOpponents_IsAmbiguous()
         {
-            (GameRoot game, Faction defender, Faction attacker, Planet headquarters) = BuildScene();
+            (GameRoot game, Faction defender, _, Planet headquarters) = BuildScene();
             game.GetFactions()
                 .Add(
                     new Faction
@@ -75,11 +76,11 @@ namespace Rebellion.Tests.Gameplay
                 }
             );
 
-            Assert.AreSame(attacker, results.OfType<VictoryResult>().Single().Winner);
+            Assert.IsEmpty(results);
         }
 
         [Test]
-        public void HandleResults_CandidateHeadquartersAlreadyLost_DoesNotProduceVictory()
+        public void HandleResults_CandidateHeadquartersAlreadyLost_ProducesVictory()
         {
             (GameRoot game, Faction defender, Faction attacker, Planet headquarters) = BuildScene();
             attacker.HasLostHeadquarters = true;
@@ -97,11 +98,11 @@ namespace Rebellion.Tests.Gameplay
                 }
             );
 
-            Assert.IsEmpty(results);
+            Assert.AreSame(attacker, results.OfType<VictoryResult>().Single().Winner);
         }
 
         [Test]
-        public void HandleResults_OrderedHeadquartersLossesWithDefeatedCandidates_ProducesNoVictory()
+        public void HandleResults_OrderedHeadquartersLosses_ProducesFirstCandidateVictory()
         {
             (GameRoot game, Faction empire, Faction rebels, Planet empireHeadquarters) =
                 BuildScene();
@@ -127,7 +128,7 @@ namespace Rebellion.Tests.Gameplay
                 }
             );
 
-            Assert.IsEmpty(results);
+            Assert.AreSame(rebels, results.OfType<VictoryResult>().Single().Winner);
         }
 
         [Test]
@@ -161,6 +162,7 @@ namespace Rebellion.Tests.Gameplay
                 GameVictoryCondition.Conquest
             );
             defender.Settings.ConquestOfficerInstanceIDs.Add("leader");
+            attacker.HasLostHeadquarters = true;
             Officer leader = new Officer
             {
                 InstanceID = "leader",

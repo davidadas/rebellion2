@@ -31,19 +31,33 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsTrue(result);
         }
 
-        [Test]
-        public void HasDefeatedEveryOpponent_CandidateHeadquartersLost_ReturnsFalse()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void HasDefeatedEveryOpponent_CandidateHeadquartersLost_ReturnsTrue(bool mobile)
         {
             (GameRoot game, _, Faction attacker, _) = BuildScene();
+            attacker.Settings.Headquarters.IsMobile = mobile;
             attacker.HasLostHeadquarters = true;
 
             bool result = new VictoryQueries(game).HasDefeatedEveryOpponent(attacker);
 
-            Assert.IsFalse(result);
+            Assert.IsTrue(result);
         }
 
         [Test]
-        public void HasDefeatedEveryOpponent_CandidateHeadquartersNotOwned_ReturnsFalse()
+        public void HasDefeatedEveryOpponent_UnknownCandidate_ReturnsFalse()
+        {
+            (GameRoot game, _, _, _) = BuildScene();
+            VictoryQueries queries = new VictoryQueries(game);
+
+            Assert.IsFalse(queries.HasDefeatedEveryOpponent(null));
+            Assert.IsFalse(
+                queries.HasDefeatedEveryOpponent(new Faction { InstanceID = "unknown" })
+            );
+        }
+
+        [Test]
+        public void HasDefeatedEveryOpponent_CandidateHeadquartersNotOwned_ReturnsTrue()
         {
             (GameRoot game, Faction defender, Faction attacker, _) = BuildScene();
             Planet attackerHeadquarters = game.GetSceneNodeByInstanceID<Planet>(
@@ -53,13 +67,13 @@ namespace Rebellion.Tests.Gameplay
 
             bool result = new VictoryQueries(game).HasDefeatedEveryOpponent(attacker);
 
-            Assert.IsFalse(result);
+            Assert.IsTrue(result);
         }
 
         [Test]
-        public void GetSoleOpponent_OneActiveAndOneDefeatedOpponent_ReturnsActiveOpponent()
+        public void GetSoleOpponent_TwoOpponentsIncludingOneWithoutHeadquarters_ReturnsNull()
         {
-            (GameRoot game, Faction defender, Faction attacker, _) = BuildScene();
+            (GameRoot game, Faction defender, _, _) = BuildScene();
             Faction defeated = new Faction
             {
                 InstanceID = "defeated",
@@ -70,7 +84,7 @@ namespace Rebellion.Tests.Gameplay
 
             Faction result = new VictoryQueries(game).GetSoleOpponent(defender);
 
-            Assert.AreSame(attacker, result);
+            Assert.IsNull(result);
         }
 
         [Test]
@@ -80,6 +94,7 @@ namespace Rebellion.Tests.Gameplay
                 GameVictoryCondition.Conquest
             );
             defender.Settings.ConquestOfficerInstanceIDs.Add("leader");
+            attacker.HasLostHeadquarters = true;
             Planet defenderPlanet = AddOwnedPlanet(game, headquarters, defender, "defender-home");
             game.AttachNode(
                 new Officer { InstanceID = "leader", OwnerInstanceID = defender.InstanceID },
@@ -98,6 +113,7 @@ namespace Rebellion.Tests.Gameplay
                 GameVictoryCondition.Conquest
             );
             defender.Settings.ConquestOfficerInstanceIDs.Add("leader");
+            attacker.HasLostHeadquarters = true;
             game.AttachNode(
                 new Officer
                 {
