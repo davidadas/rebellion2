@@ -112,6 +112,18 @@ namespace Rebellion.Gameplay
             {
                 switch (result)
                 {
+                    case GameObjectEnrouteResult
+                    {
+                        GameObject: Building { BuildingType: BuildingType.Headquarters } departing
+                    } departure:
+                        HeadquartersCommands.ClearDepartureMarker(
+                            FindHeadquartersFaction(departing),
+                            departure.PreviousPlanet
+                        );
+                        break;
+                    case UnitPlacedResult { Unit: Building placed }:
+                        ApplyArrival(placed, placed.GetParentOfType<Planet>());
+                        break;
                     case UnitArrivedResult { Unit: Building building } arrival:
                         ApplyArrival(building, arrival.Destination);
                         break;
@@ -142,7 +154,7 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Applies the headquarters marker for an arriving mobile headquarters.
+        /// Updates the marker after a mobile headquarters arrives or is placed by a script.
         /// </summary>
         /// <param name="headquarters">The arriving headquarters building.</param>
         /// <param name="destination">The arrival planet.</param>
@@ -159,9 +171,15 @@ namespace Rebellion.Gameplay
             )
                 return;
 
-            Planet previous = _game.GetSceneNodeByInstanceID<Planet>(faction.HQInstanceID);
-            if (previous != null)
-                previous.IsHeadquarters = false;
+            Planet previous = _game.GetSceneNodeByInstanceID<Planet>(
+                faction.HQInstanceID,
+                includeDisabled: true
+            );
+            HeadquartersCommands.ClearDepartureMarker(faction, previous);
+
+            // A subsequent order in the same batch may have sent the headquarters on.
+            if (headquarters.Movement != null)
+                return;
 
             destination.IsHeadquarters = true;
             faction.HQInstanceID = destination.InstanceID;
@@ -175,11 +193,16 @@ namespace Rebellion.Gameplay
         /// <returns>The headquarters destruction result, or null when the unit was not an active headquarters.</returns>
         private HeadquartersDestroyedResult ApplyDestruction(GameObjectDestroyedResult result)
         {
-            Faction attacker = result.DestroyedBy is ISceneNode destroyer
-                ? _game
+            Faction attacker = result.DestroyedBy switch
+            {
+                Faction controller => controller,
+                ISceneNode destroyer => _game
                     .GetFactions()
-                    .FirstOrDefault(faction => faction.InstanceID == destroyer.GetOwnerInstanceID())
-                : null;
+                    .FirstOrDefault(faction =>
+                        faction.InstanceID == destroyer.GetOwnerInstanceID()
+                    ),
+                _ => null,
+            };
             return ApplyRemoval(
                 result.DestroyedObject as Building,
                 result.Location ?? result.Context as Planet,
@@ -198,13 +221,17 @@ namespace Rebellion.Gameplay
             if (
                 !result.HeadquartersDestroyed
                 || result.Planet == null
-                || string.IsNullOrEmpty(result.DefenderOwnerInstanceID)
+                || (!result.PlanetDestroyed && string.IsNullOrEmpty(result.DefenderOwnerInstanceID))
             )
                 return null;
 
-            Faction defender = _game
-                .GetFactions()
-                .FirstOrDefault(faction => faction.InstanceID == result.DefenderOwnerInstanceID);
+            Faction defender = string.IsNullOrEmpty(result.DefenderOwnerInstanceID)
+                ? HeadquartersQueries.GetFixedHeadquartersFaction(_game, result.Planet)
+                : _game
+                    .GetFactions()
+                    .FirstOrDefault(faction =>
+                        faction.InstanceID == result.DefenderOwnerInstanceID
+                    );
             if (defender is not { HasLostHeadquarters: false })
                 return null;
 
@@ -400,18 +427,22 @@ namespace Rebellion.Gameplay
             if (planet == null)
                 return null;
 
-            Faction headquartersFaction = _game
-                .GetFactions()
-                .SingleOrDefault(faction =>
-                    faction.Settings?.Headquarters?.IsMobile != true
-                    && faction.HQInstanceID == planet.InstanceID
-                );
+            Faction headquartersFaction = HeadquartersQueries.GetFixedHeadquartersFaction(
+                _game,
+                planet
+            );
             if (headquartersFaction == null)
                 return null;
 
             planet.IsHeadquarters = newOwner == headquartersFaction;
-            headquartersFaction.HasLostHeadquarters = newOwner != headquartersFaction;
-            if (result.PreviousOwner != headquartersFaction || newOwner == headquartersFaction)
+            // Loss of control can trigger a script, but a neutral capital is still a live objective.
+            headquartersFaction.HasLostHeadquarters =
+                newOwner != null && newOwner != headquartersFaction;
+            if (
+                newOwner == headquartersFaction
+                || newOwner == result.PreviousOwner
+                || (result.PreviousOwner != null && result.PreviousOwner != headquartersFaction)
+            )
                 return null;
 
             if (newOwner == null)

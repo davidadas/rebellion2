@@ -625,7 +625,7 @@ namespace Rebellion.Gameplay
         )
         {
             headquarters = null;
-            if (!planet.IsHeadquarters || string.IsNullOrEmpty(defenderId))
+            if (string.IsNullOrEmpty(defenderId))
                 return false;
 
             Faction defender = _game.GetFactionByOwnerInstanceID(defenderId);
@@ -633,7 +633,7 @@ namespace Rebellion.Gameplay
             if (!settings.IsBombardable || defender.HasLostHeadquarters)
                 return false;
             if (!settings.IsMobile)
-                return true;
+                return planet.IsHeadquarters;
 
             headquarters = planet
                 .GetChildren<Building>()
@@ -666,7 +666,11 @@ namespace Rebellion.Gameplay
 
             foreach (
                 IManufacturable unit in planet
-                    .GetChildren<IManufacturable>()
+                    .GetChildren<IManufacturable>(includeDisabled: true)
+                    .Where(unit =>
+                        unit.IsActive()
+                        || unit is Building { BuildingType: BuildingType.Headquarters }
+                    )
                     .Where(BombardmentQueries.IsActiveBombardmentUnit)
                     .ToList()
             )
@@ -695,8 +699,12 @@ namespace Rebellion.Gameplay
                     _game.DeleteNode(unit);
             }
 
-            if (planet.IsHeadquarters)
-                result.HeadquartersDestroyed = true;
+            result.HeadquartersDestroyed =
+                planet.IsHeadquarters
+                || (
+                    string.IsNullOrEmpty(result.DefenderOwnerInstanceID)
+                    && HeadquartersQueries.GetFixedHeadquartersFaction(_game, planet) != null
+                );
 
             _game.NeutralizeDestroyedPlanet(planet);
 

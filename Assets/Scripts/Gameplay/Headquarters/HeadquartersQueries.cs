@@ -24,6 +24,19 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
+        /// Finds the faction whose fixed headquarters is here even while the planet is neutral.
+        /// </summary>
+        /// <param name="game">The current game.</param>
+        /// <param name="planet">The headquarters location to check.</param>
+        /// <returns>The faction assigned to this planet, or null for other planets.</returns>
+        internal static Faction GetFixedHeadquartersFaction(GameRoot game, Planet planet) =>
+            game.GetFactions()
+                .SingleOrDefault(faction =>
+                    !faction.Settings.Headquarters.IsMobile
+                    && faction.HQInstanceID == planet.InstanceID
+                );
+
+        /// <summary>
         /// Includes inactive headquarters because planet transfers also change their ownership.
         /// </summary>
         /// <param name="planet">The planet changing hands.</param>

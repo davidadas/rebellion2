@@ -62,7 +62,8 @@ namespace Rebellion.Gameplay
             if (faction?.Settings?.Headquarters?.IsMobile == true)
             {
                 Building headquarters = _game.GetSceneNodeByInstanceID<Building>(
-                    faction.HeadquartersUnitInstanceID
+                    faction.HeadquartersUnitInstanceID,
+                    includeDisabled: true
                 );
                 return headquarters != null
                     && headquarters.OwnerInstanceID == faction.InstanceID
@@ -153,15 +154,19 @@ namespace Rebellion.Gameplay
         /// Determines whether a faction remains eligible to win by retaining its headquarters.
         /// </summary>
         /// <param name="faction">The faction whose headquarters state is evaluated.</param>
-        /// <returns>True when the faction has not lost and still controls its headquarters.</returns>
+        /// <returns>True while the headquarters exists and no opponent has taken it.</returns>
         private bool HasActiveHeadquarters(Faction faction)
         {
-            return faction is { HasLostHeadquarters: false }
-                && IsHeadquartersOwnedByFaction(faction.InstanceID);
+            if (faction is not { HasLostHeadquarters: false })
+                return false;
+
+            return faction.Settings.Headquarters.IsMobile
+                ? IsHeadquartersOwnedByFaction(faction.InstanceID)
+                : !string.IsNullOrEmpty(faction.HQInstanceID) && !HasLostHeadquarters(faction);
         }
 
         /// <summary>
-        /// Determines whether a configured faction no longer controls its headquarters.
+        /// Checks for capture or destruction. Neutrality alone does not satisfy the fixed capital objective.
         /// </summary>
         /// <param name="faction">The faction whose headquarters state is evaluated.</param>
         /// <returns>True when the faction had a headquarters and has since lost it.</returns>
@@ -172,12 +177,20 @@ namespace Rebellion.Gameplay
             if (faction.HasLostHeadquarters)
                 return true;
 
-            bool isMobile = faction.Settings?.Headquarters?.IsMobile == true;
-            if (isMobile)
+            if (
+                faction.Settings.Headquarters.IsMobile || string.IsNullOrEmpty(faction.HQInstanceID)
+            )
                 return false;
 
-            return !string.IsNullOrEmpty(faction.HQInstanceID)
-                && !IsHeadquartersOwnedByFaction(faction.InstanceID);
+            Planet capital = _game.GetSceneNodeByInstanceID<Planet>(
+                faction.HQInstanceID,
+                includeDisabled: true
+            );
+            return capital?.IsDestroyed != false
+                || (
+                    !string.IsNullOrEmpty(capital.OwnerInstanceID)
+                    && capital.OwnerInstanceID != faction.InstanceID
+                );
         }
     }
 }

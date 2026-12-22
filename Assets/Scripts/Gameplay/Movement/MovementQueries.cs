@@ -1133,6 +1133,28 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
+        /// Tries the previous location first, then friendly planets by proximity to the rejected destination.
+        /// </summary>
+        /// <param name="headquarters">The headquarters in transit.</param>
+        /// <param name="destination">The destination that became unsafe.</param>
+        /// <returns>A safe friendly planet with space for the headquarters, or null.</returns>
+        internal Planet FindHeadquartersDiversion(Building headquarters, Planet destination)
+        {
+            if (
+                GetPreviousLocation(headquarters) is Planet origin
+                && CanUseSafeRelocationDestination(headquarters, origin, destination)
+            )
+                return origin;
+
+            return _game
+                .GetSceneNodesByType<Planet>()
+                .Where(planet => CanUseSafeRelocationDestination(headquarters, planet, destination))
+                .OrderBy(planet => planet.GetRawDistanceTo(destination.GetPosition()))
+                .ThenBy(planet => planet.InstanceID, StringComparer.Ordinal)
+                .FirstOrDefault();
+        }
+
+        /// <summary>
         /// Selects a safe destination for an inbound unit using its relocation priorities.
         /// </summary>
         /// <param name="unit">The unit requiring a new destination.</param>

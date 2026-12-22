@@ -2237,18 +2237,18 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="movable">The arriving unit.</param>
         /// <param name="destinationPlanet">The planet where the unit was lost.</param>
-        /// <param name="blockadingFleet">The fleet responsible for the loss, if any.</param>
+        /// <param name="cause">The blockading fleet or hostile controller, if any.</param>
         /// <returns>The destruction result for the arrival.</returns>
         private GameObjectDestroyedOnArrivalResult DestroyOnArrival(
             IMovable movable,
             Planet destinationPlanet,
-            Fleet blockadingFleet = null
+            IGameEntity cause = null
         )
         {
             GameObjectDestroyedOnArrivalResult destroyed = new()
             {
                 DestroyedObject = movable,
-                DestroyedBy = blockadingFleet,
+                DestroyedBy = cause,
                 Context = destinationPlanet,
                 SourceEventInstanceID = movable.Movement?.SourceEventInstanceID,
                 Tick = _game.CurrentTick,
@@ -2408,9 +2408,13 @@ namespace Rebellion.Gameplay
                 return;
             }
 
+            Faction controller = string.IsNullOrEmpty(destinationPlanet.OwnerInstanceID)
+                ? null
+                : _game.GetFactionByOwnerInstanceID(destinationPlanet.OwnerInstanceID);
             GameObjectDestroyedOnArrivalResult destroyed = DestroyOnArrival(
                 building,
-                destinationPlanet
+                destinationPlanet,
+                controller
             );
             GameLogger.Log(
                 $"Building {movable.GetDisplayName()} destroyed: destination changed sides during transit."

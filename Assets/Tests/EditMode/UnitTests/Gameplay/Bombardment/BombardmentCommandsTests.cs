@@ -784,13 +784,17 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsEmpty(result.Events.OfType<HeadquartersLostResult>());
         }
 
-        [TestCase(false)]
-        [TestCase(true)]
-        public void TryExecute_MobileHeadquarters_OnlyHitsStationaryTrackedBuilding(bool inTransit)
+        [TestCase(false, true)]
+        [TestCase(false, false)]
+        [TestCase(true, true)]
+        public void TryExecute_MobileHeadquarters_OnlyHitsStationaryTrackedBuilding(
+            bool inTransit,
+            bool marker
+        )
         {
             GameRoot game = CreateGame();
             (Planet planet, _) = CreatePlanet(game, "p1", "alliance", energy: 10);
-            planet.IsHeadquarters = true;
+            planet.IsHeadquarters = marker;
             Building decoy = AddBuilding(
                 game,
                 planet,

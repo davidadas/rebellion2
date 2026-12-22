@@ -32,6 +32,27 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
+        public void HasDefeatedEveryOpponent_NeutralFixedHeadquarters_DoesNotSatisfyObjective()
+        {
+            (GameRoot game, _, Faction attacker, Planet headquarters) = BuildScene();
+            game.ChangeOwnership(headquarters, null);
+
+            Assert.IsFalse(new VictoryQueries(game).HasDefeatedEveryOpponent(attacker));
+        }
+
+        [Test]
+        public void HasDefeatedEveryOpponent_OwnNeutralFixedHeadquarters_DoesNotPreventVictory()
+        {
+            (GameRoot game, _, Faction attacker, _) = BuildScene();
+            game.ChangeOwnership(
+                game.GetSceneNodeByInstanceID<Planet>(attacker.HQInstanceID),
+                null
+            );
+
+            Assert.IsTrue(new VictoryQueries(game).HasDefeatedEveryOpponent(attacker));
+        }
+
+        [Test]
         public void HasDefeatedEveryOpponent_CandidateHeadquartersLost_ReturnsFalse()
         {
             (GameRoot game, _, Faction attacker, _) = BuildScene();
@@ -143,6 +164,29 @@ namespace Rebellion.Tests.Gameplay
             bool result = new VictoryQueries(game).HasDefeatedEveryOpponent(attacker);
 
             Assert.IsFalse(result);
+        }
+
+        [Test]
+        public void HasDefeatedEveryOpponent_OwnDisabledMobileHeadquarters_StillEligible()
+        {
+            (GameRoot game, _, Faction attacker, _) = BuildScene();
+            Planet home = game.GetSceneNodeByInstanceID<Planet>(attacker.HQInstanceID);
+            Building headquarters = new()
+            {
+                InstanceID = "mobile-hq",
+                OwnerInstanceID = attacker.InstanceID,
+                BuildingType = BuildingType.Headquarters,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+            };
+            home.EnergyCapacity = 1;
+            game.AttachNode(headquarters, home);
+            attacker.Settings.Headquarters.IsMobile = true;
+            attacker.HeadquartersUnitInstanceID = headquarters.InstanceID;
+            home.IsEnabled = false;
+
+            VictoryQueries queries = new(game);
+            Assert.IsTrue(queries.IsHeadquartersOwnedByFaction(attacker.InstanceID));
+            Assert.IsTrue(queries.HasDefeatedEveryOpponent(attacker));
         }
 
         [Test]

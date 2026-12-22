@@ -142,7 +142,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsNull(neutralized.Attacker);
             Assert.AreEqual(42, neutralized.Tick);
             Assert.AreEqual("event", neutralized.SourceEventInstanceID);
-            Assert.IsTrue(faction.HasLostHeadquarters);
+            Assert.IsFalse(faction.HasLostHeadquarters);
             Assert.IsFalse(headquarters.IsHeadquarters);
         }
 

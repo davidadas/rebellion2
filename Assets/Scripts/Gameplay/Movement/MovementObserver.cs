@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Rebellion.Game;
+using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Results;
 using Rebellion.Game.Units;
@@ -47,6 +48,8 @@ namespace Rebellion.Gameplay
             _subscriptions = new IDisposable[]
             {
                 results.Subscribe<BlockadeChangedResult>(HandleResults),
+                results.Subscribe<PlanetOwnershipChangedResult>(HandleLostDestinations),
+                results.Subscribe<BombardmentResult>(HandleLostDestinations),
                 results.Subscribe<GameObjectDestroyedResult>(HandleResults),
                 results.Subscribe<GameObjectScrappedResult>(HandleResults),
                 results.Subscribe<SceneNodeActivationChangedResult>(HandleResults),
@@ -148,30 +151,74 @@ namespace Rebellion.Gameplay
                 .ToList();
             foreach (IMovable unit in inboundUnits)
             {
-                if (unit is Building)
-                {
-                    DestroyBlockadeInboundUnit(unit, result, reactions);
-                    continue;
-                }
-
-                if (!ShouldAutorouteFromBlockade(unit))
-                    continue;
-
-                ContainerNode destination = _queries.FindBlockadeAutorouteDestination(
-                    unit,
-                    result.Planet
-                );
-                Planet destinationPlanet =
-                    destination as Planet ?? destination?.GetParentOfType<Planet>();
-                if (destinationPlanet == null)
-                {
-                    DestroyBlockadeInboundUnit(unit, result, reactions);
-                    continue;
-                }
-
-                _commands.RedirectMovement(unit, destination, reactions);
+                if (unit is Building || ShouldAutorouteFromBlockade(unit))
+                    RedirectOrDestroyInboundUnit(
+                        unit,
+                        result.Planet,
+                        result.BlockadingFleet,
+                        reactions
+                    );
             }
         }
+
+        /// <summary>
+        /// Diverts inbound headquarters if their destination changes hands or is destroyed.
+        /// </summary>
+        /// <param name="results">The control changes or bombardments.</param>
+        /// <returns>Movement and destruction results for displaced headquarters.</returns>
+        private List<GameResult> HandleLostDestinations(IReadOnlyList<GameResult> results)
+        {
+            List<GameResult> reactions = new();
+            foreach (GameResult result in results)
+            {
+                (Planet planet, Faction cause) = result switch
+                {
+                    PlanetOwnershipChangedResult change
+                        when change.PreviousOwner != change.NewOwner => (
+                        change.Planet,
+                        change.NewOwner
+                    ),
+                    BombardmentResult { PlanetDestroyed: true } strike => (
+                        strike.Planet,
+                        strike.AttackingFaction
+                    ),
+                    _ => (null, null),
+                };
+                if (planet == null)
+                    continue;
+
+                foreach (
+                    Building headquarters in planet.GetChildren<Building>(includeDisabled: true)
+                )
+                {
+                    if (!IsInboundHeadquarters(headquarters))
+                        continue;
+
+                    // At the end of the journey, arrival resolves whether the building can change sides.
+                    if (
+                        !planet.IsDestroyed
+                        && (
+                            headquarters.Movement.IsComplete()
+                            || headquarters.OwnerInstanceID == cause?.InstanceID
+                        )
+                    )
+                        continue;
+
+                    RedirectOrDestroyInboundUnit(headquarters, planet, cause, reactions);
+                }
+            }
+            return reactions;
+        }
+
+        /// <summary>
+        /// Distinguishes a moving headquarters from a facility being delivered by a builder.
+        /// </summary>
+        /// <param name="unit">The inbound unit.</param>
+        /// <returns>True for a completed headquarters with a pending arrival.</returns>
+        private static bool IsInboundHeadquarters(Building unit) =>
+            unit.BuildingType == BuildingType.Headquarters
+            && unit.ManufacturingStatus == ManufacturingStatus.Complete
+            && unit.Movement != null;
 
         /// <summary>
         /// Returns whether an inbound unit must seek another destination.
@@ -190,22 +237,42 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Destroys an inbound unit that cannot enter or route around a blockade.
+        /// Keeps the unfinished journey when a safe diversion exists. A stranded unit is lost.
         /// </summary>
-        /// <param name="unit">The unit to destroy.</param>
-        /// <param name="blockade">The blockade that intercepted the unit.</param>
-        /// <param name="reactions">The collection receiving the destruction fact.</param>
-        private void DestroyBlockadeInboundUnit(
+        /// <param name="unit">The unit in transit.</param>
+        /// <param name="planet">The destination that became unsafe.</param>
+        /// <param name="cause">The blockading fleet, attacker, or new controller, if any.</param>
+        /// <param name="reactions">The resulting movement or destruction.</param>
+        private void RedirectOrDestroyInboundUnit(
             IMovable unit,
-            BlockadeChangedResult blockade,
+            Planet planet,
+            IGameEntity cause,
             ICollection<GameResult> reactions
         )
         {
+            ContainerNode destination = unit switch
+            {
+                Building headquarters
+                    when IsInboundHeadquarters(headquarters)
+                        && !headquarters.Movement.IsComplete() =>
+                    _queries.FindHeadquartersDiversion(headquarters, planet),
+                Building => null,
+                _ => _queries.FindBlockadeAutorouteDestination(unit, planet),
+            };
+            if (
+                destination != null
+                && (destination is Planet || destination.GetParentOfType<Planet>() != null)
+            )
+            {
+                _commands.RedirectMovement(unit, destination, reactions);
+                return;
+            }
+
             GameObjectDestroyedResult destroyed = new()
             {
                 DestroyedObject = unit,
-                DestroyedBy = blockade.BlockadingFleet,
-                Context = blockade.Planet,
+                DestroyedBy = cause,
+                Context = planet,
                 SourceEventInstanceID = unit.Movement?.SourceEventInstanceID,
                 Tick = _game.CurrentTick,
             };
