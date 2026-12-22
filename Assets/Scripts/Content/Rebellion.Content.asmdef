@@ -6,7 +6,6 @@
         "UnityGLTFScripts",
         "Rebellion.Game",
         "Rebellion.SceneGraph",
-        "Rebellion.UserSettings",
         "Rebellion.Util"
     ],
     "autoReferenced": true,
