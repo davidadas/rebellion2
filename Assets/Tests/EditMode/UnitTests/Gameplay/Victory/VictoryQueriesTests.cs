@@ -63,6 +63,25 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsFalse(result);
         }
 
+        [TestCase(true, false)]
+        [TestCase(false, true)]
+        public void HasDefeatedEveryOpponent_OtherMatchups_DoNotFavorMobileHeadquarters(
+            bool bothMobile,
+            bool thirdFaction
+        )
+        {
+            (GameRoot game, Faction defender, Faction attacker, _) = BuildScene();
+            attacker.Settings.Headquarters.IsMobile = true;
+            defender.Settings.Headquarters.IsMobile = bothMobile;
+            attacker.HasLostHeadquarters = true;
+            defender.HasLostHeadquarters = true;
+            if (thirdFaction)
+                game.GetFactions()
+                    .Add(new Faction { InstanceID = "third", HasLostHeadquarters = true });
+
+            Assert.IsFalse(new VictoryQueries(game).HasDefeatedEveryOpponent(attacker));
+        }
+
         [Test]
         public void HasDefeatedEveryOpponent_CandidateHeadquartersNotOwned_ReturnsFalse()
         {

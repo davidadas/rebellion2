@@ -112,7 +112,7 @@ namespace Rebellion.Gameplay
             Faction[] opponents = _game
                 .GetFactions()
                 .Where(faction =>
-                    faction != null && faction != liveDefender && HasActiveHeadquarters(faction)
+                    faction != null && faction != liveDefender && CanStillWin(faction)
                 )
                 .Take(2)
                 .ToArray();
@@ -128,41 +128,65 @@ namespace Rebellion.Gameplay
         public bool HasDefeatedEveryOpponent(Faction candidate)
         {
             Faction liveCandidate = GetFaction(candidate?.InstanceID);
-            if (!HasActiveHeadquarters(liveCandidate))
+            if (!CanStillWin(liveCandidate))
                 return false;
 
             Faction[] opponents = _game
                 .GetFactions()
                 .Where(faction => faction != null && faction != liveCandidate)
                 .ToArray();
-            if (opponents.Length == 0 || opponents.Any(opponent => !HasLostHeadquarters(opponent)))
-                return false;
-
-            if (!IsConquestGame())
-                return true;
-
-            return opponents.All(opponent =>
-                opponent.Settings.ConquestOfficerInstanceIDs.All(officerInstanceID =>
-                    _game.GetSceneNodeByInstanceID<Officer>(officerInstanceID) is Officer officer
-                    && officer.GetOwnerInstanceID() == opponent.InstanceID
-                    && officer.IsCaptured
-                )
-            );
+            return opponents.Length > 0 && opponents.All(ObjectivesMetAgainst);
         }
 
         /// <summary>
-        /// Determines whether a faction remains eligible to win by retaining its headquarters.
+        /// Checks the headquarters objective and any required officer captures for one opponent.
         /// </summary>
-        /// <param name="faction">The faction whose headquarters state is evaluated.</param>
-        /// <returns>True while the headquarters exists and no opponent has taken it.</returns>
-        private bool HasActiveHeadquarters(Faction faction)
+        /// <param name="opponent">The faction being evaluated.</param>
+        /// <returns>True when all victory requirements against this faction have been met.</returns>
+        private bool ObjectivesMetAgainst(Faction opponent) =>
+            HasLostHeadquarters(opponent) && AllRequiredOfficersCaptured(opponent);
+
+        /// <summary>
+        /// Checks the additional leader objectives in a conquest game.
+        /// </summary>
+        /// <param name="faction">The faction whose leaders must be captured.</param>
+        /// <returns>True when no more captures are required.</returns>
+        private bool AllRequiredOfficersCaptured(Faction faction) =>
+            !IsConquestGame()
+            || faction.Settings.ConquestOfficerInstanceIDs.All(officerInstanceID =>
+                _game.GetSceneNodeByInstanceID<Officer>(officerInstanceID) is Officer officer
+                && officer.GetOwnerInstanceID() == faction.InstanceID
+                && officer.IsCaptured
+            );
+
+        /// <summary>
+        /// Determines whether a faction remains eligible to win under the current victory rules.
+        /// </summary>
+        /// <param name="faction">The potential winner.</param>
+        /// <returns>True while the faction can win.</returns>
+        private bool CanStillWin(Faction faction)
         {
-            if (faction is not { HasLostHeadquarters: false })
+            if (faction == null)
                 return false;
 
+            if (!HasLostHeadquarters(faction))
+                return faction.Settings.Headquarters.IsMobile
+                    ? IsHeadquartersOwnedByFaction(faction.InstanceID)
+                    : !string.IsNullOrEmpty(faction.HQInstanceID);
+
+            if (!AllRequiredOfficersCaptured(faction))
+                return true;
+
+            // In the original two-sided matchup the Alliance wins a simultaneous decision.
+            // VictoryCommands retains a winner declared in an earlier batch.
             return faction.Settings.Headquarters.IsMobile
-                ? IsHeadquartersOwnedByFaction(faction.InstanceID)
-                : !string.IsNullOrEmpty(faction.HQInstanceID) && !HasLostHeadquarters(faction);
+                && _game.GetFactions().Count == 2
+                && _game
+                    .GetFactions()
+                    .Any(other =>
+                        other?.Settings.Headquarters.IsMobile == false
+                        && ObjectivesMetAgainst(other)
+                    );
         }
 
         /// <summary>

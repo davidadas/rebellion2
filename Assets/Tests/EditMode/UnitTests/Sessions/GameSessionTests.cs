@@ -3153,8 +3153,46 @@ namespace Rebellion.Tests.Gameplay
             );
         }
 
-        [Test]
-        public void CaptiveCommands_LastConquestOfficerCaptured_RaisesVictoryDeclaredImmediately()
+        [TestCase(true, true)]
+        [TestCase(false, true)]
+        [TestCase(true, false)]
+        [TestCase(false, false)]
+        public void ProcessResults_BothHeadquartersLost_ResolvesTieOrKeepsFirstWinner(
+            bool mobileLostFirst,
+            bool sameBatch
+        )
+        {
+            (Faction empire, _) = ConfigureMobileHeadquartersVictory();
+            Planet capital = _game.GetSceneNodeByInstanceID<Planet>(empire.HQInstanceID);
+            PlanetaryControlCommands control = _session.GetService<PlanetaryControlCommands>();
+            List<VictoryResult> victories = new();
+            _session.Pipeline.VictoryDeclared += victories.Add;
+
+            PlanetOwnershipChangedResult first = mobileLostFirst
+                ? control.TransferPlanet(_planet, empire)
+                : control.TransferPlanet(capital, _faction);
+            if (!sameBatch)
+                _session.Pipeline.ProcessImmediate(new[] { first });
+            PlanetOwnershipChangedResult second = mobileLostFirst
+                ? control.TransferPlanet(capital, _faction)
+                : control.TransferPlanet(_planet, empire);
+            _session.Pipeline.ProcessImmediate(
+                sameBatch ? new[] { first, second } : new[] { second }
+            );
+
+            Assert.IsTrue(_faction.HasLostHeadquarters);
+            Assert.IsTrue(empire.HasLostHeadquarters);
+            Assert.AreSame(
+                mobileLostFirst && !sameBatch ? empire : _faction,
+                victories.Single().Winner
+            );
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void CaptiveCommands_LastConquestOfficerCaptured_RaisesVictoryDeclaredImmediately(
+            bool lostOwnHeadquarters
+        )
         {
             GameRoot game = TestGame.Create(TestConfig.Create());
             game.Summary = new GameSummary { VictoryCondition = GameVictoryCondition.Conquest };
@@ -3169,8 +3207,20 @@ namespace Rebellion.Tests.Gameplay
             game.AttachNode(sector, game.Galaxy);
             game.AttachNode(capturePlanet, sector);
             game.AttachNode(custodyPlanet, sector);
-            attacker.HQInstanceID = custodyPlanet.InstanceID;
-            custodyPlanet.IsHeadquarters = true;
+            if (lostOwnHeadquarters)
+            {
+                attacker.HasLostHeadquarters = true;
+                attacker.Settings.ConquestOfficerInstanceIDs.Add("FREE_LEADER");
+                game.AttachNode(
+                    EntityFactory.CreateOfficer("FREE_LEADER", attacker.InstanceID),
+                    custodyPlanet
+                );
+            }
+            else
+            {
+                attacker.HQInstanceID = custodyPlanet.InstanceID;
+                custodyPlanet.IsHeadquarters = true;
+            }
             Officer leader = EntityFactory.CreateOfficer("LEADER", defender.InstanceID);
             game.AttachNode(leader, capturePlanet);
             GameSession manager = TestGameData.CreateSession(game);
