@@ -1481,6 +1481,7 @@ public sealed class ContentPackEditorProject : IDisposable
         using (BeginEdit("Add unit"))
         {
             ContentPackEditorRecord unit = catalog.AddUnit(identities);
+            InitializeOfficerStatusArtwork(unit);
             if (factionInstanceID != null)
                 SetFieldValues(
                     unit.GetFields().Single(field => field.IsFactionReference),
@@ -2232,7 +2233,36 @@ public sealed class ContentPackEditorProject : IDisposable
             StringComparer.Ordinal
         );
         using (BeginEdit("Duplicate " + source.Name))
-            return source.Catalog.Duplicate(source, identities);
+        {
+            ContentPackEditorRecord copy = source.Catalog.Duplicate(source, identities);
+            InitializeOfficerStatusArtwork(copy);
+            return copy;
+        }
+    }
+
+    /// <summary>
+    /// Copies status artwork from the same officer catalog when a new record lacks it.
+    /// </summary>
+    private void InitializeOfficerStatusArtwork(ContentPackEditorRecord officer)
+    {
+        if (officer.Kind != "Officer")
+            return;
+
+        foreach (string member in new[] { "InjuredImagePath", "CapturedOverlayImagePath" })
+        {
+            ContentPackEditorField field = officer.GetField(member);
+            if (!string.IsNullOrWhiteSpace(field.Value))
+                continue;
+            string value = officer
+                .Catalog.Records.Where(candidate => candidate.Element != officer.Element)
+                .Select(candidate => candidate.Element.Element(member)?.Value)
+                .FirstOrDefault(candidate => !string.IsNullOrWhiteSpace(candidate));
+            if (value != null)
+            {
+                field.SetValue(value);
+                LinkRulesOverride(field.Document);
+            }
+        }
     }
 
     /// <summary>

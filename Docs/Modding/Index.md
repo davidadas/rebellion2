@@ -305,6 +305,11 @@ For capital ships and starfighters, full-size display art can also be framed at 
 on an encyclopedia canvas with the configured unit or faction background.
 Message and encyclopedia images can also supply gameplay cuts.
 
+New officers use configured injured and captured artwork from the same officer catalog.
+Duplicates retain their existing status artwork and fill missing status slots the same way.
+If no artwork is configured, choose it manually. Pack validation warns about missing
+injured or captured artwork and checks that configured images exist.
+
 ### Tactical ship models
 
 The ship's **Model** tab previews the GLB with the same imported materials used in battle.

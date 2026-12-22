@@ -128,6 +128,15 @@ internal static class ContentEditorPackValidator
             )
                 yield return prefix
                     + $"Faction '{faction.InstanceID}' disables every normal mission type.";
+        foreach (Officer officer in data.Officers)
+        {
+            if (string.IsNullOrWhiteSpace(officer.CapturedOverlayImagePath))
+                yield return prefix
+                    + $"Officer '{officer.InstanceID}' has no captured artwork; capture will not be shown on the unit card.";
+            if (string.IsNullOrWhiteSpace(officer.InjuredImagePath))
+                yield return prefix
+                    + $"Officer '{officer.InstanceID}' has no injured artwork; injury will not be shown on the unit card.";
+        }
         foreach (FactionTheme theme in new FactionThemeLibrary(data.FactionThemes).GetAllThemes())
             if (theme.StrategyBookmarkLayout?.GetSlotCount() == 0)
                 yield return prefix

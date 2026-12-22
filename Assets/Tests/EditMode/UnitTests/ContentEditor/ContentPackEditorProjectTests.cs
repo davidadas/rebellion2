@@ -1592,6 +1592,135 @@ namespace Rebellion.Tests.ContentEditor
         }
 
         [Test]
+        public void AddUnit_Officer_UsesCatalogStatusArtworkAndSupportsUndo()
+        {
+            using ContentPackEditorProject project = CreateOfficerStatusArtworkProject();
+            ContentPackEditorCatalog catalog = project
+                .GetCatalogs()
+                .Single(c => c.Name == "Officers");
+
+            ContentPackEditorRecord created = project.AddUnit(catalog);
+
+            Assert.AreEqual("Pack/Images/injured", created.GetField("InjuredImagePath").Value);
+            Assert.AreEqual(
+                "Pack/Images/captured",
+                created.GetField("CapturedOverlayImagePath").Value
+            );
+            Assert.IsTrue(string.IsNullOrEmpty(created.GetField("DisplayImagePath").Value));
+            Assert.IsTrue(project.Undo());
+            Assert.AreEqual(
+                2,
+                project.GetCatalogs().Single(c => c.Name == "Officers").Records.Count
+            );
+            Assert.IsTrue(project.Redo());
+            ContentPackEditorRecord restored = project
+                .GetCatalogs()
+                .Single(c => c.Name == "Officers")
+                .Records.Last();
+            Assert.AreEqual(
+                "Pack/Images/captured",
+                restored.GetField("CapturedOverlayImagePath").Value
+            );
+            Assert.AreEqual("Pack/Images/injured", restored.GetField("InjuredImagePath").Value);
+            ContentPackEditorStorage.Save(project);
+            using ContentPackEditorProject reopened = ContentPackEditorStorage.OpenFolder(
+                project.ContentRootPath,
+                project.PackRootPath
+            );
+            restored = reopened
+                .GetCatalogs()
+                .Single(c => c.Name == "Officers")
+                .Records.Single(record => record.ID == created.ID);
+            Assert.AreEqual(
+                "Pack/Images/captured",
+                restored.GetField("CapturedOverlayImagePath").Value
+            );
+            Assert.AreEqual("Pack/Images/injured", restored.GetField("InjuredImagePath").Value);
+        }
+
+        [Test]
+        public void DuplicateRecord_Officer_PreservesAuthoredArtworkAndFillsMissingStatus()
+        {
+            using ContentPackEditorProject project = CreateOfficerStatusArtworkProject();
+            ContentPackEditorCatalog catalog = project
+                .GetCatalogs()
+                .Single(c => c.Name == "Officers");
+            ContentPackEditorRecord source = catalog.Records.Single(record => record.ID == "two");
+
+            ContentPackEditorRecord copy = project.DuplicateRecord(source);
+
+            Assert.AreEqual("Pack/Images/custom-injured", copy.GetField("InjuredImagePath").Value);
+            Assert.AreEqual(
+                "Pack/Images/captured",
+                copy.GetField("CapturedOverlayImagePath").Value
+            );
+            Assert.IsTrue(string.IsNullOrEmpty(source.GetField("CapturedOverlayImagePath").Value));
+            Assert.IsTrue(project.Undo());
+            Assert.AreEqual(
+                2,
+                project.GetCatalogs().Single(c => c.Name == "Officers").Records.Count
+            );
+            Assert.IsTrue(project.Redo());
+            copy = project.GetCatalogs().Single(c => c.Name == "Officers").Records.Last();
+            Assert.AreEqual(
+                "Pack/Images/captured",
+                copy.GetField("CapturedOverlayImagePath").Value
+            );
+            Assert.AreEqual("Pack/Images/custom-injured", copy.GetField("InjuredImagePath").Value);
+            ContentPackEditorStorage.Save(project);
+            using ContentPackEditorProject reopened = ContentPackEditorStorage.OpenFolder(
+                project.ContentRootPath,
+                project.PackRootPath
+            );
+            string copyID = copy.ID;
+            copy = reopened
+                .GetCatalogs()
+                .Single(c => c.Name == "Officers")
+                .Records.Single(record => record.ID == copyID);
+            Assert.AreEqual(
+                "Pack/Images/captured",
+                copy.GetField("CapturedOverlayImagePath").Value
+            );
+            Assert.AreEqual("Pack/Images/custom-injured", copy.GetField("InjuredImagePath").Value);
+        }
+
+        [Test]
+        public void DuplicateRecord_Officer_PreservesBothExistingStatusImages()
+        {
+            using ContentPackEditorProject project = CreateOfficerStatusArtworkProject();
+            ContentPackEditorRecord source = project
+                .GetCatalogs()
+                .Single(c => c.Name == "Officers")
+                .Records.Single(record => record.ID == "one");
+
+            ContentPackEditorRecord copy = project.DuplicateRecord(source);
+
+            Assert.AreEqual("Pack/Images/injured", copy.GetField("InjuredImagePath").Value);
+            Assert.AreEqual(
+                "Pack/Images/captured",
+                copy.GetField("CapturedOverlayImagePath").Value
+            );
+        }
+
+        private ContentPackEditorProject CreateOfficerStatusArtworkProject()
+        {
+            WriteFixtureFile(
+                "Data/officers.xml",
+                "<Officers><Officer><TypeID>one</TypeID><InstanceID>ONE</InstanceID>"
+                    + "<InjuredImagePath>Pack/Images/injured</InjuredImagePath>"
+                    + "<CapturedOverlayImagePath>Pack/Images/captured</CapturedOverlayImagePath>"
+                    + "</Officer><Officer><TypeID>two</TypeID><InstanceID>TWO</InstanceID>"
+                    + "<InjuredImagePath>Pack/Images/custom-injured</InjuredImagePath>"
+                    + "<CapturedOverlayImagePath /></Officer></Officers>"
+            );
+            UpdateBaseFactionDefinition(faction => faction.OfficersPath = "Data/officers.xml");
+            WriteFixtureFile("Images/injured.png", "fixture");
+            WriteFixtureFile("Images/captured.png", "fixture");
+            WriteFixtureFile("Images/custom-injured.png", "fixture");
+            return CreateWorkingProject();
+        }
+
+        [Test]
         public void DuplicateRecord_Faction_RejectsAnUnregisteredClone()
         {
             ContentPackEditorProject project = CreateWorkingProject();

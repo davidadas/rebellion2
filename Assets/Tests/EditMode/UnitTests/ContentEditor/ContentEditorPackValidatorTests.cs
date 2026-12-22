@@ -740,6 +740,30 @@ namespace Rebellion.Tests.ContentEditor
             );
         }
 
+        [Test]
+        public async Task ValidateAsync_OfficerWithoutStatusArtwork_ReturnsWarningsAsync()
+        {
+            using ContentPackEditorProject project = CreateLoadableProject();
+            ContentPackEditorRecord officer = Records(project)
+                .First(item =>
+                    item.Kind == "Officer"
+                    && item.Element.Element("InstanceID")?.Value == "MON_MOTHMA"
+                );
+            project.SetField(officer.GetField("CapturedOverlayImagePath"), "");
+            project.SetField(officer.GetField("InjuredImagePath"), "");
+            ContentPackEditorStorage.Save(project);
+
+            IReadOnlyList<string> warnings = await ContentEditorPackValidator.ValidateAsync(
+                project
+            );
+
+            Assert.That(
+                warnings,
+                Has.Some.Contains("Officer 'MON_MOTHMA' has no captured artwork")
+            );
+            Assert.That(warnings, Has.Some.Contains("Officer 'MON_MOTHMA' has no injured artwork"));
+        }
+
         [TestCase("BDFA01", true)]
         [TestCase("BDHQ01", false)]
         public async Task ValidateAsync_EmptyManufacturingFactions_WarnsForOrdinaryBuildingsOnlyAsync(
