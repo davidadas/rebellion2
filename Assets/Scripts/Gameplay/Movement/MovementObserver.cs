@@ -150,7 +150,7 @@ namespace Rebellion.Gameplay
             {
                 if (unit is Building)
                 {
-                    DestroyBlockadeInboundUnit(unit, result.Planet, reactions);
+                    DestroyBlockadeInboundUnit(unit, result, reactions);
                     continue;
                 }
 
@@ -165,7 +165,7 @@ namespace Rebellion.Gameplay
                     destination as Planet ?? destination?.GetParentOfType<Planet>();
                 if (destinationPlanet == null)
                 {
-                    DestroyBlockadeInboundUnit(unit, result.Planet, reactions);
+                    DestroyBlockadeInboundUnit(unit, result, reactions);
                     continue;
                 }
 
@@ -193,23 +193,24 @@ namespace Rebellion.Gameplay
         /// Destroys an inbound unit that cannot enter or route around a blockade.
         /// </summary>
         /// <param name="unit">The unit to destroy.</param>
-        /// <param name="planet">The blockaded destination.</param>
+        /// <param name="blockade">The blockade that intercepted the unit.</param>
         /// <param name="reactions">The collection receiving the destruction fact.</param>
         private void DestroyBlockadeInboundUnit(
             IMovable unit,
-            Planet planet,
+            BlockadeChangedResult blockade,
             ICollection<GameResult> reactions
         )
         {
+            GameObjectDestroyedResult destroyed = new()
+            {
+                DestroyedObject = unit,
+                DestroyedBy = blockade.BlockadingFleet,
+                Context = blockade.Planet,
+                SourceEventInstanceID = unit.Movement?.SourceEventInstanceID,
+                Tick = _game.CurrentTick,
+            };
             _game.DeleteNode(unit);
-            reactions.Add(
-                new GameObjectDestroyedResult
-                {
-                    DestroyedObject = unit,
-                    Context = planet,
-                    Tick = _game.CurrentTick,
-                }
-            );
+            reactions.Add(destroyed);
         }
 
         /// <summary>

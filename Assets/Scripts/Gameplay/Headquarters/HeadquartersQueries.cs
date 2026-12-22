@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using Rebellion.Game;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
@@ -7,7 +8,7 @@ using Rebellion.Game.Units;
 namespace Rebellion.Gameplay
 {
     /// <summary>
-    /// Evaluates headquarters movement eligibility without changing the game graph.
+    /// Resolves headquarters locations and movement eligibility without changing the game graph.
     /// </summary>
     public sealed class HeadquartersQueries
     {
@@ -21,6 +22,19 @@ namespace Rebellion.Gameplay
         {
             _game = game ?? throw new ArgumentNullException(nameof(game));
         }
+
+        /// <summary>
+        /// Includes inactive headquarters because planet transfers also change their ownership.
+        /// </summary>
+        /// <param name="planet">The planet changing hands.</param>
+        /// <returns>The stationary headquarters at this point in the transfer.</returns>
+        internal static Building[] GetStationaryHeadquarters(Planet planet) =>
+            planet
+                .GetChildren<Building>(includeDisabled: true)
+                .Where(building =>
+                    building.BuildingType == BuildingType.Headquarters && building.Movement == null
+                )
+                .ToArray();
 
         /// <summary>
         /// Determines whether a headquarters building may relocate to a friendly planet.

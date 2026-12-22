@@ -784,6 +784,48 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsEmpty(result.Events.OfType<HeadquartersLostResult>());
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void TryExecute_MobileHeadquarters_OnlyHitsStationaryTrackedBuilding(bool inTransit)
+        {
+            GameRoot game = CreateGame();
+            (Planet planet, _) = CreatePlanet(game, "p1", "alliance", energy: 10);
+            planet.IsHeadquarters = true;
+            Building decoy = AddBuilding(
+                game,
+                planet,
+                "decoy",
+                "alliance",
+                BuildingType.Headquarters
+            );
+            Building headquarters = AddBuilding(
+                game,
+                planet,
+                "hq",
+                "alliance",
+                BuildingType.Headquarters
+            );
+            var defender = game.GetFactionByOwnerInstanceID("alliance");
+            defender.Settings.Headquarters.IsMobile = true;
+            defender.HQInstanceID = planet.InstanceID;
+            defender.HeadquartersUnitInstanceID = headquarters.InstanceID;
+            if (inTransit)
+                headquarters.Movement = TestMovement.Create(transitTicks: 10, ticksElapsed: 1);
+            Fleet fleet = AddBombardmentFleet(game, planet, "empire", bombardment: 3);
+
+            BombardmentResult result = MakeBombardment(game, new MaximumRNG())
+                .TryExecute(new[] { fleet }, planet, BombardmentType.Military);
+
+            Assert.AreEqual(!inTransit, result.HeadquartersDestroyed);
+            Assert.AreEqual(inTransit ? 0 : 1, result.SuccessfulStrikes);
+            Assert.AreSame(decoy, game.GetSceneNodeByInstanceID<Building>(decoy.InstanceID));
+            Assert.AreSame(
+                inTransit ? headquarters : null,
+                game.GetSceneNodeByInstanceID<Building>(headquarters.InstanceID)
+            );
+            Assert.IsFalse(defender.HasLostHeadquarters);
+        }
+
         [Test]
         public void TryExecute_EmpireHeadquarters_IsNotAMilitaryTarget()
         {

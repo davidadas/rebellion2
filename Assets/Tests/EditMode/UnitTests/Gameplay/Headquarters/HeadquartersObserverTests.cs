@@ -184,7 +184,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void HandleResults_MobileHeadquartersBombarded_ReturnsNoLoss()
+        public void HandleResults_MobileHeadquartersMarkerHitWithoutBuilding_ReturnsNoLoss()
         {
             (GameRoot game, Faction faction, Planet headquarters, _, _) = CreateGame(
                 isMobile: true

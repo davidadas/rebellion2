@@ -817,7 +817,7 @@ namespace Rebellion.Tests.Gameplay
             scene.game.AttachNode(building, scene.blockadedDestination);
             scene.movement.RequestMove(building, scene.blockadedDestination, scene.origin);
 
-            AddBlockadingFleet(scene.game, scene.blockadedDestination);
+            (Fleet blockader, _) = AddBlockadingFleet(scene.game, scene.blockadedDestination);
             List<GameResult> results = ProcessBlockadeStart(
                 scene.game,
                 scene.blockade,
@@ -829,6 +829,8 @@ namespace Rebellion.Tests.Gameplay
                 .OfType<GameObjectDestroyedResult>()
                 .Single();
             Assert.AreSame(building, destroyed.DestroyedObject);
+            Assert.AreSame(blockader, destroyed.DestroyedBy);
+            Assert.IsNull(destroyed.SourceEventInstanceID);
             Assert.AreSame(scene.blockadedDestination, destroyed.Context);
         }
 
