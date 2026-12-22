@@ -128,6 +128,7 @@ namespace Rebellion.Tests.Gameplay
                         Planet = headquarters,
                         PreviousOwner = faction,
                         Tick = 12,
+                        SourceEventInstanceID = "event",
                     },
                 }
             );
@@ -139,6 +140,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreSame(faction, neutralized.Defender);
             Assert.IsNull(neutralized.Attacker);
             Assert.AreEqual(42, neutralized.Tick);
+            Assert.AreEqual("event", neutralized.SourceEventInstanceID);
             Assert.IsTrue(faction.HasLostHeadquarters);
             Assert.IsFalse(headquarters.IsHeadquarters);
         }
@@ -162,6 +164,7 @@ namespace Rebellion.Tests.Gameplay
                         DefenderOwnerInstanceID = faction.InstanceID,
                         HeadquartersDestroyed = true,
                         Tick = 12,
+                        SourceEventInstanceID = "event",
                     },
                 }
             );
@@ -173,6 +176,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreSame(faction, destroyed.Defender);
             Assert.AreSame(attacker, destroyed.Attacker);
             Assert.AreEqual(12, destroyed.Tick);
+            Assert.AreEqual("event", destroyed.SourceEventInstanceID);
             Assert.IsTrue(faction.HasLostHeadquarters);
             Assert.IsNull(faction.HQInstanceID);
             Assert.IsFalse(headquarters.IsHeadquarters);
@@ -512,6 +516,7 @@ namespace Rebellion.Tests.Gameplay
                         ScrappedObject = headquarters,
                         Context = origin,
                         Tick = 12,
+                        SourceEventInstanceID = "event",
                     },
                 }
             );
@@ -521,6 +526,7 @@ namespace Rebellion.Tests.Gameplay
                 .Single();
             Assert.AreSame(headquarters, destroyed.Headquarters);
             Assert.AreSame(faction, destroyed.Defender);
+            Assert.AreEqual("event", destroyed.SourceEventInstanceID);
             Assert.IsTrue(faction.HasLostHeadquarters);
             Assert.IsNull(faction.HQInstanceID);
         }

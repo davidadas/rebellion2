@@ -3294,6 +3294,39 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             Assert.AreEqual(1, _game.EventRuntime.GetState(gameEvent.InstanceID).ActivationCount);
         }
 
+        [Test]
+        public void ProcessTriggeredEvents_HeadquartersLostResult_ActivatesMatchingEvent()
+        {
+            GameEvent gameEvent = new GameEvent
+            {
+                InstanceID = "HEADQUARTERS_DESTROYED",
+                MaximumActivations = 1,
+                Triggers = new List<GameTrigger>
+                {
+                    new HeadquartersLostTrigger
+                    {
+                        Outcome = HeadquartersLossOutcome.Destroyed,
+                        SourceEventInstanceID = "SABOTAGE_EVENT",
+                    },
+                },
+                Actions = new List<GameAction>
+                {
+                    new SetEventVariableAction { Key = "headquarters.destroyed", Operand = 1 },
+                },
+            };
+            _game.GetEventPool().Add(gameEvent);
+
+            _system.ProcessTriggeredEvents(
+                new[]
+                {
+                    new HeadquartersDestroyedResult { SourceEventInstanceID = "SABOTAGE_EVENT" },
+                }
+            );
+
+            Assert.AreEqual(1, _game.EventRuntime.GetVariable("headquarters.destroyed"));
+            Assert.AreEqual(1, _game.EventRuntime.GetState(gameEvent.InstanceID).ActivationCount);
+        }
+
         [TestCase("LUKE_ENCOUNTERS_VADER", "LUKE_SKYWALKER", "DARTH_VADER", false, 63)]
         [TestCase("LUKE_ENCOUNTERS_VADER", "LUKE_SKYWALKER", "DARTH_VADER", true, 63)]
         [TestCase("LUKE_ENCOUNTERS_PALPATINE", "LUKE_SKYWALKER", "EMPEROR_PALPATINE", false, 56)]

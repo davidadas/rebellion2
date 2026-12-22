@@ -199,7 +199,8 @@ namespace Rebellion.Gameplay
                     result?.ScrappedObject as Building,
                     result?.Context as Planet,
                     null,
-                    result?.Tick ?? _game.CurrentTick
+                    result?.Tick ?? _game.CurrentTick,
+                    result?.SourceEventInstanceID
                 );
                 if (destroyed != null)
                     reactions.Add(destroyed);
@@ -270,7 +271,8 @@ namespace Rebellion.Gameplay
                 result?.DestroyedObject as Building,
                 result?.Context as Planet,
                 attacker,
-                result?.Tick ?? _game.CurrentTick
+                result?.Tick ?? _game.CurrentTick,
+                result?.SourceEventInstanceID
             );
         }
 
@@ -308,6 +310,7 @@ namespace Rebellion.Gameplay
                 Defender = defender,
                 Attacker = result.AttackingFaction,
                 Tick = result.Tick,
+                SourceEventInstanceID = result.SourceEventInstanceID,
             };
         }
 
@@ -318,12 +321,14 @@ namespace Rebellion.Gameplay
         /// <param name="planet">The removal location, when available.</param>
         /// <param name="attacker">The responsible opposing faction, when available.</param>
         /// <param name="tick">The tick on which the removal occurred.</param>
+        /// <param name="sourceEventInstanceID">The authored event responsible for the removal, when available.</param>
         /// <returns>The headquarters destruction result, or null when the building was not an active headquarters.</returns>
         private HeadquartersDestroyedResult ApplyRemoval(
             Building headquarters,
             Planet planet,
             Faction attacker,
-            int tick
+            int tick,
+            string sourceEventInstanceID
         )
         {
             Faction owner = FindHeadquartersFaction(headquarters);
@@ -339,6 +344,7 @@ namespace Rebellion.Gameplay
                 Defender = owner,
                 Attacker = attacker,
                 Tick = tick,
+                SourceEventInstanceID = sourceEventInstanceID,
             };
         }
 
@@ -369,6 +375,7 @@ namespace Rebellion.Gameplay
                 Defender = result.PreviousOwner,
                 Attacker = result.NewOwner,
                 Tick = result.Tick,
+                SourceEventInstanceID = result.SourceEventInstanceID,
             };
         }
 
@@ -443,7 +450,8 @@ namespace Rebellion.Gameplay
             HeadquartersLostResult loss = UpdateFixedHeadquartersMarker(
                 planet,
                 previousOwner,
-                newOwner
+                newOwner,
+                result?.SourceEventInstanceID
             );
             if (loss != null)
                 reactions.Add(loss);
@@ -469,7 +477,8 @@ namespace Rebellion.Gameplay
                     headquarters,
                     planet,
                     newOwner,
-                    result.Tick
+                    result.Tick,
+                    result.SourceEventInstanceID
                 );
                 _game.DeleteNode(headquarters);
                 reactions.Add(destroyed);
@@ -482,11 +491,13 @@ namespace Rebellion.Gameplay
         /// <param name="planet">The planet whose ownership changed.</param>
         /// <param name="previousOwner">The previous controller.</param>
         /// <param name="newOwner">The new controller, or null.</param>
+        /// <param name="sourceEventInstanceID">The authored event responsible for the ownership change, when available.</param>
         /// <returns>A headquarters-loss result for a takeover or neutralization, or null.</returns>
         private HeadquartersLostResult UpdateFixedHeadquartersMarker(
             Planet planet,
             Faction previousOwner,
-            Faction newOwner
+            Faction newOwner,
+            string sourceEventInstanceID
         )
         {
             if (planet == null)
@@ -513,6 +524,7 @@ namespace Rebellion.Gameplay
                     Planet = planet,
                     Defender = headquartersFaction,
                     Tick = _game.CurrentTick,
+                    SourceEventInstanceID = sourceEventInstanceID,
                 };
             }
 
@@ -522,6 +534,7 @@ namespace Rebellion.Gameplay
                 Defender = headquartersFaction,
                 Attacker = newOwner,
                 Tick = _game.CurrentTick,
+                SourceEventInstanceID = sourceEventInstanceID,
             };
         }
     }
