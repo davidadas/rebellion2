@@ -248,7 +248,9 @@ internal static class ContentEditorPackValidator
             yield return ContentPackLoader.OpenFolder(
                 project.ContentRootPath,
                 project.ProjectRootPath,
-                scenario
+                scenario,
+                project.Definition.ID,
+                project.Definition.Version
             );
     }
 

@@ -443,6 +443,69 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Windows
             AssertEnemyFleetUnitDropOpensMission(target);
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ExecuteItemDrop_CapturedFriendlyOfficer_OpensRescueMission(bool aboardShip)
+        {
+            Officer captive = EntityFactory.CreateOfficer("captive", _playerFactionId);
+            captive.DisplayName = "Captured Officer";
+            captive.IsCaptured = true;
+            captive.CaptorInstanceID = _opponentFactionId;
+            ISceneNode destination = _missionTarget.Planet;
+            if (aboardShip)
+            {
+                var fleet = new Rebellion.Game.Units.Fleet(_opponentFactionId, "captor-fleet")
+                {
+                    InstanceID = "captor-fleet",
+                };
+                var ship = new CapitalShip
+                {
+                    InstanceID = "captor-ship",
+                    OwnerInstanceID = _opponentFactionId,
+                    ManufacturingStatus = ManufacturingStatus.Complete,
+                };
+                _game.AttachNode(fleet, _missionTarget.Planet);
+                _game.AttachNode(ship, fleet);
+                destination = ship;
+            }
+            _game.AttachNode(captive, destination);
+            var target = new StrategyMissionTarget(_missionTarget, captive);
+            var selection = new ISceneNode[] { _officer };
+            Assert.IsTrue(_missionCreateController.CanOpen(target, selection, _playerFactionId));
+
+            _controller.ExecuteItemDrop(_sourceWindow, target, selection);
+
+            UIWindow window = _windowManager.Windows.Single();
+            Assert.IsTrue(window.Modal);
+            Assert.IsTrue(
+                _windowManager.TryGetWindowView(window, out MissionCreateWindowView missionView)
+            );
+            Assert.AreEqual("MissionCreateWindow-Captured Officer", missionView.name);
+            Assert.IsNull(_officer.Movement);
+            Assert.AreSame(destination, captive.GetParent());
+            Assert.IsTrue(_missionCreateController.TrySubmitActiveWindow());
+            RescueMission mission = _game.GetSceneNodesByType<RescueMission>().Single();
+            Assert.AreEqual(captive.InstanceID, mission.TargetOfficerInstanceID);
+            CollectionAssert.Contains(mission.GetMainParticipants(), _officer);
+        }
+
+        [Test]
+        public void ExecuteItemDrop_FreeFriendlyOfficer_ExecutesMove()
+        {
+            Officer target = EntityFactory.CreateOfficer("friendly", _playerFactionId);
+            _game.AttachNode(target, _destination.Planet);
+
+            _controller.ExecuteItemDrop(
+                _sourceWindow,
+                new StrategyMissionTarget(_destination, target),
+                new ISceneNode[] { _officer }
+            );
+
+            Assert.IsEmpty(_windowManager.Windows);
+            Assert.AreSame(_destination.Planet, _officer.GetParent());
+            Assert.IsNotNull(_officer.Movement);
+        }
+
         [Test]
         public void TryHandleSourceDragPointerUp_EnemyOfficerOnActiveMission_OpensMissionCreateWindow()
         {
