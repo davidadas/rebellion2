@@ -5,6 +5,7 @@ using Rebellion.Game;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Results;
+using Rebellion.Game.Scripting;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 
@@ -531,6 +532,34 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsNull(faction.HQInstanceID);
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void HandleResults_ScriptedDestruction_UsesHeadquartersPlanet(
+            bool specifyOtherPlanet
+        )
+        {
+            (GameRoot game, _, Planet origin, Planet destination, Building headquarters) =
+                CreateGame(isMobile: true);
+            Planet context = specifyOtherPlanet ? destination : null;
+            DestroyUnitsAction action = new DestroyUnitsAction
+            {
+                PlanetInstanceID = context?.InstanceID,
+                Selectors = { new SelectBuildings { InstanceID = headquarters.InstanceID } },
+            };
+            GameObjectDestroyedResult destruction = action
+                .Execute(game)
+                .OfType<GameObjectDestroyedResult>()
+                .Single();
+
+            HeadquartersDestroyedResult loss = new HeadquartersObserver(game)
+                .HandleResults(new[] { destruction })
+                .OfType<HeadquartersDestroyedResult>()
+                .Single();
+
+            Assert.AreSame(origin, loss.Planet);
+            Assert.AreSame(context, destruction.Context);
+        }
+
         [Test]
         public void HandleResults_HeadquartersDestroyedAtOtherHeadquarters_PreservesOtherMarker()
         {
@@ -547,7 +576,7 @@ namespace Rebellion.Tests.Gameplay
             faction.HQInstanceID = null;
             headquarters.Movement = TestMovement.Create(transitTicks: 10, ticksElapsed: 10);
 
-            new HeadquartersObserver(game).HandleResults(
+            List<GameResult> results = new HeadquartersObserver(game).HandleResults(
                 new[]
                 {
                     new GameObjectDestroyedResult
@@ -558,6 +587,10 @@ namespace Rebellion.Tests.Gameplay
                 }
             );
 
+            Assert.AreSame(
+                destination,
+                results.OfType<HeadquartersDestroyedResult>().Single().Planet
+            );
             Assert.IsTrue(faction.HasLostHeadquarters);
             Assert.IsTrue(destination.IsHeadquarters);
             Assert.AreEqual(destination.InstanceID, otherFaction.HQInstanceID);

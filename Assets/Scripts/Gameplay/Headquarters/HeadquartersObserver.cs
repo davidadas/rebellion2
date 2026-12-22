@@ -269,7 +269,7 @@ namespace Rebellion.Gameplay
                 : null;
             return ApplyRemoval(
                 result?.DestroyedObject as Building,
-                result?.Context as Planet,
+                result?.Location ?? result?.Context as Planet,
                 attacker,
                 result?.Tick ?? _game.CurrentTick,
                 result?.SourceEventInstanceID
