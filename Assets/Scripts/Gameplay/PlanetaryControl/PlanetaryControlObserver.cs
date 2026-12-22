@@ -76,6 +76,7 @@ namespace Rebellion.Gameplay
                 results.Subscribe<PlanetGarrisonChangedResult>(HandleResults),
                 results.Subscribe<PopularSupportShiftResult>(HandleResults),
                 results.Subscribe<PlanetOwnershipChangedResult>(HandleResults),
+                results.Subscribe<HeadquartersCapturedResult>(HandleResults),
                 results.Observe<GameResult>(CompleteBombardmentResults),
             };
         }
@@ -249,6 +250,52 @@ namespace Rebellion.Gameplay
 
             foreach (PlanetOwnershipChangedResult result in results)
                 reactions.AddRange(ApplyOwnershipReaction(result));
+
+            return reactions;
+        }
+
+        /// <summary>
+        /// Requests sector support for the capture of a fixed headquarters.
+        /// </summary>
+        /// <param name="results">The headquarters captures.</param>
+        /// <returns>Support shifts for populated systems in each captured headquarters sector.</returns>
+        public List<GameResult> HandleResults(IReadOnlyList<HeadquartersCapturedResult> results)
+        {
+            List<GameResult> reactions = new List<GameResult>();
+            if (results == null)
+                return reactions;
+
+            foreach (HeadquartersCapturedResult result in results)
+            {
+                HeadquartersSettings headquarters = result?.Defender?.Settings?.Headquarters;
+                PlanetSector sector = result?.Planet?.GetParentOfType<PlanetSector>();
+                if (
+                    headquarters == null
+                    || headquarters.IsMobile
+                    || headquarters.CaptureSectorSupportShift == 0
+                    || result.Attacker == null
+                    || result.Attacker == result.Defender
+                    || sector == null
+                )
+                    continue;
+
+                foreach (
+                    Planet planet in sector
+                        .GetChildren<Planet>()
+                        .Where(planet => planet.IsPopulated())
+                )
+                {
+                    reactions.Add(
+                        new PopularSupportShiftResult
+                        {
+                            Planet = planet,
+                            Faction = result.Attacker,
+                            Shift = headquarters.CaptureSectorSupportShift,
+                            Tick = result.Tick,
+                        }
+                    );
+                }
+            }
 
             return reactions;
         }

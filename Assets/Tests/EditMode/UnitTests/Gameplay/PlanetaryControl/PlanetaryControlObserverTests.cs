@@ -97,6 +97,123 @@ namespace Rebellion.Tests.Gameplay
             );
         }
 
+        [TestCase(false, 65)]
+        [TestCase(true, 57)]
+        public void FixedHeadquartersCapture_ShiftsOnlyPopulatedSystemsInItsSector(
+            bool suppression,
+            int expectedSupport
+        )
+        {
+            _game.Config.SupportShift.WeakSupportPenaltyDivisor = 2;
+            _game.Config.SupportShift.OwnershipTransferThreshold = 60;
+            _game.Config.SupportShift.ControlChangeSupportShift = 0;
+            _game.CurrentTick = 10;
+            _empire.HQInstanceID = _empirePlanet.InstanceID;
+            _empire.Settings.Headquarters.IsMobile = false;
+            _game.ChangeOwnership(_targetPlanet, _empire.InstanceID);
+            _targetPlanet.SetPopularSupport(_rebels.InstanceID, 50);
+            _targetPlanet.SetPopularSupport(_empire.InstanceID, 50);
+            _empirePlanet.SetPopularSupport(_rebels.InstanceID, 80);
+            _empirePlanet.SetPopularSupport(_empire.InstanceID, 20);
+
+            PlanetSector sector = _targetPlanet.GetParentOfType<PlanetSector>();
+            Planet unpopulated = new Planet { InstanceID = "unpopulated" };
+            Planet destroyed = new Planet
+            {
+                InstanceID = "destroyed",
+                IsColonized = true,
+                IsDestroyed = true,
+            };
+            _game.AttachNode(unpopulated, sector);
+            _game.AttachNode(destroyed, sector);
+            PlanetSector otherSector = new PlanetSector { InstanceID = "other-sector" };
+            _game.AttachNode(otherSector, _game.Galaxy);
+            Planet remote = new Planet { InstanceID = "remote", IsColonized = true };
+            _game.AttachNode(remote, otherSector);
+            remote.SetPopularSupport(_rebels.InstanceID, 50);
+            remote.SetPopularSupport(_empire.InstanceID, 50);
+
+            if (suppression)
+            {
+                Fleet fleet = new Fleet { OwnerInstanceID = _empire.InstanceID };
+                _game.AttachNode(fleet, _empirePlanet);
+                _game.AttachNode(
+                    new CapitalShip
+                    {
+                        OwnerInstanceID = _empire.InstanceID,
+                        SectorSuppression = 2,
+                        ManufacturingStatus = ManufacturingStatus.Complete,
+                        MaxHullStrength = 100,
+                        CurrentHullStrength = 100,
+                    },
+                    fleet
+                );
+            }
+
+            GameResultBus bus = new GameResultBus();
+            using HeadquartersObserver headquartersObserver = new HeadquartersObserver(_game);
+            headquartersObserver.Connect(bus);
+            _observer.Connect(bus);
+            _game.ChangeOwnership(_empirePlanet, _rebels.InstanceID);
+            List<GameResult> results = bus.Publish(
+                new PlanetOwnershipChangedResult
+                {
+                    Planet = _empirePlanet,
+                    PreviousOwner = _empire,
+                    NewOwner = _rebels,
+                    Tick = 10,
+                }
+            );
+
+            Assert.AreEqual(expectedSupport, _targetPlanet.GetPopularSupport(_rebels.InstanceID));
+            Assert.AreEqual(50, remote.GetPopularSupport(_rebels.InstanceID));
+            Assert.AreEqual(2, results.OfType<PopularSupportShiftResult>().Count());
+            Assert.IsTrue(
+                results
+                    .OfType<PopularSupportShiftResult>()
+                    .All(result => result.Faction == _rebels && result.Tick == 10)
+            );
+            Assert.IsFalse(
+                results
+                    .OfType<PopularSupportShiftResult>()
+                    .Any(result =>
+                        result.Planet == remote
+                        || result.Planet == unpopulated
+                        || result.Planet == destroyed
+                    )
+            );
+            Assert.AreEqual(suppression ? null : _rebels.InstanceID, _targetPlanet.OwnerInstanceID);
+            _observer.Dispose();
+        }
+
+        [Test]
+        public void HeadquartersCapture_MobileOrDisabled_DoesNotRequestSectorSupport()
+        {
+            HeadquartersCapturedResult capture = new HeadquartersCapturedResult
+            {
+                Planet = _empirePlanet,
+                Defender = _empire,
+                Attacker = _rebels,
+            };
+            _empire.Settings.Headquarters.IsMobile = true;
+            Assert.IsEmpty(_observer.HandleResults(new[] { capture }));
+
+            _empire.Settings.Headquarters.IsMobile = false;
+            _empire.Settings.Headquarters.CaptureSectorSupportShift = 17;
+            Assert.AreEqual(
+                17,
+                _empire.Settings.CreateCopy().Headquarters.CaptureSectorSupportShift
+            );
+            Assert.IsTrue(
+                _observer
+                    .HandleResults(new[] { capture })
+                    .OfType<PopularSupportShiftResult>()
+                    .All(result => result.Shift == 17)
+            );
+            _empire.Settings.Headquarters.CaptureSectorSupportShift = 0;
+            Assert.IsEmpty(_observer.HandleResults(new[] { capture }));
+        }
+
         [Test]
         public void HandleResults_SequentialSupportTransfers_PreservesResultOrderAndTicks()
         {

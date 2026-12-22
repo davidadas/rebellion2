@@ -3,6 +3,11 @@
 Rebellion 2 loads modded art, audio, video, configuration, and game data from loose files. Most
 content can therefore be changed without rebuilding the game.
 
+When a fixed faction headquarters is captured, the captor gains 15 popular support at each
+populated system in that sector by default. Normal sector suppression and planetary control
+rules apply. Set `Settings/Headquarters/CaptureSectorSupportShift` in the defending faction's
+data to change the amount or to `0` to disable it. Mobile headquarters are unaffected.
+
 ## Creating a mod
 
 A Rebellion 2 mod is a folder containing a `pack.xml` manifest and a `Content` folder. It can

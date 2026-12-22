@@ -154,6 +154,11 @@ namespace Rebellion.Game.Factions
         public bool IsBombardable { get; set; }
 
         /// <summary>
+        /// Sector-wide support gained by the captor of a fixed headquarters.
+        /// </summary>
+        public int CaptureSectorSupportShift { get; set; } = 15;
+
+        /// <summary>
         /// Captures the headquarters rules for one faction.
         /// </summary>
         /// <returns>An independent copy of the rule values.</returns>
@@ -163,6 +168,7 @@ namespace Rebellion.Game.Factions
                 FacilityTypeID = FacilityTypeID,
                 IsMobile = IsMobile,
                 IsBombardable = IsBombardable,
+                CaptureSectorSupportShift = CaptureSectorSupportShift,
             };
     }
 }
