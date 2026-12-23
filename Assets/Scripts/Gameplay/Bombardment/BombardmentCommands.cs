@@ -193,13 +193,8 @@ namespace Rebellion.Gameplay
         private static void RecordUnitOutcomes(BombardmentResult result)
         {
             CombatUnitSnapshot.RecordOutcomes(
-                result.AttackingUnits,
+                result.AttackingUnits.Concat(result.DefendingUnits),
                 result.AttackerShipDamage.Select(damage => damage.Ship),
-                result.DestroyedCapitalShips
-            );
-            CombatUnitSnapshot.RecordOutcomes(
-                result.DefendingUnits,
-                null,
                 result
                     .DestroyedBuildings.Cast<ISceneNode>()
                     .Concat(result.DestroyedRegiments.Cast<ISceneNode>())
@@ -343,13 +338,7 @@ namespace Rebellion.Gameplay
             ICollection<GameResult> events
         )
         {
-            IEnumerable<IGameEntity> destroyedUnits = ship.GetChildren<Starfighter>(
-                    includeDisabled: true
-                )
-                .Cast<IGameEntity>()
-                .Concat(ship.GetChildren<Regiment>(includeDisabled: true))
-                .Concat(ship.GetChildren<SpecialForces>(includeDisabled: true));
-            foreach (IGameEntity unit in destroyedUnits)
+            foreach (IManufacturable unit in ship.GetEmbarkedCombatUnits())
             {
                 events.Add(
                     new GameObjectDestroyedResult

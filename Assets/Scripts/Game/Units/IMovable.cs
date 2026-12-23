@@ -13,6 +13,17 @@ namespace Rebellion.Game.Units
         MovementState Movement { get; set; }
 
         /// <summary>
+        /// Checks whether the unit has finished production and arrived at its assigned location.
+        /// </summary>
+        /// <returns>True when the unit is present, including aboard a stationary carrier.</returns>
+        bool IsPresentAtDestination() =>
+            (
+                this is not IManufacturable item
+                || item.ManufacturingStatus == ManufacturingStatus.Complete
+            )
+            && GetTransitMovement() == null;
+
+        /// <summary>
         /// Returns the movement state physically carrying this unit, including movement inherited
         /// from its capital ship or fleet.
         /// </summary>

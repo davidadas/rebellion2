@@ -823,19 +823,12 @@ namespace Rebellion.Gameplay
         /// <returns>The detached unit snapshots.</returns>
         private static List<CombatUnitSnapshot> CaptureCombatUnits(CombatForce force)
         {
-            List<CombatUnitSnapshot> units = force
-                .Ships.Select(ship => ship.Ship)
-                .Concat(force.PlanetDestroyers.Select(planetDestroyer => planetDestroyer.Ship))
-                .SelectMany(ship =>
-                    new[] { ship }
-                        .Cast<ISceneNode>()
-                        .Concat(ship.GetChildren<ISceneNode>(recursive: true))
-                )
-                .Concat(force.Fighters.Select(fighter => fighter.Fighter))
-                .Where(unit => unit != null)
-                .Distinct()
-                .Select(unit => new CombatUnitSnapshot(unit))
-                .ToList();
+            List<CombatUnitSnapshot> units = CombatUnitSnapshot.CaptureShipUnits(
+                force
+                    .Ships.Select(ship => ship.Ship)
+                    .Concat(force.PlanetDestroyers.Select(planetDestroyer => planetDestroyer.Ship)),
+                force.Fighters.Select(fighter => fighter.Fighter)
+            );
             CombatUnitSnapshot.RecordOutcomes(
                 units,
                 force.Units.Where(unit => IsDamaged(unit)).Select(unit => unit.Node),

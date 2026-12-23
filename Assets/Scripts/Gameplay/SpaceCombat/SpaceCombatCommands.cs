@@ -1946,22 +1946,11 @@ namespace Rebellion.Gameplay
                 .Where(SpaceCombatQueries.IsActiveStarfighter)
                 .Distinct()
                 .ToList();
-            List<CombatUnitSnapshot> units = ships
-                .SelectMany(ship =>
-                    new[] { ship }
-                        .Cast<ISceneNode>()
-                        .Concat(ship.GetChildren<ISceneNode>(recursive: true))
-                )
-                .Concat(fighters)
-                .Where(unit => unit != null)
-                .Distinct()
-                .Select(unit => new CombatUnitSnapshot(
-                    unit,
-                    unit.InstanceID == null
-                        ? null
-                        : battleCopies?.GetValueOrDefault(unit.InstanceID)
-                ))
-                .ToList();
+            List<CombatUnitSnapshot> units = CombatUnitSnapshot.CaptureShipUnits(
+                ships,
+                fighters,
+                battleCopies
+            );
             IEnumerable<ISceneNode> damagedUnits = ships
                 .Where(ShipRecoveryRules.HasRepairableDamage)
                 .Cast<ISceneNode>()
@@ -2339,13 +2328,12 @@ namespace Rebellion.Gameplay
 
                 if (damage.HullAfter <= 0)
                 {
-                    foreach (
-                        ISceneNode unit in ship.GetChildren<Regiment>(includeDisabled: true)
-                            .Cast<ISceneNode>()
-                            .Concat(ship.GetChildren<SpecialForces>(includeDisabled: true))
-                    )
+                    foreach (IManufacturable unit in ship.GetEmbarkedCombatUnits())
                     {
-                        events.Add(CreateCombatDestructionResult(unit, planet, _game.CurrentTick));
+                        if (unit is Regiment or SpecialForces)
+                            events.Add(
+                                CreateCombatDestructionResult(unit, planet, _game.CurrentTick)
+                            );
                     }
 
                     _game.DeleteNode(ship);

@@ -878,11 +878,29 @@ namespace Rebellion.Game.Results
         /// <returns>The detached unit snapshots in scene-graph order.</returns>
         public static List<CombatUnitSnapshot> CaptureFleetUnits(IEnumerable<Fleet> fleets)
         {
-            IEnumerable<ISceneNode> units = (fleets ?? Enumerable.Empty<Fleet>())
+            IEnumerable<CapitalShip> ships = (fleets ?? Enumerable.Empty<Fleet>())
                 .Where(fleet => fleet != null && fleet.Movement == null)
-                .SelectMany(fleet => fleet.GetOperationalCapitalShips())
-                .SelectMany(ship => ship.GetChildren<ISceneNode>().Prepend(ship));
-            return CaptureStationaryUnits(units);
+                .SelectMany(fleet => fleet.GetOperationalCapitalShips());
+            return CaptureShipUnits(ships);
+        }
+
+        /// <summary>
+        /// Captures participating ships, their embarked units and any additional fighters.
+        /// </summary>
+        /// <param name="ships">The ships participating in the battle.</param>
+        /// <param name="fighters">The fighter groups participating alongside the ships.</param>
+        /// <param name="battleCopies">Existing tactical copies indexed by unit ID.</param>
+        /// <returns>One snapshot per participant.</returns>
+        internal static List<CombatUnitSnapshot> CaptureShipUnits(
+            IEnumerable<CapitalShip> ships,
+            IEnumerable<Starfighter> fighters = null,
+            IReadOnlyDictionary<string, ISceneNode> battleCopies = null
+        )
+        {
+            IEnumerable<ISceneNode> units = ships
+                .SelectMany(ship => ship.GetChildren<ISceneNode>().Prepend(ship))
+                .Concat(fighters ?? Enumerable.Empty<Starfighter>());
+            return CapturePresentUnits(units, battleCopies);
         }
 
         /// <summary>
@@ -906,22 +924,32 @@ namespace Rebellion.Game.Results
                     && unit is not Fleet
                     && unit.GetParentOfType<Fleet>() == null
                 );
-            return CaptureStationaryUnits(units);
+            return CapturePresentUnits(units);
         }
 
         /// <summary>
-        /// Checks for travel inherited from a ship or fleet before detaching units for the report.
+        /// Excludes pending orders and units still traveling before detaching the report.
         /// </summary>
         /// <param name="units">The live units at the battle location.</param>
-        /// <returns>Snapshots of units that are not in transit.</returns>
-        private static List<CombatUnitSnapshot> CaptureStationaryUnits(
-            IEnumerable<ISceneNode> units
+        /// <param name="battleCopies">Existing tactical copies indexed by unit ID.</param>
+        /// <returns>Snapshots of units present at the battle.</returns>
+        private static List<CombatUnitSnapshot> CapturePresentUnits(
+            IEnumerable<ISceneNode> units,
+            IReadOnlyDictionary<string, ISceneNode> battleCopies = null
         )
         {
             return units
-                .Where(unit => unit is not IMovable movable || movable.GetTransitMovement() == null)
+                .Where(unit =>
+                    unit != null
+                    && (unit is not IMovable movable || movable.IsPresentAtDestination())
+                )
                 .Distinct()
-                .Select(unit => new CombatUnitSnapshot(unit))
+                .Select(unit => new CombatUnitSnapshot(
+                    unit,
+                    unit.InstanceID == null
+                        ? null
+                        : battleCopies?.GetValueOrDefault(unit.InstanceID)
+                ))
                 .ToList();
         }
 

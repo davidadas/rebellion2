@@ -237,7 +237,7 @@ namespace Rebellion.Gameplay
                     (CapitalShip)result.DestroyedObject,
                     result.Context,
                     destroyedInstanceIds,
-                    recoverStarfighters: result.Reason == UnitDestructionReason.Combat,
+                    recoverCombatUnits: result.Reason == UnitDestructionReason.Combat,
                     results: reactions
                 );
             }
@@ -270,7 +270,7 @@ namespace Rebellion.Gameplay
                     (CapitalShip)result.ScrappedObject,
                     result.Context,
                     scrappedInstanceIds,
-                    recoverStarfighters: false,
+                    recoverCombatUnits: false,
                     results: reactions
                 );
             }
@@ -284,13 +284,13 @@ namespace Rebellion.Gameplay
         /// <param name="removedShip">The removed ship retaining its former children.</param>
         /// <param name="context">The removal location.</param>
         /// <param name="removedInstanceIds">Units removed by the same result batch.</param>
-        /// <param name="recoverStarfighters">Whether completed starfighters survived.</param>
+        /// <param name="recoverCombatUnits">Whether to recover surviving fighters and pending reinforcements.</param>
         /// <param name="results">The collection receiving recovery facts.</param>
         private void RelocateRemovedCapitalShipOccupants(
             CapitalShip removedShip,
             IGameEntity context,
             ISet<string> removedInstanceIds,
-            bool recoverStarfighters,
+            bool recoverCombatUnits,
             ICollection<GameResult> results
         )
         {
@@ -310,14 +310,12 @@ namespace Rebellion.Gameplay
                 .GetChildren<Officer>(includeDisabled: true)
                 .Where(officer => !officer.IsKilled)
                 .Cast<IMovable>();
-            if (recoverStarfighters)
+            if (recoverCombatUnits)
             {
                 occupants = occupants.Concat(
                     removedShip
-                        .GetChildren<Starfighter>(includeDisabled: true)
-                        .Where(fighter =>
-                            fighter.ManufacturingStatus == ManufacturingStatus.Complete
-                        )
+                        .GetChildren<IManufacturable>(includeDisabled: true)
+                        .Where(unit => unit is Starfighter || !unit.IsPresentAtDestination())
                 );
             }
 
@@ -357,7 +355,27 @@ namespace Rebellion.Gameplay
                 return;
 
             ContainerNode destination = FindFleetRecoveryCarrier(occupant, fleet);
-            if (destination == null && occupant is Starfighter { Hyperdrive: <= 0 })
+            if (
+                destination == null
+                && occupant is IManufacturable reinforcement
+                && !reinforcement.IsPresentAtDestination()
+            )
+            {
+                ContainerNode fallback =
+                    reinforcement.ManufacturingStatus == ManufacturingStatus.Building
+                        ? _game.GetSceneNodeByInstanceID<Planet>(reinforcement.ProducerPlanetID)
+                        : _queries.GetPreviousLocation(reinforcement);
+                if (
+                    _queries.CanUseSafeRelocationDestination(
+                        reinforcement,
+                        fallback,
+                        origin,
+                        allowOriginPlanet: true
+                    )
+                )
+                    destination = fallback;
+            }
+            else if (destination == null && occupant is Starfighter { Hyperdrive: <= 0 })
             {
                 FreeFleetRecoveryCapacity(fleet, origin, results);
                 destination = FindFleetRecoveryCarrier(occupant, fleet);
@@ -373,6 +391,17 @@ namespace Rebellion.Gameplay
             }
 
             RestoreOccupant((ISceneNode)occupant, destination);
+            if (
+                occupant is IManufacturable
+                {
+                    ManufacturingStatus: ManufacturingStatus.Building
+                } order
+            )
+            {
+                order.RecordManufacturingDestination(destination);
+                return;
+            }
+
             Planet destinationPlanet = MovementQueries.RequireDestinationPlanet(destination);
             bool remainsWithFleet =
                 destination is CapitalShip && destination.GetParentOfType<Fleet>() == fleet;

@@ -826,6 +826,15 @@ namespace Rebellion.Game.Units
         }
 
         /// <summary>
+        /// Enumerates combat units aboard when the ship is lost, including disabled units.
+        /// Officers are handled separately during evacuation.
+        /// </summary>
+        /// <returns>Fighters, regiments and special forces that have arrived.</returns>
+        internal IEnumerable<IManufacturable> GetEmbarkedCombatUnits() =>
+            GetChildren<IManufacturable>(includeDisabled: true)
+                .Where(unit => unit.IsPresentAtDestination());
+
+        /// <summary>
         /// Returns the number of additional starfighters this ship can carry.
         /// </summary>
         /// <returns>Remaining starfighter berths (capacity minus current count). Zero if full.</returns>
