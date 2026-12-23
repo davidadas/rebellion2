@@ -19,7 +19,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
     private readonly Action<string, string, Action, string> confirm;
     private readonly Action contentChanged;
     private readonly Action<ContentEditorPage> navigate;
-    private readonly Func<string> selectArchive;
+    private readonly Func<Task<string>> selectArchive;
     private readonly CancellationTokenSource lifetime = new();
     private readonly Dictionary<string, string> compatibilityIssues = new(StringComparer.Ordinal);
     private readonly Dictionary<string, ContentPackNotFoundException> missingPacks = new(
@@ -35,8 +35,9 @@ internal sealed class ContentEditorModManagerController : IDisposable
     private string selection;
     private bool installedTab;
     private int versionIndex;
+    private bool choosingArchive;
     private bool disposed;
-    internal bool IsBusy => recovery.IsBusy;
+    internal bool IsBusy => choosingArchive || recovery.IsBusy;
     internal event Action<string, float, bool> OperationChanged
     {
         add => recovery.OperationChanged += value;
@@ -100,7 +101,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
         Action<string, string, Action, Action, string> recoveryDialog = null,
         Action<ContentEditorPage> navigate = null,
         Action<Action> releaseProject = null,
-        Func<string> selectArchive = null
+        Func<Task<string>> selectArchive = null
     )
     {
         this.view = view;
@@ -117,9 +118,10 @@ internal sealed class ContentEditorModManagerController : IDisposable
             selectArchive
             ?? (
                 () =>
-                    ContentEditorFileDialog.OpenFile(
+                    ContentEditorFileDialog.OpenFileAsync(
                         ContentFileResolver.ResolveModsRootPath(contentRoot),
-                        new[] { ".zip" }
+                        new[] { ".zip" },
+                        lifetime.Token
                     )
             );
         store = packageStore ?? new ModPackageStore(contentRoot, client);
@@ -953,7 +955,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
     /// <param name="required">The native content being repaired, when applicable.</param>
     /// <param name="continued">The action to resume after the required content is installed.</param>
     /// <param name="packageReference">The exact distribution requirement, when repairing a dependency.</param>
-    private void ChooseArchive(
+    private async void ChooseArchive(
         ContentPackDependency required,
         Action continued,
         string packageReference
@@ -964,10 +966,15 @@ internal sealed class ContentEditorModManagerController : IDisposable
         string path;
         try
         {
-            path = selectArchive();
+            choosingArchive = true;
+            path = await selectArchive();
+            if (disposed)
+                return;
         }
         catch (Exception exception)
         {
+            if (disposed)
+                return;
             recovery.Clear();
             recovery.ShowError(
                 exception,
@@ -975,6 +982,10 @@ internal sealed class ContentEditorModManagerController : IDisposable
                 () => ChooseArchive(required, continued, packageReference)
             );
             return;
+        }
+        finally
+        {
+            choosingArchive = false;
         }
         if (string.IsNullOrEmpty(path))
         {

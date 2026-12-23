@@ -18,7 +18,9 @@ NFD_OVERRIDE_RECENT_WITH_DEFAULT behavior. To rebuild from the upstream checkout
 aarch64-w64-mingw32-clang++ -shared -O2 -DNDEBUG -DNFD_EXPORT -DNFD_OVERRIDE_RECENT_WITH_DEFAULT -fno-exceptions -fno-rtti -std=c++11 -I src/include src/nfd_win.cpp -o nfd.dll -static -lole32 -luuid -lshell32 -Wl,--strip-all
 Copy nfd.dll into the win-arm64 folder.
 
-macOS and Linux binaries: AlvorKit.NFDe.Native 1.3.0.2 from NuGet.
+Linux binary: AlvorKit.NFDe.Native 1.3.0.2 from NuGet.
 Package SHA-256: 44d4694b9ab4e6f254b0885fc89f164086c719bd3400e36c41b6d82d52bf5917
-The macOS library combines the package's unchanged Intel and Apple Silicon slices.
 License: see LICENSE.txt.
+
+The macOS editor uses the project's own AppKit sheets instead of Native File Dialog Extended.
+Rebuild the universal libRebellionDialogs.dylib on macOS with Tools/MacFileDialog/build.sh.
