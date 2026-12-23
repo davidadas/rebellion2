@@ -489,6 +489,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Missions
         /// </summary>
         /// <returns>The created controller.</returns>
         /// <param name="playerRequests">Overrides request completion for deferred-operation tests.</param>
+        /// <param name="getObservedPlanet">Overrides the observed-planet lookup.</param>
         private MissionCreateWindowController CreateController(
             IPlayerRequestDispatcher playerRequests = null,
             Func<string, Planet> getObservedPlanet = null

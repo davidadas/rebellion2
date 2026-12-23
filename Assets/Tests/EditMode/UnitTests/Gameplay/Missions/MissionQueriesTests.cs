@@ -715,7 +715,7 @@ namespace Rebellion.Tests.Gameplay
 
         [TestCase(false)]
         [TestCase(true)]
-        public void GetPlayerMissionOdds_UsesObservedDepartureAndDestination(
+        public void GetPlayerMissionOdds_ObservedDepartureAndDestination_UseKnownDefenders(
             bool includePersonnelLoss
         )
         {
