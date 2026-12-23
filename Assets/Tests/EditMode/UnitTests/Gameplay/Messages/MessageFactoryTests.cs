@@ -8,6 +8,7 @@ using Rebellion.Game.Messages;
 using Rebellion.Game.Missions;
 using Rebellion.Game.Research;
 using Rebellion.Game.Results;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 using Rebellion.SceneGraph;
@@ -1245,6 +1246,56 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.AreEqual("unit-message-image", message.DisplayImagePath);
             Assert.IsNull(message.OverlayImagePath);
+        }
+
+        [Test]
+        public void CreateMessages_CapitalShipRepaired_DamagedComponent_SuppressesDelivery()
+        {
+            (GameRoot game, Faction alliance, Planet origin, _) = BuildMessageScene();
+            Fleet fleet = new Fleet
+            {
+                DisplayName = "Fleet 8",
+                OwnerInstanceID = alliance.InstanceID,
+            };
+            CapitalShip ship = new CapitalShip
+            {
+                DisplayName = "Corellian Corvette",
+                OwnerInstanceID = alliance.InstanceID,
+                MaxHullStrength = 100,
+                CurrentHullStrength = 100,
+            };
+            ship.ShieldGenerator = new ShieldGenerator { CurrentHealth = 0 };
+            game.AttachNode(fleet, origin);
+            game.AttachNode(ship, fleet);
+
+            List<MessageDelivery> deliveries = CreateMessages(
+                game,
+                new[]
+                {
+                    Definition(
+                        MessageResultType.CapitalShipRepaired,
+                        MessageType.Fleet,
+                        "repaired",
+                        "body:{item}:{attachment}"
+                    ),
+                },
+                new ShipHullDamageResult
+                {
+                    Ship = ship,
+                    OldHull = 50,
+                    NewHull = 100,
+                }
+            );
+
+            Assert.IsFalse(ship.IsDamaged(), "Hull should be undamaged");
+            Assert.IsTrue(
+                ship.HasAnyDamage,
+                "A damaged component should keep the ship reported as damaged"
+            );
+            Assert.IsEmpty(
+                deliveries,
+                "A ship with an unrepaired component must not receive a repaired message"
+            );
         }
 
         [TestCase(false)]
