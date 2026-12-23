@@ -659,15 +659,25 @@ internal sealed class BattleAlertWindowProjector
         {
             case BattleAlertPanel.FirstForces:
             case BattleAlertPanel.SecondForces:
-                AddFleetRows(
+                string ownerID = GetPendingOwnerInstanceID(uiContext, pending, panel);
+                AddForceRows(
                     rows,
+                    ownerID == pending.AttackerOwnerInstanceID
+                        ? pending.AttackingUnits
+                        : pending.DefendingUnits,
                     pendingPlanet,
-                    GetPendingOwnerInstanceID(uiContext, pending, panel),
                     uiContext
                 );
                 break;
             case BattleAlertPanel.SystemAssets:
-                AddSystemRows(rows, pendingPlanet, uiContext);
+                if (pendingPlanet != null)
+                    AddVisibleRows(
+                        rows,
+                        pendingPlanet
+                            .GetChildren()
+                            .Where(unit => unit is not (Fleet or Starfighter)),
+                        uiContext
+                    );
                 break;
         }
 
@@ -680,169 +690,87 @@ internal sealed class BattleAlertWindowProjector
     }
 
     /// <summary>
-    /// Adds fleets owned by one side of a pending encounter without duplicates.
+    /// Shows the encounter's ships and squadrons under their fleet names. Passenger details
+    /// come from the viewer's intelligence about each ship.
     /// </summary>
     /// <param name="rows">The destination row collection.</param>
-    /// <param name="planet">The encounter's faction-visible planet projection.</param>
-    /// <param name="ownerInstanceId">The represented owner identifier.</param>
+    /// <param name="units">The selected side's combatants, in fleet order.</param>
+    /// <param name="visiblePlanet">The viewer's current intelligence at the battle planet.</param>
     /// <param name="uiContext">The current strategy UI context.</param>
-    private static void AddFleetRows(
+    private static void AddForceRows(
         List<BattleAlertRowRenderData> rows,
-        Planet planet,
-        string ownerInstanceId,
+        IReadOnlyList<ISceneNode> units,
+        Planet visiblePlanet,
         UIContext uiContext
     )
     {
-        HashSet<string> addedFleetIds = new HashSet<string>();
-        if (planet == null)
-            return;
-
-        foreach (Fleet fleet in planet.GetChildren<Fleet>())
-            AddFleet(rows, fleet, ownerInstanceId, addedFleetIds, uiContext);
-
-        AddPlanetStarfighterRows(rows, planet, ownerInstanceId, uiContext);
-    }
-
-    /// <summary>
-    /// Adds active planetary starfighters owned by one combat side to pending rows.
-    /// </summary>
-    /// <param name="rows">The destination row collection.</param>
-    /// <param name="planet">The battle planet.</param>
-    /// <param name="ownerInstanceId">The represented owner identifier.</param>
-    /// <param name="uiContext">The current strategy UI context.</param>
-    private static void AddPlanetStarfighterRows(
-        List<BattleAlertRowRenderData> rows,
-        Planet planet,
-        string ownerInstanceId,
-        UIContext uiContext
-    )
-    {
-        foreach (
-            Starfighter fighter in planet
-                .GetChildren<Starfighter>()
-                .Where(fighter =>
-                    fighter.GetOwnerInstanceID() == ownerInstanceId && IsActiveStarfighter(fighter)
-                )
-        )
+        var visibleShips = visiblePlanet
+            ?.GetChildren<Fleet>()
+            .SelectMany(fleet => fleet.GetChildren<CapitalShip>())
+            .ToLookup(ship => ship.InstanceID);
+        Fleet previousFleet = null;
+        foreach (ISceneNode unit in units)
         {
+            if (
+                unit is CapitalShip ship
+                && ship.GetParent() is Fleet fleet
+                && fleet != previousFleet
+            )
+            {
+                rows.Add(
+                    new BattleAlertRowRenderData(
+                        fleet.GetDisplayName(),
+                        GetFleetTexture(uiContext, fleet)
+                    )
+                );
+                previousFleet = fleet;
+            }
+
             rows.Add(
                 new BattleAlertRowRenderData(
-                    fighter.GetDisplayName(),
-                    uiContext?.GetEntityTexture(fighter, true)
+                    unit.GetDisplayName(),
+                    uiContext?.GetEntityTexture(unit, true)
                 )
             );
+            if (
+                unit is CapitalShip
+                && visibleShips?[unit.InstanceID].FirstOrDefault() is CapitalShip visibleShip
+            )
+                AddVisibleRows(
+                    rows,
+                    visibleShip.GetChildren().Where(child => child is not Starfighter),
+                    uiContext
+                );
         }
     }
 
     /// <summary>
-    /// Adds one matching fleet hierarchy when it has not already been represented.
+    /// Adds known system assets or passengers and their visible descendants in scene order.
     /// </summary>
     /// <param name="rows">The destination row collection.</param>
-    /// <param name="fleet">The candidate fleet.</param>
-    /// <param name="ownerInstanceId">The represented owner identifier.</param>
-    /// <param name="addedFleetIds">The fleet identifiers already represented.</param>
+    /// <param name="units">The units from the faction-visible planet.</param>
     /// <param name="uiContext">The current strategy UI context.</param>
-    private static void AddFleet(
+    private static void AddVisibleRows(
         List<BattleAlertRowRenderData> rows,
-        Fleet fleet,
-        string ownerInstanceId,
-        HashSet<string> addedFleetIds,
+        IEnumerable<ISceneNode> units,
         UIContext uiContext
     )
     {
-        if (
-            fleet == null
-            || fleet.GetOwnerInstanceID() != ownerInstanceId
-            || !ShouldIncludePendingUnit(fleet)
-        )
-            return;
-        if (!addedFleetIds.Add(fleet.GetInstanceID()))
-            return;
-
-        rows.Add(
-            new BattleAlertRowRenderData(fleet.GetDisplayName(), GetFleetTexture(uiContext, fleet))
-        );
-        AddDescendantRows(rows, fleet, uiContext);
-    }
-
-    /// <summary>
-    /// Adds system assets and their descendants while excluding fleets and starfighters.
-    /// </summary>
-    /// <param name="rows">The destination row collection.</param>
-    /// <param name="planet">The battle planet.</param>
-    /// <param name="uiContext">The current strategy UI context.</param>
-    private static void AddSystemRows(
-        List<BattleAlertRowRenderData> rows,
-        Planet planet,
-        UIContext uiContext
-    )
-    {
-        if (planet == null)
-            return;
-
-        foreach (ISceneNode child in planet.GetChildren())
+        foreach (ISceneNode unit in units)
         {
-            if (child is Fleet or Starfighter || !ShouldIncludePendingUnit(child))
+            if (
+                unit is IManufacturable { ManufacturingStatus: not ManufacturingStatus.Complete }
+                || unit is IMovable movable && movable.GetTransitMovement() != null
+            )
                 continue;
 
             rows.Add(
                 new BattleAlertRowRenderData(
-                    child.GetDisplayName(),
-                    uiContext?.GetEntityTexture(child, true)
+                    unit.GetDisplayName(),
+                    uiContext?.GetEntityTexture(unit, true)
                 )
             );
-            AddDescendantRows(rows, child, uiContext);
-        }
-    }
-
-    /// <summary>
-    /// Returns whether a planetary starfighter can participate in a pending battle.
-    /// </summary>
-    /// <param name="fighter">The starfighter to inspect.</param>
-    /// <returns>True when the squadron is complete, stationary, and has surviving fighters.</returns>
-    private static bool IsActiveStarfighter(Starfighter fighter)
-    {
-        return ShouldIncludePendingUnit(fighter) && fighter.CurrentSquadronSize > 0;
-    }
-
-    /// <summary>
-    /// Returns whether a scene node belongs in a pending-combat unit list.
-    /// </summary>
-    /// <param name="unit">The candidate battle unit.</param>
-    /// <returns>True when the unit is neither unfinished nor in transit.</returns>
-    private static bool ShouldIncludePendingUnit(ISceneNode unit)
-    {
-        return unit is not IManufacturable { ManufacturingStatus: not ManufacturingStatus.Complete }
-            && (unit is not IMovable movable || movable.GetTransitMovement() == null);
-    }
-
-    /// <summary>
-    /// Adds all descendants of a pending-combat row in scene-graph order.
-    /// </summary>
-    /// <param name="rows">The destination row collection.</param>
-    /// <param name="node">The parent scene node.</param>
-    /// <param name="uiContext">The current strategy UI context.</param>
-    private static void AddDescendantRows(
-        List<BattleAlertRowRenderData> rows,
-        ISceneNode node,
-        UIContext uiContext
-    )
-    {
-        if (node == null)
-            return;
-
-        foreach (ISceneNode child in node.GetChildren())
-        {
-            if (!ShouldIncludePendingUnit(child))
-                continue;
-
-            rows.Add(
-                new BattleAlertRowRenderData(
-                    child.GetDisplayName(),
-                    uiContext?.GetEntityTexture(child, true)
-                )
-            );
-            AddDescendantRows(rows, child, uiContext);
+            AddVisibleRows(rows, unit.GetChildren(), uiContext);
         }
     }
 
