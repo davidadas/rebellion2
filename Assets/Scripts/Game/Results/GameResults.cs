@@ -1121,6 +1121,8 @@ namespace Rebellion.Game.Results
     /// </summary>
     public class PendingCombatResult : GameResult
     {
+        public IReadOnlyList<ISceneNode> AttackingUnits { get; set; } = Array.Empty<ISceneNode>();
+        public IReadOnlyList<ISceneNode> DefendingUnits { get; set; } = Array.Empty<ISceneNode>();
         public bool RequiresBothResponses { get; set; }
         public bool? AttackerRetreatResponse { get; set; }
         public bool? DefenderRetreatResponse { get; set; }
