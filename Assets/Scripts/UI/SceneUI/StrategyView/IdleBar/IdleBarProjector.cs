@@ -123,8 +123,11 @@ internal sealed class IdleBarProjector
                 .Where(fleet => fleet.OwnerInstanceID == playerFactionId)
                 .Where(fleet =>
                     fleet.Movement == null
-                    && fleet.GetOperationalCapitalShips()
-                        .Any(ship => ship.Components.GetHyperdriveRating(operationalOnly: false) > 0)
+                    && fleet
+                        .GetOperationalCapitalShips()
+                        .Any(ship =>
+                            ship.Components.GetHyperdriveRating(operationalOnly: false) > 0
+                        )
                 )
                 .OrderBy(candidate => candidate.GetDisplayName(), StringComparer.OrdinalIgnoreCase)
                 .ThenBy(candidate => candidate.InstanceID, StringComparer.Ordinal)

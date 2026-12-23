@@ -83,11 +83,12 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.IdleBar
             Assert.AreEqual(new RectInt(10, 20, 300, 200), result.DesktopBounds);
         }
 
-        [Test]
-        public void GetTexturePaths_AvailableFleet_ReturnsFactionFleetArtwork()
+        [TestCase(0, false)]
+        [TestCase(50, true)]
+        public void GetTexturePaths_Fleet_RequestsArtworkOnlyWhenListed(int rating, bool listed)
         {
             const string fleetTexturePath = "fleet-list-icon";
-            CreateFleet("Fleet");
+            CreateFleet("Fleet", hyperdrive: rating);
             FactionTheme theme = new FactionTheme
             {
                 PlanetOverlayTheme = new PlanetOverlayTheme
@@ -100,38 +101,37 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.IdleBar
                 .GetTexturePaths(_factionView, _playerFactionId, theme)
                 .ToArray();
 
-            CollectionAssert.Contains(paths, fleetTexturePath);
+            Assert.That(paths.Contains(fleetTexturePath), Is.EqualTo(listed));
         }
 
         [Test]
         public void Project_FleetsWithAndWithoutRatedHyperdrives_OnlyIncludesReadyEquippedShips()
         {
-            GameFleet station = CreateFleet("Station");
-            station.GetChildren<CapitalShip>().Single().Hyperdrive = 0;
-            GameFleet mixed = CreateFleet("Mixed");
-            mixed.AddChild(
-                new CapitalShip
-                {
-                    OwnerInstanceID = _playerFactionId,
-                    ManufacturingStatus = ManufacturingStatus.Complete,
-                }
-            );
+            CreateFleet("Station", hyperdrive: 0);
+            GameFleet mixed = CreateFleet("Mixed", hyperdrive: 0);
+            CapitalShip escort = new()
+            {
+                OwnerInstanceID = _playerFactionId,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+                Hyperdrive = 50,
+            };
+            mixed.AddChild(escort);
+            escort.SetParent(mixed);
             GameFleet damagedDrive = CreateFleet("Damaged Drive");
             damagedDrive.GetChildren<CapitalShip>().Single().Hyperdrives = new[]
             {
                 new Hyperdrive { Rating = 0 },
                 new Hyperdrive { Rating = 50, CurrentHealth = 0 },
             };
-            GameFleet buildingDrive = CreateFleet("Building Drive");
-            buildingDrive.GetChildren<CapitalShip>().Single().Hyperdrive = 0;
-            buildingDrive.AddChild(
-                new CapitalShip
-                {
-                    OwnerInstanceID = _playerFactionId,
-                    ManufacturingStatus = ManufacturingStatus.Building,
-                    Hyperdrive = 50,
-                }
-            );
+            GameFleet buildingDrive = CreateFleet("Building Drive", hyperdrive: 0);
+            CapitalShip unfinished = new()
+            {
+                OwnerInstanceID = _playerFactionId,
+                ManufacturingStatus = ManufacturingStatus.Building,
+                Hyperdrive = 50,
+            };
+            buildingDrive.AddChild(unfinished);
+            unfinished.SetParent(buildingDrive);
 
             IdleBarRenderData result = new IdleBarProjector(() => null).Project(
                 _factionView,
@@ -294,10 +294,12 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.IdleBar
         /// </summary>
         /// <param name="displayName">The display name.</param>
         /// <param name="status">The fleet's capital-ship manufacturing status.</param>
+        /// <param name="hyperdrive">The installed drive rating, or zero for a station.</param>
         /// <returns>The created fleet.</returns>
         private GameFleet CreateFleet(
             string displayName,
-            ManufacturingStatus status = ManufacturingStatus.Complete
+            ManufacturingStatus status = ManufacturingStatus.Complete,
+            int hyperdrive = 50
         )
         {
             GameFleet fleet = new GameFleet
@@ -311,7 +313,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.IdleBar
                 InstanceID = displayName + " Ship",
                 OwnerInstanceID = _playerFactionId,
                 ManufacturingStatus = status,
-                Hyperdrive = 50,
+                Hyperdrive = hyperdrive,
             };
             fleet.AddChild(capitalShip);
             capitalShip.SetParent(fleet);
