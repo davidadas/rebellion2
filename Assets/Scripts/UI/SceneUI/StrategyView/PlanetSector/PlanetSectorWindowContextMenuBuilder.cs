@@ -148,7 +148,7 @@ internal static class PlanetSectorWindowContextMenuBuilder
             new StrategyMenuCommand(
                 StrategyMenuAction.PlanetaryAssault,
                 "Planetary Assault",
-                canCommandFleets && canAssault
+                playerControlsFleets && canAssault
             ),
             new StrategyMenuCommand(StrategyMenuAction.Encyclopedia, "Encyclopedia", false),
             new StrategyMenuCommand(StrategyMenuAction.Status, "Status", canShowSingleFleetInfo),
