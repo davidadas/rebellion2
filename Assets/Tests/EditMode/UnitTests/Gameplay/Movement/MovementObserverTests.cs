@@ -92,6 +92,85 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
+        public void HandleResults_DestroyedCarrierWithReportingContext_UsesRecordedLocationForRecovery()
+        {
+            var scene = BuildRemovedCarrierScene(new ThrowingRNG());
+            Officer officer = EntityFactory.CreateOfficer("officer", "empire");
+            scene.game.AttachNode(officer, scene.carrier);
+            scene.game.DeleteNode(scene.carrier);
+
+            scene.resultBus.Publish(
+                new GameObjectDestroyedResult
+                {
+                    DestroyedObject = scene.carrier,
+                    Context = scene.fallback,
+                    Location = scene.origin,
+                    Reason = UnitDestructionReason.Combat,
+                }
+            );
+
+            Assert.AreSame(scene.fallback, officer.GetParent());
+            Assert.IsNotNull(officer.Movement);
+            Assert.AreEqual(scene.origin.GetPosition(), officer.Movement.OriginPosition);
+        }
+
+        [Test]
+        public void HandleResults_DestroyedCarriersAtDifferentOrigins_AssignsSeparateRecoveryGroups()
+        {
+            var scene = BuildRemovedCarrierScene(new ThrowingRNG());
+            Planet secondOrigin = new Planet
+            {
+                InstanceID = "second-origin",
+                OwnerInstanceID = "rebels",
+                IsColonized = true,
+                PositionX = 150,
+            };
+            Fleet secondFleet = EntityFactory.CreateFleet("second-fleet", "empire");
+            CapitalShip secondCarrier = new CapitalShip
+            {
+                InstanceID = "second-carrier",
+                OwnerInstanceID = "empire",
+                ManufacturingStatus = ManufacturingStatus.Complete,
+                CurrentHullStrength = 100,
+            };
+            Officer first = EntityFactory.CreateOfficer("first", "empire");
+            Officer second = EntityFactory.CreateOfficer("second", "empire");
+            scene.game.AttachNode(secondOrigin, scene.origin.GetParent());
+            scene.game.AttachNode(secondFleet, secondOrigin);
+            scene.game.AttachNode(secondCarrier, secondFleet);
+            scene.game.AttachNode(first, scene.carrier);
+            scene.game.AttachNode(second, secondCarrier);
+            scene.game.DeleteNode(scene.carrier);
+            scene.game.DeleteNode(secondCarrier);
+
+            scene.resultBus.Publish(
+                new GameResult[]
+                {
+                    new GameObjectDestroyedResult
+                    {
+                        DestroyedObject = scene.carrier,
+                        Context = scene.origin,
+                        Location = scene.origin,
+                        Reason = UnitDestructionReason.Combat,
+                    },
+                    new GameObjectDestroyedResult
+                    {
+                        DestroyedObject = secondCarrier,
+                        Context = secondOrigin,
+                        Location = secondOrigin,
+                        Reason = UnitDestructionReason.Combat,
+                    },
+                }
+            );
+
+            Assert.AreSame(scene.fallback, first.GetParent());
+            Assert.AreSame(scene.fallback, second.GetParent());
+            Assert.IsNotNull(first.Movement);
+            Assert.IsNotNull(second.Movement);
+            Assert.AreNotEqual(first.Movement.MovementGroupID, second.Movement.MovementGroupID);
+        }
+
+        [Test]
         public void ProcessTick_DestroyedCarrierRecoveryDetectedAtArrival_CapturesGroupedOfficers()
         {
             var scene = BuildRemovedCarrierScene(new FixedRNG());
