@@ -80,13 +80,11 @@ namespace Rebellion.Gameplay
 
                 if (liveNode is Fleet fleet)
                 {
-                    if (((IMovable)fleet).GetTransitMovement() != null)
-                        return false;
-
-                    List<CapitalShip> fleetShips = fleet
-                        .GetChildren<CapitalShip>(includeDisabled: true)
-                        .ToList();
-                    if (fleetShips.Any(ship => !CanScrap(ship, ownerInstanceId)))
+                    List<CapitalShip> fleetShips = fleet.GetScrappableShips().ToList();
+                    if (
+                        fleetShips.Count == 0
+                        || fleetShips.Any(ship => ship.OwnerInstanceID != ownerInstanceId)
+                    )
                         return false;
 
                     liveFleets.Add(fleet);
@@ -108,6 +106,7 @@ namespace Rebellion.Gameplay
                     liveItems.Add(liveItem);
             }
 
+            _fleetSystem.RerouteIncomingShips(liveFleets);
             List<GameResult> results = new List<GameResult>();
             foreach (IManufacturable item in liveItems)
             {
@@ -169,8 +168,7 @@ namespace Rebellion.Gameplay
                     ownerInstanceId,
                     StringComparison.Ordinal
                 )
-                && item.GetManufacturingStatus() == ManufacturingStatus.Complete
-                && item.GetTransitMovement() == null;
+                && item.IsPresentAtDestination();
         }
 
         /// <summary>

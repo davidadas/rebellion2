@@ -315,7 +315,7 @@ namespace Rebellion.Gameplay
                         {
                             Officer officer => !officer.IsKilled,
                             Starfighter when recoverEmbarkedFighters => true,
-                            IManufacturable unit => unit.IsPendingCarrierReinforcement(),
+                            IManufacturable unit => unit.IsPendingReinforcement(),
                             _ => false,
                         }
                     )
@@ -352,7 +352,7 @@ namespace Rebellion.Gameplay
             if (
                 destination == null
                 && occupant is IManufacturable reinforcement
-                && reinforcement.IsPendingCarrierReinforcement()
+                && reinforcement.IsPendingReinforcement()
             )
             {
                 destination = _queries.FindReinforcementDestination(reinforcement, origin);

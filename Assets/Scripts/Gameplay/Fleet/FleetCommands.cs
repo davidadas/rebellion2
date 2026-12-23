@@ -6,6 +6,7 @@ using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Results;
 using Rebellion.Game.Units;
+using Rebellion.SceneGraph;
 
 namespace Rebellion.Gameplay
 {
@@ -125,6 +126,36 @@ namespace Rebellion.Gameplay
 
             results?.Add(new FleetFormedResult { Fleet = fleet, Tick = _game.CurrentTick });
             return fleet;
+        }
+
+        /// <summary>
+        /// Keeps pending ships bound for the same system when their assigned fleets are removed.
+        /// </summary>
+        /// <param name="fleets">The fleets being removed.</param>
+        /// <param name="explicitTargets">Units directly targeted for destruction.</param>
+        internal void RerouteIncomingShips(
+            IEnumerable<Fleet> fleets,
+            ISet<ISceneNode> explicitTargets = null
+        )
+        {
+            var arrivals = fleets
+                .SelectMany(fleet => fleet.GetChildren<CapitalShip>(includeDisabled: true))
+                .Where(ship =>
+                    ((IManufacturable)ship).IsPendingReinforcement()
+                    && explicitTargets?.Contains(ship) != true
+                )
+                .GroupBy(ship => (Planet: ship.GetParentOfType<Planet>(), ship.OwnerInstanceID));
+
+            foreach (var group in arrivals)
+            {
+                Fleet destination = CreateAtPlanet(group.Key.Planet, group.Key.OwnerInstanceID);
+                foreach (CapitalShip ship in group)
+                {
+                    _game.MoveNode(ship, destination);
+                    if (ship.ManufacturingStatus == ManufacturingStatus.Building)
+                        ((IManufacturable)ship).RecordManufacturingDestination(destination);
+                }
+            }
         }
 
         /// <summary>

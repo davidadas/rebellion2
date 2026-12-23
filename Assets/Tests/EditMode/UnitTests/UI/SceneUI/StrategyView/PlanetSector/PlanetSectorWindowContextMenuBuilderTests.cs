@@ -179,13 +179,29 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.PlanetSector
         }
 
         [Test]
+        public void Create_FleetWithOnlyIncomingShip_DisablesScrap()
+        {
+            GameFleet fleet = CreateFleetWithShip();
+            fleet.GetChildren<CapitalShip>().Single().Movement = TestMovement.Create(
+                transitTicks: 5
+            );
+
+            List<StrategyMenuCommand> commands = PlanetSectorWindowContextMenuBuilder.Create(
+                CreateHit(PlanetIcon.Fleet, false),
+                new List<ISceneNode> { fleet },
+                _playerFactionId
+            );
+
+            Assert.IsFalse(
+                commands.Single(command => command.Action == StrategyMenuAction.Scrap).Enabled
+            );
+        }
+
+        [Test]
         public void Create_PlayerFleetHit_ReturnsEnabledFleetCommandsAndStatus()
         {
             PlanetSectorWindowHit hit = CreateHit(PlanetIcon.Fleet, false);
-            List<ISceneNode> fleets = new List<ISceneNode>
-            {
-                new GameFleet(_playerFactionId, "Fleet"),
-            };
+            List<ISceneNode> fleets = new List<ISceneNode> { CreateFleetWithShip() };
 
             List<StrategyMenuCommand> commands = PlanetSectorWindowContextMenuBuilder.Create(
                 hit,
@@ -252,8 +268,8 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.PlanetSector
             PlanetSectorWindowHit hit = CreateHit(PlanetIcon.Fleet, false);
             List<ISceneNode> fleets = new List<ISceneNode>
             {
-                new GameFleet(_playerFactionId, "First Fleet"),
-                new GameFleet(_playerFactionId, "Second Fleet"),
+                CreateFleetWithShip(),
+                CreateFleetWithShip(),
             };
 
             List<StrategyMenuCommand> commands = PlanetSectorWindowContextMenuBuilder.Create(
@@ -311,6 +327,23 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.PlanetSector
 
             Assert.AreEqual("Waypoint Move", commands[2].Text);
             Assert.IsTrue(commands[2].Enabled);
+        }
+
+        /// <summary>
+        /// Creates a fleet with one finished ship.
+        /// </summary>
+        /// <returns>The fleet represented by the menu.</returns>
+        private static GameFleet CreateFleetWithShip()
+        {
+            GameFleet fleet = new GameFleet(_playerFactionId, "Fleet");
+            fleet.AddChild(
+                new CapitalShip
+                {
+                    OwnerInstanceID = _playerFactionId,
+                    ManufacturingStatus = ManufacturingStatus.Complete,
+                }
+            );
+            return fleet;
         }
 
         /// <summary>

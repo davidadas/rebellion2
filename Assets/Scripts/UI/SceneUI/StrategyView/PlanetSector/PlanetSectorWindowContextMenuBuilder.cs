@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using Rebellion.Game.Units;
 using Rebellion.SceneGraph;
 
@@ -152,7 +153,14 @@ internal static class PlanetSectorWindowContextMenuBuilder
             ),
             new StrategyMenuCommand(StrategyMenuAction.Encyclopedia, "Encyclopedia", false),
             new StrategyMenuCommand(StrategyMenuAction.Status, "Status", canShowSingleFleetInfo),
-            new StrategyMenuCommand(StrategyMenuAction.Scrap, "Scrap", canCommandFleets),
+            new StrategyMenuCommand(
+                StrategyMenuAction.Scrap,
+                "Scrap",
+                canCommandFleets
+                    && fleetItems.TrueForAll(item =>
+                        item is Fleet fleet && fleet.GetScrappableShips().Any()
+                    )
+            ),
         };
     }
 }

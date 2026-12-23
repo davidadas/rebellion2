@@ -1447,6 +1447,41 @@ namespace Rebellion.Tests.Gameplay.Scripting
         }
 
         [Test]
+        public void Execute_DestroyFleetWithIncomingShip_PreservesJourneyAndPassengers()
+        {
+            GameRoot game = BuildGame(out Planet home, out _);
+            using GameSession session = new(game, TestGameData.Create(game.Config));
+            CapitalShip carrier = AddCarrier(game, home);
+            Fleet fleet = carrier.GetParentOfType<Fleet>();
+            CapitalShip arriving = AddCarrier(game, home, fleet);
+            MovementState journey = TestMovement.Create(
+                transitTicks: 5,
+                ticksElapsed: 2,
+                destinationPlanetInstanceID: home.InstanceID
+            );
+            arriving.Movement = journey;
+            Starfighter aboard = EntityFactory.CreateStarfighter("passenger", "empire");
+            aboard.ManufacturingStatus = ManufacturingStatus.Complete;
+            game.AttachNode(aboard, arriving);
+            DestroyUnitsAction action = new()
+            {
+                Selectors = { new SelectFleets { InstanceID = fleet.InstanceID } },
+            };
+
+            List<GameResult> results = action.Execute(game);
+            session.Results.Publish(results);
+
+            CollectionAssert.AreEquivalent(
+                new ISceneNode[] { fleet, carrier },
+                results.OfType<GameObjectDestroyedResult>().Select(result => result.DestroyedObject)
+            );
+            Assert.AreSame(home.GetChildren<Fleet>().Single(), arriving.GetParent());
+            Assert.AreSame(journey, arriving.Movement);
+            Assert.AreSame(aboard, game.GetSceneNodeByInstanceID<Starfighter>(aboard.InstanceID));
+            Assert.AreSame(arriving, aboard.GetParent());
+        }
+
+        [Test]
         public void Execute_DestroyFleetWithPendingOrders_RetainsOnlyIncomingUnits()
         {
             GameRoot game = BuildGame(out Planet home, out Planet reportLocation);

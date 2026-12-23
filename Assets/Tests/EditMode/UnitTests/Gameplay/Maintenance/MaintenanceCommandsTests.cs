@@ -300,8 +300,12 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(8, owner.RefinedMaterialStockpile);
         }
 
-        [Test]
-        public void TryScrap_FleetContainsUnfinishedShip_PreservesFleetAndShips()
+        [TestCase(ManufacturingStatus.Building)]
+        [TestCase(ManufacturingStatus.Delivering)]
+        [TestCase(ManufacturingStatus.Complete)]
+        public void TryScrap_FleetWithReinforcements_ScrapsOnlyPresentShips(
+            ManufacturingStatus status
+        )
         {
             GameRoot game = CreateGame();
             Faction owner = CreateFaction("owner", "Owner");
@@ -321,25 +325,73 @@ namespace Rebellion.Tests.Gameplay
             {
                 InstanceID = "unfinished-ship",
                 OwnerInstanceID = owner.InstanceID,
-                ManufacturingStatus = ManufacturingStatus.Delivering,
+                ManufacturingStatus = status,
+                ConstructionCost = 100,
+                ProducerPlanetID = planet.InstanceID,
+                ManufacturingProgress = 5,
+                Movement =
+                    status == ManufacturingStatus.Building
+                        ? null
+                        : TestMovement.Create(
+                            transitTicks: 10,
+                            ticksElapsed: 3,
+                            destinationPlanetInstanceID: planet.InstanceID
+                        ),
             };
             game.AttachNode(fleet, planet);
             game.AttachNode(complete, fleet);
             game.AttachNode(unfinished, fleet);
+            if (status == ManufacturingStatus.Building)
+                planet.AddToManufacturingQueue(unfinished);
+            MovementState journey = unfinished.Movement;
             MaintenanceCommands maintenance = new MaintenanceCommands(game, new FixedRNG());
+            IReadOnlyList<GameResult> produced = null;
+            maintenance.ResultsProduced += results => produced = results;
 
             bool scrapped = maintenance.TryScrap(new ISceneNode[] { fleet }, owner.InstanceID);
 
-            Assert.IsFalse(scrapped);
-            Assert.AreSame(fleet, game.GetSceneNodeByInstanceID<Fleet>(fleet.InstanceID));
+            Assert.IsTrue(scrapped);
+            Assert.IsNull(game.GetSceneNodeByInstanceID<Fleet>(fleet.InstanceID));
+            Assert.IsNull(game.GetSceneNodeByInstanceID<CapitalShip>(complete.InstanceID));
             Assert.AreSame(
                 complete,
-                game.GetSceneNodeByInstanceID<CapitalShip>(complete.InstanceID)
+                produced.OfType<GameObjectScrappedResult>().Single().ScrappedObject
             );
+            Assert.AreEqual(0, owner.RefinedMaterialStockpile);
+            Assert.AreSame(planet.GetChildren<Fleet>().Single(), unfinished.GetParent());
+            Assert.AreEqual(status, unfinished.ManufacturingStatus);
+            Assert.AreSame(journey, unfinished.Movement);
+            if (status == ManufacturingStatus.Building)
+            {
+                Assert.AreSame(
+                    unfinished,
+                    planet.GetManufacturingQueue()[ManufacturingType.Ship].Single()
+                );
+                Assert.AreEqual(5, unfinished.ManufacturingProgress);
+            }
             Assert.AreSame(
                 unfinished,
                 game.GetSceneNodeByInstanceID<CapitalShip>(unfinished.InstanceID)
             );
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void TryScrap_NoShipsPresent_RejectsWithoutRemovingFleet(bool fleetInTransit)
+        {
+            var scene = BuildCarrierScrapScene();
+            Fleet fleet = scene.carrier.GetParentOfType<Fleet>();
+            if (fleetInTransit)
+                fleet.Movement = TestMovement.Create(transitTicks: 5);
+            else
+                scene.carrier.Movement = TestMovement.Create(transitTicks: 5);
+            MaintenanceCommands maintenance = new MaintenanceCommands(scene.game, new FixedRNG());
+
+            Assert.IsFalse(
+                maintenance.TryScrap(new ISceneNode[] { fleet }, fleet.GetOwnerInstanceID())
+            );
+            Assert.AreSame(fleet, scene.game.GetSceneNodeByInstanceID<Fleet>(fleet.InstanceID));
+            Assert.AreSame(fleet, scene.carrier.GetParent());
         }
 
         [Test]

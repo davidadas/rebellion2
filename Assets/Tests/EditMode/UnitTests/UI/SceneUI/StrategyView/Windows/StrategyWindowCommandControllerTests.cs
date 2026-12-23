@@ -826,6 +826,23 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Windows
         }
 
         [Test]
+        public void OpenScrapConfirmWindow_ConfirmedFleet_ScrapsShipsAndClosesDialog()
+        {
+            Rebellion.Game.Units.Fleet fleet = CreateOperationalFleet();
+            CapitalShip ship = fleet.GetChildren<CapitalShip>().Single();
+            _windowSelection = new ISceneNode[] { fleet };
+            _controller.OpenScrapConfirmWindow(_sourceWindow, _windowSelection);
+
+            ConfirmOpenDialog();
+
+            Assert.IsNull(_game.GetSceneNodeByInstanceID<CapitalShip>(ship.InstanceID));
+            Assert.IsNull(
+                _game.GetSceneNodeByInstanceID<Rebellion.Game.Units.Fleet>(fleet.InstanceID)
+            );
+            Assert.IsEmpty(_windowManager.Windows);
+        }
+
+        [Test]
         public void OpenScrapConfirmWindow_ValidSelection_OpensConfirmationWindow()
         {
             _controller.OpenScrapConfirmWindow(_sourceWindow, new ISceneNode[] { _specialForces });

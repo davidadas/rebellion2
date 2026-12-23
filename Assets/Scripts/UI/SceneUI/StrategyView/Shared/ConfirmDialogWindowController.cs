@@ -350,10 +350,20 @@ public sealed class ConfirmDialogWindowController
     /// <returns>The carried units that do not survive the scrap operation.</returns>
     private static IEnumerable<ISceneNode> GetScrappedChildren(ISceneNode item)
     {
-        return item is CapitalShip
-            ? item.GetChildren(includeDisabled: true)
-                .Where(child => child is Starfighter or Regiment or SpecialForces)
-            : Enumerable.Empty<ISceneNode>();
+        if (item is CapitalShip carrier)
+        {
+            foreach (IManufacturable passenger in carrier.GetEmbarkedCombatUnits())
+                yield return passenger;
+        }
+        else if (item is Fleet fleet)
+        {
+            foreach (CapitalShip ship in fleet.GetScrappableShips())
+            {
+                yield return ship;
+                foreach (IManufacturable passenger in ship.GetEmbarkedCombatUnits())
+                    yield return passenger;
+            }
+        }
     }
 
     /// <summary>
