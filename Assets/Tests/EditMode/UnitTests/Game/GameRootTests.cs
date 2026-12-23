@@ -324,7 +324,7 @@ namespace Rebellion.Tests.Game
         public void DeleteNode_AssignedTrainer_DoesNotRestartRemovedScanner()
         {
             Officer officer = CreateAssignedTrainer();
-            using JediCommands commands = new(_game, new FixedRNG());
+            JediCommands commands = new(_game, new FixedRNG());
 
             _game.DeleteNode(officer);
 
@@ -337,7 +337,7 @@ namespace Rebellion.Tests.Game
         public void DetachNode_AssignedTrainer_DoesNotRestartRemovedScanner()
         {
             Officer officer = CreateAssignedTrainer();
-            using JediCommands commands = new(_game, new FixedRNG());
+            JediCommands commands = new(_game, new FixedRNG());
 
             _game.DetachNode(officer);
 

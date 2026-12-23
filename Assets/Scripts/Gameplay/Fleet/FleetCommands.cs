@@ -56,8 +56,10 @@ namespace Rebellion.Gameplay
         /// <param name="capitalShips">The capital ships or their snapshots.</param>
         /// <param name="ownerInstanceId">The faction authorized to form the fleet.</param>
         /// <returns>The attached fleet, or null when the selection is invalid.</returns>
-        public Fleet CreateFleet(IReadOnlyList<CapitalShip> capitalShips, string ownerInstanceId) =>
-            CreateFleet(capitalShips, ownerInstanceId, null);
+        internal Fleet CreateFleet(
+            IReadOnlyList<CapitalShip> capitalShips,
+            string ownerInstanceId
+        ) => CreateFleet(capitalShips, ownerInstanceId, null);
 
         /// <summary>
         /// Forms a fleet and records the result after the selected ships have been reassigned.

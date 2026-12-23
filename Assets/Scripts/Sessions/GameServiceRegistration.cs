@@ -25,7 +25,7 @@ namespace Rebellion.Sessions
             typeof(RecoveryObserver),
             typeof(HeadquartersObserver),
             typeof(MissionObserver),
-            typeof(JediCommands),
+            typeof(JediObserver),
             typeof(CaptiveObserver),
             typeof(VictoryObserver),
             typeof(PlanetaryControlObserver),
@@ -93,6 +93,7 @@ namespace Rebellion.Sessions
             services.AddSingleton<FleetCommands>();
             services.AddSingleton<PersonnelQueries>();
             services.AddSingleton<PersonnelCommands>();
+            services.AddSingleton<JediCommands>();
             services.AddSingleton<DuelCommands>(locator => new DuelCommands(
                 locator.GetService<GameRoot>(),
                 locator.GetService<IRandomNumberProvider>(),
@@ -110,7 +111,7 @@ namespace Rebellion.Sessions
             services.AddSingleton<ManufacturingQueries>();
             services.AddSingleton<ManufacturingCommands>();
             services.AddSingleton<ResourceProductionQueries>();
-            services.AddSingleton<NamingCommands>();
+            services.AddSingleton<ShipNamingAutomation>();
             services.AddSingleton<CaptiveCommands>();
             services.AddSingleton<AdvisorAutomationCommands>(locator =>
             {
@@ -156,10 +157,7 @@ namespace Rebellion.Sessions
                 TacticalCombatPlanner.Attach,
                 starfighterTypes: locator.GetService<GameDataCatalog>().Starfighters
             ));
-            services.AddSingleton<SpaceCombatAftermath>(locator => new SpaceCombatAftermath(
-                locator.GetService<GameRoot>(),
-                locator.GetService<PersonnelCommands>()
-            ));
+            services.AddSingleton<SpaceCombatAftermath>();
             services.AddSingleton<SpaceCombatCommands>(locator => new SpaceCombatCommands(
                 locator.GetService<GameRoot>(),
                 locator.GetService<MovementCommands>(),
@@ -169,6 +167,9 @@ namespace Rebellion.Sessions
                 locator.GetService<GameDataCatalog>().Starfighters,
                 locator.GetService<SpaceCombatAftermath>()
             ));
+            services.AddSingleton<IPendingCombatQueries>(locator =>
+                locator.GetService<SpaceCombatCommands>()
+            );
             services.AddSingleton<BombardmentQueries>();
             services.AddSingleton<BombardmentCommands>();
             services.AddSingleton<PlanetaryAssaultQueries>();

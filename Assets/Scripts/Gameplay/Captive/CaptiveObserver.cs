@@ -272,9 +272,7 @@ namespace Rebellion.Gameplay
                 return true;
 
             Planet origin = officer.GetParentOfType<Planet>();
-            Planet destinationPlanet = MovementQueries.RequireDestinationPlanet(
-                resolvedDestination
-            );
+            Planet destinationPlanet = MovementRules.RequireDestinationPlanet(resolvedDestination);
             if (!officer.IsActive() || ReferenceEquals(origin, destinationPlanet) || escort == null)
             {
                 officer.Movement = null;

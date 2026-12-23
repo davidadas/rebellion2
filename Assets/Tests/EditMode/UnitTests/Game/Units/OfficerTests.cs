@@ -18,7 +18,7 @@ namespace Rebellion.Tests.Game.Units
     public class OfficerTests
     {
         private GameResultBus _discoveryResults;
-        private JediCommands _discoveryCommands;
+        private JediObserver _discoveryObserver;
 
         /// <summary>
         /// Disconnects the discovery observer used by the test.
@@ -26,8 +26,8 @@ namespace Rebellion.Tests.Game.Units
         [TearDown]
         public void TearDown()
         {
-            _discoveryCommands?.Dispose();
-            _discoveryCommands = null;
+            _discoveryObserver?.Dispose();
+            _discoveryObserver = null;
             _discoveryResults = null;
         }
 
@@ -1323,8 +1323,8 @@ namespace Rebellion.Tests.Game.Units
             game.Config.Jedi.DiscoveringForceUserThreshold = 80;
             game.CurrentTick = 42;
             _discoveryResults = new GameResultBus();
-            _discoveryCommands = new JediCommands(game, new FixedRNG());
-            _discoveryCommands.Connect(_discoveryResults);
+            _discoveryObserver = new JediObserver(game, new JediCommands(game, new FixedRNG()));
+            _discoveryObserver.Connect(_discoveryResults);
             Officer officer = new()
             {
                 InstanceID = "discovery-officer",

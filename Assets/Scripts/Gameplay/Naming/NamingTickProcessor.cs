@@ -11,15 +11,15 @@ namespace Rebellion.Gameplay
     /// </summary>
     internal sealed class NamingTickProcessor : ITickProcessor
     {
-        private readonly NamingCommands _commands;
+        private readonly ShipNamingAutomation _naming;
 
         /// <summary>
         /// Creates naming tick processing.
         /// </summary>
-        /// <param name="commands">The ship-naming operations.</param>
-        public NamingTickProcessor(NamingCommands commands)
+        /// <param name="naming">The ship-naming operations.</param>
+        public NamingTickProcessor(ShipNamingAutomation naming)
         {
-            _commands = commands ?? throw new ArgumentNullException(nameof(commands));
+            _naming = naming ?? throw new ArgumentNullException(nameof(naming));
         }
 
         /// <summary>
@@ -31,7 +31,7 @@ namespace Rebellion.Gameplay
         {
             foreach (Faction faction in game.GetFactions())
             {
-                _commands.ProcessFaction(faction);
+                _naming.AssignShipNames(faction);
             }
 
             return Array.Empty<GameResult>();

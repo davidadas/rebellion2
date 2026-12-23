@@ -386,7 +386,7 @@ namespace Rebellion.Tests.Gameplay
             Planet capturePlanet = game.GetSceneNodeByInstanceID<Planet>("emp_planet");
             game.MoveNode(captive, capturePlanet);
             OfficerCaptureStateResult capture = CaptureResult(captive, capturePlanet);
-            new PersonnelCommands(game, new PersonnelQueries(game)).KillOfficer(captive);
+            new PersonnelCommands(game, new PersonnelQueries(game)).MarkOfficerKilled(captive);
             CaptiveObserver observer = CreateObserver(game, movement);
 
             observer.HandleResults(new[] { capture });
@@ -403,7 +403,7 @@ namespace Rebellion.Tests.Gameplay
             (GameRoot game, Planet planet, Officer captive, MovementCommands movement) =
                 BuildScene();
             OfficerCaptureStateResult capture = CaptureResult(captive, planet);
-            new PersonnelCommands(game, new PersonnelQueries(game)).KillOfficer(captive);
+            new PersonnelCommands(game, new PersonnelQueries(game)).MarkOfficerKilled(captive);
             CaptiveObserver observer = CreateObserver(game, movement);
 
             List<GameResult> reactions = observer.HandleResults(new[] { capture });

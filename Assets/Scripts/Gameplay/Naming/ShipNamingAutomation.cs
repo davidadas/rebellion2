@@ -8,15 +8,15 @@ namespace Rebellion.Gameplay
     /// <summary>
     /// Assigns faction-specific names to eligible game entities.
     /// </summary>
-    public sealed class NamingCommands
+    internal sealed class ShipNamingAutomation
     {
         private readonly GameRoot _game;
 
         /// <summary>
-        /// Creates naming commands for one game.
+        /// Creates the automatic ship naming service for one campaign.
         /// </summary>
         /// <param name="game">The active game.</param>
-        public NamingCommands(GameRoot game)
+        public ShipNamingAutomation(GameRoot game)
         {
             _game = game ?? throw new ArgumentNullException(nameof(game));
         }
@@ -26,7 +26,7 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="faction">The faction whose ships should be named.</param>
         /// <returns>The number of ships named.</returns>
-        public int ProcessFaction(Faction faction)
+        internal int AssignShipNames(Faction faction)
         {
             if (faction == null)
                 throw new ArgumentNullException(nameof(faction));

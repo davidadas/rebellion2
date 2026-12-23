@@ -114,6 +114,26 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
+        public void Execute_ShieldedPlanet_PreservesBlockedReportWithoutPublishing()
+        {
+            GameRoot game = CreateGame();
+            (Planet planet, _) = CreatePlanet(game, "p1", "alliance");
+            AddDefenseBuilding(game, planet, "shield1", shieldStrength: 1);
+            AddDefenseBuilding(game, planet, "shield2", shieldStrength: 1);
+            Fleet fleet = AddAssaultFleet(game, planet, "empire", regimentCount: 1);
+            PlanetaryAssaultCommands commands = MakePlanetaryAssault(game, new ThrowingRNG());
+            commands.ResultsProduced += _ =>
+                Assert.Fail("Only the turn processor publishes this order.");
+
+            PlanetaryAssaultResult result = commands.Execute(new List<Fleet> { fleet }, planet);
+
+            Assert.IsTrue(result.BlockedByShields);
+            CollectionAssert.AreEqual(new[] { fleet }, result.AttackingFleets);
+            Assert.IsFalse(fleet.IsInCombat);
+            Assert.AreEqual("alliance", planet.OwnerInstanceID);
+        }
+
+        [Test]
         public void TryExecute_ListenerThrows_PreservesCompletedAssault()
         {
             GameRoot game = CreateGame();

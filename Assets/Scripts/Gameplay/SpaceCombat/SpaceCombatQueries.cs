@@ -2,11 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Rebellion.Game;
+using Rebellion.Game.Combat;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Results;
 using Rebellion.Game.Units;
 using Rebellion.SceneGraph;
+using Rebellion.Tactical;
 
 namespace Rebellion.Gameplay
 {
@@ -120,6 +122,78 @@ namespace Rebellion.Gameplay
                 && defender != null
                 && _game.IsFactionAIControlled(attacker)
                 && _game.IsFactionAIControlled(defender);
+        }
+
+        /// <summary>
+        /// Gets the same pending participants used when entering tactical combat.
+        /// </summary>
+        /// <param name="decision">The current campaign encounter.</param>
+        /// <param name="factory">The tactical deployment rules available for this session.</param>
+        /// <param name="roster">The participants admitted by the deployment rules.</param>
+        /// <returns>Whether the pending combat can be deployed.</returns>
+        internal bool TryGetTacticalRoster(
+            SpaceCombatDecision decision,
+            TacticalCombatFactory factory,
+            out TacticalCombatFactory.EncounterRoster roster
+        )
+        {
+            roster = null;
+            if (factory == null || !factory.TryPrepare(decision, out roster))
+                return false;
+
+            // In a shared battle neither player can use the solo immediate-result action.
+            // Leave Fight available if neither side can damage hulls or withdraw.
+            if (
+                _game.Metadata?.IsMultiplayer == true
+                && !TacticalCombatFireControl.CanDamageHulls(
+                    roster.Units.Select(entry => (entry.Source, entry.Side))
+                )
+            )
+            {
+                if (
+                    !CanRetreatTactically(roster, roster.Attacker, roster.Defender)
+                    && !CanRetreatTactically(roster, roster.Defender, roster.Attacker)
+                )
+                {
+                    roster = null;
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// Checks whether the deployed side can move a surviving unit to a strategic fallback.
+        /// </summary>
+        /// <param name="roster">The units admitted to the encounter.</param>
+        /// <param name="side">The force considering withdrawal.</param>
+        /// <param name="opponents">The force that can block withdrawal.</param>
+        /// <returns>True when a tactical departure has a legal campaign destination.</returns>
+        private bool CanRetreatTactically(
+            TacticalCombatFactory.EncounterRoster roster,
+            TacticalCombatFactory.EncounterSide side,
+            TacticalCombatFactory.EncounterSide opponents
+        )
+        {
+            if (IsRetreatBlockedByGravityWell(roster.Planet, opponents.Fleets))
+                return false;
+
+            var eligible = roster
+                .Units.Where(entry =>
+                    entry.Side == side.Side
+                    && (
+                        entry.Source is not CapitalShip ship
+                        || TacticalCombatDamage.GetDamage(ship, TacticalShipSystem.Engines) < 4
+                    )
+                )
+                .Select(entry => (ISceneNode)entry.Source)
+                .ToHashSet();
+            return GetWithdrawalPlan(
+                side.Fleets,
+                roster.Planet,
+                side.OwnerID,
+                eligible
+            ).CanWithdraw;
         }
 
         /// <summary>

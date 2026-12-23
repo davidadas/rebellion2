@@ -234,7 +234,7 @@ namespace Rebellion.Tests.ContentEditor.EventScript
                     typeof(GameEvent[]),
                     new GameSerializerSettings { RootName = "GameEvents", Schemas = schemas }
                 ).Deserialize(xml);
-            GameEventCommands.ValidateDefinition(events[0]);
+            GameEventValidator.ValidateDefinition(events[0]);
             return events[0];
         }
     }

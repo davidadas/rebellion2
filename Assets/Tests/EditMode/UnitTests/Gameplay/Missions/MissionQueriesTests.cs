@@ -112,13 +112,44 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreSame(movement, context.MainParticipants[0].Movement);
             Assert.IsFalse(queries.CanCreateMission(context));
             context.MainParticipants[0].Movement = null;
-            MissionOdds arrived = queries.GetMissionOdds(context);
+            MissionOdds arrived = queries.GetDisplayedMissionOdds(context);
             Assert.AreEqual(
                 arrived.ObjectiveSuccessProbability,
                 projected.ObjectiveSuccessProbability
             );
             Assert.AreEqual(arrived.FoilProbability, projected.FoilProbability);
             Assert.AreEqual(arrived.PersonnelLossProbability, projected.PersonnelLossProbability);
+        }
+
+        [Test]
+        public void CanCreateMission_EligibleTeam_PreservesAssignmentsAndGameplayIdentifiers()
+        {
+            (MissionQueries queries, MissionContext context) = CreateMixedFleetMission(
+                4,
+                2,
+                false,
+                1
+            );
+            IMissionParticipant agent = context.MainParticipants[0];
+            ISceneNode originalParent = agent.GetParent();
+            bool wasOnMission = agent.IsOnMission();
+            try
+            {
+                BaseGameEntity.SetInstanceIdSeed(1234);
+                string expected = new BaseGameEntity().InstanceID;
+                BaseGameEntity.SetInstanceIdSeed(1234);
+
+                Assert.IsTrue(queries.CanCreateMission(context));
+                Assert.IsTrue(queries.CanCreateMission(context));
+
+                Assert.AreEqual(expected, new BaseGameEntity().InstanceID);
+                Assert.AreSame(originalParent, agent.GetParent());
+                Assert.AreEqual(wasOnMission, agent.IsOnMission());
+            }
+            finally
+            {
+                BaseGameEntity.SetInstanceIdSeed(null);
+            }
         }
 
         [Test]
@@ -414,7 +445,7 @@ namespace Rebellion.Tests.Gameplay
         /// Verifies probability lookups are refreshed when configuration changes between evaluations.
         /// </summary>
         [Test]
-        public void GetMissionOdds_ChangedProbabilityTable_MatchesFreshQueries()
+        public void GetDisplayedMissionOdds_ChangedProbabilityTable_MatchesFreshQueries()
         {
             (MissionQueries queries, MissionContext context) = CreateMixedFleetMission(
                 16,
@@ -422,14 +453,16 @@ namespace Rebellion.Tests.Gameplay
                 true,
                 1
             );
-            queries.GetMissionOdds(context);
+            queries.GetDisplayedMissionOdds(context);
             context.Game.Config.ProbabilityTables.Mission.Foil.Clear();
             context.Game.Config.ProbabilityTables.Mission.Foil.Add(-1000, 75);
             context.Game.Config.ProbabilityTables.Mission.Evasion.Clear();
             context.Game.Config.ProbabilityTables.Mission.Evasion.Add(-1000, 25);
 
-            MissionOdds expected = new MissionQueries(context.Game).GetMissionOdds(context);
-            MissionOdds actual = queries.GetMissionOdds(context);
+            MissionOdds expected = new MissionQueries(context.Game).GetDisplayedMissionOdds(
+                context
+            );
+            MissionOdds actual = queries.GetDisplayedMissionOdds(context);
 
             Assert.AreEqual(expected.FoilProbability, actual.FoilProbability);
             Assert.AreEqual(expected.PersonnelLossProbability, actual.PersonnelLossProbability);
@@ -465,7 +498,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void GetMissionOdds_ValidRequest_DoesNotConsumeGameplayIdentifiers()
+        public void GetDisplayedMissionOdds_ValidRequest_DoesNotConsumeGameplayIdentifiers()
         {
             (MissionQueries queries, MissionContext context) = CreateMixedFleetMission(
                 4,
@@ -479,7 +512,7 @@ namespace Rebellion.Tests.Gameplay
                 string expected = new BaseGameEntity().InstanceID;
                 BaseGameEntity.SetInstanceIdSeed(1234);
 
-                queries.GetMissionOdds(context);
+                queries.GetDisplayedMissionOdds(context);
                 queries.GetMissionSuccessUpperBound(context, null, 0);
                 string actual = new BaseGameEntity().InstanceID;
 
@@ -602,7 +635,7 @@ namespace Rebellion.Tests.Gameplay
         [TestCase(8, 4, false, 2, 79.542675935162819, 49.597118569753533)]
         [TestCase(8, 4, true, 1, 79.542675935162833, 94.668398062823229)]
         [TestCase(8, 4, true, 2, 79.542675935162819, 95.45826043451379)]
-        public void GetMissionOdds_MixedFleetCommanders_PreservesEncounterProbabilities(
+        public void GetDisplayedMissionOdds_MixedFleetCommanders_PreservesEncounterProbabilities(
             int detectorCount,
             int decoyCount,
             bool officerDecoys,
@@ -618,7 +651,7 @@ namespace Rebellion.Tests.Gameplay
                 mainCount
             );
 
-            MissionOdds odds = queries.GetMissionOdds(context);
+            MissionOdds odds = queries.GetDisplayedMissionOdds(context);
 
             Assert.IsNotNull(odds);
             Assert.AreEqual(expectedFoil, odds.FoilProbability, 0.000000001);
@@ -638,18 +671,18 @@ namespace Rebellion.Tests.Gameplay
                 2
             );
 
-            MissionOdds complete = queries.GetMissionOdds(context);
+            MissionOdds complete = queries.GetDisplayedMissionOdds(context);
             MissionOdds operational = queries.GetOperationalMissionOdds(context);
 
             Assert.AreEqual(complete.FoilProbability, operational.FoilProbability, 0.000000001);
         }
 
         [Test]
-        public void TryCreateMission_NullContext_ReturnsFalseAndNoMission()
+        public void TryBuildMission_NullContext_ReturnsFalseAndNoMission()
         {
             MissionQueries queries = new MissionQueries(TestGame.Create(TestConfig.Create()));
 
-            bool created = queries.TryCreateMission(null, out Mission mission);
+            bool created = queries.TryBuildMission(null, out Mission mission);
 
             Assert.IsFalse(created);
             Assert.IsNull(mission);
@@ -668,7 +701,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void GetMissionOdds_Default_CombinesKnownDetectorsAndAssignedDecoys()
+        public void GetDisplayedMissionOdds_Default_CombinesKnownDetectorsAndAssignedDecoys()
         {
             (GameRoot game, Planet planet, Officer spy, Officer _) = BuildDetectionScene();
             Regiment secondDetector = CreateCompletedRegiment("r2", "rebels");
@@ -681,7 +714,7 @@ namespace Rebellion.Tests.Gameplay
             SetEvasionTable(game, new Dictionary<int, int> { { -1000, 0 } });
             MissionQueries system = new MissionQueries(game);
 
-            MissionOdds odds = system.GetMissionOdds(
+            MissionOdds odds = system.GetDisplayedMissionOdds(
                 CreateContext(
                     EspionageMission.MissionTypeID,
                     new List<IMissionParticipant> { spy },
@@ -695,7 +728,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void GetMissionOdds_EmptyObservedDetectors_DoesNotUseLiveDetectors()
+        public void GetDisplayedMissionOdds_EmptyObservedDetectors_DoesNotUseLiveDetectors()
         {
             (GameRoot game, Planet planet, Officer spy, Officer _) = BuildDetectionScene();
             planet.AddVisitor("empire");
@@ -703,8 +736,11 @@ namespace Rebellion.Tests.Gameplay
             MissionQueries system = new MissionQueries(game);
             MissionContext context = CreateContext(EspionageMission.MissionTypeID, spy, planet);
 
-            MissionOdds observed = system.GetMissionOdds(context, Array.Empty<ISceneNode>());
-            MissionOdds live = system.GetMissionOdds(context);
+            MissionOdds observed = system.GetDisplayedMissionOdds(
+                context,
+                Array.Empty<ISceneNode>()
+            );
+            MissionOdds live = system.GetDisplayedMissionOdds(context);
 
             Assert.IsNotNull(observed);
             Assert.IsNotNull(live);
@@ -713,7 +749,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void GetMissionOdds_AIControlledFaction_AppliesFoilDifficultyModifier()
+        public void GetDisplayedMissionOdds_AIControlledFaction_AppliesFoilDifficultyModifier()
         {
             (GameRoot game, Planet planet, Officer spy, Officer _) = BuildDetectionScene();
             planet.AddVisitor("empire");
@@ -726,7 +762,7 @@ namespace Rebellion.Tests.Gameplay
             };
             MissionQueries system = new MissionQueries(game);
 
-            MissionOdds odds = system.GetMissionOdds(
+            MissionOdds odds = system.GetDisplayedMissionOdds(
                 CreateContext(EspionageMission.MissionTypeID, spy, planet)
             );
 
@@ -735,7 +771,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void GetMissionOdds_PrimaryOfficerTraits_AdjustSuccessAndAverageFoilChance()
+        public void GetDisplayedMissionOdds_PrimaryOfficerTraits_AdjustSuccessAndAverageFoilChance()
         {
             (GameRoot game, Planet planet, Officer spy, Officer _) = BuildDetectionScene();
             planet.AddVisitor("empire");
@@ -758,7 +794,7 @@ namespace Rebellion.Tests.Gameplay
             spy.Traits.Add(trait.ID);
             MissionQueries queries = new(game);
 
-            MissionOdds odds = queries.GetMissionOdds(
+            MissionOdds odds = queries.GetDisplayedMissionOdds(
                 CreateContext(
                     EspionageMission.MissionTypeID,
                     new List<IMissionParticipant> { spy, second },
@@ -772,7 +808,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void GetMissionOdds_MixedPrimaryTeam_AveragesFractionalFoilTraitsAcrossOfficers()
+        public void GetDisplayedMissionOdds_MixedPrimaryTeam_AveragesFractionalFoilTraitsAcrossOfficers()
         {
             (GameRoot game, Planet planet, Officer spy, Officer _) = BuildDetectionScene();
             planet.AddVisitor("empire");
@@ -801,7 +837,7 @@ namespace Rebellion.Tests.Gameplay
             spy.Traits.Add(trait.ID);
             MissionQueries queries = new(game);
 
-            MissionOdds odds = queries.GetMissionOdds(
+            MissionOdds odds = queries.GetDisplayedMissionOdds(
                 CreateContext(
                     EspionageMission.MissionTypeID,
                     new List<IMissionParticipant> { spy, second, agent },
@@ -814,7 +850,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void GetMissionOdds_HardAiDetector_AppliesFractionalDetectionRatingMultiplier()
+        public void GetDisplayedMissionOdds_HardAiDetector_AppliesFractionalDetectionRatingMultiplier()
         {
             (GameRoot game, Planet planet, Officer spy, Officer defender) = BuildDetectionScene();
             Regiment detector = planet.GetChildren<Regiment>().Single();
@@ -832,11 +868,11 @@ namespace Rebellion.Tests.Gameplay
             };
             MissionQueries system = new MissionQueries(game);
 
-            MissionOdds aiDetectorOdds = system.GetMissionOdds(
+            MissionOdds aiDetectorOdds = system.GetDisplayedMissionOdds(
                 CreateContext(EspionageMission.MissionTypeID, spy, planet)
             );
             game.SetFactionController("rebels", "human", PlayerControllerType.Human);
-            MissionOdds humanDetectorOdds = system.GetMissionOdds(
+            MissionOdds humanDetectorOdds = system.GetDisplayedMissionOdds(
                 CreateContext(EspionageMission.MissionTypeID, spy, planet)
             );
 
@@ -864,7 +900,7 @@ namespace Rebellion.Tests.Gameplay
             };
             MissionQueries queries = new MissionQueries(game);
             Assert.IsTrue(
-                queries.TryCreateMission(
+                queries.TryBuildMission(
                     CreateContext(
                         EspionageMission.MissionTypeID,
                         new List<IMissionParticipant> { spy },
@@ -893,7 +929,7 @@ namespace Rebellion.Tests.Gameplay
             SetFoilTable(game, new Dictionary<int, int> { { int.MinValue, 100 }, { 0, 0 } });
             MissionQueries queries = new MissionQueries(game);
             Assert.IsTrue(
-                queries.TryCreateMission(
+                queries.TryBuildMission(
                     CreateContext(EspionageMission.MissionTypeID, spy, planet),
                     out Mission mission
                 )
@@ -925,7 +961,7 @@ namespace Rebellion.Tests.Gameplay
             SetDecoyTable(game, new Dictionary<int, int> { { int.MinValue, 100 }, { 0, 0 } });
             MissionQueries queries = new MissionQueries(game);
             Assert.IsTrue(
-                queries.TryCreateMission(
+                queries.TryBuildMission(
                     CreateContext(
                         EspionageMission.MissionTypeID,
                         new List<IMissionParticipant> { spy },
@@ -945,7 +981,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void GetMissionOdds_GroundDetector_OnlyChecksBeforeObjective()
+        public void GetDisplayedMissionOdds_GroundDetector_OnlyChecksBeforeObjective()
         {
             (GameRoot game, Planet planet, Officer spy, Officer _) = BuildDetectionScene();
             Regiment detector = planet.GetChildren<Regiment>().Single();
@@ -953,7 +989,7 @@ namespace Rebellion.Tests.Gameplay
             SetFoilTable(game, new Dictionary<int, int> { { -1000, 50 } });
             MissionQueries system = new MissionQueries(game);
 
-            MissionOdds odds = system.GetMissionOdds(
+            MissionOdds odds = system.GetDisplayedMissionOdds(
                 CreateContext(EspionageMission.MissionTypeID, spy, planet),
                 new List<ISceneNode> { detector }
             );
@@ -963,7 +999,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void GetMissionOdds_GroundStarfighter_IncludesDetectionRating()
+        public void GetDisplayedMissionOdds_GroundStarfighter_IncludesDetectionRating()
         {
             (GameRoot game, Planet planet, Officer spy, Officer _) = BuildDetectionScene();
             game.DeleteNode(planet.GetChildren<Regiment>().Single());
@@ -981,7 +1017,7 @@ namespace Rebellion.Tests.Gameplay
             SetFoilTable(game, new Dictionary<int, int> { { -1000, 100 } });
             MissionQueries system = new MissionQueries(game);
 
-            MissionOdds odds = system.GetMissionOdds(
+            MissionOdds odds = system.GetDisplayedMissionOdds(
                 CreateContext(EspionageMission.MissionTypeID, spy, planet)
             );
 
@@ -995,7 +1031,7 @@ namespace Rebellion.Tests.Gameplay
         [TestCase(true, true, false, 0)]
         [TestCase(false, false, true, 50)]
         [TestCase(true, false, true, 0)]
-        public void GetMissionOdds_DepartureFromHostileSystem_CountsGroundDetectorsForSurfaceTeam(
+        public void GetDisplayedMissionOdds_DepartureFromHostileSystem_CountsGroundDetectorsForSurfaceTeam(
             bool aboardShip,
             bool includePersonnelLoss,
             bool withDecoy,
@@ -1030,7 +1066,7 @@ namespace Rebellion.Tests.Gameplay
 
             SetFoilTable(game, new Dictionary<int, int> { { -1000, 50 } });
             SetDecoyTable(game, new Dictionary<int, int> { { -1000, 100 } });
-            MissionOdds odds = queries.GetMissionOdds(
+            MissionOdds odds = queries.GetDisplayedMissionOdds(
                 CreateContext(
                     EspionageMission.MissionTypeID,
                     new List<IMissionParticipant> { spy },
@@ -1044,7 +1080,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void GetMissionOdds_ValidMission_DoesNotStartMission()
+        public void GetDisplayedMissionOdds_ValidMission_DoesNotStartMission()
         {
             (GameRoot game, Planet planet, Officer spy, Officer _) = BuildDetectionScene();
             planet.AddVisitor("empire");
@@ -1053,7 +1089,7 @@ namespace Rebellion.Tests.Gameplay
             string returnLocation = spy.MissionReturnLocationInstanceID;
             MissionQueries system = new MissionQueries(game);
 
-            MissionOdds odds = system.GetMissionOdds(
+            MissionOdds odds = system.GetDisplayedMissionOdds(
                 CreateContext(EspionageMission.MissionTypeID, spy, planet)
             );
 
@@ -1066,7 +1102,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void GetMissionOdds_Default_TracksWhichDecoySurvivesEachDetector()
+        public void GetDisplayedMissionOdds_Default_TracksWhichDecoySurvivesEachDetector()
         {
             (GameRoot game, Planet planet, Officer spy, Officer _) = BuildDetectionScene();
             Regiment secondDetector = CreateCompletedRegiment("r2", "rebels");
@@ -1087,7 +1123,7 @@ namespace Rebellion.Tests.Gameplay
             SetEvasionTable(game, new Dictionary<int, int> { { -1000, 0 } });
             MissionQueries system = new MissionQueries(game);
 
-            MissionOdds odds = system.GetMissionOdds(
+            MissionOdds odds = system.GetDisplayedMissionOdds(
                 CreateContext(
                     EspionageMission.MissionTypeID,
                     new List<IMissionParticipant> { spy },
@@ -1101,7 +1137,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void GetMissionOdds_OmittedPersonnelLoss_MatchesCompleteSuccessAndFoilOdds()
+        public void GetDisplayedMissionOdds_OmittedPersonnelLoss_MatchesCompleteSuccessAndFoilOdds()
         {
             (GameRoot game, Planet planet, Officer spy, Officer _) = BuildDetectionScene();
             Regiment secondDetector = CreateCompletedRegiment("r2", "rebels");
@@ -1125,8 +1161,11 @@ namespace Rebellion.Tests.Gameplay
                 planet
             );
 
-            MissionOdds complete = system.GetMissionOdds(context);
-            MissionOdds operational = system.GetMissionOdds(context, includePersonnelLoss: false);
+            MissionOdds complete = system.GetDisplayedMissionOdds(context);
+            MissionOdds operational = system.GetDisplayedMissionOdds(
+                context,
+                includePersonnelLoss: false
+            );
 
             Assert.IsNotNull(complete);
             Assert.IsNotNull(operational);
@@ -1209,7 +1248,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void GetMissionOdds_Default_IncludesStationaryFleetDetectors()
+        public void GetDisplayedMissionOdds_Default_IncludesStationaryFleetDetectors()
         {
             (GameRoot game, Planet planet, Officer spy, Officer _) = BuildDetectionScene();
             game.DeleteNode(planet.GetChildren<Regiment>().Single());
@@ -1234,7 +1273,7 @@ namespace Rebellion.Tests.Gameplay
             SetFoilTable(game, new Dictionary<int, int> { { -1000, 100 } });
             MissionQueries system = new MissionQueries(game);
 
-            MissionOdds odds = system.GetMissionOdds(
+            MissionOdds odds = system.GetDisplayedMissionOdds(
                 CreateContext(EspionageMission.MissionTypeID, spy, planet)
             );
 
@@ -1243,7 +1282,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void GetMissionOdds_WithMultipleOfficers_CombinesPersonnelLossProbability()
+        public void GetDisplayedMissionOdds_WithMultipleOfficers_CombinesPersonnelLossProbability()
         {
             (GameRoot game, Planet planet, Officer firstOfficer, Officer _) = BuildDetectionScene();
             Officer secondOfficer = EntityFactory.CreateOfficer("second-officer", "empire");
@@ -1253,7 +1292,7 @@ namespace Rebellion.Tests.Gameplay
             SetEvasionTable(game, new Dictionary<int, int> { { -1000, 50 } });
             MissionQueries system = new MissionQueries(game);
 
-            MissionOdds odds = system.GetMissionOdds(
+            MissionOdds odds = system.GetDisplayedMissionOdds(
                 CreateContext(
                     EspionageMission.MissionTypeID,
                     new List<IMissionParticipant> { firstOfficer, secondOfficer },
@@ -1272,7 +1311,7 @@ namespace Rebellion.Tests.Gameplay
         [TestCase(false, 50, 12.5)]
         [TestCase(false, 0, 0)]
         [TestCase(true, 100, 0)]
-        public void GetMissionOdds_OfficerEscapes_IncludesApplicableInjuryDeathRisk(
+        public void GetDisplayedMissionOdds_OfficerEscapes_IncludesApplicableInjuryDeathRisk(
             bool mainCharacter,
             int injuryChance,
             double expectedLoss
@@ -1288,7 +1327,7 @@ namespace Rebellion.Tests.Gameplay
             SetFoilTable(game, new Dictionary<int, int> { { -1000, 100 } });
             SetEvasionTable(game, new Dictionary<int, int> { { -1000, 100 } });
 
-            MissionOdds odds = new MissionQueries(game).GetMissionOdds(
+            MissionOdds odds = new MissionQueries(game).GetDisplayedMissionOdds(
                 CreateContext(EspionageMission.MissionTypeID, spy, planet)
             );
 
@@ -1298,7 +1337,7 @@ namespace Rebellion.Tests.Gameplay
         [TestCase(0, 0, 0, 100)]
         [TestCase(50, 100, 25, 12.5)]
         [TestCase(100, 0, 100, 0)]
-        public void GetMissionOdds_OfficerDecoyWithoutFoil_IncludesConfrontationLossRisk(
+        public void GetDisplayedMissionOdds_OfficerDecoyWithoutFoil_IncludesConfrontationLossRisk(
             int diversionChance,
             int evasionChance,
             int deathChance,
@@ -1316,7 +1355,7 @@ namespace Rebellion.Tests.Gameplay
             SetDecoyTable(game, new Dictionary<int, int> { { -1000, diversionChance } });
             SetEvasionTable(game, new Dictionary<int, int> { { -1000, evasionChance } });
 
-            MissionOdds odds = new MissionQueries(game).GetMissionOdds(
+            MissionOdds odds = new MissionQueries(game).GetDisplayedMissionOdds(
                 CreateContext(
                     EspionageMission.MissionTypeID,
                     new List<IMissionParticipant> { spy },
@@ -1330,7 +1369,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void GetMissionOdds_DecoyAndMainOfficerAtRisk_DoesNotDoubleCountSharedOutcomes()
+        public void GetDisplayedMissionOdds_DecoyAndMainOfficerAtRisk_DoesNotDoubleCountSharedOutcomes()
         {
             (GameRoot game, Planet planet, Officer spy, Officer _) = BuildDetectionScene();
             Officer decoy = EntityFactory.CreateOfficer("decoy", "empire");
@@ -1340,7 +1379,7 @@ namespace Rebellion.Tests.Gameplay
             SetDecoyTable(game, new Dictionary<int, int> { { -1000, 0 } });
             SetEvasionTable(game, new Dictionary<int, int> { { -1000, 50 } });
 
-            MissionOdds odds = new MissionQueries(game).GetMissionOdds(
+            MissionOdds odds = new MissionQueries(game).GetDisplayedMissionOdds(
                 CreateContext(
                     EspionageMission.MissionTypeID,
                     new List<IMissionParticipant> { spy },
@@ -1353,7 +1392,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void GetMissionOdds_DecoyFacesMultipleDetectors_CombinesDistinctLossOutcomes()
+        public void GetDisplayedMissionOdds_DecoyFacesMultipleDetectors_CombinesDistinctLossOutcomes()
         {
             (GameRoot game, Planet planet, Officer spy, Officer _) = BuildDetectionScene();
             game.AttachNode(CreateCompletedRegiment("second", "rebels"), planet);
@@ -1364,7 +1403,7 @@ namespace Rebellion.Tests.Gameplay
             SetDecoyTable(game, new Dictionary<int, int> { { -1000, 50 } });
             SetEvasionTable(game, new Dictionary<int, int> { { -1000, 0 } });
 
-            MissionOdds odds = new MissionQueries(game).GetMissionOdds(
+            MissionOdds odds = new MissionQueries(game).GetDisplayedMissionOdds(
                 CreateContext(
                     EspionageMission.MissionTypeID,
                     new List<IMissionParticipant> { spy },
@@ -1377,7 +1416,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void GetMissionOdds_DecoyDivertsDetector_UsesRemainingDetectorForPersonnelLoss()
+        public void GetDisplayedMissionOdds_DecoyDivertsDetector_UsesRemainingDetectorForPersonnelLoss()
         {
             (GameRoot game, Planet planet, Officer spy, Officer defender) = BuildDetectionScene();
             Regiment regiment = planet.GetChildren<Regiment>().Single();
@@ -1416,7 +1455,7 @@ namespace Rebellion.Tests.Gameplay
             SetEvasionTable(game, new Dictionary<int, int> { { -100, 0 }, { 0, 100 } });
             MissionQueries system = new MissionQueries(game);
 
-            MissionOdds odds = system.GetMissionOdds(
+            MissionOdds odds = system.GetDisplayedMissionOdds(
                 CreateContext(
                     EspionageMission.MissionTypeID,
                     new List<IMissionParticipant> { spy },
@@ -1431,7 +1470,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void GetMissionOdds_Diplomacy_UsesObservedPlanetSupport()
+        public void GetDisplayedMissionOdds_Diplomacy_UsesObservedPlanetSupport()
         {
             (GameRoot game, Planet _, Planet target, Officer diplomat, MissionQueries missions) =
                 BuildMissionOddsScene("empire");
@@ -1445,7 +1484,7 @@ namespace Rebellion.Tests.Gameplay
                 { 40, 90 },
             };
 
-            MissionOdds odds = missions.GetMissionOdds(
+            MissionOdds odds = missions.GetDisplayedMissionOdds(
                 CreateContext(DiplomacyMission.MissionTypeID, diplomat, observedPlanet)
             );
 
@@ -1454,7 +1493,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void GetMissionOdds_Default_DoesNotExposeHiddenBetrayalState()
+        public void GetDisplayedMissionOdds_Default_DoesNotExposeHiddenBetrayalState()
         {
             (
                 GameRoot game,
@@ -1475,10 +1514,10 @@ namespace Rebellion.Tests.Gameplay
             );
             game.AttachNode(betrayalDiplomat, origin);
 
-            MissionOdds loyalOdds = missions.GetMissionOdds(
+            MissionOdds loyalOdds = missions.GetDisplayedMissionOdds(
                 CreateContext(DiplomacyMission.MissionTypeID, loyalDiplomat, target)
             );
-            MissionOdds betrayalOdds = missions.GetMissionOdds(
+            MissionOdds betrayalOdds = missions.GetDisplayedMissionOdds(
                 CreateContext(DiplomacyMission.MissionTypeID, betrayalDiplomat, target)
             );
 
@@ -1493,7 +1532,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void GetMissionOdds_Reconnaissance_UsesItsGuaranteedCompletionRule()
+        public void GetDisplayedMissionOdds_Reconnaissance_UsesItsGuaranteedCompletionRule()
         {
             (GameRoot game, Planet origin, Planet target, Officer _, MissionQueries missions) =
                 BuildMissionOddsScene("rebels");
@@ -1508,7 +1547,7 @@ namespace Rebellion.Tests.Gameplay
             game.AttachNode(probe, origin);
             game.Config.ProbabilityTables.Mission.DefaultSuccessProbability = 0;
 
-            MissionOdds odds = missions.GetMissionOdds(
+            MissionOdds odds = missions.GetDisplayedMissionOdds(
                 CreateContext(ReconnaissanceMission.MissionTypeID, probe, target)
             );
 
@@ -1519,7 +1558,7 @@ namespace Rebellion.Tests.Gameplay
 
         [TestCase(AbductionMission.MissionTypeID, 80)]
         [TestCase(AssassinationMission.MissionTypeID, 20)]
-        public void GetMissionOdds_OfficerTargetMission_UsesObservedTargetRating(
+        public void GetDisplayedMissionOdds_OfficerTargetMission_UsesObservedTargetRating(
             string missionTypeId,
             double expectedProbability
         )
@@ -1550,7 +1589,7 @@ namespace Rebellion.Tests.Gameplay
             };
             game.Config.Assassination.KillProbability = 25;
 
-            MissionOdds odds = missions.GetMissionOdds(
+            MissionOdds odds = missions.GetDisplayedMissionOdds(
                 CreateContext(
                     missionTypeId,
                     attacker,
@@ -1564,7 +1603,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void GetMissionOdds_AssassinationOfMainCharacter_CannotReportSuccess()
+        public void GetDisplayedMissionOdds_AssassinationOfMainCharacter_CannotReportSuccess()
         {
             (
                 GameRoot game,
@@ -1583,7 +1622,7 @@ namespace Rebellion.Tests.Gameplay
             };
             game.Config.Assassination.KillProbability = 100;
 
-            MissionOdds odds = missions.GetMissionOdds(
+            MissionOdds odds = missions.GetDisplayedMissionOdds(
                 CreateContext(AssassinationMission.MissionTypeID, attacker, targetPlanet, target)
             );
 
@@ -1593,7 +1632,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void GetMissionOdds_Assassination_AppliesOneKillCheckAfterAnyParticipantHits()
+        public void GetDisplayedMissionOdds_Assassination_AppliesOneKillCheckAfterAnyParticipantHits()
         {
             (
                 GameRoot game,
@@ -1613,7 +1652,7 @@ namespace Rebellion.Tests.Gameplay
             };
             game.Config.Assassination.KillProbability = 50;
 
-            MissionOdds odds = missions.GetMissionOdds(
+            MissionOdds odds = missions.GetDisplayedMissionOdds(
                 CreateContext(
                     AssassinationMission.MissionTypeID,
                     new List<IMissionParticipant> { firstAttacker, secondAttacker },
@@ -1987,7 +2026,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void GetMissionOdds_InciteStrongGarrison_ReturnsAttemptChanceWhileOperationalOddsRemainZero()
+        public void GetDisplayedMissionOdds_InciteStrongGarrison_ReturnsAttemptChanceWhileOperationalOddsRemainZero()
         {
             (GameRoot game, Planet _, Planet target, Officer officer, MissionQueries queries) =
                 BuildMissionOddsScene("rebels");
@@ -2003,8 +2042,11 @@ namespace Rebellion.Tests.Gameplay
                 target
             );
 
-            MissionOdds displayed = queries.GetMissionOdds(context);
-            MissionOdds concise = queries.GetMissionOdds(context, includePersonnelLoss: false);
+            MissionOdds displayed = queries.GetDisplayedMissionOdds(context);
+            MissionOdds concise = queries.GetDisplayedMissionOdds(
+                context,
+                includePersonnelLoss: false
+            );
             MissionOdds operational = queries.GetOperationalMissionOdds(context);
 
             Assert.AreEqual(100, displayed.ObjectiveSuccessProbability);
@@ -2016,7 +2058,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void GetMissionOdds_SubdueInsufficientGarrison_ReturnsAttemptChanceWhileOperationalOddsRemainZero()
+        public void GetDisplayedMissionOdds_SubdueInsufficientGarrison_ReturnsAttemptChanceWhileOperationalOddsRemainZero()
         {
             (GameRoot game, Planet _, Planet target, Officer officer, MissionQueries queries) =
                 BuildMissionOddsScene("empire");
@@ -2039,7 +2081,7 @@ namespace Rebellion.Tests.Gameplay
                 target
             );
 
-            MissionOdds displayed = queries.GetMissionOdds(context);
+            MissionOdds displayed = queries.GetDisplayedMissionOdds(context);
             MissionOdds operational = queries.GetOperationalMissionOdds(context);
 
             Assert.AreEqual(65, displayed.ObjectiveSuccessProbability);
@@ -2049,7 +2091,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void GetMissionOdds_IncitePartialControlChance_ReturnsAttemptProbability()
+        public void GetDisplayedMissionOdds_IncitePartialControlChance_ReturnsAttemptProbability()
         {
             (GameRoot game, Planet _, Planet target, Officer officer, MissionQueries queries) =
                 BuildMissionOddsScene("rebels");
@@ -2066,7 +2108,7 @@ namespace Rebellion.Tests.Gameplay
             };
             game.AttachNode(CreateCompletedRegiment("guard", "rebels"), target);
 
-            MissionOdds odds = queries.GetMissionOdds(
+            MissionOdds odds = queries.GetDisplayedMissionOdds(
                 CreateContext(InciteUprisingMission.MissionTypeID, officer, target)
             );
 
@@ -2075,7 +2117,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void GetMissionOdds_ObservedGarrison_DoesNotReadHiddenLiveRegiments()
+        public void GetDisplayedMissionOdds_ObservedGarrison_DoesNotReadHiddenLiveRegiments()
         {
             (GameRoot game, Planet _, Planet target, Officer officer, MissionQueries queries) =
                 BuildMissionOddsScene("rebels");
@@ -2102,10 +2144,10 @@ namespace Rebellion.Tests.Gameplay
             Planet observed = (Planet)target.CreateCopy();
             observed.SetParent(target.GetParent());
 
-            MissionOdds visible = queries.GetMissionOdds(
+            MissionOdds visible = queries.GetDisplayedMissionOdds(
                 CreateContext(InciteUprisingMission.MissionTypeID, officer, observed)
             );
-            MissionOdds live = queries.GetMissionOdds(
+            MissionOdds live = queries.GetDisplayedMissionOdds(
                 CreateContext(InciteUprisingMission.MissionTypeID, officer, target)
             );
 
@@ -2117,7 +2159,7 @@ namespace Rebellion.Tests.Gameplay
 
         [TestCase(1, 50)]
         [TestCase(2, 75)]
-        public void GetMissionOdds_InciteTeam_CombinesIndependentSkillRolls(
+        public void GetDisplayedMissionOdds_InciteTeam_CombinesIndependentSkillRolls(
             int participantCount,
             double expected
         )
@@ -2143,7 +2185,7 @@ namespace Rebellion.Tests.Gameplay
                 participants.Add(second);
             }
 
-            MissionOdds odds = queries.GetMissionOdds(
+            MissionOdds odds = queries.GetDisplayedMissionOdds(
                 CreateContext(
                     InciteUprisingMission.MissionTypeID,
                     participants,
@@ -2156,15 +2198,15 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void GetMissionOdds_NullContext_ReturnsNull()
+        public void GetDisplayedMissionOdds_NullContext_ReturnsNull()
         {
             MissionQueries queries = new MissionQueries(TestGame.Create(TestConfig.Create()));
 
-            Assert.IsNull(queries.GetMissionOdds(null));
+            Assert.IsNull(queries.GetDisplayedMissionOdds(null));
         }
 
         [Test]
-        public void GetMissionOdds_UnstartedInciteProposal_DoesNotConsumeInstanceIdentifiers()
+        public void GetDisplayedMissionOdds_UnstartedInciteProposal_DoesNotConsumeInstanceIdentifiers()
         {
             (GameRoot game, Planet _, Planet target, Officer officer, MissionQueries queries) =
                 BuildMissionOddsScene("rebels");
@@ -2188,7 +2230,7 @@ namespace Rebellion.Tests.Gameplay
                 string expected = new Regiment().InstanceID;
                 BaseGameEntity.SetInstanceIdSeed(12345);
 
-                Assert.IsNotNull(queries.GetMissionOdds(context));
+                Assert.IsNotNull(queries.GetDisplayedMissionOdds(context));
                 string actual = new Regiment().InstanceID;
 
                 Assert.AreEqual(expected, actual);
@@ -2200,7 +2242,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void GetMissionOdds_SharedPlanetAssessment_KeepsEachTeamsSkillProbability()
+        public void GetDisplayedMissionOdds_SharedPlanetAssessment_KeepsEachTeamsSkillProbability()
         {
             (GameRoot game, Planet origin, Planet target, Officer first, MissionQueries queries) =
                 BuildMissionOddsScene("rebels");
@@ -2259,7 +2301,7 @@ namespace Rebellion.Tests.Gameplay
         /// Prevents defender-count growth from multiplying commander scene-graph scans.
         /// </summary>
         [Test]
-        public void GetMissionOdds_MoreDefenders_DoesNotRepeatCommanderContainerTraversals()
+        public void GetDisplayedMissionOdds_MoreDefenders_DoesNotRepeatCommanderContainerTraversals()
         {
             int small = MeasureCommanderTraversals(8);
             int large = MeasureCommanderTraversals(128);
@@ -2270,7 +2312,7 @@ namespace Rebellion.Tests.Gameplay
 
         [TestCase(OfficerRank.None, 0)]
         [TestCase(OfficerRank.General, 1)]
-        public void GetMissionOdds_CommanderBecomesIneligible_RefreshesNextEvaluation(
+        public void GetDisplayedMissionOdds_CommanderBecomesIneligible_RefreshesNextEvaluation(
             OfficerRank rank,
             int injury
         )
@@ -2287,12 +2329,15 @@ namespace Rebellion.Tests.Gameplay
             MissionQueries queries = new MissionQueries(game);
             MissionContext context = CreateContext(EspionageMission.MissionTypeID, spy, planet);
             ISceneNode[] detectors = { detector };
-            MissionOdds before = queries.GetMissionOdds(context, detectors);
+            MissionOdds before = queries.GetDisplayedMissionOdds(context, detectors);
 
             general.CurrentRank = rank;
             general.InjuryPoints = injury;
-            MissionOdds after = queries.GetMissionOdds(context, detectors);
-            MissionOdds fresh = new MissionQueries(game).GetMissionOdds(context, detectors);
+            MissionOdds after = queries.GetDisplayedMissionOdds(context, detectors);
+            MissionOdds fresh = new MissionQueries(game).GetDisplayedMissionOdds(
+                context,
+                detectors
+            );
 
             Assert.Greater(before.FoilProbability, after.FoilProbability);
             Assert.AreEqual(fresh.FoilProbability, after.FoilProbability);
@@ -2302,7 +2347,7 @@ namespace Rebellion.Tests.Gameplay
         [TestCase(MissionTypeIDs.Espionage)]
         [TestCase(MissionTypeIDs.InciteUprising)]
         [TestCase(MissionTypeIDs.SubdueUprising)]
-        public void GetMissionOdds_UnchangedObservedPlanetWithDifferentTeams_MatchesFreshEvaluations(
+        public void GetDisplayedMissionOdds_UnchangedObservedPlanetWithDifferentTeams_MatchesFreshEvaluations(
             string missionType
         )
         {
@@ -2363,7 +2408,7 @@ namespace Rebellion.Tests.Gameplay
         /// Checks indexed fleet and planetary commanders against direct commander resolution.
         /// </summary>
         [Test]
-        public void GetMissionOdds_DifferentCommanderScopes_MatchesAnalyticalRisk()
+        public void GetDisplayedMissionOdds_DifferentCommanderScopes_MatchesAnalyticalRisk()
         {
             (GameRoot game, Planet planet, Officer spy, Officer general) = BuildDetectionScene();
             planet.AddVisitor("empire");
@@ -2452,7 +2497,7 @@ namespace Rebellion.Tests.Gameplay
             };
             MissionQueries queries = new MissionQueries(game);
             MissionContext context = CreateContext(EspionageMission.MissionTypeID, spy, planet);
-            Assert.That(queries.TryCreateMission(context, out Mission mission), Is.True);
+            Assert.That(queries.TryBuildMission(context, out Mission mission), Is.True);
             double expectedFoil =
                 1
                 - detectors.Aggregate(
@@ -2519,10 +2564,10 @@ namespace Rebellion.Tests.Gameplay
             }
             MissionQueries queries = new MissionQueries(game);
             MissionContext context = CreateContext(EspionageMission.MissionTypeID, spy, planet);
-            Assert.That(queries.TryCreateMission(context, out _), Is.True);
+            Assert.That(queries.TryBuildMission(context, out _), Is.True);
             fleet.ChildEnumerationCount = 0;
 
-            Assert.That(queries.GetMissionOdds(context, detectors), Is.Not.Null);
+            Assert.That(queries.GetDisplayedMissionOdds(context, detectors), Is.Not.Null);
 
             return fleet.ChildEnumerationCount;
         }

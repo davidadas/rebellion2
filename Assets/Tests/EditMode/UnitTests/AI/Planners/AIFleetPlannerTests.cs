@@ -561,7 +561,7 @@ namespace Rebellion.Tests.AI.Fleets
             AIFleetStationSeparationProposal proposal = proposals
                 .OfType<AIFleetStationSeparationProposal>()
                 .Single(item => item.Fleet == fleet);
-            Assert.IsFalse(MovementQueries.CanTravelBetweenPlanets(fleet));
+            Assert.IsFalse(MovementRules.CanTravelBetweenPlanets(fleet));
             Assert.IsTrue(proposal.CanExecute(context));
             context.AddProposals(proposals);
             new AIScoringPhase().Execute(context);
@@ -572,7 +572,7 @@ namespace Rebellion.Tests.AI.Fleets
             Assert.AreSame(fleet, mobile.GetParent());
             Assert.AreNotSame(fleet, station.GetParent());
             Assert.AreSame(planet, station.GetParentOfType<Planet>());
-            Assert.IsTrue(MovementQueries.CanTravelBetweenPlanets(fleet));
+            Assert.IsTrue(MovementRules.CanTravelBetweenPlanets(fleet));
             Assert.IsFalse(proposal.CanExecute(context));
         }
 

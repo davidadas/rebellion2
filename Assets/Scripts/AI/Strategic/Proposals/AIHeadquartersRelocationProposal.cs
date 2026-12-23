@@ -200,7 +200,7 @@ namespace Rebellion.AI.Proposals
                 || Destination.GetOwnerInstanceID() != context.Faction.InstanceID
                 || !Destination.IsColonized
                 || Destination.IsDestroyed
-                || MovementQueries.IsBlockedFromDestinationByBlockade(
+                || MovementRules.IsBlockedFromDestinationByBlockade(
                     Headquarters,
                     Destination,
                     context.Game

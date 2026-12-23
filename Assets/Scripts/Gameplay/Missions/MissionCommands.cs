@@ -53,7 +53,7 @@ namespace Rebellion.Gameplay
         /// <returns>True when the mission was started.</returns>
         public bool InitiateMission(MissionContext context)
         {
-            if (!_queries.TryCreateMission(context, out Mission mission))
+            if (!_queries.TryBuildMission(context, out Mission mission))
                 return false;
 
             ISceneNode liveLocation = _queries.ResolveSceneNode(context.Location);
@@ -64,7 +64,7 @@ namespace Rebellion.Gameplay
             _game.AttachNode(mission, planet);
             List<IMissionParticipant> startingParticipants = mission.GetAllParticipants();
             foreach (Officer officer in startingParticipants.OfType<Officer>())
-                _personnelCommands.TrySetRank(
+                _personnelCommands.TryToggleRank(
                     officer.InstanceID,
                     OfficerRank.None,
                     officer.GetOwnerInstanceID()

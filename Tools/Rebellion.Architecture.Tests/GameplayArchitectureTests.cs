@@ -1,10 +1,14 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
 using System.Text.RegularExpressions;
 using ArchUnitNET.Fluent;
 using ArchUnitNET.Loader;
 using ArchUnitNET.NUnit;
 using NUnit.Framework;
 using Rebellion.Game;
+using Rebellion.Game.Results;
 using Rebellion.Multiplayer;
 using Rebellion.Multiplayer.Tactical;
 using Rebellion.Tactical.Rendering;
@@ -27,6 +31,70 @@ namespace Rebellion.Architecture.Tests
         public void GameplayRuntime_Dependencies_ExcludePresentationTransportAndUnqualifiedServices()
         {
             CreateGameplayRule(_runtimePattern).Check(_architecture);
+        }
+
+        [Test]
+        public void GameplayQueries_Dependencies_ExcludeCommandsAndSimulationEffects()
+        {
+            Types()
+                .That()
+                .HaveFullNameMatching(
+                    @"^Rebellion\.Gameplay\.(?:.*Queries|MovementRules|MovementTravelTime|MovementDestinations|SpaceCombatLeadership|MissionDetection|MissionEncounterCalculator|PersonnelMovementEncounterCalculator)$"
+                )
+                .Should()
+                .NotDependOnAny(
+                    Types()
+                        .That()
+                        .HaveFullNameMatching(
+                            @"^Rebellion\.(?:Gameplay\.(?:.*Commands|.*TickProcessor|.*Observer|GameResultBus|GameResultPipeline)|Util\.Random\.IRandomNumberProvider)$"
+                        )
+                )
+                .Check(_architecture);
+        }
+
+        [Test]
+        public void GameplayCommands_Dependencies_ExcludeObserverAndTickLifecycles()
+        {
+            Types()
+                .That()
+                .HaveFullNameMatching(
+                    @"^Rebellion\.Gameplay\.(?:.*Commands|MovementTransit|MovementArrivals|MovementEvacuation|MissionMovement|SpaceCombatEncounterResolver|SpaceCombatFighterRecovery|SpaceCombatLossApplier|SpaceCombatResultApplier|TacticalCombatResultImporter|TacticalCombatResultBinder|Scripting\.Scripted.*Actions)$"
+                )
+                .Should()
+                .NotDependOnAny(
+                    Types()
+                        .That()
+                        .HaveFullNameMatching(
+                            @"^Rebellion\.Gameplay\.(?:IResultObserver|ITickProcessor)$"
+                        )
+                )
+                .Check(_architecture);
+        }
+
+        [TestCase("SpaceCombatCommands")]
+        [TestCase("PlanetaryControlCommands")]
+        public void CampaignCommands_PublicMethods_DoNotHandUnpublishedEventsToCallers(string name)
+        {
+            System.Type commands = Assembly
+                .Load("Rebellion.Gameplay")
+                .GetType("Rebellion.Gameplay." + name, throwOnError: true);
+            var exposed = commands
+                .GetMethods(
+                    BindingFlags.Public
+                        | BindingFlags.Instance
+                        | BindingFlags.Static
+                        | BindingFlags.DeclaredOnly
+                )
+                .Where(method =>
+                    method
+                        .GetParameters()
+                        .Where(parameter => parameter.ParameterType.IsByRef)
+                        .Select(parameter => parameter.ParameterType.GetElementType())
+                        .Append(method.ReturnType)
+                        .Any(typeof(IEnumerable<GameResult>).IsAssignableFrom)
+                )
+                .Select(method => method.Name);
+            Assert.That(exposed, Is.Empty);
         }
 
         [TestCase(typeof(OptionsMenuController))]

@@ -63,12 +63,14 @@ namespace Rebellion.Gameplay
 
             List<IManufacturable> liveItems = new List<IManufacturable>(items.Count);
             List<Fleet> liveFleets = new List<Fleet>();
+            HashSet<string> selectedIds = new HashSet<string>(StringComparer.Ordinal);
             HashSet<string> selectedItemIds = new HashSet<string>(StringComparer.Ordinal);
             foreach (ISceneNode item in items)
             {
                 ISceneNode liveNode = _game.GetSceneNodeByInstanceID<ISceneNode>(item?.InstanceID);
                 if (
                     liveNode == null
+                    || !selectedIds.Add(liveNode.InstanceID)
                     || liveNode.GetParent() == null
                     || !string.Equals(
                         liveNode.GetOwnerInstanceID(),

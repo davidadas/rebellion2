@@ -405,7 +405,7 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.That(_session.Tick.IsSettled, Is.True);
             Assert.That(_session.Game.CurrentTick, Is.EqualTo(completedTick));
-            Assert.That(_session.GetService<SpaceCombatCommands>().HasPendingDecision, Is.False);
+            Assert.That(_session.GetService<IPendingCombatQueries>().HasPendingDecision, Is.False);
             Assert.That(
                 _session.Game.GetSceneNodesByType<Fleet>().All(fleet => !fleet.IsInCombat),
                 Is.True
@@ -417,15 +417,16 @@ namespace Rebellion.Tests.Gameplay
             _session.Tick.ProcessTick();
             Assert.That(
                 _session
-                    .GetService<SpaceCombatCommands>()
+                    .GetService<IPendingCombatQueries>()
                     .TryGetPendingCombat(out PendingCombatResult pending),
                 Is.True
             );
             Assert.That(pending.AttackerHasResponded || pending.DefenderHasResponded, Is.False);
             SpaceCombatResult result = retreat
                 ? _session.Tick.ResolveCombatRetreat(_faction.InstanceID)
-                : _session.Tick.ResolveCombat(autoResolve: true);
+                : _session.Tick.AutoResolveCombat();
             Assert.That(result, Is.Not.Null);
+            Assert.IsFalse(_session.GetService<IPendingCombatQueries>().TryGetPendingCombat(out _));
             Assert.That(_session.Tick.IsSettled, Is.True);
             Assert.That(_session.Game.CurrentTick, Is.EqualTo(completedTick + 1));
             Assert.That(completed, Is.EqualTo(1));
@@ -1767,11 +1768,7 @@ namespace Rebellion.Tests.Gameplay
 
             List<GameResult> ownershipChanges = _session
                 .GetService<PlanetaryControlCommands>()
-                .ChangeOwnership(
-                    attacker,
-                    Array.Empty<Planet>(),
-                    new ISceneNode[] { headquarters }
-                );
+                .TransferUnits(attacker, new ISceneNode[] { headquarters });
             _session.Pipeline.ProcessImmediate(ownershipChanges);
 
             Assert.IsTrue(_faction.HasLostHeadquarters);
@@ -2839,7 +2836,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsFalse(manager.Tick.IsSettled);
             Assert.AreEqual(1, decisionsRequired);
 
-            manager.Tick.ResolveCombat(true);
+            manager.Tick.AutoResolveCombat();
 
             Assert.AreEqual(40, game.CurrentTick);
             Assert.AreEqual(1, completedTicks);
@@ -2898,7 +2895,7 @@ namespace Rebellion.Tests.Gameplay
             manager.Tick.ProcessTick();
             Assert.IsTrue(manager.GetService<SpaceCombatCommands>().HasPendingDecision);
 
-            SpaceCombatResult result = manager.Tick.ResolveCombat(autoResolve: true);
+            SpaceCombatResult result = manager.Tick.AutoResolveCombat();
             game.MoveNode(attacker, origin);
             GalaxyMap view = fogQueries.BuildFactionView(alliance);
             Planet rememberedBattlePlanet = view.GetChildren<PlanetSector>()
@@ -2947,7 +2944,7 @@ namespace Rebellion.Tests.Gameplay
             faction.AddOwnedUnit(ship);
 
             manager.GetService<AdvisorAutomationCommands>().ProcessFaction(faction);
-            manager.GetService<NamingCommands>().ProcessFaction(faction);
+            manager.GetService<ShipNamingAutomation>().AssignShipNames(faction);
 
             Assert.AreEqual("Named Ship", ship.DisplayName);
             Assert.IsTrue(ship.HasAssignedName);
@@ -3979,7 +3976,7 @@ namespace Rebellion.Tests.Gameplay
                 }
 
                 Assert.IsTrue(loadedManager.GetService<SpaceCombatCommands>().HasPendingDecision);
-                SpaceCombatResult result = loadedManager.Tick.ResolveCombat(autoResolve: true);
+                SpaceCombatResult result = loadedManager.Tick.AutoResolveCombat();
                 HashSet<string> participatingShipIds = result
                     .AttackingUnits.Concat(result.DefendingUnits)
                     .Select(unit => unit.Unit)
@@ -4184,7 +4181,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(0, completedTicks);
             Assert.IsFalse(manager.Tick.IsSettled);
 
-            manager.Tick.ResolveCombat(true);
+            manager.Tick.AutoResolveCombat();
 
             Assert.AreEqual(1, completedTicks);
             Assert.IsTrue(manager.Tick.IsSettled);
@@ -4264,7 +4261,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsNull(routeFleet.Movement);
             CollectionAssert.AreEqual(new[] { destination.InstanceID }, routeFleet.Waypoints);
 
-            manager.Tick.ResolveCombat(autoResolve: true);
+            manager.Tick.AutoResolveCombat();
 
             Assert.AreSame(destination, routeFleet.GetParent());
             Assert.IsNotNull(routeFleet.Movement);

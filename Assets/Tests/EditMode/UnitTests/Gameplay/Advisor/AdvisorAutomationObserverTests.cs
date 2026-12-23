@@ -95,7 +95,13 @@ namespace Rebellion.Tests.Gameplay
         public void Connect_OwnershipResult_CleansCapturedQueueBeforeQueuingNewWork()
         {
             Assert.IsTrue(
-                _manufacturing.StartManufacturing(_planet, _mineTemplate, _planet, 1, _factionId)
+                _manufacturing.QueueOrReplaceProduction(
+                    _planet,
+                    _mineTemplate,
+                    _planet,
+                    1,
+                    _factionId
+                )
             );
             Building capturedOrder = (Building)GetBuildingQueue().Single();
             GameResultBus results = new GameResultBus();

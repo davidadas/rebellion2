@@ -203,7 +203,7 @@ namespace Rebellion.AI.Planners
                     && planet.IsColonized
                     && !planet.IsDestroyed
                     && !context.Assessment.HasKnownHostileFleet(planet)
-                    && !MovementQueries.IsBlockedFromDestinationByBlockade(
+                    && !MovementRules.IsBlockedFromDestinationByBlockade(
                         headquarters,
                         planet,
                         context.Game

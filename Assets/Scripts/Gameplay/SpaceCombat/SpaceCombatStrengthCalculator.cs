@@ -35,7 +35,7 @@ namespace Rebellion.Gameplay
 
             SpaceCombatCommandModifiers modifiers =
                 command
-                ?? SpaceCombatCommands.GetCommandModifiers(
+                ?? SpaceCombatLeadership.GetCommandModifiers(
                     new[] { fleet },
                     null,
                     fleet.GetOwnerInstanceID()
@@ -74,7 +74,7 @@ namespace Rebellion.Gameplay
             }
 
             SpaceCombatCommandModifiers modifiers =
-                SpaceCombatCommands.GetDepartingCommandModifiers(officers, ownerInstanceId);
+                SpaceCombatLeadership.GetDepartingCommandModifiers(officers, ownerInstanceId);
             int strength = 0;
             foreach (CapitalShip ship in ships)
             {
@@ -102,7 +102,7 @@ namespace Rebellion.Gameplay
         {
             if (fleet == null || config == null || !HasArrived(fleet.Movement, arrivalTicks))
                 return 0;
-            SpaceCombatCommandModifiers modifiers = SpaceCombatCommands.GetCommandModifiers(
+            SpaceCombatCommandModifiers modifiers = SpaceCombatLeadership.GetCommandModifiers(
                 new[] { fleet },
                 null,
                 fleet.GetOwnerInstanceID()
@@ -162,7 +162,7 @@ namespace Rebellion.Gameplay
 
             SpaceCombatCommandModifiers modifiers =
                 command
-                ?? SpaceCombatCommands.GetCommandModifiers(
+                ?? SpaceCombatLeadership.GetCommandModifiers(
                     new[] { fleet },
                     null,
                     fleet.GetOwnerInstanceID()

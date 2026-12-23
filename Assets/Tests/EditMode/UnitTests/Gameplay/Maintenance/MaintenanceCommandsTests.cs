@@ -1209,6 +1209,42 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
+        public void TryScrap_DuplicateItem_RejectsBeforeRefundOrRemoval()
+        {
+            GameRoot game = CreateGame();
+            game.Config.Production.ScrapRefundDivisor = 2;
+            Faction empire = CreateFaction("empire", "Empire");
+            game.GetFactions().Add(empire);
+            PlanetSector sector = new PlanetSector { InstanceID = "s1" };
+            Planet planet = CreatePlanet("p1", "Coruscant", "empire");
+            Building shipyard = new Building
+            {
+                InstanceID = "shipyard1",
+                OwnerInstanceID = "empire",
+                ManufacturingStatus = ManufacturingStatus.Complete,
+                BuildingType = BuildingType.Shipyard,
+                ConstructionCost = 10,
+            };
+            game.AttachNode(sector, game.GetGalaxyMap());
+            game.AttachNode(planet, sector);
+            game.AttachNode(shipyard, planet);
+            var commands = new MaintenanceCommands(game, new FixedRNG());
+            int publications = 0;
+            commands.ResultsProduced += _ => publications++;
+            int initialMaterials = empire.RefinedMaterialStockpile;
+
+            bool scrapped = commands.TryScrap(
+                new IManufacturable[] { shipyard, shipyard },
+                "empire"
+            );
+
+            Assert.IsFalse(scrapped);
+            Assert.AreSame(planet, shipyard.GetParent());
+            Assert.AreEqual(initialMaterials, empire.RefinedMaterialStockpile);
+            Assert.AreEqual(0, publications);
+        }
+
+        [Test]
         public void TryScrap_OwnedBuilding_ReportsScrappedObjectAndContext()
         {
             GameRoot game = CreateGame();

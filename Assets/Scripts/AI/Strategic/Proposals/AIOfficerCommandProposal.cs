@@ -121,7 +121,7 @@ namespace Rebellion.AI.Proposals
                 && Officer.CurrentRank != Rank
                 && PersonnelQueries.CanChangeCommand(Officer, Rank)
             )
-                context.OfficerCommands.TrySetRank(
+                context.OfficerCommands.TryToggleRank(
                     Officer.InstanceID,
                     Rank,
                     context.Faction.InstanceID

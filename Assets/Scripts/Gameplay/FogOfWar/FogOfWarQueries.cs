@@ -223,7 +223,7 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="factionInstanceId">The faction whose known officer roster is requested.</param>
         /// <returns>Detached copies of every officer owned by the faction.</returns>
-        public IReadOnlyList<Officer> BuildKnownOfficerRoster(string factionInstanceId)
+        public IReadOnlyList<Officer> GetOwnedOfficerSnapshots(string factionInstanceId)
         {
             Faction faction = _game.GetFactionByOwnerInstanceID(factionInstanceId);
             if (faction == null)

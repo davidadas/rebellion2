@@ -48,7 +48,7 @@ namespace Rebellion.PlayerRequests
             if (processAutomation)
             {
                 _session.GetService<AdvisorAutomationCommands>().ProcessFaction(actor);
-                _session.GetService<NamingCommands>().ProcessFaction(actor);
+                _session.GetService<ShipNamingAutomation>().AssignShipNames(actor);
             }
             return new PlayerRequestOutcome(true);
         }

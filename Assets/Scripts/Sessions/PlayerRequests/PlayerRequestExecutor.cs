@@ -116,7 +116,7 @@ namespace Rebellion.PlayerRequests
                 SetOfficerRankRequest request => Complete(
                     _session
                         .GetService<PersonnelCommands>()
-                        .TrySetRank(request.OfficerID, request.Rank, actor.InstanceID)
+                        .TryToggleRank(request.OfficerID, request.Rank, actor.InstanceID)
                 ),
                 RenameRequest request => Rename(actor, request),
                 ToggleAdvisorOptionRequest request => ToggleAdvisorOption(actor, request),
@@ -313,7 +313,7 @@ namespace Rebellion.PlayerRequests
         {
             if (
                 !_session
-                    .GetService<SpaceCombatCommands>()
+                    .GetService<IPendingCombatQueries>()
                     .TryGetPendingCombat(out PendingCombatResult pending)
                 || pending.PlanetInstanceID != request.PlanetID
                 || pending.Tick != request.Tick

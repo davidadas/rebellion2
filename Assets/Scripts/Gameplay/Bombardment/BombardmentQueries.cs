@@ -37,84 +37,42 @@ namespace Rebellion.Gameplay
             BombardmentType type
         )
         {
+            return TryResolveCommand(fleets, targetPlanet, type, out _, out _);
+        }
+
+        /// <summary>
+        /// Resolves the selected fleets and verifies their requested bombardment mode.
+        /// </summary>
+        /// <param name="fleets">The supplied fleet snapshots.</param>
+        /// <param name="targetPlanet">The target snapshot.</param>
+        /// <param name="type">The requested bombardment mode.</param>
+        /// <param name="liveFleets">The registered fleets when the order is accepted.</param>
+        /// <param name="liveTarget">The registered target when the order is accepted.</param>
+        /// <returns>Whether the live fleet can perform this bombardment.</returns>
+        internal bool TryResolveCommand(
+            IReadOnlyList<Fleet> fleets,
+            Planet targetPlanet,
+            BombardmentType type,
+            out List<Fleet> liveFleets,
+            out Planet liveTarget
+        )
+        {
             if (
-                !TryResolveCommand(
+                !FleetAttackRules.TryResolve(
+                    _game,
                     fleets,
                     targetPlanet,
-                    out List<Fleet> liveFleets,
-                    out Planet liveTarget
+                    out liveFleets,
+                    out liveTarget
                 )
+                || !FleetAttackRules.CanAttack(liveFleets, liveTarget)
+                || !GetActiveCapitalShips(liveFleets).Any()
             )
                 return false;
 
             return type == BombardmentType.DestroyPlanet
                 ? HasPlanetDestroyingShip(liveFleets)
                 : CalculateBombardmentStrength(liveFleets) > 0;
-        }
-
-        /// <summary>
-        /// Resolves visible fleet and planet snapshots to the authoritative game graph.
-        /// </summary>
-        /// <param name="fleets">The requested attacking fleets.</param>
-        /// <param name="targetPlanet">The requested target planet.</param>
-        /// <param name="liveFleets">Receives the registered attacking fleets.</param>
-        /// <param name="liveTarget">Receives the registered target planet.</param>
-        /// <returns>True when every input resolves and the resulting command is eligible.</returns>
-        internal bool TryResolveCommand(
-            IReadOnlyList<Fleet> fleets,
-            Planet targetPlanet,
-            out List<Fleet> liveFleets,
-            out Planet liveTarget
-        )
-        {
-            liveFleets = new List<Fleet>();
-            liveTarget = string.IsNullOrEmpty(targetPlanet?.InstanceID)
-                ? null
-                : _game.GetSceneNodeByInstanceID<Planet>(targetPlanet.InstanceID);
-            if (liveTarget == null || fleets == null || fleets.Count < 1)
-                return false;
-
-            HashSet<string> fleetIds = new HashSet<string>(StringComparer.Ordinal);
-            foreach (Fleet fleet in fleets)
-            {
-                if (string.IsNullOrEmpty(fleet?.InstanceID) || !fleetIds.Add(fleet.InstanceID))
-                    return false;
-
-                Fleet liveFleet = _game.GetSceneNodeByInstanceID<Fleet>(fleet.InstanceID);
-                if (liveFleet == null)
-                    return false;
-
-                liveFleets.Add(liveFleet);
-            }
-
-            return CanBombard(liveFleets, liveTarget);
-        }
-
-        /// <summary>
-        /// Determines whether fleets satisfy the shared bombardment restrictions.
-        /// </summary>
-        /// <param name="fleets">Fleets attempting the bombardment.</param>
-        /// <param name="targetPlanet">Planet being targeted.</param>
-        /// <returns>True when the fleets can perform an ordinary bombardment.</returns>
-        private static bool CanBombard(IReadOnlyList<Fleet> fleets, Planet targetPlanet)
-        {
-            if (
-                targetPlanet?.IsDestroyed != false
-                || fleets?.Any() != true
-                || fleets.Any(fleet => fleet == null)
-            )
-                return false;
-
-            string ownerId = fleets[0].GetOwnerInstanceID();
-            return !string.IsNullOrEmpty(ownerId)
-                && targetPlanet?.GetOwnerInstanceID() != ownerId
-                && fleets.All(fleet =>
-                    fleet.GetOwnerInstanceID() == ownerId
-                    && fleet.Movement == null
-                    && !fleet.IsInCombat
-                    && fleet.GetParent() == targetPlanet
-                )
-                && GetActiveCapitalShips(fleets).Any();
         }
 
         /// <summary>
@@ -388,7 +346,7 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="planet">Planet to inspect.</param>
         /// <returns>True when an active planetary defense facility remains.</returns>
-        public static bool HasActiveDefenseFacilities(Planet planet)
+        internal static bool HasActiveDefenseFacilities(Planet planet)
         {
             return planet
                     ?.GetAllBuildings()

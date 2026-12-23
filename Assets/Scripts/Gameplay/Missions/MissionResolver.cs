@@ -167,14 +167,20 @@ namespace Rebellion.Gameplay
                 .Distinct()
                 .ToList();
 
-            foreach (MissionEncounterPhase phase in MissionQueries.DepartureEncounterPhases)
+            foreach (
+                MissionEncounterPhase phase in MissionEncounterCalculator.DepartureEncounterPhases
+            )
             {
                 foreach (Planet origin in origins)
                 {
                     List<IMissionParticipant> mainParticipants = mission
                         .GetMainParticipants()
                         .Where(participant =>
-                            MissionQueries.IsAtDepartureCheckpoint(participant, origin, phase)
+                            MissionEncounterCalculator.IsAtDepartureCheckpoint(
+                                participant,
+                                origin,
+                                phase
+                            )
                         )
                         .ToList();
                     if (mainParticipants.Count == 0)
@@ -183,7 +189,11 @@ namespace Rebellion.Gameplay
                     List<IMissionParticipant> decoys = mission
                         .GetDecoyParticipants()
                         .Where(participant =>
-                            MissionQueries.IsAtDepartureCheckpoint(participant, origin, phase)
+                            MissionEncounterCalculator.IsAtDepartureCheckpoint(
+                                participant,
+                                origin,
+                                phase
+                            )
                         )
                         .ToList();
                     bool foiled = ResolveEncounter(
@@ -696,7 +706,7 @@ namespace Rebellion.Gameplay
 
                 result.ParentAtDeath ??= officer.GetParent();
                 if (!officer.IsKilled && handledOfficers.Add(officer))
-                    _personnelCommands.KillOfficer(officer);
+                    _personnelCommands.MarkOfficerKilled(officer);
             }
         }
 
@@ -840,7 +850,7 @@ namespace Rebellion.Gameplay
                 bool canRemainTogether =
                     localParticipants.Count == freeParticipants.Count
                     && localGroup.All(unit => CanRemainAtMissionLocation(unit, missionPlanet))
-                    && MovementQueries.HasRequiredCapturedOfficerEscorts(localGroup, out _);
+                    && MovementRules.HasRequiredCapturedOfficerEscorts(localGroup, out _);
                 if (canRemainTogether)
                     localPassengers.AddRange(additionalPassengers);
                 else
@@ -923,7 +933,7 @@ namespace Rebellion.Gameplay
             )
                 return false;
 
-            string ownerInstanceID = MovementQueries.GetMovementControlOwner(participant);
+            string ownerInstanceID = MovementRules.GetMovementControlOwner(participant);
             return !string.IsNullOrEmpty(ownerInstanceID)
                 && missionPlanet.GetOwnerInstanceID() == ownerInstanceID
                 && (missionPlanet.IsColonized || participant is Officer { IsCaptured: false })

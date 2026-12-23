@@ -1211,7 +1211,7 @@ namespace Rebellion.AI.Planners
             var key = (
                 planet,
                 TargetOwner: target.GetOwnerInstanceID(),
-                PlanetaryObjective: MissionQueries.UsesPlanetaryDetectors(
+                PlanetaryObjective: MissionDetection.UsesPlanetaryDetectors(
                     MissionEncounterPhase.PreObjective,
                     target
                 ),

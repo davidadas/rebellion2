@@ -767,7 +767,7 @@ public sealed class StrategyController
             () =>
                 session
                     .GetService<FogOfWarQueries>()
-                    .BuildKnownOfficerRoster(uiContext.GetPlayerFactionInstanceID())
+                    .GetOwnedOfficerSnapshots(uiContext.GetPlayerFactionInstanceID())
         );
         advisorReportWindowController = new AdvisorReportWindowController(
             () => uiContext,
@@ -815,10 +815,10 @@ public sealed class StrategyController
             _appInputController.OptionsMenuRequested += HandleToggleOptions;
         WireStrategyInputActions();
         battleAlertWindowController = new BattleAlertWindowController(
-            () => session.GetService<SpaceCombatCommands>().HasPendingDecision,
+            () => session.GetService<IPendingCombatQueries>().HasPendingDecision,
             () =>
                 session
-                    .GetService<SpaceCombatCommands>()
+                    .GetService<IPendingCombatQueries>()
                     .TryGetPendingCombat(out PendingCombatResult pending)
                     ? pending
                     : null,
@@ -1275,7 +1275,7 @@ public sealed class StrategyController
         if (battleAlertWindowController.SyncPendingCombatWindow())
         {
             dirty = true;
-            if (session.GetService<SpaceCombatCommands>().HasPendingDecision)
+            if (session.GetService<IPendingCombatQueries>().HasPendingDecision)
                 PauseForGameplayOption(UserGameplayOption.PauseWhenSpaceBattleBegins);
         }
 
@@ -1305,7 +1305,7 @@ public sealed class StrategyController
     {
         if (
             !session
-                .GetService<SpaceCombatCommands>()
+                .GetService<IPendingCombatQueries>()
                 .TryGetPendingCombat(out PendingCombatResult pending)
         )
             return null;

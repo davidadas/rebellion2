@@ -459,7 +459,7 @@ namespace Rebellion.Gameplay
             }
 
             RestoreOccupant((ISceneNode)occupant, destination);
-            Planet destinationPlanet = MovementQueries.RequireDestinationPlanet(destination);
+            Planet destinationPlanet = MovementRules.RequireDestinationPlanet(destination);
             bool remainsWithFleet =
                 destination is CapitalShip && destination.GetParentOfType<Fleet>() == fleet;
             if (!remainsWithFleet && destinationPlanet != origin)

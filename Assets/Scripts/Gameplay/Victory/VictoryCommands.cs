@@ -30,7 +30,7 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="winner">The faction that won the game.</param>
         /// <returns>The declared outcome, or null when the request is invalid or already settled.</returns>
-        public VictoryResult TryDeclareVictory(Faction winner)
+        internal VictoryResult TryRecordVictory(Faction winner)
         {
             Faction liveWinner = ResolveFaction(winner);
             if (liveWinner == null)

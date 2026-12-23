@@ -2231,12 +2231,12 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void BuildKnownOfficerRoster_OwnOfficer_ReturnsDetachedOfficerWithoutLocation()
+        public void GetOwnedOfficerSnapshots_OwnOfficer_ReturnsDetachedOfficerWithoutLocation()
         {
             Officer leia = CreateOfficer("LEIA", _alliance);
             _game.AttachNode(leia, _hoth);
 
-            IReadOnlyList<Officer> roster = _queries.BuildKnownOfficerRoster(_alliance.InstanceID);
+            IReadOnlyList<Officer> roster = _queries.GetOwnedOfficerSnapshots(_alliance.InstanceID);
 
             Assert.AreEqual(1, roster.Count);
             Assert.AreEqual(leia.InstanceID, roster[0].InstanceID);
@@ -2245,12 +2245,12 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void BuildKnownOfficerRoster_OpposingOfficer_DoesNotRevealOfficer()
+        public void GetOwnedOfficerSnapshots_OpposingOfficer_DoesNotRevealOfficer()
         {
             Officer vader = CreateOfficer("VADER", _empire);
             _game.AttachNode(vader, _coruscant);
 
-            IReadOnlyList<Officer> roster = _queries.BuildKnownOfficerRoster(_alliance.InstanceID);
+            IReadOnlyList<Officer> roster = _queries.GetOwnedOfficerSnapshots(_alliance.InstanceID);
 
             Assert.IsEmpty(roster);
         }

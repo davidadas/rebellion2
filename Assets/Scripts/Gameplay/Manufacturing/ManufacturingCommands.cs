@@ -59,7 +59,7 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Creates and queues copies of a manufacturing template for one destination.
+        /// Adds the requested quantity to matching production. A different product replaces the current queue.
         /// </summary>
         /// <param name="producer">The planet performing the manufacturing.</param>
         /// <param name="template">The unit or facility template to manufacture.</param>
@@ -67,7 +67,7 @@ namespace Rebellion.Gameplay
         /// <param name="count">The number of copies to queue.</param>
         /// <param name="ownerInstanceId">The faction requesting the order.</param>
         /// <returns>True when the complete order was queued.</returns>
-        public bool StartManufacturing(
+        public bool QueueOrReplaceProduction(
             Planet producer,
             IManufacturable template,
             ISceneNode destination,
@@ -78,7 +78,7 @@ namespace Rebellion.Gameplay
             producer = _queries.ResolveRegisteredPlanet(producer);
             destination = _queries.ResolveRegisteredNode(destination);
             if (
-                !_queries.CanStartManufacturing(
+                !_queries.CanQueueOrReplaceProduction(
                     producer,
                     template,
                     destination,
@@ -104,7 +104,7 @@ namespace Rebellion.Gameplay
         /// <param name="addedMaintenance">Receives maintenance committed by queued items.</param>
         /// <param name="releasedMaintenance">Receives maintenance released by removed items.</param>
         /// <returns>True when the complete order was queued.</returns>
-        internal bool StartManufacturing(
+        internal bool QueueOrReplaceProduction(
             Planet producer,
             IManufacturable template,
             ISceneNode destination,
@@ -121,7 +121,7 @@ namespace Rebellion.Gameplay
             producer = _queries.ResolveRegisteredPlanet(producer);
             destination = _queries.ResolveRegisteredNode(destination);
             if (
-                !ManufacturingQueries.CanAcceptManufacturingOrder(
+                !ManufacturingQueries.HasOrderCapacity(
                     producer,
                     template,
                     destination,
@@ -224,7 +224,7 @@ namespace Rebellion.Gameplay
             try
             {
                 if (
-                    ManufacturingQueries.CanAcceptManufacturingOrder(
+                    ManufacturingQueries.HasOrderCapacity(
                         producer,
                         template,
                         destination,
@@ -277,7 +277,19 @@ namespace Rebellion.Gameplay
             out int releasedMaintenance
         )
         {
-            releasedMaintenance = CancelConflictingProject(producer, template);
+            producer
+                .GetManufacturingQueue()
+                .TryGetValue(template.GetManufacturingType(), out var activeProject);
+            if (
+                activeProject?.Count > 0
+                && activeProject.Any(item => item.GetTypeID() != template.GetTypeID())
+            )
+            {
+                releasedMaintenance = GetMaintenanceTotal(activeProject);
+                return ReplaceProduction(producer, template, destination, count, activeProject);
+            }
+
+            releasedMaintenance = 0;
             return QueueManufacturingItems(producer, template, destination, count);
         }
 
@@ -338,17 +350,7 @@ namespace Rebellion.Gameplay
                     ) > 0;
             }
 
-            HashSet<Fleet> productionFleets = new HashSet<Fleet>();
-            if (queue?.Count > 0)
-            {
-                productionFleets = DetachQueueItems(producer, queue);
-                producer.GetManufacturingQueue().Remove(type);
-            }
-
-            bool started = QueueManufacturingItems(producer, template, destination, count) > 0;
-            RemoveEmptyFleets(productionFleets);
-
-            return started;
+            return ReplaceProduction(producer, template, destination, count, queue) > 0;
         }
 
         /// <summary>
@@ -553,30 +555,30 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Cancels the active project in a production lane when a different unit type is ordered.
+        /// Replaces a production lane while keeping its destination fleets available for the new order.
         /// </summary>
-        /// <param name="producer">The producer.</param>
-        /// <param name="template">The template.</param>
-        /// <returns>The maintenance released by the canceled project.</returns>
-        private int CancelConflictingProject(Planet producer, IManufacturable template)
+        /// <param name="producer">The planet producing the order.</param>
+        /// <param name="template">The new product.</param>
+        /// <param name="destination">The receiving planet, fleet, or carrier.</param>
+        /// <param name="count">The number of copies to queue.</param>
+        /// <param name="previous">The items currently in this production lane, if any.</param>
+        /// <returns>The number of copies queued.</returns>
+        private int ReplaceProduction(
+            Planet producer,
+            IManufacturable template,
+            ISceneNode destination,
+            int count,
+            List<IManufacturable> previous
+        )
         {
-            ManufacturingType type = template.GetManufacturingType();
-            if (
-                producer
-                    .GetManufacturingQueue()
-                    .TryGetValue(type, out List<IManufacturable> activeProject) != true
-                || activeProject == null
-                || activeProject.Count == 0
-                || activeProject.All(item => item.GetTypeID() == template.GetTypeID())
-            )
-            {
-                return 0;
-            }
+            if (previous == null || previous.Count == 0)
+                return QueueManufacturingItems(producer, template, destination, count);
 
-            int releasedMaintenance = GetMaintenanceTotal(activeProject);
-            ClearQueueItems(producer, activeProject);
-            producer.GetManufacturingQueue().Remove(type);
-            return releasedMaintenance;
+            HashSet<Fleet> productionFleets = DetachQueueItems(producer, previous);
+            producer.GetManufacturingQueue().Remove(template.GetManufacturingType());
+            int queued = QueueManufacturingItems(producer, template, destination, count);
+            RemoveEmptyFleets(productionFleets);
+            return queued;
         }
 
         /// <summary>
@@ -649,7 +651,7 @@ namespace Rebellion.Gameplay
         /// <param name="item">The item to manufacture.</param>
         /// <param name="destination">The planet receiving the completed item.</param>
         /// <returns>True when the item was queued; otherwise, false.</returns>
-        public bool Enqueue(Planet planet, IManufacturable item, Planet destination)
+        internal bool Enqueue(Planet planet, IManufacturable item, Planet destination)
         {
             Faction faction = GetValidatedFaction(planet, item);
             return faction != null
@@ -710,7 +712,7 @@ namespace Rebellion.Gameplay
         /// <param name="item">The item to manufacture.</param>
         /// <param name="destination">The fleet receiving the completed item.</param>
         /// <returns>True when the item was queued; otherwise, false.</returns>
-        public bool Enqueue(Planet planet, IManufacturable item, Fleet destination)
+        internal bool Enqueue(Planet planet, IManufacturable item, Fleet destination)
         {
             Faction faction = GetValidatedFaction(planet, item);
             return faction != null
@@ -793,7 +795,7 @@ namespace Rebellion.Gameplay
         /// <param name="item">The item to produce.</param>
         /// <param name="destination">The capital ship receiving the completed item.</param>
         /// <returns>True when the item was queued; otherwise false.</returns>
-        public bool Enqueue(Planet planet, IManufacturable item, CapitalShip destination)
+        internal bool Enqueue(Planet planet, IManufacturable item, CapitalShip destination)
         {
             Faction faction = GetValidatedFaction(planet, item);
             return faction != null
@@ -1018,7 +1020,7 @@ namespace Rebellion.Gameplay
         /// <param name="planet">The planet whose queue should be cleared.</param>
         /// <param name="type">The manufacturing queue type to clear.</param>
         /// <returns>True when a populated queue was cleared; otherwise false.</returns>
-        public bool ClearQueue(Planet planet, ManufacturingType type)
+        internal bool ClearQueue(Planet planet, ManufacturingType type)
         {
             if (planet == null || type == ManufacturingType.None)
                 return false;
@@ -1100,18 +1102,20 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="items">The manufacturing items to cancel.</param>
         /// <param name="ownerInstanceId">The faction authorized to cancel the items.</param>
-        /// <returns>True when at least one selected item was cancelled.</returns>
-        public bool CancelManufacturing(
+        /// <returns>The number of items cancelled. Unavailable or unauthorized items are skipped.</returns>
+        public int CancelManufacturingOrders(
             IReadOnlyList<IManufacturable> items,
             string ownerInstanceId
         )
         {
             if (items == null || items.Count == 0)
-                return false;
+                return 0;
 
-            bool cancelled = false;
-            foreach (IManufacturable item in items)
-                cancelled |= CancelManufacturing(item, ownerInstanceId);
+            // A caller can pass the producer's live queue, which shrinks as each item is detached.
+            int cancelled = 0;
+            foreach (IManufacturable item in items.ToArray())
+                if (CancelManufacturing(item, ownerInstanceId))
+                    cancelled++;
 
             return cancelled;
         }
