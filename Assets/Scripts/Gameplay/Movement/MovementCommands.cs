@@ -929,11 +929,15 @@ namespace Rebellion.Gameplay
         /// <param name="origin">The departure planet.</param>
         /// <param name="destination">The receiving container.</param>
         /// <param name="results">The collection receiving movement facts.</param>
+        /// <param name="movementGroupID">The shared movement group, or null to create one.</param>
+        /// <param name="resolveEncounterOnArrival">Whether personnel resolve an encounter at arrival.</param>
         internal void StartTransit(
             IMovable unit,
             Planet origin,
             ContainerNode destination,
-            ICollection<GameResult> results
+            ICollection<GameResult> results,
+            string movementGroupID = null,
+            bool resolveEncounterOnArrival = false
         )
         {
             Planet destinationPlanet = MovementQueries.RequireDestinationPlanet(destination);
@@ -953,7 +957,8 @@ namespace Rebellion.Gameplay
                     destinationPlanet.InstanceID
                 ),
                 previousLocationID,
-                _game.GenerateRuntimeIdentifier()
+                movementGroupID ?? _game.GenerateRuntimeIdentifier(),
+                resolveEncounterOnArrival: resolveEncounterOnArrival
             );
             results.Add(
                 new GameObjectEnrouteResult { GameObject = unit, Tick = _game.CurrentTick }

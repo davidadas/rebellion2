@@ -313,21 +313,34 @@ namespace Rebellion.Gameplay
                 .Select(result => result?.DestroyedObject?.InstanceID)
                 .Where(instanceId => !string.IsNullOrEmpty(instanceId))
                 .ToHashSet(StringComparer.Ordinal);
-            foreach (
-                GameObjectDestroyedResult result in results.Where(result =>
-                    result?.DestroyedObject is CapitalShip
-                )
-            )
+            List<GameObjectDestroyedResult> destroyedCarriers = results
+                .Where(result => result?.DestroyedObject is CapitalShip)
+                .ToList();
+            string officerRecoveryGroupID =
+                destroyedCarriers.Count > 0 ? _game.GenerateRuntimeIdentifier() : null;
+            Dictionary<Planet, List<IMovable>> immediateOfficerRecoveryGroups = new();
+            foreach (GameObjectDestroyedResult result in destroyedCarriers)
             {
                 RelocateRemovedCapitalShipOccupants(
                     (CapitalShip)result.DestroyedObject,
                     result.Context,
                     destroyedInstanceIds,
                     recoverStarfighters: result.Reason == UnitDestructionReason.Combat,
-                    resolveOfficerEncounters: true,
+                    resolveOfficerRecoveryEncounters: true,
+                    officerRecoveryGroupID: officerRecoveryGroupID,
+                    immediateOfficerRecoveryGroups: immediateOfficerRecoveryGroups,
                     results: reactions
                 );
             }
+
+            foreach (
+                KeyValuePair<Planet, List<IMovable>> recoveryGroup in immediateOfficerRecoveryGroups
+            )
+                _commands.ResolvePersonnelEncounters(
+                    recoveryGroup.Value,
+                    recoveryGroup.Key,
+                    reactions
+                );
 
             return reactions;
         }
@@ -358,7 +371,9 @@ namespace Rebellion.Gameplay
                     result.Context,
                     scrappedInstanceIds,
                     recoverStarfighters: false,
-                    resolveOfficerEncounters: false,
+                    resolveOfficerRecoveryEncounters: false,
+                    officerRecoveryGroupID: null,
+                    immediateOfficerRecoveryGroups: null,
                     results: reactions
                 );
             }
@@ -373,14 +388,18 @@ namespace Rebellion.Gameplay
         /// <param name="context">The removal location.</param>
         /// <param name="removedInstanceIds">Units removed by the same result batch.</param>
         /// <param name="recoverStarfighters">Whether completed starfighters survived.</param>
-        /// <param name="resolveOfficerEncounters">Whether free officers face hostile detection.</param>
+        /// <param name="resolveOfficerRecoveryEncounters">Whether free officers face a recovery encounter.</param>
+        /// <param name="officerRecoveryGroupID">The shared movement group for recovering officers.</param>
+        /// <param name="immediateOfficerRecoveryGroups">The officers recovering locally, grouped by planet.</param>
         /// <param name="results">The collection receiving recovery facts.</param>
         private void RelocateRemovedCapitalShipOccupants(
             CapitalShip removedShip,
             IGameEntity context,
             ISet<string> removedInstanceIds,
             bool recoverStarfighters,
-            bool resolveOfficerEncounters,
+            bool resolveOfficerRecoveryEncounters,
+            string officerRecoveryGroupID,
+            IDictionary<Planet, List<IMovable>> immediateOfficerRecoveryGroups,
             ICollection<GameResult> results
         )
         {
@@ -425,65 +444,32 @@ namespace Rebellion.Gameplay
                     .ToList()
             )
             {
-                if (
-                    resolveOfficerEncounters
-                    && origin != null
-                    && occupant is Officer { IsCaptured: false } officer
-                )
-                {
-                    _commands.ResolvePersonnelEncounters(
-                        new IMovable[] { officer },
-                        origin,
-                        results
-                    );
-                    if (officer.IsCaptured || officer.IsKilled)
-                    {
-                        RestoreEncounteredOfficer(officer, origin, results);
-                        continue;
-                    }
-                }
-
-                RelocateRemovedCapitalShipOccupant(occupant, liveFleet, origin, results);
-            }
-        }
-
-        /// <summary>
-        /// Registers an officer whose encounter ended before normal survivor recovery.
-        /// </summary>
-        /// <param name="officer">The captured or killed officer.</param>
-        /// <param name="origin">The planet where the ship was destroyed.</param>
-        /// <param name="results">The encounter results containing capture details.</param>
-        private void RestoreEncounteredOfficer(
-            Officer officer,
-            Planet origin,
-            ICollection<GameResult> results
-        )
-        {
-            ContainerNode destination = origin.CanAcceptChild(officer) ? origin : null;
-            if (destination == null && officer.IsCaptured)
-            {
-                ISceneNode capturingUnit = results
-                    .OfType<OfficerCaptureStateResult>()
-                    .Last(result => result.IsCaptured && result.TargetOfficer == officer)
-                    .CapturingUnit;
-                CapitalShip ship =
-                    capturingUnit as CapitalShip ?? capturingUnit?.GetParentOfType<CapitalShip>();
-                if (ship?.CanAcceptChild(officer) == true)
-                    destination = ship;
-                else
-                    destination = origin
-                        .GetChildren<Fleet>()
-                        .Where(fleet => fleet.GetOwnerInstanceID() == officer.CaptorInstanceID)
-                        .SelectMany(fleet => fleet.GetChildren<CapitalShip>())
-                        .FirstOrDefault(candidate => candidate.CanAcceptChild(officer));
-            }
-
-            if (destination == null)
-                throw new InvalidOperationException(
-                    $"No valid location for officer {officer.GetDisplayName()} after a ship destruction encounter."
+                bool resolveEncounter =
+                    resolveOfficerRecoveryEncounters
+                    && occupant is Officer { IsCaptured: false, IsKilled: false };
+                RemovedOccupantRelocationKind relocation = RelocateRemovedCapitalShipOccupant(
+                    occupant,
+                    liveFleet,
+                    origin,
+                    results,
+                    resolveEncounter ? officerRecoveryGroupID : null,
+                    resolveEncounter
                 );
-
-            RestoreOccupant(officer, destination);
+                if (resolveEncounter && relocation == RemovedOccupantRelocationKind.Immediate)
+                {
+                    if (
+                        !immediateOfficerRecoveryGroups.TryGetValue(
+                            origin,
+                            out List<IMovable> group
+                        )
+                    )
+                    {
+                        group = new List<IMovable>();
+                        immediateOfficerRecoveryGroups.Add(origin, group);
+                    }
+                    group.Add(occupant);
+                }
+            }
         }
 
         /// <summary>
@@ -493,15 +479,20 @@ namespace Rebellion.Gameplay
         /// <param name="fleet">The former fleet when it remains active.</param>
         /// <param name="origin">The planet where removal occurred.</param>
         /// <param name="results">The collection receiving recovery facts.</param>
-        private void RelocateRemovedCapitalShipOccupant(
+        /// <param name="movementGroupID">The shared personnel recovery group.</param>
+        /// <param name="resolveEncounterOnArrival">Whether personnel resolve an encounter after travel.</param>
+        /// <returns>The resulting relocation kind.</returns>
+        private RemovedOccupantRelocationKind RelocateRemovedCapitalShipOccupant(
             IMovable occupant,
             Fleet fleet,
             Planet origin,
-            ICollection<GameResult> results
+            ICollection<GameResult> results,
+            string movementGroupID = null,
+            bool resolveEncounterOnArrival = false
         )
         {
             if (origin == null)
-                return;
+                return RemovedOccupantRelocationKind.None;
 
             ContainerNode destination = FindFleetRecoveryCarrier(occupant, fleet);
             if (destination == null && occupant is Starfighter { Hyperdrive: <= 0 })
@@ -516,7 +507,7 @@ namespace Rebellion.Gameplay
             if (destination == null)
             {
                 ResolveStrandedOccupant(occupant, origin, results);
-                return;
+                return RemovedOccupantRelocationKind.None;
             }
 
             RestoreOccupant((ISceneNode)occupant, destination);
@@ -524,7 +515,26 @@ namespace Rebellion.Gameplay
             bool remainsWithFleet =
                 destination is CapitalShip && destination.GetParentOfType<Fleet>() == fleet;
             if (!remainsWithFleet && destinationPlanet != origin)
-                _commands.StartTransit(occupant, origin, destination, results);
+            {
+                _commands.StartTransit(
+                    occupant,
+                    origin,
+                    destination,
+                    results,
+                    movementGroupID,
+                    resolveEncounterOnArrival
+                );
+                return RemovedOccupantRelocationKind.Transit;
+            }
+
+            return RemovedOccupantRelocationKind.Immediate;
+        }
+
+        private enum RemovedOccupantRelocationKind
+        {
+            None,
+            Immediate,
+            Transit,
         }
 
         /// <summary>

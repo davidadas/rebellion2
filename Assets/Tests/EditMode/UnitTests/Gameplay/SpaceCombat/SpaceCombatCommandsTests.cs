@@ -4086,7 +4086,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void Resolve_LastShipDestroyed_OfficerFacesWinningFleetCapture()
+        public void Resolve_LastShipDestroyed_OfficerStartsRecoveryEncounter()
         {
             GameConfig config = TestConfig.Create();
             config.ProbabilityTables.Mission.Foil = new() { { -1000, 100 } };
@@ -4135,9 +4135,11 @@ namespace Rebellion.Tests.Gameplay
             );
             List<GameResult> settled = PublishMovementReactions(game, results);
 
-            Assert.IsTrue(officer.IsCaptured);
-            Assert.AreEqual("empire", officer.CaptorInstanceID);
-            Assert.IsTrue(settled.OfType<OfficerCaptureStateResult>().Any());
+            Assert.IsFalse(officer.IsCaptured);
+            Assert.AreSame(fallback, officer.GetParent());
+            Assert.IsNotNull(officer.Movement);
+            Assert.IsTrue(officer.Movement.ResolveEncounterOnArrival);
+            Assert.IsEmpty(settled.OfType<OfficerCaptureStateResult>());
         }
 
         [Test]
@@ -5166,7 +5168,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void CompleteTacticalCombat_DestroyedShipOfficer_FacesCapture()
+        public void CompleteTacticalCombat_DestroyedShipOfficer_StartsRecoveryEncounter()
         {
             (GameRoot game, SpaceCombatCommands commands, CapitalShip attacker) =
                 CreateTacticalEncounter();
@@ -5175,6 +5177,12 @@ namespace Rebellion.Tests.Gameplay
             game.Config.ProbabilityTables.Mission.Evasion = new() { { -1000, 0 } };
             game.Config.DuelResolution.MinimumInjuryChance = 0;
             game.Config.DuelResolution.CaptureEvasionInjuryBaseChance = 0;
+            (Planet recoveryPlanet, _) = CreatePlanet(
+                game,
+                "tactical-alliance-recovery",
+                owner: "FNALL1"
+            );
+            recoveryPlanet.PositionX = 100;
             CapitalShip enemy = attacker
                 .GetParentOfType<Planet>()
                 .GetChildren<Fleet>()
@@ -5195,12 +5203,10 @@ namespace Rebellion.Tests.Gameplay
             List<GameResult> results = commands.CompleteTacticalCombat(battle);
             List<GameResult> settled = PublishMovementReactions(game, results);
 
-            Assert.IsTrue(officer.IsCaptured);
-            Assert.AreEqual("FNEMP1", officer.CaptorInstanceID);
-            Assert.AreSame(
-                attacker,
-                settled.OfType<OfficerCaptureStateResult>().Single().CapturingUnit
-            );
+            Assert.IsFalse(officer.IsCaptured);
+            Assert.IsNotNull(officer.Movement);
+            Assert.IsTrue(officer.Movement.ResolveEncounterOnArrival);
+            Assert.IsEmpty(settled.OfType<OfficerCaptureStateResult>());
         }
 
         [Test]

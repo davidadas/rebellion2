@@ -21,71 +21,10 @@ namespace Rebellion.Tests.Gameplay
     [TestFixture]
     public class MovementObserverTests
     {
-        [TestCase(true)]
-        [TestCase(false)]
-        public void HandleResults_DestroyedCarrier_DetectedOfficerIsCapturedDespiteSafeRecovery(
-            bool survivingCarrier
-        )
+        [Test]
+        public void HandleResults_DestroyedCarrier_RemoteOfficerRecoveryDefersEncounterUntilArrival()
         {
-            var scene = BuildRemovedCarrierScene(new FixedRNG());
-            scene.origin.OwnerInstanceID = null;
-            scene.origin.IsColonized = false;
-            scene.game.Config.ProbabilityTables.Mission.Foil = new() { { -1000, 100 } };
-            scene.game.Config.ProbabilityTables.Mission.Evasion = new() { { -1000, 0 } };
-            scene.game.Config.DuelResolution.MinimumInjuryChance = 0;
-            scene.game.Config.DuelResolution.CaptureEvasionInjuryBaseChance = 0;
-            (_, CapitalShip captor) = AddBlockadingFleet(scene.game, scene.origin);
-            if (survivingCarrier)
-            {
-                CapitalShip survivor = new()
-                {
-                    InstanceID = "survivor",
-                    OwnerInstanceID = "empire",
-                    ManufacturingStatus = ManufacturingStatus.Complete,
-                };
-                scene.game.AttachNode(survivor, scene.fleet);
-            }
-            Officer officer = EntityFactory.CreateOfficer("officer", "empire");
-            scene.game.AttachNode(officer, scene.carrier);
-            new CaptiveObserver(
-                scene.game,
-                scene.movement,
-                new MovementQueries(scene.game)
-            ).Connect(scene.resultBus);
-            scene.game.DeleteNode(scene.carrier);
-
-            List<GameResult> results = scene.resultBus.Publish(
-                new GameObjectDestroyedResult
-                {
-                    DestroyedObject = scene.carrier,
-                    Context = scene.origin,
-                    Reason = UnitDestructionReason.Combat,
-                }
-            );
-
-            Assert.IsTrue(officer.IsCaptured);
-            Assert.AreEqual("rebels", officer.CaptorInstanceID);
-            Assert.AreSame(captor, officer.GetParent());
-            Assert.IsNull(officer.Movement);
-            OfficerCaptureStateResult capture = results
-                .OfType<OfficerCaptureStateResult>()
-                .Single();
-            Assert.AreSame(officer, capture.TargetOfficer);
-            Assert.AreSame(captor, capture.CapturingUnit);
-        }
-
-        [TestCase(0, 0)]
-        [TestCase(100, 100)]
-        public void HandleResults_DestroyedCarrier_OfficerWhoAvoidsCaptureIsRelocated(
-            int detection,
-            int evasion
-        )
-        {
-            var scene = BuildRemovedCarrierScene(new FixedRNG());
-            scene.game.Config.ProbabilityTables.Mission.Foil = new() { { -1000, detection } };
-            scene.game.Config.ProbabilityTables.Mission.Evasion = new() { { -1000, evasion } };
-            scene.game.Config.DuelResolution.MinimumInjuryChance = 0;
-            scene.game.Config.DuelResolution.CaptureEvasionInjuryBaseChance = 0;
+            var scene = BuildRemovedCarrierScene(new ThrowingRNG());
             AddBlockadingFleet(scene.game, scene.origin);
             Officer officer = EntityFactory.CreateOfficer("officer", "empire");
             scene.game.AttachNode(officer, scene.carrier);
@@ -103,32 +42,69 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsFalse(officer.IsCaptured);
             Assert.AreSame(scene.fallback, officer.GetParent());
             Assert.IsNotNull(officer.Movement);
+            Assert.IsTrue(officer.Movement.ResolveEncounterOnArrival);
+            Assert.IsNotEmpty(officer.Movement.MovementGroupID);
             Assert.IsEmpty(results.OfType<OfficerCaptureStateResult>());
         }
 
         [Test]
-        public void HandleResults_DestroyedCarrier_RollsDetectionForEachOfficer()
+        public void HandleResults_DestroyedCarrier_RemoteOfficersShareRecoveryGroup()
         {
-            var scene = BuildRemovedCarrierScene(
-                new SequenceRNG(intValues: new[] { 0, 99 }, doubleValues: new[] { 0.1, 0.9 })
+            var scene = BuildRemovedCarrierScene(new ThrowingRNG());
+            Officer first = EntityFactory.CreateOfficer("first", "empire");
+            Officer second = EntityFactory.CreateOfficer("second", "empire");
+            CapitalShip secondCarrier = new CapitalShip
+            {
+                InstanceID = "second-carrier",
+                OwnerInstanceID = "empire",
+                ManufacturingStatus = ManufacturingStatus.Complete,
+                CurrentHullStrength = 100,
+            };
+            scene.game.AttachNode(secondCarrier, scene.fleet);
+            scene.game.AttachNode(first, scene.carrier);
+            scene.game.AttachNode(second, secondCarrier);
+            scene.game.DeleteNode(scene.carrier);
+            scene.game.DeleteNode(secondCarrier);
+
+            scene.resultBus.Publish(
+                new GameResult[]
+                {
+                    new GameObjectDestroyedResult
+                    {
+                        DestroyedObject = scene.carrier,
+                        Context = scene.origin,
+                        Reason = UnitDestructionReason.Combat,
+                    },
+                    new GameObjectDestroyedResult
+                    {
+                        DestroyedObject = secondCarrier,
+                        Context = scene.origin,
+                        Reason = UnitDestructionReason.Combat,
+                    },
+                }
             );
-            scene.origin.OwnerInstanceID = null;
-            scene.game.Config.ProbabilityTables.Mission.Foil = new() { { -1000, 50 } };
+
+            Assert.AreSame(scene.fallback, first.GetParent());
+            Assert.AreSame(scene.fallback, second.GetParent());
+            Assert.IsTrue(first.Movement.ResolveEncounterOnArrival);
+            Assert.IsTrue(second.Movement.ResolveEncounterOnArrival);
+            Assert.AreEqual(first.Movement.MovementGroupID, second.Movement.MovementGroupID);
+        }
+
+        [Test]
+        public void ProcessTick_DestroyedCarrierRecoveryDetectedAtArrival_CapturesGroupedOfficers()
+        {
+            var scene = BuildRemovedCarrierScene(new FixedRNG());
+            scene.game.Config.ProbabilityTables.Mission.Foil = new() { { -1000, 100 } };
             scene.game.Config.ProbabilityTables.Mission.Evasion = new() { { -1000, 0 } };
             scene.game.Config.DuelResolution.MinimumInjuryChance = 0;
             scene.game.Config.DuelResolution.CaptureEvasionInjuryBaseChance = 0;
-            (_, CapitalShip captor) = AddBlockadingFleet(scene.game, scene.origin);
+            (Fleet blockade, _) = AddBlockadingFleet(scene.game, scene.origin);
             Officer first = EntityFactory.CreateOfficer("first", "empire");
             Officer second = EntityFactory.CreateOfficer("second", "empire");
             scene.game.AttachNode(first, scene.carrier);
             scene.game.AttachNode(second, scene.carrier);
-            new CaptiveObserver(
-                scene.game,
-                scene.movement,
-                new MovementQueries(scene.game)
-            ).Connect(scene.resultBus);
             scene.game.DeleteNode(scene.carrier);
-
             scene.resultBus.Publish(
                 new GameObjectDestroyedResult
                 {
@@ -137,12 +113,22 @@ namespace Rebellion.Tests.Gameplay
                     Reason = UnitDestructionReason.Combat,
                 }
             );
+            scene.game.MoveNode(blockade, scene.fallback);
+            TestMovement.AdvanceTo(first.Movement, first.Movement.TransitTicks - 1);
+            TestMovement.AdvanceTo(second.Movement, second.Movement.TransitTicks - 1);
+
+            IReadOnlyList<GameResult> results = new MovementTickProcessor(
+                scene.movement
+            ).ProcessTick(scene.game);
 
             Assert.IsTrue(first.IsCaptured);
-            Assert.AreSame(captor, first.GetParent());
-            Assert.IsFalse(second.IsCaptured);
-            Assert.AreSame(scene.fallback, second.GetParent());
-            Assert.IsNotNull(second.Movement);
+            Assert.IsTrue(second.IsCaptured);
+            Assert.IsNull(first.Movement);
+            Assert.IsNull(second.Movement);
+            Assert.AreEqual(
+                2,
+                results.OfType<OfficerCaptureStateResult>().Count(result => result.IsCaptured)
+            );
         }
 
         [Test]
@@ -166,23 +152,23 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.IsFalse(officer.IsCaptured);
             Assert.AreSame(scene.fallback, officer.GetParent());
+            Assert.IsFalse(officer.Movement.ResolveEncounterOnArrival);
             Assert.IsEmpty(results.OfType<OfficerCaptureStateResult>());
         }
 
         [Test]
-        public void HandleResults_DestroyedCarrier_EncounterDeathPreservesOfficerInScene()
+        public void ProcessTick_DestroyedCarrierRecoveryDeath_PreservesOfficerInScene()
         {
             var scene = BuildRemovedCarrierScene(new FixedRNG());
             scene.game.Config.ProbabilityTables.Mission.Foil = new() { { -1000, 100 } };
             scene.game.Config.ProbabilityTables.Mission.Evasion = new() { { -1000, 0 } };
             scene.game.Config.DuelResolution.MinimumInjuryChance = 100;
             scene.game.Config.Assassination.KillProbability = 100;
-            AddBlockadingFleet(scene.game, scene.origin);
+            (Fleet blockade, _) = AddBlockadingFleet(scene.game, scene.origin);
             Officer officer = EntityFactory.CreateOfficer("officer", "empire");
             scene.game.AttachNode(officer, scene.carrier);
             scene.game.DeleteNode(scene.carrier);
-
-            List<GameResult> results = scene.resultBus.Publish(
+            scene.resultBus.Publish(
                 new GameObjectDestroyedResult
                 {
                     DestroyedObject = scene.carrier,
@@ -190,9 +176,15 @@ namespace Rebellion.Tests.Gameplay
                     Reason = UnitDestructionReason.Combat,
                 }
             );
+            scene.game.MoveNode(blockade, scene.fallback);
+            TestMovement.AdvanceTo(officer.Movement, officer.Movement.TransitTicks - 1);
+
+            IReadOnlyList<GameResult> results = new MovementTickProcessor(
+                scene.movement
+            ).ProcessTick(scene.game);
 
             Assert.IsTrue(officer.IsKilled);
-            Assert.AreSame(scene.origin, officer.GetParent());
+            Assert.AreSame(scene.fallback, officer.GetParent());
             Assert.AreSame(
                 officer,
                 scene.game.GetSceneNodeByInstanceID<Officer>(
