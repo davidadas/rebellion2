@@ -5209,33 +5209,73 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
+        public void QueueOrReplaceProduction_SoleShipTargetsSameFleet_KeepsFleetAndQueuesReplacement()
+        {
+            GameRoot game = CreateOrderTestGame();
+            var (planet, manager, productionFleet, original, replacementTemplate) =
+                CreateSingleShipOrder(game);
+            Assert.IsTrue(
+                new ManufacturingQueries(game).CanQueueOrReplaceProduction(
+                    planet,
+                    replacementTemplate,
+                    productionFleet,
+                    1,
+                    "empire"
+                )
+            );
+
+            bool set = manager.QueueOrReplaceProduction(
+                planet,
+                replacementTemplate,
+                productionFleet,
+                1,
+                "empire"
+            );
+
+            Assert.IsTrue(set);
+            Assert.AreSame(productionFleet, planet.GetChildren<Fleet>().Single());
+            IManufacturable replacement = planet
+                .GetManufacturingQueue()[ManufacturingType.Ship]
+                .Single();
+            Assert.AreNotSame(original, replacement);
+            Assert.AreEqual("new-ship", replacement.GetTypeID());
+            Assert.AreSame(productionFleet, replacement.GetParent());
+            Assert.IsNull(original.GetParent());
+        }
+
+        [Test]
+        public void QueueOrReplaceProduction_ChangingDestination_RemovesAbandonedFleet()
+        {
+            GameRoot game = CreateOrderTestGame();
+            var (planet, manager, productionFleet, _, replacementTemplate) = CreateSingleShipOrder(
+                game
+            );
+            Fleet destination = EntityFactory.CreateFleet("other", "empire");
+            game.AttachNode(destination, planet);
+
+            bool queued = manager.QueueOrReplaceProduction(
+                planet,
+                replacementTemplate,
+                destination,
+                1,
+                "empire"
+            );
+
+            Assert.IsTrue(queued);
+            Assert.IsNull(productionFleet.GetParent());
+            Assert.AreSame(destination, planet.GetChildren<Fleet>().Single());
+            Assert.AreSame(
+                destination,
+                planet.GetManufacturingQueue()[ManufacturingType.Ship].Single().GetParent()
+            );
+        }
+
+        [Test]
         public void SetManufacturingOrder_CapitalShipReplacement_ReusesProductionFleet()
         {
             GameRoot game = CreateOrderTestGame();
-            Planet planet = CreateOrderTestShipyardPlanet(game, "p1", "empire");
-            ManufacturingCommands manager = new ManufacturingCommands(
-                game,
-                new FleetCommands(game),
-                new ManufacturingQueries(game)
-            );
-            CapitalShip originalTemplate = CreateOrderTestCapitalShipTemplate(
-                "old-ship",
-                "Old Ship",
-                0
-            );
-            CapitalShip replacementTemplate = CreateOrderTestCapitalShipTemplate(
-                "new-ship",
-                "New Ship",
-                0
-            );
-            Assert.IsTrue(
-                manager.QueueOrReplaceProduction(planet, originalTemplate, planet, 1, "empire")
-            );
-            Fleet productionFleet = planet.GetChildren<Fleet>().Single();
-            IManufacturable original = planet
-                .GetManufacturingQueue()[ManufacturingType.Ship]
-                .Single();
-
+            var (planet, manager, productionFleet, original, replacementTemplate) =
+                CreateSingleShipOrder(game);
             bool set = manager.SetManufacturingOrder(
                 planet,
                 replacementTemplate,
@@ -5588,6 +5628,46 @@ namespace Rebellion.Tests.Gameplay
             };
             game.AttachNode(planet, planetSector);
             AddResourceSupply(game, planet, factionId, 20);
+        }
+
+        /// <summary>
+        /// Queues the only ship in a production fleet so replacement can leave the fleet empty.
+        /// </summary>
+        /// <param name="game">The campaign receiving the shipyard and order.</param>
+        /// <returns>The production site, commands, fleet, queued ship and a different ship design.</returns>
+        private static (
+            Planet Planet,
+            ManufacturingCommands Commands,
+            Fleet Fleet,
+            IManufacturable Original,
+            CapitalShip Replacement
+        ) CreateSingleShipOrder(GameRoot game)
+        {
+            Planet planet = CreateOrderTestShipyardPlanet(game, "p1", "empire");
+            ManufacturingCommands manager = new ManufacturingCommands(
+                game,
+                new FleetCommands(game),
+                new ManufacturingQueries(game)
+            );
+            CapitalShip originalTemplate = CreateOrderTestCapitalShipTemplate(
+                "old-ship",
+                "Old Ship",
+                0
+            );
+            CapitalShip replacementTemplate = CreateOrderTestCapitalShipTemplate(
+                "new-ship",
+                "New Ship",
+                0
+            );
+            Assert.IsTrue(
+                manager.QueueOrReplaceProduction(planet, originalTemplate, planet, 1, "empire")
+            );
+            Fleet productionFleet = planet.GetChildren<Fleet>().Single();
+            IManufacturable original = planet
+                .GetManufacturingQueue()[ManufacturingType.Ship]
+                .Single();
+
+            return (planet, manager, productionFleet, original, replacementTemplate);
         }
 
         /// <summary>

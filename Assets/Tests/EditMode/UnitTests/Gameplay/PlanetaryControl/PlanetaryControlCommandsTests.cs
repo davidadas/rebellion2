@@ -89,14 +89,13 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ChangeOwnership_UnitTransfer_PreservesParentAndUpdatesOwner()
+        public void TransferUnits_UnitTransfer_PreservesParentAndUpdatesOwner()
         {
             Officer officer = EntityFactory.CreateOfficer("transferred", _empire.InstanceID);
             _game.AttachNode(officer, _empirePlanet);
 
-            List<GameResult> results = _commands.ChangeOwnership(
+            List<GameResult> results = _commands.TransferUnits(
                 _rebels,
-                Array.Empty<Planet>(),
                 new ISceneNode[] { officer }
             );
 
@@ -246,35 +245,35 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ChangeOwnership_UnitAlreadyOwned_ReturnsNoResults()
+        public void TransferUnits_UnitAlreadyOwned_ReturnsNoResults()
         {
             Officer officer = EntityFactory.CreateOfficer("unchanged", _empire.InstanceID);
             _game.AttachNode(officer, _empirePlanet);
 
-            List<GameResult> results = _commands.ChangeOwnership(
+            List<GameResult> results = _commands.TransferUnits(
                 _empire,
-                Array.Empty<Planet>(),
                 new ISceneNode[] { officer }
             );
 
             Assert.IsEmpty(results);
         }
 
-        [Test]
-        public void ChangeOwnership_LaterUnitIsNull_PreservesEarlierTransferAndThrows()
+        [TestCase(true)]
+        [TestCase(false)]
+        public void TransferUnits_InvalidSelection_PreservesOwnershipBeforeRejection(
+            bool selectPlanet
+        )
         {
             Officer officer = EntityFactory.CreateOfficer("transferred", _empire.InstanceID);
             _game.AttachNode(officer, _empirePlanet);
+            ISceneNode invalid = selectPlanet ? _empirePlanet : null;
 
-            Assert.Throws<NullReferenceException>(() =>
-                _commands.ChangeOwnership(
-                    _rebels,
-                    Array.Empty<Planet>(),
-                    new ISceneNode[] { officer, null }
-                )
+            Assert.Throws<ArgumentException>(() =>
+                _commands.TransferUnits(_rebels, new ISceneNode[] { officer, invalid })
             );
 
-            Assert.AreEqual(_rebels.InstanceID, officer.OwnerInstanceID);
+            Assert.AreEqual(_empire.InstanceID, officer.OwnerInstanceID);
+            Assert.AreEqual(_empire.InstanceID, _empirePlanet.OwnerInstanceID);
         }
 
         [Test]

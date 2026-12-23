@@ -321,7 +321,7 @@ namespace Rebellion.Tests.Gameplay
         /// <param name="unit">The campaign unit recorded as lost.</param>
         private void RecordCombatLoss(Rebellion.SceneGraph.ISceneNode unit) =>
             _result.Events.Add(
-                SpaceCombatCommands.CreateCombatDestructionResult(unit, _planet, _result.Tick)
+                SpaceCombatLossApplier.CreateCombatDestructionResult(unit, _planet, _result.Tick)
             );
 
         /// <summary>

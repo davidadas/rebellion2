@@ -475,7 +475,7 @@ namespace Rebellion.Gameplay
                         .Where(SpaceCombatQueries.IsActiveCapitalShip)
                         .SelectMany(ship => ship.GetChildren<Officer>())
                         .Concat(transfers.Select(transfer => transfer.Unit).OfType<Officer>());
-                    var command = SpaceCombatCommands.GetDepartingCommandModifiers(
+                    var command = SpaceCombatLeadership.GetDepartingCommandModifiers(
                         officers.ToList(),
                         ownerInstanceId
                     );

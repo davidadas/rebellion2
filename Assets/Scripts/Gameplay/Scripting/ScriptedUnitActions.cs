@@ -206,37 +206,28 @@ namespace Rebellion.Gameplay.Scripting
                 throw new InvalidOperationException(
                     "ChangeOwner Planets selectors may only return planets."
                 );
-            if (hasUnits && selected.Any(node => !IsSupportedUnit(node)))
+            if (
+                hasUnits && selected.Any(node => !PlanetaryControlCommands.IsTransferableUnit(node))
+            )
                 throw new InvalidOperationException(
                     "ChangeOwner Units selectors may only return officers, ships, regiments, special forces, or buildings."
                 );
 
-            List<Planet> planets = selected.OfType<Planet>().ToList();
-            List<ISceneNode> units = hasUnits ? selected : new List<ISceneNode>();
             context.Defer(
                 nameof(ChangeOwnerAction),
                 _ =>
-                    (
+                {
+                    PlanetaryControlCommands commands =
                         _planetaryControlCommands
                         ?? throw new InvalidOperationException(
                             "Ownership commands are not configured."
-                        )
-                    ).ChangeOwnership(faction, planets, units)
+                        );
+                    return hasPlanets
+                        ? commands.TransferPlanets(faction, selected.Cast<Planet>().ToList())
+                        : commands.TransferUnits(faction, selected);
+                }
             );
         }
-
-        /// <summary>
-        /// Returns whether ownership can be transferred for the selected unit type.
-        /// </summary>
-        /// <param name="node">The node.</param>
-        /// <returns>True when the supported unit condition is met; otherwise false.</returns>
-        private static bool IsSupportedUnit(ISceneNode node) =>
-            node is Officer
-            || node is CapitalShip
-            || node is Starfighter
-            || node is Regiment
-            || node is SpecialForces
-            || node is Building;
 
         /// <summary>
         /// Resolves the units and destinations shared by transit-based transfer actions.

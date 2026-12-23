@@ -441,7 +441,7 @@ namespace Rebellion.Gameplay
                 List<CombatUnit> sideUnits = rosters[side];
                 Vector3 forward = new(0, 0, entry.FactionIndex == 0 ? 1 : -1);
                 TacticalCombatDeployment.PlaceUnits(sideUnits, forward, depth);
-                (Officer admiral, Officer commander) = SpaceCombatCommands.GetCommandOfficers(
+                (Officer admiral, Officer commander) = SpaceCombatLeadership.GetCommandOfficers(
                     entry.Fleets,
                     planet,
                     entry.OwnerID

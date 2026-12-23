@@ -136,7 +136,7 @@ namespace Rebellion.AI.Scorers
                 .AI
                 .FleetDeployment
                 .OfficerCommandUtility;
-            SpaceCombatCommandModifiers command = SpaceCombatCommands.GetCommandModifiers(
+            SpaceCombatCommandModifiers command = SpaceCombatLeadership.GetCommandModifiers(
                 new[] { fleet },
                 null,
                 context.Faction.InstanceID

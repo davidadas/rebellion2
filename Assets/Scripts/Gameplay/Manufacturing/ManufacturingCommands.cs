@@ -277,7 +277,19 @@ namespace Rebellion.Gameplay
             out int releasedMaintenance
         )
         {
-            releasedMaintenance = CancelConflictingProject(producer, template);
+            producer
+                .GetManufacturingQueue()
+                .TryGetValue(template.GetManufacturingType(), out var activeProject);
+            if (
+                activeProject?.Count > 0
+                && activeProject.Any(item => item.GetTypeID() != template.GetTypeID())
+            )
+            {
+                releasedMaintenance = GetMaintenanceTotal(activeProject);
+                return ReplaceProduction(producer, template, destination, count, activeProject);
+            }
+
+            releasedMaintenance = 0;
             return QueueManufacturingItems(producer, template, destination, count);
         }
 
@@ -338,17 +350,7 @@ namespace Rebellion.Gameplay
                     ) > 0;
             }
 
-            HashSet<Fleet> productionFleets = new HashSet<Fleet>();
-            if (queue?.Count > 0)
-            {
-                productionFleets = DetachQueueItems(producer, queue);
-                producer.GetManufacturingQueue().Remove(type);
-            }
-
-            bool started = QueueManufacturingItems(producer, template, destination, count) > 0;
-            RemoveEmptyFleets(productionFleets);
-
-            return started;
+            return ReplaceProduction(producer, template, destination, count, queue) > 0;
         }
 
         /// <summary>
@@ -553,30 +555,30 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Cancels the active project in a production lane when a different unit type is ordered.
+        /// Replaces a production lane while keeping its destination fleets available for the new order.
         /// </summary>
-        /// <param name="producer">The producer.</param>
-        /// <param name="template">The template.</param>
-        /// <returns>The maintenance released by the canceled project.</returns>
-        private int CancelConflictingProject(Planet producer, IManufacturable template)
+        /// <param name="producer">The planet producing the order.</param>
+        /// <param name="template">The new product.</param>
+        /// <param name="destination">The receiving planet, fleet, or carrier.</param>
+        /// <param name="count">The number of copies to queue.</param>
+        /// <param name="previous">The items currently in this production lane, if any.</param>
+        /// <returns>The number of copies queued.</returns>
+        private int ReplaceProduction(
+            Planet producer,
+            IManufacturable template,
+            ISceneNode destination,
+            int count,
+            List<IManufacturable> previous
+        )
         {
-            ManufacturingType type = template.GetManufacturingType();
-            if (
-                producer
-                    .GetManufacturingQueue()
-                    .TryGetValue(type, out List<IManufacturable> activeProject) != true
-                || activeProject == null
-                || activeProject.Count == 0
-                || activeProject.All(item => item.GetTypeID() == template.GetTypeID())
-            )
-            {
-                return 0;
-            }
+            if (previous == null || previous.Count == 0)
+                return QueueManufacturingItems(producer, template, destination, count);
 
-            int releasedMaintenance = GetMaintenanceTotal(activeProject);
-            ClearQueueItems(producer, activeProject);
-            producer.GetManufacturingQueue().Remove(type);
-            return releasedMaintenance;
+            HashSet<Fleet> productionFleets = DetachQueueItems(producer, previous);
+            producer.GetManufacturingQueue().Remove(template.GetManufacturingType());
+            int queued = QueueManufacturingItems(producer, template, destination, count);
+            RemoveEmptyFleets(productionFleets);
+            return queued;
         }
 
         /// <summary>

@@ -1768,11 +1768,7 @@ namespace Rebellion.Tests.Gameplay
 
             List<GameResult> ownershipChanges = _session
                 .GetService<PlanetaryControlCommands>()
-                .ChangeOwnership(
-                    attacker,
-                    Array.Empty<Planet>(),
-                    new ISceneNode[] { headquarters }
-                );
+                .TransferUnits(attacker, new ISceneNode[] { headquarters });
             _session.Pipeline.ProcessImmediate(ownershipChanges);
 
             Assert.IsTrue(_faction.HasLostHeadquarters);

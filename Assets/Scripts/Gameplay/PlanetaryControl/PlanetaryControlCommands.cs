@@ -197,33 +197,61 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Transfers the selected planets and units through their existing ownership rules.
+        /// Transfers planets through the planetary control rules for a deferred action.
         /// </summary>
-        /// <param name="newOwner">The faction receiving ownership.</param>
-        /// <param name="planets">The planets to transfer before the individual units.</param>
-        /// <param name="units">The individual units whose ownership indexes must be updated.</param>
-        /// <returns>The ownership changes in the order they occurred.</returns>
-        public List<GameResult> ChangeOwnership(
-            Faction newOwner,
-            IReadOnlyList<Planet> planets,
-            IReadOnlyList<ISceneNode> units
-        )
+        /// <param name="newOwner">The faction receiving control.</param>
+        /// <param name="planets">The planets selected for transfer.</param>
+        /// <returns>The ownership changes to publish when the action completes.</returns>
+        internal List<GameResult> TransferPlanets(Faction newOwner, IReadOnlyList<Planet> planets)
         {
             List<GameResult> results = new List<GameResult>();
             foreach (Planet planet in planets)
             {
-                if (planet.OwnerInstanceID != newOwner.InstanceID)
-                    results.Add(TransferPlanet(planet, newOwner));
+                PlanetOwnershipChangedResult result = TransferPlanet(planet, newOwner);
+                if (result != null)
+                    results.Add(result);
             }
 
+            return results;
+        }
+
+        /// <summary>
+        /// Checks the whole selection before changing the ownership of individual units.
+        /// </summary>
+        /// <param name="newOwner">The faction receiving the units.</param>
+        /// <param name="units">The units to transfer.</param>
+        /// <returns>The ownership changes to publish when the action completes.</returns>
+        internal List<GameResult> TransferUnits(Faction newOwner, IReadOnlyList<ISceneNode> units)
+        {
+            if (units.Any(unit => !IsTransferableUnit(unit)))
+                throw new ArgumentException(
+                    "Ownership transfers require a selection of units.",
+                    nameof(units)
+                );
+
+            List<GameResult> results = new List<GameResult>();
             foreach (ISceneNode unit in units)
             {
                 UnitOwnershipChangedResult result = ChangeUnitOwnership(unit, newOwner);
                 if (result != null)
                     results.Add(result);
             }
+
             return results;
         }
+
+        /// <summary>
+        /// Returns whether ownership can be transferred for the selected unit type.
+        /// </summary>
+        /// <param name="node">The selected campaign object.</param>
+        /// <returns>True for units and buildings that can change owner individually.</returns>
+        internal static bool IsTransferableUnit(ISceneNode node) =>
+            node is Officer
+            || node is CapitalShip
+            || node is Starfighter
+            || node is Regiment
+            || node is SpecialForces
+            || node is Building;
 
         /// <summary>
         /// Changes one unit's owner and records the ownership transition.
@@ -233,6 +261,9 @@ namespace Rebellion.Gameplay
         /// <returns>The ownership-change result, or null when the owner is unchanged.</returns>
         internal UnitOwnershipChangedResult ChangeUnitOwnership(ISceneNode unit, Faction newOwner)
         {
+            if (!IsTransferableUnit(unit))
+                throw new ArgumentException("Expected an individual unit.", nameof(unit));
+
             Faction previousOwner = _game.GetFactionByOwnerInstanceID(unit.OwnerInstanceID);
             if (previousOwner == newOwner)
                 return null;
