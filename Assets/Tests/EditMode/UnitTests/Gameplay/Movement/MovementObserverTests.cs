@@ -2232,6 +2232,9 @@ namespace Rebellion.Tests.Gameplay
         /// <summary>
         /// Adds another completed carrier to the fleet losing a ship.
         /// </summary>
+        /// <param name="game">The game that registers the carrier.</param>
+        /// <param name="fleet">The fleet that receives the carrier.</param>
+        /// <returns>The surviving carrier.</returns>
         private static CapitalShip AddSurvivingCarrier(GameRoot game, Fleet fleet)
         {
             CapitalShip survivor = new()
