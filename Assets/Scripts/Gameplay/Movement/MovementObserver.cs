@@ -235,7 +235,7 @@ namespace Rebellion.Gameplay
             {
                 RelocateRemovedCapitalShipOccupants(
                     (CapitalShip)result.DestroyedObject,
-                    result.Context,
+                    result.Location ?? result.Context,
                     destroyedInstanceIds,
                     recoverEmbarkedFighters: result.Reason == UnitDestructionReason.Combat,
                     results: reactions
@@ -315,7 +315,7 @@ namespace Rebellion.Gameplay
                         {
                             Officer officer => !officer.IsKilled,
                             Starfighter when recoverEmbarkedFighters => true,
-                            IManufacturable unit => IsPendingReinforcement(unit),
+                            IManufacturable unit => unit.IsPendingCarrierReinforcement(),
                             _ => false,
                         }
                     )
@@ -330,14 +330,6 @@ namespace Rebellion.Gameplay
                 RelocateRemovedCapitalShipOccupant(occupant, liveFleet, origin, results);
             }
         }
-
-        /// <summary>
-        /// Distinguishes incoming units from passengers traveling aboard the removed ship.
-        /// </summary>
-        /// <param name="unit">The unit assigned to the ship.</param>
-        /// <returns>True while the unit is being built or making its own journey.</returns>
-        private static bool IsPendingReinforcement(IManufacturable unit) =>
-            unit.ManufacturingStatus != ManufacturingStatus.Complete || unit.Movement != null;
 
         /// <summary>
         /// Moves one removed-ship occupant to the nearest safe container.
@@ -360,7 +352,7 @@ namespace Rebellion.Gameplay
             if (
                 destination == null
                 && occupant is IManufacturable reinforcement
-                && IsPendingReinforcement(reinforcement)
+                && reinforcement.IsPendingCarrierReinforcement()
             )
             {
                 destination = _queries.FindReinforcementDestination(reinforcement, origin);

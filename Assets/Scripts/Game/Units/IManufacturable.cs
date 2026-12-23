@@ -47,6 +47,14 @@ namespace Rebellion.Game.Units
         public ManufacturingStatus ManufacturingStatus { get; set; }
 
         /// <summary>
+        /// Distinguishes units bound for a carrier from passengers traveling aboard it.
+        /// </summary>
+        /// <returns>True while assigned to a carrier and still in production or on a separate journey.</returns>
+        public bool IsPendingCarrierReinforcement() =>
+            GetParent() is CapitalShip
+            && (ManufacturingStatus != ManufacturingStatus.Complete || Movement != null);
+
+        /// <summary>
         /// Records the selected destination when it differs from the item's assigned container.
         /// </summary>
         /// <param name="destination">The destination selected for the item.</param>

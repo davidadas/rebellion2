@@ -1742,8 +1742,16 @@ namespace Rebellion.Gameplay.Scripting
             {
                 ((BaseSceneNode)root).TraverseIncludingDisabled(unit =>
                 {
-                    if (unit is not Officer || selected.Contains(unit))
-                        destroyed.Add((unit, unit as Planet ?? unit.GetParentOfType<Planet>()));
+                    if (
+                        !selected.Contains(unit)
+                        && (
+                            unit is Officer
+                            || unit is IManufacturable item && item.IsPendingCarrierReinforcement()
+                        )
+                    )
+                        return;
+
+                    destroyed.Add((unit, unit as Planet ?? unit.GetParentOfType<Planet>()));
                 });
                 game.DeleteNode(root);
             }

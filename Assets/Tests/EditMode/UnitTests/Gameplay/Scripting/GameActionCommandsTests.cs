@@ -1447,6 +1447,112 @@ namespace Rebellion.Tests.Gameplay.Scripting
         }
 
         [Test]
+        public void Execute_DestroyFleetWithPendingOrders_RetainsOnlyIncomingUnits()
+        {
+            GameRoot game = BuildGame(out Planet home, out Planet reportLocation);
+            game.ChangeOwnership(reportLocation, "empire");
+            using GameSession session = new(game, TestGameData.Create(game.Config));
+            CapitalShip carrier = AddCarrier(game, home);
+            Fleet fleet = carrier.GetParentOfType<Fleet>();
+            Starfighter building = EntityFactory.CreateStarfighter("building", "empire");
+            building.ManufacturingStatus = ManufacturingStatus.Building;
+            building.ProducerPlanetID = home.InstanceID;
+            building.ManufacturingProgress = 5;
+            game.AttachNode(building, carrier);
+            home.AddToManufacturingQueue(building);
+            Starfighter aboard = EntityFactory.CreateStarfighter("aboard", "empire");
+            aboard.ManufacturingStatus = ManufacturingStatus.Complete;
+            game.AttachNode(aboard, carrier);
+            fleet.Movement = TestMovement.Create(transitTicks: 5);
+            DestroyUnitsAction action = new()
+            {
+                PlanetInstanceID = reportLocation.InstanceID,
+                Selectors = { new SelectFleets { InstanceID = fleet.InstanceID } },
+            };
+
+            List<GameResult> results = action.Execute(game);
+            session.Results.Publish(results);
+
+            CollectionAssert.AreEquivalent(
+                new ISceneNode[] { fleet, carrier, aboard },
+                results.OfType<GameObjectDestroyedResult>().Select(result => result.DestroyedObject)
+            );
+            Assert.AreSame(
+                building,
+                game.GetSceneNodeByInstanceID<Starfighter>(building.InstanceID)
+            );
+            Assert.AreSame(home, building.GetParent());
+            Assert.AreEqual(5, building.ManufacturingProgress);
+            Assert.AreSame(building, home.GetManufacturingQueue()[ManufacturingType.Ship].Single());
+        }
+
+        [TestCase(ManufacturingStatus.Complete)]
+        [TestCase(ManufacturingStatus.Delivering)]
+        public void Execute_DestroyCarrierWithIncomingFighter_ReroutesToSurvivingCarrier(
+            ManufacturingStatus status
+        )
+        {
+            GameRoot game = BuildGame(out Planet home, out _);
+            using GameSession session = new(game, TestGameData.Create(game.Config));
+            CapitalShip carrier = AddCarrier(game, home);
+            CapitalShip survivor = AddCarrier(game, home, carrier.GetParentOfType<Fleet>());
+            Starfighter fighter = EntityFactory.CreateStarfighter("incoming", "empire");
+            fighter.ManufacturingStatus = status;
+            MovementState journey = TestMovement.Create(
+                transitTicks: 5,
+                ticksElapsed: 2,
+                destinationPlanetInstanceID: home.InstanceID
+            );
+            fighter.Movement = journey;
+            game.AttachNode(fighter, carrier);
+            DestroyUnitsAction action = new()
+            {
+                Selectors = { new SelectCapitalShips { InstanceID = carrier.InstanceID } },
+            };
+
+            List<GameResult> results = action.Execute(game);
+            session.Results.Publish(results);
+
+            Assert.AreSame(
+                carrier,
+                results.OfType<GameObjectDestroyedResult>().Single().DestroyedObject
+            );
+            Assert.AreSame(survivor, fighter.GetParent());
+            Assert.AreSame(journey, fighter.Movement);
+            Assert.AreEqual(2, journey.TicksElapsed);
+        }
+
+        [Test]
+        public void Execute_DestroyCarrierAndExplicitlySelectedOrder_DestroysOrderOnce()
+        {
+            GameRoot game = BuildGame(out Planet home, out _);
+            using GameSession session = new(game, TestGameData.Create(game.Config));
+            CapitalShip carrier = AddCarrier(game, home);
+            Starfighter fighter = EntityFactory.CreateStarfighter("order", "empire");
+            fighter.ManufacturingStatus = ManufacturingStatus.Building;
+            fighter.ProducerPlanetID = home.InstanceID;
+            game.AttachNode(fighter, carrier);
+            home.AddToManufacturingQueue(fighter);
+            DestroyUnitsAction action = new()
+            {
+                Selectors =
+                {
+                    new SelectCapitalShips { InstanceID = carrier.InstanceID },
+                    new SelectStarfighters { InstanceID = fighter.InstanceID },
+                },
+            };
+
+            List<GameResult> results = action.Execute(game);
+            session.Results.Publish(results);
+
+            Assert.IsNull(game.GetSceneNodeByInstanceID<Starfighter>(fighter.InstanceID));
+            CollectionAssert.AreEquivalent(
+                new ISceneNode[] { carrier, fighter },
+                results.OfType<GameObjectDestroyedResult>().Select(result => result.DestroyedObject)
+            );
+        }
+
+        [Test]
         public void Execute_DestroyLastBlockadingFleet_ReportsBlockadeEnd()
         {
             GameRoot game = BuildGame(out Planet planet, out _);
@@ -1618,6 +1724,31 @@ namespace Rebellion.Tests.Gameplay.Scripting
             };
             game.AttachNode(rebelPlanet, sector);
             return game;
+        }
+
+        /// <summary>
+        /// Adds a carrier with two fighter berths to a new or existing fleet.
+        /// </summary>
+        /// <param name="game">The game receiving the carrier.</param>
+        /// <param name="planet">The location for a new fleet.</param>
+        /// <param name="fleet">The existing fleet, if any.</param>
+        /// <returns>The carrier attached to the fleet.</returns>
+        private static CapitalShip AddCarrier(GameRoot game, Planet planet, Fleet fleet = null)
+        {
+            if (fleet == null)
+            {
+                fleet = EntityFactory.CreateFleet("fleet", "empire");
+                game.AttachNode(fleet, planet);
+            }
+
+            CapitalShip ship = new()
+            {
+                OwnerInstanceID = "empire",
+                ManufacturingStatus = ManufacturingStatus.Complete,
+                StarfighterCapacity = 2,
+            };
+            game.AttachNode(ship, fleet);
+            return ship;
         }
     }
 }
