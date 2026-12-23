@@ -242,6 +242,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.PlanetSector
             Assert.IsFalse(commands[1].Enabled);
             Assert.IsFalse(commands[2].Enabled);
             Assert.IsFalse(commands[3].Enabled);
+            Assert.IsFalse(commands[4].Enabled);
             Assert.IsTrue(commands[6].Enabled);
             Assert.IsFalse(commands[7].Enabled);
         }

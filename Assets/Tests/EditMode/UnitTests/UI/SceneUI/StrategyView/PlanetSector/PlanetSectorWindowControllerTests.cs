@@ -681,25 +681,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.PlanetSector
         public void ContextMenu_PlanetaryAssault_ExecutesAndRoutesBattleResult()
         {
             _planet.Planet.OwnerInstanceID = _opposingFactionId;
-            CapitalShip ship = new CapitalShip
-            {
-                InstanceID = "assault-ship",
-                OwnerInstanceID = _playerFactionId,
-                ManufacturingStatus = ManufacturingStatus.Complete,
-                MaxHullStrength = 100,
-                CurrentHullStrength = 100,
-                RegimentCapacity = 1,
-            };
-            _game.AttachNode(ship, _fleet);
-            _game.AttachNode(
-                new Regiment
-                {
-                    InstanceID = "assault-regiment",
-                    OwnerInstanceID = _playerFactionId,
-                    ManufacturingStatus = ManufacturingStatus.Complete,
-                },
-                ship
-            );
+            AddReadyAssaultForce(_fleet, "assault");
             _fleetCommandController = CreateFleetCommandController();
             _controller = CreateController();
             _controller.Initialize(_actions, _actions, _actions, _actions, (_, _) => { }, _ => { });
@@ -729,12 +711,57 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.PlanetSector
             );
         }
 
+        [Test]
+        public void TryCreateContextMenu_UnavailableFleetBesideReadyAssaultFleet_EnablesAssault()
+        {
+            _planet.Planet.OwnerInstanceID = _opposingFactionId;
+            AddReadyAssaultForce(_fleet, "ready");
+            AddUnavailableFleet();
+            PlanetSectorWindowView view = OpenWindow(out UIWindow window);
+            _controller.RenderWindow(view, window);
+            StrategyContextMenuProviderContext context = new StrategyContextMenuProviderContext(
+                window,
+                new StrategyContextMenuLayout(1, 2, 3, 177, 4, 6, 7),
+                CreateFleetPointerEvent(view),
+                10,
+                20
+            );
+
+            _controller.TryCreateContextMenu(context, out ContextMenuRequest request, out _);
+            StrategyMenuCommand assaultCommand = request
+                .Commands.Cast<StrategyMenuCommand>()
+                .Single(item => item.Action == StrategyMenuAction.PlanetaryAssault);
+
+            Assert.IsTrue(assaultCommand.Enabled);
+        }
+
+        [Test]
+        public async Task TryExecutePlanetaryCombatAsync_UnavailableFleetBesideReadyAssaultFleet_UsesReadyFleetAsync()
+        {
+            _planet.Planet.OwnerInstanceID = _opposingFactionId;
+            AddReadyAssaultForce(_fleet, "ready");
+            AddUnavailableFleet();
+            PlanetSectorWindowView view = OpenWindow(out UIWindow window);
+            _controller.RenderWindow(view, window);
+            CaptureFleetContext(view, window);
+
+            bool executed = await _controller.TryExecutePlanetaryCombatAsync(
+                view,
+                StrategyMenuAction.PlanetaryAssault
+            );
+
+            Assert.IsTrue(executed);
+            Assert.AreEqual(1, _actions.LastBattleResult.InitialAttackerRegimentCount);
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public async Task TryExecutePlanetaryCombatAsync_OriginatingPresentationReplaced_DoesNotOpenReportAsync(
             bool replaceGame
         )
         {
+            _planet.Planet.OwnerInstanceID = _opposingFactionId;
+            AddReadyAssaultForce(_fleet, "deferred");
             TaskCompletionSource<PlayerRequestOutcome> completion = new();
             RecordingPlayerRequestDispatcher dispatcher = new(_ => completion.Task);
             _fleetCommandController = CreateFleetCommandController(dispatcher);
@@ -1201,6 +1228,43 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.PlanetSector
             game.Summary.PlayerFactionID = _playerFactionId;
             game.SetFactionController(_playerFactionId, "PLAYER1", PlayerControllerType.Human);
             return game;
+        }
+
+        private void AddReadyAssaultForce(GameFleet fleet, string instanceIdPrefix)
+        {
+            CapitalShip ship = new CapitalShip
+            {
+                InstanceID = $"{instanceIdPrefix}-ship",
+                OwnerInstanceID = _playerFactionId,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+                MaxHullStrength = 100,
+                CurrentHullStrength = 100,
+                RegimentCapacity = 1,
+            };
+            _game.AttachNode(ship, fleet);
+            _game.AttachNode(
+                new Regiment
+                {
+                    InstanceID = $"{instanceIdPrefix}-regiment",
+                    OwnerInstanceID = _playerFactionId,
+                    ManufacturingStatus = ManufacturingStatus.Complete,
+                },
+                ship
+            );
+        }
+
+        private void AddUnavailableFleet()
+        {
+            _game.AttachNode(
+                new GameFleet
+                {
+                    InstanceID = "unavailable-fleet",
+                    DisplayName = "Unavailable Fleet",
+                    OwnerInstanceID = _playerFactionId,
+                    Movement = TestMovement.Create(),
+                },
+                _planet.Planet
+            );
         }
 
         /// <summary>
