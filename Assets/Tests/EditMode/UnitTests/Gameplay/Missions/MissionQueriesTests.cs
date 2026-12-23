@@ -5,6 +5,7 @@ using NUnit.Framework;
 using Rebellion.AI;
 using Rebellion.Game;
 using Rebellion.Game.Factions;
+using Rebellion.Game.FogOfWar;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Missions;
 using Rebellion.Game.Research;
@@ -710,6 +711,130 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsNotNull(live);
             Assert.AreEqual(0, observed.FoilProbability);
             Assert.AreEqual(100, live.FoilProbability);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void GetPlayerMissionOdds_UsesObservedDepartureAndDestination(
+            bool includePersonnelLoss
+        )
+        {
+            (GameRoot game, Planet origin, Planet target, Officer spy, MissionQueries queries) =
+                BuildMissionOddsScene("rebels");
+            origin.OwnerInstanceID = "rebels";
+            game.AttachNode(CreateCompletedRegiment("origin-guard", "rebels"), origin);
+            game.AttachNode(CreateCompletedRegiment("target-guard", "rebels"), target);
+            SetFoilTable(game, new Dictionary<int, int> { { -1000, 100 } });
+            Planet observedOrigin = (Planet)origin.CreateCopy();
+            Planet observedTarget = (Planet)target.CreateCopy();
+            observedOrigin.SetParent(origin.GetParent());
+            observedTarget.SetParent(target.GetParent());
+            MissionContext context = CreateContext(
+                EspionageMission.MissionTypeID,
+                spy,
+                observedTarget
+            );
+
+            MissionOdds hidden = queries.GetPlayerMissionOdds(
+                context,
+                id => id == origin.InstanceID ? observedOrigin : observedTarget,
+                includePersonnelLoss
+            );
+            Assert.AreEqual(0, hidden.FoilProbability, 0.001);
+
+            Regiment knownOriginGuard = (Regiment)
+                origin.GetChildren<Regiment>().Single().CreateCopy();
+            knownOriginGuard.SetParent(observedOrigin);
+            observedOrigin.AddChild(knownOriginGuard);
+            MissionOdds knownDeparture = queries.GetPlayerMissionOdds(
+                context,
+                id => id == origin.InstanceID ? observedOrigin : observedTarget,
+                includePersonnelLoss
+            );
+            Assert.AreEqual(100, knownDeparture.FoilProbability, 0.001);
+
+            observedOrigin.RemoveChild(knownOriginGuard);
+            Regiment knownTargetGuard = (Regiment)
+                target.GetChildren<Regiment>().Single().CreateCopy();
+            knownTargetGuard.SetParent(observedTarget);
+            observedTarget.AddChild(knownTargetGuard);
+            MissionOdds knownDestination = queries.GetPlayerMissionOdds(
+                context,
+                id => id == origin.InstanceID ? observedOrigin : observedTarget,
+                includePersonnelLoss
+            );
+            Assert.AreEqual(100, knownDestination.FoilProbability, 0.001);
+
+            observedTarget.RemoveChild(knownTargetGuard);
+            MissionOdds missingOrigin = queries.GetPlayerMissionOdds(
+                context,
+                _ => null,
+                includePersonnelLoss
+            );
+            Assert.AreEqual(0, missingOrigin.FoilProbability, 0.001);
+        }
+
+        [Test]
+        public void GetPlayerMissionOdds_HiddenCommander_DoesNotAffectKnownDetector()
+        {
+            (GameRoot game, Planet planet, Officer spy, Officer general) = BuildDetectionScene();
+            planet.AddVisitor("empire");
+            spy.SetBaseRating(SkillRating.Espionage, 100);
+            general.SetBaseRating(SkillRating.Espionage, 80);
+            planet.GetChildren<Regiment>().Single().DetectionRating = 20;
+            game.Config.ProbabilityTables.Mission.FoilFlatScoreAdjustment = 0;
+            game.Config.ProbabilityTables.Mission.FoilDefenderScalingPercent = 100;
+            SetFoilTable(game, new Dictionary<int, int> { { -1000, 90 }, { 25, 10 } });
+            Planet observed = (Planet)planet.CreateCopy();
+            observed.SetParent(planet.GetParent());
+            Regiment guard = (Regiment)planet.GetChildren<Regiment>().Single().CreateCopy();
+            guard.SetParent(observed);
+            observed.AddChild(guard);
+            MissionContext context = CreateContext(EspionageMission.MissionTypeID, spy, observed);
+            MissionQueries queries = new MissionQueries(game);
+
+            MissionOdds hidden = queries.GetPlayerMissionOdds(context, _ => null);
+            Officer knownGeneral = (Officer)general.CreateCopy();
+            knownGeneral.SetParent(observed);
+            observed.AddChild(knownGeneral);
+            MissionOdds known = queries.GetPlayerMissionOdds(context, _ => null);
+
+            Assert.AreEqual(10, hidden.FoilProbability, 0.001);
+            Assert.AreEqual(90, known.FoilProbability, 0.001);
+        }
+
+        [Test]
+        public void GetPlayerMissionOdds_StaleFogSnapshot_ChangesOnlyAfterNewIntelligence()
+        {
+            (GameRoot game, Planet _, Planet target, Officer spy, MissionQueries queries) =
+                BuildMissionOddsScene("rebels");
+            Faction player = game.GetFactions().Single(faction => faction.InstanceID == "empire");
+            PlanetSector sector = target.GetParentOfType<PlanetSector>();
+            FogOfWarRecorder recorder = new FogOfWarRecorder();
+            FogOfWarQueries fog = new FogOfWarQueries(game);
+            recorder.RecordEspionageSnapshot(player, target, sector, 1);
+            game.AttachNode(CreateCompletedRegiment("hidden-guard", "rebels"), target);
+            SetFoilTable(game, new Dictionary<int, int> { { -1000, 100 } });
+
+            Planet FindObservedPlanet(string id) =>
+                fog.BuildFactionView(player)
+                    .GetChildren<Planet>(recursive: true)
+                    .Single(planet => planet.InstanceID == id);
+
+            Planet stale = FindObservedPlanet(target.InstanceID);
+            MissionOdds before = queries.GetPlayerMissionOdds(
+                CreateContext(EspionageMission.MissionTypeID, spy, stale),
+                FindObservedPlanet
+            );
+            recorder.RecordEspionageSnapshot(player, target, sector, 2);
+            Planet updated = FindObservedPlanet(target.InstanceID);
+            MissionOdds after = queries.GetPlayerMissionOdds(
+                CreateContext(EspionageMission.MissionTypeID, spy, updated),
+                FindObservedPlanet
+            );
+
+            Assert.AreEqual(0, before.FoilProbability, 0.001);
+            Assert.AreEqual(100, after.FoilProbability, 0.001);
         }
 
         [Test]

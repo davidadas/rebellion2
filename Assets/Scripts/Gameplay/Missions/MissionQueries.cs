@@ -442,6 +442,46 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
+        /// Estimates displayed odds using only the player's observed planets at every checkpoint.
+        /// </summary>
+        /// <param name="context">The mission configuration with an observed destination and target.</param>
+        /// <param name="getObservedPlanet">Resolves a planet from the player's current view; missing planets contribute no known defenders.</param>
+        /// <param name="includePersonnelLoss">Whether to calculate personnel-loss risk.</param>
+        /// <returns>The displayed odds, or null when the request cannot create a mission.</returns>
+        public MissionOdds GetPlayerMissionOdds(
+            MissionContext context,
+            Func<string, Planet> getObservedPlanet,
+            bool includePersonnelLoss = true
+        )
+        {
+            if (getObservedPlanet == null)
+                throw new ArgumentNullException(nameof(getObservedPlanet));
+
+            Planet target = context?.Location as Planet;
+            return GetMissionOddsCore(
+                context,
+                (mission, planet, phase, objective) =>
+                {
+                    Planet observed =
+                        planet?.InstanceID == target?.InstanceID
+                            ? target
+                            : getObservedPlanet(planet?.InstanceID);
+                    return observed == null
+                        ? Array.Empty<ISceneNode>()
+                        : FilterEncounterDetectors(
+                            mission,
+                            observed,
+                            phase,
+                            objective,
+                            GetDetectorCandidates(observed)
+                        );
+                },
+                includePersonnelLoss,
+                useDisplayedObjectiveProbability: true
+            );
+        }
+
+        /// <summary>
         /// Estimates the objective and foiling chances used to compare mission alternatives.
         /// </summary>
         /// <param name="context">The mission configuration to evaluate.</param>

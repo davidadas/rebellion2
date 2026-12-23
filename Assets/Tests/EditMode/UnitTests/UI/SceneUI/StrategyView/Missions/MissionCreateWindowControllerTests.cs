@@ -344,6 +344,44 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Missions
         }
 
         [Test]
+        public void MissionOdds_HiddenDepartureDefenders_DoNotAffectPreviewUntilObserved()
+        {
+            Planet origin = _specialForces.GetParentOfType<Planet>();
+            origin.OwnerInstanceID = _opponentFactionId;
+            Regiment hidden = new Regiment
+            {
+                InstanceID = "hidden-guard",
+                OwnerInstanceID = _opponentFactionId,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+            };
+            _game.AttachNode(hidden, origin);
+            _game.Config.ProbabilityTables.Mission.Foil = new Dictionary<int, int>
+            {
+                { -1000, 100 },
+            };
+            Planet observedOrigin = (Planet)origin.CreateCopy();
+            _controller = CreateController(getObservedPlanet: id =>
+                id == origin.InstanceID ? observedOrigin : _target.Planet.Planet
+            );
+            _controller.Initialize(_actions);
+
+            MissionCreateWindowView view = OpenWindow(out UIWindow window);
+            _controller.RenderWindow(view, window);
+            TextMeshProUGUI label = view.GetComponentsInChildren<TextMeshProUGUI>(true)
+                .Single(text =>
+                    text.name == "FoilOddsTextField" && text.gameObject.activeInHierarchy
+                );
+
+            Assert.AreEqual("FOILED\n~0%", label.text);
+
+            Regiment observedGuard = (Regiment)hidden.CreateCopy();
+            observedGuard.SetParent(observedOrigin);
+            observedOrigin.AddChild(observedGuard);
+            _controller.RenderWindow(view, window);
+            Assert.AreEqual("FOILED\n~100%", label.text);
+        }
+
+        [Test]
         public void CancelButton_InitializedSession_ClosesOwningWindow()
         {
             MissionCreateWindowView view = OpenWindow(out UIWindow window);
@@ -452,7 +490,8 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Missions
         /// <returns>The created controller.</returns>
         /// <param name="playerRequests">Overrides request completion for deferred-operation tests.</param>
         private MissionCreateWindowController CreateController(
-            IPlayerRequestDispatcher playerRequests = null
+            IPlayerRequestDispatcher playerRequests = null,
+            Func<string, Planet> getObservedPlanet = null
         )
         {
             return new MissionCreateWindowController(
@@ -465,6 +504,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Missions
                 () => new Vector2Int(141, 73),
                 CloseWindow,
                 () => _dirtyCount++,
+                getObservedPlanet: getObservedPlanet,
                 getShowMissionOdds: () => _showMissionOdds,
                 setShowMissionOdds: visible =>
                 {
