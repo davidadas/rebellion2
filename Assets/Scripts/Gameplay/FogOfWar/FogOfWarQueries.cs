@@ -39,6 +39,23 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
+        /// Evaluates current visibility using the active children captured for this observation.
+        /// </summary>
+        /// <param name="planet">The authoritative planet being evaluated.</param>
+        /// <param name="faction">The observing faction.</param>
+        /// <param name="activeChildren">The planet's active children for the current refresh.</param>
+        /// <returns>Whether the faction owns the planet or has an operational fleet present.</returns>
+        internal bool IsPlanetVisible(
+            Planet planet,
+            Faction faction,
+            IReadOnlyList<ISceneNode> activeChildren
+        )
+        {
+            return planet.OwnerInstanceID == faction.InstanceID
+                || HasVisibleFleet(activeChildren, faction.InstanceID);
+        }
+
+        /// <summary>
         /// Determines whether a faction can observe current political changes on a planet.
         /// Core politics are public. Other planets require current ownership or fleet visibility.
         /// </summary>
@@ -72,13 +89,31 @@ namespace Rebellion.Gameplay
                 return true;
 
             activeChildren = planet.GetChildren();
-            return activeChildren
-                .OfType<Fleet>()
-                .Any(f =>
-                    f.OwnerInstanceID == faction.InstanceID
-                    && f.Movement == null
-                    && f.HasOperationalCapitalShips()
-                );
+            return HasVisibleFleet(activeChildren, faction.InstanceID);
+        }
+
+        /// <summary>
+        /// Finds an arrived, operational fleet among a planet's active children.
+        /// </summary>
+        /// <param name="activeChildren">The captured active children.</param>
+        /// <param name="factionId">The observing faction identifier.</param>
+        /// <returns>Whether a fleet grants the faction visibility.</returns>
+        private static bool HasVisibleFleet(
+            IReadOnlyList<ISceneNode> activeChildren,
+            string factionId
+        )
+        {
+            foreach (ISceneNode child in activeChildren)
+            {
+                if (
+                    child is Fleet fleet
+                    && fleet.OwnerInstanceID == factionId
+                    && fleet.Movement == null
+                    && fleet.HasOperationalCapitalShips()
+                )
+                    return true;
+            }
+            return false;
         }
 
         /// <summary>
@@ -92,6 +127,7 @@ namespace Rebellion.Gameplay
         {
             GalaxyMap factionView = new GalaxyMap();
             IReadOnlyList<Faction> factions = _game.GetFactions();
+            HashSet<string> projectedUnitIds = new(StringComparer.Ordinal);
 
             foreach (PlanetSector masterSector in _game.Galaxy.GetChildren<PlanetSector>())
             {
@@ -146,11 +182,15 @@ namespace Rebellion.Gameplay
                         ApplyKnownState(viewPlanet, masterPlanet, masterSector, planetSnapshot);
                     }
 
-                    viewPlanet.VisitingFactionIDs = masterPlanet.WasVisitedBy(faction.InstanceID)
-                        ? new List<string> { faction.InstanceID }
-                        : new List<string>();
+                    if (masterPlanet.WasVisitedBy(faction.InstanceID))
+                        viewPlanet.VisitingFactionIDs.Add(faction.InstanceID);
 
-                    MergeFactionControlledUnits(viewPlanet, activeMasterChildren, faction);
+                    MergeFactionControlledUnits(
+                        viewPlanet,
+                        activeMasterChildren,
+                        faction,
+                        projectedUnitIds
+                    );
 
                     AddObservedMissions(viewPlanet, planetSnapshot);
 
@@ -251,14 +291,15 @@ namespace Rebellion.Gameplay
         /// <param name="viewPlanet">The planet view being populated.</param>
         /// <param name="masterChildren">The active authoritative children for this planet projection.</param>
         /// <param name="faction">The faction whose view is being built.</param>
+        /// <param name="instanceIds">The membership workspace for this projection.</param>
         private static void MergeFactionControlledUnits(
             Planet viewPlanet,
             IReadOnlyList<ISceneNode> masterChildren,
-            Faction faction
+            Faction faction,
+            HashSet<string> instanceIds
         )
         {
             string factionId = faction.InstanceID;
-            IReadOnlyList<ISceneNode> viewChildren = viewPlanet.GetChildren(includeDisabled: true);
             IEnumerable<Officer> controlledOfficers = masterChildren
                 .OfType<Officer>()
                 .Where(officer =>
@@ -271,70 +312,23 @@ namespace Rebellion.Gameplay
                         : FogOfWarRecorder.CopyOfficerForSnapshot(officer)
                 );
 
-            HashSet<string> instanceIds = new();
-            viewPlanet.SetChildren(
-                MergeMissingByInstanceID(
-                    viewChildren.OfType<Fleet>(),
-                    masterChildren
-                        .OfType<Fleet>()
-                        .Where(fleet =>
-                            fleet.OwnerInstanceID == factionId
-                            && fleet.GetChildren<CapitalShip>().Count > 0
-                        ),
-                    instanceIds
-                ),
-                MergeMissingByInstanceID(
-                    viewChildren.OfType<Officer>(),
-                    controlledOfficers,
-                    instanceIds
-                ),
-                MergeMissingByInstanceID(
-                    viewChildren.OfType<Regiment>(),
-                    masterChildren
-                        .OfType<Regiment>()
-                        .Where(unit => unit.OwnerInstanceID == factionId),
-                    instanceIds
-                ),
-                MergeMissingByInstanceID(
-                    viewChildren.OfType<SpecialForces>(),
-                    masterChildren
-                        .OfType<SpecialForces>()
-                        .Where(unit => unit.OwnerInstanceID == factionId),
-                    instanceIds
-                ),
-                MergeMissingByInstanceID(
-                    viewChildren.OfType<Starfighter>(),
-                    masterChildren
-                        .OfType<Starfighter>()
-                        .Where(unit => unit.OwnerInstanceID == factionId),
-                    instanceIds
-                ),
-                viewChildren.OfType<Mission>(),
-                viewChildren.OfType<Building>()
+            viewPlanet.MergeProjectedUnits(
+                masterChildren
+                    .OfType<Fleet>()
+                    .Where(fleet =>
+                        fleet.OwnerInstanceID == factionId
+                        && fleet.GetChildren<CapitalShip>().Count > 0
+                    ),
+                controlledOfficers,
+                masterChildren.OfType<Regiment>().Where(unit => unit.OwnerInstanceID == factionId),
+                masterChildren
+                    .OfType<SpecialForces>()
+                    .Where(unit => unit.OwnerInstanceID == factionId),
+                masterChildren
+                    .OfType<Starfighter>()
+                    .Where(unit => unit.OwnerInstanceID == factionId),
+                instanceIds
             );
-        }
-
-        /// <summary>
-        /// Appends nodes whose instance IDs are not already represented in a projected collection.
-        /// </summary>
-        /// <param name="existing">The existing.</param>
-        /// <param name="additions">The additions.</param>
-        /// <param name="instanceIds">Membership workspace cleared for this entity category.</param>
-        /// <typeparam name="T">The scene-node type being merged.</typeparam>
-        /// <returns>The existing nodes followed by additions with previously unseen instance IDs.</returns>
-        private static IEnumerable<T> MergeMissingByInstanceID<T>(
-            IEnumerable<T> existing,
-            IEnumerable<T> additions,
-            HashSet<string> instanceIds
-        )
-            where T : ISceneNode
-        {
-            List<T> merged = existing.ToList();
-            instanceIds.Clear();
-            foreach (T node in merged)
-                instanceIds.Add(node.InstanceID);
-            merged.AddRange(additions.Where(node => instanceIds.Add(node.InstanceID)));
-            return merged;
         }
 
         /// <summary>
@@ -401,6 +395,9 @@ namespace Rebellion.Gameplay
         /// <returns>A blank planet view with empty entity lists.</returns>
         private Planet BlankPlanetView(Planet masterPlanet)
         {
+            if (masterPlanet.GetType() == typeof(Planet))
+                return masterPlanet.CreateProjection();
+
             Planet viewPlanet = (Planet)masterPlanet.CreateCopy();
             viewPlanet.SetChildren(
                 Enumerable.Empty<Fleet>(),
@@ -442,7 +439,7 @@ namespace Rebellion.Gameplay
             viewPlanet.OwnerInstanceID = masterPlanet.OwnerInstanceID;
             viewPlanet.PopularSupport = new Dictionary<string, int>(masterPlanet.PopularSupport);
             viewPlanet.NumRawResourceNodes = masterPlanet.NumRawResourceNodes;
-            viewPlanet.AllocatedEnergy = masterPlanet.GetEnergyUsed();
+            viewPlanet.AllocatedEnergy = activeMasterChildren.Count(child => child is Building);
 
             IEnumerable<Officer> officers = activeMasterChildren
                 .OfType<Officer>()
@@ -662,7 +659,7 @@ namespace Rebellion.Gameplay
         /// <returns>A planet view containing only the data visible for an unexplored planet.</returns>
         private Planet UnexploredPlanetView(Planet masterPlanet)
         {
-            Planet viewPlanet = new Planet
+            return new Planet
             {
                 TypeID = masterPlanet.TypeID,
                 InstanceID = masterPlanet.InstanceID,
@@ -673,18 +670,6 @@ namespace Rebellion.Gameplay
                 PlanetIconPath = masterPlanet.PlanetIconPath,
                 IsUnexploredView = true,
             };
-
-            viewPlanet.SetChildren(
-                Enumerable.Empty<Fleet>(),
-                Enumerable.Empty<Officer>(),
-                Enumerable.Empty<Regiment>(),
-                Enumerable.Empty<SpecialForces>(),
-                Enumerable.Empty<Starfighter>(),
-                Enumerable.Empty<Mission>(),
-                Enumerable.Empty<Building>()
-            );
-
-            return viewPlanet;
         }
     }
 }

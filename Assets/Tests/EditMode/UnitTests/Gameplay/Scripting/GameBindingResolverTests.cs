@@ -312,6 +312,49 @@ namespace Rebellion.Tests.Gameplay.Scripting
         }
 
         [Test]
+        public void Bind_HeadquartersLostArguments_StoresLossContext()
+        {
+            Planet planet = new Planet { InstanceID = "planet" };
+            Faction defender = new Faction { InstanceID = "alliance" };
+            Faction attacker = new Faction { InstanceID = "empire" };
+            Building headquarters = new Building { InstanceID = "headquarters" };
+            HeadquartersDestroyedResult result = new HeadquartersDestroyedResult
+            {
+                Planet = planet,
+                Defender = defender,
+                Attacker = attacker,
+                Headquarters = headquarters,
+            };
+            HeadquartersLostTrigger trigger = new HeadquartersLostTrigger
+            {
+                Bindings =
+                {
+                    new GameBinding { Argument = "Planet", As = "planet" },
+                    new GameBinding { Argument = "Defender", As = "defender" },
+                    new GameBinding { Argument = "Attacker", As = "attacker" },
+                    new GameBinding { Argument = "Headquarters", As = "headquarters" },
+                    new GameBinding { Argument = "Outcome", As = "outcome" },
+                },
+            };
+            GameEvaluationContext context = new GameEvaluationContext(
+                null,
+                sourceEventInstanceID: null,
+                sourceKind: "Event"
+            );
+
+            GameBindingResolver.Bind(trigger, context, result);
+
+            Assert.AreSame(planet, context.GetBinding<Planet>("planet"));
+            Assert.AreSame(defender, context.GetBinding<Faction>("defender"));
+            Assert.AreSame(attacker, context.GetBinding<Faction>("attacker"));
+            Assert.AreSame(headquarters, context.GetBinding<Building>("headquarters"));
+            Assert.AreEqual(
+                HeadquartersLossOutcome.Destroyed,
+                context.GetBinding<HeadquartersLossOutcome>("outcome")
+            );
+        }
+
+        [Test]
         public void Bind_DuplicateAlias_RetainsFirstArgument()
         {
             Officer first = new Officer { InstanceID = "first" };

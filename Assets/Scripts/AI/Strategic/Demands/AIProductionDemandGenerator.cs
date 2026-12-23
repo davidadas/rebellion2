@@ -1461,7 +1461,9 @@ namespace Rebellion.AI.Demands
                 return 0;
 
             var required = context.GetAttackRegimentRequirements(target, fleet);
-            int readyCapacity = context.Assessment.GetReadyFleetRegimentCapacity(fleet);
+            int readyCapacity =
+                context.GetFleetDeparture(fleet, target)?.GetRegiments().Capacity
+                ?? context.Assessment.GetReadyFleetRegimentCapacity(fleet);
             if (
                 readyCapacity >= required.Count
                 || !context.GetAttackReadiness(fleet, target, required.Count).FleetReady

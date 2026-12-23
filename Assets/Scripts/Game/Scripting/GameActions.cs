@@ -161,7 +161,7 @@ namespace Rebellion.Game.Scripting
         public string RecipientFactionInstanceID { get; set; }
 
         /// <summary>
-        /// Gets or sets the binding containing the receiving faction's instance ID.
+        /// Gets or sets the binding containing the receiving faction or its instance ID.
         /// </summary>
         [PersistableAttribute]
         public string RecipientFactionBinding { get; set; }

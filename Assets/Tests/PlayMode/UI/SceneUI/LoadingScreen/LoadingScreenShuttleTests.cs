@@ -4,6 +4,7 @@ using System.Linq;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.Rendering;
 using UnityEngine.TestTools;
 using UnityEngine.UI;
 using StringComparison = global::System.StringComparison;
@@ -23,6 +24,11 @@ namespace Rebellion.Tests.UI.SceneUI.LoadingScreen
         public void SetUp()
         {
             _instance = Object.Instantiate(Resources.Load<LoadingScreenView>("UI/LoadingScreen"));
+            if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
+            {
+                foreach (Camera camera in _instance.GetComponentsInChildren<Camera>(true))
+                    camera.enabled = false;
+            }
         }
 
         /// <summary>

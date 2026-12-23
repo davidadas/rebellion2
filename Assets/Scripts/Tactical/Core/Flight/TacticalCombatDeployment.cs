@@ -105,6 +105,9 @@ namespace Rebellion.Tactical
             Starfighter fighter = battleUnit as Starfighter;
 
             bool isFighter = fighter != null;
+            if (isFighter)
+                foreach (ShipComponent part in fighter.Components.EnumerateComponents())
+                    part.CurrentHealth = null;
             bool isBattleStation = ship?.CanDestroyPlanets == true;
             bool isUnderConstruction =
                 isBattleStation && ship.ManufacturingStatus != ManufacturingStatus.Complete;

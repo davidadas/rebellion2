@@ -147,6 +147,7 @@ namespace Rebellion.AI.Proposals
 
             if (!isAtTarget)
             {
+                context.GetFleetDeparture(Fleet, TargetPlanet, refresh: true);
                 if (!CanLaunch(context))
                 {
                     Fleet.Order.Status = FleetOrderStatus.Building;
@@ -294,7 +295,10 @@ namespace Rebellion.AI.Proposals
         /// <param name="liveTarget">The current scene-graph target.</param>
         private void MoveToTarget(AITurnContext context, Planet liveTarget)
         {
-            if (context.Movement == null)
+            if (
+                context.Movement == null
+                || !AIFleetMovement.PrepareDeparture(context, Fleet, liveTarget)
+            )
                 return;
 
             Fleet.Order.Status = FleetOrderStatus.Readying;
@@ -335,15 +339,8 @@ namespace Rebellion.AI.Proposals
         /// </summary>
         /// <param name="context">The current AI turn context.</param>
         /// <returns>True if the fleet is ready to launch.</returns>
-        internal bool CanLaunch(AITurnContext context)
-        {
-            if (context.Assessment.GetPlanetOrbitalIntelAge(TargetPlanet) == int.MaxValue)
-                return false;
-
-            var readiness = context.GetAttackReadiness(Fleet, TargetPlanet);
-            return (readiness.FleetReady && readiness.RegimentsReady)
-                || context.CanLaunchBombardment(Fleet, TargetPlanet);
-        }
+        internal bool CanLaunch(AITurnContext context) =>
+            context.CanLaunchAttack(Fleet, TargetPlanet);
 
         /// <summary>
         /// Returns an attack fleet to the nearest friendly planet.

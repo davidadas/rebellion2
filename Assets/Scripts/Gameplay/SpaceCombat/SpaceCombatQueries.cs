@@ -560,7 +560,7 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="ship">Capital ship to inspect.</param>
         /// <returns>True when the ship is complete, stationary, and has remaining hull.</returns>
-        private static bool IsActiveCapitalShip(CapitalShip ship)
+        internal static bool IsActiveCapitalShip(CapitalShip ship)
         {
             return ship.ManufacturingStatus == ManufacturingStatus.Complete
                 && ship.Movement == null

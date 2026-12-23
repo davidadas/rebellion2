@@ -1009,14 +1009,16 @@ namespace Rebellion.Gameplay
         /// <param name="capturedOfficer">The captured officer to check.</param>
         /// <param name="units">The units being moved together.</param>
         /// <returns>True if the group includes an escort from the captor faction.</returns>
-        private static bool HasEscortForCapturedOfficer(
+        internal static bool HasEscortForCapturedOfficer(
             Officer capturedOfficer,
-            IReadOnlyCollection<IMovable> units
+            IEnumerable<ISceneNode> units
         )
         {
             string captorId = capturedOfficer.CaptorInstanceID;
             return !string.IsNullOrEmpty(captorId)
-                && units.Any(escort => CanEscortCapturedOfficer(escort, capturedOfficer));
+                && units
+                    .OfType<IMovable>()
+                    .Any(escort => CanEscortCapturedOfficer(escort, capturedOfficer));
         }
 
         /// <summary>
@@ -1130,6 +1132,28 @@ namespace Rebellion.Gameplay
             return destinationOwner != GetMovementControlOwner(starfighter)
                 && !string.IsNullOrEmpty(destinationOwner)
                 && !CanEnterHostileOrbit(starfighter, destination);
+        }
+
+        /// <summary>
+        /// Tries the previous location first, then friendly planets by proximity to the rejected destination.
+        /// </summary>
+        /// <param name="headquarters">The headquarters in transit.</param>
+        /// <param name="destination">The destination that became unsafe.</param>
+        /// <returns>A safe friendly planet with space for the headquarters, or null.</returns>
+        internal Planet FindHeadquartersDiversion(Building headquarters, Planet destination)
+        {
+            if (
+                GetPreviousLocation(headquarters) is Planet origin
+                && CanUseSafeRelocationDestination(headquarters, origin, destination)
+            )
+                return origin;
+
+            return _game
+                .GetSceneNodesByType<Planet>()
+                .Where(planet => CanUseSafeRelocationDestination(headquarters, planet, destination))
+                .OrderBy(planet => planet.GetRawDistanceTo(destination.GetPosition()))
+                .ThenBy(planet => planet.InstanceID, StringComparer.Ordinal)
+                .FirstOrDefault();
         }
 
         /// <summary>
@@ -1336,7 +1360,6 @@ namespace Rebellion.Gameplay
             return unit switch
             {
                 CapitalShip ship => HasDisabledHyperdrives(ship.Components),
-                Starfighter fighter => HasDisabledHyperdrives(fighter.Components),
                 Fleet fleet => fleet
                     .GetOperationalCapitalShips()
                     .Any(ship => HasDisabledHyperdrives(ship.Components)),
@@ -1916,6 +1939,27 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
+        /// Times a ship group using its precomputed limiting drive rating.
+        /// </summary>
+        /// <param name="origin">The origin planet.</param>
+        /// <param name="destination">The destination planet.</param>
+        /// <param name="hyperdriveRating">The slowest departing ship's rating.</param>
+        /// <returns>The movement duration in ticks.</returns>
+        internal int CalculateShipTransitTicks(
+            Planet origin,
+            Planet destination,
+            int hyperdriveRating
+        ) =>
+            CalculateTransitTicks(
+                null,
+                origin.GetPosition(),
+                destination,
+                IsSameSector(origin, destination),
+                null,
+                hyperdriveRating
+            );
+
+        /// <summary>
         /// Calculates movement duration with a group-level personnel travel modifier.
         /// </summary>
         /// <param name="unit">The moving unit.</param>
@@ -2076,13 +2120,15 @@ namespace Rebellion.Gameplay
         /// <param name="destination">The destination planet.</param>
         /// <param name="sameSector">Whether the movement remains within one planet sector.</param>
         /// <param name="personnelGroup">The movement group, or null for an individual order.</param>
+        /// <param name="hyperdriveRating">A precomputed ship rating, or null to read the moving unit.</param>
         /// <returns>The movement duration in ticks.</returns>
         private int CalculateTransitTicks(
             IMovable unit,
             Point originPos,
             Planet destination,
             bool sameSector,
-            IReadOnlyList<IMovable> personnelGroup
+            IReadOnlyList<IMovable> personnelGroup,
+            int? hyperdriveRating = null
         )
         {
             int distance = (int)destination.GetRawDistanceTo(originPos);
@@ -2094,7 +2140,10 @@ namespace Rebellion.Gameplay
                 );
             }
 
-            int slowestHyperdriveRating = Math.Max(GetMovementHyperdrive(unit), 1);
+            int slowestHyperdriveRating = Math.Max(
+                hyperdriveRating ?? GetMovementHyperdrive(unit),
+                1
+            );
             int baseTicks = IntegerMath.ScaleByPercent(
                 (int)(distance / distanceDivisor),
                 slowestHyperdriveRating
@@ -2150,7 +2199,7 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="unit">The unit receiving the order.</param>
         /// <returns>The ship, fleet, or transport rating used to calculate travel time.</returns>
-        private int GetMovementHyperdrive(IMovable unit)
+        internal int GetMovementHyperdrive(IMovable unit)
         {
             int transportRating = _game.GetConfig().Movement.DefaultPersonnelHyperdrive;
             if (unit is Fleet fleet)
@@ -2165,7 +2214,7 @@ namespace Rebellion.Gameplay
 
             if (unit is Starfighter fighter)
             {
-                int hyperdrive = GetTravelHyperdrive(fighter.Components);
+                int hyperdrive = fighter.GetOperationalHyperdrive();
                 if (hyperdrive > 0)
                     return hyperdrive;
             }
