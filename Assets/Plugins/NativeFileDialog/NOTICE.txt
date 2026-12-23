@@ -22,5 +22,6 @@ Linux binary: AlvorKit.NFDe.Native 1.3.0.2 from NuGet.
 Package SHA-256: 44d4694b9ab4e6f254b0885fc89f164086c719bd3400e36c41b6d82d52bf5917
 License: see LICENSE.txt.
 
-The macOS editor uses the project's own AppKit sheets instead of Native File Dialog Extended.
-Rebuild the universal libRebellionDialogs.dylib on macOS with Tools/MacFileDialog/build.sh.
+The macOS editor uses AppKit sheets. Rebuild the universal library from the repository root:
+xcrun clang -arch arm64 -arch x86_64 -mmacosx-version-min=12.0 -fobjc-arc -O2 -Wall -Wextra -Werror -dynamiclib -framework AppKit -framework UniformTypeIdentifiers -install_name @rpath/libRebellionDialogs.dylib Tools/MacFileDialog/Dialog.m -o Assets/Plugins/NativeFileDialog/osx/libRebellionDialogs.dylib
+codesign --force --sign - Assets/Plugins/NativeFileDialog/osx/libRebellionDialogs.dylib
