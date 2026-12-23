@@ -546,7 +546,7 @@ internal sealed class StrategyStatusInfoBuilder
         info.Images.Clear();
         if (fleet.Movement != null)
             info.Images.Add(StatusWindowImage.FleetBannerEnroute);
-        if (fleet.GetChildren<CapitalShip>().Any(ship => ship.IsDamaged()))
+        if (fleet.GetChildren<CapitalShip>().Any(ship => ship.HasAnyDamage))
             info.Images.Add(StatusWindowImage.FleetBannerDamaged);
         info.Images.Add(StatusWindowImage.FleetBanner);
         info.Rows.Add(
@@ -597,7 +597,7 @@ internal sealed class StrategyStatusInfoBuilder
         info.Rows.Add(
             new StrategyStatusRow(
                 "Damaged Ships:",
-                fleet.GetChildren<CapitalShip>().Count(ship => ship.IsDamaged()).ToString()
+                fleet.GetChildren<CapitalShip>().Count(ship => ship.HasAnyDamage).ToString()
             )
         );
         info.Rows.Add(
@@ -664,7 +664,7 @@ internal sealed class StrategyStatusInfoBuilder
             new StrategyStatusRow("Personnel:", capitalShip.GetChildren<Officer>().Count.ToString())
         );
         info.Rows.Add(
-            new StrategyStatusRow("Ship Damaged:", capitalShip.IsDamaged() ? "Yes" : "No")
+            new StrategyStatusRow("Ship Damaged:", capitalShip.HasAnyDamage ? "Yes" : "No")
         );
         info.Rows.Add(
             new StrategyStatusRow("Hyperdrive Rating:", capitalShip.Hyperdrive.ToString())

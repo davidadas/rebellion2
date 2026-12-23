@@ -4051,7 +4051,7 @@ namespace Rebellion.Gameplay
         {
             foreach (ShipHullDamageResult result in shipResults)
             {
-                if (result?.Ship == null || result.Ship.IsDamaged())
+                if (result?.Ship == null || result.Ship.HasAnyDamage)
                     continue;
                 AddRepairDelivery(
                     deliveries,

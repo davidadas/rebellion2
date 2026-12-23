@@ -391,7 +391,7 @@ public sealed class StatusWindowController
                 : null;
         bool isDamaged = ship switch
         {
-            CapitalShip capitalShip => capitalShip.IsDamaged(),
+            CapitalShip capitalShip => capitalShip.HasAnyDamage,
             Starfighter starfighter => starfighter.HasLosses(),
             _ => false,
         };

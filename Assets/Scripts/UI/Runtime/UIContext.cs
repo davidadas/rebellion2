@@ -382,7 +382,7 @@ public sealed class UIContext
 
         if (
             node is CapitalShip capitalShip
-            && capitalShip.IsDamaged()
+            && capitalShip.HasAnyDamage
             && !string.IsNullOrEmpty(
                 SelectStatusPath(small, node.DamagedSmallImagePath, node.DamagedImagePath)
             )

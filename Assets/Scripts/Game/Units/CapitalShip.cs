@@ -87,6 +87,12 @@ namespace Rebellion.Game.Units
         internal bool HasDamagedComponents =>
             Components.EnumerateComponents().Any(component => component.NeedsRepair);
 
+        /// <summary>
+        /// Returns true if this ship has any damage that can be repaired, whether to the hull or to its components.
+        /// </summary>
+        /// <returns>True if the hull is damaged or any installed component needs repair.</returns>
+        internal bool HasAnyDamage => IsDamaged() || HasDamagedComponents;
+
         [PersistableIgnore]
         public ShipModel Model { get; set; }
 
