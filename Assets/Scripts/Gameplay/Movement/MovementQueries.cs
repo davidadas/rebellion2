@@ -1226,6 +1226,32 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
+        /// Looks for a local destination before returning a reinforcement to its source.
+        /// </summary>
+        /// <param name="unit">The reinforcement whose assigned carrier was removed.</param>
+        /// <param name="origin">The system where the carrier was removed.</param>
+        /// <returns>A valid local or return destination, or null if a wider search is needed.</returns>
+        internal ContainerNode FindReinforcementDestination(IManufacturable unit, Planet origin)
+        {
+            if (unit is Starfighter fighter)
+            {
+                ContainerNode local = FindFighterDestinationInContext(fighter, origin);
+                if (local != null)
+                    return local;
+            }
+            else if (CanUseSafeRelocationDestination(unit, origin, origin, allowOriginPlanet: true))
+                return origin;
+
+            ContainerNode fallback =
+                unit.ManufacturingStatus == ManufacturingStatus.Building
+                    ? _game.GetSceneNodeByInstanceID<Planet>(unit.ProducerPlanetID)
+                    : GetPreviousLocation(unit);
+            return CanUseSafeRelocationDestination(unit, fallback, origin, allowOriginPlanet: true)
+                ? fallback
+                : null;
+        }
+
+        /// <summary>
         /// Finds an accepting planet or carrier within one destination context.
         /// Planets require an unobstructed surface; carriers require room aboard a friendly stationary ship.
         /// </summary>

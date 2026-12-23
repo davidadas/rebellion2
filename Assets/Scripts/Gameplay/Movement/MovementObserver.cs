@@ -237,7 +237,7 @@ namespace Rebellion.Gameplay
                     (CapitalShip)result.DestroyedObject,
                     result.Context,
                     destroyedInstanceIds,
-                    recoverCombatUnits: result.Reason == UnitDestructionReason.Combat,
+                    recoverEmbarkedFighters: result.Reason == UnitDestructionReason.Combat,
                     results: reactions
                 );
             }
@@ -270,7 +270,7 @@ namespace Rebellion.Gameplay
                     (CapitalShip)result.ScrappedObject,
                     result.Context,
                     scrappedInstanceIds,
-                    recoverCombatUnits: false,
+                    recoverEmbarkedFighters: false,
                     results: reactions
                 );
             }
@@ -284,13 +284,13 @@ namespace Rebellion.Gameplay
         /// <param name="removedShip">The removed ship retaining its former children.</param>
         /// <param name="context">The removal location.</param>
         /// <param name="removedInstanceIds">Units removed by the same result batch.</param>
-        /// <param name="recoverCombatUnits">Whether to recover surviving fighters and pending reinforcements.</param>
+        /// <param name="recoverEmbarkedFighters">Whether fighters already aboard can survive this loss.</param>
         /// <param name="results">The collection receiving recovery facts.</param>
         private void RelocateRemovedCapitalShipOccupants(
             CapitalShip removedShip,
             IGameEntity context,
             ISet<string> removedInstanceIds,
-            bool recoverCombatUnits,
+            bool recoverEmbarkedFighters,
             ICollection<GameResult> results
         )
         {
@@ -306,24 +306,18 @@ namespace Rebellion.Gameplay
                 context as Planet
                 ?? liveFleet?.GetParentOfType<Planet>()
                 ?? previousFleet?.GetLastParent() as Planet;
-            IEnumerable<IMovable> occupants = removedShip
-                .GetChildren<Officer>(includeDisabled: true)
-                .Where(officer => !officer.IsKilled)
-                .Cast<IMovable>();
-            if (recoverCombatUnits)
-            {
-                occupants = occupants.Concat(
-                    removedShip
-                        .GetChildren<IManufacturable>(includeDisabled: true)
-                        .Where(unit => unit is Starfighter || !unit.IsPresentAtDestination())
-                );
-            }
-
             foreach (
-                IMovable occupant in occupants
+                IMovable occupant in removedShip
+                    .GetChildren<IMovable>(includeDisabled: true)
+                    .Where(occupant => !removedInstanceIds.Contains(occupant.InstanceID))
                     .Where(occupant =>
-                        occupant != null
-                        && !(removedInstanceIds?.Contains(occupant.InstanceID) ?? false)
+                        occupant switch
+                        {
+                            Officer officer => !officer.IsKilled,
+                            Starfighter when recoverEmbarkedFighters => true,
+                            IManufacturable unit => IsPendingReinforcement(unit),
+                            _ => false,
+                        }
                     )
                     .OrderBy(occupant =>
                         occupant is Starfighter fighter && fighter.GetOperationalHyperdrive() <= 0
@@ -336,6 +330,14 @@ namespace Rebellion.Gameplay
                 RelocateRemovedCapitalShipOccupant(occupant, liveFleet, origin, results);
             }
         }
+
+        /// <summary>
+        /// Distinguishes incoming units from passengers traveling aboard the removed ship.
+        /// </summary>
+        /// <param name="unit">The unit assigned to the ship.</param>
+        /// <returns>True while the unit is being built or making its own journey.</returns>
+        private static bool IsPendingReinforcement(IManufacturable unit) =>
+            unit.ManufacturingStatus != ManufacturingStatus.Complete || unit.Movement != null;
 
         /// <summary>
         /// Moves one removed-ship occupant to the nearest safe container.
@@ -358,22 +360,10 @@ namespace Rebellion.Gameplay
             if (
                 destination == null
                 && occupant is IManufacturable reinforcement
-                && !reinforcement.IsPresentAtDestination()
+                && IsPendingReinforcement(reinforcement)
             )
             {
-                ContainerNode fallback =
-                    reinforcement.ManufacturingStatus == ManufacturingStatus.Building
-                        ? _game.GetSceneNodeByInstanceID<Planet>(reinforcement.ProducerPlanetID)
-                        : _queries.GetPreviousLocation(reinforcement);
-                if (
-                    _queries.CanUseSafeRelocationDestination(
-                        reinforcement,
-                        fallback,
-                        origin,
-                        allowOriginPlanet: true
-                    )
-                )
-                    destination = fallback;
+                destination = _queries.FindReinforcementDestination(reinforcement, origin);
             }
             else if (destination == null && occupant is Starfighter { Hyperdrive: <= 0 })
             {
