@@ -427,7 +427,7 @@ namespace Rebellion.Tests.Tactical
             CombatUnit systems = CreateUnitWithPools(true, 96, 96, 0, 0, 0, 20, 0, 0, 1, 0);
             TacticalCombatDamage.ApplyComponentEvent(systems, TacticalShipSystem.Engines, false);
 
-            Assert.AreEqual(1d, TacticalCombatMotion.GetMovementRatio(systems, 8, 4));
+            Assert.AreEqual(1.5d, TacticalCombatMotion.GetMovementRatio(systems, 8, 4));
             systems.ApplyDisruption(0, 1);
             Assert.AreEqual(0d, TacticalCombatMotion.GetMovementRatio(systems, 8, 4));
         }
@@ -458,8 +458,26 @@ namespace Rebellion.Tests.Tactical
 
             float turnBudget = TacticalCombatMotion.GetTurnBudget(systems, float.Epsilon, 0);
 
-            Assert.AreEqual(0, TacticalCombatMotion.GetMovementBudget(systems, float.Epsilon, 0));
+            Assert.AreEqual(
+                isFighter ? float.Epsilon : 0,
+                TacticalCombatMotion.GetMovementBudget(systems, float.Epsilon, 0)
+            );
             Assert.AreEqual(expected, turnBudget);
+        }
+
+        [TestCase(TacticalShipSystem.Hyperdrive)]
+        [TestCase(TacticalShipSystem.Engines)]
+        [TestCase(TacticalShipSystem.Weapons)]
+        public void ApplyComponentEvent_Starfighter_IgnoresDamage(TacticalShipSystem system)
+        {
+            CombatUnit unit = CreateUnitWithPools(true, 96, 96, 0, 0, 0, 20, 0, 0, 1, 0);
+            Starfighter fighter = (Starfighter)unit.Unit;
+            fighter.LaserCannon = 24;
+
+            TacticalCombatDamage.ApplyComponentEvent(unit, system, false);
+
+            Assert.AreEqual(0, TacticalCombatDamage.GetDamage(unit, system));
+            Assert.AreEqual(0, unit.DamageEventCount);
         }
 
         [Test]

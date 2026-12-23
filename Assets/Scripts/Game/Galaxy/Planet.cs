@@ -130,6 +130,12 @@ namespace Rebellion.Game.Galaxy
         [PersistableMember(Name = "Buildings")]
         private List<Building> _buildings = new List<Building>();
 
+        /// <summary>
+        /// Gets the direct building collection, including disabled buildings, for synchronous observation.
+        /// </summary>
+        internal IReadOnlyList<Building> DirectBuildings =>
+            GetType() == typeof(Planet) ? _buildings : GetChildren<Building>(includeDisabled: true);
+
         // Manufacturing Status.
         [PersistableMember(Name = "ReservedManufacturingTypes")]
         private List<ManufacturingType> _reservedManufacturingTypes = new List<ManufacturingType>();
@@ -176,8 +182,34 @@ namespace Rebellion.Game.Galaxy
         /// <param name="destination">The destination node.</param>
         protected override void CopyStateTo(BaseSceneNode destination)
         {
-            base.CopyStateTo(destination);
             Planet copy = (Planet)destination;
+            CopyPlanetStateTo(copy);
+            copy.PopularSupport = new Dictionary<string, int>(PopularSupport);
+            copy.ManufacturingQueue = ManufacturingQueue.Keys.ToDictionary(
+                type => type,
+                _ => new List<IManufacturable>()
+            );
+            copy.VisitingFactionIDs = new List<string>(VisitingFactionIDs);
+        }
+
+        /// <summary>
+        /// Creates a detached planet for a projection that supplies its own political and unit data.
+        /// </summary>
+        /// <returns>The planet containing shared state and empty projection collections.</returns>
+        internal Planet CreateProjection()
+        {
+            Planet projection = new Planet();
+            CopyPlanetStateTo(projection);
+            return projection;
+        }
+
+        /// <summary>
+        /// Copies the state shared by full copies and empty projections.
+        /// </summary>
+        /// <param name="copy">The detached destination planet.</param>
+        private void CopyPlanetStateTo(Planet copy)
+        {
+            base.CopyStateTo(copy);
             copy.IsColonized = IsColonized;
             copy.PlanetDataId = PlanetDataId;
             copy.NumRawResourceNodes = NumRawResourceNodes;
@@ -201,15 +233,8 @@ namespace Rebellion.Game.Galaxy
             copy.NextUprisingTimerOrder = NextUprisingTimerOrder;
             copy.NextBlockadeSupportShiftTick = NextBlockadeSupportShiftTick;
             copy.BlockadeSupportShiftIntervalTicks = BlockadeSupportShiftIntervalTicks;
-            copy.PopularSupport = new Dictionary<string, int>(PopularSupport);
-            copy._reservedManufacturingTypes = new List<ManufacturingType>(
-                _reservedManufacturingTypes
-            );
-            copy.ManufacturingQueue = ManufacturingQueue.Keys.ToDictionary(
-                type => type,
-                _ => new List<IManufacturable>()
-            );
-            copy.VisitingFactionIDs = new List<string>(VisitingFactionIDs);
+            copy._reservedManufacturingTypes.Clear();
+            copy._reservedManufacturingTypes.AddRange(_reservedManufacturingTypes);
         }
 
         /// <summary>
@@ -873,7 +898,7 @@ namespace Rebellion.Game.Galaxy
                 return 0;
             }
 
-            return GetProductionFacilities(type).Count;
+            return GetProductionFacilityCount(type);
         }
 
         /// <summary>
@@ -883,7 +908,14 @@ namespace Rebellion.Game.Galaxy
         /// <returns>The number of active production facilities.</returns>
         public int GetProductionFacilityCount(ManufacturingType type)
         {
-            return GetProductionFacilities(type).Count;
+            if (IsDestroyed)
+                return 0;
+
+            int count = 0;
+            foreach (Building building in _buildings)
+                if (IsActiveProductionFacility(building, type))
+                    count++;
+            return count;
         }
 
         /// <summary>
@@ -897,15 +929,22 @@ namespace Rebellion.Game.Galaxy
                 return new List<Building>();
 
             return _buildings
-                .Where(building =>
-                    building.GetProductionType() == type
-                    && building.GetManufacturingStatus() == ManufacturingStatus.Complete
-                    && building.Movement == null
-                    && building.GetProcessRate() > 0
-                )
+                .Where(building => IsActiveProductionFacility(building, type))
                 .OrderBy(building => building.GetProcessRate())
                 .ToList();
         }
+
+        /// <summary>
+        /// Determines whether a building currently supplies a production lane.
+        /// </summary>
+        /// <param name="building">The building to check.</param>
+        /// <param name="type">The manufacturing lane being assessed.</param>
+        /// <returns>True for a complete, stationary facility with a positive cycle length.</returns>
+        private static bool IsActiveProductionFacility(Building building, ManufacturingType type) =>
+            building.GetProductionType() == type
+            && building.GetManufacturingStatus() == ManufacturingStatus.Complete
+            && building.Movement == null
+            && building.GetProcessRate() > 0;
 
         /// <summary>
         /// Retrieves the number of completed production facilities that can still accept additional queued work.
@@ -914,7 +953,7 @@ namespace Rebellion.Game.Galaxy
         /// <returns>The number of available production-capacity slots.</returns>
         public int GetAvailableManufacturingCapacity(ManufacturingType type)
         {
-            int completedFacilityCount = GetProductionFacilities(type).Count;
+            int completedFacilityCount = GetProductionFacilityCount(type);
 
             int queuedCount = ManufacturingQueue.TryGetValue(
                 type,
@@ -975,6 +1014,53 @@ namespace Rebellion.Game.Galaxy
             _starfighters = starfighters?.ToList() ?? new List<Starfighter>();
             _missions = missions?.ToList() ?? new List<Mission>();
             _buildings = buildings?.ToList() ?? new List<Building>();
+        }
+
+        /// <summary>
+        /// Adds missing units to a detached projection in the order supplied by its observer.
+        /// </summary>
+        /// <param name="fleets">Fleet references found in live state.</param>
+        /// <param name="officers">Officer representations supplied by the observer.</param>
+        /// <param name="regiments">Regiments found in live state.</param>
+        /// <param name="specialForces">Special-forces units found in live state.</param>
+        /// <param name="starfighters">Starfighters found in live state.</param>
+        /// <param name="instanceIds">Reusable membership storage, cleared for each category.</param>
+        internal void MergeProjectedUnits(
+            IEnumerable<Fleet> fleets,
+            IEnumerable<Officer> officers,
+            IEnumerable<Regiment> regiments,
+            IEnumerable<SpecialForces> specialForces,
+            IEnumerable<Starfighter> starfighters,
+            HashSet<string> instanceIds
+        )
+        {
+            AppendMissingProjectedUnits(_fleets, fleets, instanceIds);
+            AppendMissingProjectedUnits(_officers, officers, instanceIds);
+            AppendMissingProjectedUnits(_regiments, regiments, instanceIds);
+            AppendMissingProjectedUnits(_specialForces, specialForces, instanceIds);
+            AppendMissingProjectedUnits(_starfighters, starfighters, instanceIds);
+        }
+
+        /// <summary>
+        /// Appends previously unrepresented instances to one projected unit collection.
+        /// </summary>
+        /// <typeparam name="T">The unit category held by this collection.</typeparam>
+        /// <param name="projected">The projected units already present.</param>
+        /// <param name="additions">The units eligible to append.</param>
+        /// <param name="instanceIds">Membership workspace for this category.</param>
+        private static void AppendMissingProjectedUnits<T>(
+            List<T> projected,
+            IEnumerable<T> additions,
+            HashSet<string> instanceIds
+        )
+            where T : ISceneNode
+        {
+            instanceIds.Clear();
+            foreach (T unit in projected)
+                instanceIds.Add(unit.InstanceID);
+            foreach (T unit in additions)
+                if (instanceIds.Add(unit.InstanceID))
+                    projected.Add(unit);
         }
 
         /// <summary>

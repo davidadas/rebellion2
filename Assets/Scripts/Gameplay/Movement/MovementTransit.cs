@@ -619,10 +619,12 @@ namespace Rebellion.Gameplay
         /// <param name="planet">The affected planet.</param>
         /// <param name="wasBlockaded">The blockade state captured before the mutation.</param>
         /// <param name="results">The result collection receiving the transition.</param>
+        /// <param name="sourceEventInstanceID">The event that sent the arriving unit, if any.</param>
         internal void AddBlockadeChangedResult(
             Planet planet,
             bool? wasBlockaded,
-            ICollection<GameResult> results
+            ICollection<GameResult> results,
+            string sourceEventInstanceID = null
         )
         {
             if (!wasBlockaded.HasValue)
@@ -633,7 +635,10 @@ namespace Rebellion.Gameplay
                 wasBlockaded.Value
             );
             if (result != null)
+            {
+                result.SourceEventInstanceID = sourceEventInstanceID;
                 results.Add(result);
+            }
         }
 
         /// <summary>
@@ -927,6 +932,9 @@ namespace Rebellion.Gameplay
                     NewOwner = faction,
                     Tick = _game.CurrentTick,
                     BlockadedFactionInstanceIDs = blockadedFactionInstanceIDs,
+                    HeadquartersAtChange = HeadquartersQueries.GetHeadquartersAtChange(
+                        destinationPlanet
+                    ),
                 }
             );
         }

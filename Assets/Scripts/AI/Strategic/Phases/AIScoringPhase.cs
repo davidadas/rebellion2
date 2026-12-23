@@ -53,6 +53,7 @@ namespace Rebellion.AI.Phases
             if (context?.Proposals == null)
                 return;
 
+            using var infrastructure = context.BeginInfrastructureScoring();
             foreach (AIProposal proposal in context.Proposals)
                 ScoreProposal(context, proposal);
         }

@@ -42,7 +42,11 @@ internal static class ContentModOverrides
                 foreach (string file in Directory.EnumerateFiles(directory, "*", options))
                 {
                     string address = Path.GetRelativePath(roots[index], file).Replace('\\', '/');
-                    if (address == "Pack/pack.xml" && !mods[index].ExtendsPack)
+                    if (
+                        address == "Pack/pack.xml"
+                        && !mods[index].ExtendsPack
+                        && !mods[index].ClientOnly
+                    )
                         continue;
                     if (!groups.TryGetValue(address, out var entries))
                     {

@@ -10,6 +10,7 @@ using Rebellion.Game.Results;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 using Rebellion.Multiplayer;
+using Rebellion.SceneGraph;
 using Rebellion.Util.Random;
 
 namespace Rebellion.Tests.Gameplay
@@ -250,6 +251,125 @@ namespace Rebellion.Tests.Gameplay
             maintenance.TryScrap(new IManufacturable[] { first, second }, owner.InstanceID);
 
             Assert.AreEqual(1, deliveries);
+        }
+
+        [Test]
+        public void TryScrap_Fleet_ScrapsEveryCapitalShipAndRemovesFleet()
+        {
+            GameConfig config = TestConfig.Create();
+            config.Production.ScrapRefundDivisor = 2;
+            GameRoot game = TestGame.Create(config);
+            Faction owner = CreateFaction("owner", "Owner");
+            game.GetFactions().Add(owner);
+            PlanetSector sector = new PlanetSector { InstanceID = "sector" };
+            Planet planet = CreatePlanet("planet", "Planet", owner.InstanceID);
+            game.AttachNode(sector, game.Galaxy);
+            game.AttachNode(planet, sector);
+            Fleet fleet = EntityFactory.CreateFleet("fleet", owner.InstanceID);
+            CapitalShip first = new CapitalShip
+            {
+                InstanceID = "first-ship",
+                OwnerInstanceID = owner.InstanceID,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+                ConstructionCost = 10,
+            };
+            CapitalShip second = new CapitalShip
+            {
+                InstanceID = "second-ship",
+                OwnerInstanceID = owner.InstanceID,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+                ConstructionCost = 6,
+            };
+            game.AttachNode(fleet, planet);
+            game.AttachNode(first, fleet);
+            game.AttachNode(second, fleet);
+            MaintenanceCommands maintenance = new MaintenanceCommands(game, new FixedRNG());
+            IReadOnlyList<GameResult> produced = null;
+            maintenance.ResultsProduced += results => produced = results;
+
+            bool scrapped = maintenance.TryScrap(new ISceneNode[] { fleet }, owner.InstanceID);
+
+            Assert.IsTrue(scrapped);
+            Assert.IsNull(game.GetSceneNodeByInstanceID<Fleet>(fleet.InstanceID));
+            Assert.IsNull(game.GetSceneNodeByInstanceID<CapitalShip>(first.InstanceID));
+            Assert.IsNull(game.GetSceneNodeByInstanceID<CapitalShip>(second.InstanceID));
+            CollectionAssert.AreEqual(
+                new IGameEntity[] { first, second },
+                produced.OfType<GameObjectScrappedResult>().Select(result => result.ScrappedObject)
+            );
+            Assert.AreEqual(8, owner.RefinedMaterialStockpile);
+        }
+
+        [Test]
+        public void TryScrap_FleetContainsUnfinishedShip_PreservesFleetAndShips()
+        {
+            GameRoot game = CreateGame();
+            Faction owner = CreateFaction("owner", "Owner");
+            game.GetFactions().Add(owner);
+            PlanetSector sector = new PlanetSector { InstanceID = "sector" };
+            Planet planet = CreatePlanet("planet", "Planet", owner.InstanceID);
+            game.AttachNode(sector, game.Galaxy);
+            game.AttachNode(planet, sector);
+            Fleet fleet = EntityFactory.CreateFleet("fleet", owner.InstanceID);
+            CapitalShip complete = new CapitalShip
+            {
+                InstanceID = "complete-ship",
+                OwnerInstanceID = owner.InstanceID,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+            };
+            CapitalShip unfinished = new CapitalShip
+            {
+                InstanceID = "unfinished-ship",
+                OwnerInstanceID = owner.InstanceID,
+                ManufacturingStatus = ManufacturingStatus.Delivering,
+            };
+            game.AttachNode(fleet, planet);
+            game.AttachNode(complete, fleet);
+            game.AttachNode(unfinished, fleet);
+            MaintenanceCommands maintenance = new MaintenanceCommands(game, new FixedRNG());
+
+            bool scrapped = maintenance.TryScrap(new ISceneNode[] { fleet }, owner.InstanceID);
+
+            Assert.IsFalse(scrapped);
+            Assert.AreSame(fleet, game.GetSceneNodeByInstanceID<Fleet>(fleet.InstanceID));
+            Assert.AreSame(
+                complete,
+                game.GetSceneNodeByInstanceID<CapitalShip>(complete.InstanceID)
+            );
+            Assert.AreSame(
+                unfinished,
+                game.GetSceneNodeByInstanceID<CapitalShip>(unfinished.InstanceID)
+            );
+        }
+
+        [Test]
+        public void TryScrap_FleetWithOfficer_RestoresOfficerAtLocalPlanet()
+        {
+            var scene = BuildCarrierScrapScene();
+            Fleet fleet = (Fleet)scene.carrier.GetParent();
+
+            bool scrapped = scene.maintenance.TryScrap(
+                new ISceneNode[] { fleet },
+                scene.owner.InstanceID
+            );
+
+            Assert.IsTrue(scrapped);
+            Assert.IsNull(scene.game.GetSceneNodeByInstanceID<Fleet>(fleet.InstanceID, true));
+            Assert.IsNull(
+                scene.game.GetSceneNodeByInstanceID<CapitalShip>(
+                    scene.carrier.InstanceID,
+                    includeDisabled: true
+                )
+            );
+            Assert.AreSame(
+                scene.officer,
+                scene.game.GetSceneNodeByInstanceID<Officer>(
+                    scene.officer.InstanceID,
+                    includeDisabled: true
+                )
+            );
+            Assert.AreSame(scene.origin, scene.officer.GetParent());
+            Assert.IsNull(scene.officer.Movement);
         }
 
         [Test]

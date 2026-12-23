@@ -255,7 +255,8 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Finder
             tabs[^1] = new FinderWindowTabRenderData(
                 _texture,
                 _texture,
-                new Vector2Int(lastTabOffsetX, 0)
+                new Vector2Int(lastTabOffsetX, 0),
+                new Vector2Int(82, 31)
             );
             _view.Render(
                 CreateRenderData(
@@ -268,6 +269,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Finder
             );
             ScrollRect scroll = FindComponent<ScrollRect>("TabsViewport");
             RectTransform lastTab = FindRect("TabSlot9ButtonImage");
+            Assert.That(UILayout.GetSourceRect(lastTab).size, Is.EqualTo(new Vector2Int(82, 31)));
             RectInt viewport = UILayout.GetSourceRect(scroll.viewport);
             Assert.That(scroll.horizontalScrollbar.gameObject.activeInHierarchy, Is.True);
             Assert.That(

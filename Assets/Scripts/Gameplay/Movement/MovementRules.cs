@@ -50,14 +50,16 @@ namespace Rebellion.Gameplay
         /// <param name="capturedOfficer">The captured officer to check.</param>
         /// <param name="units">The units being moved together.</param>
         /// <returns>True if the group includes an escort from the captor faction.</returns>
-        private static bool HasEscortForCapturedOfficer(
+        internal static bool HasEscortForCapturedOfficer(
             Officer capturedOfficer,
-            IReadOnlyCollection<IMovable> units
+            IEnumerable<ISceneNode> units
         )
         {
             string captorId = capturedOfficer.CaptorInstanceID;
             return !string.IsNullOrEmpty(captorId)
-                && units.Any(escort => CanEscortCapturedOfficer(escort, capturedOfficer));
+                && units
+                    .OfType<IMovable>()
+                    .Any(escort => CanEscortCapturedOfficer(escort, capturedOfficer));
         }
 
         /// <summary>
@@ -229,7 +231,6 @@ namespace Rebellion.Gameplay
             return unit switch
             {
                 CapitalShip ship => HasDisabledHyperdrives(ship.Components),
-                Starfighter fighter => HasDisabledHyperdrives(fighter.Components),
                 Fleet fleet => fleet
                     .GetOperationalCapitalShips()
                     .Any(ship => HasDisabledHyperdrives(ship.Components)),

@@ -15,6 +15,7 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         private int _displayApplicationCount;
         private Vector2Int _appliedResolution;
         private FullScreenMode _appliedFullScreenMode;
+        private bool _previousRunInBackground;
         private GameObject _inputRoot;
         private InputManager _inputManager;
         private string _settingsPath;
@@ -27,6 +28,7 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         [SetUp]
         public void SetUp()
         {
+            _previousRunInBackground = Application.runInBackground;
             DestroyAudioManagers();
             _audioManager = AudioManager.EnsureExists();
             _inputRoot = new GameObject("OptionsSettingsSessionTests.InputManager");
@@ -69,6 +71,7 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         [TearDown]
         public void TearDown()
         {
+            Application.runInBackground = _previousRunInBackground;
             if (_inputRoot != null)
                 UnityEngine.Object.DestroyImmediate(_inputRoot);
             DestroyAudioManagers();
@@ -392,6 +395,7 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
 
         [TestCase(UserGameplayOption.PauseAfterEnemyBombardment)]
         [TestCase(UserGameplayOption.PauseWhenSpaceBattleBegins)]
+        [TestCase(UserGameplayOption.RunInBackground)]
         public void GameplayChanges_ReturnedToSnapshot_ClearDirtyState(UserGameplayOption option)
         {
             _session.ToggleGameplay(option);
@@ -421,12 +425,60 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
             _session.ToggleUserInterface(UserInterfaceOption.ShowUnitCardStats);
             _session.SetGameLaunchSpeed(GameLaunchSpeed.Fast);
             _session.ToggleGameplay(UserGameplayOption.PauseWhenSpaceBattleBegins);
+            _session.ToggleGameplay(UserGameplayOption.RunInBackground);
 
             _session.RestoreDefaults(OptionsMenuTab.Gameplay);
 
             Assert.IsTrue(_session.UserInterface.ShowUnitCardStats);
             Assert.AreEqual(GameLaunchSpeed.Unchanged, _session.Gameplay.GameLaunchSpeed);
             Assert.IsTrue(_session.Gameplay.PauseWhenSpaceBattleBegins);
+            Assert.IsFalse(_session.Gameplay.RunInBackground);
+        }
+
+        [Test]
+        public void RunInBackground_ChangedBeforeCommit_AppliesOnlyWhenCommitted()
+        {
+            Assert.IsFalse(Application.runInBackground);
+            _session.ToggleGameplay(UserGameplayOption.RunInBackground);
+            Assert.IsFalse(Application.runInBackground);
+
+            _session.Revert();
+            Assert.IsFalse(_session.Gameplay.RunInBackground);
+            Assert.IsFalse(Application.runInBackground);
+
+            _session.ToggleGameplay(UserGameplayOption.RunInBackground);
+            _session.Commit();
+            Assert.IsTrue(Application.runInBackground);
+            Assert.IsTrue(_userSettings.Settings.Gameplay.RunInBackground);
+        }
+
+        [Test]
+        public void ToggleGameplay_BeforeCommit_DoesNotPersistDraft()
+        {
+            _session.ToggleGameplay(UserGameplayOption.DisableBriefings);
+            _session.ToggleGameplay(UserGameplayOption.RunInBackground);
+
+            _userSettings.SaveActiveSettings();
+
+            UserSettingsManager reopened = new(null, _displayManager, null, _settingsPath);
+            global::UserSettings persisted = reopened.Load();
+            Assert.IsTrue(_session.Gameplay.DisableBriefings);
+            Assert.IsTrue(_session.Gameplay.RunInBackground);
+            Assert.IsFalse(persisted.Gameplay.DisableBriefings);
+            Assert.IsFalse(persisted.Gameplay.RunInBackground);
+        }
+
+        [Test]
+        public void SetVolume_BeforeCommit_DoesNotPersistPreviewOnShutdown()
+        {
+            _session.SetVolume(0, 0.25f);
+
+            _userSettings.SaveActiveSettings();
+
+            UserSettingsManager reopened = new(null, _displayManager, null, _settingsPath);
+            global::UserSettings persisted = reopened.Load();
+            Assert.AreEqual(0.25f, _session.Audio.MasterVolume);
+            Assert.AreEqual(1f, persisted.Audio.MasterVolume);
         }
 
         [Test]

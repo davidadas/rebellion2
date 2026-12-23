@@ -51,8 +51,9 @@ namespace Rebellion.Tests.Tactical
 
         [TestCase(0, 1, 0, true)]
         [TestCase(1, 1, 1, true)]
-        [TestCase(1, 1, 2, false)]
-        public void Constructor_FighterDriveDamage_RetainsBackupAvailability(
+        [TestCase(1, 1, 2, true)]
+        [TestCase(0, 0, 2, false)]
+        public void ApplyComponentEvent_FighterDrives_PreservesAuthoredAvailability(
             int primary,
             int backup,
             int damaged,

@@ -27,21 +27,290 @@ namespace Rebellion.Tests.Multiplayer.Tactical
     [TestFixture]
     public sealed partial class MultiplayerTacticalDriverTests
     {
-        [TestCase(0, false, true, null)]
-        [TestCase(1, false, true, null)]
-        [TestCase(2, false, false, null)]
-        [TestCase(0, true, false, null)]
-        [TestCase(0, true, false, HardpointWeaponType.None)]
-        [TestCase(0, false, true, HardpointWeaponType.None)]
-        [TestCase(0, true, false, HardpointWeaponType.IonCannon)]
-        [TestCase(0, false, true, HardpointWeaponType.IonCannon)]
-        [TestCase(0, true, true, HardpointWeaponType.Turbolaser)]
+        [TestCase(0.0, 300, false)]
+        [TestCase(0.5, 0, false)]
+        [TestCase(0.5, 300, true)]
+        [Category("RequiresMedia")]
+        public void Begin_FractionalFighterLaser_UsesUnroundedHullDamage(
+            double laserDamage,
+            int laserRange,
+            bool canTakeCommand
+        )
+        {
+            const string fighterID = "fractional-laser-fighter";
+            using PeerPair peers = new("FNALL1");
+            foreach (var simulation in peers.Simulations)
+            {
+                var game = simulation.Game;
+                foreach (string owner in new[] { "FNALL1", "FNEMP1" })
+                {
+                    Fleet fleet = game.GetSceneNodeByInstanceID<Fleet>("fleet-0-" + owner);
+                    CapitalShip ship = fleet.GetChildren<CapitalShip>().Single();
+                    foreach (Starfighter squadron in ship.GetChildren<Starfighter>().ToArray())
+                        game.DeleteNode(squadron);
+                    ship.Components.Hardpoints.Clear();
+                    foreach (Hyperdrive drive in ship.Hyperdrives)
+                        drive.CurrentHealth = 0;
+                }
+
+                Starfighter fighter = TacticalTestData
+                    .CreateUnitFactory(game.Config)
+                    .Create<Starfighter>("SFAL02", "FNALL1");
+                fighter.InstanceID = fighterID;
+                fighter.MaxSquadronSize = 1;
+                fighter.CurrentSquadronSize = 1;
+                fighter.Hyperdrive = 0;
+                fighter.BackupHyperdrive = 0;
+                fighter.Components.Hardpoints.Clear();
+                fighter.LaserCannon = 1;
+                fighter.LaserRange = laserRange;
+                fighter.Components.Hardpoints.Single().CurrentHealth = 0;
+                fighter.Components.Hardpoints.Single().Banks.Single().Projectile.Damage =
+                    laserDamage;
+                game.AttachNode(fighter, game.GetSceneNodeByInstanceID<Planet>("battle-0"));
+            }
+
+            peers.StartDay();
+
+            Assert.IsTrue(peers.HostCommands.TryGetPendingCombat(out var pending));
+            Assert.IsFalse(pending.AttackerCanRetreat || pending.DefenderCanRetreat);
+            Assert.AreEqual(canTakeCommand, peers.HostCommands.CanTakeCommand);
+            Assert.AreEqual(canTakeCommand, peers.GuestCommands.CanTakeCommand);
+            if (canTakeCommand)
+            {
+                peers.Begin(MultiplayerRole.Host);
+                CombatUnit deployed = peers.HostDriver.Session.GetUnit(fighterID);
+                Assert.AreEqual(
+                    laserDamage,
+                    deployed.GetWeaponStrength(
+                        TacticalWeaponArc.Forward,
+                        HardpointWeaponType.LaserCannon
+                    )
+                );
+            }
+        }
+
+        [TestCase(1, 1, true)]
+        [TestCase(1, 0, false)]
+        [TestCase(0, 1, false)]
+        public void Begin_TimedGunsWithOnlyCapitalTargets_RequiresEffectiveDamage(
+            double accuracy,
+            double multiplier,
+            bool allowed
+        )
+        {
+            using PeerPair peers = new("FNALL1");
+            foreach (var simulation in peers.Simulations)
+            {
+                foreach (string owner in new[] { "FNALL1", "FNEMP1" })
+                {
+                    var game = simulation.Game;
+                    Fleet fleet = game.GetSceneNodeByInstanceID<Fleet>("fleet-0-" + owner);
+                    CapitalShip ship = fleet.GetChildren<CapitalShip>().Single();
+                    foreach (Starfighter squadron in ship.GetChildren<Starfighter>().ToArray())
+                        game.DeleteNode(squadron);
+                    ship.Components.Hardpoints.Clear();
+                    foreach (Hyperdrive drive in ship.Hyperdrives)
+                        drive.CurrentHealth = 0;
+                    if (owner == "FNALL1")
+                        continue;
+                    ship.SetPrimaryWeaponStrength(
+                        HardpointWeaponType.Turbolaser,
+                        TacticalWeaponArc.Forward,
+                        10
+                    );
+                    ship.SetPrimaryWeaponRange(HardpointWeaponType.Turbolaser, 300);
+                    foreach (
+                        WeaponBank bank in ship.Components.Hardpoints.SelectMany(mount =>
+                            mount.Banks
+                        )
+                    )
+                    {
+                        bank.RandomCooldownSeconds = new CooldownRange { Min = 1, Max = 1 };
+                        bank.AccuracyByTarget = new()
+                        {
+                            [WeaponTargetClass.CapitalShip] = accuracy,
+                        };
+                        bank.Projectile.DamageMultiplierByTarget = new()
+                        {
+                            [WeaponTargetClass.CapitalShip] = multiplier,
+                        };
+                    }
+                }
+            }
+            peers.StartDay();
+            Assert.AreEqual(allowed, peers.HostCommands.CanTakeCommand);
+            Assert.AreEqual(allowed, peers.GuestCommands.CanTakeCommand);
+        }
+
+        [TestCase(2)]
+        [TestCase(4)]
+        [TestCase(5)]
+        public void Advance_LastArmedSquadronsDestroyed_EndsTrappedEncounter(int seed)
+        {
+            using PeerPair peers = new("FNALL1");
+            TacticalCombatSession host = StartFighterDuel(peers, seed, blockade: true);
+            List<bool> losses = new();
+            host.UnitDestroyed += unit => losses.Add(unit.IsFighter);
+            AdvanceFighterDuel(host);
+            CollectionAssert.AreEqual(new[] { true, true, false, false }, losses);
+            Assert.IsTrue(host.IsComplete);
+            Assert.IsTrue(host.Units.All(unit => !unit.IsAlive));
+        }
+
+        [TestCase(2)]
+        [TestCase(4)]
+        [TestCase(5)]
+        public void Advance_OpposingGravityWellsTrapUnarmedSurvivors_EndsEncounter(int seed)
+        {
+            using PeerPair peers = new("FNALL1");
+            var host = StartFighterDuel(
+                peers,
+                seed,
+                blockade: false,
+                ship => ship.HasGravityWell = true
+            );
+            Assert.IsTrue(host.GetSide(CombatSide.Attacker).HasWithdrawalDestination);
+            Assert.IsTrue(host.GetSide(CombatSide.Defender).HasWithdrawalDestination);
+
+            AdvanceFighterDuel(host);
+
+            Assert.IsTrue(host.IsComplete);
+            Assert.AreEqual(SpaceCombatResult.BattleOutcome.Draw, host.Winner);
+            Assert.IsFalse(host.Units.Any(unit => unit.IsAlive));
+        }
+
+        [TestCase("FNALL1")]
+        [TestCase("FNEMP1")]
+        public void Advance_OnlyOneGravityWell_PreservesTheAvailableWithdrawal(string owner)
+        {
+            using PeerPair peers = new("FNALL1");
+            var host = StartFighterDuel(
+                peers,
+                2,
+                blockade: false,
+                ship => ship.HasGravityWell = ship.OwnerInstanceID == owner
+            );
+
+            AdvanceFighterDuel(host);
+
+            Assert.IsFalse(host.IsComplete);
+            Assert.AreEqual(2, host.Units.Count(unit => unit.IsAlive && !unit.IsFighter));
+            Assert.IsFalse(host.Units.Any(unit => unit.IsFighter && unit.IsAlive));
+            CombatUnit departing = host.Units.Single(unit => unit.HasGravityWell);
+            Assert.IsFalse(
+                host.CanWithdraw(
+                    departing.Side == CombatSide.Attacker
+                        ? CombatSide.Defender
+                        : CombatSide.Attacker
+                )
+            );
+            Assert.IsTrue(host.BeginWithdrawal(departing.Side));
+            for (int frame = 0; frame < 3000 && !host.IsComplete; frame++)
+                host.Advance(50);
+            Assert.IsTrue(host.HasDeparted(departing));
+            Assert.IsTrue(departing.IsAlive);
+        }
+
+        [TestCase(2)]
+        [TestCase(3)]
+        public void Advance_FinalRepairLeavesAnUnmatchedHit_EndsTrappedEncounter(int seed)
+        {
+            using PeerPair peers = new("FNALL1");
+            var host = StartFighterDuel(
+                peers,
+                seed,
+                blockade: true,
+                ship =>
+                {
+                    ship.MaxShieldStrength = 10;
+                    ship.DamageControl = 100;
+                }
+            );
+            CombatUnit carrier = host.Units.First(unit => !unit.IsFighter);
+            bool repaired = false;
+            host.SystemChanged += (unit, change) =>
+            {
+                if (unit == carrier && change.IsRepair)
+                    repaired = true;
+            };
+            host.UnitDestroyed += unit =>
+            {
+                if (!unit.IsFighter || host.Units.Any(other => other.IsFighter && other.IsAlive))
+                    return;
+                // A hit on an empty mount leaves one more event than the shield can repair.
+                TacticalCombatDamage.ApplyComponentEvent(
+                    carrier,
+                    TacticalShipSystem.Weapons,
+                    false
+                );
+                TacticalCombatDamage.ApplyComponentEvent(
+                    carrier,
+                    TacticalShipSystem.Shields,
+                    false
+                );
+            };
+
+            AdvanceFighterDuel(host, maxFrames: 12000);
+
+            Assert.IsTrue(repaired);
+            Assert.AreEqual(1, carrier.DamageEventCount);
+            Assert.IsTrue(host.IsComplete);
+        }
+
+        [Test]
+        public void Advance_OneArmedSquadronSurvives_KeepsEncounterOpen()
+        {
+            using PeerPair peers = new("FNALL1");
+            var host = StartFighterDuel(peers, 11, blockade: true);
+
+            AdvanceFighterDuel(host);
+
+            Assert.AreEqual(1, host.Units.Count(unit => unit.IsAlive && unit.IsFighter));
+            Assert.IsFalse(host.IsComplete);
+        }
+
+        [Test]
+        public void Advance_NoDamageControl_EndsTrappedEncounterDespiteShieldDamage()
+        {
+            using PeerPair peers = new("FNALL1");
+            var host = StartFighterDuel(
+                peers,
+                2,
+                blockade: true,
+                ship =>
+                {
+                    ship.DamageControl = 0;
+                    ship.MaxShieldStrength = 10;
+                    ship.Components.Items.OfType<ShieldGenerator>().Single().CurrentHealth = 75;
+                }
+            );
+            Assert.IsTrue(host.Units.Any(unit => unit.DamageEventCount > 0));
+
+            AdvanceFighterDuel(host);
+
+            Assert.IsTrue(host.IsComplete);
+        }
+
+        [TestCase(0, false, true, null, false, false)]
+        [TestCase(1, false, true, null, false, false)]
+        [TestCase(2, false, false, null, false, false)]
+        [TestCase(0, true, false, null, false, false)]
+        [TestCase(0, true, false, HardpointWeaponType.None, false, false)]
+        [TestCase(0, false, true, HardpointWeaponType.None, false, false)]
+        [TestCase(0, true, false, HardpointWeaponType.IonCannon, false, false)]
+        [TestCase(0, false, true, HardpointWeaponType.IonCannon, false, false)]
+        [TestCase(0, true, true, HardpointWeaponType.Turbolaser, false, false)]
+        [TestCase(0, true, false, HardpointWeaponType.Turbolaser, true, false)]
+        [TestCase(0, false, false, null, false, true)]
         [Category("RequiresMedia")]
         public void Begin_WithoutHullDamage_RequiresAnExitForManualCombat(
             int disabledFleets,
             bool blockade,
             bool canTakeCommand,
-            HardpointWeaponType? warshipWeapon
+            HardpointWeaponType? warshipWeapon,
+            bool weaponsAtMinimumHealth,
+            bool enginesFullyDamaged
         )
         {
             var data = TestContent.Data;
@@ -91,6 +360,25 @@ namespace Rebellion.Tests.Multiplayer.Tactical
                         foreach (var drive in ship.Hyperdrives)
                             drive.CurrentHealth = 0;
                     Assert.AreEqual(index >= disabledFleets, ship.GetOperationalHyperdrive() > 0);
+                    if (hasWarship && weaponsAtMinimumHealth)
+                        foreach (
+                            var mount in ship.Components.Hardpoints.Where(mount =>
+                                mount.IsOperational
+                            )
+                        )
+                            mount.CurrentHealth = mount.Health / 20;
+                    if (enginesFullyDamaged)
+                    {
+                        ship.Components.Items.RemoveAll(part => part is SublightEngine);
+                        ship.Components.Items.Add(
+                            new SublightEngine
+                            {
+                                ComponentID = "disabled-engine",
+                                CurrentHealth = 0,
+                            }
+                        );
+                    }
+
                     if (blockade)
                     {
                         var home = game.GetSceneNodeByInstanceID<Planet>("home-" + id);
@@ -427,6 +715,99 @@ namespace Rebellion.Tests.Multiplayer.Tactical
 
             Assert.Contains("DeathStarApproaching", messages);
             Assert.IsNull(peers.Host.Failure);
+        }
+
+        /// <summary>
+        /// Starts a shared battle in which only the two squadrons can damage hulls.
+        /// </summary>
+        /// <param name="peers">The two campaign replicas.</param>
+        /// <param name="seed">The battle seed.</param>
+        /// <param name="blockade">Whether to block both fallback planets.</param>
+        /// <param name="configure">Optional changes to each carrier before deployment.</param>
+        /// <returns>The host session controlling combat.</returns>
+        private static TacticalCombatSession StartFighterDuel(
+            PeerPair peers,
+            int seed,
+            bool blockade,
+            Action<CapitalShip> configure = null
+        )
+        {
+            foreach (var simulation in peers.Simulations)
+            {
+                var game = simulation.Game;
+                foreach (string owner in new[] { "FNALL1", "FNEMP1" })
+                {
+                    Fleet fleet = game.GetSceneNodeByInstanceID<Fleet>("fleet-0-" + owner);
+                    CapitalShip ship = fleet.GetChildren<CapitalShip>().Single();
+                    ship.Components.Hardpoints.Clear();
+                    configure?.Invoke(ship);
+                    ship.Components.AssignMissingComponentIDs();
+                    var home = game.GetSceneNodeByInstanceID<Planet>("home-" + owner);
+                    if (blockade)
+                    {
+                        string enemy = owner == "FNALL1" ? "FNEMP1" : "FNALL1";
+                        var invaders = EntityFactory.CreateFleet("blockaders-" + owner, enemy);
+                        game.AttachNode(invaders, home);
+                        CapitalShip patrol = TacticalTestData
+                            .CreateUnitFactory(game.Config)
+                            .Create<CapitalShip>(enemy == "FNALL1" ? "ALCS008" : "CSEM006", enemy);
+                        patrol.InstanceID = "patrol-" + owner;
+                        patrol.StarfighterCapacity = 0;
+                        game.AttachNode(patrol, invaders);
+                        Assert.IsTrue(BlockadeQueries.IsBlockadedFor(game, home, owner));
+                    }
+                    else
+                        home.PositionX = owner == "FNALL1" ? 60 : 40;
+                    game.DeleteNode(ship.GetChildren<Starfighter>().Last());
+                    Starfighter fighter = ship.GetChildren<Starfighter>().Single();
+                    fighter.MaxSquadronSize = 1;
+                    fighter.CurrentSquadronSize = 1;
+                    fighter.Hyperdrive = 0;
+                    fighter.BackupHyperdrive = 0;
+                    fighter.Components.Hardpoints.Clear();
+                    fighter.LaserCannon = 1000;
+                    fighter.LaserRange = 300;
+                }
+            }
+            peers.StartDay();
+            string battleID = Guid.NewGuid().ToString("N");
+            foreach (string owner in new[] { "FNALL1", "FNEMP1" })
+                Assert.IsTrue(
+                    peers.HostCommands.TrySubmitTacticalResponse(
+                        owner,
+                        battleID,
+                        (uint)seed,
+                        42,
+                        out _
+                    )
+                );
+            return peers.HostCommands.ActiveTacticalCombat;
+        }
+
+        /// <summary>
+        /// Targets the opposing squadron after arrival and advances the host through combat.
+        /// </summary>
+        /// <param name="host">The authoritative battle.</param>
+        /// <param name="maxFrames">The maximum number of 50 ms steps to advance.</param>
+        private static void AdvanceFighterDuel(TacticalCombatSession host, int maxFrames = 3000)
+        {
+            CombatUnit[] fighters = host.Units.Where(unit => unit.IsFighter).ToArray();
+            bool targeted = false;
+            for (int frame = 0; frame < maxFrames && !host.IsComplete; frame++)
+            {
+                if (
+                    !targeted
+                    && !host.IsArriving
+                    && fighters.All(unit => unit.IsTargetable && host.GetGroup(unit) != null)
+                )
+                {
+                    host.SetTarget(host.GetGroup(fighters[0]), fighters[1]);
+                    host.SetTarget(host.GetGroup(fighters[1]), fighters[0]);
+                    targeted = true;
+                }
+                host.Advance(50);
+            }
+            Assert.IsTrue(targeted);
         }
 
         /// <summary>

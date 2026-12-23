@@ -387,6 +387,148 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
+        /// Moves ready passengers onto the departing ships and forms a separate fleet from the ships left behind.
+        /// </summary>
+        /// <param name="leavingBehind">The ships whose passengers should board the departing ships.</param>
+        /// <param name="departing">The ships available to accept passengers.</param>
+        /// <param name="planet">The common orbital location.</param>
+        /// <param name="ownerInstanceId">The faction controlling the ships and their passengers.</param>
+        internal void DetachWithPassengerTransfers(
+            IReadOnlyList<CapitalShip> leavingBehind,
+            IReadOnlyList<CapitalShip> departing,
+            Planet planet,
+            string ownerInstanceId
+        )
+        {
+            foreach (
+                var (unit, receiver) in PlanDeparturePassengerTransfers(
+                    leavingBehind,
+                    departing,
+                    planet,
+                    ownerInstanceId
+                )
+            )
+            {
+                _transit.MoveNode(unit, receiver, _pendingResults);
+                _pendingResults.Add(new UnitPlacedResult { Unit = unit, Tick = _game.CurrentTick });
+            }
+
+            _fleetSystem.CreateFleet(leavingBehind, ownerInstanceId, _pendingResults);
+        }
+
+        /// <summary>
+        /// Projects passenger transfers onto departing ships in fleet and passenger order.
+        /// </summary>
+        /// <param name="leavingBehind">The stranded ships whose passengers can transfer.</param>
+        /// <param name="departing">The ships that can receive passengers.</param>
+        /// <param name="planet">The planet where the transfer takes place.</param>
+        /// <param name="ownerInstanceId">The faction commanding the movement.</param>
+        /// <returns>The accepted passenger placements.</returns>
+        internal List<(IMovable Unit, CapitalShip Receiver)> PlanDeparturePassengerTransfers(
+            IReadOnlyList<CapitalShip> leavingBehind,
+            IReadOnlyList<CapitalShip> departing,
+            Planet planet,
+            string ownerInstanceId
+        )
+        {
+            bool blockaded = BlockadeQueries.IsBlockadedFor(_game, planet, ownerInstanceId);
+            List<(IMovable Unit, CapitalShip Receiver)> transfers = new();
+            Dictionary<CapitalShip, List<ISceneNode>> planned = new();
+            List<Officer> captives = null;
+            List<Starfighter> fighters = null;
+            foreach (CapitalShip ship in leavingBehind)
+            {
+                foreach (IMovable unit in ship.GetChildren<IMovable>())
+                {
+                    if (
+                        MovementRules.GetMovementControlOwner(unit) != ownerInstanceId
+                        || unit.GetTransitMovement() != null
+                        || unit
+                            is IManufacturable
+                            {
+                                ManufacturingStatus: not ManufacturingStatus.Complete
+                            }
+                        || (blockaded && unit is Starfighter or Regiment)
+                    )
+                        continue;
+
+                    if (unit is Officer { IsCaptured: true } captive)
+                        (captives ??= new()).Add(captive);
+                    else if (unit is Starfighter fighter)
+                        (fighters ??= new()).Add(fighter);
+                    else
+                        TryAssign(unit);
+                }
+            }
+
+            if (captives != null)
+                foreach (Officer captive in captives)
+                    TryAssign(captive);
+            if (fighters != null)
+            {
+                int space = 0;
+                foreach (CapitalShip receiver in departing)
+                    space += Math.Max(0, receiver.GetExcessStarfighterCapacity());
+                if (space > 0 && fighters.Count > space)
+                {
+                    var officers = departing
+                        .Where(SpaceCombatQueries.IsActiveCapitalShip)
+                        .SelectMany(ship => ship.GetChildren<Officer>())
+                        .Concat(transfers.Select(transfer => transfer.Unit).OfType<Officer>());
+                    var command = SpaceCombatCommands.GetDepartingCommandModifiers(
+                        officers.ToList(),
+                        ownerInstanceId
+                    );
+                    foreach (
+                        Starfighter fighter in fighters.OrderByDescending(fighter =>
+                            SpaceCombatStrengthCalculator.GetProjectedCarriedStarfighterCombatValue(
+                                fighter,
+                                _game.Config.Combat.SpaceCombat,
+                                command
+                            )
+                        )
+                    )
+                        TryAssign(fighter);
+                }
+                else if (space > 0)
+                    foreach (Starfighter fighter in fighters)
+                        TryAssign(fighter);
+            }
+            return transfers;
+
+            // Captives can only board a ship that has already accepted their escort.
+            void TryAssign(IMovable unit)
+            {
+                foreach (CapitalShip receiver in departing)
+                {
+                    planned.TryGetValue(receiver, out List<ISceneNode> passengers);
+                    if (
+                        unit is Officer { IsCaptured: true } captive
+                        && (
+                            passengers == null
+                            || !MovementRules.HasEscortForCapturedOfficer(captive, passengers)
+                        )
+                    )
+                        continue;
+
+                    if (
+                        !receiver.CanAcceptChild(
+                            unit,
+                            passengers ?? (IReadOnlyCollection<ISceneNode>)Array.Empty<ISceneNode>()
+                        )
+                    )
+                        continue;
+
+                    if (passengers == null)
+                        planned.Add(receiver, passengers = new());
+                    passengers.Add(unit);
+                    transfers.Add((unit, receiver));
+                    return;
+                }
+            }
+        }
+
+        /// <summary>
         /// Attempts to move a complete unit group to the first destination that accepts it.
         /// </summary>
         /// <param name="units">The units that must move together.</param>

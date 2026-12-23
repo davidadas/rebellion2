@@ -241,6 +241,7 @@ namespace Rebellion.Gameplay
             return new UnitOwnershipChangedResult
             {
                 Unit = unit,
+                Location = unit.GetParentOfType<Planet>(),
                 PreviousOwner = previousOwner,
                 NewOwner = newOwner,
                 Tick = _game.CurrentTick,
@@ -540,6 +541,7 @@ namespace Rebellion.Gameplay
                     .Distinct()
                     .ToList(),
                 BlockadedFactionInstanceIDs = blockadedFactionInstanceIDs,
+                HeadquartersAtChange = HeadquartersQueries.GetHeadquartersAtChange(planet),
             };
         }
 

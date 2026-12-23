@@ -2,12 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Rebellion.Game;
+using Rebellion.Game.Combat;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Results;
-using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.SceneGraph;
+using Rebellion.Tactical;
 
 namespace Rebellion.Gameplay
 {
@@ -144,20 +145,15 @@ namespace Rebellion.Gameplay
             // Leave Fight available if neither side can damage hulls or withdraw.
             if (
                 _game.Metadata?.IsMultiplayer == true
-                && !roster.Units.Any(entry =>
-                    entry.Source switch
-                    {
-                        CapitalShip { CanDestroyPlanets: true } station =>
-                            station.ManufacturingStatus == ManufacturingStatus.Complete,
-                        CapitalShip ship => HasHullDamagingBank(ship.Components),
-                        Starfighter fighter => HasHullDamagingBank(fighter.Components),
-                        _ => false,
-                    }
+                && !TacticalCombatFireControl.CanDamageHulls(
+                    roster.Units.Select(entry => (entry.Source, entry.Side))
                 )
             )
             {
-                PendingCombatResult pending = BuildPendingCombatResult(decision);
-                if (!pending.AttackerCanRetreat && !pending.DefenderCanRetreat)
+                if (
+                    !CanRetreatTactically(roster, roster.Attacker, roster.Defender)
+                    && !CanRetreatTactically(roster, roster.Defender, roster.Attacker)
+                )
                 {
                     roster = null;
                     return false;
@@ -167,18 +163,38 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Checks for an operational weapon bank able to damage a hull.
+        /// Checks whether the deployed side can move a surviving unit to a strategic fallback.
         /// </summary>
-        /// <param name="components">The participant's installed equipment.</param>
-        /// <returns>Whether any operational bank delivers positive hull damage.</returns>
-        private static bool HasHullDamagingBank(ShipComponentCollection components) =>
-            components
-                .EnumerateWeaponBanks()
-                .Any(pair =>
-                    pair.Bank.WeaponType
-                        is not (HardpointWeaponType.None or HardpointWeaponType.IonCannon)
-                    && pair.Bank.VolleyDamage > 0
-                );
+        /// <param name="roster">The units admitted to the encounter.</param>
+        /// <param name="side">The force considering withdrawal.</param>
+        /// <param name="opponents">The force that can block withdrawal.</param>
+        /// <returns>True when a tactical departure has a legal campaign destination.</returns>
+        private bool CanRetreatTactically(
+            TacticalCombatFactory.EncounterRoster roster,
+            TacticalCombatFactory.EncounterSide side,
+            TacticalCombatFactory.EncounterSide opponents
+        )
+        {
+            if (IsRetreatBlockedByGravityWell(roster.Planet, opponents.Fleets))
+                return false;
+
+            var eligible = roster
+                .Units.Where(entry =>
+                    entry.Side == side.Side
+                    && (
+                        entry.Source is not CapitalShip ship
+                        || TacticalCombatDamage.GetDamage(ship, TacticalShipSystem.Engines) < 4
+                    )
+                )
+                .Select(entry => (ISceneNode)entry.Source)
+                .ToHashSet();
+            return GetWithdrawalPlan(
+                side.Fleets,
+                roster.Planet,
+                side.OwnerID,
+                eligible
+            ).CanWithdraw;
+        }
 
         /// <summary>
         /// Builds the result that pauses a player-involved encounter.
@@ -618,7 +634,7 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="ship">Capital ship to inspect.</param>
         /// <returns>True when the ship is complete, stationary, and has remaining hull.</returns>
-        private static bool IsActiveCapitalShip(CapitalShip ship)
+        internal static bool IsActiveCapitalShip(CapitalShip ship)
         {
             return ship.ManufacturingStatus == ManufacturingStatus.Complete
                 && ship.Movement == null

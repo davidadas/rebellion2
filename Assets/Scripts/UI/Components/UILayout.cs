@@ -77,6 +77,30 @@ public static class UILayout
     }
 
     /// <summary>
+    /// Places a tab relative to its prefab slot and restores each unconfigured dimension.
+    /// </summary>
+    /// <param name="target">The tab's image and hit area.</param>
+    /// <param name="slot">The original rectangle for this tab.</param>
+    /// <param name="offset">The configured offset from the slot.</param>
+    /// <param name="size">The configured dimensions in source units.</param>
+    /// <returns>The displayed tab rectangle.</returns>
+    internal static RectInt ApplyTabSlot(
+        RectTransform target,
+        RectInt slot,
+        Vector2Int offset,
+        Vector2Int size
+    )
+    {
+        slot.position += offset;
+        if (size.x > 0)
+            slot.width = size.x;
+        if (size.y > 0)
+            slot.height = size.y;
+        SetSourceRect(target, slot.x, slot.y, slot.width, slot.height);
+        return slot;
+    }
+
+    /// <summary>
     /// Applies an optional source rectangle and restores the authored bounds when it is unset.
     /// </summary>
     /// <param name="target">The region being laid out.</param>
@@ -149,7 +173,7 @@ public static class UILayout
     }
 
     /// <summary>
-    /// Offsets an image from its authored position without changing its size or anchors.
+    /// Applies an artwork offset and optional dimensions using the authored anchors.
     /// </summary>
     /// <param name="image">The visual to position, when present.</param>
     /// <param name="offset">The optional displacement in source coordinates.</param>
@@ -166,6 +190,7 @@ public static class UILayout
         if (!defaults.TryGetValue(rect, out Vector2 original))
             defaults.Add(rect, original = rect.anchoredPosition);
         rect.anchoredPosition = original + new Vector2(offset?.X ?? 0, -(offset?.Y ?? 0));
+        ApplyPointSize(rect, offset);
     }
 
     /// <summary>
@@ -697,6 +722,7 @@ public static class UILayout
         rect.anchoredPosition = new Vector2(x, -y);
         rect.sizeDelta = new Vector2(width, height);
         rect.localScale = Vector3.one;
+        InterfaceLayerBinding.RecordSourceLayout(rect);
     }
 
     /// <summary>
@@ -712,6 +738,7 @@ public static class UILayout
         rect.pivot = new Vector2(0f, 1f);
         rect.anchoredPosition = new Vector2(x, -y);
         rect.localScale = Vector3.one;
+        InterfaceLayerBinding.RecordSourceLayout(rect, resized: false);
     }
 
     /// <summary>
@@ -727,6 +754,7 @@ public static class UILayout
         target.anchoredPosition = source.anchoredPosition;
         target.sizeDelta = source.sizeDelta;
         target.localScale = Vector3.one;
+        InterfaceLayerBinding.RecordSourceLayout(target);
     }
 
     /// <summary>
@@ -740,6 +768,7 @@ public static class UILayout
         rect.offsetMin = Vector2.zero;
         rect.offsetMax = Vector2.zero;
         rect.localScale = Vector3.one;
+        InterfaceLayerBinding.RecordSourceLayout(rect);
     }
 
     /// <summary>
@@ -763,6 +792,7 @@ public static class UILayout
         rect.offsetMin = new Vector2(left, -top - height);
         rect.offsetMax = new Vector2(-right, -top);
         rect.localScale = Vector3.one;
+        InterfaceLayerBinding.RecordSourceLayout(rect);
     }
 
     /// <summary>
@@ -786,6 +816,7 @@ public static class UILayout
         rect.offsetMin = new Vector2(left, bottom);
         rect.offsetMax = new Vector2(-right, bottom + height);
         rect.localScale = Vector3.one;
+        InterfaceLayerBinding.RecordSourceLayout(rect);
     }
 
     /// <summary>
@@ -809,6 +840,7 @@ public static class UILayout
         rect.offsetMin = new Vector2(left, bottom);
         rect.offsetMax = new Vector2(left + width, -top);
         rect.localScale = Vector3.one;
+        InterfaceLayerBinding.RecordSourceLayout(rect);
     }
 
     /// <summary>
@@ -832,6 +864,7 @@ public static class UILayout
         rect.offsetMin = new Vector2(-right - width, bottom);
         rect.offsetMax = new Vector2(-right, -top);
         rect.localScale = Vector3.one;
+        InterfaceLayerBinding.RecordSourceLayout(rect);
     }
 
     /// <summary>
@@ -856,6 +889,7 @@ public static class UILayout
         rect.anchoredPosition = new Vector2(-right, -top);
         rect.sizeDelta = new Vector2(width, height);
         rect.localScale = Vector3.one;
+        InterfaceLayerBinding.RecordSourceLayout(rect);
     }
 
     /// <summary>
@@ -1204,5 +1238,28 @@ public static class UILayout
             TextAnchor.LowerLeft => TextAlignmentOptions.BottomLeft,
             _ => TextAlignmentOptions.TopLeft,
         };
+    }
+
+    /// <summary>
+    /// Fits a row and its label to the viewport while retaining the prefab's text margins.
+    /// </summary>
+    /// <param name="row">The row receiving pointer events.</param>
+    /// <param name="label">The text whose right edge follows the row.</param>
+    /// <param name="width">The available viewport width.</param>
+    /// <param name="rightInset">The original right margin retained across resizes.</param>
+    internal static void FitRowWidth(
+        RectTransform row,
+        RectTransform label,
+        float width,
+        ref float? rightInset
+    )
+    {
+        RectInt rect = GetSourceRect(label);
+        rightInset ??= row.rect.width - rect.xMax;
+        row.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, Mathf.Max(1f, width));
+        label.SetSizeWithCurrentAnchors(
+            RectTransform.Axis.Horizontal,
+            Mathf.Max(1f, width - rect.x - rightInset.Value)
+        );
     }
 }

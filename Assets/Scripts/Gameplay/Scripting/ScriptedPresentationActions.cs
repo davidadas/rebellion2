@@ -135,9 +135,28 @@ namespace Rebellion.Gameplay.Scripting
                     action.RelatedSubjectInstanceID,
                     includeDisabled: true
                 );
-            string recipientID = !string.IsNullOrWhiteSpace(action.RecipientFactionBinding)
-                ? context.Evaluation?.GetBindingReference<string>(action.RecipientFactionBinding)
-                : action.RecipientFactionInstanceID;
+            string recipientID = action.RecipientFactionInstanceID;
+            if (!string.IsNullOrWhiteSpace(action.RecipientFactionBinding))
+            {
+                if (
+                    context.Evaluation == null
+                    || !context.Evaluation.TryGetBindingReference(
+                        action.RecipientFactionBinding,
+                        out object boundRecipient
+                    )
+                )
+                    throw new InvalidOperationException(
+                        $"SendMessage could not resolve recipient binding '{action.RecipientFactionBinding}'."
+                    );
+
+                // A neutralization can have a defender without an attacking faction.
+                if (boundRecipient == null)
+                    return;
+
+                recipientID = boundRecipient is Faction faction
+                    ? faction.InstanceID
+                    : boundRecipient as string;
+            }
             if (string.IsNullOrWhiteSpace(recipientID))
                 throw new InvalidOperationException(
                     "SendMessage requires a recipient faction instance ID or binding."

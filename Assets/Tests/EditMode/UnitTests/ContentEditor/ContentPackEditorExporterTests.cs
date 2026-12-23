@@ -254,6 +254,29 @@ namespace Rebellion.Tests.ContentEditor
         }
 
         [Test]
+        public async Task ValidateWorkingCopyAsync_ReopenedInvalidExitAnimation_ReportsGridAsync()
+        {
+            using ContentPackEditorProject project = CreateLoadableProject();
+            WriteTestPng(Path.Combine(project.PackRootPath, "Assets", "exit.png"), 128, 128);
+            SetExitLayout(project, new XElement("AnimationImagePath", "Pack/Assets/exit"));
+            ContentPackEditorStorage.Save(project);
+            using ContentPackEditorProject reopened = ContentPackEditorStorage.OpenFolder(
+                contentRoot,
+                project.PackRootPath
+            );
+
+            var error = await ExpectFailureAsync<ArgumentException>(() =>
+                ContentPackEditorExporter.ValidateWorkingCopyAsync(
+                    reopened,
+                    null,
+                    CancellationToken.None
+                )
+            );
+
+            StringAssert.Contains("6 columns and 5 rows", error.Message);
+        }
+
+        [Test]
         public async Task ValidateWorkingCopyAsync_LocalMedia_ReadsReferencedMediaFromTheProjectAsync()
         {
             using ContentPackEditorProject project = CreateLoadableProject();

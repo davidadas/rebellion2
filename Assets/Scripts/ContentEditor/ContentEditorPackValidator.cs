@@ -248,7 +248,9 @@ internal static class ContentEditorPackValidator
             yield return ContentPackLoader.OpenFolder(
                 project.ContentRootPath,
                 project.ProjectRootPath,
-                scenario
+                scenario,
+                project.Definition.ID,
+                project.Definition.Version
             );
     }
 
@@ -326,6 +328,16 @@ internal static class ContentEditorPackValidator
                 try
                 {
                     project.ValidateFieldValues(field, field.Values, resolver, factions, traits);
+                    if (
+                        field.IsExitAnimation
+                        && !string.IsNullOrWhiteSpace(field.Value)
+                        && !string.IsNullOrWhiteSpace(
+                            field.Container.Element(nameof(MainMenuControlLayout.ImagePath))?.Value
+                        )
+                    )
+                        throw new ArgumentException(
+                            "Choose either a static image or an animation sheet for the exit control."
+                        );
                 }
                 catch (ArgumentException exception)
                 {

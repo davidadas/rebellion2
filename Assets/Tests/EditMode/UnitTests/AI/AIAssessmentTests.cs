@@ -48,6 +48,36 @@ namespace Rebellion.Tests.AI
             Assert.IsTrue(empire.IsAvailableMissionParticipant(reserved));
         }
 
+        [Test]
+        public void BeginExecution_SlowerReinforcement_UsesLiveFleetTravelRating()
+        {
+            GameRoot game = AITestSceneBuilder.CreateFleetPlanningGame(out Faction empire, out _);
+            PlanetSector sector = AITestSceneBuilder.AddSector(game, "sector");
+            Planet planet = AITestSceneBuilder.AddPlanet(game, sector, "planet", empire.InstanceID);
+            Fleet fleet = new() { InstanceID = "fleet", OwnerInstanceID = empire.InstanceID };
+            game.AttachNode(fleet, planet);
+            game.AttachNode(
+                AITestSceneBuilder.CreateCapitalShip("first", empire.InstanceID),
+                fleet
+            );
+            var context = AITestSceneBuilder.CreateContext(game, empire);
+            context.Assessment.BeginPlanning();
+            Assert.AreEqual(
+                1,
+                context.Assessment.GetFleetTravelRating(fleet, context.MovementQueries)
+            );
+
+            context.Assessment.BeginExecution();
+            CapitalShip slow = AITestSceneBuilder.CreateCapitalShip("slow", empire.InstanceID);
+            slow.Hyperdrive = 120;
+            game.AttachNode(slow, fleet);
+
+            Assert.AreEqual(
+                120,
+                context.Assessment.GetFleetTravelRating(fleet, context.MovementQueries)
+            );
+        }
+
         [TestCase(nameof(AIAssessment.GetReadyFleetCombatValueAgainstCapitalShips))]
         [TestCase(nameof(AIAssessment.GetProjectedFleetCombatValueAgainstCapitalShips))]
         [TestCase(nameof(AIAssessment.GetReadyFleetRegimentCount))]

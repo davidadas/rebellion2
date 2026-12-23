@@ -25,6 +25,7 @@ using Rebellion.Generation;
 using Rebellion.Multiplayer;
 using Rebellion.SceneGraph;
 using Rebellion.Util.DependencyInjection;
+using Rebellion.Util.Random;
 using Rebellion.Util.Serialization;
 
 namespace Rebellion.Tests.Gameplay
@@ -863,10 +864,14 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(_game.CurrentTick + 1, trainer.NextForceDiscoveryTick);
         }
 
-        [TestCase(false)]
-        [TestCase(true)]
+        [TestCase(false, false, false)]
+        [TestCase(true, false, false)]
+        [TestCase(false, true, false)]
+        [TestCase(false, true, true)]
         public void ProcessResults_PlanetDestructionDestroysHeadquarters_PublishesLossAndVictory(
-            bool mobileHeadquarters
+            bool mobileHeadquarters,
+            bool neutral,
+            bool selfDestruct
         )
         {
             Faction attacker = new Faction { InstanceID = "attacker" };
@@ -901,35 +906,26 @@ namespace Rebellion.Tests.Gameplay
                 _game.AttachNode(headquarters, _planet);
                 _faction.HeadquartersUnitInstanceID = headquarters.InstanceID;
             }
-            Fleet fleet = EntityFactory.CreateFleet("destroyer-fleet", attacker.InstanceID);
-            _game.AttachNode(fleet, _planet);
-            _game.AttachNode(
-                new CapitalShip
-                {
-                    InstanceID = "destroyer",
-                    OwnerInstanceID = attacker.InstanceID,
-                    CanDestroyPlanets = true,
-                    CurrentHullStrength = 100,
-                    MaxHullStrength = 100,
-                    ManufacturingStatus = ManufacturingStatus.Complete,
-                },
-                fleet
-            );
+            if (neutral)
+            {
+                PlanetaryControlCommands control = _session.GetService<PlanetaryControlCommands>();
+                _session.Pipeline.ProcessImmediate(new[] { control.ClearPlanetOwnership(_planet) });
+            }
+            Faction destroyer = selfDestruct ? _faction : attacker;
             HeadquartersLostResult loss = null;
             VictoryResult victory = null;
             _session.Pipeline.HeadquartersLost += result => loss = result;
             _session.Pipeline.VictoryDeclared += result => victory = result;
 
-            BombardmentResult bombardment = _session
-                .GetService<BombardmentCommands>()
-                .TryExecute(new[] { fleet }, _planet, BombardmentType.DestroyPlanet);
+            BombardmentResult bombardment = DestroyPlanet(_planet, destroyer);
 
             Assert.IsTrue(bombardment.PlanetDestroyed);
+            Assert.IsTrue(bombardment.HeadquartersDestroyed);
             Assert.IsInstanceOf<HeadquartersDestroyedResult>(loss);
             Assert.IsEmpty(bombardment.Events.OfType<HeadquartersLostResult>());
             Assert.AreSame(headquarters, ((HeadquartersDestroyedResult)loss).Headquarters);
             Assert.AreSame(_faction, loss.Defender);
-            Assert.AreSame(attacker, loss.Attacker);
+            Assert.AreSame(destroyer, loss.Attacker);
             Assert.AreSame(attacker, victory.Winner);
             CollectionAssert.AreEqual(new[] { _faction }, victory.DefeatedFactions);
             Assert.IsNull(_faction.HQInstanceID);
@@ -943,6 +939,105 @@ namespace Rebellion.Tests.Gameplay
                 Assert.IsFalse(snapshot.IsColonized);
                 Assert.IsNull(snapshot.OwnerInstanceID);
             }
+        }
+
+        [Test]
+        public void Tick_PlacedMobileHeadquarters_ReportsLossAtNewLocation()
+        {
+            (Faction attacker, Building headquarters) = ConfigureMobileHeadquartersVictory();
+            Planet destination = CreatePlanet("destination", _faction.InstanceID, 100);
+            destination.SetPopularSupport(_faction.InstanceID, 100);
+            _game.AttachNode(destination, _planet.GetParent());
+            GameEvent placement = ScheduleAction(
+                "PLACE_HQ",
+                new PlaceUnitsAction
+                {
+                    UnitInstanceID = headquarters.InstanceID,
+                    DestinationInstanceID = destination.InstanceID,
+                }
+            );
+            GameEvent reaction = HeadquartersLossEvent(
+                destination,
+                HeadquartersLossOutcome.Destroyed,
+                attacker: attacker
+            );
+            _session.GameEventCommands.InstallDefinitions(new[] { placement, reaction });
+            _session.Tick.ProcessTick();
+
+            Assert.AreSame(destination, headquarters.GetParent());
+            Assert.IsFalse(_planet.IsHeadquarters);
+            Assert.IsTrue(destination.IsHeadquarters);
+            Assert.AreEqual(destination.InstanceID, _faction.HQInstanceID);
+            Assert.IsTrue(DestroyPlanet(destination, attacker).HeadquartersDestroyed);
+            Assert.AreEqual(1, _game.EventRuntime.GetState(reaction.InstanceID).ActivationCount);
+        }
+
+        [Test]
+        public void ProcessResults_ReclaimedCapitalWithMobileHeadquarters_RemainsAnObjective()
+        {
+            (Faction empire, Building hq) = ConfigureMobileHeadquartersVictory();
+            _game.Summary.VictoryCondition = GameVictoryCondition.Conquest;
+            empire.Settings.ConquestOfficerInstanceIDs.Add("leader");
+            _faction.Settings.ConquestOfficerInstanceIDs.Add("hero");
+            Planet capital = _game.GetSceneNodeByInstanceID<Planet>(empire.HQInstanceID);
+            capital.EnergyCapacity = 2;
+            capital.PositionX = 100;
+            capital.SetPopularSupport(_faction.InstanceID, 100);
+            Planet refuge = CreatePlanet("refuge", empire.InstanceID, 75);
+            refuge.SetPopularSupport(empire.InstanceID, 100);
+            _game.AttachNode(refuge, _planet.GetParent());
+            Officer leader = EntityFactory.CreateOfficer("leader", empire.InstanceID);
+            _game.AttachNode(leader, refuge);
+            _game.AttachNode(EntityFactory.CreateOfficer("hero", _faction.InstanceID), _planet);
+            PlanetaryControlCommands control = _session.GetService<PlanetaryControlCommands>();
+            _session.Pipeline.ProcessImmediate(new[] { control.TransferPlanet(capital, _faction) });
+            GameEvent placement = ScheduleAction(
+                "PLACE_HQ",
+                new PlaceUnitsAction
+                {
+                    UnitInstanceID = hq.InstanceID,
+                    DestinationInstanceID = capital.InstanceID,
+                }
+            );
+            _session.GameEventCommands.InstallDefinitions(new[] { placement });
+            _session.Tick.ProcessTick();
+            Assert.AreEqual(capital.InstanceID, _faction.HQInstanceID);
+            VictoryResult victory = null;
+            _session.Pipeline.VictoryDeclared += result => victory = result;
+
+            _session.Pipeline.ProcessImmediate(new[] { control.TransferPlanet(capital, empire) });
+
+            Assert.IsTrue(_faction.HasLostHeadquarters);
+            Assert.IsTrue(capital.IsHeadquarters);
+            Assert.IsFalse(empire.HasLostHeadquarters);
+            Assert.IsTrue(DestroyPlanet(capital, _faction).HeadquartersDestroyed);
+            Assert.IsTrue(empire.HasLostHeadquarters);
+            Assert.IsNull(victory);
+            Assert.IsTrue(
+                _session.GetService<CaptiveCommands>().TryCaptureOfficer(leader, _faction)
+            );
+            Assert.AreSame(_faction, victory?.Winner);
+        }
+
+        [Test]
+        public void ProcessResults_PlanetDestroyed_DisabledMobileHeadquartersIsLost()
+        {
+            (Faction attacker, Building headquarters) = ConfigureMobileHeadquartersVictory();
+            headquarters.IsEnabled = false;
+            HeadquartersLostResult loss = null;
+            _session.Pipeline.HeadquartersLost += result => loss = result;
+
+            BombardmentResult bombardment = DestroyPlanet(_planet, attacker);
+
+            CollectionAssert.Contains(bombardment.DestroyedBuildings, headquarters);
+            Assert.AreSame(headquarters, ((HeadquartersDestroyedResult)loss).Headquarters);
+            Assert.IsTrue(_faction.HasLostHeadquarters);
+            Assert.IsNull(
+                _game.GetSceneNodeByInstanceID<Building>(
+                    headquarters.InstanceID,
+                    includeDisabled: true
+                )
+            );
         }
 
         [Test]
@@ -995,8 +1090,59 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreSame(attacker, victory.Winner);
         }
 
-        [Test]
-        public void ProcessResults_FixedHeadquartersNeutralized_DeclaresVictory()
+        [TestCase(BombardmentType.Military, 6)]
+        [TestCase(BombardmentType.General, 14)]
+        public void ProcessResults_BombardedMobileHeadquarters_TriggersOneLossAndVictory(
+            BombardmentType type,
+            int seed
+        )
+        {
+            (Faction attacker, Building headquarters) = ConfigureMobileHeadquartersVictory();
+            _faction.Settings.Headquarters.IsBombardable = true;
+            Fleet fleet = CreateCombatFleet(
+                _game,
+                "bombardment",
+                attacker.InstanceID,
+                _planet,
+                100,
+                0
+            );
+            fleet.GetChildren<CapitalShip>().Single().Bombardment = 1;
+            // Keep the first seeded roll for bombardment when the session initializes.
+            attacker.ResearchState.NextRefreshTick = 1;
+            _game.Random = new SystemRandomProvider(seed);
+            _session.Dispose();
+            _session = new GameSession(_game, TestGameData.Create(_game.Config));
+            GameEvent reaction = HeadquartersLossEvent(
+                _planet,
+                HeadquartersLossOutcome.Destroyed,
+                attacker: attacker
+            );
+            _session.GameEventCommands.InstallDefinitions(new[] { reaction });
+            List<HeadquartersLostResult> losses = new();
+            _session.Pipeline.HeadquartersLost += losses.Add;
+            VictoryResult victory = null;
+            _session.Pipeline.VictoryDeclared += result => victory = result;
+
+            BombardmentResult bombardment = _session
+                .GetService<BombardmentCommands>()
+                .TryExecute(new[] { fleet }, _planet, type);
+
+            Assert.IsTrue(bombardment.HeadquartersDestroyed);
+            CollectionAssert.AreEqual(new[] { headquarters }, bombardment.DestroyedBuildings);
+            Assert.IsNull(_game.GetSceneNodeByInstanceID<Building>(headquarters.InstanceID));
+            Assert.IsFalse(_planet.IsHeadquarters);
+            Assert.AreSame(
+                headquarters,
+                ((HeadquartersDestroyedResult)losses.Single()).Headquarters
+            );
+            Assert.AreSame(attacker, victory?.Winner);
+            Assert.AreEqual(1, _game.EventRuntime.GetState(reaction.InstanceID).ActivationCount);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ProcessResults_NeutralFixedHeadquarters_OnlyEnemyCaptureWins(bool reclaimed)
         {
             _game.Summary.VictoryCondition = GameVictoryCondition.Headquarters;
             _faction.Settings.Headquarters = new HeadquartersSettings();
@@ -1013,20 +1159,49 @@ namespace Rebellion.Tests.Gameplay
             };
             _game.AttachNode(opponentHeadquarters, _planet.GetParent());
             opponent.HQInstanceID = opponentHeadquarters.InstanceID;
-            HeadquartersLostResult loss = null;
+            GameEvent neutralized = HeadquartersLossEvent(
+                _planet,
+                HeadquartersLossOutcome.Neutralized
+            );
+            GameEvent captured = HeadquartersLossEvent(
+                _planet,
+                HeadquartersLossOutcome.Captured,
+                "CAPTURE",
+                opponent
+            );
+            captured.InstanceID = "HQ_CAPTURED";
+            _session.GameEventCommands.InstallDefinitions(new[] { neutralized, captured });
+            List<HeadquartersLostResult> losses = new();
             VictoryResult victory = null;
-            _session.Pipeline.HeadquartersLost += result => loss = result;
+            _session.Pipeline.HeadquartersLost += losses.Add;
             _session.Pipeline.VictoryDeclared += result => victory = result;
-            PlanetOwnershipChangedResult ownership = _session
-                .GetService<PlanetaryControlCommands>()
-                .ClearPlanetOwnership(_planet);
+            PlanetaryControlCommands control = _session.GetService<PlanetaryControlCommands>();
 
-            _session.Pipeline.ProcessImmediate(new[] { ownership });
+            _session.Pipeline.ProcessImmediate(new[] { control.ClearPlanetOwnership(_planet) });
 
-            Assert.IsInstanceOf<HeadquartersNeutralizedResult>(loss);
-            Assert.AreSame(_faction, loss.Defender);
-            Assert.IsNull(loss.Attacker);
-            Assert.AreSame(opponent, victory.Winner);
+            Assert.IsInstanceOf<HeadquartersNeutralizedResult>(losses.Single());
+            Assert.AreSame(_faction, losses[0].Defender);
+            Assert.IsNull(losses[0].Attacker);
+            Assert.AreEqual(1, _game.EventRuntime.GetState(neutralized.InstanceID).ActivationCount);
+            Assert.IsNull(victory);
+            Assert.AreEqual(_planet.InstanceID, _faction.HQInstanceID);
+            Assert.IsFalse(_faction.HasLostHeadquarters);
+
+            PlanetOwnershipChangedResult change = control.TransferPlanet(
+                _planet,
+                reclaimed ? _faction : opponent
+            );
+            change.SourceEventInstanceID = "CAPTURE";
+            _session.Pipeline.ProcessImmediate(new[] { change });
+
+            Assert.AreEqual(reclaimed, _planet.IsHeadquarters);
+            Assert.AreEqual(!reclaimed, _faction.HasLostHeadquarters);
+            Assert.AreEqual(reclaimed ? 1 : 2, losses.Count);
+            Assert.AreEqual(
+                reclaimed ? 0 : 1,
+                _game.EventRuntime.GetState(captured.InstanceID).ActivationCount
+            );
+            Assert.AreSame(reclaimed ? null : opponent, victory?.Winner);
         }
 
         [Test]
@@ -1057,6 +1232,499 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsInstanceOf<HeadquartersDestroyedResult>(loss);
             Assert.AreSame(attacker, loss.Attacker);
             Assert.AreSame(attacker, victory.Winner);
+        }
+
+        [TestCase(true, true, HeadquartersLossOutcome.Destroyed)]
+        [TestCase(false, false, HeadquartersLossOutcome.Destroyed)]
+        [TestCase(false, true, HeadquartersLossOutcome.Captured)]
+        public void Tick_HeadquartersLostOnArrival_TriggersForSendingEvent(
+            bool blockaded,
+            bool canTransfer,
+            HeadquartersLossOutcome expectedOutcome
+        )
+        {
+            (Faction attacker, Building headquarters) = ConfigureMobileHeadquartersVictory();
+            Planet destination = CreatePlanet("destination", _faction.InstanceID, 100);
+            destination.SetPopularSupport(_faction.InstanceID, 100);
+            _game.AttachNode(destination, _planet.GetParent());
+            headquarters.ManufacturingFactionInstanceIDs = new List<string> { _faction.InstanceID };
+            if (canTransfer)
+                headquarters.ManufacturingFactionInstanceIDs.Add(attacker.InstanceID);
+
+            GameEvent send = ScheduleAction(
+                "MOVE_HQ",
+                new SendUnitsAction
+                {
+                    UnitInstanceID = headquarters.InstanceID,
+                    DestinationInstanceID = destination.InstanceID,
+                }
+            );
+            GameEvent reaction = HeadquartersLossEvent(
+                destination,
+                expectedOutcome,
+                send.InstanceID,
+                attacker
+            );
+            _session.GameEventCommands.InstallDefinitions(new[] { send, reaction });
+            _session.Tick.ProcessTick();
+            Assert.AreEqual(send.InstanceID, headquarters.Movement?.SourceEventInstanceID);
+
+            // The journey is complete when control changes. There is no time to divert.
+            TestMovement.AdvanceTo(headquarters.Movement, headquarters.Movement.TransitTicks);
+            if (blockaded)
+                CreateCombatFleet(_game, "blockade", attacker.InstanceID, destination, 100, 0);
+            else
+            {
+                PlanetOwnershipChangedResult change = _session
+                    .GetService<PlanetaryControlCommands>()
+                    .TransferPlanet(destination, attacker);
+                _session.Pipeline.ProcessImmediate(new[] { change });
+            }
+
+            _session.Tick.ProcessTick();
+
+            Assert.IsTrue(_faction.HasLostHeadquarters);
+            Assert.AreEqual(1, _game.EventRuntime.GetState(reaction.InstanceID).ActivationCount);
+        }
+
+        [Test]
+        public void Tick_HeadquartersSentAfterRecapture_IgnoresEarlierTransfer()
+        {
+            (Faction attacker, Building hq) = ConfigureMobileHeadquartersVictory();
+            Planet destination = CreatePlanet("destination", _faction.InstanceID, 100);
+            destination.SetPopularSupport(_faction.InstanceID, 100);
+            _game.AttachNode(destination, _planet.GetParent());
+            GameEvent orders = ScheduleAction("ORDERS", Transfer(destination, attacker));
+            orders.Actions.Add(Transfer(destination, _faction));
+            orders.Actions.Add(
+                new SendUnitsAction
+                {
+                    UnitInstanceID = hq.InstanceID,
+                    DestinationInstanceID = destination.InstanceID,
+                }
+            );
+            orders.Actions.Add(Transfer(_planet, attacker));
+            _session.GameEventCommands.InstallDefinitions(new[] { orders });
+            List<VictoryResult> victories = new();
+            _session.Pipeline.VictoryDeclared += victories.Add;
+
+            _session.Tick.ProcessTick();
+
+            Assert.AreSame(destination, hq.GetParent());
+            Assert.IsNull(hq.Movement.NextLeg);
+            TestMovement.AdvanceTo(hq.Movement, hq.Movement.TransitTicks);
+            _session.Tick.ProcessTick();
+            Assert.AreEqual(destination.InstanceID, _faction.HQInstanceID);
+            Assert.IsFalse(_faction.HasLostHeadquarters);
+            Assert.IsEmpty(victories);
+
+            static ChangeOwnerAction Transfer(Planet planet, Faction owner) =>
+                new()
+                {
+                    FactionInstanceID = owner.InstanceID,
+                    Planets = { new SelectPlanets { InstanceID = planet.InstanceID } },
+                };
+        }
+
+        [Test]
+        public void Tick_PlayerRelocationCutOffByScript_IdentifiesCaptureEvent()
+        {
+            (Faction attacker, Building hq) = ConfigureMobileHeadquartersVictory();
+            Planet destination = CreatePlanet("destination", _faction.InstanceID, 100);
+            destination.SetPopularSupport(_faction.InstanceID, 100);
+            _game.AttachNode(destination, _planet.GetParent());
+            Assert.IsTrue(_session.GetService<HeadquartersCommands>().TryRelocate(hq, destination));
+            GameEvent capture = ScheduleAction(
+                "CAPTURE",
+                new ChangeOwnerAction
+                {
+                    FactionInstanceID = attacker.InstanceID,
+                    Planets =
+                    {
+                        new SelectPlanets { InstanceID = _planet.InstanceID },
+                        new SelectPlanets { InstanceID = destination.InstanceID },
+                    },
+                }
+            );
+            GameEvent reaction = HeadquartersLossEvent(
+                destination,
+                HeadquartersLossOutcome.Destroyed,
+                capture.InstanceID,
+                attacker
+            );
+            _session.GameEventCommands.InstallDefinitions(new[] { capture, reaction });
+
+            _session.Tick.ProcessTick();
+
+            Assert.IsTrue(_faction.HasLostHeadquarters);
+            Assert.AreEqual(1, _game.EventRuntime.GetState(reaction.InstanceID).ActivationCount);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void Tick_ScriptedBlockadeCutsOffHeadquarters_UsesSenderOrBlockadeEvent(
+            bool scriptedRelocation
+        )
+        {
+            (Faction attacker, Building hq) = ConfigureMobileHeadquartersVictory();
+            Planet destination = CreatePlanet("destination", _faction.InstanceID, 100);
+            destination.SetPopularSupport(_faction.InstanceID, 100);
+            _game.AttachNode(destination, _planet.GetParent());
+            Planet staging = _game.GetSceneNodeByInstanceID<Planet>(attacker.HQInstanceID);
+            staging.PositionX = 99;
+            Fleet fleet = CreateCombatFleet(
+                _game,
+                "blockade",
+                attacker.InstanceID,
+                staging,
+                100,
+                0
+            );
+            GameEvent blockade = ScheduleAction(
+                "BLOCKADE",
+                new SendUnitsAction
+                {
+                    UnitInstanceID = fleet.InstanceID,
+                    DestinationInstanceID = destination.InstanceID,
+                }
+            );
+            blockade.Schedule.At.Tick = 2;
+            List<GameEvent> events = new() { blockade };
+            if (scriptedRelocation)
+                events.Add(
+                    ScheduleAction(
+                        "MOVE_HQ",
+                        new SendUnitsAction
+                        {
+                            UnitInstanceID = hq.InstanceID,
+                            DestinationInstanceID = destination.InstanceID,
+                        }
+                    )
+                );
+            else
+                Assert.IsTrue(
+                    _session.GetService<HeadquartersCommands>().TryRelocate(hq, destination)
+                );
+
+            GameEvent reaction = HeadquartersLossEvent(
+                destination,
+                HeadquartersLossOutcome.Destroyed,
+                scriptedRelocation ? "MOVE_HQ" : blockade.InstanceID,
+                attacker
+            );
+            events.Add(reaction);
+            _session.GameEventCommands.InstallDefinitions(events);
+            _session.Tick.ProcessTick();
+            Assert.IsNotNull(hq.Movement);
+            _planet.EnergyCapacity = 0;
+            _session.Tick.ProcessTick();
+            Assert.AreEqual(blockade.InstanceID, fleet.Movement?.SourceEventInstanceID);
+
+            _session.Tick.ProcessTick();
+
+            Assert.IsTrue(_faction.HasLostHeadquarters);
+            Assert.AreEqual(1, _game.EventRuntime.GetState(reaction.InstanceID).ActivationCount);
+        }
+
+        [Test]
+        public void Tick_DisabledHeadquartersDivertedByBlockade_ReturnsWhenReactivated()
+        {
+            (Faction attacker, Building hq) = ConfigureMobileHeadquartersVictory();
+            Planet destination = CreatePlanet("destination", _faction.InstanceID, 100);
+            destination.SetPopularSupport(_faction.InstanceID, 100);
+            _game.AttachNode(destination, _planet.GetParent());
+            GameEvent send = ScheduleAction(
+                "MOVE_HQ",
+                new SendUnitsAction
+                {
+                    UnitInstanceID = hq.InstanceID,
+                    DestinationInstanceID = destination.InstanceID,
+                }
+            );
+            send.Actions.Add(
+                new SetNodeStateAction
+                {
+                    InstanceID = hq.InstanceID,
+                    State = SceneNodeState.Inactive,
+                }
+            );
+            GameEvent resume = ScheduleAction(
+                "RESUME",
+                new SetNodeStateAction { InstanceID = hq.InstanceID, State = SceneNodeState.Active }
+            );
+            resume.Schedule.At.Tick = 3;
+            _session.GameEventCommands.InstallDefinitions(new[] { send, resume });
+            _session.Tick.ProcessTick();
+            Planet staging = _game.GetSceneNodeByInstanceID<Planet>(attacker.HQInstanceID);
+            staging.PositionX = 99;
+            Fleet fleet = CreateCombatFleet(
+                _game,
+                "blockade",
+                attacker.InstanceID,
+                staging,
+                100,
+                0
+            );
+            Assert.IsTrue(
+                _session.GetService<MovementCommands>().TryRequestMove(fleet, destination)
+            );
+
+            _session.Tick.ProcessTick();
+
+            Assert.IsFalse(hq.IsEnabled);
+            Assert.AreSame(_planet, hq.GetParent());
+            Assert.AreEqual(send.InstanceID, hq.Movement.SourceEventInstanceID);
+            _session.Tick.ProcessTick();
+            Assert.IsTrue(hq.IsEnabled);
+            hq.Movement.Advance(hq.Movement.TicksRemaining() - 1, _planet.GetPosition());
+            _session.Tick.ProcessTick();
+            Assert.IsTrue(_planet.IsHeadquarters);
+            Assert.IsFalse(_faction.HasLostHeadquarters);
+        }
+
+        [TestCase(typeof(BlockadeChangedResult), true)]
+        [TestCase(typeof(BlockadeChangedResult), false)]
+        [TestCase(typeof(PlanetOwnershipChangedResult), true)]
+        [TestCase(typeof(PlanetOwnershipChangedResult), false)]
+        [TestCase(typeof(BombardmentResult), true)]
+        [TestCase(typeof(BombardmentResult), false)]
+        public void Tick_MobileHeadquartersDestinationLost_DivertsOrReportsSendingEvent(
+            Type cause,
+            bool canReturn
+        )
+        {
+            (Faction attacker, Building headquarters) = ConfigureMobileHeadquartersVictory();
+            Planet destination = CreatePlanet("destination", _faction.InstanceID, 100);
+            destination.SetPopularSupport(_faction.InstanceID, 100);
+            _game.AttachNode(destination, _planet.GetParent());
+            GameEvent send = ScheduleAction(
+                "MOVE_HQ",
+                new SendUnitsAction
+                {
+                    UnitInstanceID = headquarters.InstanceID,
+                    DestinationInstanceID = destination.InstanceID,
+                }
+            );
+            GameEvent reaction = HeadquartersLossEvent(
+                destination,
+                HeadquartersLossOutcome.Destroyed,
+                send.InstanceID,
+                attacker
+            );
+            _session.GameEventCommands.InstallDefinitions(new[] { send, reaction });
+            _session.Tick.ProcessTick();
+            Assert.Greater(headquarters.Movement.TicksRemaining(), 1);
+            Assert.IsFalse(_planet.IsHeadquarters);
+            Assert.IsNull(_faction.HQInstanceID);
+
+            if (!canReturn)
+                _planet.EnergyCapacity = 0;
+
+            if (cause == typeof(BombardmentResult))
+            {
+                Assert.IsTrue(DestroyPlanet(destination, attacker).PlanetDestroyed);
+            }
+            else if (cause == typeof(BlockadeChangedResult))
+            {
+                Planet staging = _game.GetSceneNodeByInstanceID<Planet>(attacker.HQInstanceID);
+                staging.PositionX = 99;
+                Fleet fleet = CreateCombatFleet(
+                    _game,
+                    "blockade",
+                    attacker.InstanceID,
+                    staging,
+                    100,
+                    0
+                );
+                Assert.IsTrue(
+                    _session.GetService<MovementCommands>().TryRequestMove(fleet, destination)
+                );
+                _session.Tick.ProcessTick();
+            }
+            else
+            {
+                PlanetOwnershipChangedResult change = _session
+                    .GetService<PlanetaryControlCommands>()
+                    .TransferPlanet(destination, attacker);
+                _session.Pipeline.ProcessImmediate(new[] { change });
+            }
+
+            if (!canReturn)
+            {
+                Assert.IsNull(_game.GetSceneNodeByInstanceID<Building>(headquarters.InstanceID));
+                Assert.IsTrue(_faction.HasLostHeadquarters);
+                Assert.AreEqual(
+                    1,
+                    _game.EventRuntime.GetState(reaction.InstanceID).ActivationCount
+                );
+                return;
+            }
+
+            Assert.AreSame(_planet, headquarters.GetParent());
+            Assert.AreEqual(send.InstanceID, headquarters.Movement.SourceEventInstanceID);
+            Assert.AreEqual(
+                destination.InstanceID,
+                headquarters.Movement.DestinationPlanetInstanceID
+            );
+            Assert.AreEqual(
+                _planet.InstanceID,
+                headquarters.Movement.NextLeg.DestinationPlanetInstanceID
+            );
+            Assert.IsFalse(_planet.IsHeadquarters);
+            headquarters.Movement.Advance(
+                headquarters.Movement.TicksRemaining() - 1,
+                _planet.GetPosition()
+            );
+            _session.Tick.ProcessTick();
+
+            Assert.IsNull(headquarters.Movement);
+            Assert.IsTrue(_planet.IsHeadquarters);
+            Assert.IsFalse(_faction.HasLostHeadquarters);
+            Assert.AreEqual(0, _game.EventRuntime.GetState(reaction.InstanceID).ActivationCount);
+        }
+
+        [TestCase(90, false, HeadquartersLossOutcome.Captured)]
+        [TestCase(49, false, HeadquartersLossOutcome.Neutralized)]
+        [TestCase(50, false, HeadquartersLossOutcome.Captured)]
+        [TestCase(59, false, HeadquartersLossOutcome.Captured)]
+        [TestCase(90, true, HeadquartersLossOutcome.Neutralized)]
+        public void Tick_ScriptedLastRegimentDeparture_IdentifiesSendingEvent(
+            int opposingSupport,
+            bool neighboringHeadquarters,
+            HeadquartersLossOutcome outcome
+        )
+        {
+            Faction attacker = new() { InstanceID = "attacker" };
+            _game.GetFactions().Add(attacker);
+            Planet headquarters = _planet;
+            if (neighboringHeadquarters)
+            {
+                headquarters = CreatePlanet("headquarters", _faction.InstanceID, 20);
+                headquarters.SetPopularSupport(_faction.InstanceID, 60);
+                headquarters.SetPopularSupport(attacker.InstanceID, 40);
+                _game.AttachNode(headquarters, _planet.GetParent());
+            }
+            _faction.Settings.Headquarters = new HeadquartersSettings();
+            _faction.HQInstanceID = headquarters.InstanceID;
+            headquarters.IsHeadquarters = true;
+            _planet.SetPopularSupport(_faction.InstanceID, 100 - opposingSupport);
+            _planet.SetPopularSupport(attacker.InstanceID, opposingSupport);
+            Regiment guard = CreateRegiment();
+            Planet destination = CreatePlanet("destination", _faction.InstanceID, 100);
+            destination.SetPopularSupport(_faction.InstanceID, 100);
+            _game.AttachNode(destination, _planet.GetParent());
+            GameEvent send = ScheduleAction(
+                "WITHDRAW",
+                new SendUnitsAction
+                {
+                    UnitInstanceID = guard.InstanceID,
+                    DestinationInstanceID = destination.InstanceID,
+                }
+            );
+            GameEvent reaction = HeadquartersLossEvent(headquarters, outcome, send.InstanceID);
+            GameEvent anyLoss = new()
+            {
+                InstanceID = "ANY_LOSS",
+                Triggers = { new HeadquartersLostTrigger() },
+            };
+            _session.GameEventCommands.InstallDefinitions(new[] { send, reaction, anyLoss });
+            List<HeadquartersLostResult> losses = new();
+            _session.Pipeline.HeadquartersLost += losses.Add;
+
+            _session.Tick.ProcessTick();
+
+            Assert.AreEqual(1, losses.Count);
+            Assert.AreEqual(1, _game.EventRuntime.GetState(anyLoss.InstanceID).ActivationCount);
+            Assert.AreEqual(send.InstanceID, guard.Movement?.SourceEventInstanceID);
+            Assert.IsFalse(headquarters.IsHeadquarters);
+            Assert.AreEqual(
+                headquarters.OwnerInstanceID == attacker.InstanceID,
+                _faction.HasLostHeadquarters
+            );
+            Assert.AreEqual(1, _game.EventRuntime.GetState(reaction.InstanceID).ActivationCount);
+        }
+
+        [TestCase(false, HeadquartersLossOutcome.Captured)]
+        [TestCase(true, HeadquartersLossOutcome.Destroyed)]
+        public void Tick_HeadquartersCapturedBeforeCleanup_UsesFirstLoss(
+            bool capturePlanet,
+            HeadquartersLossOutcome outcome
+        )
+        {
+            (Faction attacker, Building headquarters) = ConfigureMobileHeadquartersVictory();
+            ChangeOwnerAction transfer = new() { FactionInstanceID = attacker.InstanceID };
+            if (capturePlanet)
+                transfer.Planets.Add(new SelectPlanets { InstanceID = _planet.InstanceID });
+            else
+                transfer.Units.Add(new SelectBuildings { InstanceID = headquarters.InstanceID });
+            GameEvent capture = ScheduleAction("CAPTURE", transfer);
+            GameEvent cleanup = ScheduleAction(
+                "CLEANUP",
+                new DestroyUnitsAction
+                {
+                    Selectors = { new SelectBuildings { InstanceID = headquarters.InstanceID } },
+                }
+            );
+            GameEvent reaction = HeadquartersLossEvent(
+                _planet,
+                outcome,
+                capture.InstanceID,
+                attacker
+            );
+            _session.GameEventCommands.InstallDefinitions(new[] { capture, cleanup, reaction });
+            List<HeadquartersLostResult> losses = new();
+            _session.Pipeline.HeadquartersLost += losses.Add;
+
+            _session.Tick.ProcessTick();
+
+            Assert.AreEqual(1, _game.EventRuntime.GetState(cleanup.InstanceID).ActivationCount);
+            Assert.AreEqual(capture.InstanceID, losses.Single().SourceEventInstanceID);
+            Assert.AreSame(_planet, losses.Single().Planet);
+            Assert.AreEqual(1, _game.EventRuntime.GetState(reaction.InstanceID).ActivationCount);
+        }
+
+        [Test]
+        public void Tick_InactiveHeadquartersPlanetCaptured_RecordsLossBeforeReload()
+        {
+            (Faction attacker, Building headquarters) = ConfigureMobileHeadquartersVictory();
+            GameEvent disable = ScheduleAction(
+                "DISABLE",
+                new SetNodeStateAction
+                {
+                    InstanceID = headquarters.InstanceID,
+                    State = SceneNodeState.Inactive,
+                }
+            );
+            GameEvent capture = ScheduleAction(
+                "CAPTURE",
+                new ChangeOwnerAction
+                {
+                    FactionInstanceID = attacker.InstanceID,
+                    Planets = { new SelectPlanets { InstanceID = _planet.InstanceID } },
+                }
+            );
+            GameEvent reaction = HeadquartersLossEvent(
+                _planet,
+                HeadquartersLossOutcome.Destroyed,
+                capture.InstanceID,
+                attacker
+            );
+            _session.GameEventCommands.InstallDefinitions(new[] { disable, capture, reaction });
+            VictoryResult victory = null;
+            _session.Pipeline.VictoryDeclared += result => victory = result;
+
+            _session.Tick.ProcessTick();
+
+            Assert.IsTrue(_faction.HasLostHeadquarters);
+            Assert.IsFalse(_planet.IsHeadquarters);
+            Assert.IsNull(
+                _game.GetSceneNodeByInstanceID<Building>(
+                    headquarters.InstanceID,
+                    includeDisabled: true
+                )
+            );
+            Assert.AreSame(attacker, victory?.Winner);
+            Assert.AreEqual(1, _game.EventRuntime.GetState(reaction.InstanceID).ActivationCount);
         }
 
         [Test]
@@ -2739,8 +3407,46 @@ namespace Rebellion.Tests.Gameplay
             );
         }
 
-        [Test]
-        public void CaptiveCommands_LastConquestOfficerCaptured_RaisesVictoryDeclaredImmediately()
+        [TestCase(true, true)]
+        [TestCase(false, true)]
+        [TestCase(true, false)]
+        [TestCase(false, false)]
+        public void ProcessResults_BothHeadquartersLost_ResolvesTieOrKeepsFirstWinner(
+            bool mobileLostFirst,
+            bool sameBatch
+        )
+        {
+            (Faction empire, _) = ConfigureMobileHeadquartersVictory();
+            Planet capital = _game.GetSceneNodeByInstanceID<Planet>(empire.HQInstanceID);
+            PlanetaryControlCommands control = _session.GetService<PlanetaryControlCommands>();
+            List<VictoryResult> victories = new();
+            _session.Pipeline.VictoryDeclared += victories.Add;
+
+            PlanetOwnershipChangedResult first = mobileLostFirst
+                ? control.TransferPlanet(_planet, empire)
+                : control.TransferPlanet(capital, _faction);
+            if (!sameBatch)
+                _session.Pipeline.ProcessImmediate(new[] { first });
+            PlanetOwnershipChangedResult second = mobileLostFirst
+                ? control.TransferPlanet(capital, _faction)
+                : control.TransferPlanet(_planet, empire);
+            _session.Pipeline.ProcessImmediate(
+                sameBatch ? new[] { first, second } : new[] { second }
+            );
+
+            Assert.IsTrue(_faction.HasLostHeadquarters);
+            Assert.IsTrue(empire.HasLostHeadquarters);
+            Assert.AreSame(
+                mobileLostFirst && !sameBatch ? empire : _faction,
+                victories.Single().Winner
+            );
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void CaptiveCommands_LastConquestOfficerCaptured_RaisesVictoryDeclaredImmediately(
+            bool lostOwnHeadquarters
+        )
         {
             GameRoot game = TestGame.Create(TestConfig.Create());
             game.Summary = new GameSummary { VictoryCondition = GameVictoryCondition.Conquest };
@@ -2755,8 +3461,20 @@ namespace Rebellion.Tests.Gameplay
             game.AttachNode(sector, game.Galaxy);
             game.AttachNode(capturePlanet, sector);
             game.AttachNode(custodyPlanet, sector);
-            attacker.HQInstanceID = custodyPlanet.InstanceID;
-            custodyPlanet.IsHeadquarters = true;
+            if (lostOwnHeadquarters)
+            {
+                attacker.HasLostHeadquarters = true;
+                attacker.Settings.ConquestOfficerInstanceIDs.Add("FREE_LEADER");
+                game.AttachNode(
+                    EntityFactory.CreateOfficer("FREE_LEADER", attacker.InstanceID),
+                    custodyPlanet
+                );
+            }
+            else
+            {
+                attacker.HQInstanceID = custodyPlanet.InstanceID;
+                custodyPlanet.IsHeadquarters = true;
+            }
             Officer leader = EntityFactory.CreateOfficer("LEADER", defender.InstanceID);
             game.AttachNode(leader, capturePlanet);
             GameSession manager = TestGameData.CreateSession(game);
@@ -4107,6 +4825,72 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsTrue(command.IsCanceled);
             Assert.AreEqual(0, _planet.EnergyCapacity);
             Assert.IsTrue(_session.CanExecuteCommands);
+        }
+
+        /// <summary>
+        /// Schedules an authored action for the first campaign tick.
+        /// </summary>
+        /// <param name="instanceID">The event ID to match on its results.</param>
+        /// <param name="action">The action to execute.</param>
+        /// <returns>The one-shot event definition.</returns>
+        private static GameEvent ScheduleAction(string instanceID, GameAction action) =>
+            new()
+            {
+                InstanceID = instanceID,
+                Schedule = new GameEventSchedule { At = new AtTick { Tick = 1 } },
+                Actions = { action },
+            };
+
+        /// <summary>
+        /// Matches an expected loss of the test faction's headquarters.
+        /// </summary>
+        /// <param name="planet">Where the headquarters is lost.</param>
+        /// <param name="outcome">The expected kind of loss.</param>
+        /// <param name="sourceEventInstanceID">The required source event, when specified.</param>
+        /// <param name="attacker">The required attacking faction, when specified.</param>
+        /// <returns>The event whose activation records the match.</returns>
+        private GameEvent HeadquartersLossEvent(
+            Planet planet,
+            HeadquartersLossOutcome outcome,
+            string sourceEventInstanceID = null,
+            Faction attacker = null
+        ) =>
+            new()
+            {
+                InstanceID = "HQ_LOST",
+                Triggers =
+                {
+                    new HeadquartersLostTrigger
+                    {
+                        SourceEventInstanceID = sourceEventInstanceID,
+                        PlanetInstanceID = planet.InstanceID,
+                        DefenderFactionInstanceID = _faction.InstanceID,
+                        AttackerFactionInstanceID = attacker?.InstanceID,
+                        Outcome = outcome,
+                    },
+                },
+            };
+
+        /// <summary>
+        /// Destroys the target through the live bombardment command and result pipeline.
+        /// </summary>
+        /// <param name="planet">The target planet.</param>
+        /// <param name="attacker">The faction firing the superlaser.</param>
+        /// <returns>The bombardment result.</returns>
+        private BombardmentResult DestroyPlanet(Planet planet, Faction attacker)
+        {
+            Fleet fleet = CreateCombatFleet(
+                _game,
+                "destroyer-fleet",
+                attacker.InstanceID,
+                planet,
+                100,
+                0
+            );
+            fleet.GetChildren<CapitalShip>().Single().CanDestroyPlanets = true;
+            return _session
+                .GetService<BombardmentCommands>()
+                .TryExecute(new[] { fleet }, planet, BombardmentType.DestroyPlanet);
         }
 
         /// <summary>

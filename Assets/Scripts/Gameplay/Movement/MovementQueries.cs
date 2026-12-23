@@ -1089,6 +1089,15 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
+        /// Tries the previous location first, then friendly planets by proximity to the rejected destination.
+        /// </summary>
+        /// <param name="headquarters">The headquarters in transit.</param>
+        /// <param name="destination">The destination that became unsafe.</param>
+        /// <returns>A safe friendly planet with space for the headquarters, or null.</returns>
+        internal Planet FindHeadquartersDiversion(Building headquarters, Planet destination) =>
+            _destinations.FindHeadquartersDiversion(headquarters, destination);
+
+        /// <summary>
         /// Selects a safe destination for an inbound unit using its relocation priorities.
         /// </summary>
         /// <param name="unit">The unit requiring a new destination.</param>
@@ -1274,6 +1283,27 @@ namespace Rebellion.Gameplay
                 out rejectionReason,
                 forceInterplanetaryTravel
             );
+
+        /// <summary>
+        /// Times a ship group using its precomputed limiting drive rating.
+        /// </summary>
+        /// <param name="origin">The origin planet.</param>
+        /// <param name="destination">The destination planet.</param>
+        /// <param name="hyperdriveRating">The slowest departing ship's rating.</param>
+        /// <returns>The movement duration in ticks.</returns>
+        internal int CalculateShipTransitTicks(
+            Planet origin,
+            Planet destination,
+            int hyperdriveRating
+        ) => _travelTime.CalculateShipTransitTicks(origin, destination, hyperdriveRating);
+
+        /// <summary>
+        /// Returns the rating used to time an accepted strategic move.
+        /// </summary>
+        /// <param name="unit">The unit receiving the order.</param>
+        /// <returns>The ship, fleet, or transport rating used to calculate travel time.</returns>
+        internal int GetMovementHyperdrive(IMovable unit) =>
+            _travelTime.GetMovementHyperdrive(unit);
 
         /// <summary>
         /// Calculates movement duration from one planet to another.

@@ -140,11 +140,7 @@ public sealed class StrategyWindowCommandController
             && missionCreateWindowController.CanOpen(target, items, playerFactionId)
             && (
                 target.MissionCreationRequested
-                || !string.Equals(
-                    destination.GetOwnerInstanceID(),
-                    playerFactionId,
-                    StringComparison.Ordinal
-                )
+                || !StrategyContextMenuAvailability.PlayerControlsItem(destination, playerFactionId)
             );
 
         if (opensMission)

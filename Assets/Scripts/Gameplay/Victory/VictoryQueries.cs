@@ -62,7 +62,8 @@ namespace Rebellion.Gameplay
             if (faction?.Settings?.Headquarters?.IsMobile == true)
             {
                 Building headquarters = _game.GetSceneNodeByInstanceID<Building>(
-                    faction.HeadquartersUnitInstanceID
+                    faction.HeadquartersUnitInstanceID,
+                    includeDisabled: true
                 );
                 return headquarters != null
                     && headquarters.OwnerInstanceID == faction.InstanceID
@@ -111,7 +112,7 @@ namespace Rebellion.Gameplay
             Faction[] opponents = _game
                 .GetFactions()
                 .Where(faction =>
-                    faction != null && faction != liveDefender && HasActiveHeadquarters(faction)
+                    faction != null && faction != liveDefender && CanStillWin(faction)
                 )
                 .Take(2)
                 .ToArray();
@@ -127,41 +128,69 @@ namespace Rebellion.Gameplay
         internal bool HasDefeatedEveryOpponent(Faction candidate)
         {
             Faction liveCandidate = GetFaction(candidate?.InstanceID);
-            if (!HasActiveHeadquarters(liveCandidate))
+            if (!CanStillWin(liveCandidate))
                 return false;
 
             Faction[] opponents = _game
                 .GetFactions()
                 .Where(faction => faction != null && faction != liveCandidate)
                 .ToArray();
-            if (opponents.Length == 0 || opponents.Any(opponent => !HasLostHeadquarters(opponent)))
+            return opponents.Length > 0 && opponents.All(ObjectivesMetAgainst);
+        }
+
+        /// <summary>
+        /// Checks the headquarters objective and any required officer captures for one opponent.
+        /// </summary>
+        /// <param name="opponent">The faction being evaluated.</param>
+        /// <returns>True when all victory requirements against this faction have been met.</returns>
+        private bool ObjectivesMetAgainst(Faction opponent) =>
+            HasLostHeadquarters(opponent) && AllRequiredOfficersCaptured(opponent);
+
+        /// <summary>
+        /// Checks the additional leader objectives in a conquest game.
+        /// </summary>
+        /// <param name="faction">The faction whose leaders must be captured.</param>
+        /// <returns>True when no more captures are required.</returns>
+        private bool AllRequiredOfficersCaptured(Faction faction) =>
+            !IsConquestGame()
+            || faction.Settings.ConquestOfficerInstanceIDs.All(officerInstanceID =>
+                _game.GetSceneNodeByInstanceID<Officer>(officerInstanceID) is Officer officer
+                && officer.GetOwnerInstanceID() == faction.InstanceID
+                && officer.IsCaptured
+            );
+
+        /// <summary>
+        /// Determines whether a faction remains eligible to win under the current victory rules.
+        /// </summary>
+        /// <param name="faction">The potential winner.</param>
+        /// <returns>True while the faction can win.</returns>
+        private bool CanStillWin(Faction faction)
+        {
+            if (faction == null)
                 return false;
 
-            if (!IsConquestGame())
+            if (!HasLostHeadquarters(faction))
+                return faction.Settings.Headquarters.IsMobile
+                    ? IsHeadquartersOwnedByFaction(faction.InstanceID)
+                    : !string.IsNullOrEmpty(faction.HQInstanceID);
+
+            if (!AllRequiredOfficersCaptured(faction))
                 return true;
 
-            return opponents.All(opponent =>
-                opponent.Settings.ConquestOfficerInstanceIDs.All(officerInstanceID =>
-                    _game.GetSceneNodeByInstanceID<Officer>(officerInstanceID) is Officer officer
-                    && officer.GetOwnerInstanceID() == opponent.InstanceID
-                    && officer.IsCaptured
-                )
-            );
+            // When both sides meet their objectives in the same batch, the mobile side wins.
+            // VictoryCommands retains a winner declared in an earlier batch.
+            return faction.Settings.Headquarters.IsMobile
+                && _game.GetFactions().Count == 2
+                && _game
+                    .GetFactions()
+                    .Any(other =>
+                        other?.Settings.Headquarters.IsMobile == false
+                        && ObjectivesMetAgainst(other)
+                    );
         }
 
         /// <summary>
-        /// Determines whether a faction remains eligible to win by retaining its headquarters.
-        /// </summary>
-        /// <param name="faction">The faction whose headquarters state is evaluated.</param>
-        /// <returns>True when the faction has not lost and still controls its headquarters.</returns>
-        private bool HasActiveHeadquarters(Faction faction)
-        {
-            return faction is { HasLostHeadquarters: false }
-                && IsHeadquartersOwnedByFaction(faction.InstanceID);
-        }
-
-        /// <summary>
-        /// Determines whether a configured faction no longer controls its headquarters.
+        /// Checks for capture or destruction. Neutrality alone does not satisfy the fixed capital objective.
         /// </summary>
         /// <param name="faction">The faction whose headquarters state is evaluated.</param>
         /// <returns>True when the faction had a headquarters and has since lost it.</returns>
@@ -172,12 +201,20 @@ namespace Rebellion.Gameplay
             if (faction.HasLostHeadquarters)
                 return true;
 
-            bool isMobile = faction.Settings?.Headquarters?.IsMobile == true;
-            if (isMobile)
+            if (
+                faction.Settings.Headquarters.IsMobile || string.IsNullOrEmpty(faction.HQInstanceID)
+            )
                 return false;
 
-            return !string.IsNullOrEmpty(faction.HQInstanceID)
-                && !IsHeadquartersOwnedByFaction(faction.InstanceID);
+            Planet capital = _game.GetSceneNodeByInstanceID<Planet>(
+                faction.HQInstanceID,
+                includeDisabled: true
+            );
+            return capital?.IsDestroyed != false
+                || (
+                    !string.IsNullOrEmpty(capital.OwnerInstanceID)
+                    && capital.OwnerInstanceID != faction.InstanceID
+                );
         }
     }
 }

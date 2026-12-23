@@ -75,6 +75,44 @@ namespace Rebellion.Tests.Gameplay.Scripting
         }
 
         [Test]
+        public void Matches_HeadquartersLostTrigger_AppliesOutcomeAndFactionFilters()
+        {
+            HeadquartersLostTrigger trigger = new HeadquartersLostTrigger
+            {
+                PlanetInstanceID = "planet",
+                DefenderFactionInstanceID = "alliance",
+                AttackerFactionInstanceID = "empire",
+                Outcome = HeadquartersLossOutcome.Destroyed,
+                SourceEventInstanceID = "event",
+            };
+            HeadquartersDestroyedResult result = new HeadquartersDestroyedResult
+            {
+                Planet = new Planet { InstanceID = "planet" },
+                Defender = new Faction { InstanceID = "alliance" },
+                Attacker = new Faction { InstanceID = "empire" },
+                SourceEventInstanceID = "event",
+            };
+
+            Assert.IsTrue(GameTriggerMatcher.Matches(trigger, result));
+            trigger.Outcome = HeadquartersLossOutcome.Captured;
+            Assert.IsFalse(GameTriggerMatcher.Matches(trigger, result));
+        }
+
+        [Test]
+        public void GetBindingArguments_HeadquartersLostTrigger_ExposesLossContext()
+        {
+            IReadOnlyDictionary<string, Type> arguments = GameTriggerMatcher.GetBindingArguments(
+                new HeadquartersLostTrigger()
+            );
+
+            Assert.AreEqual(typeof(Planet), arguments["Planet"]);
+            Assert.AreEqual(typeof(Faction), arguments["Defender"]);
+            Assert.AreEqual(typeof(Faction), arguments["Attacker"]);
+            Assert.AreEqual(typeof(Building), arguments["Headquarters"]);
+            Assert.AreEqual(typeof(HeadquartersLossOutcome), arguments["Outcome"]);
+        }
+
+        [Test]
         public void Matches_MissionStartedTrigger_AppliesTypeAndParticipantFilters()
         {
             Officer officer = new Officer { InstanceID = "officer" };

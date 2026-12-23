@@ -261,7 +261,7 @@ internal static class ContentEditorControlBuilder
         image.color = InputColor;
         Outline outline = image.GetComponent<Outline>() ?? image.gameObject.AddComponent<Outline>();
         outline.effectColor = new Color32(88, 88, 90, 255);
-        outline.effectDistance = new Vector2(2, -2);
+        outline.effectDistance = new Vector2(1, -1);
         outline.useGraphicAlpha = false;
         input.transition = Selectable.Transition.ColorTint;
         ColorBlock colors = input.colors;
@@ -444,6 +444,19 @@ internal static class ContentEditorControlBuilder
         Stretch(icon.rectTransform);
         HelpTooltipView help = target.gameObject.AddComponent<HelpTooltipView>();
         target.gameObject.SetActive(false);
+        return help;
+    }
+
+    /// <summary>
+    /// Places the shared help marker inside its caption so it follows the rendered text.
+    /// </summary>
+    /// <param name="caption">The label that owns this marker.</param>
+    /// <returns>The inactive help target.</returns>
+    internal static HelpTooltipView BuildCaptionHelp(TMP_Text caption)
+    {
+        HelpTooltipView help = HelpIcon(caption.transform);
+        Rect((RectTransform)help.transform, 0, 0, 16, 16);
+        Assign(help, "parentCaption", caption);
         return help;
     }
 

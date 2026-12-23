@@ -171,7 +171,8 @@ namespace Rebellion.Gameplay.GameEvents
                             gameEvent,
                             aliases,
                             message.RecipientFactionBinding,
-                            "recipient"
+                            "recipient",
+                            isRecipient: true
                         );
                         ValidateMessageBinding(
                             gameEvent,
@@ -209,29 +210,38 @@ namespace Rebellion.Gameplay.GameEvents
         }
 
         /// <summary>
-        /// Validates an optional binding consumed as text by a message action.
+        /// Validates an optional recipient or media binding for a message action.
         /// </summary>
         /// <param name="gameEvent">The event owning the message.</param>
         /// <param name="aliases">The declared binding result types.</param>
         /// <param name="binding">The authored alias.</param>
         /// <param name="field">The message field that consumes the value.</param>
+        /// <param name="isRecipient">Whether the field also accepts a faction.</param>
         private static void ValidateMessageBinding(
             GameEvent gameEvent,
             IReadOnlyDictionary<string, Type> aliases,
             string binding,
-            string field
+            string field,
+            bool isRecipient = false
         )
         {
+            if (string.IsNullOrWhiteSpace(binding))
+                return;
+
             if (
-                !string.IsNullOrWhiteSpace(binding)
+                aliases.TryGetValue(binding, out Type type)
                 && (
-                    !aliases.TryGetValue(binding, out Type type)
-                    || !GameBindingResolver.IsTextBinding(type)
+                    isRecipient
+                        ? GameBindingResolver.IsMessageRecipientBinding(type)
+                        : GameBindingResolver.IsTextBinding(type)
                 )
             )
-                throw new InvalidOperationException(
-                    $"Event '{gameEvent.InstanceID}' SendMessage {field} binding '{binding}' must refer to a binding that supplies text."
-                );
+                return;
+
+            string expected = isRecipient ? "text or a faction" : "text";
+            throw new InvalidOperationException(
+                $"Event '{gameEvent.InstanceID}' SendMessage {field} binding '{binding}' must refer to a binding that supplies {expected}."
+            );
         }
 
         /// <summary>

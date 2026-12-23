@@ -16,6 +16,50 @@ namespace Rebellion.Tests.Managers
     [TestFixture]
     public sealed class UserSettingsManagerTests
     {
+        private bool _previousRunInBackground;
+
+        /// <summary>
+        /// Captures the application background setting before each test.
+        /// </summary>
+        [SetUp]
+        public void SetUp()
+        {
+            _previousRunInBackground = Application.runInBackground;
+        }
+
+        /// <summary>
+        /// Restores the application background setting after each test.
+        /// </summary>
+        [TearDown]
+        public void TearDown()
+        {
+            Application.runInBackground = _previousRunInBackground;
+        }
+
+        [Test]
+        public void Load_BackgroundPreference_AppliesPersistedValue()
+        {
+            WithSettingsFile(path =>
+            {
+                UserSettingsManager settings = new UserSettingsManager(
+                    null,
+                    CreateDisplayManager(),
+                    null,
+                    path
+                );
+                Application.runInBackground = true;
+                settings.Load();
+                Assert.IsFalse(Application.runInBackground);
+
+                settings.Settings.Gameplay.RunInBackground = true;
+                settings.Save();
+                Application.runInBackground = false;
+
+                settings.Load();
+                Assert.IsTrue(Application.runInBackground);
+            });
+        }
+
         [Test]
         public void PreserveContentSelection_ForgottenPackVersion_DoesNotRestoreHistoricalMods()
         {
@@ -602,6 +646,87 @@ namespace Rebellion.Tests.Managers
                             .GetPreferredModOrder(packID, version),
                         Is.EqualTo(new[] { "second", "disabled", "first" })
                     );
+                }
+            );
+        }
+
+        [Test]
+        public void UpdateContentSelection_UniversalMod_ChangesOnlyTheActivePack()
+        {
+            WithInstalledSelection(
+                (path, pack) =>
+                {
+                    string id = pack.Definition.ID;
+                    string version = pack.Definition.Version;
+                    var visual = WriteSelectionMod(pack, "local", "local", "1.0.0");
+                    visual.BasePackID = null;
+                    visual.BasePackVersion = null;
+                    File.WriteAllText(
+                        Path.Combine(
+                            ContentFileResolver.ResolveModsRootPath(pack.ContentRootPath),
+                            "local",
+                            "mod.xml"
+                        ),
+                        "<ContentModDefinition><ID>local</ID><DisplayName>Local</DisplayName>"
+                            + "<Version>1.0.0</Version><ClientOnly>true</ClientOnly></ContentModDefinition>"
+                    );
+                    var selection = new UserContentSettings();
+                    selection.SetActivePack(id, version, pack.Scenario.ID);
+                    foreach (var target in new[] { id, "other" })
+                        selection.SetModLoadOrder(
+                            target,
+                            new[] { "local" },
+                            new[] { "1.0.0" },
+                            version
+                        );
+                    File.WriteAllText(
+                        path,
+                        JsonUtility.ToJson(new UserSettingsModel { Content = selection })
+                    );
+
+                    UserSettingsManager.UpdateContentSelection(
+                        pack.ContentRootPath,
+                        null,
+                        null,
+                        new[] { visual },
+                        false
+                    );
+                    var saved = UserSettingsManager.ReadContentSelection();
+                    Assert.That(saved.GetModLoadOrder(id, version), Is.Empty);
+                    Assert.That(
+                        saved.GetModLoadOrder("other", version),
+                        Is.EqualTo(new[] { "local" })
+                    );
+                    Assert.That(saved.DisabledModIDs, Does.Not.Contain("local"));
+                    UserSettingsManager.UpdateContentSelection(
+                        pack.ContentRootPath,
+                        null,
+                        null,
+                        Array.Empty<InstalledModContent>(),
+                        false,
+                        removedMods: new[] { visual }
+                    );
+                    saved = UserSettingsManager.ReadContentSelection();
+                    Assert.That(saved.GetModLoadOrder("other", version), Is.Empty);
+                    Assert.That(saved.DisabledModIDs, Does.Not.Contain("local"));
+
+                    // A previous pack-specific release of the same mod was disabled.
+                    saved.DisabledModIDs = new[] { "local" };
+                    File.WriteAllText(
+                        path,
+                        JsonUtility.ToJson(new UserSettingsModel { Content = saved })
+                    );
+                    UserSettingsManager.UpdateContentSelection(
+                        pack.ContentRootPath,
+                        null,
+                        null,
+                        new[] { visual },
+                        true
+                    );
+                    saved = UserSettingsManager.ReadContentSelection();
+                    Assert.That(saved.GetModLoadOrder(id, version), Is.EqualTo(new[] { "local" }));
+                    Assert.That(saved.GetModLoadOrder("other", version), Is.Empty);
+                    Assert.That(saved.DisabledModIDs, Does.Not.Contain("local"));
                 }
             );
         }
