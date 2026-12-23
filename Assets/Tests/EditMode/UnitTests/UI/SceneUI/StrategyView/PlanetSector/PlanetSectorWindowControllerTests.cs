@@ -1230,6 +1230,11 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.PlanetSector
             return game;
         }
 
+        /// <summary>
+        /// Adds one completed carrier and regiment to a fleet.
+        /// </summary>
+        /// <param name="fleet">The fleet receiving the assault force.</param>
+        /// <param name="instanceIdPrefix">The prefix used for the created instance identifiers.</param>
         private void AddReadyAssaultForce(GameFleet fleet, string instanceIdPrefix)
         {
             CapitalShip ship = new CapitalShip
@@ -1253,6 +1258,9 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.PlanetSector
             );
         }
 
+        /// <summary>
+        /// Adds one moving player fleet beside the selected planet.
+        /// </summary>
         private void AddUnavailableFleet()
         {
             _game.AttachNode(
