@@ -55,3 +55,20 @@ The Create Mission planet preview displays the full-resolution `PlanetIconPath`
 artwork inside a centered 37 × 37 layout area. A 37 × 37 icon fills the area
 at its native size. Higher-resolution replacements fit the same area, preserving
 their aspect ratio and point sampling.
+
+## Testing the macOS publishing icon picker
+
+Run `Tools/MacFileDialog/test.sh` in a macOS desktop session to check the packaged plugin,
+filters, dismissal, and cancellation. Run `Tools/MacFileDialog/test.sh --accept` to select a
+temporary PNG and verify that AppKit and the plugin return the same file. This second check
+uses System Events and requires Accessibility access for the calling app and an English
+**Open** button. Keep the test window in front until it closes.
+
+After building the Content Pack Editor UI with the media installed, run the EditMode tests
+matching `ContentPackEditorWorkspaceControllerTests.CropPublishingIconAsync`. These supply the
+picker result to the workspace and exercise dismissal and crop confirmation.
+
+To check the complete flow in the standalone editor, open a working pack and start publishing.
+Click **Choose icon...**, cancel, then reopen the picker and select a PNG or JPEG. Verify
+that the crop preview appears and that **Use image** updates the package icon. Repeat in
+a fresh editor session.

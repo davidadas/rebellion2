@@ -3093,25 +3093,16 @@ public sealed class ContentPackEditorController : MonoBehaviour
     /// </summary>
     private async void BrowsePublishingIcon()
     {
-        await RunOperationAsync(async cancellationToken =>
-        {
-            string path = await ContentEditorFileDialog.OpenFileAsync(
-                GetImageImportDirectory(),
-                new[] { ".png", ".jpg", ".jpeg" },
-                cancellationToken
-            );
-            if (!string.IsNullOrEmpty(path))
-                view.Publishing.ShowIconCrop(
-                    path,
-                    bytes =>
-                    {
-                        string iconPath = ContentEditorPublishingStorage.SaveIcon(project, bytes);
-                        view.Publishing.SetIcon(iconPath, bytes);
-                        view.Publishing.ShowStatus(string.Empty);
-                        RememberImageImportDirectory(path);
-                    }
-                );
-        });
+        await RunOperationAsync(cancellationToken =>
+            workspace.CropPublishingIconAsync(
+                ContentEditorFileDialog.OpenFileAsync(
+                    GetImageImportDirectory(),
+                    new[] { ".png", ".jpg", ".jpeg" },
+                    cancellationToken
+                ),
+                RememberImageImportDirectory
+            )
+        );
     }
 
     /// <summary>

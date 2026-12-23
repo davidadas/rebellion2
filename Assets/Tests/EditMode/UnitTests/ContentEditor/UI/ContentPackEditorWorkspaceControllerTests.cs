@@ -22,6 +22,63 @@ namespace Rebellion.Tests.ContentEditor.UI
     public sealed class ContentPackEditorWorkspaceControllerTests : ContentEditorViewTestBase
     {
         [Test]
+        public async Task CropPublishingIconAsync_DismissedPicker_LeavesCropClosed()
+        {
+            view.Publishing.Show(project, new ContentEditorPublishingSettings());
+            TaskCompletionSource<string> selection = new();
+            Task browsing = workspace.CropPublishingIconAsync(selection.Task, _ => Assert.Fail());
+
+            Assert.That(browsing.IsCompleted, Is.False);
+            selection.SetResult(null);
+            await browsing;
+
+            Assert.That(view.Publishing.ImageCrop.IsOpen, Is.False);
+        }
+
+        [Test]
+        public async Task CropPublishingIconAsync_SelectedImage_SavesOnlyAfterConfirmation()
+        {
+            string source = Path.Combine(folder, "source.png");
+            Texture2D image = new(128, 64);
+            try
+            {
+                File.WriteAllBytes(source, image.EncodeToPNG());
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(image);
+            }
+            view.Publishing.Show(project, new ContentEditorPublishingSettings());
+            string remembered = null;
+            TaskCompletionSource<string> selection = new();
+            Task browsing = workspace.CropPublishingIconAsync(
+                selection.Task,
+                path => remembered = path
+            );
+            Assert.That(view.Publishing.ImageCrop.IsOpen, Is.False);
+
+            selection.SetResult(source);
+            await browsing;
+
+            Assert.That(view.Publishing.ImageCrop.IsOpen, Is.True);
+            Assert.That(remembered, Is.Null);
+            string icon = Path.Combine(
+                project.ProjectRootPath,
+                ContentEditorPublishingStorage.DirectoryName,
+                "icon.png"
+            );
+            Assert.That(File.Exists(icon), Is.False);
+            view.Publishing.ImageCrop.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "ApplyCrop")
+                .onClick.Invoke();
+
+            Assert.That(view.Publishing.ImageCrop.IsOpen, Is.False);
+            Assert.That(view.Publishing.ReadSettings().IconPath, Is.EqualTo(icon));
+            Assert.That(ContentEditorPublishingStorage.ReadIcon(icon), Is.Not.Empty);
+            Assert.That(remembered, Is.EqualTo(source));
+        }
+
+        [Test]
         public void RemoveLevel_SecondShipLevel_ConfirmsAndRemovesTheSelectedLevel()
         {
             var ship = project
