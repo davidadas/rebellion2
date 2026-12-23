@@ -448,6 +448,19 @@ internal static class ContentEditorControlBuilder
     }
 
     /// <summary>
+    /// Places the shared help marker inside its caption so it follows the rendered text.
+    /// </summary>
+    /// <param name="caption">The label that owns this marker.</param>
+    /// <returns>The inactive help target.</returns>
+    internal static HelpTooltipView BuildCaptionHelp(TMP_Text caption)
+    {
+        HelpTooltipView help = HelpIcon(caption.transform);
+        Rect((RectTransform)help.transform, 0, 0, 16, 16);
+        Assign(help, "parentCaption", caption);
+        return help;
+    }
+
+    /// <summary>
     /// Loads a monochrome editor icon for palette tinting at any display scale.
     /// </summary>
     /// <param name="name">The icon's asset name.</param>

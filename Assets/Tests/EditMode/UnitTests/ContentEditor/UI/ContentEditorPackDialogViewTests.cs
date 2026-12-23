@@ -241,6 +241,12 @@ namespace Rebellion.Tests.ContentEditor.UI
             type.value = 1;
             Assert.That(scope.options[scope.value].text, Is.EqualTo("All game packs"));
             Assert.That(preview.gameObject.activeSelf, Is.True);
+            Assert.That(
+                scope
+                    .transform.parent.GetComponentsInChildren<HelpTooltipView>()
+                    .Select(help => help.transform.parent.GetComponent<TMP_Text>().text),
+                Is.EquivalentTo(new[] { "Mod type", "Compatible with", "Preview using" })
+            );
             preview.value = 1;
             view.GetComponentsInChildren<TMP_InputField>()
                 .Single(input => input.name == "DisplayName")
@@ -254,6 +260,10 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(view.AllPacks, Is.True);
             scope.value = 1;
             Assert.That(preview.gameObject.activeSelf, Is.False);
+            Assert.That(
+                scope.transform.parent.GetComponentsInChildren<HelpTooltipView>(),
+                Has.Length.EqualTo(2)
+            );
             type.value = 0;
             Assert.That(view.AllPacks, Is.False);
             Assert.That(scope.options[scope.value].text, Is.EqualTo("First"));
