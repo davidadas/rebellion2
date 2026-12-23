@@ -86,6 +86,7 @@ namespace Rebellion.Gameplay
                 int Index
             )> Units { get; }
             internal IReadOnlyList<string> PersonnelHostIDs { get; }
+            internal IReadOnlyDictionary<CapitalShip, int> PayloadCounts { get; }
 
             /// <summary>
             /// Captures the admitted encounter before any units are deployed.
@@ -95,12 +96,14 @@ namespace Rebellion.Gameplay
             /// <param name="defender">The force that entered as the defender.</param>
             /// <param name="units">The participants and their assigned registration indexes.</param>
             /// <param name="personnelHostIDs">The ships carrying available officers.</param>
+            /// <param name="payloadCounts">The number of personnel registered aboard each ship.</param>
             internal EncounterRoster(
                 Planet planet,
                 EncounterSide attacker,
                 EncounterSide defender,
                 IReadOnlyList<(BaseSceneNode Source, CombatSide Side, int Index)> units,
-                IReadOnlyList<string> personnelHostIDs
+                IReadOnlyList<string> personnelHostIDs,
+                IReadOnlyDictionary<CapitalShip, int> payloadCounts
             )
             {
                 Planet = planet;
@@ -108,6 +111,7 @@ namespace Rebellion.Gameplay
                 Defender = defender;
                 Units = units;
                 PersonnelHostIDs = personnelHostIDs;
+                PayloadCounts = payloadCounts;
             }
         }
 
@@ -302,6 +306,7 @@ namespace Rebellion.Gameplay
                     "Opposing factions require distinct tactical registration indexes."
                 );
             List<string> personnelHostInstanceIDs = new();
+            Dictionary<CapitalShip, int> payloadCounts = new();
             List<(BaseSceneNode Source, CombatSide Side, int Index)> units = new();
             CapitalShip construction = GetConstructionStation(planet);
             EncounterSide constructionSide = null;
@@ -333,19 +338,22 @@ namespace Rebellion.Gameplay
                         EncounterSide fighterSide = GetFactionSide(fighter.OwnerInstanceID);
                         RegisterUnit(fighter, fighterSide, fighterSide.ReserveRegistrationIndex());
                     }
-                    foreach (Officer officer in ship.GetChildren<Officer>())
+                    int payloadCount = 0;
+                    foreach (IMovable passenger in ship.GetChildren<IMovable>())
                     {
-                        if (((IMovable)officer).GetTransitMovement() != null)
+                        if (
+                            passenger is not (Officer or SpecialForces or Regiment)
+                            || !passenger.IsPresentAtDestination()
+                        )
                             continue;
-                        GetFactionSide(officer.OwnerInstanceID).ReserveRegistrationIndex();
-                        personnelHostInstanceIDs.Add(ship.InstanceID);
+
+                        GetFactionSide(passenger.OwnerInstanceID).ReserveRegistrationIndex();
+                        if (passenger is Officer)
+                            personnelHostInstanceIDs.Add(ship.InstanceID);
+                        payloadCount++;
                     }
-                    foreach (
-                        ISceneNode payload in ship.GetChildren<SpecialForces>()
-                            .Cast<ISceneNode>()
-                            .Concat(ship.GetChildren<Regiment>())
-                    )
-                        GetFactionSide(payload.OwnerInstanceID).ReserveRegistrationIndex();
+                    if (payloadCount > 0)
+                        payloadCounts.Add(ship, payloadCount);
                 }
             }
             foreach (
@@ -358,7 +366,14 @@ namespace Rebellion.Gameplay
             if (constructionIndex != 0)
                 RegisterUnit(construction, constructionSide, constructionIndex);
 
-            return new EncounterRoster(planet, attacker, defender, units, personnelHostInstanceIDs);
+            return new EncounterRoster(
+                planet,
+                attacker,
+                defender,
+                units,
+                personnelHostInstanceIDs,
+                payloadCounts
+            );
 
             EncounterSide GetFactionSide(string ownerID)
             {
@@ -406,10 +421,7 @@ namespace Rebellion.Gameplay
                 if (participant.Source is CapitalShip ship)
                 {
                     unit.HasPlanetaryProtection = HasPlanetaryProtection(ship, planet);
-                    unit.PayloadCount =
-                        ship.GetChildren<Officer>().Count
-                        + ship.GetChildren<Regiment>().Count
-                        + ship.GetChildren<SpecialForces>().Count;
+                    unit.PayloadCount = roster.PayloadCounts.GetValueOrDefault(ship);
                 }
                 TacticalCombatDeployment.InitializeUnit(unit, participant.Side, participant.Index);
                 rosters[(int)participant.Side].Add(unit);

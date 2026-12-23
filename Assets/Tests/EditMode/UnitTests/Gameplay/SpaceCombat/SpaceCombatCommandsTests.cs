@@ -5948,6 +5948,87 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(1000001, battle.GetUnit(first.InstanceID).Index);
             Assert.AreEqual(1000002, battle.GetUnit(second.InstanceID).Index);
             Assert.AreEqual(1000003, battle.GetUnit(fighter.InstanceID).Index);
+            Assert.AreEqual(0, battle.GetUnit(first.InstanceID).PayloadCount);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void BeginTacticalCombat_AssignedOfficer_IncreasesTargetPriorityOnlyAfterArrival(
+            bool traveling
+        )
+        {
+            (GameRoot game, SpaceCombatCommands commands, CapitalShip ship) =
+                CreateTacticalEncounter();
+            CapitalShip empty = (CapitalShip)ship.CreateCopy();
+            empty.InstanceID = "empty";
+            game.AttachNode(empty, ship.GetParent());
+            Officer officer = EntityFactory.CreateOfficer("officer", ship.OwnerInstanceID);
+            if (traveling)
+                officer.Movement = TestMovement.Create(transitTicks: 5, ticksElapsed: 1);
+            game.AttachNode(officer, ship);
+
+            TacticalCombatSession battle = commands.BeginTacticalCombat();
+            CombatSide enemy =
+                battle.GetUnit(ship.InstanceID).Side == CombatSide.Attacker
+                    ? CombatSide.Defender
+                    : CombatSide.Attacker;
+            battle.Targeting.PrepareCandidates(battle.GetSide(enemy));
+            var targets = battle.Targeting.GetCapitalCandidates(enemy);
+            float assignedScore = targets.Single(t => t.Unit.InstanceID == ship.InstanceID).Score;
+            float emptyScore = targets.Single(t => t.Unit.InstanceID == empty.InstanceID).Score;
+
+            if (traveling)
+                Assert.AreEqual(emptyScore, assignedScore);
+            else
+                Assert.Less(assignedScore, emptyScore);
+        }
+
+        [TestCase(ManufacturingStatus.Building, false, 0)]
+        [TestCase(ManufacturingStatus.Delivering, true, 0)]
+        [TestCase(ManufacturingStatus.Complete, true, 0)]
+        [TestCase(ManufacturingStatus.Complete, false, 2)]
+        public void BeginTacticalCombat_AssignedTroops_RegistersOnlyEmbarkedPersonnel(
+            ManufacturingStatus status,
+            bool traveling,
+            int expectedCount
+        )
+        {
+            (GameRoot game, SpaceCombatCommands commands, CapitalShip ship) =
+                CreateTacticalEncounter();
+            ship.RegimentCapacity = 1;
+            IManufacturable[] troops =
+            {
+                EntityFactory.CreateRegiment("regiment", ship.OwnerInstanceID),
+                new SpecialForces { InstanceID = "team", OwnerInstanceID = ship.OwnerInstanceID },
+            };
+            foreach (IManufacturable unit in troops)
+            {
+                unit.ManufacturingStatus = status;
+                if (traveling)
+                    unit.Movement = TestMovement.Create(transitTicks: 5, ticksElapsed: 1);
+                game.AttachNode(unit, ship);
+            }
+            Planet planet = ship.GetParentOfType<Planet>();
+            Fleet nextFleet = CreateFleet(
+                game,
+                "next-fleet",
+                ship.OwnerInstanceID,
+                planet,
+                1,
+                1000,
+                0
+            );
+            CapitalShip next = nextFleet.GetChildren<CapitalShip>().Single();
+            next.TypeID = ship.TypeID;
+
+            TacticalCombatSession battle = commands.BeginTacticalCombat();
+
+            CombatUnit carrier = battle.GetUnit(ship.InstanceID);
+            Assert.AreEqual(
+                carrier.Index + 1 + expectedCount,
+                battle.GetUnit(next.InstanceID).Index
+            );
+            Assert.AreEqual(expectedCount, carrier.PayloadCount);
         }
 
         [Test]
@@ -5972,6 +6053,7 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.AreEqual(2, battle.Units.Single(unit => unit.Side != battle.PlayerSide).Index);
             Assert.AreEqual(1000002, battle.GetUnit(next.InstanceID).Index);
+            Assert.AreEqual(1, battle.GetUnit(attacker.InstanceID).PayloadCount);
         }
 
         [TestCase(false, 1000004, 1000005)]
