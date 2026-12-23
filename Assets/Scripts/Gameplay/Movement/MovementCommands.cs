@@ -2033,7 +2033,7 @@ namespace Rebellion.Gameplay
         /// <param name="movables">The personnel crossing together.</param>
         /// <param name="planet">The planetary system being crossed.</param>
         /// <param name="results">The collection receiving encounter results.</param>
-        private void ResolvePersonnelEncounters(
+        internal void ResolvePersonnelEncounters(
             IReadOnlyList<IMovable> movables,
             Planet planet,
             ICollection<GameResult> results

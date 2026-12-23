@@ -21,6 +21,190 @@ namespace Rebellion.Tests.Gameplay
     [TestFixture]
     public class MovementObserverTests
     {
+        [TestCase(true)]
+        [TestCase(false)]
+        public void HandleResults_DestroyedCarrier_DetectedOfficerIsCapturedDespiteSafeRecovery(
+            bool survivingCarrier
+        )
+        {
+            var scene = BuildRemovedCarrierScene(new FixedRNG());
+            scene.origin.OwnerInstanceID = null;
+            scene.origin.IsColonized = false;
+            scene.game.Config.ProbabilityTables.Mission.Foil = new() { { -1000, 100 } };
+            scene.game.Config.ProbabilityTables.Mission.Evasion = new() { { -1000, 0 } };
+            scene.game.Config.DuelResolution.MinimumInjuryChance = 0;
+            scene.game.Config.DuelResolution.CaptureEvasionInjuryBaseChance = 0;
+            (_, CapitalShip captor) = AddBlockadingFleet(scene.game, scene.origin);
+            if (survivingCarrier)
+            {
+                CapitalShip survivor = new()
+                {
+                    InstanceID = "survivor",
+                    OwnerInstanceID = "empire",
+                    ManufacturingStatus = ManufacturingStatus.Complete,
+                };
+                scene.game.AttachNode(survivor, scene.fleet);
+            }
+            Officer officer = EntityFactory.CreateOfficer("officer", "empire");
+            scene.game.AttachNode(officer, scene.carrier);
+            new CaptiveObserver(
+                scene.game,
+                scene.movement,
+                new MovementQueries(scene.game)
+            ).Connect(scene.resultBus);
+            scene.game.DeleteNode(scene.carrier);
+
+            List<GameResult> results = scene.resultBus.Publish(
+                new GameObjectDestroyedResult
+                {
+                    DestroyedObject = scene.carrier,
+                    Context = scene.origin,
+                    Reason = UnitDestructionReason.Combat,
+                }
+            );
+
+            Assert.IsTrue(officer.IsCaptured);
+            Assert.AreEqual("rebels", officer.CaptorInstanceID);
+            Assert.AreSame(captor, officer.GetParent());
+            Assert.IsNull(officer.Movement);
+            OfficerCaptureStateResult capture = results
+                .OfType<OfficerCaptureStateResult>()
+                .Single();
+            Assert.AreSame(officer, capture.TargetOfficer);
+            Assert.AreSame(captor, capture.CapturingUnit);
+        }
+
+        [TestCase(0, 0)]
+        [TestCase(100, 100)]
+        public void HandleResults_DestroyedCarrier_OfficerWhoAvoidsCaptureIsRelocated(
+            int detection,
+            int evasion
+        )
+        {
+            var scene = BuildRemovedCarrierScene(new FixedRNG());
+            scene.game.Config.ProbabilityTables.Mission.Foil = new() { { -1000, detection } };
+            scene.game.Config.ProbabilityTables.Mission.Evasion = new() { { -1000, evasion } };
+            scene.game.Config.DuelResolution.MinimumInjuryChance = 0;
+            scene.game.Config.DuelResolution.CaptureEvasionInjuryBaseChance = 0;
+            AddBlockadingFleet(scene.game, scene.origin);
+            Officer officer = EntityFactory.CreateOfficer("officer", "empire");
+            scene.game.AttachNode(officer, scene.carrier);
+            scene.game.DeleteNode(scene.carrier);
+
+            List<GameResult> results = scene.resultBus.Publish(
+                new GameObjectDestroyedResult
+                {
+                    DestroyedObject = scene.carrier,
+                    Context = scene.origin,
+                    Reason = UnitDestructionReason.Combat,
+                }
+            );
+
+            Assert.IsFalse(officer.IsCaptured);
+            Assert.AreSame(scene.fallback, officer.GetParent());
+            Assert.IsNotNull(officer.Movement);
+            Assert.IsEmpty(results.OfType<OfficerCaptureStateResult>());
+        }
+
+        [Test]
+        public void HandleResults_DestroyedCarrier_RollsDetectionForEachOfficer()
+        {
+            var scene = BuildRemovedCarrierScene(
+                new SequenceRNG(intValues: new[] { 0, 99 }, doubleValues: new[] { 0.1, 0.9 })
+            );
+            scene.origin.OwnerInstanceID = null;
+            scene.game.Config.ProbabilityTables.Mission.Foil = new() { { -1000, 50 } };
+            scene.game.Config.ProbabilityTables.Mission.Evasion = new() { { -1000, 0 } };
+            scene.game.Config.DuelResolution.MinimumInjuryChance = 0;
+            scene.game.Config.DuelResolution.CaptureEvasionInjuryBaseChance = 0;
+            (_, CapitalShip captor) = AddBlockadingFleet(scene.game, scene.origin);
+            Officer first = EntityFactory.CreateOfficer("first", "empire");
+            Officer second = EntityFactory.CreateOfficer("second", "empire");
+            scene.game.AttachNode(first, scene.carrier);
+            scene.game.AttachNode(second, scene.carrier);
+            new CaptiveObserver(
+                scene.game,
+                scene.movement,
+                new MovementQueries(scene.game)
+            ).Connect(scene.resultBus);
+            scene.game.DeleteNode(scene.carrier);
+
+            scene.resultBus.Publish(
+                new GameObjectDestroyedResult
+                {
+                    DestroyedObject = scene.carrier,
+                    Context = scene.origin,
+                    Reason = UnitDestructionReason.Combat,
+                }
+            );
+
+            Assert.IsTrue(first.IsCaptured);
+            Assert.AreSame(captor, first.GetParent());
+            Assert.IsFalse(second.IsCaptured);
+            Assert.AreSame(scene.fallback, second.GetParent());
+            Assert.IsNotNull(second.Movement);
+        }
+
+        [Test]
+        public void HandleResults_ScrappedCarrier_DoesNotTriggerOfficerEncounter()
+        {
+            var scene = BuildRemovedCarrierScene(new FixedRNG());
+            scene.game.Config.ProbabilityTables.Mission.Foil = new() { { -1000, 100 } };
+            scene.game.Config.ProbabilityTables.Mission.Evasion = new() { { -1000, 0 } };
+            AddBlockadingFleet(scene.game, scene.origin);
+            Officer officer = EntityFactory.CreateOfficer("officer", "empire");
+            scene.game.AttachNode(officer, scene.carrier);
+            scene.game.DeleteNode(scene.carrier);
+
+            List<GameResult> results = scene.resultBus.Publish(
+                new GameObjectScrappedResult
+                {
+                    ScrappedObject = scene.carrier,
+                    Context = scene.origin,
+                }
+            );
+
+            Assert.IsFalse(officer.IsCaptured);
+            Assert.AreSame(scene.fallback, officer.GetParent());
+            Assert.IsEmpty(results.OfType<OfficerCaptureStateResult>());
+        }
+
+        [Test]
+        public void HandleResults_DestroyedCarrier_EncounterDeathPreservesOfficerInScene()
+        {
+            var scene = BuildRemovedCarrierScene(new FixedRNG());
+            scene.game.Config.ProbabilityTables.Mission.Foil = new() { { -1000, 100 } };
+            scene.game.Config.ProbabilityTables.Mission.Evasion = new() { { -1000, 0 } };
+            scene.game.Config.DuelResolution.MinimumInjuryChance = 100;
+            scene.game.Config.Assassination.KillProbability = 100;
+            AddBlockadingFleet(scene.game, scene.origin);
+            Officer officer = EntityFactory.CreateOfficer("officer", "empire");
+            scene.game.AttachNode(officer, scene.carrier);
+            scene.game.DeleteNode(scene.carrier);
+
+            List<GameResult> results = scene.resultBus.Publish(
+                new GameObjectDestroyedResult
+                {
+                    DestroyedObject = scene.carrier,
+                    Context = scene.origin,
+                    Reason = UnitDestructionReason.Combat,
+                }
+            );
+
+            Assert.IsTrue(officer.IsKilled);
+            Assert.AreSame(scene.origin, officer.GetParent());
+            Assert.AreSame(
+                officer,
+                scene.game.GetSceneNodeByInstanceID<Officer>(
+                    officer.InstanceID,
+                    includeDisabled: true
+                )
+            );
+            Assert.IsTrue(
+                results.OfType<OfficerKilledResult>().Any(result => result.TargetOfficer == officer)
+            );
+        }
+
         [Test]
         public void HandleResults_OfficerReactivatedAfterLosingPlanet_StartsTransitToNearestSafePlanet()
         {
@@ -1226,6 +1410,7 @@ namespace Rebellion.Tests.Gameplay
         public void HandleResults_DestroyedCarrierOverBlockadedFriendlyPlanet_RestoresOfficerLocally()
         {
             var scene = BuildRemovedCarrierScene();
+            scene.game.Config.ProbabilityTables.Mission.Foil = new() { { -1000, 0 } };
             scene.origin.OwnerInstanceID = "empire";
             scene.fallback.OwnerInstanceID = "rebels";
             AddBlockadingFleet(scene.game, scene.origin);
@@ -1756,7 +1941,7 @@ namespace Rebellion.Tests.Gameplay
             CapitalShip carrier,
             MovementCommands movement,
             GameResultBus resultBus
-        ) BuildRemovedCarrierScene()
+        ) BuildRemovedCarrierScene(IRandomNumberProvider random = null)
         {
             GameRoot game = TestGame.Create(TestConfig.Create());
             game.GetFactions().Add(new Faction { InstanceID = "empire" });
@@ -1794,7 +1979,8 @@ namespace Rebellion.Tests.Gameplay
                 new FogOfWarCommands(game),
                 new FleetCommands(game),
                 new FogOfWarQueries(game),
-                new MovementQueries(game)
+                new MovementQueries(game),
+                random
             );
             GameResultBus resultBus = new GameResultBus();
             new MovementObserver(game, movement, new MovementQueries(game)).Connect(resultBus);
