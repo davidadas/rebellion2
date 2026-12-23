@@ -1417,15 +1417,8 @@ namespace Rebellion.Tests.Gameplay
         public void HandleResults_DestroyedCarrierWithSurvivingCarrier_MovesOfficerWithinFleet()
         {
             var scene = BuildRemovedCarrierScene();
-            CapitalShip survivor = new CapitalShip
-            {
-                InstanceID = "survivor",
-                OwnerInstanceID = "empire",
-                ManufacturingStatus = ManufacturingStatus.Complete,
-                CurrentHullStrength = 100,
-            };
+            CapitalShip survivor = AddSurvivingCarrier(scene.game, scene.fleet);
             Officer officer = EntityFactory.CreateOfficer("officer", "empire");
-            scene.game.AttachNode(survivor, scene.fleet);
             scene.game.AttachNode(officer, scene.carrier);
             scene.game.DeleteNode(scene.carrier);
 
@@ -1439,6 +1432,93 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.AreSame(survivor, officer.GetParent());
             Assert.IsNull(officer.Movement);
+        }
+
+        [Test]
+        public void HandleResults_DestroyedCarrierWithInboundOfficer_OnlyEmbarkedOfficerFacesDetection()
+        {
+            var scene = BuildRemovedCarrierScene(new FixedRNG());
+            scene.game.Config.Movement.SameSectorMinTransitTicks = 5;
+            scene.game.Config.ProbabilityTables.Mission.Foil = new() { { -1000, 100 } };
+            scene.game.Config.ProbabilityTables.Mission.Evasion = new() { { -1000, 0 } };
+            scene.game.Config.DuelResolution.MinimumInjuryChance = 0;
+            scene.game.Config.DuelResolution.CaptureEvasionInjuryBaseChance = 0;
+            CapitalShip survivor = AddSurvivingCarrier(scene.game, scene.fleet);
+            Officer aboard = EntityFactory.CreateOfficer("aboard", "empire");
+            Officer inbound = EntityFactory.CreateOfficer("inbound", "empire");
+            scene.game.AttachNode(aboard, scene.carrier);
+            scene.game.AttachNode(inbound, scene.fallback);
+            scene.movement.RequestMove(inbound, scene.carrier);
+            new MovementTickProcessor(scene.movement).ProcessTick(scene.game);
+            MovementState journey = inbound.Movement;
+            int remaining = journey.TicksRemaining();
+            Assert.Greater(remaining, 0);
+            AddBlockadingFleet(scene.game, scene.origin);
+            scene.game.DeleteNode(scene.carrier);
+
+            List<GameResult> results = scene.resultBus.Publish(
+                new GameObjectDestroyedResult
+                {
+                    DestroyedObject = scene.carrier,
+                    Context = scene.origin,
+                    Reason = UnitDestructionReason.Combat,
+                }
+            );
+
+            Assert.AreSame(
+                aboard,
+                results.OfType<OfficerCaptureStateResult>().Single().TargetOfficer
+            );
+            Assert.AreSame(survivor, inbound.GetParent());
+            Assert.AreSame(journey, inbound.Movement);
+            Assert.AreEqual(remaining, inbound.Movement.TicksRemaining());
+            Assert.IsFalse(inbound.IsCaptured);
+            Assert.IsFalse(inbound.IsKilled);
+        }
+
+        [TestCase(true, true)]
+        [TestCase(false, true)]
+        [TestCase(false, false)]
+        public void HandleResults_DestroyedCarrierWithRetiredOfficer_PreservesRetirement(
+            bool hasSurvivor,
+            bool hasFallback
+        )
+        {
+            var scene = BuildRemovedCarrierScene(new ThrowingRNG());
+            scene.game.Config.ProbabilityTables.Mission.Foil = new() { { -1000, 100 } };
+            if (hasSurvivor)
+                AddSurvivingCarrier(scene.game, scene.fleet);
+            if (!hasFallback)
+                scene.fallback.OwnerInstanceID = "rebels";
+            Officer officer = EntityFactory.CreateOfficer("retired", "empire");
+            scene.game.AttachNode(officer, scene.carrier);
+            PersonnelCommands personnel = new(scene.game, new PersonnelQueries(scene.game));
+            Assert.IsTrue(personnel.Retire(new[] { officer }, "empire"));
+            AddBlockadingFleet(scene.game, scene.origin);
+            scene.game.DeleteNode(scene.carrier);
+
+            List<GameResult> results = scene.resultBus.Publish(
+                new GameObjectDestroyedResult
+                {
+                    DestroyedObject = scene.carrier,
+                    Context = scene.origin,
+                    Reason = UnitDestructionReason.Combat,
+                }
+            );
+
+            Assert.AreSame(
+                officer,
+                scene.game.GetSceneNodeByInstanceID<Officer>(
+                    officer.InstanceID,
+                    includeDisabled: true
+                )
+            );
+            Assert.IsTrue(officer.IsRetired);
+            Assert.IsFalse(officer.IsEnabled);
+            Assert.IsFalse(officer.IsKilled);
+            Assert.IsFalse(officer.IsCaptured);
+            Assert.IsFalse(officer.Movement?.ResolveEncounterOnArrival == true);
+            Assert.IsEmpty(results.OfType<OfficerCaptureStateResult>());
         }
 
         [Test]
@@ -2147,6 +2227,22 @@ namespace Rebellion.Tests.Gameplay
                 movement,
                 resultBus
             );
+        }
+
+        /// <summary>
+        /// Adds another completed carrier to the fleet losing a ship.
+        /// </summary>
+        private static CapitalShip AddSurvivingCarrier(GameRoot game, Fleet fleet)
+        {
+            CapitalShip survivor = new()
+            {
+                InstanceID = "survivor",
+                OwnerInstanceID = fleet.OwnerInstanceID,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+                CurrentHullStrength = 100,
+            };
+            game.AttachNode(survivor, fleet);
+            return survivor;
         }
 
         /// <summary>

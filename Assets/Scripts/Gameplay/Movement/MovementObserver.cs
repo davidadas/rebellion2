@@ -448,9 +448,10 @@ namespace Rebellion.Gameplay
                     .ToList()
             )
             {
+                // Inbound officers are already parented to the ship before they board.
                 bool resolveEncounter =
                     resolveOfficerRecoveryEncounters
-                    && occupant is Officer { IsCaptured: false, IsKilled: false };
+                    && occupant is Officer { IsCaptured: false, IsRetired: false, Movement: null };
                 RemovedOccupantRelocationKind relocation = RelocateRemovedCapitalShipOccupant(
                     occupant,
                     liveFleet,
@@ -593,7 +594,8 @@ namespace Rebellion.Gameplay
                     );
             }
             else if (
-                officer.TryCapture(
+                !officer.IsRetired
+                && officer.TryCapture(
                     captorInstanceId,
                     _game.Config?.Captive?.EscapeAttemptInterval,
                     _game.CurrentTick,
