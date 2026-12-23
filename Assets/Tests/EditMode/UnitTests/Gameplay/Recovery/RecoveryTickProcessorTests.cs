@@ -1411,7 +1411,11 @@ namespace Rebellion.Tests.Gameplay
                 last.Any(r => r is ShipHullDamageResult),
                 "Fully repaired ship should emit a result"
             );
-            Assert.AreEqual(0, ship.NextRepairTick, "Repair schedule should clear when fully fixed");
+            Assert.AreEqual(
+                0,
+                ship.NextRepairTick,
+                "Repair schedule should clear when fully fixed"
+            );
         }
 
         [Test]
