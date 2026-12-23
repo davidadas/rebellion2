@@ -475,12 +475,24 @@ namespace Rebellion.Gameplay
                         ShipRecoveryRules.ComponentRepairFraction
                     );
 
+                // Single source of truth: compute the damage state once and reuse it for both the
+                // schedule decision and the completion emit below, so the two can never disagree.
+                // HasAnyDamage spans hull AND components, so the repair schedule continues until
+                // every point of damage is fixed (this scheduling behavior is unchanged from before;
+                // HasRepairableDamage was already hull-or-component).
                 bool stillDamaged = ship.HasAnyDamage;
                 if (stillDamaged)
                     ship.ScheduleRepair(game.CurrentTick, interval);
                 else
                     ship.ClearRepairSchedule();
 
+                // Announce completion only when the ship is truly fully repaired (hull AND all
+                // components). The previous hull-only condition (before != CurrentHullStrength &&
+                // !IsDamaged()) failed twice over: a component-only ship never changed its hull, so
+                // it never announced completion at all; and a ship whose hull finished while
+                // components were still damaged announced "repaired" prematurely. The result shape
+                // (OldHull/NewHull) is intentionally unchanged — only the emit timing changed, and
+                // for a component-only repair OldHull == NewHull.
                 if (!stillDamaged)
                 {
                     results.Add(
