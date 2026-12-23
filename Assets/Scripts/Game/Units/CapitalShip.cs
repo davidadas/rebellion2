@@ -90,6 +90,13 @@ namespace Rebellion.Game.Units
         /// <summary>
         /// Returns true if this ship has any damage that can be repaired, whether to the hull or to its components.
         /// </summary>
+        /// <remarks>
+        /// Intentionally separate from the hull-only IsDamaged(). Hull-specific logic must observe hull
+        /// state alone — notably the bombardment repair-scheduling transition in BombardmentCommands, which
+        /// starts a repair pulse when bombardment newly damages the hull — so it keeps using IsDamaged().
+        /// This combined check is used for repair-completion reporting and UI damage display, so a ship is
+        /// not reported fully repaired while a component is still damaged.
+        /// </remarks>
         /// <returns>True if the hull is damaged or any installed component needs repair.</returns>
         internal bool HasAnyDamage => IsDamaged() || HasDamagedComponents;
 
