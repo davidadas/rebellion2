@@ -450,6 +450,9 @@ namespace Rebellion.Gameplay
         /// <summary>
         /// Registers an officer whose encounter ended before normal survivor recovery.
         /// </summary>
+        /// <param name="officer">The captured or killed officer.</param>
+        /// <param name="origin">The planet where the ship was destroyed.</param>
+        /// <param name="results">The encounter results containing capture details.</param>
         private void RestoreEncounteredOfficer(
             Officer officer,
             Planet origin,

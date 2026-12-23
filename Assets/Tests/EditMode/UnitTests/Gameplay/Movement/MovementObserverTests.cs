@@ -1932,6 +1932,7 @@ namespace Rebellion.Tests.Gameplay
         /// <summary>
         /// Builds a carrier-removal scene with one owned evacuation planet.
         /// </summary>
+        /// <param name="random">The random source used for movement consequences.</param>
         /// <returns>The constructed carrier-removal scene.</returns>
         private static (
             GameRoot game,

@@ -5166,7 +5166,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void CompleteTacticalCombat_DestroyedShipOfficerFacesCapture()
+        public void CompleteTacticalCombat_DestroyedShipOfficer_FacesCapture()
         {
             (GameRoot game, SpaceCombatCommands commands, CapitalShip attacker) =
                 CreateTacticalEncounter();
