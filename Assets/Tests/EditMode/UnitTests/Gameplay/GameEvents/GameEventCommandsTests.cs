@@ -3294,6 +3294,162 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             Assert.AreEqual(1, _game.EventRuntime.GetState(gameEvent.InstanceID).ActivationCount);
         }
 
+        [Test]
+        public void InstallDefinitions_HeadquartersFactionAsMessageAudio_RejectsBinding()
+        {
+            GameEvent report = new()
+            {
+                InstanceID = "report",
+                Triggers =
+                {
+                    new HeadquartersLostTrigger
+                    {
+                        Bindings =
+                        {
+                            new GameBinding { Argument = "Defender", As = "$defender" },
+                        },
+                    },
+                },
+                Actions =
+                {
+                    new SendMessageAction
+                    {
+                        RecipientFactionBinding = "$defender",
+                        BackgroundAudio = new MessageAudio { Binding = "$defender" },
+                    },
+                },
+            };
+
+            InvalidOperationException error = Assert.Throws<InvalidOperationException>(() =>
+                _system.InstallDefinitions(new[] { report })
+            );
+
+            StringAssert.Contains("background audio binding '$defender'", error.Message);
+        }
+
+        [TestCase("Attacker", "empire")]
+        [TestCase("Defender", "rebels")]
+        public void ProcessTriggeredEvents_HeadquartersFactionBinding_ComparesAndAddressesFaction(
+            string argument,
+            string expected
+        )
+        {
+            GameRoot game = BuildGame(out _, out Planet capital);
+            using GameSession session = TestGameData.CreateSession(game);
+            GameEvent report = SerializationHelper.Deserialize<GameEvent>(
+                $@"<GameEvent>
+                  <InstanceID>report</InstanceID>
+                  <Triggers><HeadquartersLost>
+                    <Bindings>
+                      <Bind Argument='{argument}' As='$recipient'/>
+                      <Bind Argument='Planet' As='$planet'/>
+                    </Bindings>
+                  </HeadquartersLost></Triggers>
+                  <Conditionals><EvaluateBinding Binding='$recipient' Comparison='Equal' CompareTo='{expected}'/></Conditionals>
+                  <Actions><SendMessage RecipientFactionBinding='$recipient' LocationBinding='$planet'>
+                    <Subject>Headquarters lost</Subject>
+                  </SendMessage></Actions>
+                </GameEvent>"
+            );
+            session.GameEventCommands.InstallDefinitions(new[] { report });
+            HeadquartersCapturedResult capture = new()
+            {
+                Planet = capital,
+                Attacker = game.GetFactionByOwnerInstanceID("empire"),
+                Defender = game.GetFactionByOwnerInstanceID("rebels"),
+            };
+
+            MessageDeliveredResult delivery = session
+                .GameEventCommands.ProcessTriggeredEvents(new[] { capture })
+                .OfType<MessageDeliveredResult>()
+                .Single();
+
+            Assert.AreEqual(expected, delivery.Recipient.InstanceID);
+            Assert.AreEqual(capital.InstanceID, delivery.Message.EventLocationInstanceID);
+        }
+
+        [Test]
+        public void ProcessTriggeredEvents_NeutralCapitalWithoutAttacker_OnlyMessagesDefender()
+        {
+            GameRoot game = BuildGame(out _, out Planet capital);
+            using GameSession session = TestGameData.CreateSession(game);
+            GameEvent report = new()
+            {
+                InstanceID = "report",
+                Triggers =
+                {
+                    new HeadquartersLostTrigger
+                    {
+                        Bindings =
+                        {
+                            new GameBinding { Argument = "Attacker", As = "$attacker" },
+                            new GameBinding { Argument = "Defender", As = "$defender" },
+                        },
+                    },
+                },
+                Actions =
+                {
+                    new SendMessageAction
+                    {
+                        RecipientFactionBinding = "$attacker",
+                        Subject = "Attack",
+                    },
+                    new SendMessageAction
+                    {
+                        RecipientFactionBinding = "$defender",
+                        Subject = "Loss",
+                    },
+                },
+            };
+            session.GameEventCommands.InstallDefinitions(new[] { report });
+            HeadquartersNeutralizedResult loss = new()
+            {
+                Planet = capital,
+                Defender = game.GetFactionByOwnerInstanceID("rebels"),
+            };
+
+            MessageDeliveredResult delivery = session
+                .GameEventCommands.ProcessTriggeredEvents(new[] { loss })
+                .OfType<MessageDeliveredResult>()
+                .Single();
+
+            Assert.AreSame(loss.Defender, delivery.Recipient);
+            Assert.AreEqual("Loss", delivery.Message.Title);
+        }
+
+        [Test]
+        public void ProcessTriggeredEvents_HeadquartersLostResult_ActivatesMatchingEvent()
+        {
+            GameEvent gameEvent = new GameEvent
+            {
+                InstanceID = "HEADQUARTERS_DESTROYED",
+                MaximumActivations = 1,
+                Triggers = new List<GameTrigger>
+                {
+                    new HeadquartersLostTrigger
+                    {
+                        Outcome = HeadquartersLossOutcome.Destroyed,
+                        SourceEventInstanceID = "SABOTAGE_EVENT",
+                    },
+                },
+                Actions = new List<GameAction>
+                {
+                    new SetEventVariableAction { Key = "headquarters.destroyed", Operand = 1 },
+                },
+            };
+            _game.GetEventPool().Add(gameEvent);
+
+            _system.ProcessTriggeredEvents(
+                new[]
+                {
+                    new HeadquartersDestroyedResult { SourceEventInstanceID = "SABOTAGE_EVENT" },
+                }
+            );
+
+            Assert.AreEqual(1, _game.EventRuntime.GetVariable("headquarters.destroyed"));
+            Assert.AreEqual(1, _game.EventRuntime.GetState(gameEvent.InstanceID).ActivationCount);
+        }
+
         [TestCase("LUKE_ENCOUNTERS_VADER", "LUKE_SKYWALKER", "DARTH_VADER", false, 63)]
         [TestCase("LUKE_ENCOUNTERS_VADER", "LUKE_SKYWALKER", "DARTH_VADER", true, 63)]
         [TestCase("LUKE_ENCOUNTERS_PALPATINE", "LUKE_SKYWALKER", "EMPEROR_PALPATINE", false, 56)]

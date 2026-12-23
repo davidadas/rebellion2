@@ -6693,6 +6693,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreSame(regiment, destroyed.DestroyedObject);
             Assert.AreSame(blockadingFleet, destroyed.DestroyedBy);
             Assert.AreSame(scene.blockadedDestination, destroyed.Context);
+            Assert.IsNull(destroyed.SourceEventInstanceID);
             Assert.IsFalse(
                 results
                     .OfType<UnitArrivedResult>()
@@ -6751,8 +6752,11 @@ namespace Rebellion.Tests.Gameplay
             );
         }
 
-        [Test]
-        public void ProcessTick_DeliveringBuildingExceedsDestinationCapacity_DestroysOnArrival()
+        [TestCase(null)]
+        [TestCase("DELIVER_BUILDING")]
+        public void ProcessTick_DeliveringBuildingExceedsDestinationCapacity_DestroysOnArrival(
+            string sourceEventInstanceID
+        )
         {
             (GameRoot game, Planet origin, Planet destination, _, MovementCommands movement) =
                 BuildScene();
@@ -6772,7 +6776,8 @@ namespace Rebellion.Tests.Gameplay
                 ManufacturingStatus = ManufacturingStatus.Delivering,
                 Movement = TestMovement.Create(
                     originPosition: origin.GetPosition(),
-                    transitTicks: 1
+                    transitTicks: 1,
+                    sourceEventInstanceID: sourceEventInstanceID
                 ),
             };
             game.AttachNode(stationedBuilding, destination);
@@ -6793,6 +6798,7 @@ namespace Rebellion.Tests.Gameplay
                 .Single();
             Assert.AreSame(inboundBuilding, destroyed.DestroyedObject);
             Assert.AreSame(destination, destroyed.Context);
+            Assert.AreEqual(sourceEventInstanceID, destroyed.SourceEventInstanceID);
             Assert.IsFalse(
                 results
                     .OfType<UnitArrivedResult>()

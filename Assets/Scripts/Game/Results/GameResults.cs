@@ -167,6 +167,14 @@ namespace Rebellion.Game.Results
         public PlanetOwnershipChangeReason Reason { get; set; }
         public List<string> ObserverFactionInstanceIDs { get; set; } = new List<string>();
         public List<string> BlockadedFactionInstanceIDs { get; set; }
+
+        /// <summary>
+        /// Captures the building and its journey at transfer time, before later orders run.
+        /// </summary>
+        internal IReadOnlyList<(
+            Building Headquarters,
+            MovementState Journey
+        )> HeadquartersAtChange { get; set; }
     }
 
     /// <summary>
@@ -509,6 +517,12 @@ namespace Rebellion.Game.Results
     public sealed class UnitOwnershipChangedResult : GameResult
     {
         public ISceneNode Unit { get; set; }
+
+        /// <summary>
+        /// The unit's planet at transfer time, before later actions can detach the unit.
+        /// </summary>
+        internal Planet Location { get; set; }
+
         public Faction PreviousOwner { get; set; }
         public Faction NewOwner { get; set; }
     }

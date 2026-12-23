@@ -5395,6 +5395,33 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsEmpty(deliveries);
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        [Category("RequiresMedia")]
+        public void CreateMessages_AllianceTakesCoruscant_ReportsCapture(bool wasNeutral)
+        {
+            var (game, alliance, empire, capital, _) = BuildTwoFactionMessageScene();
+
+            List<MessageDelivery> deliveries = CreateMessages(
+                game,
+                TestContent.Data.MessageDefinitions,
+                new PlanetOwnershipChangedResult
+                {
+                    Planet = capital,
+                    PreviousOwner = wasNeutral ? null : empire,
+                    NewOwner = alliance,
+                }
+            );
+
+            Assert.That(
+                deliveries.Count(delivery =>
+                    delivery.Recipient == alliance
+                    && delivery.Message.ResultType == MessageResultType.PlanetCaptured
+                ),
+                Is.EqualTo(1)
+            );
+        }
+
         [Test]
         public void CreateMessages_SelectedStrategicPlanetCapture_ReportsToBothFactions()
         {

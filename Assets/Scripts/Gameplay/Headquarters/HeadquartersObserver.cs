@@ -16,7 +16,8 @@ namespace Rebellion.Gameplay
     public sealed class HeadquartersObserver : IResultObserver, IDisposable
     {
         private readonly GameRoot _game;
-        private IDisposable[] _subscriptions;
+        private IDisposable _subscription;
+        private IDisposable _settledOwnership;
 
         /// <summary>
         /// Creates the headquarters result observer.
@@ -28,25 +29,20 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Registers headquarters lifecycle callbacks with the result bus.
+        /// Registers the ordered headquarters callback with the result bus.
         /// </summary>
         /// <param name="results">The bus that delivers headquarters lifecycle changes.</param>
         public void Connect(GameResultBus results)
         {
-            if (_subscriptions != null)
+            if (_subscription != null)
                 throw new InvalidOperationException("Headquarters observer is already connected.");
-            if (results == null)
-                throw new ArgumentNullException(nameof(results));
 
-            _subscriptions = new IDisposable[]
-            {
-                results.Subscribe<UnitArrivedResult>(HandleResults),
-                results.Subscribe<PlanetOwnershipChangedResult>(HandleResults),
-                results.Subscribe<BombardmentResult>(HandleResults),
-                results.Subscribe<GameObjectDestroyedResult>(HandleResults),
-                results.Subscribe<GameObjectScrappedResult>(HandleResults),
-                results.Subscribe<UnitOwnershipChangedResult>(HandleResults),
-            };
+            _subscription = (
+                results ?? throw new ArgumentNullException(nameof(results))
+            ).Subscribe<GameResult>(HandleResults);
+            _settledOwnership = results.Observe<PlanetOwnershipChangedResult>(changes =>
+                ReportNeutralizations(results, changes)
+            );
         }
 
         /// <summary>
@@ -107,128 +103,66 @@ namespace Rebellion.Gameplay
         /// </summary>
         public void Dispose()
         {
-            foreach (IDisposable subscription in _subscriptions ?? Array.Empty<IDisposable>())
-                subscription.Dispose();
+            _subscription?.Dispose();
+            _settledOwnership?.Dispose();
         }
 
         /// <summary>
-        /// Applies headquarters arrivals in their existing batch order.
+        /// Applies headquarters changes in publication order so a later removal cannot
+        /// turn an earlier capture into a destruction.
         /// </summary>
-        /// <param name="results">The completed unit arrivals.</param>
-        /// <returns>No additional results, as headquarters arrival only updates its marker.</returns>
-        public List<GameResult> HandleResults(IReadOnlyList<UnitArrivedResult> results)
-        {
-            foreach (UnitArrivedResult result in results ?? Array.Empty<UnitArrivedResult>())
-            {
-                if (result?.Unit is Building headquarters)
-                    ApplyArrival(headquarters, result.Destination);
-            }
-            return new List<GameResult>();
-        }
-
-        /// <summary>
-        /// Applies ownership changes and collects headquarters consequences in their existing batch order.
-        /// </summary>
-        /// <param name="results">The completed planetary ownership changes.</param>
-        /// <returns>The headquarters capture and destruction results for the whole batch.</returns>
-        public List<GameResult> HandleResults(IReadOnlyList<PlanetOwnershipChangedResult> results)
+        /// <param name="results">The ordered results for this batch.</param>
+        /// <returns>Captures and destructions in order. Neutrality is reported after control settles.</returns>
+        public List<GameResult> HandleResults(IReadOnlyList<GameResult> results)
         {
             List<GameResult> reactions = new();
-            foreach (
-                PlanetOwnershipChangedResult result in results
-                    ?? Array.Empty<PlanetOwnershipChangedResult>()
-            )
+            foreach (GameResult result in results ?? Array.Empty<GameResult>())
             {
-                ApplyOwnershipChange(result, reactions);
+                switch (result)
+                {
+                    case GameObjectEnrouteResult
+                    {
+                        GameObject: Building { BuildingType: BuildingType.Headquarters } departing
+                    } departure:
+                        HeadquartersCommands.ClearDepartureMarker(
+                            FindHeadquartersFaction(departing),
+                            departure.PreviousPlanet
+                        );
+                        break;
+                    case UnitPlacedResult { Unit: Building placed }:
+                        ApplyArrival(placed, placed.GetParentOfType<Planet>());
+                        break;
+                    case UnitArrivedResult { Unit: Building building } arrival:
+                        ApplyArrival(building, arrival.Destination);
+                        break;
+                    case PlanetOwnershipChangedResult transfer:
+                        ApplyOwnershipChange(transfer, reactions);
+                        break;
+                    case UnitOwnershipChangedResult ownership:
+                        AddLoss(ApplyUnitOwnershipChange(ownership));
+                        break;
+                    case BombardmentResult bombardment:
+                        AddLoss(ApplyBombardment(bombardment));
+                        break;
+                    case GameObjectDestroyedResult { DestroyedObject: Building } destruction:
+                        AddLoss(ApplyDestruction(destruction));
+                        break;
+                    case GameObjectScrappedResult { ScrappedObject: Building scrapped } scrap:
+                        AddLoss(ApplyRemoval(scrapped, scrap.Context as Planet, null, scrap));
+                        break;
+                }
             }
             return reactions;
+
+            void AddLoss(HeadquartersLostResult loss)
+            {
+                if (loss != null)
+                    reactions.Add(loss);
+            }
         }
 
         /// <summary>
-        /// Applies fixed-headquarters losses reported by completed bombardments.
-        /// </summary>
-        /// <param name="results">The completed bombardments.</param>
-        /// <returns>The fixed-headquarters losses caused by the bombardments.</returns>
-        public List<GameResult> HandleResults(IReadOnlyList<BombardmentResult> results)
-        {
-            List<GameResult> reactions = new();
-            foreach (BombardmentResult result in results ?? Array.Empty<BombardmentResult>())
-            {
-                HeadquartersDestroyedResult destroyed = ApplyBombardment(result);
-                if (destroyed != null)
-                    reactions.Add(destroyed);
-            }
-            return reactions;
-        }
-
-        /// <summary>
-        /// Applies mobile headquarters destruction from sabotage, arrival rejection, and other
-        /// unit lifecycle operations.
-        /// </summary>
-        /// <param name="results">The completed unit destructions.</param>
-        /// <returns>The headquarters losses caused by the destructions.</returns>
-        public List<GameResult> HandleResults(IReadOnlyList<GameObjectDestroyedResult> results)
-        {
-            List<GameResult> reactions = new();
-            foreach (
-                GameObjectDestroyedResult result in results
-                    ?? Array.Empty<GameObjectDestroyedResult>()
-            )
-            {
-                HeadquartersDestroyedResult destroyed = ApplyDestruction(result);
-                if (destroyed != null)
-                    reactions.Add(destroyed);
-            }
-            return reactions;
-        }
-
-        /// <summary>
-        /// Applies mobile headquarters destruction caused by intentional scrapping.
-        /// </summary>
-        /// <param name="results">The completed unit scrapping operations.</param>
-        /// <returns>The headquarters losses caused by the scrapping operations.</returns>
-        public List<GameResult> HandleResults(IReadOnlyList<GameObjectScrappedResult> results)
-        {
-            List<GameResult> reactions = new();
-            foreach (
-                GameObjectScrappedResult result in results
-                    ?? Array.Empty<GameObjectScrappedResult>()
-            )
-            {
-                HeadquartersDestroyedResult destroyed = ApplyRemoval(
-                    result?.ScrappedObject as Building,
-                    result?.Context as Planet,
-                    null,
-                    result?.Tick ?? _game.CurrentTick
-                );
-                if (destroyed != null)
-                    reactions.Add(destroyed);
-            }
-            return reactions;
-        }
-
-        /// <summary>
-        /// Applies mobile headquarters losses caused by direct unit ownership transfers.
-        /// </summary>
-        /// <param name="results">The completed unit ownership changes.</param>
-        /// <returns>The headquarters losses caused by the transfers.</returns>
-        public List<GameResult> HandleResults(IReadOnlyList<UnitOwnershipChangedResult> results)
-        {
-            List<GameResult> reactions = new();
-            foreach (
-                UnitOwnershipChangedResult result in results
-                    ?? Array.Empty<UnitOwnershipChangedResult>()
-            )
-            {
-                HeadquartersCapturedResult captured = ApplyUnitOwnershipChange(result);
-                if (captured != null)
-                    reactions.Add(captured);
-            }
-            return reactions;
-        }
-
-        /// <summary>
-        /// Applies the headquarters marker for an arriving mobile headquarters.
+        /// Updates the marker after a mobile headquarters arrives or is placed by a script.
         /// </summary>
         /// <param name="headquarters">The arriving headquarters building.</param>
         /// <param name="destination">The arrival planet.</param>
@@ -245,9 +179,15 @@ namespace Rebellion.Gameplay
             )
                 return;
 
-            Planet previous = _game.GetSceneNodeByInstanceID<Planet>(faction.HQInstanceID);
-            if (previous != null)
-                previous.IsHeadquarters = false;
+            Planet previous = _game.GetSceneNodeByInstanceID<Planet>(
+                faction.HQInstanceID,
+                includeDisabled: true
+            );
+            HeadquartersCommands.ClearDepartureMarker(faction, previous);
+
+            // A subsequent order in the same batch may have sent the headquarters on.
+            if (headquarters.Movement != null)
+                return;
 
             destination.IsHeadquarters = true;
             faction.HQInstanceID = destination.InstanceID;
@@ -261,84 +201,96 @@ namespace Rebellion.Gameplay
         /// <returns>The headquarters destruction result, or null when the unit was not an active headquarters.</returns>
         private HeadquartersDestroyedResult ApplyDestruction(GameObjectDestroyedResult result)
         {
-            Faction attacker = result?.DestroyedBy is ISceneNode destroyer
-                ? _game
+            Faction attacker = result.DestroyedBy switch
+            {
+                Faction controller => controller,
+                ISceneNode destroyer => _game
                     .GetFactions()
-                    .FirstOrDefault(faction => faction.InstanceID == destroyer.GetOwnerInstanceID())
-                : null;
+                    .FirstOrDefault(faction =>
+                        faction.InstanceID == destroyer.GetOwnerInstanceID()
+                    ),
+                _ => null,
+            };
             return ApplyRemoval(
-                result?.DestroyedObject as Building,
-                result?.Context as Planet,
+                result.DestroyedObject as Building,
+                result.Location ?? result.Context as Planet,
                 attacker,
-                result?.Tick ?? _game.CurrentTick
+                result
             );
         }
 
         /// <summary>
-        /// Marks a fixed headquarters as lost after its bombardment target is destroyed.
+        /// Resolves a bombardment against a fixed marker or the tracked mobile facility.
         /// </summary>
         /// <param name="result">The completed bombardment.</param>
-        /// <returns>The headquarters destruction result, or null when no active fixed headquarters was destroyed.</returns>
+        /// <returns>The headquarters destruction result, or null when no active headquarters was destroyed.</returns>
         private HeadquartersDestroyedResult ApplyBombardment(BombardmentResult result)
         {
             if (
-                result?.HeadquartersDestroyed != true
+                !result.HeadquartersDestroyed
                 || result.Planet == null
-                || string.IsNullOrEmpty(result.DefenderOwnerInstanceID)
+                || (!result.PlanetDestroyed && string.IsNullOrEmpty(result.DefenderOwnerInstanceID))
             )
                 return null;
 
-            Faction defender = _game
-                .GetFactions()
-                .FirstOrDefault(faction => faction.InstanceID == result.DefenderOwnerInstanceID);
-            if (
-                defender == null
-                || defender.Settings?.Headquarters?.IsMobile == true
-                || defender.HasLostHeadquarters
-            )
+            Faction defender = string.IsNullOrEmpty(result.DefenderOwnerInstanceID)
+                ? HeadquartersQueries.GetFixedHeadquartersFaction(_game, result.Planet)
+                : _game
+                    .GetFactions()
+                    .FirstOrDefault(faction =>
+                        faction.InstanceID == result.DefenderOwnerInstanceID
+                    );
+            if (defender is not { HasLostHeadquarters: false })
                 return null;
 
-            MarkHeadquartersLost(defender, result.Planet);
-            return new HeadquartersDestroyedResult
-            {
-                Headquarters = result.DestroyedBuildings.FirstOrDefault(building =>
-                    building.BuildingType == BuildingType.Headquarters
-                ),
-                Planet = result.Planet,
-                Defender = defender,
-                Attacker = result.AttackingFaction,
-                Tick = result.Tick,
-            };
+            bool mobile = defender.Settings.Headquarters.IsMobile;
+            Building headquarters = result.DestroyedBuildings.FirstOrDefault(building =>
+                building.BuildingType == BuildingType.Headquarters
+                && (!mobile || building.InstanceID == defender.HeadquartersUnitInstanceID)
+            );
+            if (mobile && headquarters == null)
+                return null;
+
+            return ApplyRemoval(
+                headquarters,
+                result.Planet,
+                result.AttackingFaction,
+                result,
+                defender
+            );
         }
 
         /// <summary>
-        /// Marks the faction owning a specific mobile headquarters identity as having lost it.
+        /// Records one headquarters destruction with its originating result.
         /// </summary>
-        /// <param name="headquarters">The removed building.</param>
+        /// <param name="headquarters">The removed facility, when present.</param>
         /// <param name="planet">The removal location, when available.</param>
         /// <param name="attacker">The responsible opposing faction, when available.</param>
-        /// <param name="tick">The tick on which the removal occurred.</param>
-        /// <returns>The headquarters destruction result, or null when the building was not an active headquarters.</returns>
+        /// <param name="cause">The result that caused the loss.</param>
+        /// <param name="defender">The known defender, otherwise resolved from the mobile facility.</param>
+        /// <returns>The loss, or null if the headquarters was already lost or unrelated.</returns>
         private HeadquartersDestroyedResult ApplyRemoval(
             Building headquarters,
             Planet planet,
             Faction attacker,
-            int tick
+            GameResult cause,
+            Faction defender = null
         )
         {
-            Faction owner = FindHeadquartersFaction(headquarters);
-            if (owner is not { HasLostHeadquarters: false })
+            defender ??= FindHeadquartersFaction(headquarters);
+            if (defender is not { HasLostHeadquarters: false })
                 return null;
 
-            planet ??= headquarters.GetParentOfType<Planet>();
-            MarkHeadquartersLost(owner, planet);
+            planet ??= headquarters?.GetParentOfType<Planet>();
+            MarkHeadquartersLost(defender, planet);
             return new HeadquartersDestroyedResult
             {
                 Headquarters = headquarters,
                 Planet = planet,
-                Defender = owner,
+                Defender = defender,
                 Attacker = attacker,
-                Tick = tick,
+                Tick = cause.Tick,
+                SourceEventInstanceID = cause.SourceEventInstanceID,
             };
         }
 
@@ -352,7 +304,7 @@ namespace Rebellion.Gameplay
         )
         {
             if (
-                result?.Unit is not Building headquarters
+                result.Unit is not Building headquarters
                 || result.PreviousOwner == null
                 || result.NewOwner == null
                 || result.PreviousOwner == result.NewOwner
@@ -361,7 +313,7 @@ namespace Rebellion.Gameplay
             )
                 return null;
 
-            Planet planet = headquarters.GetParentOfType<Planet>();
+            Planet planet = result.Location ?? headquarters.GetParentOfType<Planet>();
             MarkHeadquartersLost(result.PreviousOwner, planet);
             return new HeadquartersCapturedResult
             {
@@ -369,6 +321,7 @@ namespace Rebellion.Gameplay
                 Defender = result.PreviousOwner,
                 Attacker = result.NewOwner,
                 Tick = result.Tick,
+                SourceEventInstanceID = result.SourceEventInstanceID,
             };
         }
 
@@ -437,84 +390,102 @@ namespace Rebellion.Gameplay
             ICollection<GameResult> reactions
         )
         {
-            Planet planet = result?.Planet;
-            Faction previousOwner = result?.PreviousOwner;
-            Faction newOwner = result?.NewOwner;
-            HeadquartersLostResult loss = UpdateFixedHeadquartersMarker(
-                planet,
-                previousOwner,
-                newOwner
-            );
-            if (loss != null)
-                reactions.Add(loss);
-
-            if (planet == null || newOwner == previousOwner)
+            Planet planet = result.Planet;
+            Faction newOwner = result.NewOwner;
+            if (planet == null || newOwner == result.PreviousOwner)
                 return;
 
             foreach (
-                Building headquarters in planet
-                    .GetChildren<Building>()
-                    .Where(building =>
-                        building.BuildingType == BuildingType.Headquarters
-                        && building.Movement == null
-                    )
-                    .ToList()
+                var (headquarters, journey) in result.HeadquartersAtChange
+                    ?? HeadquartersQueries.GetHeadquartersAtChange(planet)
             )
             {
+                if (journey != null)
+                    continue;
+
                 Faction owner = FindHeadquartersFaction(headquarters);
                 if (owner is not { HasLostHeadquarters: false } || newOwner == owner)
                     continue;
 
-                HeadquartersDestroyedResult destroyed = ApplyRemoval(
-                    headquarters,
-                    planet,
-                    newOwner,
-                    result.Tick
+                reactions.Add(ApplyRemoval(headquarters, planet, newOwner, result, owner));
+
+                // A later action in the batch may already have removed this building.
+                if (
+                    _game.GetSceneNodeByInstanceID<Building>(
+                        headquarters.InstanceID,
+                        includeDisabled: true
+                    ) == headquarters
+                )
+                    _game.DeleteNode(headquarters);
+            }
+
+            // A mobile headquarters can be stationed on the other side's captured capital.
+            // Removing it clears the shared marker, so restore the fixed marker last.
+            HeadquartersCapturedResult capture = UpdateFixedHeadquartersMarker(result);
+            if (capture != null)
+                reactions.Add(capture);
+        }
+
+        /// <summary>
+        /// Reports neutrality only when the capital is still neutral after sector support changes.
+        /// </summary>
+        /// <param name="results">The bus that delivers the settled headquarters result.</param>
+        /// <param name="changes">The ownership transitions in this publication.</param>
+        private void ReportNeutralizations(
+            GameResultBus results,
+            IReadOnlyList<PlanetOwnershipChangedResult> changes
+        )
+        {
+            foreach (var group in changes.GroupBy(change => change.Planet))
+            {
+                PlanetOwnershipChangedResult change = group.Last();
+                if (
+                    change.NewOwner != null
+                    || change.Planet is not { IsDestroyed: false } planet
+                    || change.PreviousOwner is not Faction defender
+                    || defender.Settings.Headquarters.IsMobile
+                    || defender.HQInstanceID != planet.InstanceID
+                )
+                    continue;
+
+                results.Publish(
+                    new HeadquartersNeutralizedResult
+                    {
+                        Planet = planet,
+                        Defender = defender,
+                        Tick = _game.CurrentTick,
+                        SourceEventInstanceID = change.SourceEventInstanceID,
+                    }
                 );
-                _game.DeleteNode(headquarters);
-                reactions.Add(destroyed);
             }
         }
 
         /// <summary>
         /// Updates a fixed headquarters marker after its configured planet changes hands.
         /// </summary>
-        /// <param name="planet">The planet whose ownership changed.</param>
-        /// <param name="previousOwner">The previous controller.</param>
-        /// <param name="newOwner">The new controller, or null.</param>
-        /// <returns>A headquarters-loss result for a takeover or neutralization, or null.</returns>
-        private HeadquartersLostResult UpdateFixedHeadquartersMarker(
-            Planet planet,
-            Faction previousOwner,
-            Faction newOwner
+        /// <param name="result">The completed change of control.</param>
+        /// <returns>The capture when an enemy takes the capital, otherwise null.</returns>
+        private HeadquartersCapturedResult UpdateFixedHeadquartersMarker(
+            PlanetOwnershipChangedResult result
         )
         {
-            if (planet == null)
-                return null;
-
-            Faction headquartersFaction = _game
-                .GetFactions()
-                .SingleOrDefault(faction =>
-                    faction.Settings?.Headquarters?.IsMobile != true
-                    && faction.HQInstanceID == planet.InstanceID
-                );
+            Planet planet = result.Planet;
+            Faction newOwner = result.NewOwner;
+            Faction headquartersFaction = HeadquartersQueries.GetFixedHeadquartersFaction(
+                _game,
+                planet
+            );
             if (headquartersFaction == null)
                 return null;
 
             planet.IsHeadquarters = newOwner == headquartersFaction;
-            headquartersFaction.HasLostHeadquarters = newOwner != headquartersFaction;
-            if (previousOwner != headquartersFaction || newOwner == headquartersFaction)
+            headquartersFaction.HasLostHeadquarters =
+                newOwner != null && newOwner != headquartersFaction;
+            if (
+                !headquartersFaction.HasLostHeadquarters
+                || (result.PreviousOwner != null && result.PreviousOwner != headquartersFaction)
+            )
                 return null;
-
-            if (newOwner == null)
-            {
-                return new HeadquartersNeutralizedResult
-                {
-                    Planet = planet,
-                    Defender = headquartersFaction,
-                    Tick = _game.CurrentTick,
-                };
-            }
 
             return new HeadquartersCapturedResult
             {
@@ -522,6 +493,7 @@ namespace Rebellion.Gameplay
                 Defender = headquartersFaction,
                 Attacker = newOwner,
                 Tick = _game.CurrentTick,
+                SourceEventInstanceID = result.SourceEventInstanceID,
             };
         }
     }

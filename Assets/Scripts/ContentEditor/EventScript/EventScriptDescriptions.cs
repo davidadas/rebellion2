@@ -155,6 +155,8 @@ internal static class EventScriptDescriptions
                 "Checks this event when a faction gains intel. Choose a faction or a specific piece of intel to watch for.",
             ("MaintenanceRequired", _) =>
                 "Checks this event when a faction falls short on maintenance.",
+            ("HeadquartersLost", _) =>
+                "Checks this event when a faction's headquarters is captured, neutralized, or destroyed.",
             ("ResearchAdvanced", _) =>
                 "Checks this event when a faction's research advances. You can watch for a specific technology.",
             ("MissionStarted", _) =>
