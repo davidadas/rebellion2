@@ -1935,8 +1935,7 @@ namespace Rebellion.AI.Planners
                 )
                 .Where(target =>
                     target.GetOwnerInstanceID() != context.Faction.InstanceID
-                    && target.GetManufacturingStatus() == ManufacturingStatus.Complete
-                    && target.Movement == null
+                    && target.IsAtAssignedContainer()
                     && !HasActiveSabotageTarget(target.InstanceID)
                 )
                 .ToList();

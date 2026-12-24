@@ -812,8 +812,8 @@ internal sealed class BattleAlertWindowProjector
     /// <returns>True when the unit is neither unfinished nor in transit.</returns>
     private static bool ShouldIncludePendingUnit(ISceneNode unit)
     {
-        return unit is not IManufacturable { ManufacturingStatus: not ManufacturingStatus.Complete }
-            && (unit is not IMovable movable || movable.GetTransitMovement() == null);
+        return unit is not IMovable movable
+            || movable.IsAtAssignedContainer() && movable.GetTransitMovement() == null;
     }
 
     /// <summary>

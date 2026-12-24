@@ -2486,8 +2486,7 @@ namespace Rebellion.Gameplay
                     .Any(building =>
                         building.IsDetectionBlocker
                         && building.OwnerInstanceID == mission.OwnerInstanceID
-                        && building.ManufacturingStatus == ManufacturingStatus.Complete
-                        && building.Movement == null
+                        && building.IsAtAssignedContainer()
                     ) == true;
         }
 

@@ -169,8 +169,7 @@ namespace Rebellion.Gameplay
             List<ManufacturingType> types = planet
                 .GetChildren<Building>()
                 .Where(facility =>
-                    facility.ManufacturingStatus == ManufacturingStatus.Complete
-                    && facility.Movement == null
+                    facility.IsAtAssignedContainer()
                     && facility.ProcessRate > 0
                     && facility.ProductionType != ManufacturingType.None
                 )
@@ -267,8 +266,7 @@ namespace Rebellion.Gameplay
                 .GetChildren<Building>()
                 .Where(facility =>
                     facility.ProductionType == type
-                    && facility.ManufacturingStatus == ManufacturingStatus.Complete
-                    && facility.Movement == null
+                    && facility.IsAtAssignedContainer()
                     && facility.ProcessRate > 0
                 )
                 .ToList();

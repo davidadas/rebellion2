@@ -1378,10 +1378,7 @@ namespace Rebellion.Gameplay
             bool hasWorkingHyperdrive = false;
             foreach (CapitalShip ship in fleet.GetChildren<CapitalShip>())
             {
-                if (
-                    ship.ManufacturingStatus != ManufacturingStatus.Complete
-                    || ship.Movement != null
-                )
+                if (!ship.IsAtAssignedContainer())
                     continue;
 
                 int hyperdrive = ship.GetOperationalHyperdrive();
@@ -1854,46 +1851,14 @@ namespace Rebellion.Gameplay
             IReadOnlyDictionary<ContainerNode, List<ISceneNode>> reservedChildren
         )
         {
-            if (unit is Starfighter)
-            {
-                if (fleet.Movement != null)
-                    return null;
+            if (unit is Starfighter or Regiment && fleet.Movement != null)
+                return null;
+            if (unit is not (Starfighter or Regiment or Officer or SpecialForces))
+                return null;
 
-                return fleet
-                    .GetChildren<CapitalShip>()
-                    .FirstOrDefault(ship =>
-                        ship.ManufacturingStatus == ManufacturingStatus.Complete
-                        && ship.Movement == null
-                        && CanAcceptReservedChild(ship, unit, reservedChildren)
-                    );
-            }
-
-            if (unit is Regiment)
-            {
-                if (fleet.Movement != null)
-                    return null;
-
-                return fleet
-                    .GetChildren<CapitalShip>()
-                    .FirstOrDefault(ship =>
-                        ship.ManufacturingStatus == ManufacturingStatus.Complete
-                        && ship.Movement == null
-                        && CanAcceptReservedChild(ship, unit, reservedChildren)
-                    );
-            }
-
-            if (unit is Officer || unit is SpecialForces)
-            {
-                return fleet
-                    .GetChildren<CapitalShip>()
-                    .FirstOrDefault(ship =>
-                        ship.ManufacturingStatus == ManufacturingStatus.Complete
-                        && ship.Movement == null
-                        && CanAcceptReservedChild(ship, unit, reservedChildren)
-                    );
-            }
-
-            return null;
+            return fleet
+                .GetOperationalCapitalShips()
+                .FirstOrDefault(ship => CanAcceptReservedChild(ship, unit, reservedChildren));
         }
 
         /// <summary>
@@ -2391,8 +2356,7 @@ namespace Rebellion.Gameplay
                 .Any(building =>
                     building.IsDetectionBlocker
                     && building.OwnerInstanceID == ownerInstanceId
-                    && building.ManufacturingStatus == ManufacturingStatus.Complete
-                    && building.Movement == null
+                    && building.IsAtAssignedContainer()
                 );
         }
 

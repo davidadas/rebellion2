@@ -79,4 +79,25 @@ namespace Rebellion.Game.Units
         /// <returns>True when blockades do not prevent this unit from moving; otherwise false.</returns>
         bool IgnoresBlockade() => false;
     }
+
+    /// <summary>
+    /// Checks physical presence for both concrete units and their shared interfaces.
+    /// </summary>
+    internal static class MovableExtensions
+    {
+        /// <summary>
+        /// Checks arrival at the immediate parent. A passenger travels with its carrier
+        /// once aboard, so only the passenger's own journey prevents boarding.
+        /// </summary>
+        /// <param name="unit">The unit assigned to a ship, fleet or planet.</param>
+        /// <returns>True when the unit is complete and has no outstanding trip to its parent.</returns>
+        internal static bool IsAtAssignedContainer(this IMovable unit)
+        {
+            if (unit == null || unit.Movement != null)
+                return false;
+
+            return unit is not IManufacturable item
+                || item.ManufacturingStatus == ManufacturingStatus.Complete;
+        }
+    }
 }

@@ -69,7 +69,7 @@ namespace Rebellion.Gameplay
             {
                 if (!SpaceCombatQueries.IsActiveCapitalShip(ship))
                     continue;
-                officers.AddRange(ship.GetChildren<Officer>());
+                officers.AddRange(ship.GetEmbarkedUnits<Officer>());
                 officers.AddRange(transfersByReceiver[ship].OfType<Officer>());
             }
 
@@ -132,16 +132,21 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Checks whether manufacture is complete, including finished units being delivered.
+        /// Checks readiness now or by the end of a projected travel window.
         /// </summary>
         /// <param name="unit">The manufactured unit.</param>
         /// <param name="arrivalTicks">The travel window, or null for present readiness.</param>
-        /// <returns>True when manufacturing does not require a future completion assumption.</returns>
-        private static bool IsManufacturedForArrival(IManufacturable unit, int? arrivalTicks)
+        /// <returns>True if the unit is ready or will finish its current journey in time.</returns>
+        private static bool IsReadyForArrival(IManufacturable unit, int? arrivalTicks)
         {
-            return unit?.ManufacturingStatus == ManufacturingStatus.Complete
-                || arrivalTicks.HasValue
-                    && unit?.ManufacturingStatus == ManufacturingStatus.Delivering;
+            if (unit == null)
+                return false;
+            if (!arrivalTicks.HasValue)
+                return unit.IsAtAssignedContainer();
+            return unit.ManufacturingStatus
+                    is ManufacturingStatus.Complete
+                        or ManufacturingStatus.Delivering
+                && HasArrived(unit.Movement, arrivalTicks);
         }
 
         /// <summary>
@@ -191,8 +196,7 @@ namespace Rebellion.Gameplay
         {
             if (
                 ship == null
-                || !IsManufacturedForArrival(ship, arrivalTicks)
-                || !HasArrived(ship.Movement, arrivalTicks)
+                || !IsReadyForArrival(ship, arrivalTicks)
                 || (ship.MaxHullStrength > 0 && ship.CurrentHullStrength <= 0)
             )
                 return 0;
@@ -391,9 +395,7 @@ namespace Rebellion.Gameplay
             int? arrivalTicks = null
         )
         {
-            return
-                IsManufacturedForArrival(fighter, arrivalTicks)
-                && HasArrived(fighter.Movement, arrivalTicks)
+            return IsReadyForArrival(fighter, arrivalTicks)
                 ? GetStarfighterFirepower(
                     fighter,
                     fighter.CurrentSquadronSize,
@@ -413,9 +415,7 @@ namespace Rebellion.Gameplay
             int? arrivalTicks = null
         )
         {
-            return
-                IsManufacturedForArrival(fighter, arrivalTicks)
-                && HasArrived(fighter.Movement, arrivalTicks)
+            return IsReadyForArrival(fighter, arrivalTicks)
                 ? GetStarfighterFirepower(
                     fighter,
                     fighter.CurrentSquadronSize,
@@ -531,10 +531,7 @@ namespace Rebellion.Gameplay
             int? arrivalTicks = null
         )
         {
-            if (
-                !IsManufacturedForArrival(fighter, arrivalTicks)
-                || !HasArrived(fighter.Movement, arrivalTicks)
-            )
+            if (!IsReadyForArrival(fighter, arrivalTicks))
                 return 0;
 
             return GetCommandedStarfighterCombatValue(

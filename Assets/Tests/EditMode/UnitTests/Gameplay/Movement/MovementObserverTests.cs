@@ -1436,6 +1436,46 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
+        public void HandleResults_DestroyedCarrierWithoutDiversion_ReportsStrandedInboundUnitOnce()
+        {
+            var scene = BuildRemovedCarrierScene();
+            scene.fallback.OwnerInstanceID = "rebels";
+            scene.carrier.RegimentCapacity = 1;
+            Regiment regiment = EntityFactory.CreateRegiment("incoming", "empire");
+            regiment.ManufacturingStatus = ManufacturingStatus.Complete;
+            regiment.Movement = TestMovement.Create(
+                transitTicks: 10,
+                ticksElapsed: 2,
+                sourceEventInstanceID: "reinforcements"
+            );
+            scene.game.AttachNode(regiment, scene.carrier);
+            scene.game.DeleteNode(scene.carrier);
+
+            List<GameResult> results = scene.resultBus.Publish(
+                new GameObjectDestroyedResult
+                {
+                    DestroyedObject = scene.carrier,
+                    Context = scene.origin,
+                    Reason = UnitDestructionReason.Combat,
+                }
+            );
+
+            GameObjectDestroyedResult loss = results
+                .OfType<GameObjectDestroyedResult>()
+                .Single(result => result.DestroyedObject == regiment);
+            Assert.AreEqual(UnitDestructionReason.Direct, loss.Reason);
+            Assert.AreSame(scene.origin, loss.Context);
+            Assert.AreEqual("reinforcements", loss.SourceEventInstanceID);
+            Assert.AreEqual(scene.game.CurrentTick, loss.Tick);
+            Assert.IsNull(
+                scene.game.GetSceneNodeByInstanceID<Regiment>(
+                    regiment.InstanceID,
+                    includeDisabled: true
+                )
+            );
+        }
+
+        [Test]
         public void HandleResults_CombatDestroyedCarrierWithoutFriendlyDestination_LeavesFighterDestroyed()
         {
             var scene = BuildRemovedCarrierScene();
@@ -1602,6 +1642,60 @@ namespace Rebellion.Tests.Gameplay
             );
             Assert.AreSame(scene.fallback, fighter.GetParent());
             Assert.IsNotNull(fighter.Movement);
+        }
+
+        [TestCase(nameof(GameObjectScrappedResult))]
+        [TestCase(nameof(GameObjectAutoscrappedResult))]
+        [TestCase(nameof(GameObjectSabotagedResult))]
+        public void HandleResults_CarrierRemovedOutsideCombat_DivertsInboundUnits(string removal)
+        {
+            var scene = BuildRemovedCarrierScene();
+            scene.carrier.StarfighterCapacity = 1;
+            scene.carrier.RegimentCapacity = 1;
+            Starfighter fighter = EntityFactory.CreateStarfighter("fighter", "empire");
+            fighter.Hyperdrive = 1;
+            Regiment regiment = EntityFactory.CreateRegiment("troops", "empire");
+            SpecialForces team = new() { InstanceID = "team", OwnerInstanceID = "empire" };
+            IManufacturable[] incoming = { fighter, regiment, team };
+            foreach (IManufacturable unit in incoming)
+            {
+                unit.ManufacturingStatus = ManufacturingStatus.Complete;
+                unit.Movement = TestMovement.Create(transitTicks: 8, ticksElapsed: 3);
+                scene.game.AttachNode(unit, scene.carrier);
+            }
+            scene.game.DeleteNode(scene.carrier);
+            GameResult result = removal switch
+            {
+                nameof(GameObjectScrappedResult) => new GameObjectScrappedResult
+                {
+                    ScrappedObject = scene.carrier,
+                    Context = scene.origin,
+                },
+                nameof(GameObjectAutoscrappedResult) => new GameObjectAutoscrappedResult
+                {
+                    DestroyedObject = scene.carrier,
+                    Context = scene.origin,
+                },
+                nameof(GameObjectSabotagedResult) => new GameObjectSabotagedResult
+                {
+                    DestroyedObject = scene.carrier,
+                    Context = scene.origin,
+                },
+                _ => throw new ArgumentOutOfRangeException(nameof(removal)),
+            };
+
+            List<GameResult> settled = scene.resultBus.Publish(result);
+
+            foreach (IManufacturable unit in incoming)
+            {
+                Assert.AreSame(scene.fallback, unit.GetParent());
+                Assert.AreEqual(3, unit.Movement.TicksElapsed);
+                Assert.IsFalse(
+                    settled
+                        .OfType<GameObjectDestroyedResult>()
+                        .Any(loss => loss.DestroyedObject == unit)
+                );
+            }
         }
 
         [Test]

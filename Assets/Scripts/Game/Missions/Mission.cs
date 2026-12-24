@@ -208,11 +208,7 @@ namespace Rebellion.Game.Missions
                 foreach (Regiment regiment in _planet.GetAllRegiments())
                 {
                     string owner = regiment.OwnerInstanceID;
-                    if (
-                        regiment.ManufacturingStatus != ManufacturingStatus.Complete
-                        || regiment.Movement != null
-                        || string.IsNullOrEmpty(owner)
-                    )
+                    if (!regiment.IsAtAssignedContainer() || string.IsNullOrEmpty(owner))
                         continue;
                     _garrisonCounts.TryGetValue(owner, out int count);
                     _garrisonCounts[owner] = count + 1;

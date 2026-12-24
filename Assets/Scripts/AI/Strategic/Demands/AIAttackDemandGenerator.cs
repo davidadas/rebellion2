@@ -49,10 +49,7 @@ namespace Rebellion.AI.Demands
                         .TargetPlanet.GetAllBuildings()
                         .Any(building =>
                             building.IsPlanetaryShieldGenerator()
-                            && (
-                                building.ManufacturingStatus != ManufacturingStatus.Complete
-                                || building.Movement != null
-                            )
+                            && !building.IsAtAssignedContainer()
                         )
                     || demand.TargetPlanet.DirectOrbitalStarfighters.Any(fighter =>
                         fighter.Movement != null

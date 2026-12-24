@@ -193,23 +193,21 @@ namespace Rebellion.Gameplay
         /// <param name="result">The completed bombardment result.</param>
         private static void RecordUnitOutcomes(BombardmentResult result)
         {
+            IEnumerable<ISceneNode> losses = result
+                .Events.OfType<GameObjectDestroyedResult>()
+                .Select(destruction => destruction.DestroyedObject)
+                .OfType<ISceneNode>();
             CombatUnitSnapshot.RecordOutcomes(
                 result.AttackingUnits,
                 result.AttackerShipDamage.Select(damage => damage.Ship),
-                result.DestroyedCapitalShips
+                losses
             );
             CombatUnitSnapshot.RecordOutcomes(
                 result.DefendingUnits,
                 null,
-                result
-                    .DestroyedBuildings.Cast<ISceneNode>()
-                    .Concat(result.DestroyedRegiments.Cast<ISceneNode>())
-                    .Concat(
-                        result
-                            .Events.OfType<GameObjectDestroyedResult>()
-                            .Select(destruction => destruction.DestroyedObject)
-                            .OfType<ISceneNode>()
-                    )
+                losses
+                    .Concat(result.DestroyedBuildings)
+                    .Concat(result.DestroyedRegiments)
                     .Concat(
                         result
                             .Events.OfType<OfficerKilledResult>()
@@ -344,12 +342,12 @@ namespace Rebellion.Gameplay
             ICollection<GameResult> events
         )
         {
-            IEnumerable<IGameEntity> destroyedUnits = ship.GetChildren<Starfighter>(
+            IEnumerable<IMovable> destroyedUnits = ship.GetEmbarkedUnits<Starfighter>(
                     includeDisabled: true
                 )
-                .Cast<IGameEntity>()
-                .Concat(ship.GetChildren<Regiment>(includeDisabled: true))
-                .Concat(ship.GetChildren<SpecialForces>(includeDisabled: true));
+                .Cast<IMovable>()
+                .Concat(ship.GetEmbarkedUnits<Regiment>(includeDisabled: true))
+                .Concat(ship.GetEmbarkedUnits<SpecialForces>(includeDisabled: true));
             foreach (IGameEntity unit in destroyedUnits)
             {
                 events.Add(
@@ -458,8 +456,7 @@ namespace Rebellion.Gameplay
             List<BombardmentTarget> targets = planet
                 .GetAllRegiments()
                 .Where(regiment =>
-                    BombardmentQueries.IsActiveBombardmentUnit(regiment)
-                    && regiment.GetOwnerInstanceID() == defenderId
+                    regiment.IsAtAssignedContainer() && regiment.GetOwnerInstanceID() == defenderId
                 )
                 .Select(regiment => new BombardmentTarget
                 {
@@ -473,7 +470,7 @@ namespace Rebellion.Gameplay
                 planet
                     .GetAllBuildings()
                     .Where(building =>
-                        BombardmentQueries.IsActiveBombardmentUnit(building)
+                        building.IsAtAssignedContainer()
                         && BombardmentQueries.IsBombardmentDefenseFacility(building)
                     )
                     .Select(building => new BombardmentTarget
@@ -512,7 +509,7 @@ namespace Rebellion.Gameplay
             return planet
                 .GetAllBuildings()
                 .Where(building =>
-                    BombardmentQueries.IsActiveBombardmentUnit(building)
+                    building.IsAtAssignedContainer()
                     && BombardmentQueries.IsCivilianTarget(building)
                 )
                 .Select(building => new BombardmentTarget
@@ -641,7 +638,7 @@ namespace Rebellion.Gameplay
                     building.InstanceID == defender.HeadquartersUnitInstanceID
                     && building.BuildingType == BuildingType.Headquarters
                     && building.OwnerInstanceID == defenderId
-                    && BombardmentQueries.IsActiveBombardmentUnit(building)
+                    && building.IsAtAssignedContainer()
                 );
             return headquarters != null;
         }
@@ -671,7 +668,7 @@ namespace Rebellion.Gameplay
                         unit.IsActive()
                         || unit is Building { BuildingType: BuildingType.Headquarters }
                     )
-                    .Where(BombardmentQueries.IsActiveBombardmentUnit)
+                    .Where(unit => unit.IsAtAssignedContainer())
                     .ToList()
             )
             {

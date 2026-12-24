@@ -2713,6 +2713,98 @@ namespace Rebellion.Tests.AI
             Assert.AreEqual(1, assessment.GetStrongestHostileFleetStarfighterCount(target));
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void GetFleetRegimentCapabilitiesAtArrival_IncomingGeneral_RequiresOfficerAndShip(
+            bool aboardIncomingShip
+        )
+        {
+            GameRoot game = AITestSceneBuilder.CreateFleetPlanningGame(
+                out Faction empire,
+                out Faction _
+            );
+            game.Config.Combat.PlanetaryAssault.GeneralLeadershipDivisor = 10;
+            PlanetSector sector = AITestSceneBuilder.AddSector(game, "system");
+            Planet origin = AITestSceneBuilder.AddPlanet(game, sector, "origin", empire.InstanceID);
+            Fleet fleet = CreateAssaultFleet(game, origin, "fleet", empire.InstanceID, 0);
+            CapitalShip ship = AITestSceneBuilder.CreateCapitalShip("flagship", empire.InstanceID);
+            Officer general = EntityFactory.CreateOfficer("general", empire.InstanceID);
+            general.CurrentRank = OfficerRank.General;
+            general.SetBaseRating(SkillRating.Leadership, 50);
+            game.AttachNode(ship, fleet);
+            game.AttachNode(general, ship);
+            IMovable traveler = aboardIncomingShip ? ship : general;
+            traveler.Movement = TestMovement.Create(transitTicks: 8, ticksElapsed: 3);
+
+            AIAssessment assessment = AITestSceneBuilder.CreateContext(game, empire).Assessment;
+
+            Assert.AreEqual(10, assessment.GetReadyFleetRegimentAttackStrength(fleet));
+            Assert.AreEqual((1, 10), assessment.GetFleetRegimentCapabilitiesAtArrival(fleet, 4));
+            Assert.AreEqual((1, 15), assessment.GetFleetRegimentCapabilitiesAtArrival(fleet, 5));
+            Assert.AreEqual(15, assessment.GetProjectedFleetRegimentAttackStrength(fleet));
+        }
+
+        [Test]
+        public void GetPlanetaryAssaultSuccessPercent_IncomingGeneral_BoostsOnlyCommittedForces()
+        {
+            GameRoot game = AITestSceneBuilder.CreateFleetPlanningGame(
+                out Faction empire,
+                out Faction rebels
+            );
+            var config = game.Config.Combat.PlanetaryAssault;
+            config.GeneralLeadershipDivisor = 10;
+            config.ContestRollMaximum = 9;
+            config.AttackerWinsMinimum = 5;
+            PlanetSector sector = AITestSceneBuilder.AddSector(game, "system");
+            Planet origin = AITestSceneBuilder.AddPlanet(game, sector, "origin", empire.InstanceID);
+            Planet target = AITestSceneBuilder.AddPlanet(game, sector, "target", rebels.InstanceID);
+            game.AttachNode(
+                AITestSceneBuilder.CreateRegiment("defender", rebels.InstanceID),
+                target
+            );
+            Fleet fleet = CreateAssaultFleet(game, origin, "fleet", empire.InstanceID, 0);
+            Officer general = EntityFactory.CreateOfficer("general", empire.InstanceID);
+            general.CurrentRank = OfficerRank.General;
+            general.SetBaseRating(SkillRating.Leadership, 50);
+            general.Movement = TestMovement.Create(transitTicks: 5);
+            game.AttachNode(general, fleet.GetChildren<CapitalShip>().Single());
+
+            AIAssessment assessment = AITestSceneBuilder.CreateContext(game, empire).Assessment;
+
+            Assert.AreEqual(50, assessment.GetPlanetaryAssaultSuccessPercent(fleet, target));
+            Assert.AreEqual(
+                100,
+                assessment.GetPlanetaryAssaultSuccessPercent(fleet, target, projected: true)
+            );
+        }
+
+        [Test]
+        public void GetDefendingRegimentDefenseStrength_IncomingGeneral_UsesStationedLeadershipOnly()
+        {
+            GameRoot game = AITestSceneBuilder.CreateFleetPlanningGame(
+                out Faction empire,
+                out Faction rebels
+            );
+            game.Config.Combat.PlanetaryAssault.GeneralLeadershipDivisor = 10;
+            PlanetSector sector = AITestSceneBuilder.AddSector(game, "system");
+            Planet target = AITestSceneBuilder.AddPlanet(game, sector, "target", rebels.InstanceID);
+            game.AttachNode(
+                AITestSceneBuilder.CreateRegiment("defender", rebels.InstanceID),
+                target
+            );
+            Officer general = EntityFactory.CreateOfficer("general", rebels.InstanceID);
+            general.CurrentRank = OfficerRank.General;
+            general.SetBaseRating(SkillRating.Leadership, 50);
+            general.Movement = TestMovement.Create(transitTicks: 5);
+            game.AttachNode(general, target);
+
+            AIAssessment assessment = AITestSceneBuilder.CreateContext(game, empire).Assessment;
+
+            Assert.AreEqual(10, assessment.GetDefendingRegimentDefenseStrength(target));
+            general.Movement = null;
+            Assert.AreEqual(15, assessment.GetDefendingRegimentDefenseStrength(target));
+        }
+
         [Test]
         public void GetProjectedFleetRegimentAttackStrength_WithCommittedRegiments_IncludesPendingStrength()
         {
