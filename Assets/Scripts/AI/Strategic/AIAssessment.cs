@@ -2807,7 +2807,7 @@ namespace Rebellion.AI
         }
 
         /// <summary>
-        /// Indexes projected owned-fleet composition and inbound threats at owned planets.
+        /// Indexes owned fleet composition. Enemy fleets come exclusively from the faction view.
         /// </summary>
         private void BuildFleetCompositionIndex()
         {
@@ -2827,18 +2827,6 @@ namespace Rebellion.AI
                 ISceneNode node in _game.Galaxy.GetChildren(recursive: true, includeDisabled: true)
             )
             {
-                if (node is Fleet hostileFleet)
-                {
-                    Planet planet = hostileFleet.GetParentOfType<Planet>();
-                    if (
-                        hostileFleet.Movement != null
-                        && hostileFleet.GetOwnerInstanceID() != _faction.InstanceID
-                        && planet?.GetOwnerInstanceID() == _faction.InstanceID
-                    )
-                        AddIndexedValue(_hostileFleetsByPlanetId, planet.InstanceID, hostileFleet);
-                    continue;
-                }
-
                 if (node.GetOwnerInstanceID() != _faction.InstanceID)
                     continue;
 

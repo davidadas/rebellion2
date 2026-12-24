@@ -3454,6 +3454,41 @@ namespace Rebellion.Tests.AI
         }
 
         [Test]
+        public void GetHostileOrbitalCapabilitiesAtArrival_HiddenReinforcements_UsesObservedFirepower()
+        {
+            GameRoot game = AITestSceneBuilder.CreateFleetPlanningGame(
+                out Faction empire,
+                out Faction rebels
+            );
+            PlanetSector sector = AITestSceneBuilder.AddSector(game, "sector");
+            Planet planet = AITestSceneBuilder.AddPlanet(game, sector, "owned", empire.InstanceID);
+            Fleet fleet = EntityFactory.CreateFleet("inbound", rebels.InstanceID);
+            fleet.Movement = TestMovement.Create(transitTicks: 10);
+            game.AttachNode(fleet, planet);
+            CapitalShip observed = AITestSceneBuilder.CreateCapitalShip(
+                "observed",
+                rebels.InstanceID
+            );
+            game.AttachNode(observed, fleet);
+            AITestSceneBuilder.RevealPlanet(game, empire, planet);
+            game.AttachNode(
+                AITestSceneBuilder.CreateCapitalShip(
+                    "hidden",
+                    rebels.InstanceID,
+                    combatStrength: 300
+                ),
+                fleet
+            );
+
+            AIAssessment assessment = AITestSceneBuilder.CreateContext(game, empire).Assessment;
+
+            Assert.AreEqual(
+                SpaceCombatStrengthCalculator.GetCapitalShipFirepowerAgainstCapitalShips(observed),
+                assessment.GetHostileOrbitalCapabilitiesAtArrival(planet, 10).CapitalFirepower
+            );
+        }
+
+        [Test]
         public void GetKnownIncomingHostileFleetStrength_StaleSnapshot_DoesNotPolluteFleetCombatCache()
         {
             GameRoot game = AITestSceneBuilder.CreateFleetPlanningGame(

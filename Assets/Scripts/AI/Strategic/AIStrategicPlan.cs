@@ -211,11 +211,14 @@ namespace Rebellion.AI
                 )
                 .Select(mission =>
                 {
+                    Planet planet = _assessment.GetKnownPlanet(mission.LocationInstanceID);
                     IReadOnlyList<IMissionParticipant> participants = mission.GetMainParticipants();
                     return (
-                        Planet: _assessment.GetKnownPlanet(mission.LocationInstanceID),
+                        Planet: planet,
                         OwnerId: mission.GetOwnerInstanceID(),
-                        Success: mission.GetObjectiveSuccessProbability(participants, _game),
+                        Success: planet == null
+                            ? 0
+                            : mission.GetObjectiveSuccessProbability(participants, _game, planet),
                         Transit: (double)
                             participants
                                 .Select(participant => participant.Movement?.TicksRemaining() ?? 0)

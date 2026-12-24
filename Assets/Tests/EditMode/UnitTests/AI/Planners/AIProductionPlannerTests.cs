@@ -1308,6 +1308,7 @@ namespace Rebellion.Tests.AI.Planners
                 AITestSceneBuilder.CreateCapitalShip("hostile-ship", enemy.InstanceID),
                 hostile
             );
+            AITestSceneBuilder.RevealPlanet(game, faction, planet);
             AITurnContext context = AITestSceneBuilder.CreateContext(game, faction);
 
             context.SetProductionDemands(new AIProductionDemandGenerator().BuildDemands(context));
@@ -4135,6 +4136,7 @@ namespace Rebellion.Tests.AI.Planners
                 AITestSceneBuilder.CreateCapitalShip("hostile-ship", "rebels"),
                 hostile
             );
+            AITestSceneBuilder.RevealPlanet(game, empire, planet);
             AITestSceneBuilder.AddProductionFacility(
                 game,
                 planet,
