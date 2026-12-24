@@ -238,6 +238,37 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(expectedSupport, _targetPlanet.GetPopularSupport(_rebels.InstanceID));
         }
 
+        [TestCase(90, 14)]
+        [TestCase(89, 30)]
+        public void HandleResults_CapitalRecaptured_ChecksSupportBeforeOrdinaryShift(
+            int allianceSupport,
+            int expectedEmpireSupport
+        )
+        {
+            ConfigureFixedCapital();
+            _game.CurrentTick = 10;
+            _game.Config.SupportShift.ControlChangeSupportShift = 2;
+            _game.ChangeOwnership(_empirePlanet, _rebels.InstanceID);
+            _targetPlanet.SetPopularSupport(_rebels.InstanceID, allianceSupport);
+            _targetPlanet.SetPopularSupport(_empire.InstanceID, 100 - allianceSupport);
+
+            _observer.HandleResults(
+                new[]
+                {
+                    _commands.TransferPlanet(
+                        _empirePlanet,
+                        _empire,
+                        PlanetOwnershipChangeReason.PopularSupport
+                    ),
+                }
+            );
+
+            Assert.AreEqual(
+                expectedEmpireSupport,
+                _targetPlanet.GetPopularSupport(_empire.InstanceID)
+            );
+        }
+
         [TestCase(true)]
         [TestCase(false)]
         public void HandleResults_MobileHeadquartersOrDisabledBonus_DoesNotShiftSupport(bool mobile)

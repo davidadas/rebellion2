@@ -560,50 +560,70 @@ namespace Rebellion.Gameplay
                 results.Add(blockade);
             }
 
-            Faction beneficiary = change.NewOwner ?? GetOpposingFaction(change.PreviousOwner);
-            if (beneficiary == null)
-                return results;
-
+            int controlShift = 0;
             if (
                 change.Reason == PlanetOwnershipChangeReason.PopularSupport
                 && CanApplyControlSupportShift(change.PreviousOwner)
             )
             {
-                int shift = _game.Config.SupportShift.ControlChangeSupportShift;
+                controlShift = _game.Config.SupportShift.ControlChangeSupportShift;
                 if (change.PreviousOwner != null && change.NewOwner != null)
-                    shift += _game.Config.SupportShift.ControlChangeSupportShift;
-                ApplySectorSupportShift(change, beneficiary, shift, 100, results);
+                    controlShift += _game.Config.SupportShift.ControlChangeSupportShift;
             }
             else if (change.Reason == PlanetOwnershipChangeReason.GarrisonRemoved)
             {
-                ApplySectorSupportShift(
-                    change,
-                    beneficiary,
-                    _game.Config.SupportShift.GarrisonRemovalSupportShift,
-                    null,
-                    results
-                );
+                controlShift = _game.Config.SupportShift.GarrisonRemovalSupportShift;
             }
 
-            // A fixed capital has a separate reaction even if the normal control shift was spent.
-            // A transition through neutrality counts only the faction gaining or losing control.
+            // A fixed capital reacts independently of the ordinary control shift's tick limit.
+            int capitalShift = 0;
             if (
                 change.PreviousOwner?.InstanceID != change.NewOwner?.InstanceID
                 && HeadquartersQueries.GetFixedHeadquartersFaction(_game, change.Planet) != null
             )
             {
-                int shift =
+                capitalShift =
                     (change.PreviousOwner?.Settings.FixedCapitalSupportShift ?? 0)
                     + (change.NewOwner?.Settings.FixedCapitalSupportShift ?? 0);
-                ApplySectorSupportShift(
-                    change,
-                    beneficiary,
-                    shift,
-                    beneficiary.Settings.FixedCapitalOpposingSupportLimit,
-                    results
-                );
             }
 
+            if (controlShift == 0 && capitalShift == 0)
+                return results;
+
+            Faction beneficiary = change.NewOwner ?? GetOpposingFaction(change.PreviousOwner);
+            PlanetSector sector = change.Planet.GetParentOfType<PlanetSector>();
+            if (beneficiary == null || sector == null)
+                return results;
+
+            Faction displacedFaction = change.PreviousOwner ?? GetOpposingFaction(change.NewOwner);
+            IEnumerable<Planet> populated = sector
+                .GetChildren<Planet>()
+                .Where(planet => planet.IsPopulated());
+
+            // Both rules select recipients before either shift changes popular support.
+            Planet[] capitalRecipients =
+                capitalShift == 0
+                    ? Array.Empty<Planet>()
+                    : populated
+                        .Where(planet =>
+                            displacedFaction == null
+                            || planet.GetPopularSupport(displacedFaction.InstanceID)
+                                < beneficiary.Settings.FixedCapitalOpposingSupportLimit
+                        )
+                        .ToArray();
+
+            if (controlShift != 0)
+            {
+                if (
+                    change.Reason == PlanetOwnershipChangeReason.PopularSupport
+                    && displacedFaction != null
+                )
+                    populated = populated.Where(planet =>
+                        planet.GetOpposingPopularSupport(displacedFaction.InstanceID) != 0
+                    );
+                ApplySectorSupportShift(change, populated, beneficiary, controlShift, results);
+            }
+            ApplySectorSupportShift(change, capitalRecipients, beneficiary, capitalShift, results);
             return results;
         }
 
@@ -611,37 +631,20 @@ namespace Rebellion.Gameplay
         /// Applies one sector reaction and reports any resulting changes in planetary control.
         /// </summary>
         /// <param name="change">The ownership change that caused the shift.</param>
+        /// <param name="recipients">Populated planets eligible for this shift.</param>
         /// <param name="beneficiary">The faction receiving popular support.</param>
         /// <param name="shift">The support change before suppression.</param>
-        /// <param name="opposingSupportLimit">Exclusive threshold for the opposing faction, if any.</param>
         /// <param name="results">Support and ownership changes for the next reaction wave.</param>
         private void ApplySectorSupportShift(
             PlanetOwnershipChangedResult change,
+            IEnumerable<Planet> recipients,
             Faction beneficiary,
             int shift,
-            int? opposingSupportLimit,
             List<GameResult> results
         )
         {
-            if (
-                shift == 0
-                || change.Planet.GetParentOfType<PlanetSector>() is not PlanetSector sector
-            )
-                return;
-
-            Faction displacedFaction = change.PreviousOwner ?? GetOpposingFaction(change.NewOwner);
-            foreach (Planet planet in sector.GetChildren<Planet>())
+            foreach (Planet planet in recipients)
             {
-                if (!planet.IsPopulated())
-                    continue;
-                if (
-                    opposingSupportLimit.HasValue
-                    && displacedFaction != null
-                    && planet.GetPopularSupport(displacedFaction.InstanceID)
-                        >= opposingSupportLimit.Value
-                )
-                    continue;
-
                 Faction previousController = _queries.GetPlanetOwner(planet);
                 PlanetSupportChangedResult supportChange = _commands.ChangePopularSupport(
                     planet,
