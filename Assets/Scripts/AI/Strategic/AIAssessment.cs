@@ -115,14 +115,6 @@ namespace Rebellion.AI
         private readonly Dictionary<string, List<ISceneNode>> _planetMissionFleetDetectors =
             new Dictionary<string, List<ISceneNode>>(StringComparer.Ordinal);
         private readonly Dictionary<
-            (string FactionId, bool Orbital),
-            (IReadOnlyList<ISceneNode> Detectors, long Strength)
-        > _missionDefenseBaselines = new();
-        private readonly Dictionary<
-            (Planet Target, string Owner),
-            Func<Mission, Planet, MissionEncounterPhase, ISceneNode, IReadOnlyList<ISceneNode>>
-        > _missionDefenseSources = new();
-        private readonly Dictionary<
             (ISceneNode Container, string Owner, Type DetectorType),
             Officer
         > _missionCommanders = new();
@@ -920,7 +912,7 @@ namespace Rebellion.AI
             PendingRawMaterialRequestCount = faction?.PendingRawMaterialFacilityIDs?.Count ?? 0;
             PendingRefinedMaterialRequestCount =
                 faction?.PendingRefinedMaterialFacilityIDs?.Count ?? 0;
-            ActiveMissions = BuildActiveMissions();
+            ActiveMissions = MissionQueries.GetActiveMissions(_game, _faction);
             FactionViewPlanets = BuildFactionViewPlanets();
             UnexploredPlanets = FactionViewPlanets
                 .Where(planet => planet.IsUnexploredView)
@@ -960,8 +952,6 @@ namespace Rebellion.AI
                     _knownGarrisonedPlanetIds.Add(planet.InstanceID);
             }
             BuildVisibleForceIndex(includeDecisionPlanning);
-            if (includeDecisionPlanning)
-                BuildMissionDefenseBaselines();
             OwnedPlanets = BuildOwnedPlanets();
             foreach (Planet planet in OwnedPlanets)
                 _ownedPlanetsById[planet.InstanceID] = planet;
@@ -1999,11 +1989,11 @@ namespace Rebellion.AI
         }
 
         /// <summary>
-        /// Evaluates an officer team's encounter risk using observed defenses and intelligence uncertainty.
+        /// Evaluates an officer team's encounter risk using observed defenses.
         /// </summary>
         /// <param name="queries">The shared mission probability calculations.</param>
         /// <param name="context">The mission and participant roles to evaluate.</param>
-        /// <returns>The uncertainty-adjusted mission odds, or null for an invalid mission.</returns>
+        /// <returns>The mission odds, or null for an invalid mission.</returns>
         internal MissionOdds GetMissionOdds(MissionQueries queries, MissionContext context) =>
             GetCachedMissionOdds(queries, context, false);
 
@@ -2028,25 +2018,25 @@ namespace Rebellion.AI
         }
 
         /// <summary>
-        /// Evaluates operational mission odds using the same defense uncertainty as officer-risk checks.
+        /// Evaluates operational mission odds using observed defenses.
         /// </summary>
         /// <param name="queries">The shared mission probability calculations.</param>
         /// <param name="context">The mission and participant roles to evaluate.</param>
-        /// <returns>The adjusted objective and foil odds without the detailed personnel-loss calculation.</returns>
+        /// <returns>The objective and foil odds without the detailed personnel-loss calculation.</returns>
         internal MissionOdds GetOperationalMissionOdds(
             MissionQueries queries,
             MissionContext context
         ) => GetCachedMissionOdds(queries, context, true);
 
         /// <summary>
-        /// Evaluates an assembling team with the same defense uncertainty as an immediate mission.
+        /// Evaluates an assembling team using observed defenses at the projected checkpoints.
         /// </summary>
         /// <param name="queries">The shared mission calculations.</param>
         /// <param name="context">The complete planned participant roles.</param>
         /// <param name="departure">The planet receiving the inbound personnel.</param>
         /// <param name="operationalOnly">Whether to omit detailed personnel-loss odds.</param>
         /// <param name="minimumOverallProbability">The success floor below which evaluation may stop.</param>
-        /// <returns>The adjusted arrival-time estimate, or null when the team cannot assemble.</returns>
+        /// <returns>The arrival-time estimate, or null when the team cannot assemble.</returns>
         internal MissionOdds GetMissionOddsAfterArrival(
             MissionQueries queries,
             MissionContext context,
@@ -2072,7 +2062,7 @@ namespace Rebellion.AI
         /// <param name="departure">The proposed common departure planet.</param>
         /// <param name="operationalOnly">Whether to omit detailed personnel-loss odds.</param>
         /// <param name="minimumOverallProbability">The success floor below which evaluation may stop.</param>
-        /// <returns>The adjusted projected odds, or null when the team cannot assemble.</returns>
+        /// <returns>The projected odds, or null when the team cannot assemble.</returns>
         internal MissionOdds GetMissionOddsFromDeparture(
             MissionQueries queries,
             MissionContext context,
@@ -2097,8 +2087,8 @@ namespace Rebellion.AI
         /// <param name="queries">The shared mission calculations.</param>
         /// <param name="context">The candidate team and objective.</param>
         /// <param name="minimumOverallProbability">The required overall success percentage.</param>
-        /// <param name="odds">The complete adjusted odds when the floor is met.</param>
-        /// <returns>True when the adjusted success probability meets the floor.</returns>
+        /// <param name="odds">The complete odds when the floor is met.</param>
+        /// <returns>True when the success probability meets the floor.</returns>
         internal bool TryGetOperationalMissionOdds(
             MissionQueries queries,
             MissionContext context,
@@ -2115,7 +2105,7 @@ namespace Rebellion.AI
         /// </summary>
         /// <param name="queries">The shared mission probability calculations.</param>
         /// <param name="context">The fixed primary team and complete candidate-decoy pool.</param>
-        /// <param name="minimumOverallProbability">The required adjusted success percentage.</param>
+        /// <param name="minimumOverallProbability">The required success percentage.</param>
         /// <param name="departure">Optional common departure planet.</param>
         /// <param name="requireArrival">Whether participants must already be present or traveling there.</param>
         /// <returns>False only when the optimistic success bound misses the required floor.</returns>
@@ -2147,31 +2137,7 @@ namespace Rebellion.AI
                     reusableDecoys: true
                 )
                 ?.OverallSuccessProbability;
-            if (!observed.HasValue)
-                return false;
-            Planet target = context.Location as Planet;
-            double weight = GetMissionDefenseWeight(target);
-            if (weight <= 0)
-                return observed.Value >= minimumOverallProbability;
-            double baselineFloor = Math.Max(
-                0,
-                (minimumOverallProbability - (1d - weight) * observed.Value) / weight
-            );
-            double? baseline = queries
-                .GetMissionOddsForValidatedMission(
-                    context,
-                    mission,
-                    GetMissionDefenseBaselineSource(context, target),
-                    includePersonnelLoss: false,
-                    minimumOverallProbability: baselineFloor,
-                    reusableDecoys: true
-                )
-                ?.OverallSuccessProbability;
-            return baseline.HasValue
-                && Math.Min(
-                    observed.Value,
-                    (1d - weight) * observed.Value + weight * baseline.Value
-                ) >= minimumOverallProbability;
+            return observed >= minimumOverallProbability;
         }
 
         /// <summary>
@@ -2183,7 +2149,7 @@ namespace Rebellion.AI
         /// <param name="minimumOverallProbability">The required success floor, or zero for an unbounded evaluation.</param>
         /// <param name="departure">Optional common departure planet.</param>
         /// <param name="requireArrival">Whether participants must already be present or traveling there.</param>
-        /// <returns>The cached or newly calculated uncertainty-adjusted mission odds.</returns>
+        /// <returns>The cached or newly calculated mission odds.</returns>
         private MissionOdds GetCachedMissionOdds(
             MissionQueries queries,
             MissionContext context,
@@ -2287,7 +2253,7 @@ namespace Rebellion.AI
         }
 
         /// <summary>
-        /// Blends observed encounter odds toward an enemy's observed defense baseline as confidence declines.
+        /// Evaluates a validated mission against the defenders indexed for this faction turn.
         /// </summary>
         /// <param name="queries">The shared mission probability calculations.</param>
         /// <param name="context">The mission configuration to evaluate.</param>
@@ -2295,7 +2261,7 @@ namespace Rebellion.AI
         /// <param name="minimumOverallProbability">The required success floor, or zero for an unbounded evaluation.</param>
         /// <param name="departure">Optional common departure planet.</param>
         /// <param name="requireArrival">Whether participants must already be present or traveling there.</param>
-        /// <returns>The adjusted mission odds, or null when the mission cannot be created.</returns>
+        /// <returns>The mission odds, or null when the mission cannot be created.</returns>
         private MissionOdds GetMissionOddsCore(
             MissionQueries queries,
             MissionContext context,
@@ -2315,336 +2281,13 @@ namespace Rebellion.AI
             if (!valid)
                 return null;
 
-            MissionOdds observed;
-            if (departure != null)
-                observed = queries.GetMissionOddsForValidatedMission(
-                    context,
-                    mission,
-                    GetMissionDetectors,
-                    !operationalOnly,
-                    minimumOverallProbability
-                );
-            else if (operationalOnly)
-            {
-                observed = queries.GetMissionOddsForValidatedMission(
-                    context,
-                    mission,
-                    GetMissionDetectors,
-                    includePersonnelLoss: false,
-                    minimumOverallProbability: minimumOverallProbability
-                );
-                if (
-                    observed != null
-                    && !(observed.OverallSuccessProbability >= minimumOverallProbability)
-                )
-                    observed = null;
-            }
-            else
-                observed = queries.GetMissionOddsForValidatedMission(
-                    context,
-                    mission,
-                    GetMissionDetectors,
-                    includePersonnelLoss: true
-                );
-            if (
-                observed == null
-                || context?.Location is not Planet target
-                || !IsEnemyPlanet(target)
-            )
-                return observed;
-
-            double weight = GetMissionDefenseWeight(target);
-            if (weight <= 0)
-                return observed;
-            var baselineSource = GetMissionDefenseBaselineSource(context, target);
-            MissionOdds baseline;
-            if (departure != null)
-            {
-                baseline = queries.GetMissionOddsForValidatedMission(
-                    context,
-                    mission,
-                    baselineSource,
-                    !operationalOnly,
-                    Math.Max(
-                        0,
-                        (
-                            minimumOverallProbability
-                            - (1 - weight) * observed.OverallSuccessProbability
-                        ) / weight
-                    )
-                );
-                if (baseline == null && minimumOverallProbability > 0)
-                    return null;
-            }
-            else if (operationalOnly)
-            {
-                double baselineFloor = Math.Max(
-                    0,
-                    (minimumOverallProbability - (1d - weight) * observed.OverallSuccessProbability)
-                        / weight
-                );
-                baseline = queries.GetMissionOddsForValidatedMission(
-                    context,
-                    mission,
-                    baselineSource,
-                    includePersonnelLoss: false,
-                    minimumOverallProbability: baselineFloor
-                );
-                if (baseline == null || !(baseline.OverallSuccessProbability >= baselineFloor))
-                    return null;
-            }
-            else
-                baseline = queries.GetMissionOddsForValidatedMission(
-                    context,
-                    mission,
-                    baselineSource,
-                    includePersonnelLoss: true
-                );
-            if (baseline == null)
-                return observed;
-
-            return new MissionOdds(
-                observed.ObjectiveSuccessProbability,
-                observed.FoilProbability
-                    + weight * Math.Max(0, baseline.FoilProbability - observed.FoilProbability),
-                observed.PersonnelLossProbability
-                    + weight
-                        * Math.Max(
-                            0,
-                            baseline.PersonnelLossProbability - observed.PersonnelLossProbability
-                        )
+            return queries.GetMissionOddsForValidatedMission(
+                context,
+                mission,
+                GetMissionDetectors,
+                includePersonnelLoss: !operationalOnly,
+                minimumOverallProbability: minimumOverallProbability
             );
-        }
-
-        /// <summary>
-        /// Returns the defense-uncertainty weight used by complete and bounded mission evaluations.
-        /// </summary>
-        /// <param name="target">The observed mission target.</param>
-        /// <returns>The baseline weight from zero through one.</returns>
-        private double GetMissionDefenseWeight(Planet target)
-        {
-            if (target == null || !IsEnemyPlanet(target))
-                return 0;
-            int fullWeightTicks = _game
-                .Config
-                .AI
-                .MissionPlanning
-                .MissionDefenseIntelFullWeightTicks;
-            if (fullWeightTicks <= 0)
-                return 0;
-            PlanetIntelligenceCategory defenseCategories =
-                PlanetIntelligenceCategory.GroundForces
-                | PlanetIntelligenceCategory.CapitalShips
-                | PlanetIntelligenceCategory.Starfighters
-                | PlanetIntelligenceCategory.Officers;
-            return HasPlanetIntelligence(target, defenseCategories)
-                ? Math.Clamp((double)GetPlanetIntelAge(target) / fullWeightTicks, 0, 1)
-                : 1d;
-        }
-
-        /// <summary>
-        /// Supplies the same observed reference defenses for complete and bounded evaluations.
-        /// </summary>
-        /// <param name="context">The mission whose target owner supplies the reference.</param>
-        /// <param name="target">The observed mission destination.</param>
-        /// <returns>The reference-defender provider.</returns>
-        private Func<
-            Mission,
-            Planet,
-            MissionEncounterPhase,
-            ISceneNode,
-            IReadOnlyList<ISceneNode>
-        > GetMissionDefenseBaselineSource(MissionContext context, Planet target)
-        {
-            string enemyId =
-                context.SelectedTarget?.GetOwnerInstanceID() ?? target.GetOwnerInstanceID();
-            var key = (target, enemyId);
-            if (_missionDefenseSources.TryGetValue(key, out var cached))
-                return cached;
-            Func<
-                Mission,
-                Planet,
-                MissionEncounterPhase,
-                ISceneNode,
-                IReadOnlyList<ISceneNode>
-            > baselineSource = (mission, planet, phase, objective) =>
-            {
-                if (planet?.InstanceID != target.InstanceID)
-                    return GetMissionDetectors(mission, planet, phase, objective);
-                bool orbital = !MissionQueries.UsesPlanetaryDetectors(phase, objective);
-                if (
-                    orbital
-                    && phase != MissionEncounterPhase.PreObjective
-                    && _missionDetectionBlockerPlanetIds.Contains(planet.InstanceID)
-                )
-                    return Array.Empty<ISceneNode>();
-                return GetMissionDefenseBaseline(enemyId, orbital);
-            };
-            _missionDefenseSources.Add(key, baselineSource);
-            return baselineSource;
-        }
-
-        /// <summary>
-        /// Retains the strongest observed ground and orbital detection groups for each opposing faction.
-        /// </summary>
-        private void BuildMissionDefenseBaselines()
-        {
-            if (_game == null)
-                return;
-            MissionQueries queries = new(_game, GetMissionDetectorCommander);
-            foreach (bool orbital in new[] { false, true })
-            {
-                Dictionary<string, List<ISceneNode>> index = orbital
-                    ? _planetMissionFleetDetectors
-                    : _planetMissionDetectors;
-                foreach (
-                    List<ISceneNode> detectors in index
-                        .OrderBy(pair => pair.Key, StringComparer.Ordinal)
-                        .Select(pair => pair.Value)
-                )
-                foreach (
-                    IGrouping<string, ISceneNode> group in detectors.GroupBy(detector =>
-                        detector.GetOwnerInstanceID()
-                    )
-                )
-                {
-                    if (string.IsNullOrEmpty(group.Key) || group.Key == _faction.InstanceID)
-                        continue;
-                    IReadOnlyList<ISceneNode> candidate = group.ToList();
-                    long candidateStrength = GetMissionDefenseStrength(queries, candidate);
-                    if (candidateStrength <= 0)
-                        continue;
-                    (string, bool) key = (group.Key, orbital);
-                    if (
-                        !_missionDefenseBaselines.TryGetValue(key, out var existing)
-                        || candidateStrength > existing.Strength
-                        || candidateStrength == existing.Strength
-                            && (
-                                candidate.Count > existing.Detectors.Count
-                                || candidate.Count == existing.Detectors.Count
-                                    && GetMissionDefenseCommanderCombat(candidate)
-                                        > GetMissionDefenseCommanderCombat(existing.Detectors)
-                            )
-                    )
-                        _missionDefenseBaselines[key] = (candidate, candidateStrength);
-                }
-            }
-        }
-
-        /// <summary>
-        /// Totals the same defender contributions used by mission detection rolls.
-        /// </summary>
-        /// <param name="queries">The mission probability calculations.</param>
-        /// <param name="detectors">The observed group to rank.</param>
-        /// <returns>The group's combined detection pressure.</returns>
-        private static long GetMissionDefenseStrength(
-            MissionQueries queries,
-            IReadOnlyList<ISceneNode> detectors
-        ) => detectors.Sum(detector => (long)queries.GetMissionDetectorStrength(detector));
-
-        /// <summary>
-        /// Breaks equal detection-pressure ties using the observed commanders' confrontation ratings.
-        /// </summary>
-        /// <param name="detectors">The reference group to inspect.</param>
-        /// <returns>The total Combat rating of distinct eligible commanders.</returns>
-        private static int GetMissionDefenseCommanderCombat(IReadOnlyList<ISceneNode> detectors) =>
-            detectors
-                .Select(detector =>
-                    Mission.GetDetectorCommander(detector, detector.GetParentOfType<Planet>())
-                )
-                .Where(commander => commander != null)
-                .Distinct()
-                .Sum(commander => commander.GetEffectiveRating(SkillRating.Combat));
-
-        /// <summary>
-        /// Returns an observed enemy reference group or a configured detached fallback.
-        /// </summary>
-        /// <param name="enemyId">The opposing faction being estimated.</param>
-        /// <param name="orbital">Whether orbital rather than planetary detectors are required.</param>
-        /// <returns>The assessment-local reference detectors, never attached to the active game.</returns>
-        private IReadOnlyList<ISceneNode> GetMissionDefenseBaseline(string enemyId, bool orbital)
-        {
-            (string, bool) key = (enemyId, orbital);
-            if (_missionDefenseBaselines.TryGetValue(key, out var baseline))
-                return baseline.Detectors;
-            IReadOnlyList<ISceneNode> detectors = CreateMissionDefenseFallback(enemyId, orbital);
-            _missionDefenseBaselines[key] = (detectors, 0);
-            return detectors;
-        }
-
-        /// <summary>
-        /// Builds a detached defense case only when no observed group can supply that estimate.
-        /// </summary>
-        /// <param name="enemyId">The opposing faction represented by the case.</param>
-        /// <param name="orbital">Whether the case needs capital ships instead of regiments.</param>
-        /// <returns>The configured detectors with a local ranked commander.</returns>
-        private IReadOnlyList<ISceneNode> CreateMissionDefenseFallback(string enemyId, bool orbital)
-        {
-            GameConfig.AIMissionPlanningConfig config = _game.Config.AI.MissionPlanning;
-            int count = orbital
-                ? config.MissionDefenseFallbackOrbitalDetectorCount
-                : config.MissionDefenseFallbackGroundDetectorCount;
-            if (count <= 0)
-                return Array.Empty<ISceneNode>();
-            Planet planet = new()
-            {
-                InstanceID = "mission-defense-" + enemyId,
-                OwnerInstanceID = enemyId,
-                IsColonized = true,
-            };
-            Fleet fleet = null;
-            if (orbital)
-            {
-                fleet = new Fleet
-                {
-                    InstanceID = planet.InstanceID + "-fleet",
-                    OwnerInstanceID = enemyId,
-                };
-                fleet.SetParent(planet);
-                planet.AddChild(fleet);
-            }
-            List<ISceneNode> detectors = new();
-            for (int index = 0; index < count; index++)
-            {
-                string id = planet.InstanceID + "-detector-" + index;
-                ISceneNode detector = orbital
-                    ? new CapitalShip
-                    {
-                        InstanceID = id,
-                        OwnerInstanceID = enemyId,
-                        DetectionRating = config.MissionDefenseFallbackDetectionRating,
-                        ManufacturingStatus = ManufacturingStatus.Complete,
-                    }
-                    : new Regiment
-                    {
-                        InstanceID = id,
-                        OwnerInstanceID = enemyId,
-                        DetectionRating = config.MissionDefenseFallbackDetectionRating,
-                        ManufacturingStatus = ManufacturingStatus.Complete,
-                    };
-                ISceneNode parent = (ISceneNode)fleet ?? planet;
-                detector.SetParent(parent);
-                parent.AddChild(detector);
-                detectors.Add(detector);
-            }
-            Officer commander = new()
-            {
-                InstanceID = planet.InstanceID + "-commander",
-                OwnerInstanceID = enemyId,
-                CurrentRank = orbital ? OfficerRank.Admiral : OfficerRank.General,
-            };
-            commander.SetBaseRating(
-                SkillRating.Espionage,
-                config.MissionDefenseFallbackCommanderEspionage
-            );
-            commander.SetBaseRating(
-                SkillRating.Combat,
-                config.MissionDefenseFallbackCommanderCombat
-            );
-            ISceneNode commandParent = orbital ? detectors[0] : planet;
-            commander.SetParent(commandParent);
-            commandParent.AddChild(commander);
-            return detectors;
         }
 
         /// <summary>
@@ -2670,16 +2313,9 @@ namespace Rebellion.AI
                 return Array.Empty<ISceneNode>();
 
             bool planetaryEncounter = MissionQueries.UsesPlanetaryDetectors(phase, objective);
-            if (planetaryEncounter)
-            {
-                if (
-                    string.IsNullOrEmpty(planet.GetOwnerInstanceID())
-                    || planet.GetOwnerInstanceID() == mission.GetOwnerInstanceID()
-                )
-                    return Array.Empty<ISceneNode>();
-            }
-            else if (
-                phase != MissionEncounterPhase.PreObjective
+            if (
+                !planetaryEncounter
+                && phase != MissionEncounterPhase.PreObjective
                 && (
                     !_missionHostileFleetPlanetIds.Contains(planet.InstanceID)
                     || _missionDetectionBlockerPlanetIds.Contains(planet.InstanceID)
@@ -2798,73 +2434,25 @@ namespace Rebellion.AI
         }
 
         /// <summary>
-        /// Indexes projected owned-fleet composition and inbound threats at owned planets.
+        /// Indexes owned fleet composition. Enemy fleets come exclusively from the faction view.
         /// </summary>
         private void BuildFleetCompositionIndex()
         {
             if (_game == null || _faction == null)
                 return;
 
-            HashSet<string> ownedFleetIds = OwnedFleets
-                .Select(fleet => fleet.InstanceID)
-                .ToHashSet(StringComparer.Ordinal);
-            List<CapitalShip> capitalShips = new List<CapitalShip>();
-            Dictionary<string, List<Starfighter>> starfightersByCapitalShip = new Dictionary<
-                string,
-                List<Starfighter>
-            >(StringComparer.Ordinal);
-
-            foreach (
-                ISceneNode node in _game.Galaxy.GetChildren(recursive: true, includeDisabled: true)
-            )
+            foreach (Fleet fleet in OwnedFleets)
             {
-                if (node is Fleet hostileFleet)
+                foreach (CapitalShip ship in fleet.GetChildren<CapitalShip>(includeDisabled: true))
                 {
-                    Planet planet = hostileFleet.GetParentOfType<Planet>();
-                    if (
-                        hostileFleet.Movement != null
-                        && hostileFleet.GetOwnerInstanceID() != _faction.InstanceID
-                        && planet?.GetOwnerInstanceID() == _faction.InstanceID
-                    )
-                        AddIndexedValue(_hostileFleetsByPlanetId, planet.InstanceID, hostileFleet);
-                    continue;
-                }
+                    if (ship.GetOwnerInstanceID() != _faction.InstanceID)
+                        continue;
 
-                if (node.GetOwnerInstanceID() != _faction.InstanceID)
-                    continue;
-
-                if (node is CapitalShip capitalShip)
-                {
-                    Fleet fleet = capitalShip.GetParentOfType<Fleet>();
-                    if (fleet != null && ownedFleetIds.Contains(fleet.InstanceID))
-                        capitalShips.Add(capitalShip);
+                    Starfighter[] fighters = ship.GetChildren<Starfighter>(includeDisabled: true)
+                        .Where(fighter => fighter.GetOwnerInstanceID() == _faction.InstanceID)
+                        .ToArray();
+                    IndexFleetComposition(fleet, ship, fighters, includeProjected: true);
                 }
-                else if (node is Starfighter starfighter)
-                {
-                    CapitalShip parentShip = starfighter.GetParentOfType<CapitalShip>();
-                    Fleet fleet = parentShip?.GetParentOfType<Fleet>();
-                    if (fleet != null && ownedFleetIds.Contains(fleet.InstanceID))
-                        AddIndexedValue(
-                            starfightersByCapitalShip,
-                            parentShip.InstanceID,
-                            starfighter
-                        );
-                }
-            }
-
-            foreach (CapitalShip capitalShip in capitalShips)
-            {
-                Fleet fleet = capitalShip.GetParentOfType<Fleet>();
-                starfightersByCapitalShip.TryGetValue(
-                    capitalShip.InstanceID,
-                    out List<Starfighter> starfighters
-                );
-                IndexFleetComposition(
-                    fleet,
-                    capitalShip,
-                    starfighters != null ? starfighters : Array.Empty<Starfighter>(),
-                    includeProjected: true
-                );
             }
         }
 
@@ -3142,7 +2730,7 @@ namespace Rebellion.AI
 
             if (isFleetDetector)
                 AddIndexedValue(_planetMissionFleetDetectors, planet.InstanceID, candidate);
-            else
+            else if (MissionQueries.CanUsePlanetaryDetectors(planet, _faction.InstanceID))
                 AddIndexedValue(_planetMissionDetectors, planet.InstanceID, candidate);
         }
 
@@ -4704,7 +4292,6 @@ namespace Rebellion.AI
             if (_game == null || _faction == null)
                 return;
 
-            Dictionary<string, ISceneNode> registered = _game.NodesByInstanceID;
             foreach (bool projected in new[] { false, true })
             {
                 IEnumerable<SpecialForces> agents = projected
@@ -4717,8 +4304,13 @@ namespace Rebellion.AI
                             && unit.Ratings != null
                             && unit.IsActive()
                             && (!projected || !unit.IsOnMission())
-                            && registered.TryGetValue(unit.InstanceID, out ISceneNode node)
-                            && ReferenceEquals(node, unit)
+                            && ReferenceEquals(
+                                _game.GetSceneNodeByInstanceID<SpecialForces>(
+                                    unit.InstanceID,
+                                    includeDisabled: true
+                                ),
+                                unit
+                            )
                         )
                         .Select(unit => new
                         {
@@ -4935,21 +4527,6 @@ namespace Rebellion.AI
                     return false;
             }
             return true;
-        }
-
-        /// <summary>
-        /// Builds the active mission list visible to the faction.
-        /// </summary>
-        /// <returns>The active missions.</returns>
-        private List<Mission> BuildActiveMissions()
-        {
-            if (_game == null || _faction == null)
-                return new List<Mission>();
-
-            return _game
-                .GetSceneNodesByType<Mission>()
-                .Where(mission => mission.GetOwnerInstanceID() == _faction.InstanceID)
-                .ToList();
         }
 
         /// <summary>

@@ -553,7 +553,7 @@ namespace Rebellion.Tests.AI.Scorers
             AIMissionProposal proposal = new(
                 new[] { context.Game.GetSceneNodeByInstanceID<Officer>("spy") },
                 MissionTypeIDs.Espionage,
-                context.Assessment.GetKnownPlanet("target")
+                context.Assessment.GetKnownPlanet("reference")
             );
             MissionOdds expected = context.Assessment.GetOperationalMissionOdds(
                 context.MissionQueries,

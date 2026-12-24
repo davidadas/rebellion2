@@ -21,6 +21,7 @@ namespace Rebellion.AI.Planners
     public sealed class AIMissionPlanner : IAIIncrementalProposalPlanner
     {
         // Planning State.
+        private readonly AIMissionProposalScorer _stagingScorer = new();
         private readonly AIMissionCandidatePool _candidateSelector = new AIMissionCandidatePool();
         private readonly AIMissionCandidatePool _waitingCandidateSelector =
             new AIMissionCandidatePool();
@@ -150,20 +151,19 @@ namespace Rebellion.AI.Planners
             List<AIProposal> proposals
         )
         {
-            foreach (
-                AIMissionProposal mission in _sabotageTeams
-                    .Where(mission =>
-                        mission.IsTeamFinal
-                        && mission.MissionTypeID == MissionTypeIDs.Sabotage
-                        && mission.CanSelect(context)
-                        && context.Assessment.IsEnemyPlanet(mission.TargetPlanet)
-                        && mission.Participants.All(participant =>
-                            participant.GetParentOfType<Planet>() != null
-                        )
-                    )
-                    .ToArray()
-            )
+            foreach (AIMissionProposal mission in _sabotageTeams)
             {
+                if (
+                    !mission.IsTeamFinal
+                    || mission.MissionTypeID != MissionTypeIDs.Sabotage
+                    || !mission.CanSelect(context)
+                    || !context.Assessment.IsEnemyPlanet(mission.TargetPlanet)
+                    || mission.Participants.Any(participant =>
+                        participant.GetParentOfType<Planet>() == null
+                    )
+                )
+                    continue;
+
                 int missionCount = GetSabotageMissionCount(context, mission);
                 if (missionCount <= 1)
                     continue;
@@ -180,17 +180,19 @@ namespace Rebellion.AI.Planners
                     ),
                     missionCount
                 );
+                AIMissionStagingProposal best = null;
                 if (!_stagingDestinationCache.TryGetValue(key, out Planet destination))
                 {
-                    destination = FindMissionStagingDestination(context, mission, missionCount);
-                    _stagingDestinationCache.Add(key, destination);
+                    best = FindBestRelocation(context, mission, missionCount);
+                    _stagingDestinationCache.Add(key, best?.Destination);
                 }
-                if (destination != null)
+                else if (destination != null)
                 {
-                    AIMissionStagingProposal best = new(mission, destination, missionCount);
-                    if (best.CanSelect(context))
-                        proposals.Add(best);
+                    // Only the destination is shared. Each objective still needs its own validation and score.
+                    best = ScoreRelocation(context, mission, destination, missionCount);
                 }
+                if (best != null)
+                    proposals.Add(best);
                 yield return mission;
             }
         }
@@ -201,40 +203,80 @@ namespace Rebellion.AI.Planners
         /// <param name="context">The current faction turn.</param>
         /// <param name="mission">The complete team and observed target planet.</param>
         /// <param name="missionCount">The worthwhile objectives sharing the target planet.</param>
-        /// <returns>The best assembly planet, or null when relocation offers no improvement.</returns>
-        private static Planet FindMissionStagingDestination(
+        /// <returns>The scored relocation, or null when no valid departure improves travel.</returns>
+        private AIMissionStagingProposal FindBestRelocation(
             AITurnContext context,
             AIMissionProposal mission,
             int missionCount
         )
         {
-            List<(AIMissionStagingProposal Proposal, double Ticks)> candidates = new();
-            long? directTicks = null;
+            var groups = new Dictionary<ISceneNode, List<IMissionParticipant>>();
+            foreach (IMissionParticipant participant in mission.Participants)
+            {
+                ISceneNode origin = participant.GetParent();
+                if (!groups.TryGetValue(origin, out var group))
+                {
+                    group = new List<IMissionParticipant>();
+                    groups.Add(origin, group);
+                }
+                group.Add(participant);
+            }
+
+            List<(Planet Planet, double Ticks)> candidates = new();
+            long directTicks = mission.EstimateTravelTicks(context);
             foreach (Planet planet in context.Assessment.OwnedPlanets)
             {
                 if (!IsMissionStagingDestinationEligible(context, planet))
                     continue;
-                AIMissionStagingProposal candidate = new(mission, planet, missionCount);
-                if (candidate.Participants.Count == 0)
-                    continue;
-                var travel = candidate.EstimateTravelTicks(context, directTicks);
-                directTicks = travel.DirectTicks;
-                double perMission = candidate.GetTravelTicksPerMission(
-                    travel.StagedTicks,
-                    travel.MissionTicks
+                double perMission = AIMissionStagingProposal.EstimateTravelTicksPerMission(
+                    context,
+                    mission,
+                    planet,
+                    groups,
+                    missionCount
                 );
-                if (perMission < travel.DirectTicks)
-                    candidates.Add((candidate, perMission));
+                if (perMission < directTicks)
+                    candidates.Add((planet, perMission));
             }
-            AIMissionStagingProposal best = candidates
-                .OrderBy(candidate => candidate.Ticks)
-                .ThenBy(
-                    candidate => candidate.Proposal.Destination.InstanceID,
-                    StringComparer.Ordinal
-                )
-                .Select(candidate => candidate.Proposal)
-                .FirstOrDefault(candidate => candidate.CanSelect(context));
-            return best?.Destination;
+
+            candidates.Sort(
+                static (left, right) =>
+                {
+                    int order = left.Ticks.CompareTo(right.Ticks);
+                    return order != 0
+                        ? order
+                        : string.CompareOrdinal(left.Planet.InstanceID, right.Planet.InstanceID);
+                }
+            );
+            foreach (var candidate in candidates)
+            {
+                var best = ScoreRelocation(context, mission, candidate.Planet, missionCount);
+                if (best != null)
+                    return best;
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// Checks a relocation once during planning. Selection and execution revalidate live state.
+        /// </summary>
+        /// <param name="context">The current faction turn.</param>
+        /// <param name="mission">The team and its specific sabotage objective.</param>
+        /// <param name="destination">The proposed assembly planet.</param>
+        /// <param name="missionCount">The worthwhile objectives sharing the target planet.</param>
+        /// <returns>The scored proposal, or null if this relocation is invalid.</returns>
+        private AIMissionStagingProposal ScoreRelocation(
+            AITurnContext context,
+            AIMissionProposal mission,
+            Planet destination,
+            int missionCount
+        )
+        {
+            AIMissionStagingProposal proposal = new(mission, destination, missionCount);
+            if (!_stagingScorer.TryScoreStaging(context, proposal, out double score))
+                return null;
+            proposal.SetScore(score);
+            return proposal;
         }
 
         /// <summary>
