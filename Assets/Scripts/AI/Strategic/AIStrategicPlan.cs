@@ -204,31 +204,39 @@ namespace Rebellion.AI
                     .Select(proposal => proposal.Mission.InstanceID)
                     .ToHashSet(StringComparer.Ordinal)
                 ?? new HashSet<string>(StringComparer.Ordinal);
-            var missions = _assessment
-                .ActiveMissions.Where(mission =>
-                    mission.ConfigKey == MissionTypeIDs.Diplomacy
-                    && !aborted.Contains(mission.InstanceID)
+            List<(
+                Planet Planet,
+                string OwnerId,
+                double Success,
+                double Transit,
+                double Execution
+            )> missions = new();
+            foreach (Mission mission in _assessment.ActiveMissions)
+            {
+                if (
+                    mission.ConfigKey != MissionTypeIDs.Diplomacy
+                    || aborted.Contains(mission.InstanceID)
                 )
-                .Select(mission =>
-                {
-                    Planet planet = _assessment.GetKnownPlanet(mission.LocationInstanceID);
-                    IReadOnlyList<IMissionParticipant> participants = mission.GetMainParticipants();
-                    return (
-                        Planet: planet,
-                        OwnerId: mission.GetOwnerInstanceID(),
-                        Success: planet == null
+                    continue;
+                Planet planet = _assessment.GetKnownPlanet(mission.LocationInstanceID);
+                if (planet == null)
+                    continue;
+
+                IReadOnlyList<IMissionParticipant> participants = mission.GetMainParticipants();
+                missions.Add(
+                    (
+                        planet,
+                        mission.GetOwnerInstanceID(),
+                        mission.GetObjectiveSuccessProbability(participants, _game, planet),
+                        participants.Count == 0
                             ? 0
-                            : mission.GetObjectiveSuccessProbability(participants, _game, planet),
-                        Transit: (double)
-                            participants
-                                .Select(participant => participant.Movement?.TicksRemaining() ?? 0)
-                                .DefaultIfEmpty()
-                                .Max(),
-                        Execution: (double)
-                            Math.Max(0, mission.MaxProgress - mission.CurrentProgress)
-                    );
-                })
-                .ToList();
+                            : participants.Max(participant =>
+                                participant.Movement?.TicksRemaining() ?? 0
+                            ),
+                        Math.Max(0, mission.MaxProgress - mission.CurrentProgress)
+                    )
+                );
+            }
             if (context != null)
                 foreach (
                     AIMissionProposal proposal in context

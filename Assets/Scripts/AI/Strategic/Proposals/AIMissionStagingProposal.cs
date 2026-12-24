@@ -311,11 +311,26 @@ namespace Rebellion.AI.Proposals
         /// <returns>The average travel cost per objective at this departure planet.</returns>
         internal double GetTravelTicksPerMission(long stagedTicks, long missionTicks)
         {
-            if (ExpectedMissionCount == 1)
+            return GetTravelTicksPerMission(stagedTicks, missionTicks, ExpectedMissionCount);
+        }
+
+        /// <summary>
+        /// Uses the same relocation discount when ranking destinations and scoring a validated move.
+        /// </summary>
+        /// <param name="stagedTicks">The first round trip including relocation.</param>
+        /// <param name="missionTicks">The subsequent mission round trip.</param>
+        /// <param name="missionCount">The number of worthwhile objectives.</param>
+        /// <returns>The travel cost per objective.</returns>
+        private static double GetTravelTicksPerMission(
+            long stagedTicks,
+            long missionTicks,
+            int missionCount
+        )
+        {
+            if (missionCount == 1)
                 return stagedTicks;
 
-            return missionTicks
-                + Math.Max(0, stagedTicks - missionTicks) / (double)ExpectedMissionCount;
+            return missionTicks + Math.Max(0, stagedTicks - missionTicks) / (double)missionCount;
         }
 
         /// <summary>
@@ -443,41 +458,45 @@ namespace Rebellion.AI.Proposals
         /// Estimates comparable travel costs before performing full movement validation.
         /// </summary>
         /// <param name="context">The current faction turn containing the available team.</param>
-        /// <param name="directTicks">The unchanged team's direct round trip already measured in the current synchronous destination search, or null to calculate it.</param>
-        /// <returns>The direct, prepared, and local-mission round trips.</returns>
-        internal (long DirectTicks, long StagedTicks, long MissionTicks) EstimateTravelTicks(
+        /// <param name="mission">The team and observed sabotage objective.</param>
+        /// <param name="destination">The candidate assembly planet.</param>
+        /// <param name="groups">The unchanged team grouped by its immediate departure containers.</param>
+        /// <param name="missionCount">The worthwhile objectives sharing this departure.</param>
+        /// <returns>The estimated travel per objective, or infinity if the whole team is already there.</returns>
+        internal static double EstimateTravelTicksPerMission(
             AITurnContext context,
-            long? directTicks = null
+            AIMissionProposal mission,
+            Planet destination,
+            Dictionary<ISceneNode, List<IMissionParticipant>> groups,
+            int missionCount
         )
         {
             int relocation = 0;
-            foreach (
-                IGrouping<ISceneNode, IMissionParticipant> group in Participants.GroupBy(
-                    participant => participant.GetParent()
-                )
-            )
+            bool moving = false;
+            foreach (var group in groups)
             {
-                IMovable[] movementGroup = group.Cast<IMovable>().ToArray();
-                foreach (IMissionParticipant participant in group)
+                if (group.Key.InstanceID == destination.InstanceID)
+                    continue;
+                moving = true;
+                foreach (IMissionParticipant participant in group.Value)
                 {
                     Planet origin = participant.GetParentOfType<Planet>();
-                    if (origin.InstanceID != Destination.InstanceID)
+                    if (origin.InstanceID != destination.InstanceID)
                         relocation = Math.Max(
                             relocation,
                             context.MovementQueries.CalculateTransitTicks(
                                 participant,
                                 origin,
-                                Destination,
-                                movementGroup
+                                destination,
+                                group.Value
                             )
                         );
                 }
             }
-            long directTravelTicks = directTicks ?? Mission.EstimateTravelTicks(context);
-            long outboundTicks = Mission.EstimateOutboundTravelTicks(context, Destination);
-            long returnTicks = Mission.EstimateReturnTravelTicks(context, Destination);
-            long missionTicks = outboundTicks + returnTicks;
-            return (directTravelTicks, relocation + missionTicks, missionTicks);
+            if (!moving)
+                return double.PositiveInfinity;
+            long missionTicks = mission.EstimateTravelTicks(context, destination);
+            return GetTravelTicksPerMission(relocation + missionTicks, missionTicks, missionCount);
         }
     }
 }

@@ -16,55 +16,68 @@ namespace Rebellion.Tests.AI
     public class AIStrategicPlanTests
     {
         [Test]
-        public void ExpectedDiplomacyMaintenanceGain_HiddenSupportChange_UsesLastObservation()
+        public void ExpectedDiplomacyMaintenanceGain_HiddenSupportChange_UsesLastObservedSupport()
         {
-            GameRoot game = AITestSceneBuilder.CreateGame(out Faction empire, out _);
+            GameRoot game = AITestSceneBuilder.CreateGame(out Faction faction, out _);
             game.Config.ProbabilityTables.Mission.Diplomacy = new Dictionary<int, int>
             {
                 { -100, 0 },
                 { 0, 100 },
             };
-            PlanetSector sector = AITestSceneBuilder.AddSector(game, "rim");
+            PlanetSector sector = AITestSceneBuilder.AddSector(game, "sector");
             sector.SectorType = PlanetSectorType.OuterRim;
-            Planet planet = AITestSceneBuilder.AddPlanet(
+            Planet target = AITestSceneBuilder.AddPlanet(
                 game,
                 sector,
-                "neutral",
+                "target",
                 null,
                 rawResourceNodes: 1
             );
-            planet.AddVisitor(empire.InstanceID);
-            planet.SetPopularSupport(empire.InstanceID, 50);
-            game.AttachNode(
-                AITestSceneBuilder.CreateBuildingTemplate("mine", BuildingType.Mine),
-                planet
-            );
-            game.AttachNode(
-                AITestSceneBuilder.CreateBuildingTemplate("refinery", BuildingType.Refinery),
-                planet
-            );
-            AITestSceneBuilder.RevealPlanet(game, empire, planet);
-            Officer officer = EntityFactory.CreateOfficer("diplomat", empire.InstanceID);
-            officer.Ratings[SkillRating.Diplomacy] = 70;
-            Mission mission = MissionTestFactory.TryCreate(
-                DiplomacyMission.MissionTypeID,
+            target.AddVisitor(faction.InstanceID);
+            target.PopularSupport[faction.InstanceID] = 50;
+            AITestSceneBuilder.AddProductionFacility(
                 game,
-                empire.InstanceID,
-                planet,
-                new List<IMissionParticipant> { officer }
+                target,
+                "mine",
+                BuildingType.Mine,
+                ManufacturingType.None
             );
-            game.AttachNode(mission, planet);
-            game.AttachNode(officer, mission);
+            AITestSceneBuilder.AddProductionFacility(
+                game,
+                target,
+                "refinery",
+                BuildingType.Refinery,
+                ManufacturingType.None
+            );
+            AITestSceneBuilder.RevealPlanet(game, faction, target);
+            Officer diplomat = EntityFactory.CreateOfficer("diplomat", faction.InstanceID);
+            diplomat.SetBaseRating(SkillRating.Diplomacy, 60);
+            DiplomacyMission mission = DiplomacyMission.TryCreate(
+                new MissionContext
+                {
+                    OwnerInstanceId = faction.InstanceID,
+                    Location = target,
+                    MainParticipants = new List<IMissionParticipant> { diplomat },
+                }
+            );
+            game.AttachNode(mission, target);
+            game.AttachNode(diplomat, mission);
 
-            planet.SetPopularSupport(empire.InstanceID, 10);
-            AIStrategicPlan plan = AITestSceneBuilder.CreateContext(game, empire).StrategicPlan;
-            Assert.Greater(plan.ExpectedDiplomacyMaintenanceGain, 0);
+            int known = AITestSceneBuilder
+                .CreateContext(game, faction)
+                .StrategicPlan.ExpectedDiplomacyMaintenanceGain;
+            target.PopularSupport[faction.InstanceID] = 10;
+            int stale = AITestSceneBuilder
+                .CreateContext(game, faction)
+                .StrategicPlan.ExpectedDiplomacyMaintenanceGain;
+            AITestSceneBuilder.RevealPlanet(game, faction, target);
+            int refreshed = AITestSceneBuilder
+                .CreateContext(game, faction)
+                .StrategicPlan.ExpectedDiplomacyMaintenanceGain;
 
-            AITestSceneBuilder.RevealPlanet(game, empire, planet);
-            AIStrategicPlan refreshed = AITestSceneBuilder
-                .CreateContext(game, empire)
-                .StrategicPlan;
-            Assert.Zero(refreshed.ExpectedDiplomacyMaintenanceGain);
+            Assert.Greater(known, 0);
+            Assert.AreEqual(known, stale);
+            Assert.AreEqual(0, refreshed);
         }
 
         [TestCase(ManufacturingStatus.Complete)]
