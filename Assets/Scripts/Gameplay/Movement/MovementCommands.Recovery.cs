@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Missions;
 using Rebellion.Game.Results;
@@ -16,7 +17,7 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="officer">The officer being relocated.</param>
         /// <returns>True for active, free officers still in service.</returns>
-        internal static bool CanFaceRecoveryEncounter(Officer officer) =>
+        private static bool CanFaceRecoveryEncounter(Officer officer) =>
             officer.IsActive() && !officer.IsRetired && !officer.IsKilled && !officer.IsCaptured;
 
         /// <summary>
@@ -53,7 +54,7 @@ namespace Rebellion.Gameplay
         /// <param name="officer">The officer aboard the lost ship.</param>
         /// <param name="origin">The system where the ship was lost.</param>
         /// <param name="results">The collection receiving injuries and deaths.</param>
-        internal void ApplyRecoveryInjury(
+        private void ApplyRecoveryInjury(
             Officer officer,
             Planet origin,
             ICollection<GameResult> results
@@ -61,6 +62,135 @@ namespace Rebellion.Gameplay
         {
             if (Mission.ApplyEvasionInjury(officer, null, origin, _game, _movementRandom, results))
                 _personnelCommands.KillOfficer(officer);
+        }
+
+        /// <summary>
+        /// Resolves capture at the wreck and moves surviving prisoners into their captor's custody.
+        /// </summary>
+        /// <param name="officers">Stranded occupants of one faction.</param>
+        /// <param name="origin">The system where the ship was removed.</param>
+        /// <param name="results">The collection receiving injury, custody and movement results.</param>
+        /// <param name="applyInjury">Whether these occupants were aboard at destruction.</param>
+        /// <param name="planets">Systems already collected for the survivors' return search.</param>
+        internal void SettleStrandedOfficers(
+            IReadOnlyList<Officer> officers,
+            Planet origin,
+            ICollection<GameResult> results,
+            bool applyInjury,
+            IReadOnlyList<Planet> planets = null
+        )
+        {
+            string ownerID = officers[0].OwnerInstanceID;
+            Faction captor = _queries.FindStrandedCaptor(origin, officers[0]);
+            ContainerNode destination = null;
+            foreach (Officer officer in officers)
+            {
+                officer.Movement = null;
+                _game.RestoreShipSurvivor(officer, origin);
+                if (origin.OwnerInstanceID == ownerID)
+                {
+                    if (officer.IsCaptured)
+                        results.Add(
+                            CaptiveStateTransition.Release(
+                                officer,
+                                origin,
+                                _game.CurrentTick,
+                                officer.CaptorInstanceID
+                            )
+                        );
+                    continue;
+                }
+                if (captor == null)
+                    continue;
+
+                if (CanFaceRecoveryEncounter(officer))
+                    CaptureStrandedOfficer(officer, origin, captor, results, applyInjury);
+                if (!officer.IsCaptured || officer.CaptorInstanceID != captor.InstanceID)
+                    continue;
+                if (
+                    !origin.IsDestroyed
+                    && origin.OwnerInstanceID == captor.InstanceID
+                    && origin.CanAcceptChild(officer)
+                )
+                    continue;
+
+                destination ??=
+                    MovementQueries.FindRecoveryShip(origin, captor.InstanceID)
+                    ?? _queries.FindRemoteOfficerRecovery(
+                        captor.InstanceID,
+                        origin,
+                        planets ?? GetReturnSystems(captor),
+                        officer
+                    )
+                    ?? _game.GetOrCreatePrison(captor);
+                if (destination is OffMapLocation)
+                {
+                    StartOffMapMove(new[] { officer }, origin, destination, null, results);
+                    continue;
+                }
+                MoveNode(officer, destination, results);
+                if (MovementQueries.RequireDestinationPlanet(destination) != origin)
+                    StartTransit(officer, origin, destination, results);
+            }
+        }
+
+        /// <summary>
+        /// Finds systems that can receive returning personnel using the faction's registered units.
+        /// </summary>
+        /// <param name="faction">The faction receiving the officer.</param>
+        /// <returns>Owned worlds and systems hosting friendly fleets.</returns>
+        private static IEnumerable<Planet> GetReturnSystems(Faction faction) =>
+            faction
+                .GetOwnedUnitsByType<Planet>()
+                .Concat(
+                    faction
+                        .GetOwnedUnitsByType<Fleet>()
+                        .Select(fleet => fleet.GetParentOfType<Planet>())
+                )
+                .Where(planet => planet != null)
+                .Distinct();
+
+        /// <summary>
+        /// Starts the return journey for a prisoner who has a friendly destination again.
+        /// </summary>
+        /// <param name="officer">The officer leaving prison.</param>
+        /// <param name="results">The collection receiving the release and departure results.</param>
+        /// <param name="sourceEventInstanceID">The event requesting release, if any.</param>
+        /// <returns>True when the officer was released and sent home.</returns>
+        internal bool TryReturnFromPrison(
+            Officer officer,
+            ICollection<GameResult> results,
+            string sourceEventInstanceID = null
+        )
+        {
+            if (
+                officer.GetParent() is not OffMapLocation { IsPrison: true } prison
+                || !prison.CanAcceptChild(officer)
+                || officer.IsKilled
+                || !officer.IsActive()
+                || officer.Movement != null
+            )
+                return false;
+
+            Faction owner = _game.GetFactionByOwnerInstanceID(officer.OwnerInstanceID);
+            ContainerNode destination = _queries.FindRemoteOfficerRecovery(
+                owner.InstanceID,
+                null,
+                GetReturnSystems(owner)
+            );
+            if (destination == null)
+                return false;
+
+            results.Add(
+                CaptiveStateTransition.Release(
+                    officer,
+                    prison,
+                    _game.CurrentTick,
+                    officer.CaptorInstanceID
+                )
+            );
+            StartOffMapMove(new[] { officer }, prison, destination, sourceEventInstanceID, results);
+            return true;
         }
 
         /// <summary>

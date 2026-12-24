@@ -301,7 +301,11 @@ namespace Rebellion.Gameplay
             foreach (ContainerNode candidate in destinations)
             {
                 ContainerNode destination = _queries.ResolveRegisteredContainer(candidate);
-                if (destination == null || origin == destination)
+                if (
+                    destination == null
+                    || origin == destination
+                    || destination is OffMapLocation { IsPrison: true }
+                )
                     continue;
 
                 if (destination is not OffMapLocation)
@@ -3085,20 +3089,21 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="officer">The officer with no friendly retreat destination.</param>
         /// <param name="planet">The planet where the officer was stranded.</param>
-        /// <param name="occupier">The faction holding the planet.</param>
+        /// <param name="occupier">The faction taking custody.</param>
         /// <param name="results">The collection receiving injury and custody results.</param>
+        /// <param name="applyInjury">Whether the officer faces an injury roll before capture.</param>
         private void CaptureStrandedOfficer(
             Officer officer,
             Planet planet,
             Faction occupier,
-            List<GameResult> results
+            ICollection<GameResult> results,
+            bool applyInjury = true
         )
         {
-            if (Mission.ApplyEvasionInjury(officer, null, planet, _game, _movementRandom, results))
-            {
-                _personnelCommands.KillOfficer(officer);
+            if (applyInjury)
+                ApplyRecoveryInjury(officer, planet, results);
+            if (officer.IsKilled)
                 return;
-            }
 
             OfficerCaptureStateResult capture = CaptiveStateTransition.Capture(
                 officer,

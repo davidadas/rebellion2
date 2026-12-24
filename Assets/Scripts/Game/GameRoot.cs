@@ -580,6 +580,26 @@ namespace Rebellion.Game
         }
 
         /// <summary>
+        /// Reuses the faction's prison when it has no ship or planet to hold an officer.
+        /// </summary>
+        /// <param name="captor">The faction responsible for the prisoners.</param>
+        /// <returns>The registered off-map prison for this faction.</returns>
+        internal OffMapLocation GetOrCreatePrison(Faction captor)
+        {
+            foreach (OffMapLocation location in _offMapLocations)
+                if (location.IsPrison && location.OwnerInstanceID == captor.InstanceID)
+                    return location;
+
+            OffMapLocation prison = CreateOffMapLocation(
+                GenerateRuntimeIdentifier(),
+                $"{captor.GetDisplayName() ?? captor.InstanceID} prison"
+            );
+            prison.OwnerInstanceID = captor.InstanceID;
+            prison.IsPrison = true;
+            return prison;
+        }
+
+        /// <summary>
         /// Deregisters an empty off-map location created while preparing an event.
         /// </summary>
         /// <param name="location">The location to remove.</param>

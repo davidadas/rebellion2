@@ -775,6 +775,67 @@ namespace Rebellion.Tests.Gameplay.Scripting
         }
 
         [Test]
+        public void Execute_ReleaseFromFactionPrison_PreservesEventThroughArrival()
+        {
+            GameRoot game = BuildGame(out Planet home, out Planet enemy);
+            var officer = EntityFactory.CreateOfficer("prisoner", home.OwnerInstanceID);
+            officer.IsCaptured = true;
+            officer.CaptorInstanceID = enemy.OwnerInstanceID;
+            var prison = game.GetOrCreatePrison(
+                game.GetFactionByOwnerInstanceID(enemy.OwnerInstanceID)
+            );
+            game.AttachNode(officer, prison);
+            var action = new SetCaptureStatusAction
+            {
+                OfficerInstanceID = officer.InstanceID,
+                IsCaptured = false,
+            };
+            var evaluation = new GameEvaluationContext(
+                "release",
+                sourceEventInstanceID: "release-1"
+            );
+            using var session = TestGameData.CreateSession(game);
+
+            var results = session
+                .GetService<GameActionCommands>()
+                .Execute(new[] { action }, evaluation);
+
+            var release = results.OfType<OfficerCaptureStateResult>().Single();
+            Assert.AreEqual("release-1", release.SourceEventInstanceID);
+            Assert.AreSame(prison, release.Context);
+            Assert.AreEqual(enemy.OwnerInstanceID, release.CaptorInstanceID);
+            Assert.IsFalse(officer.IsCaptured);
+            Assert.AreSame(home, officer.GetParent());
+            var arrivals = new MovementTickProcessor(
+                session.GetService<MovementCommands>()
+            ).ProcessTick(game);
+            Assert.AreEqual(
+                "release-1",
+                arrivals.OfType<UnitArrivedResult>().Single().SourceEventInstanceID
+            );
+        }
+
+        [Test]
+        public void Execute_ReleaseFromStoryLocation_StillRequiresEscort()
+        {
+            GameRoot game = BuildGame(out Planet home, out _);
+            var officer = EntityFactory.CreateOfficer("prisoner", home.OwnerInstanceID);
+            officer.IsCaptured = true;
+            var location = game.CreateOffMapLocation("story", "Story location");
+            game.AttachNode(officer, location);
+            var action = new SetCaptureStatusAction
+            {
+                OfficerInstanceID = officer.InstanceID,
+                IsCaptured = false,
+            };
+
+            var error = Assert.Throws<InvalidOperationException>(() => action.Execute(game));
+            StringAssert.Contains("Off-map captures", error.Message);
+            Assert.IsTrue(officer.IsCaptured);
+            Assert.AreSame(location, officer.GetParent());
+        }
+
+        [Test]
         public void Execute_SetCaptureStatusRecaptureAfterRelease_RestoresDefaultEscapeState()
         {
             GameRoot game = BuildGame(out Planet planet, out _);

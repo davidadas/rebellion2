@@ -7,7 +7,6 @@ using Rebellion.Game.Galaxy;
 using Rebellion.Game.Results;
 using Rebellion.Game.Units;
 using Rebellion.SceneGraph;
-using Rebellion.Util.Logging;
 
 namespace Rebellion.Gameplay
 {
@@ -364,8 +363,13 @@ namespace Rebellion.Gameplay
                     );
                 if (destination == null)
                 {
-                    foreach (Officer officer in wreck)
-                        ResolveStrandedOccupant(officer, origin, true, results);
+                    _commands.SettleStrandedOfficers(
+                        wreck.ToList(),
+                        origin,
+                        results,
+                        applyInjury: true,
+                        planets: planets.Value
+                    );
                     continue;
                 }
 
@@ -493,13 +497,7 @@ namespace Rebellion.Gameplay
                     continue;
                 }
 
-                RelocateRemovedCapitalShipOccupant(
-                    occupant,
-                    liveFleet,
-                    origin,
-                    destruction.HasValue,
-                    results
-                );
+                RelocateRemovedCapitalShipOccupant(occupant, liveFleet, origin, results);
             }
         }
 
@@ -509,13 +507,11 @@ namespace Rebellion.Gameplay
         /// <param name="occupant">The surviving occupant.</param>
         /// <param name="fleet">The former fleet when it remains active.</param>
         /// <param name="origin">The planet where removal occurred.</param>
-        /// <param name="shipDestroyed">Whether the ship was destroyed rather than scrapped.</param>
         /// <param name="results">The collection receiving recovery facts.</param>
         private void RelocateRemovedCapitalShipOccupant(
             IMovable occupant,
             Fleet fleet,
             Planet origin,
-            bool shipDestroyed,
             ICollection<GameResult> results
         )
         {
@@ -534,7 +530,13 @@ namespace Rebellion.Gameplay
                 .FirstOrDefault();
             if (destination == null)
             {
-                ResolveStrandedOccupant(occupant, origin, shipDestroyed, results);
+                if (occupant is Officer officer)
+                    _commands.SettleStrandedOfficers(
+                        new[] { officer },
+                        origin,
+                        results,
+                        applyInjury: false
+                    );
                 return;
             }
 
@@ -547,78 +549,6 @@ namespace Rebellion.Gameplay
             RestoreOccupant((ISceneNode)occupant, destination);
             if (travels)
                 _commands.StartTransit(occupant, origin, destination, results);
-        }
-
-        /// <summary>
-        /// Settles a stranded officer locally when no relocation destination exists.
-        /// </summary>
-        /// <param name="occupant">The stranded occupant.</param>
-        /// <param name="origin">The removal planet.</param>
-        /// <param name="shipDestroyed">Whether the officer was stranded by a ship loss.</param>
-        /// <param name="results">The collection receiving custody changes.</param>
-        private void ResolveStrandedOccupant(
-            IMovable occupant,
-            Planet origin,
-            bool shipDestroyed,
-            ICollection<GameResult> results
-        )
-        {
-            if (occupant is not Officer officer)
-                return;
-
-            string captorInstanceId = origin.GetOwnerInstanceID();
-            if (
-                shipDestroyed
-                && officer.Movement == null
-                && MovementCommands.CanFaceRecoveryEncounter(officer)
-                && captorInstanceId != officer.GetOwnerInstanceID()
-            )
-                _commands.ApplyRecoveryInjury(officer, origin, results);
-
-            officer.Movement = null;
-            if (captorInstanceId == officer.GetOwnerInstanceID())
-            {
-                if (officer.IsCaptured)
-                    results.Add(
-                        CaptiveStateTransition.Release(
-                            officer,
-                            origin,
-                            _game.CurrentTick,
-                            officer.CaptorInstanceID
-                        )
-                    );
-            }
-            else if (
-                MovementCommands.CanFaceRecoveryEncounter(officer)
-                && officer.TryCapture(
-                    captorInstanceId,
-                    _game.Config?.Captive?.EscapeAttemptInterval,
-                    _game.CurrentTick,
-                    _game.Random
-                )
-            )
-            {
-                results.Add(
-                    new OfficerCaptureStateResult
-                    {
-                        TargetOfficer = officer,
-                        IsCaptured = true,
-                        CaptorInstanceID = captorInstanceId,
-                        ParentAtCapture = officer.GetParent(),
-                        Context = origin,
-                        Tick = _game.CurrentTick,
-                    }
-                );
-                GameLogger.Log(
-                    $"{officer.GetDisplayName()} was captured when its carrier was removed at {origin.GetDisplayName()}."
-                );
-            }
-
-            // Keep stranded survivors registered even on planets that cannot normally accept captives.
-            if (shipDestroyed && officer.IsCaptured && !origin.CanAcceptChild(officer))
-                _game.RestoreShipSurvivor(officer, origin);
-            else
-                RestoreOccupant(officer, origin);
         }
 
         /// <summary>

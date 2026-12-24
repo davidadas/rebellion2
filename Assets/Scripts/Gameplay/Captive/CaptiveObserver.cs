@@ -102,6 +102,15 @@ namespace Rebellion.Gameplay
                     continue;
 
                 if (
+                    officer.GetParent() is OffMapLocation { IsPrison: true } prison
+                    && prison.CanAcceptChild(officer)
+                )
+                {
+                    AddCustodyObservations(officer, result.Tick, reactions);
+                    continue;
+                }
+
+                if (
                     result.AllowCustodyWithCapturingUnit
                     && result.CapturingUnit is Officer { IsKilled: false } captor
                     && officer.GetParent() is ContainerNode location

@@ -2527,27 +2527,25 @@ namespace Rebellion.Tests.Gameplay
                 hasBlockadedHome ? new[] { false } : new[] { false, true },
                 results.OfType<OfficerCaptureStateResult>().Select(result => result.IsCaptured)
             );
-            Planet expected = hasBlockadedHome ? scene.fallback : scene.origin;
             Assert.AreSame(prisoner, game.GetSceneNodeByInstanceID<Officer>(prisoner.InstanceID));
-            Assert.AreSame(expected, prisoner.GetParent());
+            Assert.AreSame(scene.fallback, prisoner.GetParent());
             GameRoot restored = SerializationHelper.Deserialize<GameRoot>(
                 SerializationHelper.Serialize(game)
             );
             restored.RebuildSceneState();
             Officer survivor = restored.GetSceneNodeByInstanceID<Officer>(prisoner.InstanceID);
             Assert.IsNotNull(survivor);
-            Assert.AreEqual(expected.InstanceID, survivor.ParentInstanceID);
+            Assert.AreEqual(scene.fallback.InstanceID, survivor.ParentInstanceID);
             Assert.AreEqual(!hasBlockadedHome, survivor.IsCaptured);
-            Assert.IsNull(survivor.CaptorInstanceID);
-            if (hasBlockadedHome)
-                Assert.IsTrue(survivor.Movement.ResolveEncounterOnArrival);
-            else
-                Assert.IsNull(survivor.Movement);
+            Assert.AreEqual(hasBlockadedHome ? null : "empire", survivor.CaptorInstanceID);
+            Assert.IsNotNull(survivor.Movement);
+            Assert.AreEqual(hasBlockadedHome, survivor.Movement.ResolveEncounterOnArrival);
+            Assert.AreEqual(prisoner.NextEscapeAttemptTick, survivor.NextEscapeAttemptTick);
         }
 
         [TestCase(true)]
         [TestCase(false)]
-        public void HandleResults_DestroyedCarrierOverNeutralPlanetWithoutDestination_RetainsOfficerLocally(
+        public void HandleResults_SurvivorStrandedAtNeutralWreck_TravelsToOpposingPlanet(
             bool colonized
         )
         {
@@ -2575,15 +2573,169 @@ namespace Rebellion.Tests.Gameplay
                     includeDisabled: true
                 )
             );
-            Assert.AreSame(scene.origin, officer.GetParent());
+            Assert.AreSame(scene.fallback, officer.GetParent());
             Assert.IsTrue(officer.IsCaptured);
-            Assert.IsNull(officer.CaptorInstanceID);
-            Assert.IsNull(officer.Movement);
-            Assert.IsTrue(
-                results
-                    .OfType<OfficerCaptureStateResult>()
-                    .Any(result => ReferenceEquals(result.TargetOfficer, officer))
+            Assert.AreEqual("rebels", officer.CaptorInstanceID);
+            Assert.IsNotNull(officer.Movement);
+            OfficerCaptureStateResult capture = results
+                .OfType<OfficerCaptureStateResult>()
+                .Single();
+            Assert.AreSame(scene.origin, capture.Context);
+            Assert.AreEqual("rebels", capture.CaptorInstanceID);
+            Assert.IsNull(capture.CapturingUnit);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void HandleResults_OnlyCaptorShipAvailable_UsesLocalOrRemoteCustody(bool local)
+        {
+            var scene = BuildRemovedCarrierScene();
+            scene.game.Random = new MaximumRNG();
+            scene.game.ChangeOwnership(scene.origin, null);
+            scene.game.ChangeOwnership(scene.fallback, null);
+            var (_, ship) = AddBlockadingFleet(scene.game, local ? scene.origin : scene.fallback);
+            Officer officer = EntityFactory.CreateOfficer("officer", "empire");
+            scene.game.AttachNode(officer, scene.carrier);
+            using var session = TestGameData.CreateSession(scene.game);
+            scene.game.DeleteNode(scene.carrier);
+
+            session.Pipeline.ProcessResults(
+                new GameResult[]
+                {
+                    new GameObjectDestroyedResult
+                    {
+                        DestroyedObject = scene.carrier,
+                        Location = scene.origin,
+                        Reason = UnitDestructionReason.Combat,
+                    },
+                }
             );
+
+            Assert.AreSame(ship, officer.GetParent());
+            Assert.AreEqual("rebels", officer.CaptorInstanceID);
+            Assert.AreEqual(!local, officer.Movement != null);
+            Assert.IsEmpty(scene.game.OffMapLocations);
+            if (!local)
+            {
+                TestMovement.AdvanceTo(officer.Movement, officer.Movement.TransitTicks - 1);
+                var arrivals = new MovementTickProcessor(
+                    session.GetService<MovementCommands>()
+                ).ProcessTick(scene.game);
+                Assert.AreEqual(1, arrivals.OfType<UnitArrivedResult>().Count());
+                Assert.IsNull(officer.Movement);
+                Assert.AreSame(ship, officer.GetParent());
+                Assert.IsTrue(officer.IsCaptured);
+            }
+        }
+
+        [Test]
+        public void HandleResults_CustodyShipLostBeforeArrival_ReroutesWithoutRecapturing()
+        {
+            var scene = BuildRemovedCarrierScene(new MaximumRNG());
+            GameRoot game = scene.game;
+            game.ChangeOwnership(scene.origin, null);
+            game.ChangeOwnership(scene.fallback, null);
+            var (_, ship) = AddBlockadingFleet(game, scene.fallback);
+            Officer officer = EntityFactory.CreateOfficer("officer", "empire");
+            game.AttachNode(officer, scene.carrier);
+            game.DeleteNode(scene.carrier);
+            scene.resultBus.Publish(
+                new GameObjectDestroyedResult
+                {
+                    DestroyedObject = scene.carrier,
+                    Context = scene.origin,
+                    Reason = UnitDestructionReason.Combat,
+                }
+            );
+            Assert.AreSame(ship, officer.GetParent());
+            Assert.IsNotNull(officer.Movement);
+            int scheduledAttempt = officer.NextEscapeAttemptTick;
+
+            game.DeleteNode(ship);
+            var results = scene.resultBus.Publish(
+                new GameObjectDestroyedResult
+                {
+                    DestroyedObject = ship,
+                    Context = scene.fallback,
+                    Reason = UnitDestructionReason.Combat,
+                }
+            );
+
+            Assert.AreSame(game.OffMapLocations.Single(), officer.GetParent());
+            Assert.AreEqual("rebels", officer.CaptorInstanceID);
+            Assert.AreEqual(scheduledAttempt, officer.NextEscapeAttemptTick);
+            Assert.IsTrue(officer.IsCaptured);
+            Assert.IsEmpty(results.OfType<OfficerCaptureStateResult>());
+            Assert.IsEmpty(results.OfType<OfficerInjuredResult>());
+        }
+
+        [Test]
+        public void HandleResults_NeitherSideHasCustodyDestination_PreservesSeparatePrisonsOnReload()
+        {
+            var scene = BuildRemovedCarrierScene();
+            GameRoot game = scene.game;
+            game.Random = new MaximumRNG();
+            game.ChangeOwnership(scene.origin, null);
+            game.ChangeOwnership(scene.fallback, null);
+            scene.origin.IsColonized = false;
+            Officer crew = EntityFactory.CreateOfficer("crew", "empire");
+            Officer second = EntityFactory.CreateOfficer("second", "empire");
+            Officer prisoner = EntityFactory.CreateOfficer("prisoner", "rebels");
+            prisoner.IsCaptured = true;
+            prisoner.CaptorInstanceID = "empire";
+            game.AttachNode(crew, scene.carrier);
+            game.AttachNode(second, scene.carrier);
+            game.AttachNode(prisoner, scene.carrier);
+            using var session = TestGameData.CreateSession(game);
+            game.DeleteNode(scene.carrier);
+
+            List<GameResult> results = session.Pipeline.ProcessResults(
+                new GameResult[]
+                {
+                    new GameObjectAutoscrappedResult
+                    {
+                        DestroyedObject = scene.carrier,
+                        Context = scene.origin,
+                    },
+                }
+            );
+
+            Assert.AreEqual(
+                3,
+                results.OfType<OfficerCaptureStateResult>().Count(r => r.IsCaptured)
+            );
+            Assert.AreEqual(2, game.OffMapLocations.Count);
+            Assert.AreSame(crew.GetParent(), second.GetParent());
+            Assert.AreNotSame(crew.GetParent(), prisoner.GetParent());
+            GameRoot restored = SerializationHelper.Deserialize<GameRoot>(
+                SerializationHelper.Serialize(game)
+            );
+            restored.SetConfig(game.Config);
+            restored.RebuildSceneState();
+            using var resumed = TestGameData.CreateSession(restored);
+            var arrivals = new MovementTickProcessor(
+                resumed.GetService<MovementCommands>()
+            ).ProcessTick(restored);
+            Assert.AreEqual(3, arrivals.OfType<UnitArrivedResult>().Count());
+            foreach (Officer before in new[] { crew, second, prisoner })
+            {
+                Officer after = restored.GetSceneNodeByInstanceID<Officer>(before.InstanceID);
+                Assert.IsTrue(after.IsCaptured);
+                Assert.IsTrue(after.CanEscape);
+                Assert.Greater(after.NextEscapeAttemptTick, restored.CurrentTick);
+                Assert.AreEqual(before.NextEscapeAttemptTick, after.NextEscapeAttemptTick);
+                Assert.AreEqual(before.ParentInstanceID, after.ParentInstanceID);
+                Assert.AreEqual(before == prisoner ? "empire" : "rebels", after.CaptorInstanceID);
+                Assert.AreEqual(after.CaptorInstanceID, after.GetParent().GetOwnerInstanceID());
+                Assert.IsNull(after.Movement);
+            }
+            Planet home = restored.GetSceneNodeByInstanceID<Planet>(scene.fallback.InstanceID);
+            restored.ChangeOwnership(home, crew.OwnerInstanceID);
+            Officer released = restored.GetSceneNodeByInstanceID<Officer>(crew.InstanceID);
+            Assert.IsTrue(resumed.GetService<CaptiveCommands>().TryReleaseOfficer(released));
+            Assert.AreSame(home, released.GetParent());
+            Assert.IsFalse(released.IsCaptured);
+            Assert.IsTrue(restored.GetSceneNodeByInstanceID<Officer>(second.InstanceID).IsCaptured);
         }
 
         [Test]

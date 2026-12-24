@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
 using Rebellion.Game;
+using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Missions;
 using Rebellion.Game.ShipComponents;
@@ -107,28 +108,66 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
+        /// Keeps existing custody during a transfer, otherwise identifies the occupier or sole opponent.
+        /// </summary>
+        /// <param name="origin">The system where the ship was lost.</param>
+        /// <param name="officer">A member of the stranded party.</param>
+        /// <returns>The captor, or null if no single faction can be identified.</returns>
+        internal Faction FindStrandedCaptor(Planet origin, Officer officer)
+        {
+            if (officer.IsCaptured && !string.IsNullOrEmpty(officer.CaptorInstanceID))
+                return _game.GetFactionByOwnerInstanceID(officer.CaptorInstanceID);
+            if (!string.IsNullOrEmpty(origin.OwnerInstanceID))
+                return _game.GetFactionByOwnerInstanceID(origin.OwnerInstanceID);
+
+            Faction opponent = null;
+            foreach (Faction faction in _game.GetFactions())
+            {
+                if (faction.InstanceID == officer.OwnerInstanceID)
+                    continue;
+                if (opponent != null)
+                    return null;
+                opponent = faction;
+            }
+            return opponent;
+        }
+
+        /// <summary>
         /// Searches for an open friendly world, then a fleet, then a blockaded friendly world.
         /// Distance orders the candidates within each group.
         /// </summary>
         /// <param name="ownerID">The survivors' faction.</param>
-        /// <param name="origin">The system where their ship was lost.</param>
+        /// <param name="origin">The wreck system, or null for a return from prison.</param>
         /// <param name="planets">The live systems shared by the recovery parties.</param>
+        /// <param name="captive">A prisoner who must be accepted by the receiving planet.</param>
         /// <returns>A receiving world or ship, or null when no route exists.</returns>
         internal ContainerNode FindRemoteOfficerRecovery(
             string ownerID,
             Planet origin,
-            IReadOnlyList<Planet> planets
+            IEnumerable<Planet> planets,
+            Officer captive = null
         )
         {
             Planet blockaded = null;
             CapitalShip pickup = null;
+            Planet reference =
+                origin
+                ?? _game.GetSceneNodeByInstanceID<Planet>(
+                    _game.GetFactionByOwnerInstanceID(ownerID).HQInstanceID
+                );
             foreach (
                 Planet planet in planets
                     .Where(planet => planet != origin)
-                    .OrderBy(planet => (int)planet.GetRawDistanceTo(origin))
+                    .OrderBy(planet =>
+                        reference == null ? 0 : (int)planet.GetRawDistanceTo(reference)
+                    )
             )
             {
-                if (!planet.IsDestroyed && planet.OwnerInstanceID == ownerID)
+                if (
+                    !planet.IsDestroyed
+                    && planet.OwnerInstanceID == ownerID
+                    && (captive == null || planet.CanAcceptChild(captive))
+                )
                 {
                     if (!BlockadeQueries.IsBlockadedFor(_game, planet, ownerID))
                         return planet;

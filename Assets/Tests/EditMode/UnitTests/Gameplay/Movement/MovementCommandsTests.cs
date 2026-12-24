@@ -23,6 +23,27 @@ namespace Rebellion.Tests.Gameplay
     [TestFixture]
     public class MovementCommandsTests
     {
+        [Test]
+        public void TryRequestOffMapMove_FreeOfficer_SkipsPrisonForStoryLocation()
+        {
+            var (game, origin, _, movement) = BuildBlockadeScene(new FixedRNG(0));
+            var officer = EntityFactory.CreateOfficer("traveler", "empire");
+            game.AttachNode(officer, origin);
+            var prison = game.GetOrCreatePrison(game.GetFactionByOwnerInstanceID("rebels"));
+            var destination = game.CreateOffMapLocation("story", "Story location");
+
+            bool accepted = movement.TryRequestOffMapMove(
+                new[] { officer },
+                new[] { prison, destination },
+                "story-event",
+                new List<GameResult>()
+            );
+
+            Assert.IsTrue(accepted);
+            Assert.AreSame(destination, officer.GetParent());
+            Assert.IsEmpty(prison.GetChildren<Officer>());
+        }
+
         [TestCase(0, false)]
         [TestCase(1, false)]
         [TestCase(2, true)]
