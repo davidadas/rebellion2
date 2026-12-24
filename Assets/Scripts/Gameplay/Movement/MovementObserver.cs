@@ -274,7 +274,7 @@ namespace Rebellion.Gameplay
                         && !headquarters.Movement.IsComplete() =>
                     _queries.FindHeadquartersDiversion(headquarters, planet),
                 Building => null,
-                Starfighter fighter => _queries.FindFighterDiversion(fighter, planet),
+                Starfighter or Regiment => _queries.FindInboundDiversion(unit, planet),
                 _ => _queries.FindSafeRelocationDestinations(unit, planet).FirstOrDefault(),
             };
             if (
@@ -470,18 +470,24 @@ namespace Rebellion.Gameplay
             if (origin == null)
                 return;
 
-            ContainerNode destination = FindFleetRecoveryCarrier(occupant, fleet);
-            if (destination == null && occupant is Starfighter { Hyperdrive: <= 0 })
+            ContainerNode destination;
+            if (occupant.Movement != null && occupant is Starfighter or Regiment)
             {
-                FreeFleetRecoveryCapacity(fleet, origin, results);
-                destination = FindFleetRecoveryCarrier(occupant, fleet);
+                destination = _queries.FindInboundDiversion(occupant, origin, fleet);
             }
+            else
+            {
+                destination = FindFleetRecoveryCarrier(occupant, fleet);
+                if (destination == null && occupant is Starfighter { Hyperdrive: <= 0 })
+                {
+                    FreeFleetRecoveryCapacity(fleet, origin, results);
+                    destination = FindFleetRecoveryCarrier(occupant, fleet);
+                }
 
-            destination ??= occupant is Starfighter { Movement: not null } inbound
-                ? _queries.FindFighterDiversion(inbound, origin)
-                : _queries
+                destination ??= _queries
                     .FindSafeRelocationDestinations(occupant, origin, allowOriginPlanet: true)
                     .FirstOrDefault();
+            }
             if (destination == null)
             {
                 ResolveStrandedOccupant(occupant, origin, results);

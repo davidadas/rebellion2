@@ -2585,6 +2585,8 @@ namespace Rebellion.Gameplay
         {
             MoveNode(movable, destination, results);
             movable.Movement = null;
+            // A diverted regiment may have had no friendly base left when it was rerouted.
+            ClaimUncolonizedDestinationFromRegiment(movable, destination, results);
             GameLogger.Log($"{movable.GetDisplayName()} arrived at {destination.GetDisplayName()}");
 
             if (
