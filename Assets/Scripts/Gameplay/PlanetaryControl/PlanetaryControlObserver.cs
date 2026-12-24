@@ -76,7 +76,6 @@ namespace Rebellion.Gameplay
                 results.Subscribe<PlanetGarrisonChangedResult>(HandleResults),
                 results.Subscribe<PopularSupportShiftResult>(HandleResults),
                 results.Subscribe<PlanetOwnershipChangedResult>(HandleResults),
-                results.Subscribe<HeadquartersCapturedResult>(HandleResults),
                 results.Observe<GameResult>(CompleteBombardmentResults),
             };
         }
@@ -134,7 +133,11 @@ namespace Rebellion.Gameplay
 
                 controlResults.AddRange(ApplyBombardmentSupport(result));
                 if (result.DestroyedRegiments?.Count > 0)
-                    controlResults.AddRange(ReconcileGarrisonChange(result.Planet));
+                    ReconcileGarrisonChange(
+                        result.Planet,
+                        result.SourceEventInstanceID,
+                        controlResults
+                    );
             }
 
             return controlResults;
@@ -205,12 +208,18 @@ namespace Rebellion.Gameplay
             if (results == null)
                 return controlResults;
 
-            IEnumerable<Planet> affectedPlanets = results
-                .Select(result => result.Planet)
-                .Where(planet => planet != null)
-                .Distinct();
-            foreach (Planet planet in affectedPlanets)
-                controlResults.AddRange(ReconcileGarrisonChange(planet));
+            // We reconcile the final garrison once per planet. The last departure
+            // is the one that leaves the planet without a defending regiment.
+            foreach (var changes in results.GroupBy(result => result?.Planet))
+            {
+                PlanetGarrisonChangedResult last = changes.Last();
+                if (last.Planet != null)
+                    ReconcileGarrisonChange(
+                        last.Planet,
+                        last.SourceEventInstanceID,
+                        controlResults
+                    );
+            }
 
             return controlResults;
         }
@@ -255,86 +264,46 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Requests sector support for the capture of a fixed headquarters.
-        /// </summary>
-        /// <param name="results">The headquarters captures.</param>
-        /// <returns>Support shifts for populated systems in each captured headquarters sector.</returns>
-        public List<GameResult> HandleResults(IReadOnlyList<HeadquartersCapturedResult> results)
-        {
-            List<GameResult> reactions = new List<GameResult>();
-            if (results == null)
-                return reactions;
-
-            foreach (HeadquartersCapturedResult result in results)
-            {
-                HeadquartersSettings headquarters = result?.Defender?.Settings?.Headquarters;
-                PlanetSector sector = result?.Planet?.GetParentOfType<PlanetSector>();
-                if (
-                    headquarters == null
-                    || headquarters.IsMobile
-                    || headquarters.CaptureSectorSupportShift == 0
-                    || result.Attacker == null
-                    || result.Attacker == result.Defender
-                    || sector == null
-                )
-                    continue;
-
-                foreach (
-                    Planet planet in sector
-                        .GetChildren<Planet>()
-                        .Where(planet => planet.IsPopulated())
-                )
-                {
-                    reactions.Add(
-                        new PopularSupportShiftResult
-                        {
-                            Planet = planet,
-                            Faction = result.Attacker,
-                            Shift = headquarters.CaptureSectorSupportShift,
-                            Tick = result.Tick,
-                        }
-                    );
-                }
-            }
-
-            return reactions;
-        }
-
-        /// <summary>
         /// Resolves control after an active regiment garrison changes.
         /// </summary>
         /// <param name="planet">The planet whose garrison changed.</param>
-        /// <returns>Any resulting ownership change.</returns>
-        private List<GameResult> ReconcileGarrisonChange(Planet planet)
+        /// <param name="sourceEventInstanceID">The event responsible for the garrison change, if any.</param>
+        /// <param name="results">The collection receiving the resulting ownership change.</param>
+        private void ReconcileGarrisonChange(
+            Planet planet,
+            string sourceEventInstanceID,
+            ICollection<GameResult> results
+        )
         {
-            List<GameResult> results = new List<GameResult>();
             if (planet.IsDestroyed)
-                return results;
+                return;
 
-            if (!planet.IsColonized)
+            List<string> regimentOwners = _queries.GetActiveRegimentOwners(planet);
+            PlanetOwnershipChangedResult change;
+            if (planet.IsColonized)
+            {
+                Faction controller = _queries.GetPlanetController(planet, regimentOwners);
+                change = _commands.ChangePlanetOwner(planet, controller);
+                if (change != null && regimentOwners.Count == 0)
+                    change.Reason = PlanetOwnershipChangeReason.GarrisonRemoved;
+            }
+            else
             {
                 string ownerInstanceId = planet.GetOwnerInstanceID();
                 if (
-                    !string.IsNullOrEmpty(ownerInstanceId)
-                    && !_queries.GetActiveRegimentOwners(planet).Contains(ownerInstanceId)
+                    string.IsNullOrEmpty(ownerInstanceId)
+                    || regimentOwners.Contains(ownerInstanceId)
                 )
-                {
-                    results.Add(_commands.ClearPlanetOwnership(planet));
-                }
+                    return;
 
-                return results;
+                change = _commands.ClearPlanetOwnership(planet);
             }
 
-            List<string> regimentOwners = _queries.GetActiveRegimentOwners(planet);
-            Faction controller = _queries.GetPlanetController(planet, regimentOwners);
-            PlanetOwnershipChangedResult change = _commands.ChangePlanetOwner(planet, controller);
             if (change == null)
-                return results;
+                return;
 
-            if (regimentOwners.Count == 0)
-                change.Reason = PlanetOwnershipChangeReason.GarrisonRemoved;
+            change.SourceEventInstanceID = sourceEventInstanceID;
             results.Add(change);
-            return results;
         }
 
         /// <summary>
@@ -586,49 +555,92 @@ namespace Rebellion.Gameplay
                 wasBlockaded
             );
             if (blockade != null)
-                results.Add(blockade);
-
-            int shift;
-            switch (change.Reason)
             {
-                case PlanetOwnershipChangeReason.PopularSupport:
-                    if (!CanApplyControlSupportShift(change.PreviousOwner))
-                        return results;
-                    shift = _game.Config.SupportShift.ControlChangeSupportShift;
-                    if (change.PreviousOwner != null && change.NewOwner != null)
-                        shift += _game.Config.SupportShift.ControlChangeSupportShift;
-                    break;
-                case PlanetOwnershipChangeReason.GarrisonRemoved:
-                    shift = _game.Config.SupportShift.GarrisonRemovalSupportShift;
-                    break;
-                default:
-                    return results;
+                blockade.SourceEventInstanceID = change.SourceEventInstanceID;
+                results.Add(blockade);
             }
 
             Faction beneficiary = change.NewOwner ?? GetOpposingFaction(change.PreviousOwner);
-            if (beneficiary == null || shift == 0)
+            if (beneficiary == null)
                 return results;
 
-            Faction displacedFaction = change.PreviousOwner ?? GetOpposingFaction(change.NewOwner);
-
-            PlanetSector sector = change.Planet.GetParentOfType<PlanetSector>();
-            if (sector == null)
-                return results;
-
-            foreach (
-                Planet planet in sector
-                    .GetChildren<Planet>()
-                    .Where(planet => planet.IsPopulated() && !planet.IsDestroyed)
+            if (
+                change.Reason == PlanetOwnershipChangeReason.PopularSupport
+                && CanApplyControlSupportShift(change.PreviousOwner)
             )
             {
-                if (
-                    change.Reason == PlanetOwnershipChangeReason.PopularSupport
-                    && displacedFaction != null
-                    && planet.GetOpposingPopularSupport(displacedFaction.InstanceID) == 0
-                )
-                {
+                int shift = _game.Config.SupportShift.ControlChangeSupportShift;
+                if (change.PreviousOwner != null && change.NewOwner != null)
+                    shift += _game.Config.SupportShift.ControlChangeSupportShift;
+                ApplySectorSupportShift(change, beneficiary, shift, 100, results);
+            }
+            else if (change.Reason == PlanetOwnershipChangeReason.GarrisonRemoved)
+            {
+                ApplySectorSupportShift(
+                    change,
+                    beneficiary,
+                    _game.Config.SupportShift.GarrisonRemovalSupportShift,
+                    null,
+                    results
+                );
+            }
+
+            // A fixed capital has a separate reaction even if the normal control shift was spent.
+            // A transition through neutrality counts only the faction gaining or losing control.
+            if (
+                change.PreviousOwner?.InstanceID != change.NewOwner?.InstanceID
+                && HeadquartersQueries.GetFixedHeadquartersFaction(_game, change.Planet) != null
+            )
+            {
+                int shift =
+                    (change.PreviousOwner?.Settings.FixedCapitalSupportShift ?? 0)
+                    + (change.NewOwner?.Settings.FixedCapitalSupportShift ?? 0);
+                ApplySectorSupportShift(
+                    change,
+                    beneficiary,
+                    shift,
+                    beneficiary.Settings.FixedCapitalOpposingSupportLimit,
+                    results
+                );
+            }
+
+            return results;
+        }
+
+        /// <summary>
+        /// Applies one sector reaction and reports any resulting changes in planetary control.
+        /// </summary>
+        /// <param name="change">The ownership change that caused the shift.</param>
+        /// <param name="beneficiary">The faction receiving popular support.</param>
+        /// <param name="shift">The support change before suppression.</param>
+        /// <param name="opposingSupportLimit">Exclusive threshold for the opposing faction, if any.</param>
+        /// <param name="results">Support and ownership changes for the next reaction wave.</param>
+        private void ApplySectorSupportShift(
+            PlanetOwnershipChangedResult change,
+            Faction beneficiary,
+            int shift,
+            int? opposingSupportLimit,
+            List<GameResult> results
+        )
+        {
+            if (
+                shift == 0
+                || change.Planet.GetParentOfType<PlanetSector>() is not PlanetSector sector
+            )
+                return;
+
+            Faction displacedFaction = change.PreviousOwner ?? GetOpposingFaction(change.NewOwner);
+            foreach (Planet planet in sector.GetChildren<Planet>())
+            {
+                if (!planet.IsPopulated())
                     continue;
-                }
+                if (
+                    opposingSupportLimit.HasValue
+                    && displacedFaction != null
+                    && planet.GetPopularSupport(displacedFaction.InstanceID)
+                        >= opposingSupportLimit.Value
+                )
+                    continue;
 
                 Faction previousController = _queries.GetPlanetOwner(planet);
                 PlanetSupportChangedResult supportChange = _commands.ChangePopularSupport(
@@ -651,10 +663,9 @@ namespace Rebellion.Gameplay
 
                 reaction.Reason = PlanetOwnershipChangeReason.PopularSupport;
                 reaction.Tick = change.Tick;
+                reaction.SourceEventInstanceID = change.SourceEventInstanceID;
                 results.Add(reaction);
             }
-
-            return results;
         }
 
         /// <summary>

@@ -97,22 +97,16 @@ namespace Rebellion.Tests.Gameplay
             );
         }
 
-        [TestCase(false, 65)]
-        [TestCase(true, 57)]
-        public void FixedHeadquartersCapture_ShiftsOnlyPopulatedSystemsInItsSector(
+        [TestCase(false, 15)]
+        [TestCase(true, 7)]
+        public void Connect_FixedCapitalCapture_ShiftsOnlyPopulatedSystemsInItsSector(
             bool suppression,
-            int expectedSupport
+            int expectedShift
         )
         {
-            _game.Config.SupportShift.WeakSupportPenaltyDivisor = 2;
-            _game.Config.SupportShift.OwnershipTransferThreshold = 60;
-            _game.Config.SupportShift.ControlChangeSupportShift = 0;
+            ConfigureFixedCapital();
             _game.CurrentTick = 10;
-            _empire.HQInstanceID = _empirePlanet.InstanceID;
-            _empire.Settings.Headquarters.IsMobile = false;
             _game.ChangeOwnership(_targetPlanet, _empire.InstanceID);
-            _targetPlanet.SetPopularSupport(_rebels.InstanceID, 50);
-            _targetPlanet.SetPopularSupport(_empire.InstanceID, 50);
             _empirePlanet.SetPopularSupport(_rebels.InstanceID, 80);
             _empirePlanet.SetPopularSupport(_empire.InstanceID, 20);
 
@@ -150,68 +144,115 @@ namespace Rebellion.Tests.Gameplay
                 );
             }
 
-            GameResultBus bus = new GameResultBus();
-            using HeadquartersObserver headquartersObserver = new HeadquartersObserver(_game);
+            GameResultBus bus = new();
+            using HeadquartersObserver headquartersObserver = new(_game);
             headquartersObserver.Connect(bus);
             _observer.Connect(bus);
-            _game.ChangeOwnership(_empirePlanet, _rebels.InstanceID);
-            List<GameResult> results = bus.Publish(
-                new PlanetOwnershipChangedResult
-                {
-                    Planet = _empirePlanet,
-                    PreviousOwner = _empire,
-                    NewOwner = _rebels,
-                    Tick = 10,
-                }
-            );
+            PlanetOwnershipChangedResult capture = _commands.TransferPlanet(_empirePlanet, _rebels);
+            capture.SourceEventInstanceID = "capture";
+            List<GameResult> results = bus.Publish(capture);
 
-            Assert.AreEqual(expectedSupport, _targetPlanet.GetPopularSupport(_rebels.InstanceID));
+            Assert.AreEqual(
+                50 + expectedShift,
+                _targetPlanet.GetPopularSupport(_rebels.InstanceID)
+            );
+            Assert.AreEqual(
+                80 + expectedShift,
+                _empirePlanet.GetPopularSupport(_rebels.InstanceID)
+            );
             Assert.AreEqual(50, remote.GetPopularSupport(_rebels.InstanceID));
-            Assert.AreEqual(2, results.OfType<PopularSupportShiftResult>().Count());
-            Assert.IsTrue(
-                results
-                    .OfType<PopularSupportShiftResult>()
-                    .All(result => result.Faction == _rebels && result.Tick == 10)
+            CollectionAssert.AreEquivalent(
+                new[] { _targetPlanet, _empirePlanet },
+                results.OfType<PlanetSupportChangedResult>().Select(result => result.Planet)
             );
-            Assert.IsFalse(
-                results
-                    .OfType<PopularSupportShiftResult>()
-                    .Any(result =>
-                        result.Planet == remote
-                        || result.Planet == unpopulated
-                        || result.Planet == destroyed
-                    )
-            );
+            PlanetOwnershipChangedResult reaction = results
+                .OfType<PlanetOwnershipChangedResult>()
+                .Single(result => result.Planet == _targetPlanet);
+            Assert.AreEqual(10, reaction.Tick);
+            Assert.AreEqual("capture", reaction.SourceEventInstanceID);
             Assert.AreEqual(suppression ? null : _rebels.InstanceID, _targetPlanet.OwnerInstanceID);
             _observer.Dispose();
         }
 
-        [Test]
-        public void HeadquartersCapture_MobileOrDisabled_DoesNotRequestSectorSupport()
+        [TestCase("empire", "rebels", 99, 16)]
+        [TestCase("empire", "rebels", 100, 0)]
+        [TestCase("rebels", "empire", 89, 26)]
+        [TestCase("rebels", "empire", 90, 10)]
+        [TestCase("empire", null, 50, 55)]
+        [TestCase(null, "rebels", 50, 60)]
+        [TestCase("rebels", null, 50, 60)]
+        [TestCase(null, "empire", 50, 55)]
+        public void HandleResults_FixedCapitalChanges_UseParticipatingSidesAndBeneficiaryLimit(
+            string previousOwner,
+            string newOwner,
+            int opposingSupport,
+            int expectedSupport
+        )
         {
-            HeadquartersCapturedResult capture = new HeadquartersCapturedResult
-            {
-                Planet = _empirePlanet,
-                Defender = _empire,
-                Attacker = _rebels,
-            };
-            _empire.Settings.Headquarters.IsMobile = true;
-            Assert.IsEmpty(_observer.HandleResults(new[] { capture }));
+            ConfigureFixedCapital();
+            _game.ChangeOwnership(_empirePlanet, previousOwner);
+            Faction beneficiary =
+                (newOwner == "rebels" || (newOwner == null && previousOwner == "empire"))
+                    ? _rebels
+                    : _empire;
+            Faction opponent = beneficiary == _rebels ? _empire : _rebels;
+            _targetPlanet.SetPopularSupport(opponent.InstanceID, opposingSupport);
+            _targetPlanet.SetPopularSupport(beneficiary.InstanceID, 100 - opposingSupport);
+            PlanetOwnershipChangedResult change =
+                newOwner == null
+                    ? _commands.ClearPlanetOwnership(_empirePlanet)
+                    : _commands.TransferPlanet(_empirePlanet, beneficiary);
 
-            _empire.Settings.Headquarters.IsMobile = false;
-            _empire.Settings.Headquarters.CaptureSectorSupportShift = 17;
+            _observer.HandleResults(new[] { change });
+
             Assert.AreEqual(
-                17,
-                _empire.Settings.CreateCopy().Headquarters.CaptureSectorSupportShift
+                expectedSupport,
+                _targetPlanet.GetPopularSupport(beneficiary.InstanceID)
             );
-            Assert.IsTrue(
-                _observer
-                    .HandleResults(new[] { capture })
-                    .OfType<PopularSupportShiftResult>()
-                    .All(result => result.Shift == 17)
+        }
+
+        [TestCase(false, 69)]
+        [TestCase(true, 65)]
+        public void HandleResults_FixedCapitalCapture_AppliesBonusRegardlessOfOrdinaryShiftLimit(
+            bool alreadyShifted,
+            int expectedSupport
+        )
+        {
+            ConfigureFixedCapital();
+            _game.CurrentTick = 10;
+            _game.Config.SupportShift.ControlChangeSupportShift = 2;
+            if (alreadyShifted)
+                _empire.LastControlSupportShiftTick = _game.CurrentTick;
+
+            _observer.HandleResults(
+                new[]
+                {
+                    _commands.TransferPlanet(
+                        _empirePlanet,
+                        _rebels,
+                        PlanetOwnershipChangeReason.PopularSupport
+                    ),
+                }
             );
-            _empire.Settings.Headquarters.CaptureSectorSupportShift = 0;
-            Assert.IsEmpty(_observer.HandleResults(new[] { capture }));
+
+            Assert.AreEqual(expectedSupport, _targetPlanet.GetPopularSupport(_rebels.InstanceID));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void HandleResults_MobileHeadquartersOrDisabledBonus_DoesNotShiftSupport(bool mobile)
+        {
+            ConfigureFixedCapital();
+            _empire.Settings.Headquarters.IsMobile = mobile;
+            if (!mobile)
+            {
+                _empire.Settings.FixedCapitalSupportShift = 0;
+                _rebels.Settings.FixedCapitalSupportShift = 0;
+            }
+
+            _observer.HandleResults(new[] { _commands.TransferPlanet(_empirePlanet, _rebels) });
+
+            Assert.AreEqual(50, _targetPlanet.GetPopularSupport(_rebels.InstanceID));
         }
 
         [Test]
@@ -353,6 +394,42 @@ namespace Rebellion.Tests.Gameplay
         public void HandleResults_NullSupportBatch_ReturnsNoReactions()
         {
             Assert.IsEmpty(_observer.HandleResults((IReadOnlyList<PopularSupportShiftResult>)null));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void HandleResults_MultipleGarrisonChanges_UsesFinalSourcePerPlanet(bool colonized)
+        {
+            _game.ChangeOwnership(_targetPlanet, _empire.InstanceID);
+            _targetPlanet.IsColonized = colonized;
+            _targetPlanet.SetPopularSupport(_rebels.InstanceID, 100);
+            _empirePlanet.SetPopularSupport(_rebels.InstanceID, 100);
+
+            List<GameResult> results = _observer.HandleResults(
+                new[]
+                {
+                    new PlanetGarrisonChangedResult
+                    {
+                        Planet = _targetPlanet,
+                        SourceEventInstanceID = "FIRST",
+                    },
+                    new PlanetGarrisonChangedResult { Planet = _empirePlanet },
+                    new PlanetGarrisonChangedResult
+                    {
+                        Planet = _targetPlanet,
+                        SourceEventInstanceID = "LAST",
+                    },
+                }
+            );
+
+            PlanetOwnershipChangedResult[] transfers = results
+                .OfType<PlanetOwnershipChangedResult>()
+                .ToArray();
+            Assert.AreEqual(2, transfers.Length);
+            Assert.AreSame(_targetPlanet, transfers[0].Planet);
+            Assert.AreEqual("LAST", transfers[0].SourceEventInstanceID);
+            Assert.AreSame(_empirePlanet, transfers[1].Planet);
+            Assert.IsNull(transfers[1].SourceEventInstanceID);
         }
 
         [TestCase("empire", 60, "empire")]
@@ -1715,6 +1792,24 @@ namespace Rebellion.Tests.Gameplay
                 _observer.HandleResults(results.OfType<PlanetOwnershipChangedResult>().ToList())
             );
             return results;
+        }
+
+        /// <summary>
+        /// Configures the classic capital rules and a neighboring planet with equal support.
+        /// </summary>
+        private void ConfigureFixedCapital()
+        {
+            _game.Config.SupportShift.WeakSupportPenaltyDivisor = 2;
+            _game.Config.SupportShift.OwnershipTransferThreshold = 60;
+            _game.Config.SupportShift.ControlChangeSupportShift = 0;
+            _empire.HQInstanceID = _empirePlanet.InstanceID;
+            _empire.Settings.FixedCapitalSupportShift = 5;
+            _empire.Settings.FixedCapitalOpposingSupportLimit = 90;
+            _empire.Settings.SupportResistance = SupportChange.Decrease;
+            _rebels.Settings.FixedCapitalSupportShift = 10;
+            _rebels.Settings.FixedCapitalOpposingSupportLimit = 100;
+            _targetPlanet.SetPopularSupport(_rebels.InstanceID, 50);
+            _targetPlanet.SetPopularSupport(_empire.InstanceID, 50);
         }
     }
 }

@@ -1,13 +1,80 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Rebellion.Game.Combat;
 using Rebellion.Game.Results;
 using Rebellion.Game.Units;
+using CommandKind = Rebellion.Game.Combat.ActiveBattle.CommandKind;
 
 namespace Rebellion.Tactical
 {
     public sealed partial class TacticalCombatSession
     {
+        private bool _checkRemainingWeapons;
+
+        /// <summary>
+        /// Rechecks a shared encounter after a loss once the last impacts and system changes settle.
+        /// </summary>
+        private void CheckTrappedForces()
+        {
+            if (
+                !_checkRemainingWeapons
+                || BattleStation != null
+                || _sides[0].IsWithdrawing
+                || _sides[1].IsWithdrawing
+            )
+                return;
+            if (_weaponCommands.Count != 0)
+                return;
+            foreach (var bucket in _commands.Values)
+            foreach (var command in bucket)
+                if (
+                    command.Kind
+                    is CommandKind.Hit
+                        or CommandKind.Fire
+                        or CommandKind.FireWeapon
+                        or CommandKind.System
+                        or CommandKind.Destroy
+                )
+                    return;
+
+            _checkRemainingWeapons = false;
+            bool attackerRoute = HasWithdrawalRoute(GetSide(CombatSide.Attacker));
+            bool defenderRoute = HasWithdrawalRoute(GetSide(CombatSide.Defender));
+            bool attacker = false,
+                defender = false;
+            foreach (CombatUnit unit in _registeredMobileUnits)
+            {
+                if (!unit.IsAlive || unit.Status == CombatUnitStatus.Withdrawn)
+                    continue;
+                if (
+                    TacticalCombatDamage.CanRepairComponent(unit)
+                    || (unit.Side == CombatSide.Attacker ? attackerRoute : defenderRoute)
+                        && unit.HasHyperdrive
+                )
+                    return;
+                if (unit.IsEngaged)
+                {
+                    attacker |= unit.Side == CombatSide.Attacker;
+                    defender |= unit.Side == CombatSide.Defender;
+                }
+            }
+            if (
+                !attacker
+                || !defender
+                || TacticalCombatFireControl.CanDamageHulls(
+                    _registeredMobileUnits
+                        .Where(unit => unit.IsAlive && unit.Status != CombatUnitStatus.Withdrawn)
+                        .Select(unit => (unit.Unit, unit.Side))
+                )
+            )
+                return;
+
+            // Trapped, unarmed forces have no surviving side, as in campaign resolution.
+            foreach (CombatUnit unit in _registeredMobileUnits)
+                Scuttle(unit);
+        }
+
         /// <summary>
         /// Starts the terminal assessment once active movement and object counting find an inactive faction.
         /// </summary>
@@ -15,6 +82,7 @@ namespace Rebellion.Tactical
         {
             if (_completionStarted)
                 return;
+            CheckTrappedForces();
             TacticalCombatForceAssessment first = CaptureForceAssessment(_sides[0]);
             TacticalCombatForceAssessment second = CaptureForceAssessment(_sides[1]);
             TacticalCombatForceAssessment alliance = _sides[0].FactionIndex == 0 ? first : second;
@@ -176,6 +244,7 @@ namespace Rebellion.Tactical
                             Carrier = carrier?.Unit as CapitalShip,
                             CarrierInstanceID =
                                 carrier?.Unit is CapitalShip ? carrier.InstanceID : null,
+                            DepartedIndependently = _departed.Contains(unit),
                         }
                     );
                 }
@@ -236,12 +305,15 @@ namespace Rebellion.Tactical
         /// <returns>Whether its final campaign location must follow a departure route.</returns>
         public bool HasDeparted(CombatUnit unit)
         {
+            if (_departed.Contains(unit))
+                return true;
+
             CombatUnit carrier =
                 unit.IsFighter
                 && unit.Status is CombatUnitStatus.Docked or CombatUnitStatus.Recovered
                     ? GetUnit(unit.CarrierID)
                     : null;
-            return _departed.Contains(carrier ?? unit);
+            return carrier != null && _departed.Contains(carrier);
         }
 
         /// <summary>
@@ -266,32 +338,44 @@ namespace Rebellion.Tactical
         private void AssignSurvivors()
         {
             _directCommandsSuspended = true;
-            foreach (CombatUnit fighter in _registeredMobileUnits)
+            List<CombatUnit> fighters = new();
+            int[] spareBerths = new int[2];
+            foreach (CombatUnit unit in _registeredMobileUnits)
             {
-                if (
-                    !fighter.IsFighter
-                    || !(
-                        fighter.IsActiveDisplayObject
-                        || fighter.Status
-                            is CombatUnitStatus.Docked
-                                or CombatUnitStatus.Recovered
-                                or CombatUnitStatus.Withdrawn
-                    )
+                if (!unit.IsFighter)
+                {
+                    if (CanReceiveSurvivors(unit))
+                        spareBerths[(int)unit.Side] += Math.Max(
+                            0,
+                            ((CapitalShip)unit.Unit).StarfighterCapacity
+                                - _carriers[unit.InstanceID].CampaignReservations
+                        );
+                }
+                else if (
+                    unit.IsActiveDisplayObject
+                    || unit.Status
+                        is CombatUnitStatus.Docked
+                            or CombatUnitStatus.Recovered
+                            or CombatUnitStatus.Withdrawn
                 )
-                    continue;
+                {
+                    fighters.Add(unit);
+                    spareBerths[(int)unit.Side]--;
+                }
+            }
+            // Preserve normal reassignment order unless a side has fewer berths than survivors.
+            foreach (
+                CombatUnit fighter in fighters.OrderBy(unit =>
+                    spareBerths[(int)unit.Side] < 0 && unit.HasHyperdrive
+                )
+            )
+            {
                 bool attached = false;
                 foreach (CombatUnit carrier in _registeredMobileUnits)
                 {
                     if (
-                        !carrier.IsFighter
-                        && carrier.Side == fighter.Side
-                        && (
-                            carrier.IsActiveDisplayObject
-                            || carrier.Status
-                                is CombatUnitStatus.EnteringHyperspace
-                                    or CombatUnitStatus.AwaitingWithdrawal
-                                    or CombatUnitStatus.Withdrawn
-                        )
+                        carrier.Side == fighter.Side
+                        && CanReceiveSurvivors(carrier)
                         && TryAssignSurvivor(fighter, _carriers[carrier.InstanceID])
                     )
                     {
@@ -308,6 +392,21 @@ namespace Rebellion.Tactical
                     TryAssignSurvivor(fighter, _carriers[BattleStation.Unit.InstanceID]);
             }
         }
+
+        /// <summary>
+        /// Checks whether a mobile carrier can receive survivors at the end of combat.
+        /// </summary>
+        /// <param name="carrier">The candidate in the surviving roster.</param>
+        /// <returns>Whether the carrier survived in combat or departed.</returns>
+        private static bool CanReceiveSurvivors(CombatUnit carrier) =>
+            !carrier.IsFighter
+            && (
+                carrier.IsActiveDisplayObject
+                || carrier.Status
+                    is CombatUnitStatus.EnteringHyperspace
+                        or CombatUnitStatus.AwaitingWithdrawal
+                        or CombatUnitStatus.Withdrawn
+            );
 
         /// <summary>
         /// Commits a survivor's new berth and releases any prior carrier or reservation.
@@ -340,6 +439,7 @@ namespace Rebellion.Tactical
         {
             if (IsComplete)
                 return;
+            ApplyPendingComponentChanges();
             IsComplete = true;
             Completed?.Invoke();
         }

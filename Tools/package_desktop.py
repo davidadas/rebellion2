@@ -14,7 +14,7 @@ import zipfile
 PLATFORMS = {
     "StandaloneWindows64": (".exe", "nfd.dll"),
     "StandaloneLinux64": (".x86_64", "libnfd.so"),
-    "StandaloneOSX": (".app", "libnfd.dylib"),
+    "StandaloneOSX": (".app", "libRebellionDialogs.dylib"),
 }
 EDITOR_ASSEMBLY = "ContentPackEditorAssembly.dll"
 # Windows x64 and ARM64 players share the StandaloneWindows64 build target; the PE machine field

@@ -372,6 +372,8 @@ namespace Rebellion.Tactical
         /// <param name="order">The due behavior order.</param>
         internal void ApplyOrder(TacticalCombatOrder order)
         {
+            if (ActiveOrder != order || order == TacticalCombatOrder.AttackCapitalShips)
+                Formation.ClearFiringPositions();
             if (order != TacticalCombatOrder.None)
                 _attackApproachDirection = Vector3.Zero;
             if (ActiveOrder == TacticalCombatOrder.HoldFire)
@@ -439,6 +441,8 @@ namespace Rebellion.Tactical
                 _primaryTargetLost = false;
             }
             InsertTarget(_targets, target);
+            if (PrimaryTarget != previous)
+                Formation.ClearFiringPositions();
             if (!append)
                 _attackApproachDirection = TacticalCombatGeometry.Normalize(relativeFiringPosition);
             else if (PrimaryTarget != previous)
@@ -470,7 +474,10 @@ namespace Rebellion.Tactical
             else
             {
                 if (target == PrimaryTarget)
+                {
                     _attackApproachDirection = Vector3.Zero;
+                    Formation.ClearFiringPositions();
+                }
                 _targets.Remove(target);
                 _primaryTargetLost = false;
                 RebuildFiringTargets(null);
@@ -517,6 +524,7 @@ namespace Rebellion.Tactical
             TacticalCombatNavigation navigation = null
         )
         {
+            Formation.ClearFiringPositions();
             if (!append)
                 _waypoints.Clear();
             InsertWaypoint(_waypoints, position, navigation);
@@ -735,6 +743,24 @@ namespace Rebellion.Tactical
                         ? new Vector3(0, 0, destinationZ - unit.Position.Z)
                         : Vector3.Zero;
             }
+            else if (
+                !unit.IsFighter
+                && Members.Count > 1
+                && ActiveOrder is TacticalCombatOrder.None or TacticalCombatOrder.AttackCapitalShips
+                && !HasWaypoints
+                && !ActiveCloseAttack
+                && Formation.Kind == TacticalCombatFormationKind.Line
+                && PrimaryTarget is { IsTargetable: true, IsFighter: false } target
+                && target.Side != Side
+            )
+                movement =
+                    Formation.Velocity == Vector3.Zero
+                        ? Formation.GetFiringMovement(
+                            unit,
+                            target.Position,
+                            TacticalCombatFireControl.GetMaximumRange(unit)
+                        )
+                        : Formation.GetPursuitMovement(unit);
             else
                 movement = Formation.GetMemberMovement(unit);
             unit.DesiredMovement = movement;

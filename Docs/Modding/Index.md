@@ -3,11 +3,6 @@
 Rebellion 2 loads modded art, audio, video, configuration, and game data from loose files. Most
 content can therefore be changed without rebuilding the game.
 
-When a fixed faction headquarters is captured, the captor gains 15 popular support at each
-populated system in that sector by default. Normal sector suppression and planetary control
-rules apply. Set `Settings/Headquarters/CaptureSectorSupportShift` in the defending faction's
-data to change the amount or to `0` to disable it. Mobile headquarters are unaffected.
-
 ## Creating a mod
 
 A Rebellion 2 mod is a folder containing a `pack.xml` manifest and a `Content` folder. It can
@@ -75,15 +70,21 @@ pack release the mod supports.
 
 Existing mods with a `mod.xml` manifest continue to load.
 
-For a mod that changes only local presentation, add this to its manifest:
+For artwork, interface layouts or audio, choose **Visuals and audio** when creating a mod.
+**Compatible with** defaults to **All game packs**. **Preview using** chooses the game pack
+you see while editing. Change either choice later in **Mod settings**.
+
+In the manifest, omit both `BasePackID` and `BasePackVersion` for all packs, or include both
+to require one release. Both types of presentation mod use this setting.
 
 ```xml
 <ClientOnly>true</ClientOnly>
 ```
 
 Client-only mods can replace PNG/JPEG images, WAV/OGG/MP3 audio, MP4/WebM videos, GLB models,
-artwork aliases, and UI theme XML files already declared by the game pack. Other files, including
-unit definitions, rules, scenarios, events, schemas, and pack-manifest overrides, are rejected.
+artwork aliases, and UI themes. A pack uses only the themes it declares. Overrides in
+`Content/Pack/pack.xml` are limited to interface layouts, artwork, music and videos.
+Unit definitions, rules, scenarios, events and schemas remain gameplay content.
 `ExtendsPack` must be omitted or `false`. Without `ClientOnly`, a mod remains shared gameplay content.
 
 Multiplayer requires matching shared mods, versions, load order, and gameplay data. Each player can
@@ -287,6 +288,18 @@ galaxy background. **Fit to view** restores the full scene.
 Open a faction's **Messages** tab to find and edit its starting messages.
 In **Galaxy > Map markers**, choose a theme to edit the galaxy stars, unexplored marker, and
 faction headquarters badge. Find mission and research artwork under **Missions**.
+
+### Fixed capital support
+
+In each faction's `faction.xml`, `Settings/FixedCapitalSupportShift` sets how many points that
+faction contributes when it gains or loses a fixed capital. A direct takeover adds both values.
+A change to or from neutral control uses only the faction involved. Set both values to zero to
+disable the effect.
+
+The new owner gains support across the sector. If the capital goes neutral, the previous
+owner's opponent gains support. Populated planets qualify only when the opposing side's
+support is below the beneficiary's `FixedCapitalOpposingSupportLimit`. Sector suppression
+applies separately to this shift. Mobile headquarters do not trigger it.
 
 ### Capital ship mobility
 

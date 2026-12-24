@@ -1049,6 +1049,154 @@ namespace Rebellion.Tests.AI.Fleets
             Assert.AreEqual(50, context.AvailableProjectedMaintenanceHeadroom);
         }
 
+        [Test]
+        public void Execute_DisabledCarrierWithSpaceInRemainingFleet_TransfersPassengersBeforeDetaching()
+        {
+            AIFleetAttackProposal proposal = CreateAttackWithDisabledCarrier(
+                out GameRoot game,
+                out Faction faction,
+                out Fleet fleet,
+                out CapitalShip mobile,
+                out CapitalShip disabled
+            );
+            mobile.RegimentCapacity++;
+            mobile.StarfighterCapacity = 1;
+            Officer officer = EntityFactory.CreateOfficer("officer", faction.InstanceID);
+            SpecialForces specialForces = AITestSceneBuilder.CreateSpecialForces(
+                "special-forces",
+                faction.InstanceID
+            );
+            Starfighter fighter = AITestSceneBuilder.CreateStarfighter(
+                "fighter",
+                faction.InstanceID
+            );
+            Regiment regiment = AITestSceneBuilder.CreateRegiment("passenger", faction.InstanceID);
+            game.AttachNode(officer, disabled);
+            game.AttachNode(specialForces, disabled);
+            game.AttachNode(fighter, disabled);
+            game.AttachNode(regiment, disabled);
+            Planet staging = fleet.GetParentOfType<Planet>();
+
+            proposal.Execute(AITestSceneBuilder.CreateContext(game, faction));
+
+            Assert.That(officer.GetParent(), Is.SameAs(mobile));
+            Assert.That(specialForces.GetParent(), Is.SameAs(mobile));
+            Assert.That(fighter.GetParent(), Is.SameAs(mobile));
+            Assert.That(regiment.GetParent(), Is.SameAs(mobile));
+            Assert.That(disabled.GetParent(), Is.Not.SameAs(fleet));
+            Assert.That(disabled.GetParentOfType<Planet>(), Is.SameAs(staging));
+            Assert.That(fleet.Movement, Is.Null);
+
+            proposal.Execute(AITestSceneBuilder.CreateContext(game, faction));
+
+            Assert.That(fleet.Movement, Is.Not.Null);
+        }
+
+        [Test]
+        public void Execute_DisabledCarrierWithoutFreeBerths_LeavesOverflowAboard()
+        {
+            AIFleetAttackProposal proposal = CreateAttackWithDisabledCarrier(
+                out GameRoot game,
+                out Faction faction,
+                out Fleet fleet,
+                out CapitalShip mobile,
+                out CapitalShip disabled
+            );
+            game.AttachNode(
+                AITestSceneBuilder.CreateStarfighter("hosted", faction.InstanceID),
+                mobile
+            );
+            Starfighter fighter = AITestSceneBuilder.CreateStarfighter(
+                "fighter",
+                faction.InstanceID
+            );
+            Regiment regiment = AITestSceneBuilder.CreateRegiment("passenger", faction.InstanceID);
+            game.AttachNode(fighter, disabled);
+            game.AttachNode(regiment, disabled);
+
+            proposal.Execute(AITestSceneBuilder.CreateContext(game, faction));
+
+            Assert.That(disabled.GetParent(), Is.Not.SameAs(fleet));
+            Assert.That(fighter.GetParent(), Is.SameAs(disabled));
+            Assert.That(regiment.GetParent(), Is.SameAs(disabled));
+        }
+
+        [Test]
+        public void Execute_AllCapitalShipsStranded_KeepsFleetTogether()
+        {
+            AIFleetAttackProposal proposal = CreateAttackWithDisabledCarrier(
+                out GameRoot game,
+                out Faction faction,
+                out Fleet fleet,
+                out CapitalShip mobile,
+                out CapitalShip disabled
+            );
+            mobile.Hyperdrives.Single().CurrentHealth = 0;
+
+            proposal.Execute(AITestSceneBuilder.CreateContext(game, faction));
+
+            Assert.That(disabled.GetParent(), Is.SameAs(fleet));
+            Assert.That(mobile.GetParent(), Is.SameAs(fleet));
+            Assert.That(fleet.Movement, Is.Null);
+        }
+
+        /// <summary>
+        /// Creates a staged attack with one mobile ship and one carrier with a disabled hyperdrive.
+        /// </summary>
+        /// <param name="game">Receives the test campaign.</param>
+        /// <param name="faction">Receives the attacking faction.</param>
+        /// <param name="fleet">Receives the staged battle fleet.</param>
+        /// <param name="mobile">Receives the ship with the working hyperdrive.</param>
+        /// <param name="disabled">Receives the carrier with the disabled hyperdrive.</param>
+        /// <returns>The attack proposal against the nearby enemy planet.</returns>
+        private static AIFleetAttackProposal CreateAttackWithDisabledCarrier(
+            out GameRoot game,
+            out Faction faction,
+            out Fleet fleet,
+            out CapitalShip mobile,
+            out CapitalShip disabled
+        )
+        {
+            game = AITestSceneBuilder.CreateFleetPlanningGame(out faction, out Faction enemy);
+            ConfigureMinimalAttackRequirements(game);
+            PlanetSector sector = AITestSceneBuilder.AddSector(game, "sector");
+            Planet staging = AITestSceneBuilder.AddPlanet(
+                game,
+                sector,
+                "staging",
+                faction.InstanceID
+            );
+            Planet target = AITestSceneBuilder.AddPlanet(
+                game,
+                sector,
+                "target",
+                enemy.InstanceID,
+                positionX: 1
+            );
+            fleet = AddBattleFleet(game, staging, faction.InstanceID, regimentCount: 6);
+            mobile = fleet.GetChildren<CapitalShip>().Single();
+            mobile.Hyperdrives = new[] { new Hyperdrive { Rating = 100 } };
+            disabled = AITestSceneBuilder.CreateCapitalShip(
+                "disabled",
+                faction.InstanceID,
+                regimentCapacity: 1,
+                starfighterCapacity: 1
+            );
+            disabled.Hyperdrives = new[]
+            {
+                new Hyperdrive { Rating = 100, CurrentHealth = 0 },
+            };
+            game.AttachNode(disabled, fleet);
+            AITestSceneBuilder.RevealPlanet(game, faction, target);
+            AITurnContext context = AITestSceneBuilder.CreateContext(game, faction);
+            return new AIFleetAttackProposal(
+                fleet,
+                FleetOrderType.Attack,
+                FleetOrderStatus.Staging,
+                context.Assessment.GetKnownPlanet(target.InstanceID)
+            );
+        }
+
         /// <summary>
         /// Adds battle fleet.
         /// </summary>

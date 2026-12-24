@@ -665,17 +665,17 @@ public sealed class GameFlowController : MonoBehaviour
     }
 
     /// <summary>
-    /// Selects the headquarters movie from the faction that lost the headquarters.
+    /// Selects the defender's movie for a captured or destroyed headquarters.
     /// </summary>
     /// <param name="themes">The themes.</param>
     /// <param name="result">The result.</param>
-    /// <returns>The requested headquarters destroyed cutscene path.</returns>
+    /// <returns>The movie path, or null when the capital is neutral or no movie is available.</returns>
     internal static string GetHeadquartersDestroyedCutscenePath(
         FactionThemeLibrary themes,
         HeadquartersLostResult result
     )
     {
-        if (themes == null || result?.Defender == null)
+        if (themes == null || result?.Defender == null || result is HeadquartersNeutralizedResult)
             return null;
 
         return TryGetOptionalCutsceneTheme(

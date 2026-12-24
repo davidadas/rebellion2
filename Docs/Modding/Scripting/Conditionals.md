@@ -160,7 +160,8 @@ Compares a saved integer event variable.
 ### EvaluateBinding
 
 Compares a scalar binding with an authored value or another scalar binding. The binding may come
-from a trigger or a top-level typed value source. Ordered comparisons require numeric values.
+from a trigger or a top-level typed value source. Faction bindings compare by instance ID, so a
+faction can be compared with another faction or its ID. Ordered comparisons require numeric values.
 
 **Required options**
 

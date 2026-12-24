@@ -279,8 +279,9 @@ Delivers a strategy message to a faction identified directly or through a bindin
 **Required options**
 
 - Recipient **[Required]:** Provide `RecipientFactionInstanceID` or `RecipientFactionBinding`.
-  The binding must contain the receiving faction's instance ID and takes precedence when both
-  are provided.
+  The binding accepts a faction or its instance ID and takes precedence when both are provided.
+  If an optional binding has no value, such as the attacker of a neutralized capital, the event
+  skips that message and continues with the next action.
 
 **Optional options**
 

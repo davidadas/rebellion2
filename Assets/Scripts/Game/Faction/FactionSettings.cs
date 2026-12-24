@@ -27,6 +27,8 @@ namespace Rebellion.Game.Factions
         private int _garrisonEfficiency = 1;
         private int _troopEffectiveness = 1;
         private int _uprisingResistance = 1;
+        private int _fixedCapitalSupportShift;
+        private int _fixedCapitalOpposingSupportLimit = 100;
         private HeadquartersSettings _headquarters = new HeadquartersSettings();
         private List<string> _conquestOfficerInstanceIDs = new List<string>();
 
@@ -103,6 +105,24 @@ namespace Rebellion.Game.Factions
         /// </summary>
         public SupportChange SupportResistance { get; set; } = SupportChange.Increase;
 
+        /// <summary>
+        /// Points this faction contributes to a sector shift when it gains or loses a fixed capital.
+        /// </summary>
+        public int FixedCapitalSupportShift
+        {
+            get => _fixedCapitalSupportShift;
+            set => _fixedCapitalSupportShift = Math.Clamp(value, 0, 100);
+        }
+
+        /// <summary>
+        /// Skip planets at or above this level of opposing support when this faction benefits.
+        /// </summary>
+        public int FixedCapitalOpposingSupportLimit
+        {
+            get => _fixedCapitalOpposingSupportLimit;
+            set => _fixedCapitalOpposingSupportLimit = Math.Clamp(value, 0, 100);
+        }
+
         public HeadquartersSettings Headquarters
         {
             get => _headquarters ??= new HeadquartersSettings();
@@ -139,6 +159,8 @@ namespace Rebellion.Game.Factions
                     CivilianBombardmentOuterRimSupportPenalty,
                 BattleLossLoyaltyDivisor = BattleLossLoyaltyDivisor,
                 SupportResistance = SupportResistance,
+                FixedCapitalSupportShift = FixedCapitalSupportShift,
+                FixedCapitalOpposingSupportLimit = FixedCapitalOpposingSupportLimit,
             };
         }
     }
@@ -154,11 +176,6 @@ namespace Rebellion.Game.Factions
         public bool IsBombardable { get; set; }
 
         /// <summary>
-        /// Sector-wide support gained by the captor of a fixed headquarters.
-        /// </summary>
-        public int CaptureSectorSupportShift { get; set; } = 15;
-
-        /// <summary>
         /// Captures the headquarters rules for one faction.
         /// </summary>
         /// <returns>An independent copy of the rule values.</returns>
@@ -168,7 +185,6 @@ namespace Rebellion.Game.Factions
                 FacilityTypeID = FacilityTypeID,
                 IsMobile = IsMobile,
                 IsBombardable = IsBombardable,
-                CaptureSectorSupportShift = CaptureSectorSupportShift,
             };
     }
 }

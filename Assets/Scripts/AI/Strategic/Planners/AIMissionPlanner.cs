@@ -1696,14 +1696,12 @@ namespace Rebellion.AI.Planners
         {
             if (proposal == null)
                 return;
-            if (
-                proposal
-                    .Participants.OfType<Officer>()
-                    .Any(officer =>
-                        !context.Assessment.CanAssignOfficerToPlanet(officer, proposal.TargetPlanet)
-                    )
-            )
-                return;
+            for (int i = 0; i < proposal.Participants.Count; i++)
+                if (
+                    proposal.Participants[i] is Officer officer
+                    && !context.Assessment.CanAssignOfficerToPlanet(officer, proposal.TargetPlanet)
+                )
+                    return;
 
             _candidateSelector.TryAdd(context, proposals, proposal);
         }

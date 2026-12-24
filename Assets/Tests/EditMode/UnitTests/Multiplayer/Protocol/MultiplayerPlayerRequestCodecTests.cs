@@ -133,9 +133,14 @@ namespace Rebellion.Tests.Multiplayer
                     },
                     FighterRecovery = new()
                     {
-                        new() { FighterInstanceID = "fighter", CarrierInstanceID = "ship" },
+                        new()
+                        {
+                            FighterInstanceID = "fighter",
+                            CarrierInstanceID = "ship",
+                            DepartedIndependently = true,
+                        },
                     },
-                    WithdrawnUnitInstanceIDs = new() { "ship" },
+                    WithdrawnUnitInstanceIDs = new() { "ship", "fighter" },
                 },
             };
 
@@ -148,9 +153,13 @@ namespace Rebellion.Tests.Multiplayer
             Assert.AreEqual(request.BattleID, restored.BattleID);
             Assert.AreEqual(37, restored.Result.ShipDamage[0].HullAfter);
             Assert.AreEqual(50, restored.Result.ShipDamage[0].ComponentDamage[0].CurrentHealth);
-            CollectionAssert.AreEqual(new[] { "ship" }, restored.Result.WithdrawnUnitInstanceIDs);
+            CollectionAssert.AreEqual(
+                new[] { "ship", "fighter" },
+                restored.Result.WithdrawnUnitInstanceIDs
+            );
             Assert.AreEqual(5, restored.Result.FighterLosses[0].SquadsAfter);
             Assert.AreEqual("ship", restored.Result.FighterRecovery[0].CarrierInstanceID);
+            Assert.IsTrue(restored.Result.FighterRecovery[0].DepartedIndependently);
             Assert.AreEqual(request.Result.Winner, restored.Result.Winner);
             Assert.AreEqual(request.Result.AttackerOutcome, restored.Result.AttackerOutcome);
             Assert.AreEqual(request.Result.DefenderOutcome, restored.Result.DefenderOutcome);

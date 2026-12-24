@@ -328,6 +328,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     public event Action<string> SectionRequested;
     internal event Action<Action> NavigationRequested;
     internal event Action<ContentEditorModRule> ModRuleRequested;
+    internal event Action ModCompatibilityRequested;
     public event Action<
         IReadOnlyList<ContentEditorArtworkPlacementChange>
     > ArtworkPlacementSubmitted;
@@ -1530,6 +1531,29 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             1,
             Mathf.FloorToInt(ContentEditorInspectorLayout.ContentWidth(panelWidth)) - 8
         );
+        y = BeginInspectorCard("ModCompatibility", y, panelWidth);
+        string pack = project.Definition.DisplayName + " (" + project.Definition.Version + ")";
+        string type = project.Mod.ClientOnly ? "Visuals and audio" : "Gameplay";
+        y += PlaceLabel(type, groupIndex++, _inspectorPadding + 4, y, width, true);
+        y += PlaceLabel(
+            project.Mod.SupportsAllPacks
+                ? "All game packs  /  Previewing " + pack
+                : "Compatible with " + pack,
+            groupIndex++,
+            _inspectorPadding + 4,
+            y,
+            width,
+            false
+        );
+        PlaceInspectorAction(
+            "ModCompatibility",
+            "Change compatibility...",
+            _inspectorPadding + 4,
+            y,
+            Mathf.Min(width, 248),
+            () => ModCompatibilityRequested?.Invoke()
+        );
+        y = CompleteInspectorCard(y + 40);
         y = BeginInspectorCard("ModDependencies", y, panelWidth);
         y += PlaceLabel(
             "Dependencies and load order",
@@ -2556,6 +2580,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// <returns>Whether the field belongs in the active inspector tab.</returns>
     private bool IsInCurrentSection(ContentPackEditorField field)
     {
+        if (selectedPage?.Key.StartsWith("audio/", StringComparison.Ordinal) == true)
+            return field.MediaType == ContentPackEditorMediaType.Audio;
         if (field.MemberName == nameof(BaseGameEntity.ArtworkLayerOrder))
             return false;
         if (field.Record.Kind == "ContentPack" && field.Group == "Preloads")
