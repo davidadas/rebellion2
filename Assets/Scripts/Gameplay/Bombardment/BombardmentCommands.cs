@@ -289,6 +289,13 @@ namespace Rebellion.Gameplay
                 if (damage <= 0)
                     continue;
 
+                // IsDamaged() is hull-only on purpose: this schedules a repair pulse when bombardment
+                // newly damages the hull, so it must observe the hull transition rather than component
+                // state (CapitalShip.HasAnyDamage is the combined hull-or-component check).
+                // NOTE: bombardment strength scales only by hull condition today (see BombardmentQueries)
+                // — damaged ship components such as weapon systems and shield generators do not yet factor
+                // into bombardment capability. Factoring components in is a gameplay change that is
+                // outside the scope of the ship-damage-reporting fix; raising it in a feature review.
                 bool wasDamaged = ship.IsDamaged();
                 int hullBefore = ship.CurrentHullStrength;
                 ship.CurrentHullStrength = Math.Max(0, hullBefore - damage);

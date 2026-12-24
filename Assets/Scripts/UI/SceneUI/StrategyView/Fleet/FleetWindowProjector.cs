@@ -207,7 +207,7 @@ internal sealed class FleetWindowProjector
                     IsFleetInTransit(fleet)
                         ? uiContext.GetTexture(icons?.FleetListEnrouteIconImagePath)
                         : null,
-                    fleet.GetChildren<CapitalShip>().Any(ship => ship.IsDamaged())
+                    fleet.GetChildren<CapitalShip>().Any(ship => ship.HasAnyDamage)
                         ? uiContext.GetTexture(icons?.FleetListDamagedIconImagePath)
                         : null,
                     GetBadgeTexture(
@@ -568,7 +568,7 @@ internal sealed class FleetWindowProjector
             return uiContext.GetTexture(item.InjuredImagePath);
 
         bool damaged =
-            item is CapitalShip capitalShip && capitalShip.IsDamaged()
+            item is CapitalShip capitalShip && capitalShip.HasAnyDamage
             || item is Starfighter starfighter && starfighter.HasLosses();
         return damaged
             ? uiContext.GetTexture(
@@ -697,7 +697,7 @@ internal sealed class FleetWindowProjector
     {
         if (bannerStatusSource is CapitalShip capitalShip)
         {
-            if (!capitalShip.IsDamaged())
+            if (!capitalShip.HasAnyDamage)
                 return null;
 
             return usesSummaryBanner
@@ -707,7 +707,7 @@ internal sealed class FleetWindowProjector
 
         if (
             bannerStatusSource is not Fleet fleet
-            || fleet.GetChildren<CapitalShip>().Any(ship => ship.IsDamaged()) != true
+            || fleet.GetChildren<CapitalShip>().Any(ship => ship.HasAnyDamage) != true
         )
             return null;
 

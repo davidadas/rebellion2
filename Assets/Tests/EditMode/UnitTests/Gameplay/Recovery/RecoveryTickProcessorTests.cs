@@ -1272,6 +1272,188 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(expectedHealth, part.CurrentHealth);
         }
 
+        [Test]
+        public void ProcessTick_ComponentOnlyDamage_FailedRepairRoll_DoesNotReportFullyRepaired()
+        {
+            (GameRoot game, Planet planet) = BuildScene();
+
+            Fleet fleet = new Fleet { InstanceID = "f1", OwnerInstanceID = "empire" };
+            CapitalShip ship = new CapitalShip
+            {
+                InstanceID = "s1",
+                OwnerInstanceID = "empire",
+                MaxHullStrength = 100,
+                CurrentHullStrength = 100,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+                DamageControl = 50,
+            };
+            ship.ShieldGenerator = new ShieldGenerator { CurrentHealth = 0 };
+            game.AttachNode(fleet, planet);
+            game.AttachNode(ship, fleet);
+
+            game.Random = new FixedRandomProvider(new[] { 0.99 });
+            RecoveryTickProcessor processor = new();
+            game.CurrentTick = 10;
+            processor.ProcessTick(game);
+            game.CurrentTick = 40;
+            IReadOnlyList<GameResult> results = processor.ProcessTick(game);
+
+            Assert.IsFalse(ship.IsDamaged(), "Hull should be undamaged");
+            Assert.IsTrue(
+                ship.HasAnyDamage,
+                "A damaged component should keep the ship reported as damaged"
+            );
+            Assert.IsFalse(
+                results.Any(r => r is ShipHullDamageResult),
+                "A ship with an unrepaired component must not be reported fully repaired"
+            );
+            Assert.Greater(
+                ship.NextRepairTick,
+                0,
+                "Repair schedule should continue while a component remains damaged"
+            );
+            Assert.AreEqual(
+                0,
+                ship.ShieldGenerator.CurrentHealth,
+                "A failed damage-control roll should leave the component damaged"
+            );
+        }
+
+        [Test]
+        public void ProcessTick_ComponentOnlyDamage_PartialRepair_DoesNotReportFullyRepaired()
+        {
+            (GameRoot game, Planet planet) = BuildScene();
+
+            Fleet fleet = new Fleet { InstanceID = "f1", OwnerInstanceID = "empire" };
+            CapitalShip ship = new CapitalShip
+            {
+                InstanceID = "s1",
+                OwnerInstanceID = "empire",
+                MaxHullStrength = 100,
+                CurrentHullStrength = 100,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+                DamageControl = 100,
+            };
+            ship.ShieldGenerator = new ShieldGenerator { CurrentHealth = 0 };
+            game.AttachNode(fleet, planet);
+            game.AttachNode(ship, fleet);
+
+            game.Random = new FixedRandomProvider(new[] { 0.0, 0.0 });
+            RecoveryTickProcessor processor = new();
+            game.CurrentTick = 10;
+            processor.ProcessTick(game);
+            game.CurrentTick = 40;
+            IReadOnlyList<GameResult> results = processor.ProcessTick(game);
+
+            Assert.IsFalse(
+                results.Any(r => r is ShipHullDamageResult),
+                "Partial component repair must not report the ship fully repaired"
+            );
+            Assert.Greater(
+                ship.NextRepairTick,
+                0,
+                "Repair schedule should continue until the component is fully restored"
+            );
+            Assert.AreEqual(
+                25,
+                ship.ShieldGenerator.CurrentHealth,
+                "One pulse should restore a quarter of the component's health"
+            );
+            Assert.IsTrue(ship.HasAnyDamage, "Partially repaired component is still damaged");
+        }
+
+        [Test]
+        public void ProcessTick_ComponentOnlyDamage_RepairedAcrossPulses_EmitsResultWhenFixed()
+        {
+            (GameRoot game, Planet planet) = BuildScene();
+
+            Fleet fleet = new Fleet { InstanceID = "f1", OwnerInstanceID = "empire" };
+            CapitalShip ship = new CapitalShip
+            {
+                InstanceID = "s1",
+                OwnerInstanceID = "empire",
+                MaxHullStrength = 100,
+                CurrentHullStrength = 100,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+                DamageControl = 100,
+            };
+            ship.ShieldGenerator = new ShieldGenerator { CurrentHealth = 0 };
+            game.AttachNode(fleet, planet);
+            game.AttachNode(ship, fleet);
+
+            game.Random = new FixedRandomProvider(new[] { 0.0 });
+            RecoveryTickProcessor processor = new();
+            game.CurrentTick = 10;
+            processor.ProcessTick(game);
+
+            game.CurrentTick = 40;
+            IReadOnlyList<GameResult> first = processor.ProcessTick(game);
+            Assert.IsFalse(
+                first.Any(r => r is ShipHullDamageResult),
+                "Ship should not be reported repaired after the first pulse"
+            );
+            Assert.AreEqual(25, ship.ShieldGenerator.CurrentHealth);
+
+            game.CurrentTick = 70;
+            processor.ProcessTick(game);
+            game.CurrentTick = 100;
+            processor.ProcessTick(game);
+
+            game.CurrentTick = 130;
+            IReadOnlyList<GameResult> last = processor.ProcessTick(game);
+
+            Assert.IsNull(
+                ship.ShieldGenerator.CurrentHealth,
+                "Component should be fully restored after four pulses"
+            );
+            Assert.IsFalse(ship.HasAnyDamage, "Ship should report no remaining damage");
+            Assert.IsTrue(
+                last.Any(r => r is ShipHullDamageResult),
+                "Fully repaired ship should emit a result"
+            );
+            Assert.AreEqual(
+                0,
+                ship.NextRepairTick,
+                "Repair schedule should clear when fully fixed"
+            );
+        }
+
+        [Test]
+        public void ProcessTick_HullRepairedWhileComponentDamaged_DoesNotReportFullyRepaired()
+        {
+            (GameRoot game, Planet planet) = BuildScene();
+            CapitalShip ship = CreateSystemDamagedShip(game, planet);
+            ship.CurrentHullStrength = 90;
+            ship.DamageControl = 50;
+            game.Random = new FixedRandomProvider(new[] { 0.99 });
+            RecoveryTickProcessor processor = new();
+            game.CurrentTick = 10;
+            processor.ProcessTick(game);
+            game.CurrentTick = 40;
+            IReadOnlyList<GameResult> results = processor.ProcessTick(game);
+
+            Assert.AreEqual(100, ship.CurrentHullStrength, "Hull should be fully repaired");
+            Assert.AreEqual(
+                75,
+                ship.SublightEngine.CurrentHealth,
+                "Component repair should have failed its damage-control roll"
+            );
+            Assert.IsFalse(ship.IsDamaged(), "Hull should be undamaged");
+            Assert.IsTrue(
+                ship.HasAnyDamage,
+                "A damaged component should keep the ship reported as damaged"
+            );
+            Assert.IsFalse(
+                results.Any(r => r is ShipHullDamageResult),
+                "A ship that still has a damaged component must not be reported fully repaired"
+            );
+            Assert.Greater(
+                ship.NextRepairTick,
+                0,
+                "Repair schedule should continue until the component is fixed"
+            );
+        }
+
         /// <summary>
         /// Creates a fully built ship with one damaged system.
         /// </summary>
