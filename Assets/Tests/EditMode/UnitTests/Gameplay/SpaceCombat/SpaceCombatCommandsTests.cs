@@ -4085,14 +4085,15 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsFalse(HasHostileFleets(combatPlanet));
         }
 
-        [Test]
-        public void Resolve_LastShipDestroyed_CapturesDetectedOfficerAtWreck()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Resolve_LastShipDestroyed_OnlySurvivorsFaceCapture(bool fatal)
         {
             GameConfig config = TestConfig.Create();
             config.ProbabilityTables.Mission.Foil = new() { { -1000, 100 } };
             config.ProbabilityTables.Mission.Evasion = new() { { -1000, 0 } };
-            config.DuelResolution.MinimumInjuryChance = 0;
-            config.DuelResolution.CaptureEvasionInjuryBaseChance = 0;
+            config.DuelResolution.MinimumInjuryChance = 100;
+            config.Assassination.KillProbability = fatal ? 100 : 0;
             GameRoot game = TestGame.Create(config);
             game.Random = new SequenceRNG();
             game.GetFactions().Add(new Faction { InstanceID = "empire" });
@@ -4135,8 +4136,20 @@ namespace Rebellion.Tests.Gameplay
             );
             List<GameResult> settled = PublishMovementReactions(game, results);
 
-            Assert.IsTrue(officer.IsCaptured);
+            Assert.AreEqual(fatal, officer.IsKilled);
+            Assert.AreEqual(!fatal, officer.IsCaptured);
             Assert.IsNull(officer.Movement);
+            Assert.AreEqual(fatal ? 1 : 2, settled.OfType<OfficerInjuredResult>().Count());
+            if (fatal)
+            {
+                Assert.IsEmpty(settled.OfType<OfficerCaptureStateResult>());
+                Assert.AreSame(
+                    officer,
+                    settled.OfType<OfficerKilledResult>().Single().TargetOfficer
+                );
+                return;
+            }
+
             var capture = settled.OfType<OfficerCaptureStateResult>().Single();
             Assert.AreSame(officer, capture.TargetOfficer);
             Assert.AreSame(planet, capture.Context);
@@ -4153,6 +4166,7 @@ namespace Rebellion.Tests.Gameplay
             GameRoot game = TestGame.Create(TestConfig.Create());
             game.Config.ProbabilityTables.Mission.Foil = new() { { -1000, 0 } };
             game.Random = new SequenceRNG();
+            game.Config.Assassination.KillProbability = 0;
             game.GetFactions().Add(new Faction { InstanceID = "empire" });
             game.GetFactions().Add(new Faction { InstanceID = "alliance" });
 
@@ -4228,6 +4242,7 @@ namespace Rebellion.Tests.Gameplay
         {
             GameRoot game = TestGame.Create(TestConfig.Create());
             game.Config.ProbabilityTables.Mission.Foil = new() { { -1000, 0 } };
+            game.Config.Assassination.KillProbability = 0;
             game.GetFactions().Add(new Faction { InstanceID = "empire" });
             game.GetFactions().Add(new Faction { InstanceID = "alliance" });
 
@@ -5172,16 +5187,17 @@ namespace Rebellion.Tests.Gameplay
             );
         }
 
-        [Test]
-        public void CompleteTacticalCombat_DestroyedShipOfficer_CapturesDetectedOfficerAtWreck()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void CompleteTacticalCombat_DestroyedShipOfficer_OnlySurvivorsFaceCapture(bool fatal)
         {
             (GameRoot game, SpaceCombatCommands commands, CapitalShip attacker) =
                 CreateTacticalEncounter();
             game.Random = new SequenceRNG();
             game.Config.ProbabilityTables.Mission.Foil = new() { { -1000, 100 } };
             game.Config.ProbabilityTables.Mission.Evasion = new() { { -1000, 0 } };
-            game.Config.DuelResolution.MinimumInjuryChance = 0;
-            game.Config.DuelResolution.CaptureEvasionInjuryBaseChance = 0;
+            game.Config.DuelResolution.MinimumInjuryChance = 100;
+            game.Config.Assassination.KillProbability = fatal ? 100 : 0;
             (Planet recoveryPlanet, _) = CreatePlanet(
                 game,
                 "tactical-alliance-recovery",
@@ -5204,12 +5220,28 @@ namespace Rebellion.Tests.Gameplay
             for (int frame = 0; frame < 12000 && !battle.IsComplete; frame++)
                 battle.Advance(50);
             Assert.IsTrue(battle.IsComplete);
+            Assert.AreEqual(0, officer.InjuryPoints);
+            Assert.IsFalse(officer.IsKilled);
+            Assert.IsFalse(officer.IsCaptured);
+            Assert.AreSame(enemy, officer.GetParent());
 
             List<GameResult> results = commands.CompleteTacticalCombat(battle);
             List<GameResult> settled = PublishMovementReactions(game, results);
 
-            Assert.IsTrue(officer.IsCaptured);
+            Assert.AreEqual(fatal, officer.IsKilled);
+            Assert.AreEqual(!fatal, officer.IsCaptured);
             Assert.IsNull(officer.Movement);
+            Assert.AreEqual(fatal ? 1 : 2, settled.OfType<OfficerInjuredResult>().Count());
+            if (fatal)
+            {
+                Assert.IsEmpty(settled.OfType<OfficerCaptureStateResult>());
+                Assert.AreSame(
+                    officer,
+                    settled.OfType<OfficerKilledResult>().Single().TargetOfficer
+                );
+                return;
+            }
+
             var capture = settled.OfType<OfficerCaptureStateResult>().Single();
             Assert.AreSame(officer, capture.TargetOfficer);
             Assert.AreSame(attacker.GetParentOfType<Planet>(), capture.Context);

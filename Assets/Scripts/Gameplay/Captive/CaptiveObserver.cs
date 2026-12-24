@@ -85,9 +85,11 @@ namespace Rebellion.Gameplay
                 if (officer == null)
                     continue;
 
-                if (result.IsCaptured == false)
+                if (!result.IsCaptured)
                 {
-                    officer.NextEscapeAttemptTick = 0;
+                    // A later capture in the same batch may already have scheduled the next attempt.
+                    if (!officer.IsCaptured)
+                        officer.NextEscapeAttemptTick = 0;
                     continue;
                 }
 

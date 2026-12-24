@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Rebellion.Game.Galaxy;
+using Rebellion.Game.Missions;
 using Rebellion.Game.Results;
 using Rebellion.Game.Units;
 using Rebellion.SceneGraph;
@@ -17,6 +18,50 @@ namespace Rebellion.Gameplay
         /// <returns>True for active, free officers still in service.</returns>
         internal static bool CanFaceRecoveryEncounter(Officer officer) =>
             officer.IsActive() && !officer.IsRetired && !officer.IsKilled && !officer.IsCaptured;
+
+        /// <summary>
+        /// Releases prisoners before resolving the danger to everyone aboard the lost ship.
+        /// </summary>
+        /// <param name="officer">The officer aboard the lost ship.</param>
+        /// <param name="origin">The system where the ship was lost.</param>
+        /// <param name="reason">The cause of the loss.</param>
+        /// <param name="results">The collection receiving release, injury and death events.</param>
+        internal void ResolveOfficerShipLoss(
+            Officer officer,
+            Planet origin,
+            UnitDestructionReason reason,
+            ICollection<GameResult> results
+        )
+        {
+            if (officer.IsCaptured)
+                results.Add(
+                    CaptiveStateTransition.Release(
+                        officer,
+                        origin,
+                        _game.CurrentTick,
+                        officer.CaptorInstanceID
+                    )
+                );
+
+            if (reason is UnitDestructionReason.Combat or UnitDestructionReason.Sabotage)
+                ApplyRecoveryInjury(officer, origin, results);
+        }
+
+        /// <summary>
+        /// Rolls separately for injury from ship destruction and from capture without an escape route.
+        /// </summary>
+        /// <param name="officer">The officer aboard the lost ship.</param>
+        /// <param name="origin">The system where the ship was lost.</param>
+        /// <param name="results">The collection receiving injuries and deaths.</param>
+        internal void ApplyRecoveryInjury(
+            Officer officer,
+            Planet origin,
+            ICollection<GameResult> results
+        )
+        {
+            if (Mission.ApplyEvasionInjury(officer, null, origin, _game, _movementRandom, results))
+                _personnelCommands.KillOfficer(officer);
+        }
 
         /// <summary>
         /// Resolves the wreck encounter before survivors board another ship or travel together.
@@ -52,8 +97,7 @@ namespace Rebellion.Gameplay
                 return;
 
             if (
-                travels
-                && !string.IsNullOrEmpty(origin.OwnerInstanceID)
+                !string.IsNullOrEmpty(origin.OwnerInstanceID)
                 && origin.OwnerInstanceID != leader.OwnerInstanceID
             )
             {

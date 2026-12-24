@@ -327,7 +327,7 @@ namespace Rebellion.Gameplay
                     result.Context,
                     result.Location,
                     destroyedInstanceIds,
-                    recoverStarfighters: result.Reason == UnitDestructionReason.Combat,
+                    result.Reason,
                     recoveries,
                     reactions
                 );
@@ -378,7 +378,7 @@ namespace Rebellion.Gameplay
                     result.Context,
                     location: null,
                     scrappedInstanceIds,
-                    recoverStarfighters: false,
+                    destruction: null,
                     recoveries: null,
                     results: reactions
                 );
@@ -394,7 +394,7 @@ namespace Rebellion.Gameplay
         /// <param name="context">The reporting context for the removal.</param>
         /// <param name="location">The ship's recorded location before removal, if available.</param>
         /// <param name="removedInstanceIds">Units removed by the same result batch.</param>
-        /// <param name="recoverStarfighters">Whether completed starfighters survived.</param>
+        /// <param name="destruction">The cause of the loss, or null for deliberate scrapping.</param>
         /// <param name="recoveries">The parties forming at wrecks, or null when scrapping.</param>
         /// <param name="results">The collection receiving recovery facts.</param>
         private void RelocateRemovedCapitalShipOccupants(
@@ -402,7 +402,7 @@ namespace Rebellion.Gameplay
             IGameEntity context,
             Planet location,
             ISet<string> removedInstanceIds,
-            bool recoverStarfighters,
+            UnitDestructionReason? destruction,
             IDictionary<
                 Officer,
                 (Planet Origin, ContainerNode Destination, bool Travels)
@@ -427,7 +427,7 @@ namespace Rebellion.Gameplay
                 .GetChildren<Officer>(includeDisabled: true)
                 .Where(officer => !officer.IsKilled)
                 .Cast<IMovable>();
-            if (recoverStarfighters)
+            if (destruction == UnitDestructionReason.Combat)
             {
                 occupants = occupants.Concat(
                     removedShip
@@ -452,6 +452,23 @@ namespace Rebellion.Gameplay
                     .ToList()
             )
             {
+                if (
+                    origin != null
+                    && destruction.HasValue
+                    && occupant is Officer { Movement: null, IsRetired: false } officer
+                    && officer.IsActive()
+                )
+                {
+                    if (recoveries.ContainsKey(officer))
+                        continue;
+                    _commands.ResolveOfficerShipLoss(officer, origin, destruction.Value, results);
+                    if (officer.IsKilled || origin.OwnerInstanceID == officer.OwnerInstanceID)
+                    {
+                        RestoreOccupant(officer, origin);
+                        continue;
+                    }
+                }
+
                 RelocateRemovedCapitalShipOccupant(
                     occupant,
                     liveFleet,
@@ -496,7 +513,7 @@ namespace Rebellion.Gameplay
                 .FirstOrDefault();
             if (destination == null)
             {
-                ResolveStrandedOccupant(occupant, origin, results);
+                ResolveStrandedOccupant(occupant, origin, recoveries != null, results);
                 return;
             }
 
@@ -527,18 +544,28 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="occupant">The stranded occupant.</param>
         /// <param name="origin">The removal planet.</param>
+        /// <param name="shipDestroyed">Whether the officer was stranded by a ship loss.</param>
         /// <param name="results">The collection receiving custody changes.</param>
         private void ResolveStrandedOccupant(
             IMovable occupant,
             Planet origin,
+            bool shipDestroyed,
             ICollection<GameResult> results
         )
         {
             if (occupant is not Officer officer)
                 return;
 
-            officer.Movement = null;
             string captorInstanceId = origin.GetOwnerInstanceID();
+            if (
+                shipDestroyed
+                && officer.Movement == null
+                && MovementCommands.CanFaceRecoveryEncounter(officer)
+                && captorInstanceId != officer.GetOwnerInstanceID()
+            )
+                _commands.ApplyRecoveryInjury(officer, origin, results);
+
+            officer.Movement = null;
             if (captorInstanceId == officer.GetOwnerInstanceID())
             {
                 if (officer.IsCaptured)
@@ -566,6 +593,7 @@ namespace Rebellion.Gameplay
                     {
                         TargetOfficer = officer,
                         IsCaptured = true,
+                        CaptorInstanceID = captorInstanceId,
                         ParentAtCapture = officer.GetParent(),
                         Context = origin,
                         Tick = _game.CurrentTick,
@@ -576,7 +604,11 @@ namespace Rebellion.Gameplay
                 );
             }
 
-            RestoreOccupant(officer, origin);
+            // Keep stranded survivors registered even on planets that cannot normally accept captives.
+            if (shipDestroyed && officer.IsCaptured && !origin.CanAcceptChild(officer))
+                _game.RestoreShipSurvivor(officer, origin);
+            else
+                RestoreOccupant(officer, origin);
         }
 
         /// <summary>

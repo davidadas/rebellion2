@@ -2153,17 +2153,14 @@ namespace Rebellion.Gameplay
             if (participant is not Officer officer)
                 return;
 
-            List<GameResult> injuryResults = new List<GameResult>();
             bool killed = Mission.ApplyEvasionInjury(
                 officer,
                 encounter.Commander ?? encounter.Detector as IGameEntity,
                 planet,
                 _game,
                 _movementRandom,
-                injuryResults
+                results
             );
-            foreach (GameResult injuryResult in injuryResults)
-                results.Add(injuryResult);
 
             if (evaded)
             {
