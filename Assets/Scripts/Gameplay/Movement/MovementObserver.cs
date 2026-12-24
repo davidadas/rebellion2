@@ -227,6 +227,7 @@ namespace Rebellion.Gameplay
                 .Select(result => result?.DestroyedObject?.InstanceID)
                 .Where(instanceId => !string.IsNullOrEmpty(instanceId))
                 .ToHashSet(StringComparer.Ordinal);
+            Dictionary<Fleet, Planet> withdrawals = new();
             foreach (
                 GameObjectDestroyedResult result in results.Where(result =>
                     result?.DestroyedObject is CapitalShip
@@ -238,9 +239,14 @@ namespace Rebellion.Gameplay
                     result.Location ?? result.Context,
                     destroyedInstanceIds,
                     recoverEmbarkedFighters: result.Reason == UnitDestructionReason.Combat,
-                    results: reactions
+                    results: reactions,
+                    withdrawals: withdrawals
                 );
             }
+
+            // Recover the whole group before calculating its shared arrival time.
+            foreach ((Fleet fleet, Planet origin) in withdrawals)
+                _commands.RetargetInTransitJoiners(fleet, origin, fleet.GetParentOfType<Planet>());
 
             return reactions;
         }
@@ -286,12 +292,14 @@ namespace Rebellion.Gameplay
         /// <param name="removedInstanceIds">Units removed by the same result batch.</param>
         /// <param name="recoverEmbarkedFighters">Whether fighters already aboard can survive this loss.</param>
         /// <param name="results">The collection receiving recovery facts.</param>
+        /// <param name="withdrawals">Already departing fleets that recovered inbound units, keyed to the battle planet.</param>
         private void RelocateRemovedCapitalShipOccupants(
             CapitalShip removedShip,
             IGameEntity context,
             ISet<string> removedInstanceIds,
             bool recoverEmbarkedFighters,
-            ICollection<GameResult> results
+            ICollection<GameResult> results,
+            IDictionary<Fleet, Planet> withdrawals = null
         )
         {
             Fleet previousFleet =
@@ -328,6 +336,14 @@ namespace Rebellion.Gameplay
             )
             {
                 RelocateRemovedCapitalShipOccupant(occupant, liveFleet, origin, results);
+                if (
+                    withdrawals != null
+                    && liveFleet?.Movement != null
+                    && occupant.Movement != null
+                    && occupant.GetParentOfType<Fleet>() == liveFleet
+                    && liveFleet.GetParentOfType<Planet>() != origin
+                )
+                    withdrawals[liveFleet] = origin;
             }
         }
 

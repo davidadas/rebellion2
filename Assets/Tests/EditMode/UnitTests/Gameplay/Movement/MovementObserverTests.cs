@@ -222,6 +222,63 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
+        public void HandleResults_CarrierLostDuringWithdrawal_IncomingRegimentFollowsSurvivingCarrier()
+        {
+            var scene = BuildRemovedCarrierScene();
+            Planet launch = new Planet
+            {
+                InstanceID = "launch",
+                OwnerInstanceID = "empire",
+                IsColonized = true,
+                PositionX = -200,
+            };
+            CapitalShip survivor = new CapitalShip
+            {
+                InstanceID = "survivor",
+                OwnerInstanceID = "empire",
+                ManufacturingStatus = ManufacturingStatus.Complete,
+                CurrentHullStrength = 100,
+                Hyperdrive = 1,
+                RegimentCapacity = 2,
+            };
+            scene.carrier.RegimentCapacity = 1;
+            scene.game.AttachNode(launch, scene.origin.GetParent());
+            scene.game.AttachNode(survivor, scene.fleet);
+            Regiment incoming = EntityFactory.CreateRegiment("incoming", "empire");
+            Regiment direct = EntityFactory.CreateRegiment("direct", "empire");
+            incoming.ManufacturingStatus = ManufacturingStatus.Complete;
+            direct.ManufacturingStatus = ManufacturingStatus.Complete;
+            scene.game.AttachNode(incoming, launch);
+            scene.game.AttachNode(direct, launch);
+            scene.movement.RequestMove(incoming, scene.carrier);
+            scene.movement.RequestMove(direct, survivor);
+            new MovementTickProcessor(scene.movement).ProcessTick(scene.game);
+            MovementState journey = incoming.Movement;
+            int elapsed = journey.TicksElapsed;
+
+            scene.game.DeleteNode(scene.carrier);
+            scene.movement.RequestMove(scene.fleet, scene.fallback);
+            scene.resultBus.Publish(
+                new GameObjectDestroyedResult
+                {
+                    DestroyedObject = scene.carrier,
+                    Context = scene.origin,
+                    Reason = UnitDestructionReason.Combat,
+                }
+            );
+
+            Assert.AreSame(survivor, incoming.GetParent());
+            Assert.AreSame(journey, incoming.Movement);
+            Assert.AreEqual(elapsed, journey.TicksElapsed);
+            Assert.AreEqual(scene.origin.InstanceID, journey.DestinationPlanetInstanceID);
+            Assert.AreEqual(
+                scene.fallback.InstanceID,
+                journey.NextLeg?.DestinationPlanetInstanceID
+            );
+            Assert.AreEqual(direct.Movement.TicksRemaining(), journey.TicksRemaining());
+        }
+
+        [Test]
         public void HandleResults_RegimentAndSpecialForcesInbound_PreserveUnfinishedTravel()
         {
             (
@@ -1120,8 +1177,11 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsNotNull(officer.Movement);
         }
 
-        [Test]
-        public void HandleResults_DestroyedCarrierWithSurvivingCarrier_MovesOfficerWithinFleet()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void HandleResults_DestroyedCarrierWithSurvivingCarrier_MovesOfficerWithinFleet(
+            bool withdrawing
+        )
         {
             var scene = BuildRemovedCarrierScene();
             CapitalShip survivor = new CapitalShip
@@ -1130,11 +1190,14 @@ namespace Rebellion.Tests.Gameplay
                 OwnerInstanceID = "empire",
                 ManufacturingStatus = ManufacturingStatus.Complete,
                 CurrentHullStrength = 100,
+                Hyperdrive = 1,
             };
             Officer officer = EntityFactory.CreateOfficer("officer", "empire");
             scene.game.AttachNode(survivor, scene.fleet);
             scene.game.AttachNode(officer, scene.carrier);
             scene.game.DeleteNode(scene.carrier);
+            if (withdrawing)
+                scene.movement.RequestMove(scene.fleet, scene.fallback);
 
             scene.resultBus.Publish(
                 new GameObjectDestroyedResult
