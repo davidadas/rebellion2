@@ -104,6 +104,7 @@
     <CapitalShipSuppression>10</CapitalShipSuppression>
     <StarfighterSuppression>5</StarfighterSuppression>
     <RegimentSuppression>2</RegimentSuppression>
+    <BeneficiaryMinimumSupport>41</BeneficiaryMinimumSupport>
   </Smuggling>
   <Planet>
     <MaxEnergy>15</MaxEnergy>

@@ -272,6 +272,7 @@ namespace Rebellion.Tests.Gameplay
                 { "FACTION1", 15 },
                 { "FACTION2", 85 },
             };
+            AddBeneficiaryFleet();
             Building mine = AddCompleteBuilding(_planet, BuildingType.Mine, processRate: 1);
             mine.ProductionInputReserved = true;
             mine.ProductionCycleDuration = 1;
@@ -298,6 +299,7 @@ namespace Rebellion.Tests.Gameplay
                 { "FACTION1", 15 },
                 { "FACTION2", 85 },
             };
+            AddBeneficiaryFleet();
             SmugglingCommands smuggling = new SmugglingCommands(_game);
             _system = new ResourceProductionTickProcessor(smuggling);
             Building mine = AddCompleteBuilding(_planet, BuildingType.Mine, processRate: 1);
@@ -320,6 +322,7 @@ namespace Rebellion.Tests.Gameplay
                 { "FACTION1", 15 },
                 { "FACTION2", 85 },
             };
+            AddBeneficiaryFleet();
             Building refinery = AddCompleteBuilding(_planet, BuildingType.Refinery, processRate: 1);
             refinery.ProductionInputReserved = true;
             refinery.ProductionCycleDuration = 1;
@@ -788,6 +791,17 @@ namespace Rebellion.Tests.Gameplay
                 NumRawResourceNodes = 5,
                 PopularSupport = new Dictionary<string, int> { { _faction.InstanceID, 100 } },
             };
+        }
+
+        /// <summary>
+        /// Parks a stationary beneficiary fleet in orbit so diverted output is receivable.
+        /// </summary>
+        /// <returns>The attached beneficiary fleet.</returns>
+        private Fleet AddBeneficiaryFleet()
+        {
+            Fleet fleet = new Fleet { InstanceID = "FACTION2-FLEET", OwnerInstanceID = "FACTION2" };
+            _game.AttachNode(fleet, _planet);
+            return fleet;
         }
 
         /// <summary>

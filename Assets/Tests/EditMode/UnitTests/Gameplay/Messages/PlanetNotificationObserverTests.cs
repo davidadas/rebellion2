@@ -79,6 +79,7 @@ namespace Rebellion.Tests.Gameplay
         [Test]
         public void HandleResults_AuthoredSupportChange_ReportsSmugglingOnceWithoutTickPolling()
         {
+            AddOtherFleet();
             List<GameResult> first = SetOpposingSupport(85);
             List<GameResult> second = _results.Publish(Array.Empty<GameResult>());
 
@@ -90,6 +91,7 @@ namespace Rebellion.Tests.Gameplay
         [Test]
         public void HandleResults_UnobservedMutation_DoesNotInventNotificationOrChangeProductionRules()
         {
+            AddOtherFleet();
             _planet.SetPopularSupport("other", 85);
 
             List<GameResult> notifications = _results.Publish(Array.Empty<GameResult>());
@@ -127,6 +129,7 @@ namespace Rebellion.Tests.Gameplay
                 Hyperdrives = new[] { new Hyperdrive { Rating = 50 } },
             };
             _game.AttachNode(ship, fleet);
+            AddOtherFleet();
             Connect();
 
             List<GameResult> notifications = deleteShip
@@ -223,6 +226,7 @@ namespace Rebellion.Tests.Gameplay
             };
             unrelated.SetPopularSupport("owner", 100);
             _game.AttachNode(unrelated, _planet.GetParent());
+            AddOtherFleet();
             Connect();
             unrelated.PopularSupport["owner"] = 15;
             unrelated.PopularSupport["other"] = 85;
@@ -310,6 +314,7 @@ namespace Rebellion.Tests.Gameplay
                 },
                 fleet
             );
+            AddOtherFleet();
             Connect();
 
             List<GameResult> disabled = PublishAction(
@@ -343,6 +348,7 @@ namespace Rebellion.Tests.Gameplay
             _game.SetNodeEnabled(_planet.GetParent(), false);
             Connect();
             _planet.SetPopularSupport("other", 85);
+            AddOtherFleet();
             List<GameResult> notifications = PublishAction(
                 new SetNodeStateAction
                 {
@@ -363,6 +369,17 @@ namespace Rebellion.Tests.Gameplay
             _observer.Dispose();
 
             Assert.That(SetOpposingSupport(85).OfType<SmugglingChangedResult>(), Is.Empty);
+        }
+
+        /// <summary>
+        /// Parks a stationary rival fleet in orbit so the diversion is receivable.
+        /// </summary>
+        /// <returns>The attached rival fleet.</returns>
+        private Fleet AddOtherFleet()
+        {
+            Fleet fleet = new() { InstanceID = "other-fleet", OwnerInstanceID = "other" };
+            _game.AttachNode(fleet, _planet);
+            return fleet;
         }
 
         /// <summary>

@@ -1987,6 +1987,15 @@ namespace Rebellion.Game
             public int RegimentSuppression { get; set; }
 
             /// <summary>
+            /// Minimum popular support the beneficiary faction must hold on a planet before
+            /// smuggled output can be diverted to it. Authored in content; the shipped value
+            /// mirrors the support level at which the controller's loss percentage reaches
+            /// zero, so a planet is only "loyal enough" to feed a smuggling network when it
+            /// strongly supports the receiving faction.
+            /// </summary>
+            public int BeneficiaryMinimumSupport { get; set; }
+
+            /// <summary>
             /// Creates an independent snapshot of these settings.
             /// </summary>
             /// <returns>A copy retaining all values and owning its mutable settings and collections.</returns>
@@ -2000,6 +2009,7 @@ namespace Rebellion.Game
                     CapitalShipSuppression = CapitalShipSuppression,
                     StarfighterSuppression = StarfighterSuppression,
                     RegimentSuppression = RegimentSuppression,
+                    BeneficiaryMinimumSupport = BeneficiaryMinimumSupport,
                 };
         }
 

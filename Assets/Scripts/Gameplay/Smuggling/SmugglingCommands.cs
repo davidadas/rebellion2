@@ -85,6 +85,10 @@ namespace Rebellion.Gameplay
                 throw new InvalidOperationException(
                     "Smuggling suppression values cannot be negative."
                 );
+            if (config.BeneficiaryMinimumSupport is < 0 or > _percentScale)
+                throw new InvalidOperationException(
+                    "Smuggling beneficiary minimum support must be between zero and 100."
+                );
         }
 
         /// <summary>
@@ -332,6 +336,16 @@ namespace Rebellion.Gameplay
                 return 0;
 
             GameConfig.SmugglingConfig config = _game.Config.Smuggling;
+
+            // Original-game rule: smuggled output only reaches a faction positioned to receive
+            // it. The beneficiary needs popular support high enough on the planet and at least
+            // one of its own stationary fleets in orbit; without one, the resources stay with
+            // the controller and no smuggling relationship exists.
+            if (planet.GetPopularSupport(beneficiary.InstanceID) < config.BeneficiaryMinimumSupport)
+                return 0;
+            if (!HasStationaryFleet(planet, beneficiary.InstanceID))
+                return 0;
+
             int support = planet.GetPopularSupport(controller.InstanceID);
             Fleet[] fleets = planet
                 .GetChildren<Fleet>()
@@ -360,6 +374,17 @@ namespace Rebellion.Gameplay
                 _percentScale
             );
         }
+
+        /// <summary>
+        /// Returns whether the faction parks at least one stationary fleet in orbit of the planet.
+        /// </summary>
+        /// <param name="planet">The planet being evaluated.</param>
+        /// <param name="ownerInstanceID">The faction instance id to check.</param>
+        /// <returns>True when the faction has a stationary fleet in orbit.</returns>
+        private static bool HasStationaryFleet(Planet planet, string ownerInstanceID) =>
+            planet
+                .GetChildren<Fleet>()
+                .Any(fleet => fleet.OwnerInstanceID == ownerInstanceID && fleet.Movement == null);
 
         /// <summary>
         /// Returns completed, stationary starfighters owned by the controller that are stationed

@@ -73,6 +73,7 @@ namespace Rebellion.Tests.Gameplay
         {
             Building facility = AddFacility();
             SetSupport(15, 85);
+            AddBeneficiaryFleet();
             RefreshPlanet();
             _game.Random = new QueueRNG(roll);
 
@@ -86,6 +87,7 @@ namespace Rebellion.Tests.Gameplay
         {
             Building facility = AddFacility();
             SetSupport(15, 85);
+            AddBeneficiaryFleet();
             RefreshPlanet();
             _game.Random = new QueueRNG(0.5, 0.8, 0.1);
 
@@ -102,6 +104,7 @@ namespace Rebellion.Tests.Gameplay
         public void RefreshPlanet_LowSupport_StartsConfiguredSmugglingLossPercentage()
         {
             SetSupport(15, 85);
+            AddBeneficiaryFleet();
 
             IReadOnlyList<GameResult> results = RefreshPlanet();
 
@@ -116,6 +119,7 @@ namespace Rebellion.Tests.Gameplay
         public void RefreshPlanet_ExistingSmugglingState_DoesNotRepeatStartNotification()
         {
             SetSupport(15, 85);
+            AddBeneficiaryFleet();
             _system = new SmugglingCommands(_game);
 
             IReadOnlyList<GameResult> results = RefreshPlanet();
@@ -127,6 +131,7 @@ namespace Rebellion.Tests.Gameplay
         public void RefreshPlanet_GarrisonAndFleetPresence_ReduceSmugglingPercentage()
         {
             SetSupport(15, 85);
+            AddBeneficiaryFleet();
             _game.AttachNode(Active(new Regiment { InstanceID = "REGIMENT1" }), _planet);
             _game.AttachNode(Active(new Starfighter { InstanceID = "FIGHTER1" }), _planet);
             Fleet fleet = new Fleet
@@ -148,6 +153,7 @@ namespace Rebellion.Tests.Gameplay
         public void RefreshPlanet_GarrisonLoadedOntoShip_OnlyCapitalShipSuppressesSmuggling()
         {
             SetSupport(15, 85);
+            AddBeneficiaryFleet();
             Regiment regiment = Active(new Regiment { InstanceID = "regiment" });
             Starfighter fighter = Active(new Starfighter { InstanceID = "fighter" });
             _game.AttachNode(regiment, _planet);
@@ -193,6 +199,7 @@ namespace Rebellion.Tests.Gameplay
         public void RefreshPlanet_PlanetDestroyingShipPresent_FullySuppressesSmuggling()
         {
             SetSupport(15, 85);
+            AddBeneficiaryFleet();
             Fleet fleet = new Fleet
             {
                 InstanceID = "FLEET1",
@@ -214,7 +221,19 @@ namespace Rebellion.Tests.Gameplay
         [Test]
         public void RefreshPlanet_ControlChanged_EndsOldSmugglingAndStartsNewRelationship()
         {
-            SetSupport(20, 20);
+            // A third faction stays the loyal beneficiary while control passes between the two
+            // low-support controllers, so both the departing and arriving relationships qualify.
+            _game.GetFactions().Add(new Faction { InstanceID = "FACTION3" });
+            _planet.PopularSupport = new Dictionary<string, int>
+            {
+                { "FACTION1", 20 },
+                { "FACTION2", 20 },
+                { "FACTION3", 60 },
+            };
+            _game.AttachNode(
+                new Fleet { InstanceID = "BENEFICIARY-FLEET", OwnerInstanceID = "FACTION3" },
+                _planet
+            );
             RefreshPlanet();
             _planet.OwnerInstanceID = "FACTION2";
 
@@ -235,6 +254,7 @@ namespace Rebellion.Tests.Gameplay
         public void RefreshPlanet_DiversionChangesWithinRelationship_OnlyReportsStatChange()
         {
             SetSupport(15, 85);
+            AddBeneficiaryFleet();
             RefreshPlanet();
             SetSupport(25, 75);
 
@@ -244,6 +264,112 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(75, stat.OldValue);
             Assert.AreEqual(50, stat.NewValue);
             Assert.IsEmpty(results.OfType<SmugglingChangedResult>());
+        }
+
+        [Test]
+        public void RefreshPlanet_ControllerFleetLeaves_LoyalEnemyControlledPlanet_NoSmugglingWithoutOwnFleet()
+        {
+            SetSupport(15, 85);
+            Fleet controllerFleet = new Fleet
+            {
+                InstanceID = "CONTROLLER-FLEET",
+                OwnerInstanceID = _controller.InstanceID,
+            };
+            _game.AttachNode(controllerFleet, _planet);
+            _game.AttachNode(
+                Active(
+                    new CapitalShip { InstanceID = "PLANET_DESTROYER", CanDestroyPlanets = true }
+                ),
+                controllerFleet
+            );
+
+            Assert.IsEmpty(RefreshPlanet());
+
+            _game.DetachNode(controllerFleet);
+
+            Assert.IsEmpty(RefreshPlanet());
+        }
+
+        [Test]
+        public void RefreshPlanet_BeneficiaryFleetInOrbit_LoyalEnemyControlledPlanet_StartsSmuggling()
+        {
+            SetSupport(15, 85);
+            AddBeneficiaryFleet();
+
+            SmugglingChangedResult changed = RefreshPlanet()
+                .OfType<SmugglingChangedResult>()
+                .Single();
+
+            Assert.AreEqual("FACTION2", changed.Beneficiary.InstanceID);
+            Assert.AreEqual(0, changed.OldPercent);
+            Assert.AreEqual(75, changed.NewPercent);
+        }
+
+        [TestCase(40, false)]
+        [TestCase(41, true)]
+        public void RefreshPlanet_BeneficiarySupportBoundary_RequiresConfiguredMinimum(
+            int beneficiarySupport,
+            bool expectsSmuggling
+        )
+        {
+            SetSupport(15, beneficiarySupport);
+            AddBeneficiaryFleet();
+
+            IReadOnlyList<GameResult> results = RefreshPlanet();
+
+            if (expectsSmuggling)
+            {
+                SmugglingChangedResult changed = results.OfType<SmugglingChangedResult>().Single();
+                Assert.AreEqual(75, changed.NewPercent);
+            }
+            else
+            {
+                Assert.IsEmpty(results);
+            }
+        }
+
+        [Test]
+        public void RefreshPlanet_BeneficiaryFleetDeparts_EndsSmugglingRelationship()
+        {
+            SetSupport(15, 85);
+            Fleet beneficiaryFleet = AddBeneficiaryFleet();
+            Assert.That(RefreshPlanet().OfType<SmugglingChangedResult>(), Is.Not.Empty);
+
+            _game.DetachNode(beneficiaryFleet);
+
+            SmugglingChangedResult changed = RefreshPlanet()
+                .OfType<SmugglingChangedResult>()
+                .Single();
+            Assert.AreEqual(0, changed.NewPercent);
+        }
+
+        [Test]
+        public void RefreshPlanet_ControllerFleetLeavesUncontested_OwnFleetPresent_StartsSmuggling()
+        {
+            SetSupport(15, 85);
+            AddBeneficiaryFleet();
+            Fleet controllerFleet = new Fleet
+            {
+                InstanceID = "CONTROLLER-FLEET",
+                OwnerInstanceID = _controller.InstanceID,
+            };
+            _game.AttachNode(controllerFleet, _planet);
+            _game.AttachNode(
+                Active(
+                    new CapitalShip { InstanceID = "PLANET_DESTROYER", CanDestroyPlanets = true }
+                ),
+                controllerFleet
+            );
+
+            Assert.IsEmpty(RefreshPlanet());
+
+            _game.DetachNode(controllerFleet);
+
+            SmugglingChangedResult changed = RefreshPlanet()
+                .OfType<SmugglingChangedResult>()
+                .Single();
+            Assert.AreEqual("FACTION2", changed.Beneficiary.InstanceID);
+            Assert.AreEqual(75, changed.NewPercent);
         }
 
         /// <summary>
@@ -295,6 +421,21 @@ namespace Rebellion.Tests.Gameplay
             unit.OwnerInstanceID = _controller.InstanceID;
             unit.ManufacturingStatus = ManufacturingStatus.Complete;
             return unit;
+        }
+
+        /// <summary>
+        /// Parks a stationary beneficiary fleet in orbit so the diversion is receivable.
+        /// </summary>
+        /// <returns>The attached beneficiary fleet.</returns>
+        private Fleet AddBeneficiaryFleet()
+        {
+            Fleet fleet = new Fleet
+            {
+                InstanceID = "BENEFICIARY-FLEET",
+                OwnerInstanceID = "FACTION2",
+            };
+            _game.AttachNode(fleet, _planet);
+            return fleet;
         }
     }
 }
