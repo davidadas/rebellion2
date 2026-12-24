@@ -1660,26 +1660,7 @@ namespace Rebellion.Tests.Gameplay
         {
             var scene = BuildRemovedCarrierScene();
             scene.carrier.StarfighterCapacity = 1;
-            scene.fallback.EnergyCapacity = 1;
-            scene.game.GetFactionByOwnerInstanceID("empire").RefinedMaterialStockpile = 100;
-            scene.game.AttachNode(
-                new Building
-                {
-                    InstanceID = "yard",
-                    OwnerInstanceID = "empire",
-                    BuildingType = BuildingType.Shipyard,
-                    ProductionType = ManufacturingType.Ship,
-                    ProcessRate = 1,
-                    ManufacturingStatus = ManufacturingStatus.Complete,
-                },
-                scene.fallback
-            );
-            ManufacturingCommands manufacturing = new ManufacturingCommands(
-                scene.game,
-                new FleetCommands(scene.game),
-                new ManufacturingQueries(scene.game),
-                scene.movement
-            );
+            var manufacturing = AddShipyard(scene.game, scene.fallback, scene.movement);
             Starfighter fighter = EntityFactory.CreateStarfighter("fighter", "empire");
             fighter.ConstructionCost = 1;
             fighter.BaseBuildSpeed = 1;
@@ -1711,6 +1692,87 @@ namespace Rebellion.Tests.Gameplay
                 fighter,
                 scene.game.GetSceneNodeByInstanceID<Starfighter>(fighter.InstanceID)
             );
+        }
+
+        [Test]
+        public void HandleResults_ScrappedCarrierWithBlockadedShipyard_ResumesFighterOrderAfterBlockade()
+        {
+            var scene = BuildRemovedCarrierScene();
+            scene.carrier.StarfighterCapacity = 1;
+            var manufacturing = AddShipyard(scene.game, scene.fallback, scene.movement);
+            var production = new ManufacturingTickProcessor(manufacturing, scene.movement);
+            Starfighter fighter = EntityFactory.CreateStarfighter("fighter", "empire");
+            fighter.Hyperdrive = 0;
+            fighter.ConstructionCost = 2;
+            fighter.BaseBuildSpeed = 1;
+            Assert.IsTrue(manufacturing.Enqueue(scene.fallback, fighter, scene.fleet));
+            production.ProcessTick(scene.game);
+            Assert.AreEqual(1, fighter.ManufacturingProgress);
+
+            Planet destination = new Planet
+            {
+                InstanceID = "destination",
+                OwnerInstanceID = "empire",
+                IsColonized = true,
+                PositionX = 200,
+            };
+            scene.game.AttachNode(destination, scene.origin.GetParentOfType<PlanetSector>());
+            var blockade = AddBlockadingFleet(scene.game, scene.fallback);
+            MaintenanceCommands maintenance = new MaintenanceCommands(scene.game, new FixedRNG());
+            maintenance.ResultsProduced += results => scene.resultBus.Publish(results);
+            Assert.IsTrue(maintenance.TryScrap(new[] { scene.carrier }, "empire"));
+            production.ProcessTick(scene.game);
+
+            Assert.AreSame(destination, fighter.GetParent());
+            Assert.AreSame(
+                fighter,
+                scene.fallback.GetManufacturingQueue()[ManufacturingType.Ship].Single()
+            );
+            Assert.AreEqual(1, fighter.ManufacturingProgress);
+            Assert.IsNull(fighter.Movement);
+
+            scene.game.DeleteNode(blockade.fleet);
+            production.ProcessTick(scene.game);
+            Assert.AreEqual(ManufacturingStatus.Delivering, fighter.ManufacturingStatus);
+            Assert.AreEqual(destination.InstanceID, fighter.Movement.DestinationPlanetInstanceID);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void HandleResults_DestroyedCarrierWithRemoteBerth_OnlyRedirectsUnfinishedFighter(
+            bool building
+        )
+        {
+            var scene = BuildRemovedCarrierScene();
+            scene.carrier.StarfighterCapacity = 1;
+            AddBlockadingFleet(scene.game, scene.fallback);
+            Planet remote = new Planet { InstanceID = "remote", PositionX = 150 };
+            scene.game.AttachNode(remote, scene.origin.GetParentOfType<PlanetSector>());
+            CapitalShip receiver = AddFriendlyCarrier(scene.game, remote, "receiver", 1);
+            Starfighter fighter = EntityFactory.CreateStarfighter("fighter", "empire");
+            fighter.Hyperdrive = 0;
+            fighter.ManufacturingStatus = building
+                ? ManufacturingStatus.Building
+                : ManufacturingStatus.Complete;
+            fighter.ProducerPlanetID = scene.fallback.InstanceID;
+            scene.game.AttachNode(fighter, scene.carrier);
+            scene.game.DeleteNode(scene.carrier);
+
+            scene.resultBus.Publish(
+                new GameObjectDestroyedResult
+                {
+                    DestroyedObject = scene.carrier,
+                    Context = scene.origin,
+                    Reason = UnitDestructionReason.Combat,
+                }
+            );
+
+            Assert.AreSame(
+                building ? fighter : null,
+                scene.game.GetSceneNodeByInstanceID<Starfighter>(fighter.InstanceID)
+            );
+            Assert.AreEqual(building, fighter.GetParent() == receiver);
+            Assert.IsNull(fighter.Movement);
         }
 
         [Test]
@@ -1801,6 +1863,41 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreSame(friendlyPlanet ? scene.origin : scene.fallback, fighter.GetParent());
             Assert.AreEqual(4, fighter.ManufacturingProgress);
             Assert.IsNull(fighter.Movement);
+        }
+
+        /// <summary>
+        /// Adds a supplied shipyard that produces one point per unblocked tick.
+        /// </summary>
+        /// <param name="game">The test game.</param>
+        /// <param name="producer">The planet building the fighter.</param>
+        /// <param name="movement">The movement commands used for delivery.</param>
+        /// <returns>The manufacturing commands for the test game.</returns>
+        private static ManufacturingCommands AddShipyard(
+            GameRoot game,
+            Planet producer,
+            MovementCommands movement
+        )
+        {
+            producer.EnergyCapacity = 1;
+            game.GetFactionByOwnerInstanceID("empire").RefinedMaterialStockpile = 100;
+            game.AttachNode(
+                new Building
+                {
+                    InstanceID = "yard",
+                    OwnerInstanceID = "empire",
+                    BuildingType = BuildingType.Shipyard,
+                    ProductionType = ManufacturingType.Ship,
+                    ProcessRate = 1,
+                    ManufacturingStatus = ManufacturingStatus.Complete,
+                },
+                producer
+            );
+            return new ManufacturingCommands(
+                game,
+                new FleetCommands(game),
+                new ManufacturingQueries(game),
+                movement
+            );
         }
 
         /// <summary>

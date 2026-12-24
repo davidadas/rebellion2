@@ -357,15 +357,19 @@ namespace Rebellion.Gameplay
             {
                 destination = _queries.FindReinforcementDestination(reinforcement, origin);
             }
-            else if (destination == null && occupant is Starfighter { Hyperdrive: <= 0 })
+            else if (destination == null)
             {
-                FreeFleetRecoveryCapacity(fleet, origin, results);
-                destination = FindFleetRecoveryCarrier(occupant, fleet);
+                if (occupant is Starfighter { Hyperdrive: <= 0 })
+                {
+                    FreeFleetRecoveryCapacity(fleet, origin, results);
+                    destination = FindFleetRecoveryCarrier(occupant, fleet);
+                }
+
+                destination ??= _queries
+                    .FindSafeRelocationDestinations(occupant, origin, allowOriginPlanet: true)
+                    .FirstOrDefault();
             }
 
-            destination ??= _queries
-                .FindSafeRelocationDestinations(occupant, origin, allowOriginPlanet: true)
-                .FirstOrDefault();
             if (destination == null)
             {
                 ResolveStrandedOccupant(occupant, origin, results);

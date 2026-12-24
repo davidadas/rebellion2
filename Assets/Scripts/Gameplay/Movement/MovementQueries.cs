@@ -1146,18 +1146,27 @@ namespace Rebellion.Gameplay
             if (unit is not Starfighter fighter)
                 return FindSafeRelocationDestinations(unit, blockadedPlanet).FirstOrDefault();
 
-            ContainerNode currentDestination = FindFighterDestinationInContext(
-                fighter,
-                fighter.GetParent() as ContainerNode
-            );
-            if (currentDestination != null)
-                return currentDestination;
+            return FindFighterDestinationInContext(fighter, fighter.GetParent() as ContainerNode)
+                ?? FindFighterFallback(fighter, blockadedPlanet, GetPreviousLocation(fighter));
+        }
 
-            ContainerNode previousLocation = GetPreviousLocation(fighter);
-            if (previousLocation != fighter.GetParent())
+        /// <summary>
+        /// Checks the fighter's source before searching friendly planets and then fleets by distance.
+        /// </summary>
+        /// <param name="fighter">The incoming fighter or unfinished order.</param>
+        /// <param name="origin">The system whose destination became unavailable.</param>
+        /// <param name="source">The previous location or the producing planet.</param>
+        /// <returns>The first available destination, or null if none can receive the fighter.</returns>
+        private ContainerNode FindFighterFallback(
+            Starfighter fighter,
+            Planet origin,
+            ContainerNode source
+        )
+        {
+            if (source != fighter.GetParent())
             {
                 for (
-                    ContainerNode context = previousLocation;
+                    ContainerNode context = source;
                     context != null;
                     context = context.GetParent() as ContainerNode
                 )
@@ -1173,7 +1182,7 @@ namespace Rebellion.Gameplay
             List<Planet> planets = _game
                 .GetSceneNodesByType<Planet>()
                 .Where(planet => !planet.IsDestroyed)
-                .OrderBy(planet => planet.GetRawDistanceTo(blockadedPlanet.GetPosition()))
+                .OrderBy(planet => planet.GetRawDistanceTo(origin.GetPosition()))
                 .ToList();
             string ownerInstanceID = fighter.GetOwnerInstanceID();
             foreach (Planet planet in planets)
@@ -1226,29 +1235,32 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Looks for a local destination before returning a reinforcement to its source.
+        /// Resolves a replacement destination for a reinforcement whose carrier was removed.
         /// </summary>
         /// <param name="unit">The reinforcement whose assigned carrier was removed.</param>
         /// <param name="origin">The system where the carrier was removed.</param>
-        /// <returns>A valid local or return destination, or null if a wider search is needed.</returns>
+        /// <returns>The replacement destination, or null when none is available.</returns>
         internal ContainerNode FindReinforcementDestination(IManufacturable unit, Planet origin)
         {
+            bool building = unit.ManufacturingStatus == ManufacturingStatus.Building;
+            ContainerNode source = building
+                ? _game.GetSceneNodeByInstanceID<Planet>(unit.ProducerPlanetID)
+                : GetPreviousLocation(unit);
             if (unit is Starfighter fighter)
             {
                 ContainerNode local = FindFighterDestinationInContext(fighter, origin);
                 if (local != null)
                     return local;
+                if (building)
+                    return FindFighterFallback(fighter, origin, source);
             }
             else if (CanUseSafeRelocationDestination(unit, origin, origin, allowOriginPlanet: true))
                 return origin;
 
-            ContainerNode fallback =
-                unit.ManufacturingStatus == ManufacturingStatus.Building
-                    ? _game.GetSceneNodeByInstanceID<Planet>(unit.ProducerPlanetID)
-                    : GetPreviousLocation(unit);
-            return CanUseSafeRelocationDestination(unit, fallback, origin, allowOriginPlanet: true)
-                ? fallback
-                : null;
+            return CanUseSafeRelocationDestination(unit, source, origin, allowOriginPlanet: true)
+                ? source
+                : FindSafeRelocationDestinations(unit, origin, allowOriginPlanet: true)
+                    .FirstOrDefault();
         }
 
         /// <summary>
