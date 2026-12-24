@@ -1644,6 +1644,73 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsNotNull(fighter.Movement);
         }
 
+        [TestCase(true, true, "spare")]
+        [TestCase(false, true, "home")]
+        [TestCase(false, false, "fallback")]
+        public void HandleResults_InboundFighterLosesCarrier_PrefersFleetThenPreviousLocation(
+            bool spareCarrier,
+            bool safeHome,
+            string expectedDestination
+        )
+        {
+            var scene = BuildRemovedCarrierScene();
+            scene.game.Config.Movement.SameSectorMinTransitTicks = 5;
+            scene.carrier.StarfighterCapacity = 1;
+            Planet home = new Planet
+            {
+                InstanceID = "home",
+                OwnerInstanceID = "empire",
+                IsColonized = true,
+                PositionX = 300,
+            };
+            scene.game.AttachNode(home, scene.origin.GetParent());
+            if (spareCarrier)
+            {
+                CapitalShip spare = new CapitalShip
+                {
+                    InstanceID = "spare",
+                    OwnerInstanceID = "empire",
+                    ManufacturingStatus = ManufacturingStatus.Complete,
+                    CurrentHullStrength = 100,
+                    StarfighterCapacity = 1,
+                };
+                scene.game.AttachNode(spare, scene.fleet);
+            }
+            Starfighter fighter = EntityFactory.CreateStarfighter("fighter", "empire");
+            fighter.Hyperdrive = 1;
+            fighter.ManufacturingStatus = ManufacturingStatus.Complete;
+            scene.game.AttachNode(fighter, home);
+            scene.movement.RequestMove(fighter, scene.carrier);
+            MovementState movement = fighter.Movement;
+            movement.Advance(movement.TransitTicks - 1, scene.origin.GetPosition());
+            Assert.Less(
+                scene.fallback.GetRawDistanceTo(movement.CurrentPosition),
+                home.GetRawDistanceTo(movement.CurrentPosition)
+            );
+            if (!safeHome)
+                home.OwnerInstanceID = "rebels";
+            int elapsed = movement.TicksElapsed;
+            scene.game.DeleteNode(scene.carrier);
+
+            scene.resultBus.Publish(
+                new GameObjectScrappedResult
+                {
+                    ScrappedObject = scene.carrier,
+                    Context = scene.origin,
+                }
+            );
+
+            Assert.AreEqual(expectedDestination, fighter.GetParent().InstanceID);
+            Assert.AreSame(movement, fighter.Movement);
+            Assert.AreEqual(elapsed, movement.TicksElapsed);
+            Assert.AreEqual(home.InstanceID, movement.PreviousLocationInstanceID);
+            Assert.AreEqual(scene.origin.InstanceID, movement.DestinationPlanetInstanceID);
+            if (spareCarrier)
+                Assert.IsNull(movement.NextLeg);
+            else
+                Assert.AreEqual(expectedDestination, movement.NextLeg.DestinationPlanetInstanceID);
+        }
+
         [TestCase(nameof(GameObjectScrappedResult))]
         [TestCase(nameof(GameObjectAutoscrappedResult))]
         [TestCase(nameof(GameObjectSabotagedResult))]

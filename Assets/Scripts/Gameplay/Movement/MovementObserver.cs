@@ -274,7 +274,8 @@ namespace Rebellion.Gameplay
                         && !headquarters.Movement.IsComplete() =>
                     _queries.FindHeadquartersDiversion(headquarters, planet),
                 Building => null,
-                _ => _queries.FindBlockadeAutorouteDestination(unit, planet),
+                Starfighter fighter => _queries.FindFighterDiversion(fighter, planet),
+                _ => _queries.FindSafeRelocationDestinations(unit, planet).FirstOrDefault(),
             };
             if (
                 destination != null
@@ -476,9 +477,11 @@ namespace Rebellion.Gameplay
                 destination = FindFleetRecoveryCarrier(occupant, fleet);
             }
 
-            destination ??= _queries
-                .FindSafeRelocationDestinations(occupant, origin, allowOriginPlanet: true)
-                .FirstOrDefault();
+            destination ??= occupant is Starfighter { Movement: not null } inbound
+                ? _queries.FindFighterDiversion(inbound, origin)
+                : _queries
+                    .FindSafeRelocationDestinations(occupant, origin, allowOriginPlanet: true)
+                    .FirstOrDefault();
             if (destination == null)
             {
                 ResolveStrandedOccupant(occupant, origin, results);

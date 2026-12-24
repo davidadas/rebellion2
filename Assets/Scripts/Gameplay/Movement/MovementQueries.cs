@@ -1157,19 +1157,13 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Selects a safe destination for an inbound unit using its relocation priorities.
+        /// Checks the fighter's destination and previous location before searching nearby systems.
         /// </summary>
-        /// <param name="unit">The unit requiring a new destination.</param>
-        /// <param name="blockadedPlanet">The destination that became blockaded.</param>
+        /// <param name="fighter">The inbound fighter requiring a new destination.</param>
+        /// <param name="destinationPlanet">The system the fighter was traveling to.</param>
         /// <returns>The first valid destination, or null when none exists.</returns>
-        internal ContainerNode FindBlockadeAutorouteDestination(
-            IMovable unit,
-            Planet blockadedPlanet
-        )
+        internal ContainerNode FindFighterDiversion(Starfighter fighter, Planet destinationPlanet)
         {
-            if (unit is not Starfighter fighter)
-                return FindSafeRelocationDestinations(unit, blockadedPlanet).FirstOrDefault();
-
             ContainerNode currentDestination = FindFighterDestinationInContext(
                 fighter,
                 fighter.GetParent() as ContainerNode
@@ -1197,7 +1191,7 @@ namespace Rebellion.Gameplay
             List<Planet> planets = _game
                 .GetSceneNodesByType<Planet>()
                 .Where(planet => !planet.IsDestroyed)
-                .OrderBy(planet => planet.GetRawDistanceTo(blockadedPlanet.GetPosition()))
+                .OrderBy(planet => planet.GetRawDistanceTo(destinationPlanet.GetPosition()))
                 .ToList();
             string ownerInstanceID = fighter.GetOwnerInstanceID();
             foreach (Planet planet in planets)
