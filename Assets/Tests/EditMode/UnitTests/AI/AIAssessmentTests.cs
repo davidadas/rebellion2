@@ -1091,7 +1091,7 @@ namespace Rebellion.Tests.AI
             MissionContext request = new()
             {
                 MissionTypeID = MissionTypeIDs.Espionage,
-                Location = context.Assessment.GetKnownPlanet("target"),
+                Location = context.Assessment.GetKnownPlanet("reference"),
                 MainParticipants = new List<IMissionParticipant>
                 {
                     context.Game.GetSceneNodeByInstanceID<Officer>("spy"),
@@ -1113,53 +1113,34 @@ namespace Rebellion.Tests.AI
             Assert.AreEqual(complete.FoilProbability, operational.FoilProbability, 0.000000001);
         }
 
-        [TestCase(0, 0)]
-        [TestCase(50, 0.5)]
-        [TestCase(100, 1)]
-        [TestCase(400, 1)]
-        public void GetMissionOdds_AgingIntel_BlendsTowardObservedDefenseBaseline(
-            int age,
-            double baselineWeight
-        )
+        [TestCase(0)]
+        [TestCase(50)]
+        [TestCase(100)]
+        [TestCase(400)]
+        public void GetMissionOdds_AgingIntel_IgnoresDefensesAtOtherPlanets(int age)
         {
             AITurnContext context = AITestSceneBuilder.CreateMissionDefenseContext(
                 age,
                 AITestSceneBuilder.CreateFleetPlanningConfig()
             );
-            Planet target = context.Assessment.GetKnownPlanet("target");
-            Planet reference = context.Assessment.GetKnownPlanet("reference");
-            Officer spy = context.Game.GetSceneNodeByInstanceID<Officer>("spy");
             MissionContext request = new()
             {
                 MissionTypeID = MissionTypeIDs.Espionage,
-                Location = target,
-                MainParticipants = new List<IMissionParticipant> { spy },
-            };
-            MissionOdds referenceOdds = context.MissionQueries.GetMissionOdds(
-                new MissionContext
+                Location = context.Assessment.GetKnownPlanet("target"),
+                MainParticipants = new List<IMissionParticipant>
                 {
-                    MissionTypeID = MissionTypeIDs.Espionage,
-                    Location = reference,
-                    MainParticipants = new List<IMissionParticipant> { spy },
-                }
-            );
+                    context.Game.GetSceneNodeByInstanceID<Officer>("spy"),
+                },
+            };
 
             MissionOdds odds = context.Assessment.GetMissionOdds(context.MissionQueries, request);
 
-            Assert.AreEqual(
-                referenceOdds.FoilProbability * baselineWeight,
-                odds.FoilProbability,
-                0.001
-            );
-            Assert.AreEqual(
-                referenceOdds.PersonnelLossProbability * baselineWeight,
-                odds.PersonnelLossProbability,
-                0.001
-            );
+            Assert.Zero(odds.FoilProbability);
+            Assert.Zero(odds.PersonnelLossProbability);
         }
 
         [Test]
-        public void GetMissionOdds_MissingDefenderIntel_UsesBaselineDespiteRecentPlanetReport()
+        public void GetMissionOdds_MissingDefenderIntel_AddsNoPersonnelRisk()
         {
             AITurnContext context = AITestSceneBuilder.CreateMissionDefenseContext(
                 0,
@@ -1185,11 +1166,34 @@ namespace Rebellion.Tests.AI
                 }
             );
 
-            Assert.Greater(odds.PersonnelLossProbability, 0);
+            Assert.Zero(odds.PersonnelLossProbability);
         }
 
         [Test]
-        public void GetMissionOdds_HiddenReinforcements_DoNotLeakIntoBaseline()
+        public void GetMissionOdds_UnobservedDepartureOwnershipChange_KeepsKnownDefenders()
+        {
+            AITurnContext context = AITestSceneBuilder.CreateMissionDefenseContext(
+                0,
+                AITestSceneBuilder.CreateFleetPlanningConfig()
+            );
+            Planet origin = context.Game.GetSceneNodeByInstanceID<Planet>("reference");
+            Officer spy = context.Game.GetSceneNodeByInstanceID<Officer>("spy");
+            origin.OwnerInstanceID = context.Faction.InstanceID;
+            context.Game.MoveNode(spy, origin);
+            MissionContext request = new()
+            {
+                MissionTypeID = MissionTypeIDs.Espionage,
+                Location = context.Assessment.GetKnownPlanet("target"),
+                MainParticipants = new List<IMissionParticipant> { spy },
+            };
+
+            MissionOdds odds = context.Assessment.GetMissionOdds(context.MissionQueries, request);
+
+            Assert.AreEqual(75, odds.FoilProbability, 0.001);
+        }
+
+        [Test]
+        public void GetMissionOdds_HiddenReinforcements_DoNotChangeObservedOdds()
         {
             AITurnContext context = AITestSceneBuilder.CreateMissionDefenseContext(
                 100,
@@ -1204,16 +1208,16 @@ namespace Rebellion.Tests.AI
                 MainParticipants = new List<IMissionParticipant> { spy },
             };
             MissionOdds before = context.Assessment.GetMissionOdds(context.MissionQueries, request);
-            Planet liveReference = context.Game.GetSceneNodeByInstanceID<Planet>("reference");
+            Planet liveTarget = context.Game.GetSceneNodeByInstanceID<Planet>("target");
             context.Game.AttachNode(
                 new Regiment
                 {
                     InstanceID = "hidden",
-                    OwnerInstanceID = liveReference.OwnerInstanceID,
+                    OwnerInstanceID = liveTarget.OwnerInstanceID,
                     DetectionRating = 1000,
                     ManufacturingStatus = ManufacturingStatus.Complete,
                 },
-                liveReference
+                liveTarget
             );
             AIAssessment refreshed = AITestSceneBuilder
                 .CreateContext(context.Game, context.Faction)
@@ -1226,7 +1230,7 @@ namespace Rebellion.Tests.AI
         }
 
         [Test]
-        public void GetMissionOdds_BaselineHasCommander_UsesReferenceCommanderRatings()
+        public void GetMissionOdds_ObservedCommander_UsesCommanderRatings()
         {
             AITurnContext context = AITestSceneBuilder.CreateMissionDefenseContext(
                 100,
@@ -1259,7 +1263,7 @@ namespace Rebellion.Tests.AI
                 new MissionContext
                 {
                     MissionTypeID = MissionTypeIDs.Espionage,
-                    Location = assessment.GetKnownPlanet("target"),
+                    Location = assessment.GetKnownPlanet("reference"),
                     MainParticipants = new List<IMissionParticipant>
                     {
                         context.Game.GetSceneNodeByInstanceID<Officer>("spy"),
@@ -1271,7 +1275,7 @@ namespace Rebellion.Tests.AI
         }
 
         [Test]
-        public void GetMissionOdds_NoObservedDefenses_UsesConfiguredFallback()
+        public void GetMissionOdds_NoObservedDefenses_IgnoresConfiguredFallback()
         {
             AITurnContext context = AITestSceneBuilder.CreateMissionDefenseContext(
                 100,
@@ -1299,11 +1303,11 @@ namespace Rebellion.Tests.AI
                 }
             );
 
-            Assert.Greater(odds.PersonnelLossProbability, 0);
+            Assert.Zero(odds.PersonnelLossProbability);
         }
 
         [Test]
-        public void GetMissionOdds_SpecialForcesDecoy_ReducesUncertainOfficerRisk()
+        public void GetMissionOdds_SpecialForcesDecoy_ReducesObservedOfficerRisk()
         {
             AITurnContext context = AITestSceneBuilder.CreateMissionDefenseContext(
                 100,
@@ -1321,7 +1325,7 @@ namespace Rebellion.Tests.AI
             MissionContext request = new()
             {
                 MissionTypeID = MissionTypeIDs.Espionage,
-                Location = context.Assessment.GetKnownPlanet("target"),
+                Location = context.Assessment.GetKnownPlanet("reference"),
                 MainParticipants = new List<IMissionParticipant> { spy },
             };
             MissionOdds unprotected = context.Assessment.GetMissionOdds(
@@ -1342,7 +1346,7 @@ namespace Rebellion.Tests.AI
         }
 
         [Test]
-        public void GetMissionOdds_WeakerBaseline_DoesNotReduceObservedRisk()
+        public void GetMissionOdds_StaleGarrison_UsesAllObservedDefenders()
         {
             AITurnContext context = AITestSceneBuilder.CreateMissionDefenseContext(
                 100,
@@ -1392,7 +1396,7 @@ namespace Rebellion.Tests.AI
         }
 
         [Test]
-        public void GetMissionOdds_AnotherEnemyHasStrongerDefenses_UsesTargetFactionBaseline()
+        public void GetMissionOdds_AnotherEnemyHasStrongerDefenses_IgnoresUnrelatedDefenders()
         {
             AITurnContext context = AITestSceneBuilder.CreateMissionDefenseContext(
                 100,
@@ -1402,7 +1406,7 @@ namespace Rebellion.Tests.AI
             MissionContext request = new()
             {
                 MissionTypeID = MissionTypeIDs.Espionage,
-                Location = context.Assessment.GetKnownPlanet("target"),
+                Location = context.Assessment.GetKnownPlanet("reference"),
                 MainParticipants = new List<IMissionParticipant> { spy },
             };
             MissionOdds before = context.Assessment.GetMissionOdds(context.MissionQueries, request);
@@ -1436,7 +1440,7 @@ namespace Rebellion.Tests.AI
         }
 
         [Test]
-        public void GetMissionOdds_SeparateGroundAndOrbitalReferences_UsesBothDefenseGroups()
+        public void GetMissionOdds_DistantGroundAndOrbitalDefenses_IgnoresBothGroups()
         {
             AITurnContext context = AITestSceneBuilder.CreateMissionDefenseContext(
                 100,
@@ -1476,7 +1480,7 @@ namespace Rebellion.Tests.AI
                 }
             );
 
-            Assert.AreEqual(87.5, odds.FoilProbability, 0.001);
+            Assert.Zero(odds.FoilProbability);
         }
 
         [TestCase("planet", "empire", true)]

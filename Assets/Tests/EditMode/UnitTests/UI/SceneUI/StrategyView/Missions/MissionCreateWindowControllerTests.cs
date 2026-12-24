@@ -344,7 +344,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Missions
         }
 
         [Test]
-        public void MissionOdds_HiddenDepartureDefenders_DoNotAffectPreviewUntilObserved()
+        public void RenderWindow_HiddenDepartureDefenders_UpdatesOddsOnlyWhenObserved()
         {
             Planet origin = _specialForces.GetParentOfType<Planet>();
             origin.OwnerInstanceID = _opponentFactionId;
