@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using Rebellion.Game;
+using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Missions;
 using Rebellion.Game.Units;
@@ -354,6 +355,22 @@ namespace Rebellion.Gameplay
                 reusableDecoys,
                 projectedMission: mission
             );
+        }
+
+        /// <summary>
+        /// Returns the faction's active missions in the same order as mission processing.
+        /// </summary>
+        /// <param name="game">The current campaign.</param>
+        /// <param name="faction">The faction whose missions to return.</param>
+        /// <returns>Active missions belonging to the faction.</returns>
+        internal static List<Mission> GetActiveMissions(GameRoot game, Faction faction)
+        {
+            if (game == null || faction == null)
+                return new List<Mission>();
+
+            return game.GetSceneNodesByType<Mission>()
+                .Where(mission => mission.GetOwnerInstanceID() == faction.InstanceID)
+                .ToList();
         }
 
         /// <summary>
