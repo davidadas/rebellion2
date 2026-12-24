@@ -84,26 +84,52 @@ namespace Rebellion.Gameplay
             GameConfig.JediConfig config
         )
         {
-            List<Officer> selected = new();
             if (!_groundDefenders && !_fleetDefenders)
-                return selected;
+                return new List<Officer>();
+            return GetDefenders(
+                roster,
+                config,
+                _mission.OwnerInstanceID,
+                _planet,
+                _groundDefenders
+            );
+        }
+
+        /// <summary>
+        /// Selects eligible opponents at one enabled ground or orbital checkpoint.
+        /// </summary>
+        /// <param name="roster">The registered officers.</param>
+        /// <param name="config">The defender Force threshold.</param>
+        /// <param name="ownerInstanceID">The faction crossing the checkpoint.</param>
+        /// <param name="planet">The system where the encounter takes place.</param>
+        /// <param name="ground">Whether to check the surface instead of stationary ships.</param>
+        /// <returns>Available opposing officers at the checkpoint.</returns>
+        internal static List<Officer> GetDefenders(
+            IReadOnlyList<Officer> roster,
+            GameConfig.JediConfig config,
+            string ownerInstanceID,
+            Planet planet,
+            bool ground
+        )
+        {
+            List<Officer> selected = new();
             foreach (Officer officer in roster)
             {
                 if (
-                    officer.OwnerInstanceID == _mission.OwnerInstanceID
+                    officer.OwnerInstanceID == ownerInstanceID
                     || officer.ForceRank < config.MissionDefenderEncounterMinimum
                     || !IsAvailable(officer)
                 )
                     continue;
 
                 ISceneNode parent = GetPhysicalParent(officer);
-                if (_groundDefenders && parent == _planet)
+                if (ground && parent == planet)
                     selected.Add(officer);
                 else if (
-                    _fleetDefenders
+                    !ground
                     && parent is CapitalShip ship
                     && ship.GetParent() is Fleet fleet
-                    && fleet.GetParent() == _planet
+                    && fleet.GetParent() == planet
                     && fleet.Movement == null
                     && ship.ManufacturingStatus == ManufacturingStatus.Complete
                 )

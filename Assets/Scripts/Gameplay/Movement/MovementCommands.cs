@@ -17,7 +17,7 @@ namespace Rebellion.Gameplay
     /// <summary>
     /// Executes movement orders, custody transfers, arrivals, and evacuation while owning queued movement results.
     /// </summary>
-    public class MovementCommands
+    public partial class MovementCommands
     {
         private const int _offMapTransitTicks = 1;
 
@@ -31,6 +31,7 @@ namespace Rebellion.Gameplay
         private readonly IRandomNumberProvider _movementRandom;
         private readonly BlockadeTransitionResolver _blockadeTransitionResolver;
         private readonly JediCommands _jediCommands;
+        private readonly DuelCommands _duelCommands;
         private readonly PlanetaryControlCommands _planetaryControlCommands;
         private readonly List<GameResult> _pendingResults = new List<GameResult>();
 
@@ -57,6 +58,7 @@ namespace Rebellion.Gameplay
         /// <param name="blockadeTransitionResolver">Resolves blockade changes around movement mutations.</param>
         /// <param name="jediCommands">The Force progression operations.</param>
         /// <param name="planetaryControlCommands">Changes ownership for facilities accepted by a new destination owner.</param>
+        /// <param name="duelCommands">Resolves Force encounters and their triggered events.</param>
         public MovementCommands(
             GameRoot game,
             FogOfWarCommands fogOfWar,
@@ -67,7 +69,8 @@ namespace Rebellion.Gameplay
             PersonnelCommands personnelCommands = null,
             BlockadeTransitionResolver blockadeTransitionResolver = null,
             JediCommands jediCommands = null,
-            PlanetaryControlCommands planetaryControlCommands = null
+            PlanetaryControlCommands planetaryControlCommands = null,
+            DuelCommands duelCommands = null
         )
         {
             _game = game ?? throw new ArgumentNullException(nameof(game));
@@ -83,6 +86,7 @@ namespace Rebellion.Gameplay
             _blockadeTransitionResolver =
                 blockadeTransitionResolver ?? new BlockadeTransitionResolver(game);
             _jediCommands = jediCommands ?? new JediCommands(game, _movementRandom);
+            _duelCommands = duelCommands;
             _planetaryControlCommands =
                 planetaryControlCommands
                 ?? new PlanetaryControlCommands(
@@ -930,14 +934,16 @@ namespace Rebellion.Gameplay
         /// <param name="destination">The receiving container.</param>
         /// <param name="results">The collection receiving movement facts.</param>
         /// <param name="movementGroupID">The shared movement group, or null to create one.</param>
-        /// <param name="resolveEncounterOnArrival">Whether personnel resolve an encounter at arrival.</param>
+        /// <param name="recoveryLeader">The leader of a party escaping a destroyed ship.</param>
+        /// <param name="transitTicks">The travel time shared by that party.</param>
         internal void StartTransit(
             IMovable unit,
             Planet origin,
             ContainerNode destination,
             ICollection<GameResult> results,
             string movementGroupID = null,
-            bool resolveEncounterOnArrival = false
+            Officer recoveryLeader = null,
+            int? transitTicks = null
         )
         {
             Planet destinationPlanet = MovementQueries.RequireDestinationPlanet(destination);
@@ -952,14 +958,16 @@ namespace Rebellion.Gameplay
             string previousLocationID = _queries.GetPreviousLocation(unit)?.InstanceID;
             unit.Movement = new MovementState(
                 new MovementLeg(
-                    _queries.CalculateTransitTicks(unit, origin, destinationPlanet),
+                    transitTicks ?? _queries.CalculateTransitTicks(unit, origin, destinationPlanet),
                     origin.GetPosition(),
                     destinationPlanet.InstanceID
                 ),
                 previousLocationID,
-                movementGroupID ?? _game.GenerateRuntimeIdentifier(),
-                resolveEncounterOnArrival: resolveEncounterOnArrival
-            );
+                movementGroupID ?? _game.GenerateRuntimeIdentifier()
+            )
+            {
+                RecoveryLeaderInstanceID = recoveryLeader?.InstanceID,
+            };
             results.Add(
                 new GameObjectEnrouteResult { GameObject = unit, Tick = _game.CurrentTick }
             );
@@ -2038,7 +2046,7 @@ namespace Rebellion.Gameplay
         /// <param name="movables">The personnel crossing together.</param>
         /// <param name="planet">The planetary system being crossed.</param>
         /// <param name="results">The collection receiving encounter results.</param>
-        internal void ResolvePersonnelEncounters(
+        private void ResolvePersonnelEncounters(
             IReadOnlyList<IMovable> movables,
             Planet planet,
             ICollection<GameResult> results
@@ -2053,7 +2061,12 @@ namespace Rebellion.Gameplay
                     .Where(IsEligibleEncounterParticipant)
                     .GroupBy(participant => participant.GetOwnerInstanceID())
             )
-                ResolvePersonnelEncounterGroup(group.ToList(), planet, results);
+            {
+                if (group.First().Movement?.RecoveryLeaderInstanceID is string leaderID)
+                    ResolveRecoveryArrival(group.OfType<Officer>(), leaderID, planet, results);
+                else
+                    ResolvePersonnelEncounterGroup(group.ToList(), planet, results);
+            }
         }
 
         /// <summary>

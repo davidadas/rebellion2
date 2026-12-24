@@ -686,6 +686,31 @@ namespace Rebellion.Game
 
             EnsureRuntimeIdentifier((BaseGameEntity)node);
             parent.AddChild(node);
+            RegisterAttachment(node, parent);
+        }
+
+        /// <summary>
+        /// Restores an embarked survivor at the wreck for capture or escape before onward travel.
+        /// </summary>
+        /// <param name="officer">The officer still attached to the lost ship.</param>
+        /// <param name="origin">The system where the ship was destroyed.</param>
+        internal void RestoreShipSurvivor(Officer officer, Planet origin)
+        {
+            if (officer.GetParent() is not CapitalShip)
+                throw new InvalidOperationException("Ship recovery requires an embarked officer.");
+
+            DetachNode(officer);
+            origin.AddShipSurvivor(officer);
+            RegisterAttachment(officer, origin);
+        }
+
+        /// <summary>
+        /// Links an accepted child to its parent and registers the subtree.
+        /// </summary>
+        /// <param name="node">The accepted child.</param>
+        /// <param name="parent">The container that accepted the child.</param>
+        private void RegisterAttachment(ISceneNode node, ISceneNode parent)
+        {
             node.SetParent(parent);
 
             // Register the node to the faction's list of owned units.

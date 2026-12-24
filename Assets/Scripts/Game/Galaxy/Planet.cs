@@ -1204,6 +1204,13 @@ namespace Rebellion.Game.Galaxy
         }
 
         /// <summary>
+        /// Holds a ship survivor while recovery is resolved, even in a hostile system.
+        /// Normal stationing still requires permission from the planet owner.
+        /// </summary>
+        /// <param name="officer">The survivor detached from the destroyed ship.</param>
+        internal void AddShipSurvivor(Officer officer) => _officers.Add(officer);
+
+        /// <summary>
         /// Adds an officer to the planet.
         /// </summary>
         /// <param name="officer">The officer to add.</param>

@@ -2276,11 +2276,13 @@ namespace Rebellion.Gameplay
         /// <param name="participants">The active personnel crossing together for one faction.</param>
         /// <param name="planet">The planetary system being crossed.</param>
         /// <param name="location">The local area the personnel are crossing.</param>
+        /// <param name="leader">The officer facing detection when companions act as decoys.</param>
         /// <returns>The complete encounter odds in scene traversal order.</returns>
         internal PersonnelMovementEncounterOdds GetPersonnelEncounterOdds(
             IReadOnlyList<IMissionParticipant> participants,
             Planet planet,
-            PersonnelMovementEncounterLocation location
+            PersonnelMovementEncounterLocation location,
+            Officer leader = null
         )
         {
             if (participants == null || participants.Count == 0 || planet == null)
@@ -2314,13 +2316,15 @@ namespace Rebellion.Gameplay
                 List<Fleet> hostileFleets = GetHostileStationaryFleets(ownerInstanceId, planet);
                 detectors = GetPersonnelDetectors(ownerInstanceId, hostileFleets);
             }
+            IReadOnlyList<IMissionParticipant> team =
+                leader == null ? participants : new[] { leader };
             List<PersonnelMovementDetectorOdds> odds = detectors.ConvertAll(detector =>
             {
-                Officer commander = FindDetectorCommander(detector, planet);
+                Officer commander = Mission.GetDetectorCommander(detector, planet);
                 return new PersonnelMovementDetectorOdds(
                     detector,
                     commander,
-                    GetPersonnelDetectionProbability(participants, detector, commander),
+                    GetPersonnelDetectionProbability(team, detector, commander),
                     participants.ToDictionary(
                         participant => participant,
                         participant => GetPersonnelEvasionProbability(participant, commander)
@@ -2416,50 +2420,58 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Finds the assigned commander paired with a detector.
+        /// Finds the opposing Force users present at a ship recovery checkpoint.
         /// </summary>
-        /// <param name="detector">The detector whose commander is requested.</param>
-        /// <param name="planet">The planet containing the detector.</param>
-        /// <returns>The eligible commander, or null when none is assigned.</returns>
-        private static Officer FindDetectorCommander(ISceneNode detector, Planet planet)
+        /// <param name="ownerInstanceID">The faction of the surviving officers.</param>
+        /// <param name="planet">The system being crossed.</param>
+        /// <param name="location">The orbital or surface checkpoint.</param>
+        /// <returns>Eligible defenders, excluding fleets screened by a detection blocker.</returns>
+        internal IReadOnlyList<Officer> GetRecoveryForceDefenders(
+            string ownerInstanceID,
+            Planet planet,
+            PersonnelMovementEncounterLocation location
+        )
         {
-            OfficerRank requiredRank = detector switch
-            {
-                Starfighter => OfficerRank.Commander,
-                CapitalShip => OfficerRank.Admiral,
-                Regiment => OfficerRank.General,
-                _ => OfficerRank.None,
-            };
-            if (requiredRank == OfficerRank.None)
-                return null;
-
-            Fleet fleet = detector.GetParentOfType<Fleet>();
-            IEnumerable<Officer> candidates =
-                fleet != null
-                    ? fleet.GetChildren<Officer>(recursive: true)
-                    : planet
-                        .GetChildren<Officer>(recursive: true)
-                        .Where(officer => officer.GetParentOfType<Fleet>() == null);
-            string defenderOwnerId = detector.GetOwnerInstanceID();
-            return candidates.FirstOrDefault(officer =>
-                officer.GetOwnerInstanceID() == defenderOwnerId
-                && officer.CurrentRank == requiredRank
-                && IsEligibleDetectorCommander(officer)
+            bool ground = location == PersonnelMovementEncounterLocation.Surface;
+            if (
+                !ground
+                && (
+                    HasPersonnelDetectionBlocker(ownerInstanceID, planet)
+                    || GetHostileStationaryFleets(ownerInstanceID, planet).Count == 0
+                )
+            )
+                return Array.Empty<Officer>();
+            return MissionForceEncounterScope.GetDefenders(
+                _game.RegisteredOfficers,
+                _game.Config.Jedi,
+                ownerInstanceID,
+                planet,
+                ground
             );
         }
 
         /// <summary>
-        /// Returns whether an officer can support a detector.
+        /// Looks up a recovery decoy's chance of diverting an orbital or surface detector.
         /// </summary>
-        /// <param name="officer">The officer to inspect.</param>
-        /// <returns>True when the officer can command the detector.</returns>
-        private static bool IsEligibleDetectorCommander(Officer officer)
+        /// <param name="decoy">The officer attempting to divert the detector.</param>
+        /// <param name="detector">The opposing unit and its commander.</param>
+        /// <returns>The configured diversion percentage.</returns>
+        internal int GetRecoveryDecoyProbability(
+            Officer decoy,
+            PersonnelMovementDetectorOdds detector
+        )
         {
-            return officer?.Movement == null
-                && officer.GetParent() is not Mission
-                && !officer.IsCaptured
-                && !officer.IsKilled
-                && officer.InjuryPoints == 0;
+            GameConfig.MissionProbabilityTablesConfig config = GetMissionProbabilityTables();
+            int score = MissionQueries.GetDecoyScore(
+                decoy,
+                detector.Commander,
+                GetAuthoredDetectionRating(detector.Detector),
+                config
+            );
+            return LookupProbability(
+                detector.Detector is Regiment ? config.PlanetaryDecoy : config.FleetDecoy,
+                score
+            );
         }
 
         /// <summary>

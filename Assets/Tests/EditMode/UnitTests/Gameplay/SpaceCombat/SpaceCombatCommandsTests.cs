@@ -4086,7 +4086,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void Resolve_LastShipDestroyed_OfficerStartsRecoveryEncounter()
+        public void Resolve_LastShipDestroyed_CapturesDetectedOfficerAtWreck()
         {
             GameConfig config = TestConfig.Create();
             config.ProbabilityTables.Mission.Foil = new() { { -1000, 100 } };
@@ -4135,11 +4135,16 @@ namespace Rebellion.Tests.Gameplay
             );
             List<GameResult> settled = PublishMovementReactions(game, results);
 
-            Assert.IsFalse(officer.IsCaptured);
-            Assert.AreSame(fallback, officer.GetParent());
-            Assert.IsNotNull(officer.Movement);
-            Assert.IsTrue(officer.Movement.ResolveEncounterOnArrival);
-            Assert.IsEmpty(settled.OfType<OfficerCaptureStateResult>());
+            Assert.IsTrue(officer.IsCaptured);
+            Assert.IsNull(officer.Movement);
+            var capture = settled.OfType<OfficerCaptureStateResult>().Single();
+            Assert.AreSame(officer, capture.TargetOfficer);
+            Assert.AreSame(planet, capture.Context);
+            Assert.IsFalse(
+                settled
+                    .OfType<GameObjectEnrouteResult>()
+                    .Any(result => result.GameObject == officer)
+            );
         }
 
         [Test]
@@ -5168,7 +5173,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void CompleteTacticalCombat_DestroyedShipOfficer_StartsRecoveryEncounter()
+        public void CompleteTacticalCombat_DestroyedShipOfficer_CapturesDetectedOfficerAtWreck()
         {
             (GameRoot game, SpaceCombatCommands commands, CapitalShip attacker) =
                 CreateTacticalEncounter();
@@ -5203,10 +5208,16 @@ namespace Rebellion.Tests.Gameplay
             List<GameResult> results = commands.CompleteTacticalCombat(battle);
             List<GameResult> settled = PublishMovementReactions(game, results);
 
-            Assert.IsFalse(officer.IsCaptured);
-            Assert.IsNotNull(officer.Movement);
-            Assert.IsTrue(officer.Movement.ResolveEncounterOnArrival);
-            Assert.IsEmpty(settled.OfType<OfficerCaptureStateResult>());
+            Assert.IsTrue(officer.IsCaptured);
+            Assert.IsNull(officer.Movement);
+            var capture = settled.OfType<OfficerCaptureStateResult>().Single();
+            Assert.AreSame(officer, capture.TargetOfficer);
+            Assert.AreSame(attacker.GetParentOfType<Planet>(), capture.Context);
+            Assert.IsFalse(
+                settled
+                    .OfType<GameObjectEnrouteResult>()
+                    .Any(result => result.GameObject == officer)
+            );
         }
 
         [Test]
