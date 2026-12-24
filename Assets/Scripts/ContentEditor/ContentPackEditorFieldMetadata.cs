@@ -457,11 +457,22 @@ internal static class ContentPackEditorFieldMetadata
     /// <returns>The help text, or an empty string for undocumented extensions.</returns>
     internal static string GetDescription(ContentPackEditorField field)
     {
-        if (
-            field.ContainerType == typeof(InterfaceLayer)
-            && field.MemberName == nameof(InterfaceLayer.Order)
-        )
-            return "Higher numbers draw in front of lower numbers in the same interface group.";
+        if (field.ContainerType == typeof(InterfaceLayer))
+        {
+            switch (field.MemberName)
+            {
+                case nameof(InterfaceLayer.Order):
+                    return "Higher numbers draw in front of lower numbers in the same interface group.";
+                case nameof(InterfaceLayer.X):
+                    return "Distance in pixels from the left edge of the parent to the left edge of this control.";
+                case nameof(InterfaceLayer.Y):
+                    return "Distance in pixels from the top edge of the parent to the top edge of this control.";
+                case nameof(InterfaceLayer.Width):
+                    return "Width of this control in pixels.";
+                case nameof(InterfaceLayer.Height):
+                    return "Height of this control in pixels.";
+            }
+        }
         if (
             field.Container?.Name == nameof(FactionTheme.GalacticInformationDisplay)
             && field.MemberName == nameof(GalacticInformationDisplayTheme.BackgroundImagePath)
@@ -631,6 +642,16 @@ internal static class ContentPackEditorFieldMetadata
             };
         if (IsAIDecisionInterval(field))
             return "Decision interval (ticks)";
+        if (field.XmlElement?.Parent?.Parent?.Name == "TickRanges")
+            return field.MemberName == "Base" ? "Base ticks" : "Random additional ticks";
+        if (field.Group == "DifficultyModifiers")
+            return field.MemberName switch
+            {
+                "MissionSuccessChancePoints" => "Mission success bonus (points)",
+                "MissionFoilChancePoints" => "Mission foil bonus (points)",
+                "MissionExecutionSpeedIncreasePercent" => "Mission speed bonus (%)",
+                _ => fallback,
+            };
         if (
             field.Group == nameof(CapitalShip.MaximumVelocity)
             && field.MemberName == nameof(System.Numerics.Vector3.Z)
@@ -657,8 +678,6 @@ internal static class ContentPackEditorFieldMetadata
             "RecruitingFactionInstanceIDs" => "Recruitable by",
             "ManufacturingFactionInstanceIDs" => "Buildable by",
             "GarrisonTroopTypeID" => "Garrison troop",
-            "GarrisonEfficiency" or "TroopEffectiveness" or "InvertSupportShift" => fallback
-                + " (legacy)",
             "CivilianBombardmentCoreSupportPenalty" => "Civilian penalty (core)",
             "CivilianBombardmentOuterRimSupportPenalty" => "Civilian penalty (Outer Rim)",
             "ResourceProcessingPointsPerFacility" => "Maintenance per resource pair",
@@ -1034,13 +1053,26 @@ internal static class ContentPackEditorFieldMetadata
                 return "Weapons";
             if (
                 member
+                is nameof(CapitalShip.RegimentCapacity)
+                    or nameof(Starfighter.MaxSquadronSize)
+                    or nameof(Starfighter.CurrentSquadronSize)
+                    or nameof(Starfighter.ReplacementIntervalTicks)
+            )
+                return "Fleet assignment";
+            if (
+                member
                 is nameof(CapitalShip.DetectionRating)
                     or nameof(CapitalShip.SectorSuppression)
+                    or nameof(CapitalShip.WeaponRecharge)
+                    or nameof(CapitalShip.Bombardment)
+                    or nameof(CapitalShip.CanDestroyPlanets)
+                    or nameof(CapitalShip.UprisingDefense)
+                    or nameof(Starfighter.ShieldStrength)
             )
                 return "Combat";
-            if (member == nameof(CapitalShip.CanDestroyPlanets))
-                return "Weapons";
         }
+        if (field.Record.Kind == "Trait" && member == nameof(OfficerTraitDefinition.Description))
+            return "Identity";
         if (field.Record.Kind == "Faction")
         {
             if (field.Container?.Name.LocalName == "Headquarters")
@@ -1049,11 +1081,10 @@ internal static class ContentPackEditorFieldMetadata
             {
                 "HQInstanceID" => "Headquarters",
                 "RefinementMultiplier" or "ResourceProcessingPointsPerFacility" => "Economy",
+                "GarrisonEfficiency" or "TroopEffectiveness" or "InvertSupportShift" =>
+                    "Legacy settings",
                 "GarrisonTroopTypeID"
-                or "GarrisonEfficiency"
-                or "TroopEffectiveness"
                 or "UprisingResistance"
-                or "InvertSupportShift"
                 or "CivilianBombardmentCoreSupportPenalty"
                 or "CivilianBombardmentOuterRimSupportPenalty"
                 or "BattleLossLoyaltyDivisor"

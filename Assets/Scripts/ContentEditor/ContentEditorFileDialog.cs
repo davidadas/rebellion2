@@ -1,14 +1,27 @@
+#if UNITY_EDITOR_OSX || (UNITY_STANDALONE_OSX && !UNITY_EDITOR)
+#define MAC_DIALOGS
+#endif
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading;
+using System.Threading.Tasks;
 
 /// <summary>
-/// Opens the operating system's file and folder dialogs through Native File Dialog Extended.
+/// Presents macOS sheets or native Windows and Linux dialogs on the UI thread.
 /// </summary>
 internal static class ContentEditorFileDialog
 {
+#if MAC_DIALOGS
+    private enum DialogKind
+    {
+        OpenFile,
+        OpenFolder,
+        SaveFile,
+    }
+#else
     [StructLayout(LayoutKind.Sequential)]
     private struct NativeFilter
     {
@@ -25,29 +38,52 @@ internal static class ContentEditorFileDialog
     /// <param name="path">The library-owned UTF-8 selection.</param>
     /// <returns>The native result code.</returns>
     private delegate int SelectPath(out IntPtr path);
+#endif
 
     /// <summary>
     /// Chooses one existing file using the supplied extension filter.
     /// </summary>
     /// <param name="directory">The suggested starting directory.</param>
     /// <param name="extensions">The supported extensions.</param>
+    /// <param name="cancellationToken">Cancels the pending selection.</param>
     /// <returns>The selected path, or null when canceled.</returns>
-    internal static string OpenFile(string directory, IEnumerable<string> extensions)
+    internal static Task<string> OpenFileAsync(
+        string directory,
+        IEnumerable<string> extensions,
+        CancellationToken cancellationToken
+    )
     {
-        NativeFilter[] filters = CreateFilters(extensions);
-        return Select(
-            (out IntPtr path) => OpenDialog(out path, filters, (uint)filters.Length, directory)
+        cancellationToken.ThrowIfCancellationRequested();
+        string specification = FilterSpecification(extensions);
+#if MAC_DIALOGS
+        return SelectAsync(DialogKind.OpenFile, directory, null, specification, cancellationToken);
+#else
+        NativeFilter[] filters = CreateFilters(specification);
+        return Task.FromResult(
+            Select(
+                (out IntPtr path) => OpenDialog(out path, filters, (uint)filters.Length, directory)
+            )
         );
+#endif
     }
 
     /// <summary>
     /// Chooses a directory using the operating system's folder picker.
     /// </summary>
     /// <param name="directory">The suggested starting directory.</param>
+    /// <param name="cancellationToken">Cancels the pending selection.</param>
     /// <returns>The selected directory, or null when canceled.</returns>
-    internal static string OpenFolder(string directory)
+    internal static Task<string> OpenFolderAsync(
+        string directory,
+        CancellationToken cancellationToken
+    )
     {
-        return Select((out IntPtr path) => PickFolder(out path, directory));
+        cancellationToken.ThrowIfCancellationRequested();
+#if MAC_DIALOGS
+        return SelectAsync(DialogKind.OpenFolder, directory, null, null, cancellationToken);
+#else
+        return Task.FromResult(Select((out IntPtr path) => PickFolder(out path, directory)));
+#endif
     }
 
     /// <summary>
@@ -56,30 +92,120 @@ internal static class ContentEditorFileDialog
     /// <param name="directory">The suggested starting directory.</param>
     /// <param name="name">The suggested filename.</param>
     /// <param name="extensions">The supported extensions.</param>
+    /// <param name="cancellationToken">Cancels the pending selection.</param>
     /// <returns>The selected output path, or null when canceled.</returns>
-    internal static string SaveFile(string directory, string name, IEnumerable<string> extensions)
+    internal static Task<string> SaveFileAsync(
+        string directory,
+        string name,
+        IEnumerable<string> extensions,
+        CancellationToken cancellationToken
+    )
     {
-        NativeFilter[] filters = CreateFilters(extensions);
-        return Select(
-            (out IntPtr path) =>
-                SaveDialog(out path, filters, (uint)filters.Length, directory, name)
+        cancellationToken.ThrowIfCancellationRequested();
+        string specification = FilterSpecification(extensions);
+#if MAC_DIALOGS
+        return SelectAsync(DialogKind.SaveFile, directory, name, specification, cancellationToken);
+#else
+        NativeFilter[] filters = CreateFilters(specification);
+        return Task.FromResult(
+            Select(
+                (out IntPtr path) =>
+                    SaveDialog(out path, filters, (uint)filters.Length, directory, name)
+            )
         );
+#endif
     }
 
     /// <summary>
-    /// Converts authored extensions into the native library's filter format.
+    /// Normalizes extension lists for both native backends.
     /// </summary>
     /// <param name="extensions">The supported extensions.</param>
-    /// <returns>The native filter list.</returns>
-    private static NativeFilter[] CreateFilters(IEnumerable<string> extensions)
-    {
-        string specification = string.Join(
+    /// <returns>A comma-separated list without leading dots.</returns>
+    private static string FilterSpecification(IEnumerable<string> extensions) =>
+        string.Join(
             ",",
             (extensions ?? Array.Empty<string>())
                 .Select(extension => extension.TrimStart('.'))
                 .Where(extension => !string.IsNullOrWhiteSpace(extension))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
         );
+
+#if MAC_DIALOGS
+    /// <summary>
+    /// Yields to Unity between polls so AppKit can run its normal event loop without runModal.
+    /// </summary>
+    /// <param name="kind">The requested panel type.</param>
+    /// <param name="directory">The starting directory.</param>
+    /// <param name="name">The suggested save name.</param>
+    /// <param name="extensions">The normalized file filter.</param>
+    /// <param name="cancellationToken">Cancels the sheet when its owner closes.</param>
+    /// <returns>The chosen path, or null on dismissal.</returns>
+    private static async Task<string> SelectAsync(
+        DialogKind kind,
+        string directory,
+        string name,
+        string extensions,
+        CancellationToken cancellationToken
+    )
+    {
+        IntPtr request = RebellionBeginDialog(kind, directory, name, extensions);
+        if (request == IntPtr.Zero)
+            throw new IOException("No editor window is available for the file dialog.");
+        try
+        {
+            while (true)
+            {
+                await Task.Yield();
+                cancellationToken.ThrowIfCancellationRequested();
+                if (RebellionPollDialog(request, out IntPtr path) != 0)
+                    return path == IntPtr.Zero ? null : Marshal.PtrToStringUTF8(path);
+            }
+        }
+        finally
+        {
+            RebellionReleaseDialog(request);
+        }
+    }
+
+    /// <summary>
+    /// Attaches a sheet to the active macOS window.
+    /// </summary>
+    /// <param name="kind">The requested panel type.</param>
+    /// <param name="directory">The starting directory.</param>
+    /// <param name="name">The suggested save name.</param>
+    /// <param name="extensions">The normalized file filter.</param>
+    /// <returns>An owned request handle, or zero if presentation was unavailable.</returns>
+    [DllImport("RebellionDialogs", CallingConvention = CallingConvention.Cdecl)]
+    private static extern IntPtr RebellionBeginDialog(
+        DialogKind kind,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string directory,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string name,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string extensions
+    );
+
+    /// <summary>
+    /// Reads the sheet's completion state without processing native events.
+    /// </summary>
+    /// <param name="request">The live request handle.</param>
+    /// <param name="path">The borrowed UTF-8 selection, or zero on dismissal.</param>
+    /// <returns>Nonzero when the sheet has finished.</returns>
+    [DllImport("RebellionDialogs", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int RebellionPollDialog(IntPtr request, out IntPtr path);
+
+    /// <summary>
+    /// Cancels an unfinished sheet and releases the request.
+    /// </summary>
+    /// <param name="request">The owned request handle.</param>
+    [DllImport("RebellionDialogs", CallingConvention = CallingConvention.Cdecl)]
+    private static extern void RebellionReleaseDialog(IntPtr request);
+#else
+    /// <summary>
+    /// Wraps a nonempty filter in the native file dialog format.
+    /// </summary>
+    /// <param name="specification">The normalized file filter.</param>
+    /// <returns>The native filter list.</returns>
+    private static NativeFilter[] CreateFilters(string specification)
+    {
         return specification.Length == 0
             ? Array.Empty<NativeFilter>()
             : new[]
@@ -187,4 +313,5 @@ internal static class ContentEditorFileDialog
         [MarshalAs(UnmanagedType.LPUTF8Str)] string directory,
         [MarshalAs(UnmanagedType.LPUTF8Str)] string name
     );
+#endif
 }

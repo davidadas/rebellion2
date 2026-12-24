@@ -85,6 +85,16 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
+        /// Releases the departure of a fighter whose move was rejected.
+        /// </summary>
+        /// <param name="fighter">The fighter that could not leave.</param>
+        internal void RemoveFighterDestination(Starfighter fighter)
+        {
+            _fighterDestinations.Remove(fighter);
+            _withdrawnUnits.Remove(fighter);
+        }
+
+        /// <summary>
         /// Adds a recovered fighter and the withdrawing carrier reserved for it.
         /// </summary>
         /// <param name="fighter">The fighter travelling aboard a carrier.</param>
@@ -215,10 +225,10 @@ namespace Rebellion.Gameplay
                     || recovery.Fighter.GetOwnerInstanceID() != ownerInstanceId
                 )
                     continue;
-                if (recovery.Carrier == null)
-                    independent.Add(recovery.Fighter);
-                else if (plan.Contains(recovery.Carrier))
+                if (plan.Contains(recovery.Carrier))
                     plan.AddFighterRecovery(recovery.Fighter, recovery.Carrier);
+                else if (recovery.Carrier == null || recovery.DepartedIndependently)
+                    independent.Add(recovery.Fighter);
             }
             AddFighterDestinations(
                 plan,

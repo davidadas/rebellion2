@@ -52,6 +52,7 @@ internal static class EventScriptNaming
             "ForceDiscoveryChanged" => "Force discovery changes",
             "PlanetOwnershipChanged" => "Planet changes owner",
             "PlanetStatChanged" => "Planet stat changes",
+            "HeadquartersLost" => "Headquarters is lost",
             "All" => "All of these conditions",
             "Any" => "Any of these conditions",
             "Not" => "None of these conditions",
@@ -216,8 +217,10 @@ internal static class EventScriptNaming
             },
             "Triggers" => name switch
             {
-                "PlanetOwnershipChanged" or "UnitOwnershipChanged" or "IntelligenceRevealed" =>
-                    "Factions",
+                "PlanetOwnershipChanged"
+                or "UnitOwnershipChanged"
+                or "IntelligenceRevealed"
+                or "HeadquartersLost" => "Factions",
                 "PlanetStatChanged" or "BlockadeChanged" or "UprisingStarted" or "UprisingEnded" =>
                     "Planets",
                 "OfficerCaptureChanged"
@@ -270,10 +273,9 @@ internal static class EventScriptNaming
                 or "ChangeEnergyCapacity"
                 or "ChangePopularSupport"
                 or "SetPopularSupport"
-                or "DamagePlanetResources" => "Planets",
+                or "DamagePlanetResources"
+                or "CreateOffMapLocation" => "Planets",
                 "DestroyUnits" or "PlaceUnits" or "SendUnits" or "SetNodeState" => "Units",
-                "CreateOffMapLocation" => "Locations",
-                "TriggerDuel" => "Combat",
                 "IncreaseForceRank" or "SetForceSensitive" or "SetForceEligible" => "The Force",
                 "SetOfficerImages"
                 or "SetOfficerVoiceSet"
@@ -284,7 +286,8 @@ internal static class EventScriptNaming
                 or "ApplyOfficerInjury"
                 or "HealOfficer"
                 or "SetCaptureStatus"
-                or "ReserveOfficers" => "Officers",
+                or "ReserveOfficers"
+                or "TriggerDuel" => "Officers",
                 _ => "Other actions",
             },
             _ => null,

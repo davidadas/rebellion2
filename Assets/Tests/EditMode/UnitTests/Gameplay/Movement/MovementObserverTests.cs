@@ -799,6 +799,42 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsEmpty(results.OfType<GameObjectDestroyedResult>());
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void HandleResults_InboundHeadquarters_PrefersOriginThenNearestSafePlanet(
+            bool originHasRoom
+        )
+        {
+            var scene = BuildBlockadeRetargetingScene();
+            Building headquarters = EntityFactory.CreateBuilding("hq", "empire");
+            headquarters.BuildingType = BuildingType.Headquarters;
+            headquarters.ManufacturingStatus = ManufacturingStatus.Complete;
+            scene.game.AttachNode(headquarters, scene.blockadedDestination);
+            headquarters.Movement = TestMovement.Create(
+                transitTicks: 10,
+                ticksElapsed: 1,
+                previousLocationInstanceID: scene.origin.InstanceID,
+                destinationPlanetInstanceID: scene.blockadedDestination.InstanceID
+            );
+            if (!originHasRoom)
+                scene.origin.EnergyCapacity = 0;
+            AddBlockadingFleet(scene.game, scene.blockadedDestination);
+
+            List<GameResult> results = ProcessBlockadeStart(
+                scene.game,
+                scene.blockade,
+                scene.resultBus
+            );
+
+            Planet expected = originHasRoom ? scene.origin : scene.nearestSafeDestination;
+            Assert.AreSame(expected, headquarters.GetParent());
+            Assert.AreEqual(
+                expected.InstanceID,
+                headquarters.Movement.NextLeg.DestinationPlanetInstanceID
+            );
+            Assert.IsEmpty(results.OfType<GameObjectDestroyedResult>());
+        }
+
         [Test]
         public void HandleResults_InTransitBuilding_IsDestroyed()
         {
@@ -817,7 +853,7 @@ namespace Rebellion.Tests.Gameplay
             scene.game.AttachNode(building, scene.blockadedDestination);
             scene.movement.RequestMove(building, scene.blockadedDestination, scene.origin);
 
-            AddBlockadingFleet(scene.game, scene.blockadedDestination);
+            (Fleet blockader, _) = AddBlockadingFleet(scene.game, scene.blockadedDestination);
             List<GameResult> results = ProcessBlockadeStart(
                 scene.game,
                 scene.blockade,
@@ -829,6 +865,8 @@ namespace Rebellion.Tests.Gameplay
                 .OfType<GameObjectDestroyedResult>()
                 .Single();
             Assert.AreSame(building, destroyed.DestroyedObject);
+            Assert.AreSame(blockader, destroyed.DestroyedBy);
+            Assert.IsNull(destroyed.SourceEventInstanceID);
             Assert.AreSame(scene.blockadedDestination, destroyed.Context);
         }
 

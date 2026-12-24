@@ -5,6 +5,7 @@ using NUnit.Framework;
 using TMPro;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.Rendering;
 using UnityEngine.TestTools;
 using UnityEngine.UI;
 using CacheFixture = Rebellion.Tests.Content.ContentModelCacheTests;
@@ -34,6 +35,8 @@ namespace Rebellion.Tests.PlayMode.ContentEditor.UI
             rig = new GameObject("Preview rig");
             camera = new GameObject("Preview camera", typeof(Camera)).GetComponent<Camera>();
             camera.transform.SetParent(rig.transform, false);
+            if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
+                camera.gameObject.SetActive(false);
             var viewport = new GameObject("Viewport", typeof(RawImage));
             viewport.transform.SetParent(rig.transform, false);
             viewport.SetActive(false);

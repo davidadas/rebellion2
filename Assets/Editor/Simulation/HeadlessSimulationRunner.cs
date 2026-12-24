@@ -144,6 +144,7 @@ public static partial class HeadlessSimulationRunner
 
             GameSession session = new GameSession(game, contentPack.GameData);
             AIDirector aiDirector = session.GetService<AIDirector>();
+            MovementCommands movement = session.GetService<MovementCommands>();
             ManufacturingIdleTracker idleTracker = new ManufacturingIdleTracker();
             ManufacturedUnitTracker manufacturedUnitTracker = new ManufacturedUnitTracker();
             FleetHistoryTracker fleetHistoryTracker = new FleetHistoryTracker();
@@ -261,7 +262,7 @@ public static partial class HeadlessSimulationRunner
                     specialForcesTimestampCount += Stopwatch.GetTimestamp() - startTimestamp;
                 }
                 startTimestamp = Stopwatch.GetTimestamp();
-                attackReadinessTracker.RecordTick(game);
+                attackReadinessTracker.RecordTick(game, movement);
                 attackReadinessTimestampCount += Stopwatch.GetTimestamp() - startTimestamp;
             }
 

@@ -141,6 +141,41 @@ Activates when a faction cannot meet a maintenance obligation.
 
 ## Faction
 
+### HeadquartersLost
+
+Activates when a faction's headquarters is captured, neutralized, or destroyed.
+
+A fixed capital is `Neutralized` if it remains neutral after the control changes resolve. If the
+same action immediately hands it to an opponent, the trigger fires once with `Captured`. An
+opponent taking a neutral capital in a later action also triggers `Captured`.
+
+For a mobile headquarters lost in transit, `SourceEventInstanceID` identifies the event that sent
+it. If the player sent it, the event that cut off the route can supply the ID instead.
+
+`Defender` and `Attacker` are faction bindings. Use either in `RecipientFactionBinding` or compare
+it with a faction ID using `EvaluateBinding`. A neutralization has no `Attacker`.
+
+**Optional options**
+
+- `PlanetInstanceID` **[Optional]:** The `InstanceID` of the headquarters planet.
+- `DefenderFactionInstanceID` **[Optional]:** The `InstanceID` of the faction that lost its headquarters.
+- `AttackerFactionInstanceID` **[Optional]:** The `InstanceID` of the faction responsible for the loss.
+- `Outcome` **[Optional]:** Accepts `Captured`, `Neutralized`, or `Destroyed`.
+- `SourceEventInstanceID` **[Optional]:** The `InstanceID` of the authored event that must have produced the result.
+- `Bindings` **[Optional]:** Supports `Planet`, `Defender`, `Attacker`, `Headquarters`, and `Outcome`. `Headquarters` contains the destroyed building when that detail is available.
+
+```xml
+<Triggers>
+  <HeadquartersLost DefenderFactionInstanceID="FNEMP1"
+                    Outcome="Destroyed">
+    <Bindings>
+      <Bind Argument="Planet" As="$location"/>
+      <Bind Argument="Attacker" As="$attacker"/>
+    </Bindings>
+  </HeadquartersLost>
+</Triggers>
+```
+
 ### ResearchAdvanced
 
 Activates when a faction advances a research discipline.

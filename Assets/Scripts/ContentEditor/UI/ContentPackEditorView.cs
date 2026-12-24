@@ -332,7 +332,14 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     private GameDifficulty previewDifficulty = GameDifficulty.Medium;
     private string previewScenario;
 
-    public event Action<string, string, string, string, string, bool> CreateRequested;
+    public event Action<
+        ContentPackDefinition,
+        string,
+        string,
+        string,
+        string,
+        bool
+    > CreateRequested;
     public event Action OpenRequested;
     public event Action<string> BrowseFolderRequested;
     public event Action<ContentPackEditorField> ImportRequested;
@@ -355,6 +362,10 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     public event Action SaveRequested;
     public event Action ValidateRequested;
     internal event Action<ContentEditorModRule> ModRuleRequested;
+    internal event Action<ContentPackDefinition, bool, bool> ModCompatibilityRequested;
+
+    internal bool CreatesVisualMod => packDialog.VisualsOnly;
+    internal bool CreatesUniversalMod => packDialog.AllPacks;
     public event Action<ContentEditorMapLayout> MapLayoutRequested;
     public event Action UndoRequested;
     public event Action RedoRequested;
@@ -665,6 +676,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         }
         form.AddMessageRequested += ShowAddMessageMenu;
         form.AddShipComponentMenuRequested += ShowAddShipComponentMenu;
+        form.ArtworkMenuRequested += ShowMenu;
         form.WeaponPreviewSoundRequested += PlayWeaponPreviewAudio;
         form.ModelSectionRequested += ShowModelSection;
         form.MissionReportOverrideRequested += ForwardMissionReportOverride;
@@ -699,6 +711,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         form.NavigationRequested += RequestInspectorNavigation;
         form.InterfaceRequested += OpenInterfaceWorkspace;
         form.ModRuleRequested += RequestModRule;
+        form.ModCompatibilityRequested += ShowModCompatibility;
         form.ValidationFailed += ReportFieldError;
         expandAllButton.onClick.AddListener(() => SetTreeExpansion(true));
         collapseAllButton.onClick.AddListener(() => SetTreeExpansion(false));
@@ -772,6 +785,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             form.LayoutChanged -= HandleFieldAreaResize;
             form.AddMessageRequested -= ShowAddMessageMenu;
             form.AddShipComponentMenuRequested -= ShowAddShipComponentMenu;
+            form.ArtworkMenuRequested -= ShowMenu;
             form.WeaponPreviewSoundRequested -= PlayWeaponPreviewAudio;
             form.ModelSectionRequested -= ShowModelSection;
             form.MissionReportOverrideRequested -= ForwardMissionReportOverride;
@@ -805,6 +819,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             form.SectionRequested -= ShowSection;
             form.NavigationRequested -= RequestInspectorNavigation;
             form.ModRuleRequested -= RequestModRule;
+            form.ModCompatibilityRequested -= ShowModCompatibility;
             form.InterfaceRequested -= OpenInterfaceWorkspace;
             form.ValidationFailed -= ReportFieldError;
             workbenchLayout.Changed -= HandleWorkbenchChanged;
@@ -1033,6 +1048,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         selectedPage = null;
         textRedoTarget = null;
         project = value;
+        editingMode.gameObject.SetActive(value.Mod?.ClientOnly != true);
         interfaceThumbnailRevision = value.EditRevision;
         assets = contentAssets;
         ContentBindings.Apply(gameObject, contentAssets);
@@ -1041,7 +1057,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         section = "General";
         mapSector = null;
         packDialog.Hide();
-        navigation.Render(catalogs);
+        navigation.Render(catalogs, value.Mod?.ClientOnly == true);
         UpdateCreationActions();
         RefreshProjectState();
         ContentEditorTreeNode restoredPage = navigation.Find(pageKey);
@@ -1069,7 +1085,9 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                     )
                     .FirstOrDefault(record => record.Key == selectedKey);
         selected ??= catalogs
-            .FirstOrDefault(catalog => catalog.Name == "Officers")
+            .FirstOrDefault(catalog =>
+                catalog.Name == (value.Mod?.ClientOnly == true ? "Mod settings" : "Officers")
+            )
             ?.Records.FirstOrDefault();
         if (
             !advancedEditing
@@ -1545,6 +1563,15 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// </summary>
     /// <param name="rule">The rule to edit.</param>
     private void RequestModRule(ContentEditorModRule rule) => ModRuleRequested?.Invoke(rule);
+
+    /// <summary>
+    /// Reuses the creation dialog for the current mod's scope and working pack.
+    /// </summary>
+    private void ShowModCompatibility() =>
+        packDialog.ShowCompatibility(
+            project,
+            (preview, visuals, all) => ModCompatibilityRequested?.Invoke(preview, visuals, all)
+        );
 
     /// <summary>
     /// Opens a searchable selection for the mod's author rules.
@@ -2214,7 +2241,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         bool authoring = page == ContentEditorPage.Projects && editingProject;
         projectLabel.gameObject.SetActive(authoring);
         publishButton.gameObject.SetActive(authoring);
-        editingMode.gameObject.SetActive(authoring);
+        editingMode.gameObject.SetActive(authoring && project?.Mod?.ClientOnly != true);
         editButton.interactable = authoring;
         testButton.interactable = authoring;
         foreach (
@@ -2825,6 +2852,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         page ??= navigation.FindDocumentPage(record);
         if (
             !advancedEditing
+            && project?.Mod?.ClientOnly != true
             && (!ContentEditorNavigation.IsNormalSelection(record, page) || !IsNormalSection(tab))
         )
             SetEditingMode(advanced: true);
@@ -2837,7 +2865,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <param name="data">The selected record and derived inspector context.</param>
     internal void RenderSelection(ContentPackEditorSelection data)
     {
-        navigation.Render(catalogs);
+        navigation.Render(catalogs, project.Mod?.ClientOnly == true);
         ContentPackEditorRecord record = data.Record;
         ContentEditorTreeNode page =
             data.Page == null ? null : navigation.Find(data.Page.Key) ?? data.Page;
@@ -2930,7 +2958,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         }
         if (section == name || !TryLeaveInspector(() => ShowSection(name)))
             return;
-        if (!advancedEditing && !IsNormalSection(name))
+        if (!advancedEditing && project.Mod?.ClientOnly != true && !IsNormalSection(name))
         {
             SetEditingMode(advanced: true);
             RenderRecords(revealSelection: false);
@@ -3153,7 +3181,8 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
 
         propertiesTab.interactable = true;
         advancedTab.gameObject.SetActive(
-            !selectedRecord.Catalog.Document.IsModManifest
+            project.Mod?.ClientOnly != true
+                && !selectedRecord.Catalog.Document.IsModManifest
                 && selectedRecord.Kind != "PlanetSectors"
                 && (
                     selectedPage?.InterfaceCategory == null
@@ -3224,7 +3253,12 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             : mission ? "Artwork & text"
             : "General";
         defaultBackgroundsTab.GetComponentInChildren<TMP_Text>().text = "Default backgrounds";
-        propertiesTab.gameObject.SetActive(!neutral && !generation && !missionRulesOnly);
+        propertiesTab.gameObject.SetActive(
+            !neutral
+                && !generation
+                && !missionRulesOnly
+                && !(faction && project.Mod?.ClientOnly == true)
+        );
         if (faction)
             artworkTab.gameObject.SetActive(
                 selectedPage.Fields.Any(field =>
@@ -3294,7 +3328,11 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             tabs.Insert(2, (artworkTab, "Artwork"));
         tabs.Add((advancedTab, "Advanced"));
         foreach (var tab in tabs)
-            if (!advancedEditing && !IsNormalSection(tab.Section))
+            if (
+                !advancedEditing
+                && project.Mod?.ClientOnly != true
+                && !IsNormalSection(tab.Section)
+            )
                 tab.Tab.gameObject.SetActive(false);
         var visible = tabs.Where(tab => tab.Tab.gameObject.activeSelf).ToArray();
         if (visible.Length > 0 && !visible.Any(tab => tab.Section == section))
@@ -3429,7 +3467,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         bool selectionWasVisible = navigation
             .GetRows(searchInput.text, advancedEditing)
             .Any(IsSelected);
-        navigation.Render(catalogs);
+        navigation.Render(catalogs, project.Mod?.ClientOnly == true);
         if (selectedPage != null)
             selectedPage = navigation.Find(selectedPage.Key) ?? navigation.Find(selectedRecord.Key);
         IReadOnlyList<ContentEditorTreeNode> rows = navigation.GetRows(
@@ -4034,20 +4072,20 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <summary>
     /// Forwards a completed creation form to the application controller.
     /// </summary>
-    /// <param name="basePackID">The selected inheritance source.</param>
+    /// <param name="basePack">The selected inheritance source.</param>
     /// <param name="packID">The authored pack identifier.</param>
     /// <param name="displayName">The entered display name.</param>
     /// <param name="version">The entered version.</param>
     /// <param name="folder">The complete working-pack directory.</param>
     /// <param name="asMod">Whether to create a stackable mod.</param>
     private void ForwardCreateRequest(
-        string basePackID,
+        ContentPackDefinition basePack,
         string packID,
         string displayName,
         string version,
         string folder,
         bool asMod
-    ) => CreateRequested?.Invoke(basePackID, packID, displayName, version, folder, asMod);
+    ) => CreateRequested?.Invoke(basePack, packID, displayName, version, folder, asMod);
 
     /// <summary>
     /// Requests application-owned native folder selection for the creation form.
@@ -4669,7 +4707,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             ShowHiddenRankXml(field);
             return;
         }
-        navigation.Render(catalogs);
+        navigation.Render(catalogs, project.Mod?.ClientOnly == true);
         ContentEditorTreeNode page = navigation.FindFieldPage(field);
         if (page?.Key == ContentEditorContentSections.MapMarkersPageKey)
             form.SetInterfaceScope(field.Record.Key);

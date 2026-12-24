@@ -11,6 +11,17 @@ using Rebellion.Game.Units;
 /// </summary>
 internal static class ContentEditorInspectorLayout
 {
+    internal const int ColumnGap = 24;
+    internal const int SectionGap = 12;
+    internal const int MaxColumnWidth = 540;
+    internal const int MaxFormWidth = 2 * MaxColumnWidth + ColumnGap;
+    internal const int MinInlineWidth = 340;
+    internal const int MinInlineMediaWidth = 600;
+    internal const int MaxSettingsColumns = 3;
+    private const int _minSettingsColumnWidth = 400;
+    private const int _minSectionWidth =
+        2 * ContentEditorCardView.ContentInset + 2 * 368 + ColumnGap;
+
     private static readonly string[] _groups =
     {
         "Identity",
@@ -19,6 +30,7 @@ internal static class ContentEditorInspectorLayout
         "Economy",
         "Victory conditions",
         "Mission availability",
+        "Legacy settings",
         "Rules",
         "Skills",
         "Command and missions",
@@ -38,6 +50,57 @@ internal static class ContentEditorInspectorLayout
         "Audio",
         "Properties",
     };
+
+    /// <summary>
+    /// Leaves room for two field columns in each card before splitting the page.
+    /// </summary>
+    /// <param name="width">The viewport width.</param>
+    /// <returns>Whether two whole sections fit side by side.</returns>
+    internal static bool CanSplitSections(float width) =>
+        width >= 2 * _minSectionWidth + SectionGap;
+
+    /// <summary>
+    /// Keeps pairs of ordinary fields and skill tables on the same breakpoint.
+    /// </summary>
+    /// <param name="width">The padded content width.</param>
+    /// <returns>Whether to lay out a pair in one row.</returns>
+    internal static bool CanPairFields(float width) => width >= 2 * MinInlineWidth;
+
+    /// <summary>
+    /// Limits the reading width of fields while letting their card span the viewport.
+    /// </summary>
+    /// <param name="width">The complete card width.</param>
+    /// <returns>The usable width within the card.</returns>
+    internal static float ContentWidth(float width) =>
+        Math.Max(1, Math.Min(width - 2 * ContentEditorCardView.ContentInset, MaxFormWidth));
+
+    /// <summary>
+    /// Reserves a label and input for each compact rules setting.
+    /// </summary>
+    /// <param name="width">The width available to the settings.</param>
+    /// <returns>The number of settings that fit on one line.</returns>
+    internal static int SettingsColumns(float width) =>
+        Math.Max(1, Math.Min((int)(width / _minSettingsColumnWidth), MaxSettingsColumns));
+
+    /// <summary>
+    /// Omits headings already supplied by the section or the individual field caption.
+    /// </summary>
+    /// <param name="field">The field to display.</param>
+    /// <param name="sectionDepth">The number of enclosing headings already displayed.</param>
+    /// <returns>The remaining headings in display order.</returns>
+    internal static IReadOnlyList<string> GetHeadings(
+        ContentPackEditorField field,
+        int sectionDepth
+    ) =>
+        field.Group switch
+        {
+            "Settings"
+            or "Ratings"
+            or nameof(CapitalShip.MaximumVelocity)
+            or nameof(CapitalShip.TurnTimeSeconds) => Array.Empty<string>(),
+            _ when sectionDepth == 0 => field.SectionPath,
+            _ => field.SectionPath.Skip(sectionDepth).ToArray(),
+        };
 
     /// <summary>
     /// Includes optional unit authoring controls without adding XML until they are edited.
@@ -298,6 +361,10 @@ internal static class ContentEditorInspectorLayout
             "DisplayName" => 0,
             "TypeID" or "InstanceID" => 1,
             nameof(ContentFactionDefinition.EditorIconImagePath) => 2,
+            nameof(OfficerTraitDefinition.DisplayImagePath) when field.Record.Kind == "Trait" => 2,
+            nameof(CapitalShip.Roles) when field.Record.Kind == nameof(CapitalShip) => 9,
+            nameof(Officer.AllowedRanks) when field.Record.Kind == nameof(Officer) => 0,
+            nameof(Officer.Traits) when field.Record.Kind == nameof(Officer) => 1,
             "GarrisonTroopTypeID" => 0,
             "UprisingResistance" => 1,
             "CivilianBombardmentCoreSupportPenalty" => 2,

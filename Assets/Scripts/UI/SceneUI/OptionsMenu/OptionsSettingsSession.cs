@@ -35,6 +35,7 @@ internal sealed class OptionsSettingsSession
     private readonly GraphicsManager _graphicsManager;
     private readonly AudioManager _audioManager;
     private readonly InputManager _inputManager;
+    private UserSettings _draft;
 
     private readonly List<Vector2Int> _resolutions = new List<Vector2Int>();
     private int _resolutionIndex;
@@ -73,14 +74,14 @@ internal sealed class OptionsSettingsSession
 
     internal bool IsDirty { get; private set; }
 
-    internal UserVideoSettings Video => _userSettings.Settings.Video;
+    internal UserVideoSettings Video => _draft.Video;
 
-    internal UserGameplaySettings Gameplay => _userSettings.Settings.Gameplay;
+    internal UserGameplaySettings Gameplay => _draft.Gameplay;
 
-    internal UserInterfaceSettings UserInterface => _userSettings.Settings.UserInterface;
+    internal UserInterfaceSettings UserInterface => _draft.UserInterface;
 
-    internal UserAudioSettings Audio => _userSettings.Settings.Audio;
-    internal UserInputSettings Input => _userSettings.Settings.Input;
+    internal UserAudioSettings Audio => _draft.Audio;
+    internal UserInputSettings Input => _draft.Input;
     private (float Pan, float Orbit, float Boost, float Zoom) CameraSpeeds =>
         (
             Input.TacticalPanSpeed,
@@ -91,7 +92,7 @@ internal sealed class OptionsSettingsSession
     private (bool OrbitX, bool OrbitY, bool Zoom) TacticalCameraInversion =>
         (Input.TacticalInvertOrbitX, Input.TacticalInvertOrbitY, Input.TacticalInvertZoom);
 
-    internal UserAnalyticsSettings Analytics => _userSettings.Settings.Analytics;
+    internal UserAnalyticsSettings Analytics => _draft.Analytics;
 
     internal string ResolutionLabel => $"{Video.ResolutionWidth} x {Video.ResolutionHeight}";
 
@@ -118,6 +119,7 @@ internal sealed class OptionsSettingsSession
         _graphicsManager = graphicsManager;
         _audioManager = audioManager ?? throw new ArgumentNullException(nameof(audioManager));
         _inputManager = inputManager ?? throw new ArgumentNullException(nameof(inputManager));
+        ResetDraftFromActiveSettings();
     }
 
     /// <summary>
@@ -125,6 +127,7 @@ internal sealed class OptionsSettingsSession
     /// </summary>
     internal void Begin()
     {
+        ResetDraftFromActiveSettings();
         RebuildResolutions();
         CaptureSnapshot();
         IsDirty = false;
@@ -135,8 +138,10 @@ internal sealed class OptionsSettingsSession
     /// </summary>
     internal void Commit()
     {
+        CommitDraftToActiveSettings();
         _userSettings.Save();
         _userSettings.Apply();
+        ResetDraftFromActiveSettings();
         RebuildResolutions();
         CaptureSnapshot();
         IsDirty = false;
@@ -147,45 +152,9 @@ internal sealed class OptionsSettingsSession
     /// </summary>
     internal void Revert()
     {
-        for (int channel = 0; channel < _snapshotVolumes.Length; channel++)
-            SetVolumeValue(channel, _snapshotVolumes[channel]);
-        (
-            Input.TacticalPanSpeed,
-            Input.TacticalOrbitSpeed,
-            Input.TacticalPanBoost,
-            Input.TacticalZoomSpeed
-        ) = _snapshotCameraSpeeds;
-        (Input.TacticalInvertOrbitX, Input.TacticalInvertOrbitY, Input.TacticalInvertZoom) =
-            _snapshotCameraInversion;
-
-        Audio.ChatSoundsEnabled = _snapshotChatSoundsEnabled;
-        Video.ResolutionWidth = _snapshotResolutionWidth;
-        Video.ResolutionHeight = _snapshotResolutionHeight;
-        Video.FullScreenMode = _snapshotFullScreenMode;
-        Video.QualityLevel = _snapshotQualityLevel;
-        Video.GraphicsPresetCustomized = _snapshotGraphicsPresetCustomized;
-        Video.AntiAliasingMode = _snapshotAntiAliasingMode;
-        Video.FrameRateLimit = _snapshotFrameRateLimit;
-        Video.VerticalSync = _snapshotVerticalSync;
-        Video.RayTracing = _snapshotRayTracing;
-        Video.AmbientOcclusion = _snapshotAmbientOcclusion;
-        Video.Bloom = _snapshotBloom;
-        Video.MotionBlur = _snapshotMotionBlur;
-        Video.HdrOutput = _snapshotHdrOutput;
-        foreach (KeyValuePair<UserTacticalOption, bool> entry in _snapshotTactical)
-            Video.SetEnabled(entry.Key, entry.Value);
-        foreach (KeyValuePair<UserGameplayOption, bool> entry in _snapshotGameplay)
-            Gameplay.SetEnabled(entry.Key, entry.Value);
-        foreach (KeyValuePair<UserInterfaceOption, bool> entry in _snapshotUserInterface)
-            UserInterface.SetEnabled(entry.Key, entry.Value);
-        UserInterface.IdleBarLocation = _snapshotIdleBarLocation;
-        Gameplay.GameLaunchSpeed = _snapshotGameLaunchSpeed;
-        Gameplay.SetAutosaveIntervalTicks(_snapshotAutosaveIntervalTicks);
-        Gameplay.SetAutosavesToKeep(_snapshotAutosavesToKeep);
-        Analytics.Consent = _snapshotAnalyticsConsent;
-
         _inputManager.LoadBindingOverrides(_snapshotBindingOverrides);
         _inputDiffersFromSnapshot = false;
+        ResetDraftFromActiveSettings();
         ApplyAllVolumes();
         RebuildResolutions();
         IsDirty = false;
@@ -572,6 +541,35 @@ internal sealed class OptionsSettingsSession
                 StringComparison.Ordinal
             );
         RefreshDirtyState();
+    }
+
+    /// <summary>
+    /// Copies the staged option categories into the active settings while preserving settings
+    /// owned by other application surfaces.
+    /// </summary>
+    private void CommitDraftToActiveSettings()
+    {
+        UserSettings active = _userSettings.Settings;
+        active.Gameplay = _draft.Gameplay;
+        active.UserInterface = _draft.UserInterface;
+        active.Audio = _draft.Audio;
+        active.Video = _draft.Video;
+        active.Input = _draft.Input;
+        active.Analytics = _draft.Analytics;
+    }
+
+    /// <summary>
+    /// Replaces the editable draft with an isolated copy of the active settings.
+    /// </summary>
+    private void ResetDraftFromActiveSettings()
+    {
+        _draft = JsonUtility.FromJson<UserSettings>(
+            JsonUtility.ToJson(
+                _userSettings.Settings
+                    ?? throw new InvalidOperationException("User settings must be loaded first.")
+            )
+        );
+        _draft.Normalize();
     }
 
     /// <summary>

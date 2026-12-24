@@ -712,6 +712,48 @@ namespace Rebellion.Tests.Content
         }
 
         [Test]
+        public void Discover_UniversalPresentation_CanLoadOnUnrelatedPackReleases()
+        {
+            string folder = Path.Combine(_root, "Mods", "interface");
+            WriteFile(
+                folder,
+                "pack.xml",
+                "<ContentPackage Type='Mod'><ID>interface</ID><DisplayName>Interface</DisplayName>"
+                    + "<Version>1.0.0</Version><ClientOnly>true</ClientOnly></ContentPackage>"
+            );
+            var icon = WriteFile(folder, "Content/Pack/icon.png", "custom");
+            WriteFile(
+                folder,
+                "Content/Pack/Factions/Other/theme.xml",
+                "<FactionThemes Inherit='true'/>"
+            );
+            foreach (var (id, version) in new[] { ("first", "1.0.0"), ("second", "2.1.0") })
+            {
+                var resolver = ContentFileResolver.Discover(_contentRoot, _packRoot, id, version);
+                resolver.ValidateClientOnlyContent(Array.Empty<string>());
+                Assert.That(resolver.ResolveFile("Pack/icon.png"), Is.EqualTo(icon));
+                Assert.That(resolver.GameplayMods, Is.Empty);
+            }
+        }
+
+        [TestCase("")]
+        [TestCase("<ClientOnly>true</ClientOnly><BasePackID>only</BasePackID>")]
+        [TestCase("<ClientOnly>true</ClientOnly><BasePackVersion>1.0.0</BasePackVersion>")]
+        public void ReadValidatedMod_MissingOrPartialGameplayRequirement_IsRejected(string scope)
+        {
+            string folder = Path.Combine(_root, "Mods", "invalid");
+            WriteFile(
+                folder,
+                "mod.xml",
+                "<ContentModDefinition><ID>invalid</ID><DisplayName>Invalid</DisplayName>"
+                    + "<Version>1.0.0</Version>"
+                    + scope
+                    + "</ContentModDefinition>"
+            );
+            Assert.Throws<InvalidDataException>(() => ContentFileResolver.ReadValidatedMod(folder));
+        }
+
+        [Test]
         public void ReadValidatedMod_ClientOnlyExtendsPack_RejectsManifest()
         {
             WriteMod(

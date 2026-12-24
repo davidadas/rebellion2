@@ -133,6 +133,12 @@ namespace Rebellion.Tactical
             {
                 TacticalCombatDamage.ApplyComponentEvent(source, change.System, change.IsRepair);
                 if (
+                    _synchronizationAuthority
+                    && change.IsRepair
+                    && !TacticalCombatDamage.CanRepairComponent(source)
+                )
+                    _checkRemainingWeapons = true;
+                if (
                     !change.IsRepair
                     && change.System == TacticalShipSystem.TractorBeam
                     && source.TractorTargetID != null
@@ -201,6 +207,7 @@ namespace Rebellion.Tactical
                 unit.CarrierID = null;
             }
             RefreshTractorContribution(unit);
+            _checkRemainingWeapons = _synchronizationAuthority;
             UnitDestroyed?.Invoke(unit);
         }
 

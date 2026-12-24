@@ -114,46 +114,7 @@ namespace Rebellion.Tests.AI.Planners
         [Test]
         public void Plan_WithCrossPlanetSabotageTeam_AddsRelocationProposal()
         {
-            GameRoot game = CreateSabotageTeamScene(
-                out Faction empire,
-                out Planet origin,
-                out Planet target
-            );
-            PlanetSector sector = origin.GetParentOfType<PlanetSector>();
-            origin.PositionX = -100;
-            target.PositionX = 100;
-            Planet remoteOrigin = AITestSceneBuilder.AddPlanet(
-                game,
-                sector,
-                "remote-origin",
-                empire.InstanceID,
-                positionX: -100
-            );
-            AITestSceneBuilder.AddPlanet(
-                game,
-                sector,
-                "assembly",
-                empire.InstanceID,
-                positionX: 90
-            );
-            AITestSceneBuilder.AddProductionFacility(
-                game,
-                target,
-                "second-yard",
-                BuildingType.TrainingFacility,
-                ManufacturingType.Troop
-            );
-            AITestSceneBuilder.RevealPlanet(game, empire, target);
-            for (int index = 0; index < 4; index++)
-            {
-                SpecialForces agent = CreateSpecialForces(
-                    "agent-" + index,
-                    empire.InstanceID,
-                    MissionTypeIDs.Sabotage
-                );
-                game.AttachNode(agent, index < 2 ? origin : remoteOrigin);
-            }
-
+            GameRoot game = CreateCrossPlanetSabotageScene(out Faction empire, out _);
             AIMissionStagingProposal[] proposals = new AIMissionPlanner()
                 .Plan(AITestSceneBuilder.CreateContext(game, empire))
                 .OfType<AIMissionStagingProposal>()
@@ -169,6 +130,51 @@ namespace Rebellion.Tests.AI.Planners
                         .Count() > 1
                 )
             );
+        }
+
+        [Test]
+        public void Plan_WithCrossPlanetSabotageTeam_ScoresEachRelocationLikeTheFullTravelCheck()
+        {
+            GameRoot game = CreateCrossPlanetSabotageScene(out Faction empire, out _);
+            AITurnContext context = AITestSceneBuilder.CreateContext(game, empire);
+            AIMissionProposalScorer scorer = new();
+
+            var relocations = new AIMissionPlanner()
+                .Plan(context)
+                .OfType<AIMissionStagingProposal>()
+                .ToArray();
+
+            Assert.IsNotEmpty(relocations);
+            foreach (var relocation in relocations)
+            {
+                Assert.IsTrue(relocation.HasScore);
+                Assert.AreEqual(scorer.Score(context, relocation), relocation.Score);
+            }
+        }
+
+        [Test]
+        public void Plan_WithEqualRelocationTravel_PrefersFirstDestinationByOrdinalId()
+        {
+            GameRoot game = CreateCrossPlanetSabotageScene(
+                out Faction empire,
+                out PlanetSector sector
+            );
+            Planet first = AITestSceneBuilder.AddPlanet(
+                game,
+                sector,
+                "a-assembly",
+                empire.InstanceID,
+                positionX: 90
+            );
+
+            var destinations = new AIMissionPlanner()
+                .Plan(AITestSceneBuilder.CreateContext(game, empire))
+                .OfType<AIMissionStagingProposal>()
+                .Select(proposal => proposal.Destination)
+                .Distinct()
+                .ToArray();
+
+            CollectionAssert.AreEqual(new[] { first }, destinations);
         }
 
         [Test]
@@ -2636,6 +2642,60 @@ namespace Rebellion.Tests.AI.Planners
                 .ToArray();
 
             CollectionAssert.AreEqual(new[] { DiplomacyMission.MissionTypeID }, missionTypeIds);
+        }
+
+        /// <summary>
+        /// Creates a divided sabotage team with two objectives and a closer departure.
+        /// </summary>
+        /// <param name="empire">The acting faction.</param>
+        /// <param name="sector">The sector containing the team and its target.</param>
+        /// <returns>The game used to compare relocation proposals.</returns>
+        private static GameRoot CreateCrossPlanetSabotageScene(
+            out Faction empire,
+            out PlanetSector sector
+        )
+        {
+            GameRoot game = CreateSabotageTeamScene(
+                out empire,
+                out Planet origin,
+                out Planet target
+            );
+            sector = origin.GetParentOfType<PlanetSector>();
+            origin.PositionX = -100;
+            target.PositionX = 100;
+            Planet remoteOrigin = AITestSceneBuilder.AddPlanet(
+                game,
+                sector,
+                "remote-origin",
+                empire.InstanceID,
+                positionX: -100
+            );
+            AITestSceneBuilder.AddPlanet(
+                game,
+                sector,
+                "assembly",
+                empire.InstanceID,
+                positionX: 90
+            );
+            AITestSceneBuilder.AddProductionFacility(
+                game,
+                target,
+                "second-yard",
+                BuildingType.TrainingFacility,
+                ManufacturingType.Troop
+            );
+            AITestSceneBuilder.RevealPlanet(game, empire, target);
+            for (int index = 0; index < 4; index++)
+            {
+                SpecialForces agent = CreateSpecialForces(
+                    "agent-" + index,
+                    empire.InstanceID,
+                    MissionTypeIDs.Sabotage
+                );
+                game.AttachNode(agent, index < 2 ? origin : remoteOrigin);
+            }
+
+            return game;
         }
 
         /// <summary>

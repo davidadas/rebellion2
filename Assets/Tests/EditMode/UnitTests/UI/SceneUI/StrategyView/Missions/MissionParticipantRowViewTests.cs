@@ -69,6 +69,22 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Missions
             System.Collections.Generic.IReadOnlyList<GameplayArtworkLayer> order
         ) => new("Participant", Color.white, null, texture, texture, order);
 
+        [Test]
+        public void SetAvailableWidth_NarrowThenRestore_PreservesThePortraitAndLabelMargins()
+        {
+            var root = (RectTransform)row.transform;
+            var label = row.GetComponentInChildren<TMPro.TMP_Text>(true).rectTransform;
+            var image = Image("EntityImage").rectTransform;
+            RectInt original = UILayout.GetSourceRect(root);
+            RectInt text = UILayout.GetSourceRect(label);
+            RectInt portrait = UILayout.GetSourceRect(image);
+            row.SetAvailableWidth(8);
+            Assert.That(root.rect.width, Is.EqualTo(8));
+            row.SetAvailableWidth(original.width);
+            Assert.That(UILayout.GetSourceRect(label), Is.EqualTo(text));
+            Assert.That(UILayout.GetSourceRect(image), Is.EqualTo(portrait));
+        }
+
         /// <summary>
         /// Finds one authored row image.
         /// </summary>

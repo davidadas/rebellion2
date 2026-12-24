@@ -195,8 +195,11 @@ namespace Rebellion.Gameplay
                 if (!stranded.Contains(recovery.Carrier))
                     continue;
 
-                RecordDestroyedFighter(result, recovery.Fighter);
-                departures.Remove(recovery.FighterInstanceID);
+                if (!recovery.DepartedIndependently)
+                {
+                    RecordDestroyedFighter(result, recovery.Fighter);
+                    departures.Remove(recovery.FighterInstanceID);
+                }
                 recovery.Carrier = null;
                 recovery.CarrierInstanceID = null;
             }
@@ -332,25 +335,27 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="result">The result receiving the loss.</param>
         /// <param name="ship">The ship unable to complete withdrawal.</param>
-        private static void RecordDestroyedShip(SpaceCombatResult result, CapitalShip ship)
+        /// <returns>The ship's revised result.</returns>
+        internal static ShipDamageResult RecordDestroyedShip(
+            SpaceCombatResult result,
+            CapitalShip ship
+        )
         {
             ShipDamageResult damage = result.ShipDamage.FirstOrDefault(candidate =>
                 candidate.Ship == ship
             );
             if (damage == null)
             {
-                result.ShipDamage.Add(
-                    new ShipDamageResult
-                    {
-                        Ship = ship,
-                        HullBefore = ship.CurrentHullStrength,
-                        HullAfter = 0,
-                    }
-                );
-                return;
+                damage = new ShipDamageResult
+                {
+                    Ship = ship,
+                    HullBefore = ship.CurrentHullStrength,
+                };
+                result.ShipDamage.Add(damage);
             }
 
             damage.HullAfter = 0;
+            return damage;
         }
 
         /// <summary>
@@ -358,25 +363,27 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="result">The result receiving the loss.</param>
         /// <param name="fighter">The fighter unable to complete withdrawal.</param>
-        private static void RecordDestroyedFighter(SpaceCombatResult result, Starfighter fighter)
+        /// <returns>The fighter's revised result.</returns>
+        internal static FighterLossResult RecordDestroyedFighter(
+            SpaceCombatResult result,
+            Starfighter fighter
+        )
         {
             FighterLossResult loss = result.FighterLosses.FirstOrDefault(candidate =>
                 candidate.Fighter == fighter
             );
             if (loss == null)
             {
-                result.FighterLosses.Add(
-                    new FighterLossResult
-                    {
-                        Fighter = fighter,
-                        SquadsBefore = fighter.CurrentSquadronSize,
-                        SquadsAfter = 0,
-                    }
-                );
-                return;
+                loss = new FighterLossResult
+                {
+                    Fighter = fighter,
+                    SquadsBefore = fighter.CurrentSquadronSize,
+                };
+                result.FighterLosses.Add(loss);
             }
 
             loss.SquadsAfter = 0;
+            return loss;
         }
     }
 }

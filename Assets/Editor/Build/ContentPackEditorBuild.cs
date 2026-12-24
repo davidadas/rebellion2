@@ -10,7 +10,7 @@ using UnityEngine;
 public static class ContentPackEditorBuild
 {
     private const string _editorProductName = "Rebellion 2 Content Pack Editor";
-    private const string _editorIconPath = "Assets/GameIcon/rebellion2_editor_icon.png";
+    private const string _editorIconPath = "Assets/Art/Branding/rebellion2_editor_icon.png";
     private const string _editorScriptingDefine = "REBELLION_CONTENT_PACK_EDITOR";
     private const string _buildPlayerPathArgument = "-buildPlayerPath";
 
@@ -145,31 +145,12 @@ public static class ContentPackEditorBuild
             NamedBuildTarget.Standalone
         );
         bool originalResizableWindow = PlayerSettings.resizableWindow;
+        bool originalRunInBackground = PlayerSettings.runInBackground;
         FullScreenMode originalFullScreenMode = PlayerSettings.fullScreenMode;
         int originalScreenWidth = PlayerSettings.defaultScreenWidth;
         int originalScreenHeight = PlayerSettings.defaultScreenHeight;
-        Texture2D[] originalIcons = PlayerSettings.GetIcons(
-            NamedBuildTarget.Standalone,
-            IconKind.Any
-        );
-        Texture2D[] originalDefaultIcons = PlayerSettings.GetIcons(
-            NamedBuildTarget.Unknown,
-            IconKind.Any
-        );
         try
         {
-            Texture2D icon =
-                AssetDatabase.LoadAssetAtPath<Texture2D>(_editorIconPath)
-                ?? throw new FileNotFoundException(
-                    "Content editor icon not found.",
-                    _editorIconPath
-                );
-            PlayerSettings.SetIcons(NamedBuildTarget.Unknown, new[] { icon }, IconKind.Any);
-            PlayerSettings.SetIcons(
-                NamedBuildTarget.Standalone,
-                Array.Empty<Texture2D>(),
-                IconKind.Any
-            );
             ConfigureNativeDialogPlugins(true);
             PlayerSettings.productName = _editorProductName;
             PlayerSettings.SetApplicationIdentifier(
@@ -177,13 +158,15 @@ public static class ContentPackEditorBuild
                 originalIdentifier + ".editor"
             );
             PlayerSettings.resizableWindow = true;
+            PlayerSettings.runInBackground = true;
             PlayerSettings.fullScreenMode = FullScreenMode.Windowed;
             PlayerSettings.defaultScreenWidth = 1280;
             PlayerSettings.defaultScreenHeight = 720;
-            string builtPath = StandalonePlayerBuild.BuildGeneratedPlayer(
+            string builtPath = StandalonePlayerBuild.BuildBrandedPlayer(
                 target,
                 outputPath,
                 enableDiagnostics,
+                _editorIconPath,
                 new[] { ContentPackEditorPrefabBuilder.ScenePath },
                 new[] { _editorScriptingDefine }
             );
@@ -196,8 +179,6 @@ public static class ContentPackEditorBuild
         }
         finally
         {
-            PlayerSettings.SetIcons(NamedBuildTarget.Unknown, originalDefaultIcons, IconKind.Any);
-            PlayerSettings.SetIcons(NamedBuildTarget.Standalone, originalIcons, IconKind.Any);
             ConfigureNativeDialogPlugins(false);
             PlayerSettings.productName = originalProductName;
             PlayerSettings.SetApplicationIdentifier(
@@ -205,6 +186,7 @@ public static class ContentPackEditorBuild
                 originalIdentifier
             );
             PlayerSettings.resizableWindow = originalResizableWindow;
+            PlayerSettings.runInBackground = originalRunInBackground;
             PlayerSettings.fullScreenMode = originalFullScreenMode;
             PlayerSettings.defaultScreenWidth = originalScreenWidth;
             PlayerSettings.defaultScreenHeight = originalScreenHeight;

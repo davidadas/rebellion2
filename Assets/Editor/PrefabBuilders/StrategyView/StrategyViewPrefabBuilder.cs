@@ -3351,19 +3351,21 @@ public static class StrategyViewPrefabBuilder
         SetSourceRect(dropdown, 36, 176, 197, 114);
         Image dropdownFill = CreateImage("DropdownFrameFillImage", dropdown);
         dropdownFill.color = new Color32(12, 15, 18, 255);
-        SetSourceRect(dropdownFill.rectTransform, 1, 1, 195, 112);
+        UILayout.SetStretch(dropdownFill.rectTransform);
+        dropdownFill.rectTransform.offsetMin = Vector2.one;
+        dropdownFill.rectTransform.offsetMax = -Vector2.one;
         Image dropdownTop = CreateImage("DropdownFrameTopImage", dropdown);
         dropdownTop.color = Color.white;
-        SetSourceRect(dropdownTop.rectTransform, 0, 0, 197, 1);
+        UILayout.SetTopStretchRect(dropdownTop.rectTransform, 0, 0, 0, 1);
         Image dropdownBottom = CreateImage("DropdownFrameBottomImage", dropdown);
         dropdownBottom.color = Color.white;
-        SetSourceRect(dropdownBottom.rectTransform, 0, 113, 197, 1);
+        UILayout.SetBottomStretchRect(dropdownBottom.rectTransform, 0, 0, 0, 1);
         Image dropdownLeft = CreateImage("DropdownFrameLeftImage", dropdown);
         dropdownLeft.color = Color.white;
-        SetSourceRect(dropdownLeft.rectTransform, 0, 0, 1, 114);
+        UILayout.SetLeftStretchRect(dropdownLeft.rectTransform, 0, 0, 0, 1);
         Image dropdownRight = CreateImage("DropdownFrameRightImage", dropdown);
         dropdownRight.color = Color.white;
-        SetSourceRect(dropdownRight.rectTransform, 196, 0, 1, 114);
+        UILayout.SetRightStretchRect(dropdownRight.rectTransform, 0, 0, 0, 1);
 
         string[] dropdownBackgroundNames =
         {
@@ -3379,7 +3381,11 @@ public static class StrategyViewPrefabBuilder
                 0,
                 i * 61
             );
-            SetSourceRect(dropdownBackground.rectTransform, 0, i * 61, 197, i == 0 ? 61 : 53);
+            RectTransform panel = dropdownBackground.rectTransform;
+            const float split = 53f / 114f;
+            panel.anchorMin = new Vector2(0, i == 0 ? split : 0);
+            panel.anchorMax = new Vector2(1, i == 0 ? 1 : split);
+            panel.offsetMin = panel.offsetMax = Vector2.zero;
         }
 
         ScrollAreaView dropdownScrollArea = CreateScrollAreaView(
@@ -3549,6 +3555,7 @@ public static class StrategyViewPrefabBuilder
         AssignReference(view, "selectedMissionNameTextField", selectedMissionName);
         AssignReference(view, "selectedMissionOddsOverlay", selectedMissionOddsOverlay);
         AssignReference(view, "missionOddsCheckbox", missionOddsCheckbox);
+        AssignReference(view, "targetLabelTextField", targetLabel);
         AssignReference(view, "targetPreviewImage", targetPreview);
         AssignReference(view, "targetPreviewNameTextField", targetPreviewName);
         AssignReference(view, "dropdownRoot", dropdown);
@@ -8058,16 +8065,15 @@ public static class StrategyViewPrefabBuilder
         bool includeWindowControls = false
     )
     {
-        PlanetSectorPlanetView template = CreatePlanetSectorPlanetObject()
-            .GetComponent<PlanetSectorPlanetView>();
-        GameObject window = CreatePlanetSectorWindowObject("SectorPreview", template);
+        PlanetSectorPlanetView planetPrefab = LoadPrefabComponent<PlanetSectorPlanetView>(
+            _planetSectorPlanetPrefabPath
+        );
+        GameObject window = CreatePlanetSectorWindowObject("SectorPreview", planetPrefab);
         window.transform.SetParent(parent, false);
         InterfaceLayerPrefabBuilder.BindChildren(
             window.transform,
             Path.GetFileNameWithoutExtension(_planetSectorWindowPrefabPath)
         );
-        template.transform.SetParent(window.transform, false);
-        template.gameObject.SetActive(false);
         Object.DestroyImmediate(window.GetComponent<UIWindow>());
         if (!includeWindowControls)
         {
@@ -8097,7 +8103,9 @@ public static class StrategyViewPrefabBuilder
             _planetWindowWidth,
             _planetWindowHeight
         );
-        CreateBlackWindowUnderlay(shell.transform, _planetWindowWidth, _planetWindowHeight);
+        RawImage backdrop = shell.AddComponent<RawImage>();
+        backdrop.color = Color.black;
+        backdrop.raycastTarget = false;
         (RawImage _, TextMeshProUGUI caption) = CreatePlanetWindowHeader(
             shell.GetComponent<UIWindow>(),
             _planetWindowWidth,
@@ -8607,7 +8615,10 @@ public static class StrategyViewPrefabBuilder
 
         AssignReference(view, "sectorNameTextField", sectorNameTextField);
         AssignReference(view, "planetsRoot", planets.GetComponent<RectTransform>());
-        AssignReference(view, "planetPrefab", planetPrefab);
+        GameObject template = (GameObject)
+            PrefabUtility.InstantiatePrefab(planetPrefab.gameObject, window.transform);
+        template.SetActive(false);
+        AssignReference(view, "planetPrefab", template.GetComponent<PlanetSectorPlanetView>());
         AssignFloat(view, "sectorCoordinateRange", _sectorCoordinateRange);
         AssignFloat(view, "sectorCoordinateScaleX", _sectorCoordinateScaleX);
         AssignFloat(view, "sectorCoordinateScaleY", _sectorCoordinateScaleY);

@@ -204,28 +204,39 @@ namespace Rebellion.AI
                     .Select(proposal => proposal.Mission.InstanceID)
                     .ToHashSet(StringComparer.Ordinal)
                 ?? new HashSet<string>(StringComparer.Ordinal);
-            var missions = _assessment
-                .ActiveMissions.Where(mission =>
-                    mission.ConfigKey == MissionTypeIDs.Diplomacy
-                    && !aborted.Contains(mission.InstanceID)
+            List<(
+                Planet Planet,
+                string OwnerId,
+                double Success,
+                double Transit,
+                double Execution
+            )> missions = new();
+            foreach (Mission mission in _assessment.ActiveMissions)
+            {
+                if (
+                    mission.ConfigKey != MissionTypeIDs.Diplomacy
+                    || aborted.Contains(mission.InstanceID)
                 )
-                .Select(mission =>
-                {
-                    IReadOnlyList<IMissionParticipant> participants = mission.GetMainParticipants();
-                    return (
-                        Planet: _assessment.GetKnownPlanet(mission.LocationInstanceID),
-                        OwnerId: mission.GetOwnerInstanceID(),
-                        Success: mission.GetObjectiveSuccessProbability(participants, _game),
-                        Transit: (double)
-                            participants
-                                .Select(participant => participant.Movement?.TicksRemaining() ?? 0)
-                                .DefaultIfEmpty()
-                                .Max(),
-                        Execution: (double)
-                            Math.Max(0, mission.MaxProgress - mission.CurrentProgress)
-                    );
-                })
-                .ToList();
+                    continue;
+                Planet planet = _assessment.GetKnownPlanet(mission.LocationInstanceID);
+                if (planet == null)
+                    continue;
+
+                IReadOnlyList<IMissionParticipant> participants = mission.GetMainParticipants();
+                missions.Add(
+                    (
+                        planet,
+                        mission.GetOwnerInstanceID(),
+                        mission.GetObjectiveSuccessProbability(participants, _game, planet),
+                        participants.Count == 0
+                            ? 0
+                            : participants.Max(participant =>
+                                participant.Movement?.TicksRemaining() ?? 0
+                            ),
+                        Math.Max(0, mission.MaxProgress - mission.CurrentProgress)
+                    )
+                );
+            }
             if (context != null)
                 foreach (
                     AIMissionProposal proposal in context
@@ -1050,26 +1061,35 @@ namespace Rebellion.AI
         /// </summary>
         /// <param name="destination">A planet identifying the sector to develop.</param>
         /// <param name="selectedBuildings">Additional facilities reserved during this selection pass.</param>
+        /// <param name="sectorCandidates">Eligible colonized planets in the destination's sector, if already indexed.</param>
         /// <returns>The next facility category and the fraction of the paired hubs already covered.</returns>
         internal (BuildingType NextType, double Completion) GetInfrastructureDevelopmentStep(
             Planet destination,
-            IReadOnlyDictionary<string, Dictionary<BuildingType, int>> selectedBuildings
+            IReadOnlyDictionary<string, Dictionary<BuildingType, int>> selectedBuildings,
+            IReadOnlyList<Planet> sectorCandidates = null
         )
         {
             if (destination == null)
                 return default;
 
-            string sectorId = _assessment.GetPlanetSystemId(destination);
-            List<Planet> planets = _assessment
-                .OwnedPlanets.Where(planet => _assessment.GetPlanetSystemId(planet) == sectorId)
-                .ToList();
+            if (sectorCandidates == null)
+            {
+                string sectorId = _assessment.GetPlanetSystemId(destination);
+                sectorCandidates = _assessment
+                    .OwnedPlanets.Where(planet =>
+                        _assessment.GetPlanetSystemId(planet) == sectorId
+                        && !planet.IsDestroyed
+                        && planet.IsColonized
+                    )
+                    .ToList();
+            }
             var construction = GetPrimaryInfrastructureProgress(
-                planets,
+                sectorCandidates,
                 BuildingType.ConstructionFacility,
                 selectedBuildings
             );
             var shipyards = GetPrimaryInfrastructureProgress(
-                planets,
+                sectorCandidates,
                 BuildingType.Shipyard,
                 selectedBuildings
             );
@@ -1098,20 +1118,17 @@ namespace Rebellion.AI
         /// <summary>
         /// Measures the strongest feasible primary hub, including queued and selected facilities.
         /// </summary>
-        /// <param name="planets">Owned planets in one sector.</param>
+        /// <param name="candidates">Owned, colonized planets in one sector.</param>
         /// <param name="buildingType">The industrial category to measure.</param>
         /// <param name="selectedBuildings">Additional facilities reserved during this selection pass.</param>
         /// <returns>The committed count and achievable primary target.</returns>
         private (int Committed, int Target) GetPrimaryInfrastructureProgress(
-            IEnumerable<Planet> planets,
+            IReadOnlyList<Planet> candidates,
             BuildingType buildingType,
             IReadOnlyDictionary<string, Dictionary<BuildingType, int>> selectedBuildings
         )
         {
             int preferred = GetInfrastructureHubTargets(buildingType).FirstOrDefault();
-            List<Planet> candidates = planets
-                .Where(planet => !planet.IsDestroyed && planet.IsColonized)
-                .ToList();
             bool hasAllocation = candidates.Any(planet =>
                 GetAllocatedInfrastructureTarget(planet, buildingType) > 0
             );
@@ -1686,13 +1703,14 @@ namespace Rebellion.AI
         /// </summary>
         /// <param name="fleet">Candidate defense fleet.</param>
         /// <param name="planet">Planet to defend.</param>
+        /// <param name="departingStrength">The ready combat value when ships must stay behind.</param>
         /// <returns>True when the fleet is sufficient.</returns>
-        public bool CanDefend(Fleet fleet, Planet planet)
+        public bool CanDefend(Fleet fleet, Planet planet, int? departingStrength = null)
         {
             int required = GetDefenseStrength(planet);
             return required > 0
-                && fleet?.HasOperationalCapitalShips() == true
-                && _assessment.GetReadyFleetCombatValue(fleet) >= required;
+                && (departingStrength.HasValue || fleet?.HasOperationalCapitalShips() == true)
+                && (departingStrength ?? _assessment.GetReadyFleetCombatValue(fleet)) >= required;
         }
 
         /// <summary>
@@ -1954,14 +1972,59 @@ namespace Rebellion.AI
         /// </summary>
         /// <param name="fleet">The fleet.</param>
         /// <returns>True when the fleet depart condition is met; otherwise false.</returns>
-        public bool CanFleetDepart(Fleet fleet)
-        {
-            if (
-                fleet != null
-                && !MovementQueries.CanFleetTravel(fleet, requireWorkingHyperdrive: false)
-            )
-                return false;
+        public bool CanFleetDepart(Fleet fleet) =>
+            (
+                fleet == null
+                || MovementQueries.CanFleetTravel(fleet, requireWorkingHyperdrive: false)
+            ) && CanLeaveLocalDefense(fleet);
 
+        /// <summary>
+        /// Checks departure eligibility for orders that can detach damaged ships before moving.
+        /// </summary>
+        /// <param name="fleet">The owned fleet being assigned or advanced.</param>
+        /// <param name="context">The current turn's cached departure projections.</param>
+        /// <returns>True when the assessed mobile force may leave under this turn's defense allocation.</returns>
+        internal bool CanPrepareFleetDeparture(Fleet fleet, AITurnContext context) =>
+            _assessment.CanPlanFleetDeparture(fleet) && CanLeaveLocalDefense(fleet, context);
+
+        /// <summary>
+        /// Revalidates defenses changed by maintenance recovery before a remote fleet move.
+        /// </summary>
+        /// <param name="context">The current faction turn.</param>
+        /// <param name="fleet">The departing fleet.</param>
+        /// <param name="destination">Its destination planet.</param>
+        /// <returns>True when the departure preserves the local defense requirement.</returns>
+        internal bool CanLeaveRetirementDefense(
+            AITurnContext context,
+            Fleet fleet,
+            Planet destination
+        )
+        {
+            if (context.SelectionState?.HasOrbitalRetirements != true)
+                return true;
+
+            Planet origin = fleet.GetParentOfType<Planet>();
+            if (
+                origin?.InstanceID == destination?.InstanceID
+                || !context.SelectionState.HasOrbitalRetirement(origin)
+            )
+                return true;
+
+            int remaining = _assessment.GetLiveOrbitalDefenseStrength(origin, fleet);
+            int required = GetDefenseStrength(origin);
+            return remaining >= required
+                || (context.GetSplitDeparture(fleet, refresh: true)?.GetRemainingCombatValue() ?? 0)
+                    >= required - remaining;
+        }
+
+        /// <summary>
+        /// Checks whether committing the fleet would violate the origin's defense allocation.
+        /// </summary>
+        /// <param name="fleet">The fleet being considered for departure.</param>
+        /// <param name="context">The turn context when this order can split the fleet.</param>
+        /// <returns>True when the remaining defense meets the commitment.</returns>
+        public bool CanLeaveLocalDefense(Fleet fleet, AITurnContext context = null)
+        {
             Planet planet = _assessment?.GetFleetPlanet(fleet);
             if (!_assessment.IsOwnedPlanet(planet))
                 return true;
@@ -1977,7 +2040,13 @@ namespace Rebellion.AI
                 .GetFriendlyFleets(planet)
                 .Where(candidate => candidate != fleet && candidate.Movement == null)
                 .Sum(_assessment.GetFleetCombatValue);
-            return remainingStrength >= commitment.RequiredStrength;
+            if (remainingStrength >= commitment.RequiredStrength)
+                return true;
+
+            AIFleetDeparture departure = context?.GetSplitDeparture(fleet);
+            return departure != null
+                && departure.GetRemainingCombatValue()
+                    >= commitment.RequiredStrength - remainingStrength;
         }
 
         /// <summary>

@@ -184,15 +184,16 @@ namespace Rebellion.Game.ShipComponents
         /// Gets the hull's forward speed while an installed engine can run.
         /// </summary>
         /// <param name="forwardSpeed">The hull's authored forward speed.</param>
+        /// <param name="useCurrentHealth">Whether damage can reduce the installed movement rating.</param>
         /// <returns>The current forward sublight rating.</returns>
-        internal float GetSublightSpeed(float forwardSpeed)
+        internal float GetSublightSpeed(float forwardSpeed, bool useCurrentHealth = true)
         {
             bool hasEngine = false;
             foreach (ShipComponent component in Items)
             {
                 if (component is not SublightEngine engine)
                     continue;
-                if (engine.IsOperational)
+                if ((useCurrentHealth ? engine.CurrentHealth ?? engine.Health : engine.Health) > 0)
                     return forwardSpeed;
                 hasEngine = true;
             }
