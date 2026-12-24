@@ -80,6 +80,68 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
+        /// Finds a stationary ship that can take on officers of the specified faction.
+        /// </summary>
+        /// <param name="planet">The system being searched.</param>
+        /// <param name="ownerID">The survivors' faction.</param>
+        /// <returns>The first available ship, or null if none can receive the officers.</returns>
+        internal static CapitalShip FindRecoveryShip(Planet planet, string ownerID)
+        {
+            foreach (Fleet fleet in planet.DirectOrbitalFleets)
+            {
+                if (!fleet.IsActive() || fleet.OwnerInstanceID != ownerID || fleet.Movement != null)
+                    continue;
+
+                foreach (CapitalShip ship in fleet.GetChildren<CapitalShip>())
+                {
+                    if (
+                        ship.OwnerInstanceID == ownerID
+                        && ship.ManufacturingStatus == ManufacturingStatus.Complete
+                        && ship.Movement == null
+                    )
+                        return ship;
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// Searches for an open friendly world, then a fleet, then a blockaded friendly world.
+        /// Distance orders the candidates within each group.
+        /// </summary>
+        /// <param name="ownerID">The survivors' faction.</param>
+        /// <param name="origin">The system where their ship was lost.</param>
+        /// <param name="planets">The live systems shared by the recovery parties.</param>
+        /// <returns>A receiving world or ship, or null when no route exists.</returns>
+        internal ContainerNode FindRemoteOfficerRecovery(
+            string ownerID,
+            Planet origin,
+            IReadOnlyList<Planet> planets
+        )
+        {
+            Planet blockaded = null;
+            CapitalShip pickup = null;
+            foreach (
+                Planet planet in planets
+                    .Where(planet => planet != origin)
+                    .OrderBy(planet => (int)planet.GetRawDistanceTo(origin))
+            )
+            {
+                if (!planet.IsDestroyed && planet.OwnerInstanceID == ownerID)
+                {
+                    if (!BlockadeQueries.IsBlockadedFor(_game, planet, ownerID))
+                        return planet;
+                    blockaded ??= planet;
+                }
+
+                pickup ??= FindRecoveryShip(planet, ownerID);
+            }
+
+            return (ContainerNode)pickup ?? blockaded;
+        }
+
+        /// <summary>
         /// Determines whether an owner-controlled fleet or capital-ship selection can accept one
         /// complete waypoint route without changing game state.
         /// </summary>
@@ -2302,20 +2364,29 @@ namespace Rebellion.Gameplay
                     nameof(participants)
                 );
 
+            bool ground = location != PersonnelMovementEncounterLocation.Orbit;
+            List<Fleet> fleets =
+                location != PersonnelMovementEncounterLocation.Surface
+                && !HasPersonnelDetectionBlocker(ownerInstanceId, planet)
+                    ? GetHostileStationaryFleets(ownerInstanceId, planet)
+                    : null;
             List<ISceneNode> detectors = new();
-            if (location == PersonnelMovementEncounterLocation.Surface)
+            if (ground)
             {
+                if (fleets?.Count > 0)
+                    AddEligiblePersonnelDetectors(
+                        ownerInstanceId,
+                        planet.GetChildren<Starfighter>(),
+                        detectors
+                    );
                 AddEligiblePersonnelDetectors(
                     ownerInstanceId,
                     planet.GetChildren<Regiment>(),
                     detectors
                 );
             }
-            else if (!HasPersonnelDetectionBlocker(ownerInstanceId, planet))
-            {
-                List<Fleet> hostileFleets = GetHostileStationaryFleets(ownerInstanceId, planet);
-                detectors = GetPersonnelDetectors(ownerInstanceId, hostileFleets);
-            }
+            if (fleets?.Count > 0)
+                AddFleetPersonnelDetectors(ownerInstanceId, fleets, ground, detectors);
             IReadOnlyList<IMissionParticipant> team =
                 leader == null ? participants : new[] { leader };
             List<PersonnelMovementDetectorOdds> odds = detectors.ConvertAll(detector =>
@@ -2335,20 +2406,19 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Returns hostile units eligible to detect personnel in one system.
+        /// Adds eligible defenders aboard each ship in encounter order.
         /// </summary>
-        /// <param name="ownerInstanceId">The traveling personnel's faction identifier.</param>
-        /// <param name="hostileFleets">The stationary hostile fleets at the planet.</param>
-        /// <returns>The eligible detectors in scene traversal order.</returns>
-        private static List<ISceneNode> GetPersonnelDetectors(
+        /// <param name="ownerInstanceId">The faction moving through the system.</param>
+        /// <param name="hostileFleets">Stationary enemy fleets above the planet.</param>
+        /// <param name="includeRegiments">Whether the search also includes troops.</param>
+        /// <param name="detectors">The ordered list of defenders.</param>
+        private static void AddFleetPersonnelDetectors(
             string ownerInstanceId,
-            IReadOnlyList<Fleet> hostileFleets
+            IReadOnlyList<Fleet> hostileFleets,
+            bool includeRegiments,
+            List<ISceneNode> detectors
         )
         {
-            List<ISceneNode> detectors = new List<ISceneNode>();
-            if (hostileFleets.Count == 0)
-                return detectors;
-
             foreach (Fleet fleet in hostileFleets)
             {
                 foreach (CapitalShip capitalShip in fleet.GetChildren<CapitalShip>())
@@ -2360,10 +2430,14 @@ namespace Rebellion.Gameplay
                         capitalShip.GetChildren<Starfighter>(),
                         detectors
                     );
+                    if (includeRegiments)
+                        AddEligiblePersonnelDetectors(
+                            ownerInstanceId,
+                            capitalShip.GetChildren<Regiment>(),
+                            detectors
+                        );
                 }
             }
-
-            return detectors;
         }
 
         /// <summary>
@@ -2432,22 +2506,31 @@ namespace Rebellion.Gameplay
             PersonnelMovementEncounterLocation location
         )
         {
-            bool ground = location == PersonnelMovementEncounterLocation.Surface;
+            List<Officer> defenders =
+                location != PersonnelMovementEncounterLocation.Orbit
+                    ? MissionForceEncounterScope.GetDefenders(
+                        _game.RegisteredOfficers,
+                        _game.Config.Jedi,
+                        ownerInstanceID,
+                        planet,
+                        true
+                    )
+                    : new();
             if (
-                !ground
-                && (
-                    HasPersonnelDetectionBlocker(ownerInstanceID, planet)
-                    || GetHostileStationaryFleets(ownerInstanceID, planet).Count == 0
-                )
+                location != PersonnelMovementEncounterLocation.Surface
+                && !HasPersonnelDetectionBlocker(ownerInstanceID, planet)
+                && GetHostileStationaryFleets(ownerInstanceID, planet).Count != 0
             )
-                return Array.Empty<Officer>();
-            return MissionForceEncounterScope.GetDefenders(
-                _game.RegisteredOfficers,
-                _game.Config.Jedi,
-                ownerInstanceID,
-                planet,
-                ground
-            );
+                defenders.AddRange(
+                    MissionForceEncounterScope.GetDefenders(
+                        _game.RegisteredOfficers,
+                        _game.Config.Jedi,
+                        ownerInstanceID,
+                        planet,
+                        false
+                    )
+                );
+            return defenders;
         }
 
         /// <summary>
@@ -2469,7 +2552,7 @@ namespace Rebellion.Gameplay
                 config
             );
             return LookupProbability(
-                detector.Detector is Regiment ? config.PlanetaryDecoy : config.FleetDecoy,
+                detector.Detector.GetParent() is Planet ? config.PlanetaryDecoy : config.FleetDecoy,
                 score
             );
         }

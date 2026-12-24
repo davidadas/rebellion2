@@ -83,32 +83,34 @@ namespace Rebellion.Gameplay
                 _game.RestoreShipSurvivor(officer, origin);
 
             Officer leader = SelectRecoveryLeader(party);
-            ResolveRecoveryEncounter(
-                party,
-                leader,
-                origin,
-                PersonnelMovementEncounterLocation.Orbit,
-                results
-            );
+            // Survivors boarding locally are still on the planet during the orbital pass.
+            var contact = travels
+                ? ResolveRecoveryEncounter(
+                    party,
+                    leader,
+                    origin,
+                    PersonnelMovementEncounterLocation.Orbit,
+                    results
+                )
+                : RecoveryContact.None;
             party.RemoveAll(officer =>
                 !CanFaceRecoveryEncounter(officer) || officer.GetParent() != origin
             );
             if (party.Count == 0)
                 return;
 
-            if (
-                !string.IsNullOrEmpty(origin.OwnerInstanceID)
-                && origin.OwnerInstanceID != leader.OwnerInstanceID
-            )
+            if (contact != RecoveryContact.Resolved && party.Contains(leader))
             {
-                if (!party.Contains(leader))
-                    leader = SelectRecoveryLeader(party);
                 ResolveRecoveryEncounter(
                     party,
                     leader,
                     origin,
-                    PersonnelMovementEncounterLocation.Surface,
-                    results
+                    !string.IsNullOrEmpty(origin.OwnerInstanceID)
+                    && origin.OwnerInstanceID != leader.OwnerInstanceID
+                        ? PersonnelMovementEncounterLocation.SurfaceAndOrbit
+                        : PersonnelMovementEncounterLocation.Orbit,
+                    results,
+                    contact == RecoveryContact.Detected
                 );
                 party.RemoveAll(officer =>
                     !CanFaceRecoveryEncounter(officer) || officer.GetParent() != origin
@@ -192,12 +194,15 @@ namespace Rebellion.Gameplay
         /// <param name="planet">The encounter system.</param>
         /// <param name="location">The orbital or surface checkpoint.</param>
         /// <param name="results">The collection receiving duel, injury and capture results.</param>
-        private void ResolveRecoveryEncounter(
+        /// <param name="alreadyDetected">Whether the first pass exposed the party leader.</param>
+        /// <returns>The leader's contact state at the end of the pass.</returns>
+        private RecoveryContact ResolveRecoveryEncounter(
             IReadOnlyList<Officer> party,
             Officer leader,
             Planet planet,
             PersonnelMovementEncounterLocation location,
-            ICollection<GameResult> results
+            ICollection<GameResult> results,
+            bool alreadyDetected = false
         )
         {
             var opponents = GetRecoveryOpponents(party, planet, location);
@@ -205,20 +210,26 @@ namespace Rebellion.Gameplay
                 ResolveRecoveryDuel(pair.Participant, pair.Defender, results);
 
             if (!CanFaceRecoveryEncounter(leader))
-                return;
+                return RecoveryContact.Resolved;
             Officer opponent = opponents
                 .FirstOrDefault(pair => pair.Participant == leader)
                 .Defender;
             if (opponent != null)
             {
                 ResolveRecoveryDuel(leader, opponent, results);
-                return;
+                return RecoveryContact.Resolved;
             }
 
             // A duel can remove the officer commanding a detector.
             var encounter = _queries.GetPersonnelEncounterOdds(party, planet, location, leader);
             if (encounter.Detectors.Count == 0)
-                return;
+                return RecoveryContact.None;
+            if (alreadyDetected)
+            {
+                ResolveRecoveryContact(leader, encounter.Detectors, planet, results);
+                return RecoveryContact.Resolved;
+            }
+
             var decoys = party
                 .Where(officer =>
                     officer != leader
@@ -227,14 +238,27 @@ namespace Rebellion.Gameplay
                 )
                 .ToList();
             List<PersonnelMovementDetectorOdds> detectors = encounter.Detectors.ToList();
-            foreach (
-                var detector in encounter.Detectors.OrderBy(candidate =>
-                    candidate.Detector is Starfighter
-                )
-            )
+            IEnumerable<PersonnelMovementDetectorOdds> attempts = encounter.Detectors;
+            if (location == PersonnelMovementEncounterLocation.SurfaceAndOrbit)
+            {
+                // A mixed search visits all defenders before revisiting undiverted ships and fighters.
+                attempts = attempts.Concat(
+                    encounter
+                        .Detectors.Where(candidate =>
+                            candidate.Detector is CapitalShip or Starfighter
+                        )
+                        .OrderBy(candidate => candidate.Detector is Starfighter)
+                );
+            }
+            else
+                attempts = attempts.OrderBy(candidate => candidate.Detector is Starfighter);
+
+            foreach (var detector in attempts)
             {
                 if (decoys.Count == 0)
                     break;
+                if (!detectors.Contains(detector))
+                    continue;
                 Officer decoy = decoys[_movementRandom.NextInt(0, decoys.Count)];
                 if (RollMovementPercent(_queries.GetRecoveryDecoyProbability(decoy, detector)))
                 {
@@ -242,17 +266,37 @@ namespace Rebellion.Gameplay
                     continue;
                 }
 
-                decoys.Remove(decoy);
                 ResolveDetectedPersonnel(decoy, detector, planet, results);
+                if (!CanFaceRecoveryEncounter(decoy))
+                    decoys.Remove(decoy);
             }
 
-            if (detectors.Any(detector => RollMovementPercent(detector.DetectionProbability)))
-                ResolveDetectedPersonnel(
-                    leader,
-                    detectors[_movementRandom.NextInt(0, detectors.Count)],
-                    planet,
-                    results
-                );
+            if (!detectors.Any(detector => RollMovementPercent(detector.DetectionProbability)))
+                return RecoveryContact.None;
+            ResolveRecoveryContact(leader, detectors, planet, results);
+            return RecoveryContact.Detected;
+        }
+
+        /// <summary>
+        /// Resolves evasion against one of the available defenders after the leader is exposed.
+        /// </summary>
+        /// <param name="leader">The surviving officer facing interception.</param>
+        /// <param name="detectors">The defenders available during this pass.</param>
+        /// <param name="planet">The system where the officer was spotted.</param>
+        /// <param name="results">The collection receiving evasion and custody changes.</param>
+        private void ResolveRecoveryContact(
+            Officer leader,
+            IReadOnlyList<PersonnelMovementDetectorOdds> detectors,
+            Planet planet,
+            ICollection<GameResult> results
+        )
+        {
+            ResolveDetectedPersonnel(
+                leader,
+                detectors[_movementRandom.NextInt(0, detectors.Count)],
+                planet,
+                results
+            );
         }
 
         /// <summary>
@@ -321,6 +365,13 @@ namespace Rebellion.Gameplay
                 )
                     traveler.Movement ??= arrival;
             }
+        }
+
+        private enum RecoveryContact
+        {
+            None,
+            Detected,
+            Resolved,
         }
     }
 }

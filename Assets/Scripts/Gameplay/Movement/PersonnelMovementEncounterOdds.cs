@@ -12,6 +12,7 @@ namespace Rebellion.Gameplay
     {
         Surface,
         Orbit,
+        SurfaceAndOrbit,
     }
 
     /// <summary>
