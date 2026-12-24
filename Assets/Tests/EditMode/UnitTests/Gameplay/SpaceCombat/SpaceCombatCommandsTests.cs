@@ -7854,6 +7854,7 @@ namespace Rebellion.Tests.Gameplay
                 Fleet fleet = CreateFleet(game, "local-fleet", defender, combat, 1, 600, 0);
                 localShip = fleet.GetChildren<CapitalShip>().Single();
                 localShip.TypeID = "ALCS008";
+                localShip.SublightSpeed = 4;
                 localShip.StarfighterCapacity = localBays.Value;
             }
             SpaceCombatCommands manager = CreateTacticalCommands(game, (uint)seed);
