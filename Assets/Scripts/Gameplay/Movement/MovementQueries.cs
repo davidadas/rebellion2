@@ -1164,15 +1164,15 @@ namespace Rebellion.Gameplay
         /// <returns>The first valid destination, or null when none exists.</returns>
         internal ContainerNode FindFighterDiversion(Starfighter fighter, Planet destinationPlanet)
         {
-            ContainerNode currentDestination = FindFighterDestinationInContext(
-                fighter,
-                fighter.GetParent() as ContainerNode
-            );
+            ContainerNode assigned = fighter.GetParent() as ContainerNode;
+            ContainerNode currentDestination = FindFighterDestinationInContext(fighter, assigned);
+            if (currentDestination == null && assigned != destinationPlanet)
+                currentDestination = FindFighterDestinationInContext(fighter, destinationPlanet);
             if (currentDestination != null)
                 return currentDestination;
 
             ContainerNode previousLocation = GetPreviousLocation(fighter);
-            if (previousLocation != fighter.GetParent())
+            if (previousLocation != assigned)
             {
                 for (
                     ContainerNode context = previousLocation;

@@ -1644,6 +1644,48 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsNotNull(fighter.Movement);
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void HandleResults_InboundFighterLosesCarrier_FinishesTripAtDestinationSystem(
+            bool friendlyPlanet
+        )
+        {
+            var scene = BuildRemovedCarrierScene();
+            scene.game.Config.Movement.SameSectorMinTransitTicks = 5;
+            scene.carrier.StarfighterCapacity = 1;
+            if (friendlyPlanet)
+                scene.origin.OwnerInstanceID = "empire";
+            CapitalShip otherCarrier = AddFriendlyCarrier(scene.game, scene.origin, "other", 1);
+            ContainerNode expected = friendlyPlanet ? scene.origin : otherCarrier;
+            Starfighter fighter = EntityFactory.CreateStarfighter("fighter", "empire");
+            fighter.Hyperdrive = 1;
+            fighter.ManufacturingStatus = ManufacturingStatus.Complete;
+            scene.game.AttachNode(fighter, scene.fallback);
+            scene.movement.RequestMove(fighter, scene.carrier);
+            MovementState movement = fighter.Movement;
+            movement.Advance(movement.TransitTicks - 1, scene.origin.GetPosition());
+            scene.game.DeleteNode(scene.carrier);
+
+            scene.resultBus.Publish(
+                new GameObjectDestroyedResult
+                {
+                    DestroyedObject = scene.carrier,
+                    Context = scene.origin,
+                    Reason = UnitDestructionReason.Combat,
+                }
+            );
+
+            Assert.AreSame(expected, fighter.GetParent());
+            Assert.AreSame(movement, fighter.Movement);
+            Assert.AreEqual(1, movement.TicksRemaining());
+            Assert.IsNull(movement.NextLeg);
+
+            new MovementTickProcessor(scene.movement).ProcessTick(scene.game);
+
+            Assert.IsNull(fighter.Movement);
+            Assert.AreSame(expected, fighter.GetParent());
+        }
+
         [TestCase(true, true, "spare")]
         [TestCase(false, true, "home")]
         [TestCase(false, false, "fallback")]
