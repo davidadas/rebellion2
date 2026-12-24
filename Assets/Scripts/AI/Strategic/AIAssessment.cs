@@ -912,7 +912,7 @@ namespace Rebellion.AI
             PendingRawMaterialRequestCount = faction?.PendingRawMaterialFacilityIDs?.Count ?? 0;
             PendingRefinedMaterialRequestCount =
                 faction?.PendingRefinedMaterialFacilityIDs?.Count ?? 0;
-            ActiveMissions = BuildActiveMissions();
+            ActiveMissions = MissionQueries.GetActiveMissions(_game, _faction);
             FactionViewPlanets = BuildFactionViewPlanets();
             UnexploredPlanets = FactionViewPlanets
                 .Where(planet => planet.IsUnexploredView)
@@ -2443,73 +2443,25 @@ namespace Rebellion.AI
         }
 
         /// <summary>
-        /// Indexes projected owned-fleet composition and inbound threats at owned planets.
+        /// Indexes owned fleet composition. Enemy fleets come exclusively from the faction view.
         /// </summary>
         private void BuildFleetCompositionIndex()
         {
             if (_game == null || _faction == null)
                 return;
 
-            HashSet<string> ownedFleetIds = OwnedFleets
-                .Select(fleet => fleet.InstanceID)
-                .ToHashSet(StringComparer.Ordinal);
-            List<CapitalShip> capitalShips = new List<CapitalShip>();
-            Dictionary<string, List<Starfighter>> starfightersByCapitalShip = new Dictionary<
-                string,
-                List<Starfighter>
-            >(StringComparer.Ordinal);
-
-            foreach (
-                ISceneNode node in _game.Galaxy.GetChildren(recursive: true, includeDisabled: true)
-            )
+            foreach (Fleet fleet in OwnedFleets)
             {
-                if (node is Fleet hostileFleet)
+                foreach (CapitalShip ship in fleet.GetChildren<CapitalShip>(includeDisabled: true))
                 {
-                    Planet planet = hostileFleet.GetParentOfType<Planet>();
-                    if (
-                        hostileFleet.Movement != null
-                        && hostileFleet.GetOwnerInstanceID() != _faction.InstanceID
-                        && planet?.GetOwnerInstanceID() == _faction.InstanceID
-                    )
-                        AddIndexedValue(_hostileFleetsByPlanetId, planet.InstanceID, hostileFleet);
-                    continue;
-                }
+                    if (ship.GetOwnerInstanceID() != _faction.InstanceID)
+                        continue;
 
-                if (node.GetOwnerInstanceID() != _faction.InstanceID)
-                    continue;
-
-                if (node is CapitalShip capitalShip)
-                {
-                    Fleet fleet = capitalShip.GetParentOfType<Fleet>();
-                    if (fleet != null && ownedFleetIds.Contains(fleet.InstanceID))
-                        capitalShips.Add(capitalShip);
+                    Starfighter[] fighters = ship.GetChildren<Starfighter>(includeDisabled: true)
+                        .Where(fighter => fighter.GetOwnerInstanceID() == _faction.InstanceID)
+                        .ToArray();
+                    IndexFleetComposition(fleet, ship, fighters, includeProjected: true);
                 }
-                else if (node is Starfighter starfighter)
-                {
-                    CapitalShip parentShip = starfighter.GetParentOfType<CapitalShip>();
-                    Fleet fleet = parentShip?.GetParentOfType<Fleet>();
-                    if (fleet != null && ownedFleetIds.Contains(fleet.InstanceID))
-                        AddIndexedValue(
-                            starfightersByCapitalShip,
-                            parentShip.InstanceID,
-                            starfighter
-                        );
-                }
-            }
-
-            foreach (CapitalShip capitalShip in capitalShips)
-            {
-                Fleet fleet = capitalShip.GetParentOfType<Fleet>();
-                starfightersByCapitalShip.TryGetValue(
-                    capitalShip.InstanceID,
-                    out List<Starfighter> starfighters
-                );
-                IndexFleetComposition(
-                    fleet,
-                    capitalShip,
-                    starfighters != null ? starfighters : Array.Empty<Starfighter>(),
-                    includeProjected: true
-                );
             }
         }
 
@@ -4383,7 +4335,6 @@ namespace Rebellion.AI
             if (_game == null || _faction == null)
                 return;
 
-            Dictionary<string, ISceneNode> registered = _game.NodesByInstanceID;
             foreach (bool projected in new[] { false, true })
             {
                 IEnumerable<SpecialForces> agents = projected
@@ -4396,8 +4347,13 @@ namespace Rebellion.AI
                             && unit.Ratings != null
                             && unit.IsActive()
                             && (!projected || !unit.IsOnMission())
-                            && registered.TryGetValue(unit.InstanceID, out ISceneNode node)
-                            && ReferenceEquals(node, unit)
+                            && ReferenceEquals(
+                                _game.GetSceneNodeByInstanceID<SpecialForces>(
+                                    unit.InstanceID,
+                                    includeDisabled: true
+                                ),
+                                unit
+                            )
                         )
                         .Select(unit => new
                         {
@@ -4614,21 +4570,6 @@ namespace Rebellion.AI
                     return false;
             }
             return true;
-        }
-
-        /// <summary>
-        /// Builds the active mission list visible to the faction.
-        /// </summary>
-        /// <returns>The active missions.</returns>
-        private List<Mission> BuildActiveMissions()
-        {
-            if (_game == null || _faction == null)
-                return new List<Mission>();
-
-            return _game
-                .GetSceneNodesByType<Mission>()
-                .Where(mission => mission.GetOwnerInstanceID() == _faction.InstanceID)
-                .ToList();
         }
 
         /// <summary>

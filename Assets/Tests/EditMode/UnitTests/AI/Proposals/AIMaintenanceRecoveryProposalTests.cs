@@ -237,6 +237,7 @@ namespace Rebellion.Tests.AI.Proposals
                 transitTicks: 3,
                 destinationPlanetInstanceID: _planet.InstanceID
             );
+            AITestSceneBuilder.RevealPlanet(_game, _faction, _planet);
             _context = AITestSceneBuilder.CreateContext(_game, _faction);
             Assert.That(
                 _context.StrategicPlan.GetPlanetDefenseStrength(_planet),
@@ -347,6 +348,7 @@ namespace Rebellion.Tests.AI.Proposals
                     transitTicks: travel,
                     destinationPlanetInstanceID: target.InstanceID
                 );
+                AITestSceneBuilder.RevealPlanet(_game, _faction, target);
             }
 
             _context = AITestSceneBuilder.CreateContext(_game, _faction);
@@ -419,6 +421,7 @@ namespace Rebellion.Tests.AI.Proposals
                 transitTicks: 3,
                 destinationPlanetInstanceID: _planet.InstanceID
             );
+            AITestSceneBuilder.RevealPlanet(_game, _faction, _planet);
             _game.Config.AI.FleetDeployment.AttackStrengthPercentOfStrongestHostileFleet = (int)
                 System.Math.Ceiling(
                     (defender.GetCombatValue() + 1) * 100d / attacker.GetCombatValue()
