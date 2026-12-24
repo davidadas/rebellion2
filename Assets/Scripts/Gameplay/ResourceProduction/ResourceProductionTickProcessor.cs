@@ -270,6 +270,9 @@ namespace Rebellion.Gameplay
 
             AdvanceResourceProgress(game, faction, mine);
             int completedCycles = ConsumeCompletedResourceCycles(game, faction, mine, int.MaxValue);
+            if (completedCycles > 0)
+                game.CampaignStatistics.ForFaction(faction.InstanceID).ResourcesMined +=
+                    completedCycles;
             DeliverRawMaterials(faction, mine, completedCycles);
             mine.ProductionInputReserved = true;
         }
@@ -302,6 +305,10 @@ namespace Rebellion.Gameplay
             if (completedCycles <= 0)
                 return;
 
+            game.CampaignStatistics.ForFaction(faction.InstanceID).ResourcesRefined +=
+                completedCycles;
+            // Each cycle consumes one raw unit, including its previously reserved first input.
+            game.CampaignStatistics.ForFaction(faction.InstanceID).ResourcesUsed += completedCycles;
             faction.RawMaterialStockpile -= completedCycles - 1;
             DeliverRefinedMaterials(faction, refinery, completedCycles);
             faction.RequestRawMaterial(refinery);

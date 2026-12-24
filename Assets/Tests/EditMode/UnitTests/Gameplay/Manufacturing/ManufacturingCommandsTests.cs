@@ -1018,9 +1018,32 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.AreEqual(1, mine.ManufacturingProgress);
             Assert.AreEqual(1, _empire.RefinedMaterialStockpile);
+            Assert.AreEqual(0, _game.CampaignStatistics.ForFaction("EMPIRE").ResourcesUsed);
             Assert.IsFalse(_shipyard.ProductionPointReady);
             Assert.IsFalse(_shipyard.ProductionInputReserved);
             CollectionAssert.IsEmpty(_empire.PendingRefinedMaterialFacilityIDs);
+        }
+
+        [Test]
+        public void ProcessTick_LegacyReservedMaterial_IsNotCountedAsConsumption()
+        {
+            _shipyard.ProductionInputReserved = true;
+            Building mine = new Building
+            {
+                InstanceID = "MINE1",
+                OwnerInstanceID = "EMPIRE",
+                ConstructionCost = 2,
+                ManufacturingProgress = 0,
+                ManufacturingStatus = ManufacturingStatus.Building,
+                BuildingType = BuildingType.Mine,
+            };
+            _manager.Enqueue(_coruscant, mine, _coruscant);
+
+            CreateTickProcessor(_manager).ProcessTick(_game);
+
+            Assert.AreEqual(1, mine.ManufacturingProgress);
+            Assert.IsTrue(_shipyard.ProductionInputReserved);
+            Assert.AreEqual(0, _game.CampaignStatistics.ForFaction("EMPIRE").ResourcesUsed);
         }
 
         [Test]

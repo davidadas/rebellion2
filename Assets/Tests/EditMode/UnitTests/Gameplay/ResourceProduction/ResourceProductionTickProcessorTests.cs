@@ -183,6 +183,12 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(0, _faction.RefinedMaterialStockpile);
             Assert.AreEqual(0.5, refinery.ProductionCycleProgress, 0.0001);
             Assert.AreEqual(1, refinery.ProductionCycleDuration);
+            Assert.AreEqual(0, _game.CampaignStatistics.ForFaction("FACTION1").ResourcesUsed);
+
+            _system.ProcessTick(_game);
+
+            Assert.AreEqual(1, _faction.RefinedMaterialStockpile);
+            Assert.AreEqual(1, _game.CampaignStatistics.ForFaction("FACTION1").ResourcesUsed);
         }
 
         [Test]
@@ -262,6 +268,8 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(3, _faction.RefinedMaterialStockpile);
             Assert.AreEqual(0, _faction.RawMaterialStockpile);
             Assert.IsFalse(refinery.ProductionInputReserved);
+            Assert.AreEqual(3, _game.CampaignStatistics.ForFaction("FACTION1").ResourcesRefined);
+            Assert.AreEqual(3, _game.CampaignStatistics.ForFaction("FACTION1").ResourcesUsed);
         }
 
         [Test]
@@ -282,6 +290,8 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.AreEqual(0, _faction.RawMaterialStockpile);
             Assert.AreEqual(1, beneficiary.RawMaterialStockpile);
+            Assert.AreEqual(1, _game.CampaignStatistics.ForFaction("FACTION1").ResourcesMined);
+            Assert.AreEqual(0, _game.CampaignStatistics.ForFaction("FACTION2").ResourcesMined);
         }
 
         [Test]
@@ -330,6 +340,10 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.AreEqual(0, _faction.RefinedMaterialStockpile);
             Assert.AreEqual(1, beneficiary.RefinedMaterialStockpile);
+            Assert.AreEqual(1, _game.CampaignStatistics.ForFaction("FACTION1").ResourcesRefined);
+            Assert.AreEqual(0, _game.CampaignStatistics.ForFaction("FACTION2").ResourcesRefined);
+            Assert.AreEqual(1, _game.CampaignStatistics.ForFaction("FACTION1").ResourcesUsed);
+            Assert.AreEqual(0, _game.CampaignStatistics.ForFaction("FACTION2").ResourcesUsed);
         }
 
         [Test]
@@ -445,6 +459,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(0, _faction.RefinedMaterialStockpile);
             Assert.IsTrue(facility.ProductionInputReserved);
             Assert.IsEmpty(_faction.PendingRefinedMaterialFacilityIDs);
+            Assert.AreEqual(0, _game.CampaignStatistics.ForFaction("FACTION1").ResourcesUsed);
         }
 
         [Test]
@@ -480,6 +495,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsTrue(refinery.ProductionInputReserved);
             Assert.AreEqual(0, refinery.ProductionCycleProgress);
             Assert.IsEmpty(_faction.PendingRawMaterialFacilityIDs);
+            Assert.AreEqual(0, _game.CampaignStatistics.ForFaction("FACTION1").ResourcesUsed);
         }
 
         [Test]

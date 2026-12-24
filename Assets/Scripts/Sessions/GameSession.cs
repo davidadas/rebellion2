@@ -201,6 +201,17 @@ namespace Rebellion.Gameplay
             Game = game;
             EnsureGameConfiguration();
             Game.RebuildSceneState();
+            if (Game.CampaignStatistics.TrackingStartTick < 0)
+            {
+                Game.CampaignStatistics.TrackingStartTick = Game.CurrentTick;
+                foreach (Officer officer in Game.RegisteredOfficers)
+                {
+                    if (officer.IsCaptured)
+                        Game.CampaignStatistics.CapturedOfficers[officer.InstanceID] = true;
+                    if (officer.IsKilled)
+                        Game.CampaignStatistics.KilledOfficers[officer.InstanceID] = true;
+                }
+            }
             RestoreSectorSuppressionDefaults();
             Tick.Reset();
             _randomProvider = game.Random;

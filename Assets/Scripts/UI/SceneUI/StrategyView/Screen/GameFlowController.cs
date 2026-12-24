@@ -815,5 +815,8 @@ public sealed class GameFlowController : MonoBehaviour
             ReturnToMainMenu();
     }
 
+    /// <summary>
+    /// Returns to the main menu after the campaign ends.
+    /// </summary>
     private static void ReturnToMainMenu() => AppBootstrap.EnsureExists().LoadScene("MainMenu");
 }

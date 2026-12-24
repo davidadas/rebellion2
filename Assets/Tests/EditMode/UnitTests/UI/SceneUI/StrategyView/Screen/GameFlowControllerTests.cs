@@ -123,10 +123,10 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Screen
             Assert.AreEqual("alliance-defeat", path);
         }
 
-        [TestCase("Fall of the Galaxy", "Fall of the Galaxy")]
+        [TestCase("Fate of the Galaxy", "Fate of the Galaxy")]
         [TestCase(null, "test-pack")]
         [TestCase(" ", "test-pack")]
-        public void VictorySummary_CapturesOwnedFinishedFacilitiesAndCurrentCaptives(
+        public void VictorySummary_FinishedCampaign_CapturesFacilitiesAndCurrentCaptives(
             string packName,
             string expectedPackName
         )
@@ -198,6 +198,96 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Screen
             Assert.AreEqual(2, summary.OpposingCaptives);
         }
 
+        [Test]
+        public void VictorySummary_RecordedHistory_IncludesBothSidesAndDeterministicMissionTies()
+        {
+            GameRoot game = new GameRoot();
+            Faction winner = new Faction { InstanceID = "winner", DisplayName = "Winners" };
+            Faction opponent = new Faction { InstanceID = "opponent", DisplayName = "Opponents" };
+            game.GetFactions().Add(opponent);
+            game.GetFactions().Add(winner);
+            game.CampaignStatistics.TrackingStartTick = 23;
+            FactionCampaignStatistics winningStats = game.CampaignStatistics.ForFaction("winner");
+            winningStats.BattlesWon = 4;
+            winningStats.BattlesLost = 2;
+            winningStats.ShipsDestroyed = 7;
+            winningStats.ShipsLost = 3;
+            winningStats.OfficersCaptured = 5;
+            winningStats.OfficersKilled = 6;
+            winningStats.ResourcesMined = 11;
+            winningStats.ResourcesRefined = 12;
+            winningStats.ResourcesUsed = 13;
+            winningStats.Officers["z"] = new OfficerCampaignStatistics
+            {
+                Name = "Zed",
+                SuccessfulMissions = new Dictionary<string, long> { ["JediTraining"] = 2 },
+            };
+            winningStats.Officers["a"] = new OfficerCampaignStatistics
+            {
+                Name = "Ada",
+                SuccessfulMissions = new Dictionary<string, long>
+                {
+                    ["JediTraining"] = 2,
+                    ["Reconnaissance"] = 1,
+                    ["Rescue"] = 0,
+                },
+            };
+            winningStats.Officers["missing-name"] = new OfficerCampaignStatistics
+            {
+                SuccessfulMissions = new Dictionary<string, long> { ["Reconnaissance"] = 3 },
+            };
+            game.CampaignStatistics.ForFaction("opponent").OfficersKilled = 9;
+
+            VictorySummary summary = VictorySummary.Capture(
+                game,
+                new VictoryResult { Winner = winner },
+                new ContentPackDefinition { ID = "pack" }
+            );
+            winningStats.BattlesWon = 99;
+
+            StringAssert.Contains("Partial history", summary.HistoryStatus);
+            StringAssert.Contains("day 23", summary.HistoryStatus);
+            Assert.AreEqual("Winners", summary.Factions[0].Name);
+            CollectionAssert.AreEqual(
+                new[] { "4", "7", "5", "6", "11", "12", "13" },
+                summary.Factions[0].Values
+            );
+            Assert.AreEqual("Ada, Zed (2)", summary.Factions[0].Missions["JediTraining"]);
+            Assert.AreEqual("missing-name (3)", summary.Factions[0].Missions["Reconnaissance"]);
+            Assert.IsFalse(summary.Factions[0].Missions.ContainsKey("Rescue"));
+            Assert.AreEqual("Opponents", summary.Factions[1].Name);
+            Assert.AreEqual("9", summary.Factions[1].Values[3]);
+            Assert.IsEmpty(summary.Factions[1].Missions);
+        }
+
+        [Test]
+        public void VictorySummary_UnavailableAndEmptyHistory_DistinguishesZeroCounts()
+        {
+            GameRoot game = new GameRoot();
+            Faction winner = new Faction { InstanceID = "winner" };
+            game.GetFactions().Add(winner);
+            VictoryResult result = new VictoryResult { Winner = winner };
+            ContentPackDefinition pack = new ContentPackDefinition { ID = "pack" };
+
+            VictorySummary unavailable = VictorySummary.Capture(game, result, pack);
+            game.CampaignStatistics.TrackingStartTick = 0;
+            VictorySummary empty = VictorySummary.Capture(game, result, pack);
+
+            StringAssert.Contains("unavailable", unavailable.HistoryStatus);
+            Assert.IsEmpty(unavailable.Factions);
+            Assert.IsEmpty(empty.HistoryStatus);
+            Assert.AreEqual("0", empty.Factions[0].Values[0]);
+            Assert.IsEmpty(empty.Factions[0].Missions);
+            Assert.IsFalse(game.CampaignStatistics.Factions.ContainsKey("winner"));
+        }
+
+        /// <summary>
+        /// Creates a completed facility for a victory summary.
+        /// </summary>
+        /// <param name="id">The facility identifier.</param>
+        /// <param name="owner">The owning faction.</param>
+        /// <param name="type">The facility type.</param>
+        /// <returns>The completed facility.</returns>
         private static Building Facility(string id, string owner, BuildingType type) =>
             new Building
             {
