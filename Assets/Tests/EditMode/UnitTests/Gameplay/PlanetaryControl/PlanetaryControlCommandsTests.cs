@@ -1790,7 +1790,12 @@ namespace Rebellion.Tests.Gameplay
         {
             GameResultBus bus = new GameResultBus();
             MovementQueries movementQueries = new MovementQueries(_game);
-            new CaptiveObserver(_game, _movementSystem, movementQueries).Connect(bus);
+            new CaptiveObserver(
+                _game,
+                _movementSystem,
+                movementQueries,
+                new CaptiveCommands(_game, _game.Random, _movementSystem)
+            ).Connect(bus);
             new PlanetaryControlObserver(
                 _game,
                 commands,

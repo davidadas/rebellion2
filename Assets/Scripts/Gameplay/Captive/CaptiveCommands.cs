@@ -15,7 +15,8 @@ namespace Rebellion.Gameplay
     /// Establishes custody, releases officers, and evaluates scheduled escape attempts.
     /// Escape probability is based on the officer's skills and the forces guarding
     /// the planet, fleet, or ship where the officer is held. An escape also requires
-    /// avoiding detection at the planet and in orbit.
+    /// avoiding detection at the planet and in orbit. Successful attempts during
+    /// transit wait for arrival before resolving detection or release.
     /// </summary>
     public class CaptiveCommands
     {
@@ -124,6 +125,13 @@ namespace Rebellion.Gameplay
             if (!officer.IsCaptured || !officer.CanEscape || officer.IsKilled)
             {
                 officer.NextEscapeAttemptTick = 0;
+                officer.HasPendingEscapeAttempt = false;
+                return;
+            }
+
+            if (officer.HasPendingEscapeAttempt)
+            {
+                ProcessPendingEscape(officer, results);
                 return;
             }
 
@@ -146,29 +154,71 @@ namespace Rebellion.Gameplay
             if (
                 custodyContext != null
                 && planet != null
-                && ((IMovable)officer).GetTransitMovement() == null
                 && RollEscapeAttempt(officer, custodyContext)
-                && !IsDetectedDuringEscape(
-                    officer,
-                    planet,
-                    PersonnelMovementEncounterLocation.Surface
-                )
-                && !IsDetectedDuringEscape(
-                    officer,
-                    planet,
-                    PersonnelMovementEncounterLocation.Orbit
-                )
             )
             {
-                OfficerCaptureStateResult result = TryReleaseToSafety(officer, planet);
-                if (result != null)
-                    results.Add(result);
+                if (((IMovable)officer).GetTransitMovement() != null)
+                {
+                    officer.HasPendingEscapeAttempt = true;
+                    officer.NextEscapeAttemptTick = 0;
+                    return;
+                }
+                ResolveEscapeAttempt(officer, planet, results);
             }
             officer.ScheduleEscapeAttempt(
                 _game.Config?.Captive?.EscapeAttemptInterval,
                 _provider,
                 previousAttemptTick
             );
+        }
+
+        /// <summary>
+        /// Resolves a successful transit attempt once the officer is stationary at a planet.
+        /// </summary>
+        /// <param name="officer">The officer whose deferred attempt should resolve.</param>
+        /// <param name="results">The collection receiving a successful release.</param>
+        internal void ProcessPendingEscape(Officer officer, List<GameResult> results)
+        {
+            if (!officer.HasPendingEscapeAttempt)
+                return;
+            if (!officer.IsCaptured || !officer.CanEscape || officer.IsKilled)
+            {
+                officer.HasPendingEscapeAttempt = false;
+                officer.NextEscapeAttemptTick = 0;
+                return;
+            }
+            if (
+                ((IMovable)officer).GetTransitMovement() != null
+                || officer.GetParentOfType<Planet>() is not Planet planet
+            )
+                return;
+
+            officer.HasPendingEscapeAttempt = false;
+            ResolveEscapeAttempt(officer, planet, results);
+            officer.ScheduleEscapeAttempt(
+                _game.Config?.Captive?.EscapeAttemptInterval,
+                _provider,
+                _game.CurrentTick
+            );
+        }
+
+        /// <summary>
+        /// Applies detection and release without repeating the successful cell escape roll.
+        /// </summary>
+        /// <param name="officer">The prisoner attempting to reach safety.</param>
+        /// <param name="planet">The system where the attempt resolves.</param>
+        /// <param name="results">The collection receiving a successful release.</param>
+        private void ResolveEscapeAttempt(Officer officer, Planet planet, List<GameResult> results)
+        {
+            if (
+                IsDetectedDuringEscape(officer, planet, PersonnelMovementEncounterLocation.Surface)
+                || IsDetectedDuringEscape(officer, planet, PersonnelMovementEncounterLocation.Orbit)
+            )
+                return;
+
+            OfficerCaptureStateResult result = TryReleaseToSafety(officer, planet);
+            if (result != null)
+                results.Add(result);
         }
 
         /// <summary>

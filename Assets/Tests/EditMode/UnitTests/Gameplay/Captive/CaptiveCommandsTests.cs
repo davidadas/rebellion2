@@ -751,8 +751,12 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual("empire", captive.GetParentOfType<Planet>()?.OwnerInstanceID);
         }
 
-        [Test]
-        public void ProcessTick_CaptiveInTransit_SkipsEscapeAttempt()
+        [TestCase(0)]
+        [TestCase(1)]
+        [TestCase(2)]
+        public void ProcessTick_SuccessfulTransitAttempt_WaitsForArrivalWithoutFurtherRolls(
+            int carrierType
+        )
         {
             (
                 GameRoot game,
@@ -762,13 +766,123 @@ namespace Rebellion.Tests.Gameplay
                 CapitalShip ship,
                 MovementCommands movement
             ) = BuildFleetCustodyScene();
-            fleet.Movement = TestMovement.Create(transitTicks: 2);
+            IMovable carrier = carrierType switch
+            {
+                0 => captive,
+                1 => ship,
+                _ => fleet,
+            };
+            carrier.Movement = TestMovement.Create(transitTicks: 200);
             CaptiveCommands system = CreateCommands(game, new FixedRNG(0.0), movement);
 
-            new CaptiveTickProcessor(system).ProcessTick(game);
+            IReadOnlyList<GameResult> results = new CaptiveTickProcessor(system).ProcessTick(game);
 
+            Assert.IsTrue(captive.HasPendingEscapeAttempt);
             Assert.IsTrue(captive.IsCaptured);
             Assert.AreSame(ship, captive.GetParent());
+            Assert.IsEmpty(results);
+            game.CurrentTick += 150;
+            CaptiveCommands waiting = CreateCommands(game, new ThrowingRNG(), movement);
+
+            Assert.IsEmpty(new CaptiveTickProcessor(waiting).ProcessTick(game));
+            Assert.IsTrue(captive.HasPendingEscapeAttempt);
+            Assert.IsTrue(captive.IsCaptured);
+        }
+
+        [Test]
+        public void ProcessTick_FailedTransitAttempt_ContinuesScheduledAttempts()
+        {
+            (
+                GameRoot game,
+                Planet _,
+                Officer captive,
+                Fleet fleet,
+                CapitalShip _,
+                MovementCommands movement
+            ) = BuildFleetCustodyScene();
+            fleet.Movement = TestMovement.Create(transitTicks: 200);
+            CaptiveCommands failed = CreateCommands(game, new FixedRNG(0.99), movement);
+
+            new CaptiveTickProcessor(failed).ProcessTick(game);
+
+            Assert.IsFalse(captive.HasPendingEscapeAttempt);
+            Assert.AreEqual(101, captive.NextEscapeAttemptTick);
+            game.CurrentTick = 101;
+            CaptiveCommands succeeded = CreateCommands(game, new FixedRNG(0), movement);
+
+            new CaptiveTickProcessor(succeeded).ProcessTick(game);
+
+            Assert.IsTrue(captive.HasPendingEscapeAttempt);
+            Assert.IsTrue(captive.IsCaptured);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ProcessTick_DeferredArrival_ResolvesDetectionWithoutRepeatingEscapeRoll(
+            bool detected
+        )
+        {
+            (
+                GameRoot game,
+                Planet planet,
+                Officer captive,
+                Fleet fleet,
+                CapitalShip ship,
+                MovementCommands movement
+            ) = BuildFleetCustodyScene();
+            fleet.Movement = TestMovement.Create(transitTicks: 200);
+            new CaptiveTickProcessor(CreateCommands(game, new FixedRNG(0), movement)).ProcessTick(
+                game
+            );
+            Assert.IsTrue(captive.HasPendingEscapeAttempt);
+            game.CurrentTick = 200;
+            fleet.Movement = null;
+            captive.InjuryPoints = 4;
+            game.Config.Captive.EscapeTable = new() { [int.MinValue] = 0 };
+            game.Config.ProbabilityTables.Mission.Foil = new()
+            {
+                [int.MinValue] = detected ? 100 : 0,
+            };
+            CaptiveCommands arrival = CreateCommands(game, new FixedRNG(0.5), movement);
+
+            IReadOnlyList<GameResult> results = new CaptiveTickProcessor(arrival).ProcessTick(game);
+
+            Assert.IsFalse(captive.HasPendingEscapeAttempt);
+            Assert.AreEqual(detected, captive.IsCaptured);
+            Assert.IsFalse(captive.IsKilled);
+            Assert.AreEqual(4, captive.InjuryPoints);
+            if (detected)
+            {
+                Assert.AreSame(ship, captive.GetParent());
+                Assert.AreEqual(300, captive.NextEscapeAttemptTick);
+                Assert.IsEmpty(results);
+                Assert.IsEmpty(movement.TakePendingResults());
+            }
+            else
+            {
+                Assert.AreSame(planet, captive.GetParent());
+                Assert.AreEqual(0, captive.NextEscapeAttemptTick);
+                Assert.AreEqual(1, results.OfType<OfficerCaptureStateResult>().Count());
+            }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ProcessTick_InvalidPendingAttempt_ClearsDeferredState(bool killed)
+        {
+            (GameRoot game, Planet _, Officer captive, MovementCommands movement) = BuildScene();
+            captive.HasPendingEscapeAttempt = true;
+            captive.IsKilled = killed;
+            captive.CanEscape = killed;
+            CaptiveCommands commands = CreateCommands(game, new ThrowingRNG(), movement);
+
+            IReadOnlyList<GameResult> results = new CaptiveTickProcessor(commands).ProcessTick(
+                game
+            );
+
+            Assert.IsFalse(captive.HasPendingEscapeAttempt);
+            Assert.AreEqual(0, captive.NextEscapeAttemptTick);
+            Assert.IsEmpty(results);
         }
 
         [Test]
@@ -778,11 +892,13 @@ namespace Rebellion.Tests.Gameplay
                 BuildScene();
             MovementState transfer = TestMovement.Create(transitTicks: 5);
             captive.Movement = transfer;
+            captive.HasPendingEscapeAttempt = true;
             CaptiveCommands commands = CreateCommands(game, new ThrowingRNG(), movement);
 
             commands.TryReleaseOfficer(captive);
 
             Assert.AreSame(transfer, captive.Movement);
+            Assert.IsFalse(captive.HasPendingEscapeAttempt);
         }
 
         [Test]
