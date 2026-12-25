@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Runtime.ExceptionServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -696,6 +697,7 @@ public sealed partial class ModPackageStore
                 p => p.ReleaseID,
                 StringComparer.Ordinal
             );
+            var failures = new Dictionary<string, ExceptionDispatchInfo>(StringComparer.Ordinal);
             var accepted = new HashSet<string>(StringComparer.Ordinal);
             var prepared = new List<(InstalledModPackage Receipt, string Payload)>();
             var provided = new List<InstalledModContent>();
@@ -720,6 +722,11 @@ public sealed partial class ModPackageStore
                 foreach (var item in plans[i].Releases)
                 {
                     string id = item.Package.full_name + "-" + item.Version.version_number;
+                    if (failures.TryGetValue(id, out var failure))
+                    {
+                        plans[i].Failure = failure;
+                        break;
+                    }
                     if (!staged.TryGetValue(id, out var source))
                     {
                         cancellationToken.ThrowIfCancellationRequested();
@@ -734,28 +741,42 @@ public sealed partial class ModPackageStore
                             source = (current, null);
                         else
                         {
-                            int index = staged.Count;
-                            source = await PrepareReleaseAsync(
-                                item.Package,
-                                item.Version,
-                                Path.Combine(
-                                    transaction,
-                                    index.ToString(CultureInfo.InvariantCulture)
-                                ),
-                                (message, fraction) =>
-                                    progress?.Invoke(
-                                        total == 1
-                                            ? message
-                                            : $"{index + 1} of {total} · {message}",
-                                        (index + fraction) / total
+                            int index = staged.Count + failures.Count;
+                            try
+                            {
+                                source = await PrepareReleaseAsync(
+                                    item.Package,
+                                    item.Version,
+                                    Path.Combine(
+                                        transaction,
+                                        index.ToString(CultureInfo.InvariantCulture)
                                     ),
-                                cancellationToken
-                            );
+                                    (message, fraction) =>
+                                        progress?.Invoke(
+                                            total == 1
+                                                ? message
+                                                : $"{index + 1} of {total} · {message}",
+                                            (index + fraction) / total
+                                        ),
+                                    cancellationToken
+                                );
+                            }
+                            catch (IOException error)
+                                when (!explicitInstall && request.RequiredPack != null)
+                            {
+                                cancellationToken.ThrowIfCancellationRequested();
+                                // Another verified bundle may supply this pack. Never accept a partial chain.
+                                plans[i].Failure = ExceptionDispatchInfo.Capture(error);
+                                failures.Add(id, plans[i].Failure);
+                                break;
+                            }
                         }
                         staged.Add(id, source);
                     }
                     chain.Add(source);
                 }
+                if (plans[i].Failure != null)
+                    continue;
                 if (
                     request.RequiredPack != null
                     && !ProvidesPack(
@@ -881,6 +902,7 @@ public sealed partial class ModPackageStore
             var required = requests[i].RequiredPack;
             if (required != null && ProvidesPack(provided, required))
                 continue;
+            plans[i].Failure?.Throw();
             if (plans[i].Missing.Count > 0)
                 missing.UnionWith(plans[i].Missing);
             else if (required != null)
@@ -1335,6 +1357,7 @@ public sealed partial class ModPackageStore
             ThunderstorePackageVersion Version
         )> Releases = new();
         internal readonly HashSet<string> Missing = new(StringComparer.Ordinal);
+        internal ExceptionDispatchInfo Failure;
     }
 
     /// <summary>

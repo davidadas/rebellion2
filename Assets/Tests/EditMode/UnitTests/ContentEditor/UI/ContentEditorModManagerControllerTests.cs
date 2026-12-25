@@ -1832,6 +1832,51 @@ namespace Rebellion.Tests.ContentEditor.UI
             );
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task RecoverMissingPack_BundleCoversUnavailableSource_ResumesOnceAsync(
+            bool bundleFirst
+        )
+        {
+            var (store, client) = await OpenBundleRecoveryAsync("1.0.0");
+            var missing = MissingPair("1.0.0");
+            if (!bundleFirst)
+                missing = new ContentPackNotFoundException(
+                    "Second",
+                    "1.0.0",
+                    "Fixture",
+                    missing.MissingPacks.Reverse().ToArray()
+                );
+
+            int resumed = 0;
+            controller.RecoverMissingPack(missing, () => resumed++);
+            await WaitForIdleAsync();
+            RecoveryAction().onClick.Invoke();
+            await WaitForIdleAsync();
+
+            Assert.That(resumed, Is.EqualTo(1));
+            Assert.That(store.GetInstalled().Single().Name, Is.EqualTo("First"));
+            Assert.That(client.Downloads, Has.Count.EqualTo(bundleFirst ? 0 : 1));
+        }
+
+        [Test]
+        public async Task RecoverMissingPack_BundleHasWrongVersion_RetriesWithoutPartialInstallationAsync()
+        {
+            var (store, _) = await OpenBundleRecoveryAsync("2.0.0");
+            int resumed = 0;
+            controller.RecoverMissingPack(MissingPair("1.0.0"), () => resumed++);
+            await WaitForIdleAsync();
+            RecoveryAction().onClick.Invoke();
+            await WaitForIdleAsync();
+
+            Assert.That(store.GetInstalled(), Is.Empty);
+            Assert.That(resumed, Is.Zero);
+            ClickDialog("Retry operation");
+            RecoveryAction().onClick.Invoke();
+            await WaitForIdleAsync();
+            Assert.That(resumed, Is.EqualTo(1));
+        }
+
         [UnityTest]
         public IEnumerator RecoverMissingPack_WrongMatch_ReopensOnlyRejectedRow()
         {
@@ -2965,6 +3010,46 @@ namespace Rebellion.Tests.ContentEditor.UI
                 null,
                 CancellationToken.None
             );
+        }
+
+        /// <summary>
+        /// Caches a bundle and makes the separate source for its second pack fail on the first download.
+        /// </summary>
+        /// <param name="secondVersion">The version of the second pack inside the bundle.</param>
+        /// <returns>The isolated store and its scripted transport.</returns>
+        private async Task<(ModPackageStore Store, ScriptedClient Client)> OpenBundleRecoveryAsync(
+            string secondVersion
+        )
+        {
+            string root = Path.Combine(folder, "bundle", "Content");
+            TestPackFixture.Install(root);
+            var client = new ScriptedClient { FailuresRemaining = 1, FailCatalog = true };
+            var store = new ModPackageStore(root, client);
+            var first = CacheNativePack(store, "First", "First", "1.0.0");
+            var second = CacheNativePack(store, "Second", "Second", "1.0.0");
+            string bundle = GetCachedArchivePath(store, first.full_name, "1.0.0");
+            using (var zip = ZipFile.Open(bundle, ZipArchiveMode.Update))
+            {
+                zip.GetEntry("pack.xml").Delete();
+                foreach (
+                    var (id, version) in new[] { ("First", "1.0.0"), ("Second", secondVersion) }
+                )
+                {
+                    using var writer = new StreamWriter(zip.CreateEntry(id + "/pack.xml").Open());
+                    writer.Write(
+                        $"<ContentPack><ID>{id}</ID><DisplayName>{id}</DisplayName><Version>{version}</Version></ContentPack>"
+                    );
+                }
+            }
+            first.Latest.file_size = new FileInfo(bundle).Length;
+            string separate = GetCachedArchivePath(store, second.full_name, "1.0.0");
+            client.Archive = File.ReadAllBytes(separate);
+            File.Delete(separate);
+            WriteCatalog(store, first, second);
+            var open = OpenCachedBrowse(root, store, cacheRelease: false);
+            while (open.MoveNext())
+                await Task.Yield();
+            return (store, client);
         }
 
         /// <summary>
