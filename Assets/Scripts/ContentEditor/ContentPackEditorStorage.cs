@@ -71,7 +71,8 @@ public static class ContentPackEditorStorage
 
         InstalledModContent removed = store.ValidateLocalProjectRemoval(
             target,
-            protectedContentIDs
+            protectedContentIDs,
+            UserSettingsManager.CreateModRemovalCheck(contentRoot)
         );
 
         Stack<string> pending = new();

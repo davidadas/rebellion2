@@ -552,6 +552,73 @@ public sealed class UserSettingsManager
     ) => ResolveSavedModOrder(contentRoot, packID, ReadContentSelection(), packVersion);
 
     /// <summary>
+    /// Captures the saved choices before package work moves off the main thread. The store
+    /// supplies only the copies losing their last owner while it holds the installation lease.
+    /// </summary>
+    /// <param name="contentRoot">The installed content directory.</param>
+    /// <returns>A check for dependencies in applied orders that include working copies.</returns>
+    public static Action<IReadOnlyList<InstalledModContent>> CreateModRemovalCheck(
+        string contentRoot
+    )
+    {
+        if (!TryReadContentSelection(out var selection, out var error))
+            throw new InvalidOperationException("Cannot verify the selected mods.", error);
+        return removed =>
+        {
+            foreach (var order in selection.ModLoadOrders)
+            {
+                if (
+                    order?.ModProjectFolders == null
+                    || !order.ModProjectFolders.Any(folder => !string.IsNullOrEmpty(folder))
+                )
+                    continue;
+                var affected = removed
+                    .Where(item =>
+                        item.SupportsPack(order.PackID, order.PackVersion)
+                        && MatchesSelection(
+                            item,
+                            order.ModIDs,
+                            order.ModVersions,
+                            order.ModProjectFolders
+                        )
+                    )
+                    .ToArray();
+                if (affected.Length == 0)
+                    continue;
+                IReadOnlyList<ContentModDefinition> active;
+                try
+                {
+                    active = ResolveSavedModOrder(
+                        contentRoot,
+                        order.PackID,
+                        selection,
+                        order.PackVersion
+                    );
+                }
+                catch (Exception exception)
+                    when (exception is ContentPackNotFoundException or ContentModNotFoundException)
+                {
+                    // An already missing stack must remain removable.
+                    continue;
+                }
+                foreach (var mod in active.Where(mod => !affected.Any(item => item.ID == mod.ID)))
+                {
+                    var required = affected.FirstOrDefault(item =>
+                        mod.Requires.Any(requirement => requirement.ID == item.ID)
+                    );
+                    if (required != null)
+                        throw new ModPackageStore.DependencyConflict(
+                            mod.ID,
+                            mod.DisplayName,
+                            $"{mod.DisplayName} requires {required.DisplayName}. Disable {mod.DisplayName} first.",
+                            mod.Version
+                        );
+                }
+            }
+        };
+    }
+
+    /// <summary>
     /// Applies a new order to the same enabled mod releases and validates their combined campaign.
     /// </summary>
     /// <param name="contentRoot">The installation containing the game pack and mods.</param>
@@ -687,6 +754,31 @@ public sealed class UserSettingsManager
     }
 
     /// <summary>
+    /// Matches the selected release or development folder using the aligned saved order.
+    /// </summary>
+    /// <param name="mod">The copy being removed.</param>
+    /// <param name="ids">The applied add-on IDs.</param>
+    /// <param name="versions">The pinned versions, if any.</param>
+    /// <param name="folders">The selected project folders, if any.</param>
+    /// <returns>Whether the applied stack uses this copy.</returns>
+    private static bool MatchesSelection(
+        InstalledModContent mod,
+        IList<string> ids,
+        IReadOnlyList<string> versions,
+        IReadOnlyList<string> folders
+    )
+    {
+        if (ids == null)
+            return mod.ProjectRoot == null;
+        int index = ids.IndexOf(mod.ID);
+        return index >= 0
+            && mod.MatchesSelection(
+                versions?.ElementAtOrDefault(index),
+                folders?.ElementAtOrDefault(index)
+            );
+    }
+
+    /// <summary>
     /// Clears removed releases from their own saved stacks without resolving unavailable content.
     /// </summary>
     /// <param name="selection">The preferences held under the settings publication lock.</param>
@@ -704,15 +796,7 @@ public sealed class UserSettingsManager
         IReadOnlyList<string> versions = selection.GetModVersions(packID, packVersion);
         var projectFolders = selection.GetModProjectFolders(packID, packVersion);
         var removedIDs = removed
-            .Where(mod =>
-            {
-                if (previous == null)
-                    return mod.ProjectRoot == null;
-                int index = previous.IndexOf(mod.ID);
-                string version = versions?.ElementAtOrDefault(index);
-                return index >= 0
-                    && mod.MatchesSelection(version, projectFolders.ElementAtOrDefault(index));
-            })
+            .Where(mod => MatchesSelection(mod, previous, versions, projectFolders))
             .Select(mod => mod.ID)
             .ToHashSet(StringComparer.Ordinal);
         selection.SetDisabledModsForPack(

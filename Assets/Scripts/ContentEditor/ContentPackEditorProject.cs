@@ -342,6 +342,12 @@ public sealed class ContentPackEditorProject : IDisposable
         }
         using (BeginEdit(field.Name))
         {
+            if (
+                field.Record.Kind == "Faction"
+                && field.MemberName == "InstanceID"
+                && field.Value != value
+            )
+                RenameInitialFaction(field, value);
             if (field.IsFactionColor && field.Value != value)
                 SetFactionColor(field, value);
             else
@@ -1548,17 +1554,13 @@ public sealed class ContentPackEditorProject : IDisposable
             folder,
             neutral
         );
-        var initial = GetInitialScenario();
         using (BeginEdit("Add faction"))
         {
-            if (initial != null)
-            {
-                XElement scenario = XElement.Parse(initial.Text);
-                if (Definition.FactionPaths.Count == 0)
-                    scenario.SetElementValue("DefaultPlayerFactionID", id);
-                scenario.Element("PlayableFactionIDs").Add(new XElement("FactionID", id));
-                initial.SetText(scenario.ToString());
-            }
+            if (
+                Definition.FactionPaths.Count < 2
+                && GetInitialScenario(out var roster) is { } initial
+            )
+                SetInitialRoster(initial, roster.Append(id));
             foreach (var addition in additions)
             {
                 string address = "Pack/" + addition.Key;
@@ -1598,14 +1600,15 @@ public sealed class ContentPackEditorProject : IDisposable
     /// The editor-only marker is excluded from published files. Imported campaigns and
     /// scenarios with hand-authored membership retain their original faction choices.
     /// </summary>
-    /// <returns>The owned starting scenario while it has an open slot, otherwise null.</returns>
-    private ContentPackEditorDocument GetInitialScenario()
+    /// <param name="roster">Registered faction IDs in manifest order.</param>
+    /// <returns>The editor-owned scenario, or null for a custom roster.</returns>
+    private ContentPackEditorCatalog GetInitialScenario(out string[] roster)
     {
+        roster = Array.Empty<string>();
         if (
             Mod != null
             || !string.IsNullOrEmpty(Definition.BasePackID)
             || Definition.ScenarioPaths.Count != 1
-            || Definition.FactionPaths.Count >= 2
         )
             return null;
         string marker = Path.Combine(
@@ -1615,22 +1618,90 @@ public sealed class ContentPackEditorProject : IDisposable
         );
         if (!File.Exists(marker) || XElement.Load(marker).Value != Definition.DefaultScenarioID)
             return null;
-        var document = Documents.SingleOrDefault(item =>
-            item.Address == "Pack/" + Definition.ScenarioPaths[0]
+        var current = GetCatalogs();
+        var catalog = current.SingleOrDefault(item =>
+            item.Document.Address == "Pack/" + Definition.ScenarioPaths[0]
         );
-        if (document == null)
+        if (catalog == null)
             return null;
-        XElement scenario = XElement.Parse(document.Text);
+        XElement scenario = catalog.DocumentRecord.Element;
         var playable = scenario.Element("PlayableFactionIDs");
-        var factions = GetFactionOptions().Keys.ToArray();
+        roster = Definition
+            .FactionPaths.Select(path =>
+                current
+                    .SingleOrDefault(item =>
+                        item.Document.Address == "Pack/" + path.Replace('\\', '/')
+                    )
+                    ?.DocumentRecord.ID
+            )
+            .ToArray();
         return
             (string)scenario.Element("ID") == Definition.DefaultScenarioID
-            && factions.Length == Definition.FactionPaths.Count
+            && GetFactionOptions().Keys.ToHashSet(StringComparer.Ordinal).SetEquals(roster)
             && playable != null
-            && playable.Elements("FactionID").Select(item => item.Value).SequenceEqual(factions)
-            && (string)scenario.Element("DefaultPlayerFactionID") == factions.FirstOrDefault()
-            ? document
+            && playable
+                .Elements("FactionID")
+                .Select(item => item.Value)
+                .SequenceEqual(roster.Take(2))
+            && (string)scenario.Element("DefaultPlayerFactionID") == roster.FirstOrDefault()
+            ? catalog
             : null;
+    }
+
+    /// <summary>
+    /// Keeps the generated scenario's two starting slots and default player in manifest order.
+    /// </summary>
+    /// <param name="catalog">The editor-owned scenario.</param>
+    /// <param name="factions">Faction IDs after the edit.</param>
+    private static void SetInitialRoster(
+        ContentPackEditorCatalog catalog,
+        IEnumerable<string> factions
+    )
+    {
+        var slots = factions.Take(2).ToArray();
+        var scenario = catalog.DocumentRecord.Element;
+        scenario.SetElementValue("DefaultPlayerFactionID", slots.FirstOrDefault());
+        scenario
+            .Element("PlayableFactionIDs")
+            .ReplaceNodes(slots.Select(id => new XElement("FactionID", id)));
+        catalog.Commit();
+    }
+
+    /// <summary>
+    /// Renames the generated declaration and matching theme along with the starting roster.
+    /// </summary>
+    /// <param name="field">The gameplay faction identity before the edit.</param>
+    /// <param name="value">The new identity.</param>
+    private void RenameInitialFaction(ContentPackEditorField field, string value)
+    {
+        var initial = GetInitialScenario(out var roster);
+        if (initial == null)
+            return;
+        var declaration = GetCatalogs()
+            .SingleOrDefault(item =>
+                item.DocumentRecord.Kind == "Faction"
+                && item.DocumentRecord.ID == field.Value
+                && "Pack/" + (string)item.DocumentRecord.Element.Element("FactionDataPath")
+                    == field.Document.Address
+            );
+        if (declaration == null)
+            return;
+        declaration.DocumentRecord.Element.SetElementValue("ID", value);
+        declaration.Commit();
+        var themeAddress =
+            declaration.Document.Address.Substring(0, declaration.Document.Address.LastIndexOf('/'))
+            + ContentEditorFactionFactory.ThemeFile;
+        var theme = GetCatalogs().SingleOrDefault(item => item.Document.Address == themeAddress);
+        var link = theme?.Records.SingleOrDefault(item =>
+            item.Kind == nameof(FactionTheme)
+            && (string)item.Element.Element("FactionInstanceID") == field.Value
+        );
+        if (link != null)
+        {
+            link.Element.SetElementValue("FactionInstanceID", value);
+            theme.Commit();
+        }
+        SetInitialRoster(initial, roster.Select(id => id == field.Value ? value : id));
     }
 
     /// <summary>
@@ -2126,6 +2197,8 @@ public sealed class ContentPackEditorProject : IDisposable
             .ToArray();
         using (BeginEdit("Delete " + record.Name))
         {
+            if (GetInitialScenario(out var roster) is { } initial)
+                SetInitialRoster(initial, roster.Where(id => !removedFactionIDs.Contains(id)));
             foreach (ContentPackEditorRecord report in removedReports)
                 report.Catalog.Remove(report);
             xml.Root.Element("FactionPaths")

@@ -517,6 +517,28 @@ namespace Rebellion.Tests.Content.Packages
         }
 
         [Test]
+        public async Task InstallReleasesAsync_WrongExactArchive_RejectsBeforePreparingOtherReleasesAsync()
+        {
+            var wrong = new ModPackageStore.ReleaseRequest(
+                CreateArchive("Wrong"),
+                null,
+                "Fixture-First-1.0.0"
+            );
+            var second = CacheChildArchive(CreateArchive("Second"), "Second");
+            var messages = new List<string>();
+            await ExpectFailureAsync<ModPackageStore.RejectedSources>(() =>
+                store.InstallReleasesAsync(
+                    new[] { new ModPackageStore.ReleaseRequest(second, second.Latest), wrong },
+                    new[] { second },
+                    Array.Empty<string>(),
+                    (message, _) => messages.Add(message),
+                    CancellationToken.None
+                )
+            );
+            Assert.That(messages, Is.Empty);
+        }
+
+        [Test]
         public async Task InstallReleasesAsync_MismatchedExactArchives_RejectsAllWrongSelectionsAsync()
         {
             var requests = new[] { "One", "Two" }
@@ -2604,6 +2626,33 @@ namespace Rebellion.Tests.Content.Packages
             );
 
             Assert.That(conflict.CanMoveToProjects, Is.False);
+        }
+
+        [Test]
+        public async Task MoveConflictingProject_OccupiedDestination_PreservesBothProjectsAsync()
+        {
+            string source = WriteLoosePack("Challenge");
+            string projects = ContentFileResolver.ResolveProjectsRootPath(contentRoot);
+            string existing = Path.Combine(projects, "Challenge");
+            Directory.CreateDirectory(existing);
+            File.WriteAllText(Path.Combine(existing, "draft.txt"), "other");
+            File.WriteAllText(Path.Combine(projects, "Challenge (2)"), "reserved");
+            File.WriteAllText(Path.Combine(source, "draft.txt"), "mine");
+            string archive = CreateArchive("Challenge");
+            var conflict = await ExpectFailureAsync<ModPackageStore.InstallationConflict>(() =>
+                InstallFixtureAsync(archive)
+            );
+
+            var moved = store.MoveConflictingProject(conflict, Array.Empty<string>());
+            await InstallFixtureAsync(archive);
+
+            Assert.That(moved.Source, Is.EqualTo(source));
+            Assert.That(moved.Destination, Is.EqualTo(Path.Combine(projects, "Challenge (3)")));
+            Assert.That(File.ReadAllText(Path.Combine(existing, "draft.txt")), Is.EqualTo("other"));
+            Assert.That(
+                File.ReadAllText(Path.Combine(moved.Destination, "draft.txt")),
+                Is.EqualTo("mine")
+            );
         }
 
         [TestCase(false)]

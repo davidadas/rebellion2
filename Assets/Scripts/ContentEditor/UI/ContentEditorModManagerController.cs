@@ -1770,7 +1770,13 @@ internal sealed class ContentEditorModManagerController : IDisposable
                     async token =>
                     {
                         string[] inUse = protectedIDs();
-                        await Task.Run(() => store.Uninstall(current, inUse, token), token);
+                        var validateSelection = UserSettingsManager.CreateModRemovalCheck(
+                            contentRoot
+                        );
+                        await Task.Run(
+                            () => store.Uninstall(current, inUse, token, validateSelection),
+                            token
+                        );
                         if (disposed)
                             return;
                         RefreshAfterRemoval(current.Content);
@@ -1842,33 +1848,44 @@ internal sealed class ContentEditorModManagerController : IDisposable
                     async token =>
                     {
                         string[] inUse = protectedIDs();
-                        InstalledModContent[] removed = await Task.Run(
+                        var validateSelection = UserSettingsManager.CreateModRemovalCheck(
+                            contentRoot
+                        );
+                        if (move)
+                        {
+                            var moved = await Task.Run(
+                                () =>
+                                    store.MoveConflictingProject(
+                                        conflict,
+                                        inUse,
+                                        token,
+                                        validateSelection
+                                    ),
+                                token
+                            );
+                            if (disposed)
+                                return;
+                            relocateProject?.Invoke(moved.Source, moved.Destination);
+                            RefreshAfterRemoval(new[] { moved.Content });
+                            view.SetStatus(
+                                $"{copy} moved to Projects/{Path.GetFileName(moved.Destination)}."
+                            );
+                            return;
+                        }
+                        var removed = await Task.Run(
                             () =>
-                                move
-                                    ? new[] { store.MoveConflictingProject(conflict, inUse, token) }
-                                    : store.RemoveConflictingInstallation(conflict, inUse, token),
+                                store.RemoveConflictingInstallation(
+                                    conflict,
+                                    inUse,
+                                    token,
+                                    validateSelection
+                                ),
                             token
                         );
                         if (disposed)
                             return;
-                        if (move)
-                        {
-                            string name = removed.Single().Folder;
-                            relocateProject?.Invoke(
-                                Path.Combine(
-                                    ContentFileResolver.ResolveModsRootPath(contentRoot),
-                                    name
-                                ),
-                                Path.Combine(
-                                    ContentFileResolver.ResolveProjectsRootPath(contentRoot),
-                                    name
-                                )
-                            );
-                        }
                         RefreshAfterRemoval(removed);
-                        view.SetStatus(
-                            copy + (move ? " moved to Projects." : " moved to recovery.")
-                        );
+                        view.SetStatus(copy + " moved to recovery.");
                     },
                     succeeded: retryInstall,
                     retry: () => ConfirmConflictRemoval(conflict, retryInstall)
@@ -1883,17 +1900,30 @@ internal sealed class ContentEditorModManagerController : IDisposable
     /// <param name="removed">The native definitions removed from the library.</param>
     internal void RefreshAfterRemoval(InstalledModContent[] removed)
     {
-        var remaining = store.GetLibrary().SelectMany(package => package.Content).ToArray();
+        // Game packs can live directly in Content/Packs, outside the package library.
+        var remainingPacks = removed.Any(item => item.IsPack)
+            ? ContentPackLoader.DiscoverPackReleases(contentRoot, includeInstalledReleases: true)
+            : Array.Empty<ContentPackDefinition>();
+        var remainingMods = removed.Any(item => !item.IsPack)
+            ? store
+                .GetLibrary()
+                .SelectMany(package => package.Content)
+                .Where(item => !item.IsPack)
+                .ToArray()
+            : Array.Empty<InstalledModContent>();
         removed = removed
             .Where(content =>
-                !remaining.Any(owned =>
-                    owned.ID == content.ID
-                    && owned.ProjectFolder == content.ProjectFolder
-                    && owned.Version == content.Version
-                    && owned.IsPack == content.IsPack
-                    && owned.BasePackID == content.BasePackID
-                    && owned.BasePackVersion == content.BasePackVersion
-                )
+                content.IsPack
+                    ? !remainingPacks.Any(pack =>
+                        pack.ID == content.ID && pack.Version == content.Version
+                    )
+                    : !remainingMods.Any(owned =>
+                        owned.ID == content.ID
+                        && owned.ProjectFolder == content.ProjectFolder
+                        && owned.Version == content.Version
+                        && owned.BasePackID == content.BasePackID
+                        && owned.BasePackVersion == content.BasePackVersion
+                    )
             )
             .ToArray();
         UserContentSettings preferences = UserSettingsManager.ReadContentSelection();

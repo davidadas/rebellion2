@@ -276,6 +276,54 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
+        public void RefreshAfterRemoval_SpareProjectDeleted_KeepsInstalledGamePackSelected()
+        {
+            string root = Path.Combine(ContentEditorPaths.Resolve(folder), "spare", "Content");
+            var pack = TestPackFixture.Install(root);
+            var store = new ModPackageStore(root, new ThunderstoreClient());
+            string local = Path.Combine(
+                ContentFileResolver.ResolveProjectsRootPath(root),
+                "alternate"
+            );
+            using var project = ContentPackEditorStorage.CreateInFolder(
+                root,
+                pack.Definition.ID,
+                local,
+                "alternate",
+                "Alternate",
+                "1.0.0"
+            );
+            string installed = Path.Combine(root, "Packs", "Alternate");
+            foreach (var path in Directory.GetFiles(local, "*", SearchOption.AllDirectories))
+            {
+                var destination = Path.Combine(installed, Path.GetRelativePath(local, path));
+                Directory.CreateDirectory(Path.GetDirectoryName(destination));
+                File.Copy(path, destination);
+            }
+            UserSettingsManager.UpdateContentSelection(
+                root,
+                "alternate",
+                string.Empty,
+                Array.Empty<InstalledModContent>(),
+                false,
+                "1.0.0"
+            );
+            OpenSelectionLibrary(root, store);
+            var removed = ContentPackEditorStorage.DeleteLocalProject(
+                root,
+                local,
+                store,
+                Array.Empty<string>()
+            );
+            controller.RefreshAfterRemoval(new[] { removed });
+
+            Assert.That(
+                UserSettingsManager.ReadContentSelection().ActivePackID,
+                Is.EqualTo("alternate")
+            );
+        }
+
+        [Test]
         public void RefreshAfterRemoval_DeletedLocalActivePack_ClearsItsSelection()
         {
             string root = Path.Combine(folder, "local-project-removal", "Content");
@@ -918,6 +966,38 @@ namespace Rebellion.Tests.ContentEditor.UI
             );
             var active = loaded.FileResolver.Mods.Single();
             Assert.That((active.ProjectFolder, active.Version), Is.EqualTo(("example", "1.0.1")));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task Uninstall_DevelopmentModRequiresOneCopy_ProtectsOnlySelectedReleaseAsync(
+            bool useInstalled
+        )
+        {
+            var (root, _, store, release, _) = await CreateDevelopmentCopyAsync();
+            await EnableDependentProjectAsync(
+                root,
+                store,
+                useInstalled ? release : store.GetLibrary().Single(item => item.IsDevelopment)
+            );
+            OpenSelectionLibrary(root, store);
+            view.ModManager.SelectPackage(release.PackageID);
+            var versions = view
+                .ModManager.GetComponentsInChildren<TMP_Dropdown>(true)
+                .Single(item => item.name == "versions");
+            versions.value = versions.options.FindIndex(opt => opt.text == "1.0.0 (Installed)");
+            var uninstall = view
+                .ModManager.GetComponentsInChildren<Button>(true)
+                .Single(item => item.name == "uninstallButton");
+            Assert.That(uninstall.interactable && uninstall.gameObject.activeSelf, Is.True);
+            uninstall.onClick.Invoke();
+            ClickDialog("Uninstall");
+            await WaitForIdleAsync();
+
+            Assert.That(
+                store.GetInstalled().Any(item => item.ReleaseID == release.ReleaseID),
+                Is.EqualTo(useInstalled)
+            );
         }
 
         [Test]
@@ -2942,7 +3022,11 @@ namespace Rebellion.Tests.ContentEditor.UI
             string ProjectRoot
         )> CreateDevelopmentCopyAsync()
         {
-            string root = Path.Combine(folder, "development", "Content");
+            string root = Path.Combine(
+                ContentEditorPaths.Resolve(folder),
+                "development",
+                "Content"
+            );
             ContentPack pack = TestPackFixture.Install(root);
             ModPackageStore store = new(root, new ThunderstoreClient());
             var release = await InstallSelectionFixtureAsync(
@@ -2966,6 +3050,42 @@ namespace Rebellion.Tests.ContentEditor.UI
                 Path.Combine(projectRoot, "pack.xml")
             );
             return (root, pack, store, release, projectRoot);
+        }
+
+        /// <summary>
+        /// Applies a development mod that requires the selected copy of the example add-on.
+        /// </summary>
+        /// <param name="root">The fixture content directory.</param>
+        /// <param name="store">The fixture package inventory.</param>
+        /// <param name="dependency">The specific release or working copy to enable.</param>
+        /// <returns>Completion of the saved mod selection.</returns>
+        private static async Task EnableDependentProjectAsync(
+            string root,
+            ModPackageStore store,
+            InstalledModPackage dependency
+        )
+        {
+            var content = dependency.Content.Single();
+            string child = Path.Combine(ContentFileResolver.ResolveProjectsRootPath(root), "child");
+            Directory.CreateDirectory(child);
+            File.WriteAllText(
+                Path.Combine(child, "pack.xml"),
+                "<ContentPackage Type='Mod'><ID>child</ID><DisplayName>Child</DisplayName><Version>1.0.0</Version>"
+                    + $"<BasePackID>{content.BasePackID}</BasePackID><BasePackVersion>{content.BasePackVersion}</BasePackVersion>"
+                    + "<Requires><Mod><ID>example</ID><Version>1.0.0</Version></Mod></Requires></ContentPackage>"
+            );
+            var stack = dependency
+                .Content.Concat(
+                    store.GetLibrary().Single(item => item.ProjectFolder == "child").Content
+                )
+                .ToArray();
+            await UserSettingsManager.UpdateModSelectionAsync(
+                root,
+                stack,
+                stack,
+                true,
+                CancellationToken.None
+            );
         }
 
         /// <summary>

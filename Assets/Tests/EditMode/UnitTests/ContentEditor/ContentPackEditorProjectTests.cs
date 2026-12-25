@@ -1878,6 +1878,126 @@ namespace Rebellion.Tests.ContentEditor
             );
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void SetField_StartingFactionRenamed_ReopeningKeepsPlayableIdentity(bool renameFirst)
+        {
+            using var project = ContentPackEditorStorage.Create(
+                contentRoot,
+                null,
+                "draft",
+                "Draft",
+                "1.0.0"
+            );
+            var first = project.AddFaction();
+            if (renameFirst)
+                project.SetField(first.GetField("InstanceID"), "RENAMED");
+            var second = project.AddFaction();
+            if (!renameFirst)
+                project.SetField(second.GetField("InstanceID"), "RENAMED");
+            ContentPackEditorStorage.Save(project);
+            using var reopened = ContentPackEditorStorage.OpenFolder(
+                contentRoot,
+                project.ProjectRootPath
+            );
+            var scenario = ReadScenario(reopened);
+            var expected = new[] { first.ID, second.ID };
+            Assert.That(
+                scenario.Descendants("FactionID").Select(id => id.Value),
+                Is.EqualTo(expected)
+            );
+            Assert.That(
+                (string)scenario.Element("DefaultPlayerFactionID"),
+                Is.EqualTo(expected[0])
+            );
+            Assert.That(
+                reopened
+                    .GetCatalogs()
+                    .Where(item => item.DocumentRecord.Element.Element("FactionDataPath") != null)
+                    .Select(item => item.DocumentRecord.ID),
+                Is.EquivalentTo(expected)
+            );
+            Assert.That(
+                reopened
+                    .GetCatalogs()
+                    .SelectMany(item => item.Records)
+                    .Any(record =>
+                        (string)record.Element.Element("FactionInstanceID") == "RENAMED"
+                    ),
+                Is.True
+            );
+        }
+
+        [TestCase(1, 0)]
+        [TestCase(2, 0)]
+        [TestCase(2, 1)]
+        public void RemoveRecord_StartingFactionReplaced_ReopeningPreservesStartingSlots(
+            int count,
+            int removed
+        )
+        {
+            using var project = ContentPackEditorStorage.Create(
+                contentRoot,
+                null,
+                "draft",
+                "Draft",
+                "1.0.0"
+            );
+            var ids = Enumerable.Range(0, count).Select(_ => project.AddFaction().ID).ToList();
+            ContentPackEditorStorage.Save(project);
+            var faction = project
+                .GetCatalogs()
+                .SelectMany(c => c.Records)
+                .Single(record =>
+                    record.Kind == "Faction"
+                    && (string)record.Element.Element("InstanceID") == ids[removed]
+                );
+            project.RemoveRecord(faction);
+            ids.RemoveAt(removed);
+            Assert.That(
+                ReadScenario(project).Descendants("FactionID").Select(id => id.Value),
+                Is.EqualTo(ids)
+            );
+            ids.Add(project.AddFaction().ID);
+            ContentPackEditorStorage.Save(project);
+            using var reopened = ContentPackEditorStorage.OpenFolder(
+                contentRoot,
+                project.ProjectRootPath
+            );
+            var scenario = ReadScenario(reopened);
+            Assert.That(scenario.Descendants("FactionID").Select(id => id.Value), Is.EqualTo(ids));
+            Assert.That((string)scenario.Element("DefaultPlayerFactionID"), Is.EqualTo(ids[0]));
+        }
+
+        [Test]
+        public void RemoveRecord_CustomStartingRoster_PreservesAuthoredMembership()
+        {
+            using var project = ContentPackEditorStorage.Create(
+                contentRoot,
+                null,
+                "draft",
+                "Draft",
+                "1.0.0"
+            );
+            string first = project.AddFaction().ID;
+            string second = project.AddFaction().ID;
+            project.AddFaction();
+            var scenario = ReadScenario(project);
+            scenario.SetElementValue("DefaultPlayerFactionID", second);
+            scenario.Element("PlayableFactionIDs").ReplaceNodes(new XElement("FactionID", second));
+            var document = project.Documents.Single(item => item.Address == "Pack/scenario.xml");
+            project.SetDocumentText(document, scenario.ToString());
+            var faction = project
+                .GetCatalogs()
+                .SelectMany(c => c.Records)
+                .Single(record =>
+                    record.Kind == "Faction"
+                    && (string)record.Element.Element("InstanceID") == first
+                );
+            project.RemoveRecord(faction);
+            Assert.That(XNode.DeepEquals(scenario, ReadScenario(project)), Is.True);
+        }
+
         [Test]
         public void AddFaction_UndoFirstInNewUniverse_RestoresEmptyScenario()
         {

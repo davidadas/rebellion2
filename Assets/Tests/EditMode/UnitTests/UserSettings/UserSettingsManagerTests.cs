@@ -393,6 +393,61 @@ namespace Rebellion.Tests.Managers
             );
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void CreateModRemovalCheck_RequiredWorkingCopy_ProtectsOnlyAppliedFolder(
+            bool useProject
+        )
+        {
+            WithInstalledSelection(
+                (path, pack) =>
+                {
+                    string root = pack.ContentRootPath;
+                    string mods = ContentFileResolver.ResolveModsRootPath(root);
+                    string project = Path.Combine(
+                        ContentFileResolver.ResolveProjectsRootPath(root),
+                        "draft"
+                    );
+                    WriteSelectionMod(pack, "required", "required", "1.0.0");
+                    Directory.CreateDirectory(project);
+                    File.Copy(
+                        Path.Combine(mods, "required", "mod.xml"),
+                        Path.Combine(project, "mod.xml")
+                    );
+                    WriteSelectionMod(pack, "dependent", "dependent", "1.0.0");
+                    string manifest = Path.Combine(mods, "dependent", "mod.xml");
+                    File.WriteAllText(
+                        manifest,
+                        File.ReadAllText(manifest)
+                            .Replace(
+                                "</ContentModDefinition>",
+                                "<Requires><Mod><ID>required</ID><Version>1.0.0</Version></Mod></Requires></ContentModDefinition>"
+                            )
+                    );
+                    var selection = new UserContentSettings();
+                    selection.SetModLoadOrder(
+                        pack.Definition.ID,
+                        new[] { "required", "dependent" },
+                        new[] { "1.0.0", "1.0.0" },
+                        pack.Definition.Version,
+                        modProjectFolders: new[] { useProject ? "draft" : "", "" }
+                    );
+                    File.WriteAllText(
+                        path,
+                        JsonUtility.ToJson(new UserSettingsModel { Content = selection })
+                    );
+                    var store = new ModPackageStore(root, new ThunderstoreClient());
+                    var validate = UserSettingsManager.CreateModRemovalCheck(root);
+                    TestDelegate remove = () =>
+                        store.ValidateLocalProjectRemoval(project, Array.Empty<string>(), validate);
+                    if (useProject)
+                        Assert.Throws<ModPackageStore.DependencyConflict>(remove);
+                    else
+                        Assert.DoesNotThrow(remove);
+                }
+            );
+        }
+
         [Test]
         public void UpdateContentSelection_DisablingRequiredMod_RejectsWithoutChangingSettings()
         {

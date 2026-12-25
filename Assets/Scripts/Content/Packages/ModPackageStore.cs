@@ -403,10 +403,12 @@ public sealed partial class ModPackageStore
     /// </summary>
     /// <param name="folder">The exact local project folder selected for deletion.</param>
     /// <param name="protectedContentIDs">Content currently in use by the caller.</param>
+    /// <param name="validateSelection">Checks saved dependencies for the copies that would disappear.</param>
     /// <returns>The native content definition that will be removed.</returns>
     public InstalledModContent ValidateLocalProjectRemoval(
         string folder,
-        IReadOnlyCollection<string> protectedContentIDs
+        IReadOnlyCollection<string> protectedContentIDs,
+        Action<IReadOnlyList<InstalledModContent>> validateSelection = null
     )
     {
         using FileStream lease = AcquireLease();
@@ -428,6 +430,7 @@ public sealed partial class ModPackageStore
         )
         {
             content.ProjectRoot = target;
+            validateSelection?.Invoke(new[] { content });
             return content;
         }
         if (!string.Equals(parent, _modsRoot, pathComparison))
@@ -444,7 +447,13 @@ public sealed partial class ModPackageStore
             throw new InvalidOperationException(
                 "This project is no longer installed. Refresh the project list."
             );
-        EnsurePackageCanBeRemoved(current, installed, ReadPackCopies(), protectedContentIDs);
+        EnsurePackageCanBeRemoved(
+            current,
+            installed,
+            ReadPackCopies(),
+            protectedContentIDs,
+            validateSelection
+        );
         return current.Content.Single(item =>
             string.Equals(item.Folder, name, StringComparison.OrdinalIgnoreCase)
         );
@@ -702,6 +711,13 @@ public sealed partial class ModPackageStore
                 ? GetAvailablePackages()
                 : Array.Empty<ThunderstorePackage>();
             ResolveDependencies(plans, catalog);
+            // Exact releases cannot be supplied by another bundle. Report all known
+            // mismatches before a download can hide them behind a transport error.
+            VerifyRequests(
+                plans.Where(plan => plan.Request.RequiredPack == null && plan.Rejection != null),
+                Array.Empty<InstalledModContent>(),
+                explicitInstall
+            );
             var installed = registry.Packages.ToDictionary(
                 p => p.ReleaseID,
                 StringComparer.Ordinal
@@ -897,7 +913,7 @@ public sealed partial class ModPackageStore
     /// <param name="explicitInstall">Whether the single-release caller expects a validation error.</param>
     private static void VerifyRequests(
         IEnumerable<ReleasePlan> plans,
-        List<InstalledModContent> provided,
+        IReadOnlyList<InstalledModContent> provided,
         bool explicitInstall
     )
     {
@@ -1181,16 +1197,18 @@ public sealed partial class ModPackageStore
     /// <param name="conflict">The exact conflict reported during installation.</param>
     /// <param name="protectedContentIDs">Content currently in use by the caller.</param>
     /// <param name="cancellationToken">Cancels work before the removal is committed.</param>
+    /// <param name="validateSelection">Checks saved dependencies for the copies that would disappear.</param>
     /// <returns>The native content removed from the library.</returns>
     public InstalledModContent[] RemoveConflictingInstallation(
         InstallationConflict conflict,
         IReadOnlyCollection<string> protectedContentIDs,
-        CancellationToken cancellationToken = default
+        CancellationToken cancellationToken = default,
+        Action<IReadOnlyList<InstalledModContent>> validateSelection = null
     )
     {
         if (!conflict.InPacksDirectory)
         {
-            Uninstall(conflict.Existing, protectedContentIDs, cancellationToken);
+            Uninstall(conflict.Existing, protectedContentIDs, cancellationToken, validateSelection);
             return conflict.Existing.Content;
         }
 
@@ -1234,11 +1252,13 @@ public sealed partial class ModPackageStore
     /// <param name="conflict">The exact working project shown in the confirmation.</param>
     /// <param name="protectedContentIDs">Content used by the open project.</param>
     /// <param name="cancellationToken">Cancels before moving the folder.</param>
-    /// <returns>The old selection and folder to remove from the editor's history.</returns>
-    public InstalledModContent MoveConflictingProject(
+    /// <param name="validateSelection">Checks saved dependencies for the copies that would disappear.</param>
+    /// <returns>The removed selection and actual paths for updating the project history.</returns>
+    public (InstalledModContent Content, string Source, string Destination) MoveConflictingProject(
         InstallationConflict conflict,
         IReadOnlyCollection<string> protectedContentIDs,
-        CancellationToken cancellationToken = default
+        CancellationToken cancellationToken = default,
+        Action<IReadOnlyList<InstalledModContent>> validateSelection = null
     )
     {
         using FileStream lease = AcquireLease();
@@ -1264,11 +1284,20 @@ public sealed partial class ModPackageStore
             throw new InvalidOperationException(
                 "The existing copy has changed. Try installing again."
             );
-        EnsurePackageCanBeRemoved(current, installed, ReadPackCopies(), protectedContentIDs);
+        EnsurePackageCanBeRemoved(
+            current,
+            installed,
+            ReadPackCopies(),
+            protectedContentIDs,
+            validateSelection
+        );
         cancellationToken.ThrowIfCancellationRequested();
         Directory.CreateDirectory(projects);
-        Directory.Move(source, Path.Combine(projects, expected.Folder));
-        return expected;
+        string destination = Path.Combine(projects, expected.Folder);
+        for (int suffix = 2; Directory.Exists(destination) || File.Exists(destination); suffix++)
+            destination = Path.Combine(projects, $"{expected.Folder} ({suffix})");
+        Directory.Move(source, destination);
+        return (expected, source, destination);
     }
 
     /// <summary>
@@ -1277,10 +1306,12 @@ public sealed partial class ModPackageStore
     /// <param name="package">The exact installed package selected by the player.</param>
     /// <param name="protectedContentIDs">Content currently in use by the caller.</param>
     /// <param name="cancellationToken">Cancels inspection before the removal is committed.</param>
+    /// <param name="validateSelection">Checks saved dependencies for the copies that would disappear.</param>
     public void Uninstall(
         InstalledModPackage package,
         IReadOnlyCollection<string> protectedContentIDs,
-        CancellationToken cancellationToken = default
+        CancellationToken cancellationToken = default,
+        Action<IReadOnlyList<InstalledModContent>> validateSelection = null
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -1295,7 +1326,13 @@ public sealed partial class ModPackageStore
             );
         if (current.Version != package.Version)
             throw new InvalidOperationException("The existing copy has changed. Refresh the list.");
-        EnsurePackageCanBeRemoved(current, installed, ReadPackCopies(), protectedContentIDs);
+        EnsurePackageCanBeRemoved(
+            current,
+            installed,
+            ReadPackCopies(),
+            protectedContentIDs,
+            validateSelection
+        );
         InstallationState state = InspectInstallation(current, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         string transaction = CreateTransaction();
@@ -2772,11 +2809,13 @@ public sealed partial class ModPackageStore
     /// <param name="installed">The current library, including managed and manually installed mods.</param>
     /// <param name="packCopies">The packs installed directly in the content root.</param>
     /// <param name="protectedIDs">Content currently in use by the caller.</param>
+    /// <param name="validateSelection">Checks saved dependencies for the copies that would disappear.</param>
     private void EnsurePackageCanBeRemoved(
         InstalledModPackage current,
         IReadOnlyList<InstalledModPackage> installed,
         IEnumerable<InstalledModContent> packCopies,
-        IReadOnlyCollection<string> protectedIDs
+        IReadOnlyCollection<string> protectedIDs,
+        Action<IReadOnlyList<InstalledModContent>> validateSelection = null
     )
     {
         string reference = current.ReleaseID;
@@ -2801,6 +2840,14 @@ public sealed partial class ModPackageStore
             .Where(item => item.ReleaseID != current.ReleaseID)
             .SelectMany(item => item.Content)
             .ToArray();
+        // A shared native folder stays installed until its last receipt is removed.
+        validateSelection?.Invoke(
+            current
+                .Content.Where(content =>
+                    !content.IsPack && !otherContent.Any(other => other.Folder == content.Folder)
+                )
+                .ToArray()
+        );
         var possiblePackDependents = otherContent.Concat(packCopies).ToArray();
         ContentModDefinition[] otherMods = current.Content.All(content => content.IsPack)
             ? Array.Empty<ContentModDefinition>()
