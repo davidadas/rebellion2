@@ -2744,76 +2744,134 @@ public static class ContentPackEditorPrefabBuilder
             ContentEditorColorRole.Panel
         ).rectTransform;
         panel.anchorMin = panel.anchorMax = panel.pivot = new Vector2(0.5f, 0.5f);
-        panel.sizeDelta = new Vector2(820, 580);
+        panel.sizeDelta = new Vector2(620, 316);
         Assign(review, "panel", panel);
-        var title = Caption(panel, "Heading", "Missing game packs", 24, 18, 760, 36, 26);
+        var title = Caption(panel, "Heading", "Missing game packs", 28, 21, 564, 38, 26);
         title.fontStyle = FontStyles.Bold;
         Assign(review, "heading", title);
-        var help = Caption(
-            panel,
-            "Help",
-            "Review each source or choose a ZIP. Match names suggests releases with the same name and version. All selected packs will be verified before installation.",
-            24,
-            60,
-            772,
-            52,
+        var ready = RecoverySummaryButton(panel, "Ready", "View packs  >", 76, out var disclosure);
+        Assign(review, "ready", ready);
+        Assign(review, "disclosure", disclosure);
+        Image tick = Surface("Checkmark", ready.transform, ContentEditorColorRole.Success);
+        tick.sprite = LoadIcon("Checkmark");
+        tick.preserveAspect = true;
+        Rect(tick.rectTransform, 16, 18, 20, 20);
+        var attention = RecoverySummaryButton(panel, "Attention", "Choose sources  >", 134, out _);
+        Assign(review, "attention", attention);
+        var mark = Caption(
+            attention.transform,
+            "Warning",
+            "!",
             16,
+            10,
+            20,
+            36,
+            24,
+            ContentEditorColorRole.Warning
+        );
+        mark.fontStyle = FontStyles.Bold;
+        mark.alignment = TextAlignmentOptions.Midline;
+        var status = Caption(
+            panel,
+            "Summary",
+            string.Empty,
+            28,
+            198,
+            564,
+            30,
+            15,
             ContentEditorColorRole.Muted
         );
-        help.textWrappingMode = TextWrappingModes.Normal;
-        Caption(panel, "Required", "Required game pack", 24, 120, 234, 25, 15);
-        Caption(panel, "Source", "Package and release", 270, 120, 420, 25, 15);
+        Assign(review, "status", status);
+        var partial = PlainButton("Partial", panel, "Install selected");
+        UILayout.SetBottomStretchRect((RectTransform)partial.transform, 28, 22, 412, 44);
+        Assign(review, "partial", partial);
+        Button cancel = PlainButton("Cancel", panel, "Cancel");
+        UILayout.SetBottomStretchRect((RectTransform)cancel.transform, 251, 22, 269, 44);
+        Assign(review, "cancel", cancel);
+        Button install = Button("Install", panel, "Download and continue");
+        UILayout.SetBottomStretchRect((RectTransform)install.transform, 364, 22, 28, 44);
+        Assign(review, "install", install);
         ScrollAreaLayout scroll = Scroll("RequiredPacks", panel, 8, 8);
-        Stretch((RectTransform)scroll.transform, 24, 150, 24, 88);
+        Rect((RectTransform)scroll.transform, 28, 76, 564, 228);
         Assign(review, "scroll", scroll);
         Image row = Surface(
             "SourceTemplate",
             scroll.ScrollArea.ContentRoot,
             ContentEditorColorRole.Input
         );
-        Rect(row.rectTransform, 0, 0, 742, 58);
+        Rect(row.rectTransform, 0, 0, 548, 114);
         var item = row.gameObject.AddComponent<ContentEditorPackSourceRowView>();
-        var identity = Caption(row.transform, "Pack", string.Empty, 10, 3, 218, 27, 16);
-        identity.richText = false;
-        identity.overflowMode = TextOverflowModes.Ellipsis;
-        Assign(item, "identity", identity);
-        var version = Caption(
-            row.transform,
-            "Version",
-            string.Empty,
-            10,
-            29,
-            218,
-            24,
-            14,
-            ContentEditorColorRole.Muted
+        Assign(item, "identity", Caption(row.transform, "Pack", string.Empty, 16, 4, 420, 26, 16));
+        Assign(
+            item,
+            "version",
+            Caption(
+                row.transform,
+                "Version",
+                string.Empty,
+                16,
+                29,
+                420,
+                24,
+                14,
+                ContentEditorColorRole.Muted
+            )
         );
-        version.richText = false;
-        Assign(item, "version", version);
+        var change = PlainButton("Change", row.transform, "Change");
+        Rect((RectTransform)change.transform, 440, 8, 104, 42);
+        Assign(item, "change", change);
         var release = Dropdown("SourceRelease", row.transform);
         release.captionText.richText = false;
         release.itemText.richText = false;
         release.template.anchoredPosition = Vector2.zero;
-        Rect((RectTransform)release.transform, 238, 9, 392, 40);
+        Rect((RectTransform)release.transform, 16, 59, 424, 40);
         Assign(item, "release", release);
         var archive = PlainButton("Archive", row.transform, "ZIP…");
-        Rect((RectTransform)archive.transform, 640, 9, 82, 40);
+        Rect((RectTransform)archive.transform, 450, 59, 86, 40);
         Assign(item, "archive", archive);
         Assign(review, "rowTemplate", item);
         row.gameObject.SetActive(false);
-        var status = Caption(panel, "Summary", string.Empty, 24, 510, 254, 44, 16);
-        status.richText = false;
-        Assign(review, "status", status);
-        Button match = PlainButton("Match", panel, "Match names");
-        Rect((RectTransform)match.transform, 280, 512, 162, 42);
-        Assign(review, "match", match);
-        Button cancel = PlainButton("Cancel", panel, "Cancel");
-        Rect((RectTransform)cancel.transform, 456, 512, 108, 42);
-        Assign(review, "cancel", cancel);
-        Button install = Button("Install", panel, "Install and continue");
-        Rect((RectTransform)install.transform, 578, 512, 218, 42);
-        Assign(review, "install", install);
         overlay.gameObject.SetActive(false);
+    }
+
+    /// <summary>
+    /// Creates one full-width summary action with a pack count and a right-aligned link.
+    /// </summary>
+    /// <param name="parent">The review panel.</param>
+    /// <param name="name">The action identifier.</param>
+    /// <param name="text">The action caption.</param>
+    /// <param name="top">The row's initial top offset.</param>
+    /// <param name="link">The caption to update when the list expands.</param>
+    /// <returns>The interactive row.</returns>
+    private static Button RecoverySummaryButton(
+        Transform parent,
+        string name,
+        string text,
+        int top,
+        out TMP_Text link
+    )
+    {
+        var button = PlainButton(name, parent, string.Empty);
+        Rect((RectTransform)button.transform, 28, top, 564, 56);
+        BindColor(button.GetComponent<Image>(), ContentEditorColorRole.Input);
+        var count = button.GetComponentInChildren<TMP_Text>();
+        count.alignment = TextAlignmentOptions.MidlineLeft;
+        count.fontSize = 16;
+        Stretch(count.rectTransform, 48, 0, 190, 0);
+        link = Caption(
+            button.transform,
+            "Link",
+            text,
+            374,
+            0,
+            174,
+            56,
+            14,
+            ContentEditorColorRole.Muted
+        );
+        link.alignment = TextAlignmentOptions.MidlineRight;
+        return button;
     }
 
     /// <summary>

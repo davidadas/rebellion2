@@ -1814,7 +1814,13 @@ namespace Rebellion.Tests.ContentEditor.UI
             TestPackFixture.Install(root);
             var store = new ModPackageStore(root, new ThunderstoreClient());
             var first = CacheNativePack(store, "First", "First", "1.0.0");
-            var second = CacheNativePack(store, "Second", "Second", "1.0.0");
+            var second = CacheNativePack(
+                store,
+                "Second",
+                "Second",
+                "1.0.0",
+                distributionVersion: "2.0.0"
+            );
             File.WriteAllText(
                 store.Catalog.CachePath,
                 "["
@@ -1839,18 +1845,25 @@ namespace Rebellion.Tests.ContentEditor.UI
             while (controller.IsBusy)
                 yield return null;
             var review = view.ModManager.PackRecovery;
-            review.GetComponentsInChildren<TMP_Dropdown>().First().value = 1;
             review
                 .GetComponentsInChildren<Button>()
                 .Single(item => item.name == "Install")
                 .onClick.Invoke();
+            review
+                .GetComponentsInChildren<Button>()
+                .Single(item => item.name == "Partial")
+                .onClick.Invoke();
             while (controller.IsBusy)
                 yield return null;
+            review
+                .GetComponentsInChildren<Button>()
+                .Single(item => item.name == "Install")
+                .onClick.Invoke();
             var remaining = review
                 .GetComponentsInChildren<TMP_Text>()
                 .Where(item => item.name == "Pack")
                 .Select(item => item.text);
-            Assert.That(remaining, Is.EqualTo(new[] { "Second" }));
+            Assert.That(remaining, Is.EqualTo(new[] { "Second  1.0.0" }));
             review.TryCancel();
             Assert.That(resumed, Is.False);
         }
@@ -1902,8 +1915,11 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(review.IsOpen, Is.True);
             var buttons = review.GetComponentsInChildren<Button>();
             var install = buttons.Single(button => button.name == "Install");
-            Assert.That(install.interactable, Is.False);
-            buttons.Single(button => button.name == "Match").onClick.Invoke();
+            Assert.That(review.GetComponentsInChildren<TMP_Dropdown>(), Is.Empty);
+            Assert.That(
+                install.GetComponentInChildren<TMP_Text>().text,
+                Is.EqualTo("Download and continue")
+            );
             Assert.That(install.interactable, Is.True);
             install.onClick.Invoke();
             while (controller.IsBusy)

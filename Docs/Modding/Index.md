@@ -192,12 +192,13 @@ Updates install required dependencies while keeping older versions and your curr
 Select a release to activate or uninstall it. Missing content can be installed, found in the
 catalog, or imported from a ZIP.
 
-When several required game packs are missing, the editor lists them together. Recorded
-releases are preselected. **Match names** suggests unique name and version matches for
-your review. Choose another release or **ZIP…** on any row. **Install selected** verifies
-the selected packs together and leaves any unresolved rows open. **Install and continue**
-resumes your original request once every requirement is available. A missing bundled
-pack requires the matching game files.
+When several required game packs are missing, the editor suggests recorded sources and
+unique name and version matches. Choose **View packs** to inspect or change them. If a
+pack needs attention, choose **Resolve** and select a release or local ZIP. You can install
+the selected packs first and return to the remaining ones.
+
+**Download and continue** verifies all required pack IDs and versions before installation,
+then resumes your original request. A missing bundled pack requires the matching game files.
 
 ### 4. Enable the mod
 

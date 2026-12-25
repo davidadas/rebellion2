@@ -21,12 +21,30 @@ public sealed class ContentEditorPackSourceRowView : MonoBehaviour
 
     [SerializeField]
     private Button archive;
+
+    [SerializeField]
+    private Button change;
     private ContentEditorPackRecoveryView.Source source;
     private (ThunderstorePackage Package, ThunderstorePackageVersion Release)[] choices;
     private Action changed;
     private Action<ContentEditorPackSourceRowView> pick;
-    private int suggestion;
-    internal bool CanMatch => !source.Selected && suggestion > 0;
+
+    /// <summary>
+    /// Displays a proposed source without allocating a release picker for it.
+    /// </summary>
+    /// <param name="draft">The selected source.</param>
+    /// <param name="edit">Opens the source chooser for this pack.</param>
+    internal void ShowRelease(ContentEditorPackRecoveryView.Source draft, Action edit)
+    {
+        identity.text = $"{draft.Required.ID}  {draft.Required.Version}";
+        version.text =
+            draft.Archive != null
+                ? Path.GetFileName(draft.Archive)
+                : $"{draft.Package.full_name}  {draft.Release.version_number}";
+        release.gameObject.SetActive(false);
+        archive.gameObject.SetActive(false);
+        change.onClick.AddListener(() => edit());
+    }
 
     /// <summary>
     /// Shows the pack release separately from the distribution release that might supply it.
@@ -45,40 +63,28 @@ public sealed class ContentEditorPackSourceRowView : MonoBehaviour
         source = draft;
         changed = refresh;
         pick = choose;
-        identity.text = source.Required.ID;
-        version.text = source.Required.Version;
-        choices = options;
-        var matches = options
-            .Select((item, index) => (item, index))
-            .Where(pair =>
-                string.Equals(
-                    pair.item.Package.name.Replace('_', '-'),
-                    source.Required.ID.Replace('_', '-'),
-                    StringComparison.OrdinalIgnoreCase
-                )
-                && pair.item.Release.version_number == source.Required.Version
-            )
-            .ToArray();
-        suggestion = matches.Length == 1 ? matches[0].index + 1 : 0;
+        change.gameObject.SetActive(false);
+        identity.text = $"{source.Required.ID}  {source.Required.Version}";
+        version.text =
+            source.Selected ? "Choose a different release or local ZIP."
+            : source.Matches.Length > 1
+                ? $"{source.Matches.Length} packages match this name and version."
+            : "No exact match. Choose another release or a local ZIP.";
+        choices = source.Matches.Length == 0 ? options : source.Matches.Union(options).ToArray();
         release.ClearOptions();
         release.AddOptions(
-            options
+            choices
                 .Select(o => o.Package.full_name + "  " + o.Release.version_number)
                 .Prepend("Choose release")
                 .ToList()
         );
         int selected =
             Array.FindIndex(
-                options,
+                choices,
                 o =>
                     o.Package.full_name == source.Package?.full_name
                     && o.Release.version_number == source.Release?.version_number
             ) + 1;
-        if (selected == 0 && source.Release != null)
-        {
-            source.Package = null;
-            source.Release = null;
-        }
         release.SetValueWithoutNotify(selected);
         if (source.Archive != null)
             SelectArchive(source.Archive);
@@ -86,15 +92,6 @@ public sealed class ContentEditorPackSourceRowView : MonoBehaviour
         release.onValueChanged.AddListener(Select);
         archive.onClick.AddListener(Browse);
         gameObject.SetActive(true);
-    }
-
-    /// <summary>
-    /// Suggests a matching source for review without authorizing a download.
-    /// </summary>
-    internal void MatchName()
-    {
-        if (CanMatch)
-            release.value = suggestion;
     }
 
     /// <summary>

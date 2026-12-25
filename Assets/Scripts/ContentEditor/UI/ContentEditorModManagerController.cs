@@ -807,7 +807,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
     }
 
     /// <summary>
-    /// Preselects only verified package receipts. A catalog name match still requires review.
+    /// Identifies recorded releases before the review suggests any catalog matches.
     /// </summary>
     /// <param name="missing">Exact missing parent releases.</param>
     /// <param name="listings">The refreshed catalog including recorded releases.</param>
