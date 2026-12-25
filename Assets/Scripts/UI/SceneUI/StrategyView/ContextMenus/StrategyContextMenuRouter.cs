@@ -76,7 +76,7 @@ public sealed class StrategyContextMenuRouter : ICancelable
     }
 
     /// <summary>
-    /// Runs a context menu action at the pointer position.
+    /// Runs a command on the active selection. Only an empty selection permits a pointer fallback.
     /// </summary>
     /// <param name="eventData">The current pointer raycast.</param>
     /// <param name="x">The source-space horizontal pointer position.</param>
@@ -92,6 +92,24 @@ public sealed class StrategyContextMenuRouter : ICancelable
     {
         contextMenuController.Cancel();
         contextMenuPresenter.Reset();
+
+        UIWindow active = windowManager.LastInteractedWindow;
+        if (windowManager.CanInteractWithWindow(active))
+        {
+            if (eventData == null)
+            {
+                x = active.X + active.Width / 2;
+                y = active.Y + active.Height / 2;
+            }
+            foreach (IStrategyContextMenuProvider provider in providers)
+            {
+                if (provider is not IStrategySelectionMenuProvider selection)
+                    continue;
+                ContextMenuRequest selected = selection.CreateSelectionMenu(active, x, y);
+                if (selected != null)
+                    return ExecuteShortcut(selected, action);
+            }
+        }
 
         UIWindow window = windowManager.GetWindow(eventData);
         if (window == null)
@@ -109,22 +127,28 @@ public sealed class StrategyContextMenuRouter : ICancelable
             if (!provider.TryCreateContextMenu(context, out ContextMenuRequest request, out _))
                 continue;
 
-            for (int index = 0; index < request.Commands.Count; index++)
-            {
-                if (
-                    request.Commands[index] is StrategyMenuCommand command
-                    && command.Action == action
-                    && command.Enabled
-                )
-                {
-                    contextMenuController.Open(request);
-                    return contextMenuController.TrySelectCommand(command);
-                }
-            }
-
-            return false;
+            return ExecuteShortcut(request, action);
         }
 
+        return false;
+    }
+
+    /// <summary>
+    /// Dispatches an enabled shortcut through the same receiver as a menu click.
+    /// </summary>
+    /// <param name="request">The resolved feature command request.</param>
+    /// <param name="action">The bound shortcut action.</param>
+    /// <returns>True when the command was executed.</returns>
+    private bool ExecuteShortcut(ContextMenuRequest request, StrategyMenuAction action)
+    {
+        foreach (IContextMenuCommand item in request.Commands)
+        {
+            if (item is StrategyMenuCommand command && command.Action == action && command.Enabled)
+            {
+                contextMenuController.Open(request);
+                return contextMenuController.TrySelectCommand(command);
+            }
+        }
         return false;
     }
 

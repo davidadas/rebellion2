@@ -228,6 +228,21 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Fleet
         }
 
         [Test]
+        public void GetSelectedItems_BothListsHighlighted_UsesExplicitSelection()
+        {
+            Assert.IsEmpty(_session.GetSelectedItems());
+            Assert.IsTrue(_session.SelectItem(_fleet));
+            CollectionAssert.AreEqual(new[] { _fleet }, _session.GetSelectedItems());
+            Assert.IsTrue(_session.SelectTab(FleetWindowTab.Personnel));
+            Assert.IsTrue(_session.SelectItem(_officer));
+            CollectionAssert.AreEqual(new[] { _officer }, _session.GetSelectedItems());
+            Assert.IsTrue(_session.SelectItem(_secondFleet));
+            CollectionAssert.AreEqual(new[] { _secondFleet }, _session.GetSelectedItems());
+            _session.ClearItemSelection();
+            Assert.IsEmpty(_session.GetSelectedItems());
+        }
+
+        [Test]
         public void SelectTarget_ContainedStarfighter_SelectsFleetTabAndItem()
         {
             bool selected = _session.SelectTarget(_starfighter, FleetWindowTab.Starfighters);
@@ -236,6 +251,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Fleet
             Assert.AreSame(_fleet, _session.SelectedFleet);
             Assert.AreEqual(FleetWindowTab.Starfighters, _session.ActiveTab);
             Assert.AreSame(_starfighter, _session.DetailItems[0]);
+            CollectionAssert.AreEqual(new[] { _starfighter }, _session.GetSelectedItems());
             CollectionAssert.AreEqual(new[] { 0 }, _session.SelectedFleetItems);
             CollectionAssert.AreEqual(new[] { 0 }, _session.SelectedDetailItems);
         }

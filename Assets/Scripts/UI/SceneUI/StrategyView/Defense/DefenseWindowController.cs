@@ -28,7 +28,7 @@ public interface IDefenseWindowActions : IOfficerCommandActions
 /// Owns Defense-window sessions, selection, targeting, command routing, and presentation requests.
 /// </summary>
 public sealed class DefenseWindowController
-    : IStrategyContextMenuProvider,
+    : IStrategySelectionMenuProvider,
         IContextMenuReceiver,
         ITargetingReceiver
 {
@@ -429,6 +429,32 @@ public sealed class DefenseWindowController
         );
         width = context.Layout.DefenseMenuWidth;
         return request.Commands.Count > 0;
+    }
+
+    /// <summary>
+    /// Builds the normal command set for selected Defense cards.
+    /// </summary>
+    /// <param name="window">The window receiving the shortcut.</param>
+    /// <param name="x">The horizontal targeting position.</param>
+    /// <param name="y">The vertical targeting position.</param>
+    /// <returns>The command request, or null when no Defense cards are selected.</returns>
+    ContextMenuRequest IStrategySelectionMenuProvider.CreateSelectionMenu(
+        UIWindow window,
+        int x,
+        int y
+    )
+    {
+        if (!TryGetSession(window, out _, out DefenseWindowSession session))
+            return null;
+
+        session.Reconcile();
+        List<ISceneNode> items = session.GetSelectedItems();
+        if (items.Count == 0)
+            return null;
+
+        StrategyStatusTarget target =
+            items.Count == 1 ? new StrategyStatusTarget(session.Planet, items[0]) : null;
+        return CreateContextMenuRequest(window, x, y, items, items[0], target);
     }
 
     /// <summary>

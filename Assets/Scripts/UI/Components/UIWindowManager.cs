@@ -74,6 +74,11 @@ public sealed class UIWindowManager : MonoBehaviour, ICancelable
     public UIWindow ActiveWindow { get; private set; }
 
     /// <summary>
+    /// The last window to request focus, including fixed windows that stay behind the active window.
+    /// </summary>
+    internal UIWindow LastInteractedWindow { get; private set; }
+
+    /// <summary>
     /// Restricts movable windows to a source-space desktop rectangle.
     /// </summary>
     /// <param name="bounds">The allowed source-space movement bounds.</param>
@@ -324,6 +329,8 @@ public sealed class UIWindowManager : MonoBehaviour, ICancelable
 
         if (ActiveWindow == window)
             ActiveWindow = GetTopFocusableWindow();
+        if (LastInteractedWindow == window)
+            LastInteractedWindow = ActiveWindow;
 
         window.SetActiveWindow(false);
         ApplyActiveState();
@@ -350,7 +357,11 @@ public sealed class UIWindowManager : MonoBehaviour, ICancelable
     /// <returns>True when the window received focus.</returns>
     private bool Focus(UIWindow window, bool notifyWindowsChanged)
     {
-        if (!window || !window.CanFocus || !CanInteractWithWindow(window))
+        if (!CanInteractWithWindow(window))
+            return false;
+
+        LastInteractedWindow = window;
+        if (!window.CanFocus)
             return false;
         if (ActiveWindow == window)
             return true;

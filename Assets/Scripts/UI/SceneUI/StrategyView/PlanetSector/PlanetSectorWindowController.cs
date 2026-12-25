@@ -53,7 +53,7 @@ public interface IPlanetSectorWindowActions
 /// Owns planet-sector window sessions, selection, targeting, and semantic command routing.
 /// </summary>
 public sealed class PlanetSectorWindowController
-    : IStrategyContextMenuProvider,
+    : IStrategySelectionMenuProvider,
         IContextMenuReceiver,
         ITargetingReceiver,
         ITargetingSubmissionReceiver,
@@ -585,7 +585,49 @@ public sealed class PlanetSectorWindowController
 
         PlanetSectorWindowSession session = GetSession(view);
         CaptureContextTarget(view, session, context.EventData);
-        PlanetSectorWindowHit hit = session.GetContextHit();
+        request = CreateContextMenuRequest(view, session.GetContextHit(), context.X, context.Y);
+        width = context.Layout.PlanetSectorMenuWidth;
+        return request != null;
+    }
+
+    /// <summary>
+    /// Builds the normal command set for the selected fleet overlay or mobile headquarters.
+    /// </summary>
+    /// <param name="window">The window receiving the shortcut.</param>
+    /// <param name="x">The horizontal targeting position.</param>
+    /// <param name="y">The vertical targeting position.</param>
+    /// <returns>The command request, or null when no movable overlays are selected.</returns>
+    ContextMenuRequest IStrategySelectionMenuProvider.CreateSelectionMenu(
+        UIWindow window,
+        int x,
+        int y
+    )
+    {
+        if (!windowManager.TryGetWindowView(window, out PlanetSectorWindowView view))
+            return null;
+
+        PlanetSectorWindowSession session = GetSession(view);
+        PlanetSectorWindowHit hit = session.GetContextHit() ?? session.GetSelectedHit();
+        return hit?.Icon == PlanetIcon.Fleet || GetMobileHeadquarters(hit) != null
+            ? CreateContextMenuRequest(view, hit, x, y)
+            : null;
+    }
+
+    /// <summary>
+    /// Builds commands for a planet or overlay resolved by pointer or selection.
+    /// </summary>
+    /// <param name="view">The originating sector view.</param>
+    /// <param name="hit">The planet or overlay to act on.</param>
+    /// <param name="x">The horizontal command position.</param>
+    /// <param name="y">The vertical command position.</param>
+    /// <returns>The command request, or null if no commands apply.</returns>
+    private ContextMenuRequest CreateContextMenuRequest(
+        PlanetSectorWindowView view,
+        PlanetSectorWindowHit hit,
+        int x,
+        int y
+    )
+    {
         Building mobileHeadquarters = GetMobileHeadquarters(hit);
         List<ISceneNode> items =
             mobileHeadquarters != null
@@ -621,23 +663,17 @@ public sealed class PlanetSectorWindowController
         ISceneNode trackingItem = hit?.PlanetImage == true ? hit.Planet : null;
         AddTrackingCommand(commands, trackingItem, playerFactionId);
         if (commands.Count == 0)
-            return false;
+            return null;
 
         PlanetSectorContextMenuSource source = new PlanetSectorContextMenuSource(
-            context.Window,
-            context.X,
-            context.Y,
+            GetSession(view).Window,
+            x,
+            y,
             items,
             statusTarget,
             trackingItem
         );
-        request = new ContextMenuRequest(
-            source,
-            commands.Cast<IContextMenuCommand>().ToList(),
-            this
-        );
-        width = context.Layout.PlanetSectorMenuWidth;
-        return true;
+        return new ContextMenuRequest(source, commands.Cast<IContextMenuCommand>().ToList(), this);
     }
 
     /// <summary>

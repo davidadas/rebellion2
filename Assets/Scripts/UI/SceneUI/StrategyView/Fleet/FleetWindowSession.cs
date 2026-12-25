@@ -165,6 +165,12 @@ internal sealed class FleetWindowSession
         }
 
         ClearContext();
+        contextDetailNode = selectedTarget;
+        if (target is Fleet)
+        {
+            contextFleet = selectedFleet;
+            contextFleetListNode = selectedFleet;
+        }
         Reconcile();
         return true;
     }
@@ -552,6 +558,21 @@ internal sealed class FleetWindowSession
     }
 
     /// <summary>
+    /// Both lists highlight a default row. Only the list the player interacted with owns orders.
+    /// </summary>
+    /// <returns>The current selection in visual order, excluding implicit highlights.</returns>
+    internal List<ISceneNode> GetSelectedItems()
+    {
+        Reconcile();
+        if (contextDetailNode != null)
+            return GetSelectedDetailItems();
+
+        return contextFleetListNode != null
+            ? GetSelectedFleetListSources()
+            : new List<ISceneNode>();
+    }
+
+    /// <summary>
     /// Resolves the current context selection to scene nodes in visual order.
     /// </summary>
     /// <returns>The current context items.</returns>
@@ -580,17 +601,17 @@ internal sealed class FleetWindowSession
             return new List<ISceneNode>();
 
         if (selectedDetailItems.Contains(ContextDetailItemIndex))
-        {
-            List<ISceneNode> selectedItems = selectedDetailItems
-                .OrderBy(index => index)
-                .Select(index => detailItems[index])
-                .ToList();
-            if (selectedItems.Count > 0)
-                return selectedItems;
-        }
+            return GetSelectedDetailItems();
 
         return new List<ISceneNode> { detailItems[ContextDetailItemIndex] };
     }
+
+    /// <summary>
+    /// Resolves selected detail cards in visual order after reconciliation.
+    /// </summary>
+    /// <returns>The selected detail nodes.</returns>
+    private List<ISceneNode> GetSelectedDetailItems() =>
+        selectedDetailItems.OrderBy(index => index).Select(index => detailItems[index]).ToList();
 
     /// <summary>
     /// Reports whether the selected fleet has items for one detail tab.

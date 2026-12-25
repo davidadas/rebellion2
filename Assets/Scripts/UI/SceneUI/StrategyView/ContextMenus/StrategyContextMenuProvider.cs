@@ -22,6 +22,21 @@ public interface IStrategyContextMenuProvider
 }
 
 /// <summary>
+/// Provides the normal command request for a window's selection without a pointer hit.
+/// </summary>
+internal interface IStrategySelectionMenuProvider : IStrategyContextMenuProvider
+{
+    /// <summary>
+    /// Resolves the selection even when the requested command is disabled.
+    /// </summary>
+    /// <param name="window">The active strategy window.</param>
+    /// <param name="x">The initial targeting cursor's horizontal position.</param>
+    /// <param name="y">The initial targeting cursor's vertical position.</param>
+    /// <returns>The selected items' commands, or null when this window has no selection.</returns>
+    ContextMenuRequest CreateSelectionMenu(UIWindow window, int x, int y);
+}
+
+/// <summary>
 /// Contains the immutable pointer and layout data for one context-menu invocation.
 /// </summary>
 public sealed class StrategyContextMenuProviderContext : IStrategyContextMenuSource

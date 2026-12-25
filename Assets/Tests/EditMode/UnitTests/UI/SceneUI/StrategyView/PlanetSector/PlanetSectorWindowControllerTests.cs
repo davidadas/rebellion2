@@ -800,6 +800,29 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.PlanetSector
         }
 
         [Test]
+        public void MoveShortcut_SelectedFleetIcon_UsesSelectedFleetWithoutPointer()
+        {
+            PlanetSectorWindowView view = OpenWindow(out UIWindow window);
+            _controller.RenderWindow(view, window);
+            PlanetSectorPlanetView planetView =
+                view.GetComponentsInChildren<PlanetSectorPlanetView>(true)
+                    .Single(item => item.name == "Planet0");
+            planetView.OnPointerDown(
+                CreateFleetPointerEvent(view, PointerEventData.InputButton.Left)
+            );
+            var router = new StrategyContextMenuRouter(
+                _rootObject.GetComponentInChildren<StrategyContextMenuPresenter>(true),
+                new ContextMenuController(),
+                _windowManager,
+                new IStrategyContextMenuProvider[] { _controller }
+            );
+
+            Assert.IsTrue(router.TryExecuteShortcut(null, 0, 0, StrategyMenuAction.Move));
+            var source = (StrategyWindowTargetingSource)_targetingController.ActiveRequest.Source;
+            CollectionAssert.AreEqual(new[] { _fleet }, source.Items);
+        }
+
+        [Test]
         public void PlanetPressed_FleetIcon_MarksDirty()
         {
             PlanetSectorWindowView view = OpenWindow(out UIWindow window);

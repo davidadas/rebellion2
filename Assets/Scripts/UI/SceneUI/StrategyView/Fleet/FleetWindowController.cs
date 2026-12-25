@@ -40,7 +40,7 @@ public interface IFleetWindowActions : IOfficerCommandActions
 /// Owns fleet-window sessions, selection, targeting, and semantic command routing.
 /// </summary>
 public sealed class FleetWindowController
-    : IStrategyContextMenuProvider,
+    : IStrategySelectionMenuProvider,
         IContextMenuReceiver,
         ITargetingReceiver,
         ITargetingSubmissionReceiver,
@@ -473,6 +473,31 @@ public sealed class FleetWindowController
         );
         width = GetContextMenuWidth(request.Commands, context.Layout);
         return true;
+    }
+
+    /// <summary>
+    /// Builds the normal command set for the selected fleet rows or detail cards.
+    /// </summary>
+    /// <param name="window">The window receiving the shortcut.</param>
+    /// <param name="x">The horizontal targeting position.</param>
+    /// <param name="y">The vertical targeting position.</param>
+    /// <returns>The command request, or null when no fleet rows or cards are selected.</returns>
+    ContextMenuRequest IStrategySelectionMenuProvider.CreateSelectionMenu(
+        UIWindow window,
+        int x,
+        int y
+    )
+    {
+        if (!TryGetSession(window, out _, out FleetWindowSession session))
+            return null;
+
+        List<ISceneNode> items = session.GetSelectedItems();
+        if (items.Count == 0)
+            return null;
+
+        StrategyStatusTarget target =
+            items.Count == 1 ? new StrategyStatusTarget(session.Planet, items[0]) : null;
+        return CreateContextMenuRequest(window, x, y, items, target);
     }
 
     /// <summary>

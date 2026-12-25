@@ -235,6 +235,35 @@ namespace Rebellion.Tests.UI.Components
         }
 
         [Test]
+        public void RequestFocus_FixedWindow_RecordsInteractionWithoutChangingStack()
+        {
+            UIWindowManager windowManager = CreateWindowManager();
+            UIWindow active = CreateWindow(windowManager, 1, modal: false, canFocus: true);
+            UIWindow fixedWindow = CreateWindow(windowManager, 2, modal: false, canFocus: false);
+
+            Assert.IsFalse(fixedWindow.RequestFocus());
+            Assert.AreSame(fixedWindow, windowManager.LastInteractedWindow);
+            Assert.AreSame(active, windowManager.ActiveWindow);
+
+            Assert.IsTrue(active.RequestFocus());
+            Assert.AreSame(active, windowManager.LastInteractedWindow);
+            fixedWindow.RequestFocus();
+            windowManager.Unregister(fixedWindow);
+            Assert.AreSame(active, windowManager.LastInteractedWindow);
+        }
+
+        [Test]
+        public void RequestFocus_BlockedByModal_KeepsModalAsLastInteraction()
+        {
+            UIWindowManager windowManager = CreateWindowManager();
+            UIWindow blocked = CreateWindow(windowManager, 1, modal: false, canFocus: true);
+            UIWindow modal = CreateWindow(windowManager, 2, modal: true, canFocus: true);
+
+            Assert.IsFalse(blocked.RequestFocus());
+            Assert.AreSame(modal, windowManager.LastInteractedWindow);
+        }
+
+        [Test]
         public void Focus_ActiveWindow_DoesNotEmitFocusChanged()
         {
             UIWindowManager windowManager = CreateWindowManager();
