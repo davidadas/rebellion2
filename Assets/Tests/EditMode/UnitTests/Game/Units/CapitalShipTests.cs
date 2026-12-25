@@ -793,20 +793,20 @@ namespace Rebellion.Tests.Game.Units
         }
 
         [Test]
-        public void GetCurrentStarfighterCount_NoStarfighters_ReturnsZero()
+        public void GetAssignedStarfighterCount_NoStarfighters_ReturnsZero()
         {
-            int count = _capitalShip.GetCurrentStarfighterCount();
+            int count = _capitalShip.GetAssignedStarfighterCount();
 
             Assert.AreEqual(0, count);
         }
 
         [Test]
-        public void GetCurrentStarfighterCount_WithStarfighters_ReturnsCorrectCount()
+        public void GetAssignedStarfighterCount_WithStarfighters_ReturnsCorrectCount()
         {
             _capitalShip.AddStarfighter(new Starfighter());
             _capitalShip.AddStarfighter(new Starfighter());
 
-            int count = _capitalShip.GetCurrentStarfighterCount();
+            int count = _capitalShip.GetAssignedStarfighterCount();
 
             Assert.AreEqual(2, count);
         }
@@ -820,20 +820,20 @@ namespace Rebellion.Tests.Game.Units
         }
 
         [Test]
-        public void GetCurrentRegimentCount_NoRegiments_ReturnsZero()
+        public void GetAssignedRegimentCount_NoRegiments_ReturnsZero()
         {
-            int count = _capitalShip.GetCurrentRegimentCount();
+            int count = _capitalShip.GetAssignedRegimentCount();
 
             Assert.AreEqual(0, count);
         }
 
         [Test]
-        public void GetCurrentRegimentCount_WithRegiments_ReturnsCorrectCount()
+        public void GetAssignedRegimentCount_WithRegiments_ReturnsCorrectCount()
         {
             _capitalShip.AddRegiment(new Regiment());
             _capitalShip.AddRegiment(new Regiment());
 
-            int count = _capitalShip.GetCurrentRegimentCount();
+            int count = _capitalShip.GetAssignedRegimentCount();
 
             Assert.AreEqual(2, count);
         }

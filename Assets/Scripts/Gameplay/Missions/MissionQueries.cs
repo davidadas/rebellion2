@@ -1905,7 +1905,7 @@ namespace Rebellion.Gameplay
             }
 
             bool hasHostileFleet = planet
-                .GetChildren<Fleet>()
+                .GetStationedUnits<Fleet>()
                 .Any(fleet =>
                     fleet.GetOwnerInstanceID() != mission.GetOwnerInstanceID()
                     && fleet.Movement == null
@@ -1952,14 +1952,14 @@ namespace Rebellion.Gameplay
                 return Array.Empty<ISceneNode>();
 
             List<ISceneNode> candidates = new List<ISceneNode>();
-            candidates.AddRange(planet.GetChildren<Regiment>());
-            candidates.AddRange(planet.GetChildren<Starfighter>());
-            foreach (Fleet fleet in planet.GetChildren<Fleet>())
+            candidates.AddRange(planet.GetStationedUnits<Regiment>());
+            candidates.AddRange(planet.GetStationedUnits<Starfighter>());
+            foreach (Fleet fleet in planet.GetStationedUnits<Fleet>())
             {
-                foreach (CapitalShip capitalShip in fleet.GetChildren<CapitalShip>())
+                foreach (CapitalShip capitalShip in fleet.GetOperationalCapitalShips())
                 {
                     candidates.Add(capitalShip);
-                    candidates.AddRange(capitalShip.GetChildren<Starfighter>());
+                    candidates.AddRange(capitalShip.GetEmbarkedUnits<Starfighter>());
                 }
             }
 
@@ -2420,14 +2420,18 @@ namespace Rebellion.Gameplay
                     && planet.GetOwnerInstanceID() != mission.GetOwnerInstanceID()
                 )
                 {
-                    AddEligibleDetectors(mission, planet.GetChildren<Regiment>(), detectors);
-                    AddEligibleDetectors(mission, planet.GetChildren<Starfighter>(), detectors);
+                    AddEligibleDetectors(mission, planet.GetStationedUnits<Regiment>(), detectors);
+                    AddEligibleDetectors(
+                        mission,
+                        planet.GetStationedUnits<Starfighter>(),
+                        detectors
+                    );
                 }
                 return detectors;
             }
 
             List<Fleet> hostileFleets = planet
-                .GetChildren<Fleet>()
+                .GetStationedUnits<Fleet>()
                 .Where(fleet =>
                     fleet.GetOwnerInstanceID() != mission.GetOwnerInstanceID()
                     && fleet.Movement == null
@@ -2450,13 +2454,13 @@ namespace Rebellion.Gameplay
 
             foreach (Fleet fleet in hostileFleets)
             {
-                foreach (CapitalShip capitalShip in fleet.GetChildren<CapitalShip>())
+                foreach (CapitalShip capitalShip in fleet.GetOperationalCapitalShips())
                 {
                     if (mission.IsEligibleDetector(capitalShip))
                         detectors.Add(capitalShip);
                     AddEligibleDetectors(
                         mission,
-                        capitalShip.GetChildren<Starfighter>(),
+                        capitalShip.GetEmbarkedUnits<Starfighter>(),
                         detectors
                     );
                 }
@@ -2489,7 +2493,7 @@ namespace Rebellion.Gameplay
         {
             return mission != null
                 && planet
-                    ?.GetChildren<Building>()
+                    ?.GetStationedUnits<Building>()
                     .Any(building =>
                         building.IsDetectionBlocker
                         && building.OwnerInstanceID == mission.OwnerInstanceID

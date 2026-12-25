@@ -175,7 +175,7 @@ namespace Rebellion.Gameplay
                 {
                     Planet planet = _game.GetSceneNodeByInstanceID<Planet>(battle.PlanetInstanceID);
                     if (planet != null)
-                        foreach (Fleet fleet in planet.GetChildren<Fleet>())
+                        foreach (Fleet fleet in planet.GetAssignedUnits<Fleet>())
                             if (
                                 battle.AttackingFactionIDs.Contains(fleet.OwnerInstanceID)
                                 || battle.DefendingFactionIDs.Contains(fleet.OwnerInstanceID)
@@ -1671,10 +1671,10 @@ namespace Rebellion.Gameplay
             {
                 Fleet fleet = assignment.Key;
                 List<CapitalShip> escapingShips = fleet
-                    .GetChildren<CapitalShip>()
+                    .GetAssignedUnits<CapitalShip>()
                     .Where(ship => plan.Contains(ship))
                     .ToList();
-                if (escapingShips.Count != fleet.GetChildren<CapitalShip>().Count)
+                if (escapingShips.Count != fleet.GetAssignedUnits<CapitalShip>().Count)
                     fleet =
                         new FleetCommands(_game).CreateFleet(
                             escapingShips,
@@ -1753,13 +1753,13 @@ namespace Rebellion.Gameplay
                 );
             }
             List<Starfighter> attackerFighters = attackerShips
-                .SelectMany(ship => ship.GetChildren<Starfighter>())
+                .SelectMany(ship => ship.GetEmbarkedUnits<Starfighter>())
                 .Concat(attackerPlanetaryFighters)
                 .Where(SpaceCombatQueries.IsActiveStarfighter)
                 .Distinct()
                 .ToList();
             List<Starfighter> defenderFighters = defenderShips
-                .SelectMany(ship => ship.GetChildren<Starfighter>())
+                .SelectMany(ship => ship.GetEmbarkedUnits<Starfighter>())
                 .Concat(defenderPlanetaryFighters)
                 .Where(SpaceCombatQueries.IsActiveStarfighter)
                 .Distinct()
@@ -2103,7 +2103,7 @@ namespace Rebellion.Gameplay
                 .Distinct()
                 .ToList();
             List<Starfighter> fighters = ships
-                .SelectMany(ship => ship.GetChildren<Starfighter>())
+                .SelectMany(ship => ship.GetEmbarkedUnits<Starfighter>())
                 .Concat(SpaceCombatQueries.GetActivePlanetStarfighters(planet, ownerInstanceId))
                 .Where(SpaceCombatQueries.IsActiveStarfighter)
                 .Distinct()
@@ -2384,7 +2384,7 @@ namespace Rebellion.Gameplay
                 .ToList();
             List<Starfighter> displacedFighters = participatingShips
                 .Where(destroyedCarriers.Contains)
-                .SelectMany(ship => ship.GetChildren<Starfighter>(includeDisabled: true))
+                .SelectMany(ship => ship.GetEmbarkedUnits<Starfighter>(includeDisabled: true))
                 .Where(SpaceCombatQueries.IsActiveStarfighter)
                 .Distinct()
                 .OrderBy(fighter => fighter.GetOperationalHyperdrive() > 0 ? 1 : 0)
@@ -2458,7 +2458,8 @@ namespace Rebellion.Gameplay
                 Fleet fleet in attackerFleets
                     .Concat(defenderFleets)
                     .Where(fleet =>
-                        fleet?.GetParent() != null && fleet.GetChildren<CapitalShip>().Count == 0
+                        fleet?.GetParent() != null
+                        && fleet.GetAssignedUnits<CapitalShip>().Count == 0
                     )
                     .ToList()
             )

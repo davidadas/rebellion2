@@ -189,11 +189,10 @@ namespace Rebellion.Gameplay
             foreach (Planet planet in _game.GetSceneNodesByType<Planet>())
             {
                 List<Fleet> fleets = planet
-                    .GetChildren<Fleet>()
+                    .GetStationedUnits<Fleet>()
                     .Where(fleet =>
                         !fleet.IsInCombat
                         && !excludedFleetIds.Contains(fleet.GetInstanceID())
-                        && fleet.Movement == null
                         && HasActiveSpaceUnits(fleet)
                     )
                     .ToList();

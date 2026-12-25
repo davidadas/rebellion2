@@ -524,11 +524,11 @@ namespace Rebellion.Gameplay.Scripting
                 "HasBuildingType"
             );
             return planet
-                    ?.GetChildren<Building>(includeDisabled: true)
+                    ?.GetAssignedUnits<Building>(includeDisabled: true)
                     .Any(building =>
                         building.IsEnabled
                         && building.BuildingType == definition.Type
-                        && building.ManufacturingStatus == ManufacturingStatus.Complete
+                        && building.IsAtAssignedContainer()
                     ) == true;
         }
 

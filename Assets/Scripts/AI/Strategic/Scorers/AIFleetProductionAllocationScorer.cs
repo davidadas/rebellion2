@@ -59,7 +59,7 @@ namespace Rebellion.AI.Scorers
             GameConfig.AIFleetProductionAllocationUtilityConfig utility = GetUtility(context);
             AIUtilityScore score = new AIUtilityScore();
             score.Add(
-                AIUtility.Fulfillment(fleet.GetCurrentRegimentCount(), utility.ColonyRegiments),
+                AIUtility.Fulfillment(fleet.GetAssignedRegimentCount(), utility.ColonyRegiments),
                 utility.ColonyRegiments
             );
             score.Add(

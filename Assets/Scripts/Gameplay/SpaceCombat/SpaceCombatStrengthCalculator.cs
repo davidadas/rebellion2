@@ -41,7 +41,7 @@ namespace Rebellion.Gameplay
                     fleet.GetOwnerInstanceID()
                 );
             return fleet
-                .GetChildren<CapitalShip>()
+                .GetOperationalCapitalShips()
                 .Sum(ship => GetCapitalShipCombatValueAgainstCapitalShips(ship, config, modifiers));
         }
 
@@ -108,7 +108,7 @@ namespace Rebellion.Gameplay
                 fleet.GetOwnerInstanceID()
             );
             return fleet
-                .GetChildren<CapitalShip>()
+                .GetAssignedUnits<CapitalShip>()
                 .Sum(ship =>
                     GetCapitalShipCombatValueAgainstCapitalShips(
                         ship,
@@ -173,7 +173,7 @@ namespace Rebellion.Gameplay
                     fleet.GetOwnerInstanceID()
                 );
             return fleet
-                .GetChildren<CapitalShip>()
+                .GetAssignedUnits<CapitalShip>()
                 .Sum(ship =>
                     GetProjectedCapitalShipCombatValueAgainstCapitalShips(ship, config, modifiers)
                 );
@@ -202,7 +202,7 @@ namespace Rebellion.Gameplay
                 return 0;
 
             return CalculateCapitalShipCombatValue(ship, ship.CurrentHullStrength, config, command)
-                + ship.GetChildren<Starfighter>()
+                + ship.GetAssignedUnits<Starfighter>()
                     .Where(fighter => fighter != null)
                     .Sum(fighter =>
                         GetReadyCarriedStarfighterCombatValue(
@@ -242,7 +242,7 @@ namespace Rebellion.Gameplay
                     ? ship.CurrentHullStrength
                     : ship.MaxHullStrength;
             return CalculateCapitalShipCombatValue(ship, hullStrength, config, command)
-                + ship.GetChildren<Starfighter>()
+                + ship.GetAssignedUnits<Starfighter>()
                     .Where(fighter => fighter != null)
                     .Sum(fighter =>
                         GetProjectedCarriedStarfighterCombatValue(fighter, config, command)

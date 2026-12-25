@@ -317,7 +317,7 @@ namespace Rebellion.Gameplay
                     .OfType<Fleet>()
                     .Where(fleet =>
                         fleet.OwnerInstanceID == factionId
-                        && fleet.GetChildren<CapitalShip>().Count > 0
+                        && fleet.GetAssignedUnits<CapitalShip>().Count > 0
                     ),
                 controlledOfficers,
                 masterChildren.OfType<Regiment>().Where(unit => unit.OwnerInstanceID == factionId),
@@ -454,7 +454,7 @@ namespace Rebellion.Gameplay
             IEnumerable<Fleet> fleets = activeMasterChildren
                 .OfType<Fleet>()
                 .Where(fleet =>
-                    fleet.GetChildren<CapitalShip>().Count > 0
+                    fleet.GetAssignedUnits<CapitalShip>().Count > 0
                     && FogOfWarRecorder.IsObservableAtPlanet(fleet, faction.InstanceID)
                 )
                 .Select(fleet =>
@@ -580,7 +580,7 @@ namespace Rebellion.Gameplay
                 Fleet fleet in snapshot.Fleets.Where(fleet =>
                     fleet.Movement != null
                     && viewPlanet
-                        .GetChildren<Fleet>(includeDisabled: true)
+                        .GetAssignedUnits<Fleet>(includeDisabled: true)
                         .All(current => current.InstanceID != fleet.InstanceID)
                 )
             )

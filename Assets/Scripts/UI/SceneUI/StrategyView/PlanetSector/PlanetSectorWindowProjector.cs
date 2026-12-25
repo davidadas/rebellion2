@@ -357,7 +357,7 @@ internal sealed class PlanetSectorWindowProjector
         string playerFactionId = uiContext.GetPlayerFactionInstanceID();
         bool receivesMovingHeadquarters =
             planet
-                .GetChildren<Building>()
+                .GetAssignedUnits<Building>()
                 .Any(building =>
                     building.BuildingType == BuildingType.Headquarters
                     && building.Movement != null
@@ -618,7 +618,7 @@ internal sealed class PlanetSectorWindowProjector
     private static bool HasFacilities(Planet planet)
     {
         return planet
-                ?.GetChildren<Building>()
+                ?.GetAssignedUnits<Building>()
                 ?.Any(building =>
                     building.GetBuildingType()
                         is BuildingType.Mine
@@ -647,7 +647,7 @@ internal sealed class PlanetSectorWindowProjector
     private static List<string> GetFleetOwnerFactionIDs(Planet planet)
     {
         return planet
-                ?.GetChildren<Fleet>()
+                ?.GetAssignedUnits<Fleet>()
                 ?.Select(fleet => fleet.OwnerInstanceID)
                 .Where(factionId => !string.IsNullOrEmpty(factionId))
                 .Distinct(StringComparer.Ordinal)

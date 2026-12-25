@@ -3021,7 +3021,7 @@ namespace Rebellion.Game.Missions
                 && regiment.IsAtAssignedContainer();
             Fleet targetFleet = target is CapitalShip ? target.GetParentOfType<Fleet>() : null;
             game.DeleteNode(target);
-            if (targetFleet?.GetChildren<CapitalShip>().Count == 0)
+            if (targetFleet?.GetAssignedUnits<CapitalShip>().Count == 0)
                 game.DetachNode(targetFleet);
 
             List<GameResult> results = new List<GameResult>

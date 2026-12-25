@@ -1969,11 +1969,11 @@ namespace Rebellion.AI.Planners
         )
         {
             List<IManufacturable> eligible = planet
-                .GetChildren<IManufacturable>()
+                .GetAssignedUnits<IManufacturable>()
                 .Concat(
                     context
                         .Assessment.GetHostileFleets(planet)
-                        .SelectMany(fleet => fleet.GetChildren<CapitalShip>())
+                        .SelectMany(fleet => fleet.GetAssignedUnits<CapitalShip>())
                 )
                 .Where(target =>
                     target.GetOwnerInstanceID() != context.Faction.InstanceID

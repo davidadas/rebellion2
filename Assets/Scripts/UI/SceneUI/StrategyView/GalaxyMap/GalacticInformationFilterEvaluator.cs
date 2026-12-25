@@ -152,25 +152,21 @@ public static class GalacticInformationFilterEvaluator
             GalacticInformationFilterMode.IdleConstructionYards => Convert.ToInt32(
                 IsOwnedIdleManufacturingPlanet(planet, viewerFactionId, ManufacturingType.Building)
             ),
-            GalacticInformationFilterMode.Troopers => planet
-                .GetChildren<Regiment>()
-                .Count(IsActive),
+            GalacticInformationFilterMode.Troopers => planet.GetStationedUnits<Regiment>().Count(),
             GalacticInformationFilterMode.FighterSquadrons => planet
-                .GetChildren<Starfighter>()
-                .Count(IsActive),
+                .GetStationedUnits<Starfighter>()
+                .Count(),
             GalacticInformationFilterMode.UnitShieldGenerators => Convert.ToInt32(
                 planet
-                    .GetChildren<Building>()
-                    .Any(building => building.IsUnitShieldGenerator() && IsActive(building))
+                    .GetStationedUnits<Building>()
+                    .Any(building => building.IsUnitShieldGenerator())
             ),
             GalacticInformationFilterMode.PlanetaryShieldGenerators => planet
-                .GetChildren<Building>()
-                .Count(building => building.IsPlanetaryShieldGenerator() && IsActive(building)),
+                .GetStationedUnits<Building>()
+                .Count(building => building.IsPlanetaryShieldGenerator()),
             GalacticInformationFilterMode.PlanetaryDefenseBatteries => planet
-                .GetChildren<Building>()
-                .Count(building =>
-                    building.BuildingType == BuildingType.Weapon && IsActive(building)
-                ),
+                .GetStationedUnits<Building>()
+                .Count(building => building.BuildingType == BuildingType.Weapon),
             _ => 0,
         };
     }
@@ -201,7 +197,7 @@ public static class GalacticInformationFilterEvaluator
     private static Dictionary<string, int> CountFleets(Planet planet, bool enroute)
     {
         Dictionary<string, int> counts = new Dictionary<string, int>(StringComparer.Ordinal);
-        foreach (Fleet fleet in planet.GetChildren<Fleet>())
+        foreach (Fleet fleet in planet.GetAssignedUnits<Fleet>())
         {
             if ((fleet.Movement != null) != enroute || !fleet.HasOperationalCapitalShips())
                 continue;
@@ -220,7 +216,7 @@ public static class GalacticInformationFilterEvaluator
     private static Dictionary<string, int> CountWaypointFleets(Planet planet)
     {
         Dictionary<string, int> counts = new Dictionary<string, int>(StringComparer.Ordinal);
-        foreach (Fleet fleet in planet.GetChildren<Fleet>())
+        foreach (Fleet fleet in planet.GetAssignedUnits<Fleet>())
         {
             if (fleet.HasWaypoints())
                 Increment(counts, fleet.OwnerInstanceID);
@@ -239,7 +235,7 @@ public static class GalacticInformationFilterEvaluator
     {
         Dictionary<string, int> counts = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (
-            IMissionParticipant participant in planet.GetChildren<IMissionParticipant>(
+            IMissionParticipant participant in planet.GetAssignedUnits<IMissionParticipant>(
                 recursive: true
             )
         )
@@ -374,17 +370,5 @@ public static class GalacticInformationFilterEvaluator
             return;
 
         counts[factionId] = counts.TryGetValue(factionId, out int count) ? count + 1 : 1;
-    }
-
-    /// <summary>
-    /// Determines whether a manufacturable entity is complete and stationary.
-    /// </summary>
-    /// <param name="entity">The visible manufacturable entity.</param>
-    /// <returns>True when the entity is complete and stationary.</returns>
-    private static bool IsActive(IManufacturable entity)
-    {
-        return entity != null
-            && entity.GetManufacturingStatus() == ManufacturingStatus.Complete
-            && entity.GetTransitMovement() == null;
     }
 }

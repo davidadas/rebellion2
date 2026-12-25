@@ -5,6 +5,7 @@ using Rebellion.Game;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Missions;
+using Rebellion.Game.Results;
 using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
@@ -201,7 +202,7 @@ namespace Rebellion.Tests.Game.Units
         }
 
         [Test]
-        public void GetCurrentStarfighterCount_MultipleCapitalShips_ReturnsTotalSum()
+        public void GetAssignedStarfighterCount_MultipleCapitalShips_ReturnsTotalSum()
         {
             Starfighter starfighter1 = new Starfighter();
             Starfighter starfighter2 = new Starfighter();
@@ -210,7 +211,7 @@ namespace Rebellion.Tests.Game.Units
             _capitalShip1.AddStarfighter(starfighter1);
             _capitalShip1.AddStarfighter(starfighter2);
 
-            int count = _fleet.GetCurrentStarfighterCount();
+            int count = _fleet.GetAssignedStarfighterCount();
 
             Assert.AreEqual(2, count, "Should return total starfighters across all capital ships");
         }
@@ -229,7 +230,7 @@ namespace Rebellion.Tests.Game.Units
         }
 
         [Test]
-        public void GetCurrentRegimentCount_MultipleCapitalShips_ReturnsTotalSum()
+        public void GetAssignedRegimentCount_MultipleCapitalShips_ReturnsTotalSum()
         {
             Regiment regiment1 = new Regiment();
             Regiment regiment2 = new Regiment();
@@ -238,7 +239,7 @@ namespace Rebellion.Tests.Game.Units
             _capitalShip1.AddRegiment(regiment1);
             _capitalShip1.AddRegiment(regiment2);
 
-            int count = _fleet.GetCurrentRegimentCount();
+            int count = _fleet.GetAssignedRegimentCount();
 
             Assert.AreEqual(2, count, "Should return total regiments across all capital ships");
         }
@@ -438,15 +439,95 @@ namespace Rebellion.Tests.Game.Units
             Assert.IsFalse(_fleet.IsInCombat);
         }
 
+        /// <summary>
+        /// Adds both carriers as completed members of the fleet.
+        /// </summary>
+        private void AddOperationalShips()
+        {
+            _capitalShip1.ManufacturingStatus = ManufacturingStatus.Complete;
+            _capitalShip2.ManufacturingStatus = ManufacturingStatus.Complete;
+            _fleet.AddChild(_capitalShip1);
+            _fleet.AddChild(_capitalShip2);
+        }
+
+        [TestCase(ManufacturingStatus.Building, false, false)]
+        [TestCase(ManufacturingStatus.Delivering, true, false)]
+        [TestCase(ManufacturingStatus.Complete, true, false)]
+        [TestCase(ManufacturingStatus.Complete, false, true)]
+        public void GetStarfighters_AssignedSquadron_ReservesSpaceBeforeItCanFight(
+            ManufacturingStatus status,
+            bool traveling,
+            bool present
+        )
+        {
+            AddOperationalShips();
+            Starfighter fighter = new Starfighter
+            {
+                ManufacturingStatus = status,
+                Movement = traveling ? new MovementState() : null,
+                CurrentSquadronSize = 5,
+            };
+            _capitalShip1.AddStarfighter(fighter);
+
+            Assert.AreEqual(present, _fleet.GetStarfighters().Contains(fighter));
+            Assert.AreSame(fighter, _fleet.GetAssignedStarfighters().Single());
+            Assert.AreEqual(4, _capitalShip1.GetExcessStarfighterCapacity());
+            Assert.AreEqual(12, _fleet.GetExcessStarfighterCapacity());
+            Assert.AreEqual(
+                present,
+                CombatUnitSnapshot
+                    .CaptureFleetUnits(new[] { _fleet })
+                    .Any(snapshot => snapshot.Unit is Starfighter)
+            );
+        }
+
+        [Test]
+        public void GetOfficers_IncomingCarrier_ExcludesPassengersUntilTheCarrierJoins()
+        {
+            AddOperationalShips();
+            _capitalShip1.Movement = new MovementState();
+            Officer officer = new Officer { OwnerInstanceID = _fleet.OwnerInstanceID };
+            Regiment regiment = new Regiment { ManufacturingStatus = ManufacturingStatus.Complete };
+            SpecialForces team = new SpecialForces
+            {
+                OwnerInstanceID = _fleet.OwnerInstanceID,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+            };
+            _capitalShip1.AddOfficer(officer);
+            _capitalShip1.AddRegiment(regiment);
+            _capitalShip1.AddSpecialForces(team);
+
+            Assert.IsEmpty(_fleet.GetOfficers());
+            Assert.IsEmpty(_fleet.GetRegiments());
+            Assert.IsEmpty(_fleet.GetSpecialForces());
+            Assert.AreSame(officer, _fleet.GetAssignedOfficers().Single());
+            Assert.AreSame(regiment, _fleet.GetAssignedRegiments().Single());
+            Assert.AreSame(team, _fleet.GetAssignedSpecialForces().Single());
+
+            _capitalShip1.Movement = null;
+            _fleet.Movement = new MovementState();
+            Assert.AreSame(officer, _fleet.GetOfficers().Single());
+            Assert.AreSame(regiment, _fleet.GetRegiments().Single());
+            Assert.AreSame(team, _fleet.GetSpecialForces().Single());
+        }
+
         [Test]
         public void GetStarfighters_FleetWithStarfighters_ReturnsAllStarfightersAcrossFleet()
         {
-            Starfighter starfighter1 = new Starfighter();
-            Starfighter starfighter2 = new Starfighter();
-            Starfighter starfighter3 = new Starfighter();
+            Starfighter starfighter1 = new Starfighter
+            {
+                ManufacturingStatus = ManufacturingStatus.Complete,
+            };
+            Starfighter starfighter2 = new Starfighter
+            {
+                ManufacturingStatus = ManufacturingStatus.Complete,
+            };
+            Starfighter starfighter3 = new Starfighter
+            {
+                ManufacturingStatus = ManufacturingStatus.Complete,
+            };
 
-            _fleet.AddChild(_capitalShip1);
-            _fleet.AddChild(_capitalShip2);
+            AddOperationalShips();
             _capitalShip1.AddStarfighter(starfighter1);
             _capitalShip1.AddStarfighter(starfighter2);
             _capitalShip2.AddStarfighter(starfighter3);
@@ -473,12 +554,20 @@ namespace Rebellion.Tests.Game.Units
         [Test]
         public void GetRegiments_FleetWithRegiments_ReturnsAllRegimentsAcrossFleet()
         {
-            Regiment regiment1 = new Regiment();
-            Regiment regiment2 = new Regiment();
-            Regiment regiment3 = new Regiment();
+            Regiment regiment1 = new Regiment
+            {
+                ManufacturingStatus = ManufacturingStatus.Complete,
+            };
+            Regiment regiment2 = new Regiment
+            {
+                ManufacturingStatus = ManufacturingStatus.Complete,
+            };
+            Regiment regiment3 = new Regiment
+            {
+                ManufacturingStatus = ManufacturingStatus.Complete,
+            };
 
-            _fleet.AddChild(_capitalShip1);
-            _fleet.AddChild(_capitalShip2);
+            AddOperationalShips();
             _capitalShip1.AddRegiment(regiment1);
             _capitalShip1.AddRegiment(regiment2);
             _capitalShip2.AddRegiment(regiment3);
@@ -505,12 +594,23 @@ namespace Rebellion.Tests.Game.Units
         [Test]
         public void GetSpecialForces_FleetWithSpecialForces_ReturnsAllSpecialForcesAcrossFleet()
         {
-            SpecialForces specialForces1 = new SpecialForces { OwnerInstanceID = "FACTION1" };
-            SpecialForces specialForces2 = new SpecialForces { OwnerInstanceID = "FACTION1" };
-            SpecialForces specialForces3 = new SpecialForces { OwnerInstanceID = "FACTION1" };
+            SpecialForces specialForces1 = new SpecialForces
+            {
+                OwnerInstanceID = "FACTION1",
+                ManufacturingStatus = ManufacturingStatus.Complete,
+            };
+            SpecialForces specialForces2 = new SpecialForces
+            {
+                OwnerInstanceID = "FACTION1",
+                ManufacturingStatus = ManufacturingStatus.Complete,
+            };
+            SpecialForces specialForces3 = new SpecialForces
+            {
+                OwnerInstanceID = "FACTION1",
+                ManufacturingStatus = ManufacturingStatus.Complete,
+            };
 
-            _fleet.AddChild(_capitalShip1);
-            _fleet.AddChild(_capitalShip2);
+            AddOperationalShips();
             _capitalShip1.AddSpecialForces(specialForces1);
             _capitalShip1.AddSpecialForces(specialForces2);
             _capitalShip2.AddSpecialForces(specialForces3);
@@ -541,8 +641,7 @@ namespace Rebellion.Tests.Game.Units
             Officer officer2 = new Officer { OwnerInstanceID = "FACTION1" };
             Officer officer3 = new Officer { OwnerInstanceID = "FACTION1" };
 
-            _fleet.AddChild(_capitalShip1);
-            _fleet.AddChild(_capitalShip2);
+            AddOperationalShips();
             _capitalShip1.AddOfficer(officer1);
             _capitalShip1.AddOfficer(officer2);
             _capitalShip2.AddOfficer(officer3);
@@ -588,6 +687,12 @@ namespace Rebellion.Tests.Game.Units
             general.SetBaseRating(SkillRating.Leadership, 50);
             ship.AddChild(general);
 
+            general.Movement = new MovementState();
+            Assert.IsEmpty(fleet.GetOfficers());
+            Assert.AreSame(general, fleet.GetAssignedOfficers().Single());
+            Assert.AreEqual(100, fleet.GetAssaultStrength(10));
+
+            general.Movement = null;
             // (50 / 10 + 1) * 100 = 6 * 100 = 600
             Assert.AreEqual(600, fleet.GetAssaultStrength(10));
         }

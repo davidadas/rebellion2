@@ -401,7 +401,7 @@ namespace Rebellion.AI
                     departingRegiments?.Count
                     ?? (
                         projected
-                            ? fleet.GetCurrentRegimentCount()
+                            ? fleet.GetAssignedRegimentCount()
                             : Assessment.GetReadyFleetRegimentCount(fleet)
                     );
                 if (

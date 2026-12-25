@@ -136,9 +136,9 @@ namespace Rebellion.Game.Units
         /// Returns the total starfighters currently assigned.
         /// </summary>
         /// <returns>Total starfighter count across all capital ships.</returns>
-        public int GetCurrentStarfighterCount()
+        public int GetAssignedStarfighterCount()
         {
-            return GetChildren<CapitalShip>().Sum(ship => ship.GetCurrentStarfighterCount());
+            return GetChildren<CapitalShip>().Sum(ship => ship.GetAssignedStarfighterCount());
         }
 
         /// <summary>
@@ -147,7 +147,7 @@ namespace Rebellion.Game.Units
         /// <returns>Available starfighter slots remaining.</returns>
         public int GetExcessStarfighterCapacity()
         {
-            return GetStarfighterCapacity() - GetCurrentStarfighterCount();
+            return GetStarfighterCapacity() - GetAssignedStarfighterCount();
         }
 
         /// <summary>
@@ -160,12 +160,12 @@ namespace Rebellion.Game.Units
         }
 
         /// <summary>
-        /// Returns current regiment count.
+        /// Counts assigned regiments including reserved berths.
         /// </summary>
         /// <returns>Total regiment count across all capital ships.</returns>
-        public int GetCurrentRegimentCount()
+        public int GetAssignedRegimentCount()
         {
-            return GetChildren<CapitalShip>().Sum(ship => ship.GetCurrentRegimentCount());
+            return GetChildren<CapitalShip>().Sum(ship => ship.GetAssignedRegimentCount());
         }
 
         /// <summary>
@@ -174,17 +174,22 @@ namespace Rebellion.Game.Units
         /// <returns>Available regiment slots remaining.</returns>
         public int GetExcessRegimentCapacity()
         {
-            return GetRegimentCapacity() - GetCurrentRegimentCount();
+            return GetRegimentCapacity() - GetAssignedRegimentCount();
         }
 
         /// <summary>
-        /// Returns all starfighters across the fleet (both in capital ships and as transport passengers).
+        /// Returns starfighters aboard ships that have joined the fleet.
         /// </summary>
-        /// <returns>All starfighters in the fleet.</returns>
-        public IEnumerable<Starfighter> GetStarfighters()
-        {
-            return GetChildren<CapitalShip>().SelectMany(ship => ship.GetChildren<Starfighter>());
-        }
+        /// <returns>Embarked starfighters in ship order.</returns>
+        public IEnumerable<Starfighter> GetStarfighters() =>
+            GetOperationalCapitalShips().SelectMany(ship => ship.GetEmbarkedUnits<Starfighter>());
+
+        /// <summary>
+        /// Includes starfighters and carriers still in transit or under construction.
+        /// </summary>
+        /// <returns>The full assignment list in ship order.</returns>
+        internal IEnumerable<Starfighter> GetAssignedStarfighters() =>
+            GetChildren<CapitalShip>().SelectMany(ship => ship.GetChildren<Starfighter>());
 
         /// <summary>
         /// Finds the first capital ship in this fleet with free starfighter-carrier capacity.
@@ -213,38 +218,46 @@ namespace Rebellion.Game.Units
         }
 
         /// <summary>
-        /// Returns all regiments across the fleet.
+        /// Returns regiments aboard ships that have joined the fleet.
         /// </summary>
-        /// <returns>All regiments in the fleet.</returns>
-        public IEnumerable<Regiment> GetRegiments()
-        {
-            return GetChildren<CapitalShip>().SelectMany(ship => ship.GetChildren<Regiment>());
-        }
+        /// <returns>Embarked regiments in ship order.</returns>
+        public IEnumerable<Regiment> GetRegiments() =>
+            GetOperationalCapitalShips().SelectMany(ship => ship.GetEmbarkedUnits<Regiment>());
 
         /// <summary>
-        /// Returns all special forces carried by the fleet's capital ships.
+        /// Includes regiments and carriers still in transit or under construction.
         /// </summary>
-        /// <returns>Special forces currently assigned to ships in this fleet.</returns>
-        public IEnumerable<SpecialForces> GetSpecialForces()
-        {
-            return GetChildren<CapitalShip>().SelectMany(ship => ship.GetChildren<SpecialForces>());
-        }
+        /// <returns>The full assignment list in ship order.</returns>
+        internal IEnumerable<Regiment> GetAssignedRegiments() =>
+            GetChildren<CapitalShip>().SelectMany(ship => ship.GetChildren<Regiment>());
 
         /// <summary>
-        /// Returns all officers across the fleet.
+        /// Returns special forces aboard ships that have joined the fleet.
         /// </summary>
-        /// <returns>All officers in the fleet.</returns>
-        public IEnumerable<Officer> GetOfficers()
-        {
-            return GetChildren<CapitalShip>().SelectMany(ship => ship.GetChildren<Officer>());
-        }
+        /// <returns>Embarked special forces in ship order.</returns>
+        public IEnumerable<SpecialForces> GetSpecialForces() =>
+            GetOperationalCapitalShips().SelectMany(ship => ship.GetEmbarkedUnits<SpecialForces>());
 
         /// <summary>
-        /// Enumerates officers aboard ships that have joined this fleet.
+        /// Includes special forces and carriers still in transit or under construction.
         /// </summary>
-        /// <returns>Officers present in the fleet, in ship order.</returns>
-        internal IEnumerable<Officer> GetEmbarkedOfficers() =>
+        /// <returns>The full assignment list in ship order.</returns>
+        internal IEnumerable<SpecialForces> GetAssignedSpecialForces() =>
+            GetChildren<CapitalShip>().SelectMany(ship => ship.GetChildren<SpecialForces>());
+
+        /// <summary>
+        /// Returns officers aboard ships that have joined the fleet.
+        /// </summary>
+        /// <returns>Embarked officers in ship order.</returns>
+        public IEnumerable<Officer> GetOfficers() =>
             GetOperationalCapitalShips().SelectMany(ship => ship.GetEmbarkedUnits<Officer>());
+
+        /// <summary>
+        /// Includes officers and carriers still in transit or under construction.
+        /// </summary>
+        /// <returns>The full assignment list in ship order.</returns>
+        internal IEnumerable<Officer> GetAssignedOfficers() =>
+            GetChildren<CapitalShip>().SelectMany(ship => ship.GetChildren<Officer>());
 
         /// <summary>
         /// Returns the number of active, complete, stationary capital ships owned by this fleet's faction.
@@ -338,9 +351,7 @@ namespace Rebellion.Game.Units
 
             int capitalShipCombat = activeShips.Sum(ship => ship.GetCombatValue());
 
-            int starfighterCombat = activeShips
-                .SelectMany(ship => ship.GetChildren<Starfighter>())
-                .Sum(fighter => fighter.GetCombatValue());
+            int starfighterCombat = GetStarfighters().Sum(fighter => fighter.GetCombatValue());
 
             return capitalShipCombat + starfighterCombat;
         }
@@ -357,7 +368,7 @@ namespace Rebellion.Game.Units
         /// <returns>The fleet's assault strength.</returns>
         public int GetAssaultStrength(int assaultPersonnelDivisor)
         {
-            Officer commander = GetEmbarkedOfficers()
+            Officer commander = GetOfficers()
                 .FirstOrDefault(o => o.CurrentRank == OfficerRank.General);
             int personnel = commander?.GetEffectiveRating(SkillRating.Leadership) ?? 0;
             return (personnel / assaultPersonnelDivisor + 1) * GetCombatValue();

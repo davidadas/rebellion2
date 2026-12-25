@@ -219,7 +219,7 @@ internal sealed class StrategyStatusInfoBuilder
     private void AddHeadquartersEtaRow(StrategyStatusInfo info, Planet planet)
     {
         MovementState movement = planet
-            ?.GetChildren<Building>()
+            ?.GetAssignedUnits<Building>()
             .FirstOrDefault(building =>
                 building.BuildingType == BuildingType.Headquarters
                 && building.Movement != null
@@ -546,7 +546,7 @@ internal sealed class StrategyStatusInfoBuilder
         info.Images.Clear();
         if (fleet.Movement != null)
             info.Images.Add(StatusWindowImage.FleetBannerEnroute);
-        if (fleet.GetChildren<CapitalShip>().Any(ship => ship.IsDamaged()))
+        if (fleet.GetAssignedUnits<CapitalShip>().Any(ship => ship.IsDamaged()))
             info.Images.Add(StatusWindowImage.FleetBannerDamaged);
         info.Images.Add(StatusWindowImage.FleetBanner);
         info.Rows.Add(
@@ -568,7 +568,7 @@ internal sealed class StrategyStatusInfoBuilder
         info.Rows.Add(
             new StrategyStatusRow(
                 "Number of Ships:",
-                fleet.GetChildren<CapitalShip>().Count.ToString()
+                fleet.GetAssignedUnits<CapitalShip>().Count.ToString()
             )
         );
         info.Rows.Add(new StrategyStatusRow("Capacity:", " "));
@@ -582,28 +582,32 @@ internal sealed class StrategyStatusInfoBuilder
         info.Rows.Add(
             new StrategyStatusRow(
                 "Fighter Squadrons:",
-                fleet.GetCurrentStarfighterCount().ToString()
+                fleet.GetAssignedStarfighterCount().ToString()
             )
         );
         info.Rows.Add(
-            new StrategyStatusRow("Trooper Regiments:", fleet.GetCurrentRegimentCount().ToString())
+            new StrategyStatusRow("Trooper Regiments:", fleet.GetAssignedRegimentCount().ToString())
         );
         info.Rows.Add(
             new StrategyStatusRow(
                 "Personnel:",
-                (fleet.GetOfficers().Count() + fleet.GetSpecialForces().Count()).ToString()
+                (
+                    fleet.GetAssignedOfficers().Count() + fleet.GetAssignedSpecialForces().Count()
+                ).ToString()
             )
         );
         info.Rows.Add(
             new StrategyStatusRow(
                 "Damaged Ships:",
-                fleet.GetChildren<CapitalShip>().Count(ship => ship.IsDamaged()).ToString()
+                fleet.GetAssignedUnits<CapitalShip>().Count(ship => ship.IsDamaged()).ToString()
             )
         );
         info.Rows.Add(
             new StrategyStatusRow(
                 "Hyperdrive Rating:",
-                fleet.GetChildren<CapitalShip>().Any(ship => ship.Hyperdrive > 0) ? "Yes" : "No"
+                fleet.GetAssignedUnits<CapitalShip>().Any(ship => ship.Hyperdrive > 0)
+                    ? "Yes"
+                    : "No"
             )
         );
         return info;
@@ -651,17 +655,20 @@ internal sealed class StrategyStatusInfoBuilder
         info.Rows.Add(
             new StrategyStatusRow(
                 "Fighter Squadrons:",
-                capitalShip.GetChildren<Starfighter>().Count.ToString()
+                capitalShip.GetAssignedUnits<Starfighter>().Count.ToString()
             )
         );
         info.Rows.Add(
             new StrategyStatusRow(
                 "Trooper Regiments:",
-                capitalShip.GetChildren<Regiment>().Count.ToString()
+                capitalShip.GetAssignedUnits<Regiment>().Count.ToString()
             )
         );
         info.Rows.Add(
-            new StrategyStatusRow("Personnel:", capitalShip.GetChildren<Officer>().Count.ToString())
+            new StrategyStatusRow(
+                "Personnel:",
+                capitalShip.GetAssignedUnits<Officer>().Count.ToString()
+            )
         );
         info.Rows.Add(
             new StrategyStatusRow("Ship Damaged:", capitalShip.IsDamaged() ? "Yes" : "No")
@@ -787,7 +794,7 @@ internal sealed class StrategyStatusInfoBuilder
     private static int GetFacilityCountForManufacturingType(Planet planet, ManufacturingType type)
     {
         return planet
-            .GetChildren<Building>()
+            .GetAssignedUnits<Building>()
             .Count(building =>
                 building.GetManufacturingStatus() == ManufacturingStatus.Complete
                 && building.GetProductionType() == type
@@ -1101,7 +1108,7 @@ internal sealed class StrategyStatusInfoBuilder
     /// <returns>The assigned officer name, or a not-assigned label.</returns>
     private static string FindFleetOfficerByRank(Fleet fleet, OfficerRank rank)
     {
-        Officer officer = fleet.GetOfficers().FirstOrDefault(o => o.CurrentRank == rank);
+        Officer officer = fleet.GetAssignedOfficers().FirstOrDefault(o => o.CurrentRank == rank);
         return officer?.GetDisplayName() ?? "Not Assigned";
     }
 
@@ -1115,7 +1122,7 @@ internal sealed class StrategyStatusInfoBuilder
     private static string FindPlanetOfficerByRank(Planet planet, OfficerRank rank)
     {
         Officer officer = planet
-            .GetChildren<Officer>(recursive: true)
+            .GetAssignedUnits<Officer>(recursive: true)
             .FirstOrDefault(candidate =>
                 candidate.GetParentOfType<Fleet>() == null && candidate.CurrentRank == rank
             );

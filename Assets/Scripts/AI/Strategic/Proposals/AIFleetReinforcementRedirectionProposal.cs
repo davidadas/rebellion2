@@ -177,7 +177,7 @@ namespace Rebellion.AI.Proposals
         {
             return context?.Faction != null
                 && fleet
-                    ?.GetChildren<CapitalShip>()
+                    ?.GetAssignedUnits<CapitalShip>()
                     .Any(ship =>
                         ship.GetOwnerInstanceID() == context.Faction.InstanceID
                         && ship.ManufacturingStatus == ManufacturingStatus.Building
@@ -196,7 +196,7 @@ namespace Rebellion.AI.Proposals
                 return Array.Empty<ISceneNode>();
 
             return Fleet
-                .GetChildren<CapitalShip>()
+                .GetAssignedUnits<CapitalShip>()
                 .Where(ship =>
                     ship.GetOwnerInstanceID() == context.Faction.InstanceID
                     && ship.ManufacturingStatus == ManufacturingStatus.Building

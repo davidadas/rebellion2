@@ -123,10 +123,9 @@ namespace Rebellion.Gameplay
         private Faction GetBlockadingFaction(Planet planet)
         {
             Fleet blockadingFleet = planet
-                .GetChildren<Fleet>()
+                .GetStationedUnits<Fleet>()
                 .FirstOrDefault(fleet =>
-                    fleet.Movement == null
-                    && fleet.HasOperationalCapitalShips()
+                    fleet.HasOperationalCapitalShips()
                     && fleet.OwnerInstanceID != planet.OwnerInstanceID
                 );
             return _game.GetFactionByOwnerInstanceID(blockadingFleet?.OwnerInstanceID);
@@ -578,7 +577,7 @@ namespace Rebellion.Gameplay
         /// <param name="newOwner">The faction receiving the buildings, or null for neutral control.</param>
         private void AlignBuildingOwnership(Planet planet, Faction newOwner)
         {
-            foreach (Building building in planet.GetChildren<Building>(includeDisabled: true))
+            foreach (Building building in planet.GetAssignedUnits<Building>(includeDisabled: true))
             {
                 if (!building.IsAtAssignedContainer())
                     continue;

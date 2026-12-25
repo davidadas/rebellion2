@@ -231,7 +231,7 @@ namespace Rebellion.Gameplay
             foreach (Fleet fleet in attackers)
                 fleet.SetCombatState(isInCombat);
 
-            foreach (Fleet fleet in planet.GetChildren<Fleet>())
+            foreach (Fleet fleet in planet.GetStationedUnits<Fleet>())
                 fleet.SetCombatState(isInCombat);
         }
 
@@ -633,7 +633,7 @@ namespace Rebellion.Gameplay
                 return planet.IsHeadquarters;
 
             headquarters = planet
-                .GetChildren<Building>()
+                .GetStationedUnits<Building>()
                 .FirstOrDefault(building =>
                     building.InstanceID == defender.HeadquartersUnitInstanceID
                     && building.BuildingType == BuildingType.Headquarters
@@ -663,7 +663,7 @@ namespace Rebellion.Gameplay
 
             foreach (
                 IManufacturable unit in planet
-                    .GetChildren<IManufacturable>(includeDisabled: true)
+                    .GetAssignedUnits<IManufacturable>(includeDisabled: true)
                     .Where(unit =>
                         unit.IsActive()
                         || unit is Building { BuildingType: BuildingType.Headquarters }

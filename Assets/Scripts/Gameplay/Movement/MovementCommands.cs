@@ -167,12 +167,14 @@ namespace Rebellion.Gameplay
                         nameof(recoveries)
                     );
 
-                ISceneNode origin = fighter.GetParent();
+                ContainerNode origin = fighter.GetParent() as ContainerNode;
                 if (ReferenceEquals(origin, destination))
                     continue;
                 if (
                     origin is not (Planet or CapitalShip)
-                    || !origin.GetChildren<Starfighter>(includeDisabled: true).Contains(fighter)
+                    || !origin
+                        .GetAssignedUnits<Starfighter>(includeDisabled: true)
+                        .Contains(fighter)
                 )
                     throw new InvalidOperationException(
                         "The squadron must belong to its current host."
@@ -626,16 +628,11 @@ namespace Rebellion.Gameplay
             List<Starfighter> fighters = null;
             foreach (CapitalShip ship in leavingBehind)
             {
-                foreach (IMovable unit in ship.GetChildren<IMovable>())
+                foreach (IMovable unit in ship.GetEmbarkedUnits<IMovable>())
                 {
                     if (
                         MovementQueries.GetMovementControlOwner(unit) != ownerInstanceId
                         || unit.GetTransitMovement() != null
-                        || unit
-                            is IManufacturable
-                            {
-                                ManufacturingStatus: not ManufacturingStatus.Complete
-                            }
                         || (blockaded && unit is Starfighter or Regiment)
                     )
                         continue;
@@ -661,7 +658,7 @@ namespace Rebellion.Gameplay
                 {
                     var officers = departing
                         .Where(SpaceCombatQueries.IsActiveCapitalShip)
-                        .SelectMany(ship => ship.GetChildren<Officer>())
+                        .SelectMany(ship => ship.GetEmbarkedUnits<Officer>())
                         .Concat(transfers.Select(transfer => transfer.Unit).OfType<Officer>());
                     var command = SpaceCombatCommands.GetDepartingCommandModifiers(
                         officers.ToList(),
@@ -2516,11 +2513,9 @@ namespace Rebellion.Gameplay
             if (!BlockadeQueries.IsBlockadedFor(_game, destinationPlanet, movableOwner))
                 return false;
             Fleet blockadingFleet = destinationPlanet
-                .GetChildren<Fleet>()
+                .GetStationedUnits<Fleet>()
                 .FirstOrDefault(fleet =>
-                    fleet.Movement == null
-                    && fleet.GetOwnerInstanceID() != movableOwner
-                    && fleet.HasOperationalCapitalShips()
+                    fleet.GetOwnerInstanceID() != movableOwner && fleet.HasOperationalCapitalShips()
                 );
             if (blockadingFleet == null)
                 return false;
@@ -2722,7 +2717,7 @@ namespace Rebellion.Gameplay
                 return false;
 
             return fleet
-                .GetChildren<CapitalShip>()
+                .GetAssignedUnits<CapitalShip>()
                 .Any(ship =>
                     ship.ManufacturingStatus == ManufacturingStatus.Building
                     || ship.Movement != null
@@ -3757,7 +3752,7 @@ namespace Rebellion.Gameplay
             IEnumerable<Officer> officers =
                 movedNode is Officer officer ? new[] { officer }
                 : movedNode is ContainerNode container
-                    ? container.GetChildren<Officer>(recursive: true)
+                    ? container.GetAssignedUnits<Officer>(recursive: true)
                 : Enumerable.Empty<Officer>();
 
             return officers

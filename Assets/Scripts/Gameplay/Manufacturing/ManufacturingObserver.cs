@@ -319,12 +319,8 @@ namespace Rebellion.Gameplay
             )
             {
                 bool hasProducer = planet
-                    .GetChildren<Building>()
-                    .Any(facility =>
-                        facility.ProductionType == type
-                        && facility.IsAtAssignedContainer()
-                        && facility.ProcessRate > 0
-                    );
+                    .GetStationedUnits<Building>()
+                    .Any(facility => facility.ProductionType == type && facility.ProcessRate > 0);
                 if (!hasProducer)
                     _commands.ClearQueue(planet, type);
             }

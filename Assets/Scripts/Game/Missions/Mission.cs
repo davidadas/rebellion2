@@ -1111,11 +1111,7 @@ namespace Rebellion.Game.Missions
 
             Fleet fleet = detector.GetParentOfType<Fleet>();
             IEnumerable<Officer> candidates =
-                fleet != null
-                    ? fleet.GetChildren<Officer>(recursive: true)
-                    : planet
-                        .GetChildren<Officer>(recursive: true)
-                        .Where(officer => officer.GetParentOfType<Fleet>() == null);
+                fleet != null ? fleet.GetOfficers() : planet.GetStationedUnits<Officer>();
             string defenderOwnerId = detector.GetOwnerInstanceID();
             return candidates.FirstOrDefault(officer =>
                 officer.GetOwnerInstanceID() == defenderOwnerId

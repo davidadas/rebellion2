@@ -137,7 +137,7 @@ namespace Rebellion.Gameplay
             Fleet liveFleet = string.IsNullOrEmpty(fleet?.InstanceID)
                 ? null
                 : _game.GetSceneNodeByInstanceID<Fleet>(fleet.InstanceID);
-            if (liveFleet?.GetParent() == null || liveFleet.GetChildren<CapitalShip>().Any())
+            if (liveFleet?.GetParent() == null || liveFleet.GetAssignedUnits<CapitalShip>().Any())
                 return false;
 
             _game.DetachNode(liveFleet);

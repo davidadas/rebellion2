@@ -377,7 +377,7 @@ namespace Rebellion.Gameplay
                 return Array.Empty<IReadOnlyList<IMovable>>();
 
             List<IMovable> joiners = liveTransport
-                .GetChildren<IMovable>(recursive: true)
+                .GetAssignedUnits<IMovable>(recursive: true)
                 .Where(movable => movable.Movement != null)
                 .ToList();
             List<IReadOnlyList<IMovable>> groups = joiners
@@ -890,12 +890,12 @@ namespace Rebellion.Gameplay
                 {
                     if (
                         ReferenceEquals(fleet, destinationFleet)
-                        || fleet.GetChildren<CapitalShip>().Count == 0
+                        || fleet.GetAssignedUnits<CapitalShip>().Count == 0
                     )
                         return false;
 
                     sourceFleets.Add(fleet);
-                    foreach (CapitalShip capitalShip in fleet.GetChildren<CapitalShip>())
+                    foreach (CapitalShip capitalShip in fleet.GetAssignedUnits<CapitalShip>())
                     {
                         if (
                             !string.Equals(
@@ -988,7 +988,7 @@ namespace Rebellion.Gameplay
             if (unit is not Fleet fleet)
                 return false;
 
-            IReadOnlyList<CapitalShip> ships = fleet.GetChildren<CapitalShip>();
+            IReadOnlyList<CapitalShip> ships = fleet.GetAssignedUnits<CapitalShip>();
             return ships.Count > 0 && ships.All(IsUnderConstruction);
         }
 
@@ -1215,7 +1215,7 @@ namespace Rebellion.Gameplay
             // A friendly fleet can receive units even in hostile orbit.
             foreach (Planet planet in planets)
             {
-                foreach (Fleet candidate in planet.GetChildren<Fleet>())
+                foreach (Fleet candidate in planet.GetAssignedUnits<Fleet>())
                 {
                     ContainerNode destination = FindInboundDestination(unit, candidate);
                     if (destination != null)
@@ -1297,7 +1297,7 @@ namespace Rebellion.Gameplay
             if (context is not Planet && context is not Fleet)
                 return null;
             return context
-                .GetChildren<CapitalShip>(recursive: true)
+                .GetAssignedUnits<CapitalShip>(recursive: true)
                 .Where(ship => CanReceiveRelocatedUnit(unit, ship))
                 .OrderByDescending(ship =>
                     unit is Regiment
@@ -1404,7 +1404,7 @@ namespace Rebellion.Gameplay
         internal static bool CanFleetTravel(Fleet fleet, bool requireWorkingHyperdrive)
         {
             bool hasWorkingHyperdrive = false;
-            foreach (CapitalShip ship in fleet.GetChildren<CapitalShip>())
+            foreach (CapitalShip ship in fleet.GetAssignedUnits<CapitalShip>())
             {
                 if (!ship.IsAtAssignedContainer())
                     continue;
@@ -2298,7 +2298,7 @@ namespace Rebellion.Gameplay
             {
                 AddEligiblePersonnelDetectors(
                     ownerInstanceId,
-                    planet.GetChildren<Regiment>(),
+                    planet.GetStationedUnits<Regiment>(),
                     detectors
                 );
             }
@@ -2340,13 +2340,13 @@ namespace Rebellion.Gameplay
 
             foreach (Fleet fleet in hostileFleets)
             {
-                foreach (CapitalShip capitalShip in fleet.GetChildren<CapitalShip>())
+                foreach (CapitalShip capitalShip in fleet.GetOperationalCapitalShips())
                 {
                     if (Mission.IsEligibleDetectorForOwner(capitalShip, ownerInstanceId))
                         detectors.Add(capitalShip);
                     AddEligiblePersonnelDetectors(
                         ownerInstanceId,
-                        capitalShip.GetChildren<Starfighter>(),
+                        capitalShip.GetEmbarkedUnits<Starfighter>(),
                         detectors
                     );
                 }
@@ -2364,7 +2364,7 @@ namespace Rebellion.Gameplay
         private static List<Fleet> GetHostileStationaryFleets(string ownerInstanceId, Planet planet)
         {
             return planet
-                .GetChildren<Fleet>()
+                .GetStationedUnits<Fleet>()
                 .Where(fleet =>
                     fleet.GetOwnerInstanceID() != ownerInstanceId && fleet.Movement == null
                 )
@@ -2380,7 +2380,7 @@ namespace Rebellion.Gameplay
         private static bool HasPersonnelDetectionBlocker(string ownerInstanceId, Planet planet)
         {
             return planet
-                .GetChildren<Building>()
+                .GetStationedUnits<Building>()
                 .Any(building =>
                     building.IsDetectionBlocker
                     && building.OwnerInstanceID == ownerInstanceId
@@ -2427,11 +2427,7 @@ namespace Rebellion.Gameplay
 
             Fleet fleet = detector.GetParentOfType<Fleet>();
             IEnumerable<Officer> candidates =
-                fleet != null
-                    ? fleet.GetChildren<Officer>(recursive: true)
-                    : planet
-                        .GetChildren<Officer>(recursive: true)
-                        .Where(officer => officer.GetParentOfType<Fleet>() == null);
+                fleet != null ? fleet.GetOfficers() : planet.GetStationedUnits<Officer>();
             string defenderOwnerId = detector.GetOwnerInstanceID();
             return candidates.FirstOrDefault(officer =>
                 officer.GetOwnerInstanceID() == defenderOwnerId
