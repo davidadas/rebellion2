@@ -338,8 +338,10 @@ namespace Rebellion.Gameplay
         {
             if (unit is Starfighter squadron)
                 return new[] { squadron };
-            if (unit is ContainerNode container)
-                return container.GetChildren<Starfighter>(recursive: true);
+            if (unit is CapitalShip carrier)
+                return carrier.GetEmbarkedUnits<Starfighter>();
+            if (unit is Fleet fleet)
+                return fleet.GetStarfighters();
             return Array.Empty<Starfighter>();
         }
 
@@ -352,8 +354,8 @@ namespace Rebellion.Gameplay
         {
             if (unit is CapitalShip ship)
                 return new[] { ship };
-            if (unit is ContainerNode container)
-                return container.GetChildren<CapitalShip>(recursive: true);
+            if (unit is Fleet fleet)
+                return fleet.GetOperationalCapitalShips();
             return Array.Empty<CapitalShip>();
         }
     }

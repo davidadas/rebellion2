@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using Rebellion.Game.Galaxy;
 using Rebellion.SceneGraph;
@@ -85,6 +86,22 @@ namespace Rebellion.Game.Units
     /// </summary>
     internal static class MovableExtensions
     {
+        /// <summary>
+        /// Reads assignments, including units still being built or traveling to the destination.
+        /// Use this for reservations, rosters and projections that account for arrival time.
+        /// </summary>
+        /// <typeparam name="T">The unit type to include.</typeparam>
+        /// <param name="container">The destination holding the assignments.</param>
+        /// <param name="recursive">Also include assignments to nested carriers.</param>
+        /// <param name="includeDisabled">Include inactive assignments during cleanup.</param>
+        /// <returns>The assigned units in scene order.</returns>
+        internal static IReadOnlyList<T> GetAssignedUnits<T>(
+            this ContainerNode container,
+            bool recursive = false,
+            bool includeDisabled = false
+        )
+            where T : class, IMovable => container.GetChildren<T>(recursive, includeDisabled);
+
         /// <summary>
         /// Checks arrival at the immediate parent. A passenger travels with its carrier
         /// once aboard, so only the passenger's own journey prevents boarding.

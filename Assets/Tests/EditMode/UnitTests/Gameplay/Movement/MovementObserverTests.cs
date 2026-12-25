@@ -1667,6 +1667,10 @@ namespace Rebellion.Tests.Gameplay
             scene.movement.RequestMove(fighter, scene.carrier);
             MovementState movement = fighter.Movement;
             movement.Advance(movement.TransitTicks - 1, scene.origin.GetPosition());
+            Assert.AreSame(fighter, scene.fleet.GetAssignedStarfighters().Single());
+            Assert.IsEmpty(scene.fleet.GetStarfighters());
+            Assert.AreEqual(0, scene.carrier.GetExcessStarfighterCapacity());
+
             scene.game.DeleteNode(scene.carrier);
 
             scene.resultBus.Publish(
@@ -1687,6 +1691,10 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.IsNull(fighter.Movement);
             Assert.AreSame(expected, fighter.GetParent());
+            if (expected is CapitalShip carrier)
+                Assert.AreSame(fighter, carrier.GetEmbarkedUnits<Starfighter>().Single());
+            else
+                Assert.AreSame(fighter, scene.origin.GetStationedUnits<Starfighter>().Single());
         }
 
         [TestCase(true, true, false, true)]

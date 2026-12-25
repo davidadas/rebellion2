@@ -40,10 +40,9 @@ namespace Rebellion.Gameplay
 
             Fleet blockadingFleet = isBlockaded
                 ? planet
-                    .GetChildren<Fleet>()
+                    .GetStationedUnits<Fleet>()
                     .FirstOrDefault(fleet =>
-                        fleet.Movement == null
-                        && fleet.OwnerInstanceID != planet.OwnerInstanceID
+                        fleet.OwnerInstanceID != planet.OwnerInstanceID
                         && fleet.HasOperationalCapitalShips()
                     )
                 : null;

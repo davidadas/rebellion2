@@ -540,7 +540,7 @@ namespace Rebellion.Gameplay
             )
             {
                 List<Officer> evacuees = change
-                    .Planet.GetChildren<Officer>()
+                    .Planet.GetStationedUnits<Officer>()
                     .Where(officer =>
                         officer.GetOwnerInstanceID() != change.NewOwner.InstanceID
                         && IsStationedFreeOfficer(officer)
@@ -660,7 +660,7 @@ namespace Rebellion.Gameplay
         {
             string newOwnerInstanceId = change.NewOwner?.InstanceID;
             List<IMovable> displacedUnits = change
-                .Planet.GetChildren<IMovable>()
+                .Planet.GetAssignedUnits<IMovable>()
                 .Where(unit =>
                     unit.GetOwnerInstanceID() != newOwnerInstanceId
                     && unit is not Fleet

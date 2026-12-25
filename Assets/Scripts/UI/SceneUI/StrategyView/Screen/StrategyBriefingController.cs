@@ -406,7 +406,7 @@ public sealed class StrategyBriefingController : IDisposable
                 && (
                     planet.IsHeadquarters && planet.OwnerInstanceID == factionId
                     || planet
-                        .GetChildren<Building>()
+                        .GetAssignedUnits<Building>()
                         .Any(building =>
                             building.BuildingType == BuildingType.Headquarters
                             && building.OwnerInstanceID == factionId

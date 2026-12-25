@@ -1014,7 +1014,7 @@ namespace Rebellion.AI.Demands
         private static bool IsCommittedBattleFleet(Fleet fleet)
         {
             return fleet?.RoleType == FleetRoleType.Battle
-                && fleet.GetChildren<CapitalShip>().Count > 0;
+                && fleet.GetAssignedUnits<CapitalShip>().Count > 0;
         }
 
         /// <summary>
@@ -1268,7 +1268,7 @@ namespace Rebellion.AI.Demands
             bool isColonizationOrder = fleet.Order?.OrderType == FleetOrderType.Colonize;
             if (
                 (isColonizationFleet || isColonizationOrder)
-                && fleet.GetChildren<CapitalShip>().Count > 0
+                && fleet.GetAssignedUnits<CapitalShip>().Count > 0
             )
                 return;
 
@@ -1343,12 +1343,12 @@ namespace Rebellion.AI.Demands
                 !isColonizationFleet && NeedsInterdictionCapitalShip(context, fleet) ? 1 : 0;
             int embarkedRegimentDeficit = Math.Max(
                 0,
-                targetRegimentCapacity - fleet.GetCurrentRegimentCount()
+                targetRegimentCapacity - fleet.GetAssignedRegimentCount()
             );
             int targetStarfighterCount = GetTargetStarfighterCount(context, fleet);
             int embarkedStarfighterDeficit = Math.Max(
                 0,
-                targetStarfighterCount - fleet.GetCurrentStarfighterCount()
+                targetStarfighterCount - fleet.GetAssignedStarfighterCount()
             );
             int escortDeficit =
                 isColonizationFleet
@@ -1466,7 +1466,7 @@ namespace Rebellion.AI.Demands
                 return 0;
 
             long pendingTransportCapacity = fleet
-                .GetChildren<CapitalShip>()
+                .GetAssignedUnits<CapitalShip>()
                 .Where(ship =>
                     ship.HasRole(CapitalShipRole.Transport) && !ship.IsAtAssignedContainer()
                 )
@@ -1517,7 +1517,7 @@ namespace Rebellion.AI.Demands
                 return;
 
             int targetCount = GetTargetStarfighterCount(context, fleet);
-            int deficit = targetCount - fleet.GetCurrentStarfighterCount();
+            int deficit = targetCount - fleet.GetAssignedStarfighterCount();
             if (deficit <= 0)
                 return;
 
@@ -1555,7 +1555,7 @@ namespace Rebellion.AI.Demands
                 assemblyPlanet != null && context.Assessment.GetAttackTargetPlanet(fleet) != null
                     ? desiredCount
                     : Math.Min(fleet.GetRegimentCapacity(), desiredCount);
-            int deficit = targetCount - fleet.GetCurrentRegimentCount();
+            int deficit = targetCount - fleet.GetAssignedRegimentCount();
             if (assemblyPlanet != null && deficit > 0)
             {
                 if (!availablePlanetRegiments.TryGetValue(assemblyPlanet, out int availableCount))
@@ -1705,7 +1705,7 @@ namespace Rebellion.AI.Demands
         /// <returns>True if the fleet has present or under-construction capital ships.</returns>
         private static bool HasPresentOrUnderConstructionCapitalShips(Fleet fleet)
         {
-            return fleet?.GetChildren<CapitalShip>().Count > 0;
+            return fleet?.GetAssignedUnits<CapitalShip>().Count > 0;
         }
 
         /// <summary>
@@ -1763,7 +1763,7 @@ namespace Rebellion.AI.Demands
                 < required.Strength
             )
             {
-                int currentCount = fleet.GetCurrentRegimentCount();
+                int currentCount = fleet.GetAssignedRegimentCount();
                 int currentStrength = context.Assessment.GetProjectedFleetRegimentAttackStrength(
                     fleet
                 );
@@ -2243,7 +2243,7 @@ namespace Rebellion.AI.Demands
         {
             return context
                 .Assessment.OwnedPlanets.Where(planet => planet.IsColonized && !planet.IsDestroyed)
-                .OrderBy(planet => planet.GetChildren<SpecialForces>().Count)
+                .OrderBy(planet => planet.GetAssignedUnits<SpecialForces>().Count)
                 .ThenByDescending(planet =>
                     context.Assessment.GetPlanetProductionRate(planet, ManufacturingType.Troop)
                 )

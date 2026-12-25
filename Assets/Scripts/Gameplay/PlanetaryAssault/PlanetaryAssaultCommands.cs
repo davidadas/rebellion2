@@ -248,7 +248,7 @@ namespace Rebellion.Gameplay
             foreach (Fleet fleet in attackers)
                 fleet.SetCombatState(isInCombat);
 
-            foreach (Fleet fleet in planet.GetChildren<Fleet>())
+            foreach (Fleet fleet in planet.GetStationedUnits<Fleet>())
                 fleet.SetCombatState(isInCombat);
         }
     }

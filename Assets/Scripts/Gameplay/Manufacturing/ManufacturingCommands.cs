@@ -458,10 +458,9 @@ namespace Rebellion.Gameplay
         private Fleet GetProductionFleet(Planet planet, string ownerInstanceId)
         {
             return planet
-                    .GetChildren<Fleet>()
+                    .GetStationedUnits<Fleet>()
                     .FirstOrDefault(fleet =>
-                        fleet.Movement == null
-                        && string.Equals(
+                        string.Equals(
                             fleet.GetOwnerInstanceID(),
                             ownerInstanceId,
                             StringComparison.Ordinal

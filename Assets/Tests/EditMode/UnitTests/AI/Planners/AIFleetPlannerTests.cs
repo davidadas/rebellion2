@@ -4893,7 +4893,7 @@ namespace Rebellion.Tests.AI.Fleets
         )
         {
             Regiment regiment = AITestSceneBuilder.CreateRegiment(
-                $"{fleet.InstanceID}-regiment-{fleet.GetCurrentRegimentCount()}",
+                $"{fleet.InstanceID}-regiment-{fleet.GetAssignedRegimentCount()}",
                 ownerInstanceId
             );
             game.AttachNode(regiment, fleet.GetChildren<CapitalShip>().First());

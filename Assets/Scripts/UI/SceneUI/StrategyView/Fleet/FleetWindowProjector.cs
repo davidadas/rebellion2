@@ -196,7 +196,7 @@ internal sealed class FleetWindowProjector
         {
             Fleet fleet = fleets[i];
             bool selected = session.IsFleetListItemSelected(fleet);
-            List<CapitalShip> capitalShips = fleet.GetChildren<CapitalShip>().ToList();
+            List<CapitalShip> capitalShips = fleet.GetAssignedUnits<CapitalShip>().ToList();
             bool expanded = session.IsFleetExpanded(fleet) && capitalShips.Count > 0;
             FactionTheme theme = uiContext.GetTheme(fleet.OwnerInstanceID);
             UnitTileIcons icons = theme?.PlanetOverlayTheme?.UnitTileIcons;
@@ -207,25 +207,25 @@ internal sealed class FleetWindowProjector
                     IsFleetInTransit(fleet)
                         ? uiContext.GetTexture(icons?.FleetListEnrouteIconImagePath)
                         : null,
-                    fleet.GetChildren<CapitalShip>().Any(ship => ship.IsDamaged())
+                    fleet.GetAssignedUnits<CapitalShip>().Any(ship => ship.IsDamaged())
                         ? uiContext.GetTexture(icons?.FleetListDamagedIconImagePath)
                         : null,
                     GetBadgeTexture(
                         uiContext,
                         icons,
-                        fleet.GetStarfighters().Any(),
+                        fleet.GetAssignedStarfighters().Any(),
                         badgeIcons => badgeIcons.FleetStarfightersBadgeImagePath
                     ),
                     GetBadgeTexture(
                         uiContext,
                         icons,
-                        fleet.GetRegiments().Any(),
+                        fleet.GetAssignedRegiments().Any(),
                         badgeIcons => badgeIcons.FleetTroopsBadgeImagePath
                     ),
                     GetBadgeTexture(
                         uiContext,
                         icons,
-                        fleet.GetOfficers().Any() || fleet.GetSpecialForces().Any(),
+                        fleet.GetAssignedOfficers().Any() || fleet.GetAssignedSpecialForces().Any(),
                         badgeIcons => badgeIcons.FleetPersonnelBadgeImagePath
                     ),
                     selected
@@ -264,20 +264,20 @@ internal sealed class FleetWindowProjector
                         GetBadgeTexture(
                             uiContext,
                             shipIcons,
-                            capitalShip.GetChildren<Starfighter>().Any(),
+                            capitalShip.GetAssignedUnits<Starfighter>().Any(),
                             badgeIcons => badgeIcons.FleetStarfightersBadgeImagePath
                         ),
                         GetBadgeTexture(
                             uiContext,
                             shipIcons,
-                            capitalShip.GetChildren<Regiment>().Any(),
+                            capitalShip.GetAssignedUnits<Regiment>().Any(),
                             badgeIcons => badgeIcons.FleetTroopsBadgeImagePath
                         ),
                         GetBadgeTexture(
                             uiContext,
                             shipIcons,
-                            capitalShip.GetChildren<Officer>().Any()
-                                || capitalShip.GetChildren<SpecialForces>().Any(),
+                            capitalShip.GetAssignedUnits<Officer>().Any()
+                                || capitalShip.GetAssignedUnits<SpecialForces>().Any(),
                             badgeIcons => badgeIcons.FleetPersonnelBadgeImagePath
                         ),
                         session.IsFleetListItemSelected(capitalShip)
@@ -410,19 +410,19 @@ internal sealed class FleetWindowProjector
                     starfighterBadgeTexture: GetBadgeTexture(
                         uiContext,
                         icons,
-                        capitalShip?.GetChildren<Starfighter>().Any() == true,
+                        capitalShip?.GetAssignedUnits<Starfighter>().Any() == true,
                         badgeIcons => badgeIcons.FleetStarfightersBadgeImagePath
                     ),
                     troopBadgeTexture: GetBadgeTexture(
                         uiContext,
                         icons,
-                        capitalShip?.GetChildren<Regiment>().Any() == true,
+                        capitalShip?.GetAssignedUnits<Regiment>().Any() == true,
                         badgeIcons => badgeIcons.FleetTroopsBadgeImagePath
                     ),
                     personnelBadgeTexture: GetBadgeTexture(
                         uiContext,
                         icons,
-                        capitalShip?.GetChildren<Officer>().Any() == true,
+                        capitalShip?.GetAssignedUnits<Officer>().Any() == true,
                         badgeIcons => badgeIcons.FleetPersonnelBadgeImagePath
                     ),
                     canDrag: true,
@@ -707,7 +707,7 @@ internal sealed class FleetWindowProjector
 
         if (
             bannerStatusSource is not Fleet fleet
-            || fleet.GetChildren<CapitalShip>().Any(ship => ship.IsDamaged()) != true
+            || fleet.GetAssignedUnits<CapitalShip>().Any(ship => ship.IsDamaged()) != true
         )
             return null;
 

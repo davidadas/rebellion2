@@ -84,7 +84,7 @@ namespace Rebellion.Gameplay
                         return false;
 
                     List<CapitalShip> fleetShips = fleet
-                        .GetChildren<CapitalShip>(includeDisabled: true)
+                        .GetAssignedUnits<CapitalShip>(includeDisabled: true)
                         .ToList();
                     if (fleetShips.Any(ship => !CanScrap(ship, ownerInstanceId)))
                         return false;

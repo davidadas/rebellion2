@@ -45,7 +45,7 @@ namespace Rebellion.Gameplay
             Planet planet
         ) =>
             planet
-                .GetChildren<Building>(includeDisabled: true)
+                .GetAssignedUnits<Building>(includeDisabled: true)
                 .Where(building => building.BuildingType == BuildingType.Headquarters)
                 .Select(building => (building, building.Movement))
                 .ToArray();

@@ -477,14 +477,11 @@ public sealed class GalaxyMapProjector
         if (briefing.Mode == StrategyBriefingMapMode.AllDefenses)
         {
             int defenseCount =
-                planet.GetChildren<Regiment>().Count(IsActive)
-                + planet.GetChildren<Starfighter>().Count(IsActive)
+                planet.GetStationedUnits<Regiment>().Count()
+                + planet.GetStationedUnits<Starfighter>().Count()
                 + planet
-                    .GetChildren<Building>()
-                    .Count(building =>
-                        building.ManufacturingStatus == ManufacturingStatus.Complete
-                        && building.IsDefenseFacility()
-                    );
+                    .GetStationedUnits<Building>()
+                    .Count(building => building.IsDefenseFacility());
             return new GalacticInformationMarker(
                 Math.Min(3, defenseCount),
                 planet.OwnerInstanceID,
@@ -520,18 +517,6 @@ public sealed class GalaxyMapProjector
             highlighted ? planet.OwnerInstanceID : null,
             false
         );
-    }
-
-    /// <summary>
-    /// Determines whether a manufacturable unit is complete and stationary.
-    /// </summary>
-    /// <param name="entity">The unit or facility to inspect.</param>
-    /// <returns>True when the entity contributes to an active-defense count.</returns>
-    private static bool IsActive(IManufacturable entity)
-    {
-        return entity != null
-            && entity.GetManufacturingStatus() == ManufacturingStatus.Complete
-            && entity.GetTransitMovement() == null;
     }
 
     /// <summary>
@@ -591,7 +576,7 @@ public sealed class GalaxyMapProjector
         string playerFactionId = context.GetPlayerFactionInstanceID();
         bool receivesMovingHeadquarters =
             planet
-                .GetChildren<Building>()
+                .GetAssignedUnits<Building>()
                 .Any(building =>
                     building.BuildingType == BuildingType.Headquarters
                     && building.Movement != null

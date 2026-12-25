@@ -145,7 +145,7 @@ namespace Rebellion.Gameplay
                 return;
 
             List<IMovable> inboundUnits = result
-                .Planet.GetChildren<IMovable>(recursive: true, includeDisabled: true)
+                .Planet.GetAssignedUnits<IMovable>(recursive: true, includeDisabled: true)
                 .Where(unit => unit.Movement != null)
                 .Where(unit => unit.IsActive() || unit is Building hq && IsInboundHeadquarters(hq))
                 .Where(unit => unit.GetOwnerInstanceID() != blockadingOwner)
@@ -418,14 +418,14 @@ namespace Rebellion.Gameplay
                 ?? liveFleet?.GetParentOfType<Planet>()
                 ?? previousFleet?.GetLastParent() as Planet;
             IEnumerable<IMovable> occupants = removedShip
-                .GetChildren<Officer>(includeDisabled: true)
+                .GetAssignedUnits<Officer>(includeDisabled: true)
                 .Where(officer => !officer.IsKilled)
                 .Cast<IMovable>();
 
             // The carrier can be a destination for units that never boarded it.
             occupants = occupants.Concat(
                 removedShip
-                    .GetChildren<IManufacturable>(includeDisabled: true)
+                    .GetAssignedUnits<IManufacturable>(includeDisabled: true)
                     .Where(unit =>
                         unit.Movement != null
                             ? unit.ManufacturingStatus != ManufacturingStatus.Building

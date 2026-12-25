@@ -38,10 +38,10 @@ namespace Rebellion.AI.Demands
                         && hostileFleets.Any(fleet =>
                             fleet.Movement != null
                             || fleet
-                                .GetChildren<CapitalShip>()
+                                .GetAssignedUnits<CapitalShip>()
                                 .Any(ship =>
                                     ship.Movement != null
-                                    || ship.GetChildren<Starfighter>()
+                                    || ship.GetAssignedUnits<Starfighter>()
                                         .Any(fighter => fighter.Movement != null)
                                 )
                         )
@@ -380,7 +380,7 @@ namespace Rebellion.AI.Demands
                 && age <= GetLocalAttackIntelSaturationAge(config)
                 && !assessment
                     .GetHostileFleets(planet)
-                    .SelectMany(fleet => fleet.GetChildren<CapitalShip>())
+                    .SelectMany(fleet => fleet.GetOperationalCapitalShips())
                     .Any(ship => ship.HasGravityWell);
         }
 
@@ -413,7 +413,7 @@ namespace Rebellion.AI.Demands
                     <= Math.Max(0, config.SupportOpportunityMaximumIntelAgeTicks)
                 && !assessment
                     .GetHostileFleets(planet)
-                    .SelectMany(fleet => fleet.GetChildren<CapitalShip>())
+                    .SelectMany(fleet => fleet.GetOperationalCapitalShips())
                     .Any(ship => ship.HasGravityWell);
         }
 

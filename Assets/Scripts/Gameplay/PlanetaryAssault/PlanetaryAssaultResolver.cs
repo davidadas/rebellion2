@@ -389,7 +389,7 @@ namespace Rebellion.Gameplay
         {
             Fleet fleet = attacker.Ship.GetParentOfType<Fleet>();
             int attackerBonus = GetLeadershipBonus(
-                fleet?.GetEmbarkedOfficers(),
+                fleet?.GetOfficers(),
                 OfficerRank.General,
                 fleet?.GetOwnerInstanceID(),
                 _config
@@ -509,7 +509,11 @@ namespace Rebellion.Gameplay
         )
         {
             return fleets
-                .SelectMany(fleet => fleet.GetChildren<CapitalShip>())
+                .SelectMany(fleet =>
+                    projected
+                        ? fleet.GetAssignedUnits<CapitalShip>()
+                        : fleet.GetOperationalCapitalShips()
+                )
                 .Where(ship =>
                     projected
                         ? ship.ManufacturingStatus != ManufacturingStatus.Complete
@@ -518,7 +522,9 @@ namespace Rebellion.Gameplay
                 )
                 .SelectMany(ship =>
                     (
-                        projected ? ship.GetChildren<Regiment>() : ship.GetEmbarkedUnits<Regiment>()
+                        projected
+                            ? ship.GetAssignedUnits<Regiment>()
+                            : ship.GetEmbarkedUnits<Regiment>()
                     ).Select(regiment => new AssaultTroop { Regiment = regiment, Ship = ship })
                 )
                 .ToList();
@@ -636,7 +642,7 @@ namespace Rebellion.Gameplay
             {
                 Fleet fleet = attacker.Ship.GetParentOfType<Fleet>();
                 attackerBonus = GetLeadershipBonus(
-                    projected ? fleet?.GetOfficers() : fleet?.GetEmbarkedOfficers(),
+                    projected ? fleet?.GetAssignedOfficers() : fleet?.GetOfficers(),
                     OfficerRank.General,
                     fleet?.GetOwnerInstanceID(),
                     config

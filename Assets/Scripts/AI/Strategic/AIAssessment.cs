@@ -483,7 +483,7 @@ namespace Rebellion.AI
                 )
                 {
                     List<CapitalShip> ships = fleet
-                        .GetChildren<CapitalShip>()
+                        .GetAssignedUnits<CapitalShip>()
                         .Where(ship =>
                             ship.ManufacturingStatus != ManufacturingStatus.Building
                             && (ship.Movement == null || ship.Movement.TicksRemaining() <= horizon)
@@ -491,7 +491,7 @@ namespace Rebellion.AI
                         )
                         .ToList();
                     List<Starfighter> carried = ships
-                        .SelectMany(ship => ship.GetChildren<Starfighter>())
+                        .SelectMany(ship => ship.GetAssignedUnits<Starfighter>())
                         .Where(fighter =>
                             fighter.ManufacturingStatus != ManufacturingStatus.Building
                             && fighter.CurrentSquadronSize > 0
@@ -584,7 +584,7 @@ namespace Rebellion.AI
             _knownHostileFleetLocations ??= FactionViewPlanets
                 .SelectMany(location =>
                     location
-                        .GetChildren<Fleet>()
+                        .GetAssignedUnits<Fleet>()
                         .Where(fleet =>
                             !string.IsNullOrEmpty(fleet.GetOwnerInstanceID())
                             && fleet.GetOwnerInstanceID() != _faction.InstanceID
@@ -2443,12 +2443,16 @@ namespace Rebellion.AI
 
             foreach (Fleet fleet in OwnedFleets)
             {
-                foreach (CapitalShip ship in fleet.GetChildren<CapitalShip>(includeDisabled: true))
+                foreach (
+                    CapitalShip ship in fleet.GetAssignedUnits<CapitalShip>(includeDisabled: true)
+                )
                 {
                     if (ship.GetOwnerInstanceID() != _faction.InstanceID)
                         continue;
 
-                    Starfighter[] fighters = ship.GetChildren<Starfighter>(includeDisabled: true)
+                    Starfighter[] fighters = ship.GetAssignedUnits<Starfighter>(
+                            includeDisabled: true
+                        )
                         .Where(fighter => fighter.GetOwnerInstanceID() == _faction.InstanceID)
                         .ToArray();
                     IndexFleetComposition(fleet, ship, fighters, includeProjected: true);
@@ -2805,7 +2809,8 @@ namespace Rebellion.AI
         /// <returns>The known officers.</returns>
         public IEnumerable<Officer> GetKnownOfficers(Planet planet)
         {
-            return planet?.GetChildren<Officer>(recursive: true) ?? Enumerable.Empty<Officer>();
+            return planet?.GetAssignedUnits<Officer>(recursive: true)
+                ?? Enumerable.Empty<Officer>();
         }
 
         /// <summary>
@@ -2884,7 +2889,7 @@ namespace Rebellion.AI
         internal int GetLiveOrbitalDefenseStrength(Planet planet, Fleet excludedFleet = null)
         {
             int strength = 0;
-            foreach (Fleet candidate in planet.GetChildren<Fleet>())
+            foreach (Fleet candidate in planet.GetAssignedUnits<Fleet>())
             {
                 if (
                     candidate != excludedFleet
@@ -2911,7 +2916,7 @@ namespace Rebellion.AI
                 planet.InstanceID,
                 () =>
                     planet
-                        .GetChildren<Fleet>()
+                        .GetAssignedUnits<Fleet>()
                         .Where(fleet => fleet.GetOwnerInstanceID() == _faction?.InstanceID)
                         .OrderBy(fleet => fleet.InstanceID)
                         .ToList()
@@ -2929,7 +2934,7 @@ namespace Rebellion.AI
                 return false;
 
             return GetFriendlyFleets(planet)
-                .Any(fleet => fleet.GetChildren<CapitalShip>().Count > 0);
+                .Any(fleet => fleet.GetAssignedUnits<CapitalShip>().Count > 0);
         }
 
         /// <summary>
@@ -3057,7 +3062,7 @@ namespace Rebellion.AI
                 new();
             foreach (
                 Fleet hostile in knownPlanet
-                    .GetChildren<Fleet>()
+                    .GetAssignedUnits<Fleet>()
                     .GroupBy(candidate => candidate.InstanceID, StringComparer.Ordinal)
                     .Select(group => group.Last())
             )
@@ -3694,7 +3699,7 @@ namespace Rebellion.AI
             if (fleet == null)
                 return 0;
 
-            return fleet.GetChildren<CapitalShip>().Sum(GetProjectedCapitalShipCombatValue);
+            return fleet.GetAssignedUnits<CapitalShip>().Sum(GetProjectedCapitalShipCombatValue);
         }
 
         /// <summary>
@@ -3808,14 +3813,13 @@ namespace Rebellion.AI
                 () =>
                 {
                     int leadershipBonus = PlanetaryAssaultResolver.GetLeadershipBonus(
-                        fleet.GetEmbarkedOfficers(),
+                        fleet.GetOfficers(),
                         OfficerRank.General,
                         fleet.GetOwnerInstanceID(),
                         _game.Config.Combat.PlanetaryAssault
                     );
                     return fleet
-                        .GetOperationalCapitalShips()
-                        .SelectMany(ship => ship.GetEmbarkedUnits<Regiment>())
+                        .GetRegiments()
                         .Sum(regiment => regiment.AttackRating + leadershipBonus);
                 }
             );
@@ -3837,13 +3841,13 @@ namespace Rebellion.AI
                 () =>
                 {
                     int leadershipBonus = PlanetaryAssaultResolver.GetLeadershipBonus(
-                        fleet.GetOfficers(),
+                        fleet.GetAssignedOfficers(),
                         OfficerRank.General,
                         fleet.GetOwnerInstanceID(),
                         _game.Config.Combat.PlanetaryAssault
                     );
                     return fleet
-                        .GetRegiments()
+                        .GetAssignedRegiments()
                         .Where(regiment => regiment != null)
                         .Sum(regiment => regiment.AttackRating + leadershipBonus);
                 }
@@ -3871,9 +3875,11 @@ namespace Rebellion.AI
                     && unit.Movement != null
                     && unit.Movement.TicksRemaining() <= horizon;
 
-            var ships = fleet.GetChildren<CapitalShip>().Where(AvailableByArrival);
+            var ships = fleet.GetAssignedUnits<CapitalShip>().Where(AvailableByArrival);
             int leadershipBonus = PlanetaryAssaultResolver.GetLeadershipBonus(
-                ships.SelectMany(ship => ship.GetChildren<Officer>()).Where(AvailableByArrival),
+                ships
+                    .SelectMany(ship => ship.GetAssignedUnits<Officer>())
+                    .Where(AvailableByArrival),
                 OfficerRank.General,
                 fleet.GetOwnerInstanceID(),
                 _game.Config.Combat.PlanetaryAssault
@@ -3882,7 +3888,7 @@ namespace Rebellion.AI
             int strength = 0;
             foreach (CapitalShip ship in ships)
             {
-                foreach (Regiment regiment in ship.GetChildren<Regiment>())
+                foreach (Regiment regiment in ship.GetAssignedUnits<Regiment>())
                 {
                     if (!AvailableByArrival(regiment))
                         continue;
@@ -3938,7 +3944,7 @@ namespace Rebellion.AI
                 return 0;
 
             int leadershipBonus = PlanetaryAssaultResolver.GetLeadershipBonus(
-                targetFleet.GetOfficers(),
+                targetFleet.GetAssignedOfficers(),
                 OfficerRank.General,
                 targetFleet.GetOwnerInstanceID(),
                 _game.Config.Combat.PlanetaryAssault
@@ -4061,7 +4067,7 @@ namespace Rebellion.AI
         /// <returns>The loaded regiment count.</returns>
         public int GetFleetLoadedRegimentCount(Fleet fleet)
         {
-            return fleet?.GetCurrentRegimentCount() ?? 0;
+            return fleet?.GetAssignedRegimentCount() ?? 0;
         }
 
         /// <summary>
@@ -4081,7 +4087,7 @@ namespace Rebellion.AI
         /// <returns>The loaded starfighter count.</returns>
         public int GetFleetLoadedStarfighterCount(Fleet fleet)
         {
-            return fleet?.GetCurrentStarfighterCount() ?? 0;
+            return fleet?.GetAssignedStarfighterCount() ?? 0;
         }
 
         /// <summary>
@@ -4791,7 +4797,7 @@ namespace Rebellion.AI
                 return 0;
 
             int starfighterCombat = capitalShip
-                .GetChildren<Starfighter>()
+                .GetAssignedUnits<Starfighter>()
                 .Where(starfighter => starfighter != null)
                 .Sum(GetProjectedStarfighterCombatValue);
 
@@ -4823,8 +4829,7 @@ namespace Rebellion.AI
 
             return capitalShip.GetCombatValue()
                 + capitalShip
-                    .GetChildren<Starfighter>()
-                    .Where(starfighter => starfighter != null)
+                    .GetEmbarkedUnits<Starfighter>()
                     .Sum(starfighter => starfighter.GetCombatValue());
         }
 
