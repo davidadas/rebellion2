@@ -60,10 +60,31 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
     private TextMeshProUGUI _identity;
 
     [SerializeField]
-    private TextMeshProUGUI _preview;
+    private GameObject _listingSidebar;
 
     [SerializeField]
-    private TextMeshProUGUI _review;
+    private ScrollAreaLayout _preview;
+
+    [SerializeField]
+    private ScrollAreaLayout _review;
+
+    [SerializeField]
+    private TextMeshProUGUI _previewName;
+
+    [SerializeField]
+    private TextMeshProUGUI _previewDescription;
+
+    [SerializeField]
+    private TextMeshProUGUI _previewRequirement;
+
+    [SerializeField]
+    private TextMeshProUGUI _reviewPackage;
+
+    [SerializeField]
+    private TextMeshProUGUI _reviewPack;
+
+    [SerializeField]
+    private TextMeshProUGUI _reviewDependencies;
 
     [SerializeField]
     private TextMeshProUGUI _status;
@@ -162,8 +183,15 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
             || _browseButton == null
             || _communityButton == null
             || _identity == null
+            || _listingSidebar == null
             || _preview == null
             || _review == null
+            || _previewName == null
+            || _previewDescription == null
+            || _previewRequirement == null
+            || _reviewPackage == null
+            || _reviewPack == null
+            || _reviewDependencies == null
             || _status == null
             || _iconLabel == null
             || _icon == null
@@ -185,7 +213,7 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
         _closeButton.onClick.AddListener(RequestClose);
         _browseButton.onClick.AddListener(RequestIcon);
         _dependencies.ChooseRequested += RequestDependencies;
-        _dependencies.Changed += RenderPreview;
+        _dependencies.Changed += RenderReview;
         _communityButton.onClick.AddListener(RequestCommunity);
         _connectionButton.onClick.AddListener(ShowConnection);
         _team.onValueChanged.AddListener(SelectTeam);
@@ -210,7 +238,7 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
             _closeButton.onClick.RemoveListener(RequestClose);
             _browseButton.onClick.RemoveListener(RequestIcon);
             _dependencies.ChooseRequested -= RequestDependencies;
-            _dependencies.Changed -= RenderPreview;
+            _dependencies.Changed -= RenderReview;
             _communityButton.onClick.RemoveListener(RequestCommunity);
             _connectionButton.onClick.RemoveListener(ShowConnection);
             _team.onValueChanged.RemoveListener(SelectTeam);
@@ -240,8 +268,9 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
         _identity.text = project.DisplayName + (project.Mod == null ? " · Game pack" : " · Mod");
         SetIcon(settings.IconPath, null);
         ShowStatus(string.Empty);
-        SetStep(0);
         gameObject.SetActive(true);
+        SetStep(0);
+        RenderPreview();
         UILayout.FitPanel(_panel);
         transform.SetAsLastSibling();
     }
@@ -282,7 +311,6 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
         _icon.enabled = _iconTexture != null;
         _iconLabel.text =
             bytes == null ? "Choose an image to crop to 256 × 256" : "256 × 256 PNG selected";
-        RenderPreview();
     }
 
     /// <summary>
@@ -342,7 +370,8 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
     private void HandleFieldChanged(string value)
     {
         ClearStaleDuplicateWarning();
-        RenderPreview();
+        if (_step == 0)
+            RenderPreview();
     }
 
     /// <summary>
@@ -423,6 +452,7 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
     private void SetStep(int step)
     {
         _step = step;
+        _listingSidebar.SetActive(step != 2);
         for (int i = 0; i < _stages.Length; i++)
         {
             _stages[i].SetActive(i == step);
@@ -432,7 +462,7 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
             step == 2 ? "Publish release"
             : step == 1 ? "Review release"
             : "Continue to release";
-        RenderPreview();
+        RenderReview();
     }
 
     /// <summary>
@@ -491,7 +521,7 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
     private void RequestCommunity() => CommunityRequested?.Invoke();
 
     /// <summary>
-    /// Refreshes listing text with the canonical pack version and inheritance requirement.
+    /// Shows the catalog display name and pack compatibility in the listing preview.
     /// </summary>
     private void RenderPreview()
     {
@@ -501,22 +531,53 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
             _release.AllPacks ? "All game packs"
             : string.IsNullOrEmpty(_release.BasePackID) ? "Standalone game pack"
             : "Requires " + _release.BasePackID;
-        _preview.text = _packageName.text + "\n\n" + _description.text + "\n\n" + basePack;
-        string dependencies =
-            _dependencies.Read().Length == 0 ? "None" : string.Join("\n", _dependencies.Read());
-        _review.text =
-            "Package\n"
-            + _packageName.text
-            + "\n\nRequired game pack\n"
-            + (
-                _release.AllPacks ? "All game packs"
-                : string.IsNullOrEmpty(_release.BasePackID) ? "None"
-                : _release.BasePackID
-            )
-            + "\n\nRequired Thunderstore packages\n"
-            + dependencies
-            + "\n\nIncludes your project files, icon, readme, and release notes."
-            + "\nContent validation runs before publishing or export.";
+        float next = PlaceValue(_previewName, _packageName.text.Replace('_', ' '), 0);
+        next = PlaceValue(_previewDescription, _description.text, next + 12);
+        _preview.SetContentHeight(PlaceValue(_previewRequirement, basePack, next + 12), true);
+    }
+
+    /// <summary>
+    /// Shows the exact package name and pinned dependencies when the author reviews the draft.
+    /// </summary>
+    private void RenderReview()
+    {
+        if (_step != 2)
+            return;
+
+        string[] dependencies = _dependencies.Read();
+        string requirement =
+            _release.AllPacks ? "All game packs"
+            : string.IsNullOrEmpty(_release.BasePackID) ? "None"
+            : _release.BasePackID;
+        float next = PlaceValue(_reviewPackage, _packageName.text.Trim(), 14);
+        next = PlaceValue(_reviewPack, requirement, next + 28);
+        next = PlaceValue(
+            _reviewDependencies,
+            dependencies.Length == 0 ? "None" : string.Join("\n", dependencies),
+            next + 28
+        );
+        _review.SetContentHeight(next, true);
+    }
+
+    /// <summary>
+    /// Positions the whole row and measures its wrapped value so long names and lists stay readable.
+    /// </summary>
+    /// <param name="value">The authored value inside the row.</param>
+    /// <param name="text">The current draft text.</param>
+    /// <param name="top">The row's top edge in the scroll content.</param>
+    /// <returns>The bottom edge of the row.</returns>
+    private static float PlaceValue(TextMeshProUGUI value, string text, float top)
+    {
+        value.text = text;
+        RectTransform rect = value.rectTransform;
+        RectTransform row = (RectTransform)rect.parent;
+        row.anchoredPosition = new Vector2(0, -top);
+        float height = Mathf.Ceil(
+            value.GetPreferredValues(text, rect.rect.width, float.PositiveInfinity).y
+        );
+        rect.sizeDelta = new Vector2(rect.sizeDelta.x, height);
+        row.sizeDelta = new Vector2(row.sizeDelta.x, Mathf.Max(24, height + 2));
+        return top + row.sizeDelta.y;
     }
 
     /// <summary>

@@ -3356,13 +3356,7 @@ public static class ContentPackEditorPrefabBuilder
         rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(0.5f, 0.5f);
         rect.sizeDelta = new Vector2(1040, 730);
         Assign(view, "_panel", rect);
-        Rect(
-            Label("Heading", rect, "Prepare a Thunderstore release", 24).rectTransform,
-            28,
-            20,
-            650,
-            38
-        );
+        Rect(Label("Heading", rect, "Thunderstore release", 24).rectTransform, 28, 20, 650, 38);
         TextMeshProUGUI identity = Label("Identity", rect, string.Empty, 15, true);
         Rect(identity.rectTransform, 28, 60, 650, 24);
         Assign(view, "_identity", identity);
@@ -3374,7 +3368,7 @@ public static class ContentPackEditorPrefabBuilder
             steps[i] = PlainButton(names[i] + "Step", rect, i + 1 + ". " + names[i]);
             Rect((RectTransform)steps[i].transform, 28 + i * 150, 96, 140, 36);
             RectTransform stage = Layer(names[i], rect);
-            Rect(stage, 28, 150, 650, 440);
+            Rect(stage, 28, 150, i == 2 ? 984 : 650, 440);
             stages[i] = stage.gameObject;
         }
         Assign(view, "_stepButtons", steps);
@@ -3419,45 +3413,90 @@ public static class ContentPackEditorPrefabBuilder
         Transform reviewStage = stages[2].transform;
         Rect(Label("TeamLabel", reviewStage, "Publishing team", 14).rectTransform, 0, 0, 650, 24);
         TMP_Dropdown team = Dropdown("PublishingTeam", reviewStage);
-        Rect((RectTransform)team.transform, 0, 30, 650, 36);
+        Rect((RectTransform)team.transform, 0, 30, 506, 36);
         team.template.anchoredPosition = Vector2.zero;
         Assign(view, "_team", team);
-        TextMeshProUGUI review = Label("ReviewText", reviewStage, string.Empty, 16);
-        Rect(review.rectTransform, 0, 84, 650, 312);
-        review.alignment = TextAlignmentOptions.TopLeft;
-        review.textWrappingMode = TextWrappingModes.Normal;
+        ScrollAreaLayout review = Scroll("ReleaseDetails", reviewStage, 8, 8);
+        Rect((RectTransform)review.transform, 0, 102, 984, 254);
         Assign(view, "_review", review);
+        Assign(
+            view,
+            "_reviewPackage",
+            PublishingValue(review, "PackageName", 968, 17, "Package name")
+        );
+        Assign(
+            view,
+            "_reviewPack",
+            PublishingValue(review, "GamePack", 968, 16, "Required game pack")
+        );
+        Assign(
+            view,
+            "_reviewDependencies",
+            PublishingValue(review, "RequiredPackages", 968, 16, "Thunderstore dependencies")
+        );
+        Rect(
+            Surface("FooterDivider", reviewStage, ContentEditorColorRole.Divider).rectTransform,
+            0,
+            368,
+            968,
+            1
+        );
+        Caption(
+            reviewStage,
+            "ExportHelp",
+            "Includes your project files, icon, readme, and release notes.\nContent validation runs before publishing or export.",
+            0,
+            384,
+            984,
+            56,
+            15,
+            ContentEditorColorRole.Muted
+        );
         Button export = Button("ExportPackage", reviewStage, "Export ZIP…");
-        Rect((RectTransform)export.transform, 0, 410, 200, 36);
+        Rect((RectTransform)export.transform, 650, 30, 132, 36);
         Assign(view, "_exportButton", export);
         Button community = PlainButton("OpenThunderstore", reviewStage, "Open Thunderstore");
-        Rect((RectTransform)community.transform, 216, 410, 220, 36);
+        Rect((RectTransform)community.transform, 794, 30, 190, 36);
         Assign(view, "_communityButton", community);
         Button connection = PlainButton("ThunderstoreConnection", rect, "Connect Thunderstore…");
         Rect((RectTransform)connection.transform, 726, 96, 286, 36);
         Assign(view, "_connectionButton", connection);
+        RectTransform sidebar = Layer("ListingSidebar", rect);
+        Stretch(sidebar);
+        Assign(view, "_listingSidebar", sidebar.gameObject);
         Rect(
-            Label("PreviewHeading", rect, "Listing preview", 15, true).rectTransform,
+            Label("PreviewHeading", sidebar, "Listing preview", 15, true).rectTransform,
             726,
             150,
             286,
             24
         );
-        RawImage icon = Layer("Icon", rect).gameObject.AddComponent<RawImage>();
+        RawImage icon = Layer("Icon", sidebar).gameObject.AddComponent<RawImage>();
         Rect(icon.rectTransform, 726, 188, 128, 128);
         icon.raycastTarget = false;
         Assign(view, "_icon", icon);
-        Button browse = Button("ChooseIcon", rect, "Choose icon...");
+        Button browse = Button("ChooseIcon", sidebar, "Choose icon...");
         Rect((RectTransform)browse.transform, 726, 330, 180, 36);
         Assign(view, "_browseButton", browse);
-        TextMeshProUGUI iconLabel = Label("IconSize", rect, string.Empty, 14, true);
+        TextMeshProUGUI iconLabel = Label("IconSize", sidebar, string.Empty, 14, true);
         Rect(iconLabel.rectTransform, 726, 374, 286, 28);
         Assign(view, "_iconLabel", iconLabel);
-        TextMeshProUGUI preview = Label("ListingPreview", rect, string.Empty, 16);
-        Rect(preview.rectTransform, 726, 418, 286, 184);
-        preview.alignment = TextAlignmentOptions.TopLeft;
-        preview.textWrappingMode = TextWrappingModes.Normal;
+        ScrollAreaLayout preview = Scroll("ListingPreview", sidebar, 8, 8);
+        Rect((RectTransform)preview.transform, 726, 418, 286, 184);
         Assign(view, "_preview", preview);
+        TextMeshProUGUI title = PublishingValue(preview, "PreviewName", 270, 17);
+        title.fontStyle = FontStyles.Bold;
+        Assign(view, "_previewName", title);
+        Assign(
+            view,
+            "_previewDescription",
+            PublishingValue(preview, "PreviewDescription", 270, 15)
+        );
+        TextMeshProUGUI requirement = PublishingValue(preview, "PreviewRequirement", 270, 14);
+        requirement
+            .GetComponent<ContentEditorColorBinding>()
+            .SetRole(ContentEditorColorRole.Accent);
+        Assign(view, "_previewRequirement", requirement);
         TextMeshProUGUI status = Label("PublishingStatus", rect, string.Empty, 15);
         Rect(status.rectTransform, 28, 608, 984, 54);
         status.alignment = TextAlignmentOptions.TopLeft;
@@ -3485,6 +3524,44 @@ public static class ContentPackEditorPrefabBuilder
         Assign(view, "_imageCrop", BuildImageCrop(overlay.transform));
         overlay.gameObject.SetActive(false);
         return view;
+    }
+
+    /// <summary>
+    /// Builds a wrapping listing value or a labelled row in the release review.
+    /// </summary>
+    /// <param name="area">The scrolling region containing the row.</param>
+    /// <param name="name">The value's control name.</param>
+    /// <param name="width">The available row width excluding the scrollbar.</param>
+    /// <param name="size">The value's font size.</param>
+    /// <param name="caption">The left column label for a review row.</param>
+    /// <returns>The plain text value sized to the draft at runtime.</returns>
+    private static TextMeshProUGUI PublishingValue(
+        ScrollAreaLayout area,
+        string name,
+        int width,
+        int size,
+        string caption = null
+    )
+    {
+        RectTransform row = Layer(name + "Row", area.ScrollArea.ContentRoot);
+        Rect(row, 0, 0, width, 24);
+        int left = caption == null ? 0 : 240;
+        if (caption != null)
+        {
+            Caption(row, "Label", caption, 0, 0, left - 12, 24, 15, ContentEditorColorRole.Accent);
+            Rect(
+                Surface("Divider", row, ContentEditorColorRole.Divider).rectTransform,
+                0,
+                -14,
+                width,
+                1
+            );
+        }
+        TextMeshProUGUI value = Caption(row, name, string.Empty, left, 2, width - left, 24, size);
+        value.alignment = TextAlignmentOptions.TopLeft;
+        value.textWrappingMode = TextWrappingModes.Normal;
+        value.overflowMode = TextOverflowModes.Overflow;
+        return value;
     }
 
     /// <summary>

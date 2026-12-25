@@ -1734,6 +1734,61 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(picker.IsExpanded, Is.True);
         }
 
+        [Test]
+        public void Show_PublishingPackageWithUnderscores_PreviewsDisplayNameAndReviewsExactName()
+        {
+            var publishing = OpenPublishingDraft();
+            publishing
+                .GetComponentsInChildren<TMP_InputField>()
+                .Single(field => field.name == "PublishingPackageName")
+                .text = "Northern_Front";
+            var title = publishing
+                .GetComponentsInChildren<TMP_Text>()
+                .Single(label => label.name == "PreviewName");
+            Assert.That(title.text, Is.EqualTo("Northern Front"));
+
+            publishing
+                .GetComponentsInChildren<Button>()
+                .Single(button => button.name == "ReviewStep")
+                .onClick.Invoke();
+
+            var packageName = publishing
+                .GetComponentsInChildren<TMP_Text>()
+                .Single(label => label.name == "PackageName");
+            Assert.That(packageName.text, Is.EqualTo("Northern_Front"));
+            Assert.That(title.gameObject.activeInHierarchy, Is.False);
+        }
+
+        [Test]
+        public void Show_ManyPublishingDependencies_KeepsLastRequirementReachable()
+        {
+            var publishing = OpenPublishingDraft();
+            var packages = Enumerable.Range(1, 50).Select(i => $"Team-Pack_{i}-1.0.0").ToArray();
+            publishing.Dependencies.Show(packages);
+            publishing
+                .GetComponentsInChildren<Button>()
+                .Single(button => button.name == "ReviewStep")
+                .onClick.Invoke();
+            var area = publishing
+                .GetComponentsInChildren<ScrollAreaLayout>()
+                .Single(layout => layout.name == "ReleaseDetails")
+                .ScrollArea;
+            var requirements = area.GetComponentsInChildren<TMP_Text>()
+                .Single(label => label.name == "RequiredPackages");
+
+            area.RevealContentRect(area.ContentRoot.rect.height, 0);
+            Canvas.ForceUpdateCanvases();
+            requirements.ForceMeshUpdate();
+            var last = requirements.textInfo.characterInfo[
+                requirements.textInfo.characterCount - 1
+            ];
+            var point = area.ViewportRoot.InverseTransformPoint(
+                requirements.transform.TransformPoint(last.bottomRight)
+            );
+            Assert.That(requirements.text, Does.EndWith(packages.Last()));
+            Assert.That(area.ViewportRoot.rect.Contains(point), Is.True);
+        }
+
         [TestCase("ListingStep")]
         [TestCase("ReleaseStep")]
         [TestCase("ReviewStep")]
