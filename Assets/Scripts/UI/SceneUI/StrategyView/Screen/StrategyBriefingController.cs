@@ -319,19 +319,21 @@ public sealed class StrategyBriefingController : IDisposable
             throw new ArgumentNullException(nameof(segment));
 
         string targetID = segment.TargetInstanceID;
-        bool opponentHeadquartersFocus =
-            segment.Focus == StrategyBriefingFocus.OpponentHeadquarters;
-        if (segment.Focus == StrategyBriefingFocus.PlayerHeadquarters)
-            targetID = FindVisibleHeadquarters(factionView, playerFactionId)?.InstanceID;
-        else if (opponentHeadquartersFocus)
-            targetID = FindVisibleHeadquarters(factionView, opponentFactionId)?.InstanceID;
-
-        bool requiresTarget =
-            segment.Focus == StrategyBriefingFocus.Target
-            || segment.Focus == StrategyBriefingFocus.PlayerHeadquarters
-            || segment.Focus == StrategyBriefingFocus.OpponentHeadquarters;
-        if (opponentHeadquartersFocus)
-            requiresTarget = !string.IsNullOrEmpty(targetID);
+        bool requiresTarget = segment.Focus == StrategyBriefingFocus.Target;
+        if (
+            segment.Focus
+            is StrategyBriefingFocus.PlayerHeadquarters
+                or StrategyBriefingFocus.OpponentHeadquarters
+        )
+        {
+            bool player = segment.Focus == StrategyBriefingFocus.PlayerHeadquarters;
+            targetID = FindVisibleHeadquarters(
+                factionView,
+                player ? playerFactionId : opponentFactionId,
+                out bool inTransit
+            )?.InstanceID;
+            requiresTarget = !string.IsNullOrEmpty(targetID) || (player && !inTransit);
+        }
         if (requiresTarget && string.IsNullOrEmpty(targetID))
         {
             throw new InvalidOperationException(
@@ -393,26 +395,37 @@ public sealed class StrategyBriefingController : IDisposable
     /// </summary>
     /// <param name="factionView">The visible galaxy.</param>
     /// <param name="factionId">The headquarters owner.</param>
+    /// <param name="inTransit">Whether a visible relocation explains the missing marker.</param>
     /// <returns>The visible headquarters planet, or null.</returns>
-    private static Planet FindVisibleHeadquarters(GalaxyMap factionView, string factionId)
+    private static Planet FindVisibleHeadquarters(
+        GalaxyMap factionView,
+        string factionId,
+        out bool inTransit
+    )
     {
+        inTransit = false;
         if (factionView == null || string.IsNullOrEmpty(factionId))
             return null;
 
-        return factionView
-            .GetChildren<Planet>(recursive: true)
-            .FirstOrDefault(planet =>
-                planet.IsUnexploredView == false
-                && (
-                    planet.IsHeadquarters && planet.OwnerInstanceID == factionId
-                    || planet
-                        .GetAssignedUnits<Building>()
-                        .Any(building =>
-                            building.BuildingType == BuildingType.Headquarters
-                            && building.OwnerInstanceID == factionId
-                        )
+        foreach (Planet planet in factionView.GetChildren<Planet>(recursive: true))
+        {
+            if (planet.IsUnexploredView)
+                continue;
+            if (planet.IsHeadquarters && planet.OwnerInstanceID == factionId)
+                return planet;
+            foreach (Building building in planet.GetAssignedUnits<Building>())
+            {
+                if (
+                    building.BuildingType != BuildingType.Headquarters
+                    || building.OwnerInstanceID != factionId
                 )
-            );
+                    continue;
+                if (building.IsAtAssignedContainer())
+                    return planet;
+                inTransit |= building.Movement != null;
+            }
+        }
+        return null;
     }
 
     /// <summary>

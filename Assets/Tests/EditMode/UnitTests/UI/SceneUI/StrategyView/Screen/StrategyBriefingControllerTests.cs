@@ -574,6 +574,48 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Screen
             );
         }
 
+        [TestCase(StrategyBriefingFocus.PlayerHeadquarters, _playerFactionID)]
+        [TestCase(StrategyBriefingFocus.OpponentHeadquarters, _opponentFactionID)]
+        public void CreateMapPresentation_MovingHeadquarters_FocusesOnlyAfterArrival(
+            StrategyBriefingFocus focus,
+            string ownerID
+        )
+        {
+            GameRoot game = CreateGame();
+            GalaxyPlanetSector sector = new GalaxyPlanetSector { InstanceID = "sector" };
+            Planet destination = new Planet
+            {
+                InstanceID = "destination",
+                OwnerInstanceID = ownerID,
+                IsColonized = true,
+                EnergyCapacity = 1,
+            };
+            Building headquarters = new Building
+            {
+                InstanceID = "hq",
+                OwnerInstanceID = ownerID,
+                BuildingType = BuildingType.Headquarters,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+                Movement = TestMovement.Create(transitTicks: 5),
+            };
+            game.AttachNode(sector, game.Galaxy);
+            game.AttachNode(destination, sector);
+            game.AttachNode(headquarters, destination);
+            StrategyBriefingMapPresentation Present() =>
+                StrategyBriefingController.CreateMapPresentation(
+                    CreateFactionView(game),
+                    _playerFactionID,
+                    _opponentFactionID,
+                    new StrategyBriefingSegmentTheme { Focus = focus }
+                );
+
+            StrategyBriefingMapPresentation moving = Present();
+            Assert.IsNull(moving.TargetPlanetInstanceID);
+            Assert.IsNull(moving.TargetSectorInstanceID);
+            headquarters.Movement = null;
+            Assert.AreEqual(destination.InstanceID, Present().TargetPlanetInstanceID);
+        }
+
         [Test]
         public void CreateMapPresentation_OpponentHeadquartersWithoutTarget_DoesNotRevealLocation()
         {

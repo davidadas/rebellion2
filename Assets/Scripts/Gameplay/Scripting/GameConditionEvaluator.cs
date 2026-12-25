@@ -528,7 +528,7 @@ namespace Rebellion.Gameplay.Scripting
                     .Any(building =>
                         building.IsEnabled
                         && building.BuildingType == definition.Type
-                        && building.ManufacturingStatus == ManufacturingStatus.Complete
+                        && building.IsAtAssignedContainer()
                     ) == true;
         }
 
