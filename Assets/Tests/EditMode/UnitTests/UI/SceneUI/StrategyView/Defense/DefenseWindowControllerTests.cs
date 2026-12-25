@@ -238,7 +238,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Defense
             {
                 Assert.IsTrue(
                     router.TryExecuteShortcut(
-                        HoverSecondCard(first),
+                        HoverCard(first, 1),
                         10,
                         20,
                         StrategyMenuAction.CreateMission
@@ -292,7 +292,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Defense
             Assert.IsTrue(
                 CreateRouter()
                     .TryExecuteShortcut(
-                        HoverSecondCard(view),
+                        HoverCard(view, 1),
                         10,
                         20,
                         StrategyMenuAction.CreateMission
@@ -316,7 +316,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Defense
             Assert.IsFalse(
                 CreateRouter()
                     .TryExecuteShortcut(
-                        HoverSecondCard(view),
+                        HoverCard(view, 1),
                         10,
                         20,
                         StrategyMenuAction.CreateMission
@@ -326,22 +326,63 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Defense
         }
 
         [Test]
-        public void Shortcut_NoSelection_UsesHoveredOfficer()
+        public void Shortcut_RejectedHover_AllowsAnotherOfficerWithoutClicking()
         {
             DefenseWindowView view = OpenSelectionGrid();
-            Assert.IsEmpty(_controller.GetSelectedItems(view));
+            StrategyContextMenuRouter router = CreateRouter();
+            _officer.InjuryPoints = 1;
 
+            Assert.IsFalse(
+                router.TryExecuteShortcut(
+                    HoverCard(view, 0),
+                    10,
+                    20,
+                    StrategyMenuAction.CreateMission
+                )
+            );
+            Assert.IsEmpty(_controller.GetSelectedItems(view));
             Assert.IsTrue(
-                CreateRouter()
-                    .TryExecuteShortcut(
-                        HoverSecondCard(view),
-                        10,
-                        20,
-                        StrategyMenuAction.CreateMission
-                    )
+                router.TryExecuteShortcut(
+                    HoverCard(view, 1),
+                    10,
+                    20,
+                    StrategyMenuAction.CreateMission
+                )
             );
             var source = (StrategyWindowTargetingSource)_targetingController.ActiveRequest.Source;
             Assert.AreEqual("officer-1", source.Items.Single().InstanceID);
+        }
+
+        [Test]
+        public void Shortcut_NoSelection_UsesHoveredOfficer()
+        {
+            DefenseWindowView view = OpenSelectionGrid();
+            StrategyContextMenuRouter router = CreateRouter();
+            Assert.IsEmpty(_controller.GetSelectedItems(view));
+
+            Assert.IsTrue(
+                router.TryExecuteShortcut(
+                    HoverCard(view, 1),
+                    10,
+                    20,
+                    StrategyMenuAction.CreateMission
+                )
+            );
+            var source = (StrategyWindowTargetingSource)_targetingController.ActiveRequest.Source;
+            Assert.AreEqual("officer-1", source.Items.Single().InstanceID);
+            _targetingController.Cancel();
+
+            Assert.IsEmpty(_controller.GetSelectedItems(view));
+            Assert.IsTrue(
+                router.TryExecuteShortcut(
+                    HoverCard(view, 0),
+                    10,
+                    20,
+                    StrategyMenuAction.CreateMission
+                )
+            );
+            source = (StrategyWindowTargetingSource)_targetingController.ActiveRequest.Source;
+            Assert.AreSame(_officer, source.Items.Single());
         }
 
         [TestCase(true, false)]
@@ -830,14 +871,15 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Defense
             );
 
         /// <summary>
-        /// Points at the second card without selecting it.
+        /// Points at a card without selecting it.
         /// </summary>
         /// <param name="view">The rendered grid.</param>
+        /// <param name="index">The visible card index.</param>
         /// <returns>The hover event.</returns>
-        private static PointerEventData HoverSecondCard(DefenseWindowView view)
+        private static PointerEventData HoverCard(DefenseWindowView view, int index)
         {
             var card = view.GetComponentsInChildren<StrategyUnitCardView>()
-                .Single(item => item.Index == 1);
+                .Single(item => item.Index == index);
             return new PointerEventData(null)
             {
                 pointerCurrentRaycast = new RaycastResult { gameObject = card.gameObject },

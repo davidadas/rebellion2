@@ -812,16 +812,46 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.PlanetSector
                     .Single(item => item.name == "Planet0");
             planetView.OnPointerDown(CreateFleetPointerEvent(view, button));
             Assert.AreSame(window, _windowManager.LastInteractedWindow);
-            var router = new StrategyContextMenuRouter(
-                _rootObject.GetComponentInChildren<StrategyContextMenuPresenter>(true),
-                new ContextMenuController(),
-                _windowManager,
-                new IStrategyContextMenuProvider[] { _controller }
-            );
-
-            Assert.IsTrue(router.TryExecuteShortcut(null, 0, 0, StrategyMenuAction.Move));
+            Assert.IsTrue(CreateRouter().TryExecuteShortcut(null, 0, 0, StrategyMenuAction.Move));
             var source = (StrategyWindowTargetingSource)_targetingController.ActiveRequest.Source;
             CollectionAssert.AreEqual(new[] { _fleet }, source.Items);
+        }
+
+        [Test]
+        public void MoveShortcut_PlanetClickedAfterFleet_UsesHighlightedFleet()
+        {
+            PlanetSectorWindowView view = OpenWindow(out UIWindow window);
+            _controller.RenderWindow(view, window);
+            PlanetSectorPlanetView planet = GetPlanetView(view);
+            planet.OnPointerDown(CreateFleetPointerEvent(view, PointerEventData.InputButton.Left));
+            planet.OnPointerDown(CreatePlanetPointerEvent(view, PointerEventData.InputButton.Left));
+            _controller.RenderWindow(view, window);
+
+            CollectionAssert.Contains(_controller.GetSelectedFleetInstanceIds(), _fleet.InstanceID);
+            Assert.IsTrue(CreateRouter().TryExecuteShortcut(null, 0, 0, StrategyMenuAction.Move));
+            var source = (StrategyWindowTargetingSource)_targetingController.ActiveRequest.Source;
+            CollectionAssert.AreEqual(new[] { _fleet }, source.Items);
+        }
+
+        [Test]
+        public void MoveShortcut_HoveredFleet_DoesNotSelectIt()
+        {
+            PlanetSectorWindowView view = OpenWindow(out UIWindow window);
+            _controller.RenderWindow(view, window);
+            StrategyContextMenuRouter router = CreateRouter();
+            Assert.IsTrue(
+                router.TryExecuteShortcut(
+                    CreateFleetPointerEvent(view),
+                    0,
+                    0,
+                    StrategyMenuAction.Move
+                )
+            );
+            _targetingController.Cancel();
+
+            Assert.IsEmpty(_controller.GetSelectedFleetInstanceIds());
+            Assert.IsEmpty(_controller.GetContextItems(view));
+            Assert.IsFalse(router.TryExecuteShortcut(null, 0, 0, StrategyMenuAction.Move));
         }
 
         [Test]
@@ -1035,6 +1065,10 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.PlanetSector
                 GetField<RawImage>(planetView, "headquartersImage").texture,
                 preview.Texture
             );
+
+            Assert.IsTrue(CreateRouter().TryExecuteShortcut(null, 0, 0, StrategyMenuAction.Move));
+            var source = (StrategyWindowTargetingSource)_targetingController.ActiveRequest.Source;
+            CollectionAssert.AreEqual(new[] { headquarters }, source.Items);
         }
 
         [Test]
@@ -1194,6 +1228,18 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.PlanetSector
                 )
             );
         }
+
+        /// <summary>
+        /// Routes shortcuts to the sector controller for this fixture.
+        /// </summary>
+        /// <returns>The router for the current window manager.</returns>
+        private StrategyContextMenuRouter CreateRouter() =>
+            new StrategyContextMenuRouter(
+                _rootObject.GetComponentInChildren<StrategyContextMenuPresenter>(true),
+                new ContextMenuController(),
+                _windowManager,
+                new IStrategyContextMenuProvider[] { _controller }
+            );
 
         /// <summary>
         /// Creates a controller for the fixture's strategy view.

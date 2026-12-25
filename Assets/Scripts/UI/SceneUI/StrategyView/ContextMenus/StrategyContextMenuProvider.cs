@@ -22,18 +22,24 @@ public interface IStrategyContextMenuProvider
 }
 
 /// <summary>
-/// Provides the normal command request for a window's selection without a pointer hit.
+/// Resolves shortcut commands without capturing a right-click or changing selection.
 /// </summary>
-internal interface IStrategySelectionMenuProvider : IStrategyContextMenuProvider
+internal interface IStrategyShortcutProvider : IStrategyContextMenuProvider
 {
     /// <summary>
-    /// Resolves the selection even when the requested command is disabled.
+    /// Uses the same command availability as a context menu, including disabled commands.
     /// </summary>
-    /// <param name="window">The active strategy window.</param>
+    /// <param name="window">The window to query.</param>
+    /// <param name="pointer">The hovered target, or null to query the explicit selection.</param>
     /// <param name="x">The initial targeting cursor's horizontal position.</param>
     /// <param name="y">The initial targeting cursor's vertical position.</param>
-    /// <returns>The selected items' commands, or null when this window has no selection.</returns>
-    ContextMenuRequest CreateSelectionMenu(UIWindow window, int x, int y);
+    /// <returns>The target's commands, or null if no target was found.</returns>
+    ContextMenuRequest CreateShortcutRequest(
+        UIWindow window,
+        PointerEventData pointer,
+        int x,
+        int y
+    );
 }
 
 /// <summary>

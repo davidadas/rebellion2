@@ -28,7 +28,7 @@ public interface IDefenseWindowActions : IOfficerCommandActions
 /// Owns Defense-window sessions, selection, targeting, command routing, and presentation requests.
 /// </summary>
 public sealed class DefenseWindowController
-    : IStrategySelectionMenuProvider,
+    : IStrategyShortcutProvider,
         IContextMenuReceiver,
         ITargetingReceiver
 {
@@ -432,23 +432,35 @@ public sealed class DefenseWindowController
     }
 
     /// <summary>
-    /// Builds the normal command set for selected Defense cards.
+    /// Builds commands for selected or hovered Defense cards without selecting the hover target.
     /// </summary>
     /// <param name="window">The window receiving the shortcut.</param>
+    /// <param name="pointer">The hovered card, or null for the selection.</param>
     /// <param name="x">The horizontal targeting position.</param>
     /// <param name="y">The vertical targeting position.</param>
-    /// <returns>The command request, or null when no Defense cards are selected.</returns>
-    ContextMenuRequest IStrategySelectionMenuProvider.CreateSelectionMenu(
+    /// <returns>The command request, or null when no card was found.</returns>
+    ContextMenuRequest IStrategyShortcutProvider.CreateShortcutRequest(
         UIWindow window,
+        PointerEventData pointer,
         int x,
         int y
     )
     {
-        if (!TryGetSession(window, out _, out DefenseWindowSession session))
+        if (!TryGetSession(window, out DefenseWindowView view, out DefenseWindowSession session))
             return null;
 
         session.Reconcile();
-        List<ISceneNode> items = session.GetSelectedItems();
+        IReadOnlyList<ISceneNode> items;
+        if (pointer == null)
+            items = session.GetSelectedItems();
+        else if (
+            view.TryGetItemIndex(pointer, out int index)
+            && session.TryGetItem(index, out ISceneNode item)
+        )
+            items = new[] { item };
+        else
+            return null;
+
         if (items.Count == 0)
             return null;
 

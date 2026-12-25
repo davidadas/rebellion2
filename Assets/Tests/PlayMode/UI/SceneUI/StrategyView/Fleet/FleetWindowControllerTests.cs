@@ -832,6 +832,43 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Fleet
         }
 
         [Test]
+        public void Shortcut_HoveredFleet_UsesMenuRulesWithoutSelectingRow()
+        {
+            FleetWindowView view = OpenWindow(out UIWindow window);
+            _controller.RenderWindow(view, window, true);
+            PointerEventData pointer = CreateFleetPointerEvent(view);
+            IStrategyShortcutProvider shortcuts = _controller;
+
+            ContextMenuRequest hovered = shortcuts.CreateShortcutRequest(window, pointer, 10, 20);
+
+            Assert.IsNotNull(hovered);
+            Assert.IsEmpty(_controller.GetContextItems(window));
+            Assert.IsNull(shortcuts.CreateShortcutRequest(window, null, 10, 20));
+            Assert.IsTrue(
+                _controller.TryCreateContextMenu(
+                    new StrategyContextMenuProviderContext(
+                        window,
+                        new StrategyContextMenuLayout(1, 177, 188, 4, 5, 6, 7),
+                        pointer,
+                        10,
+                        20
+                    ),
+                    out ContextMenuRequest clicked,
+                    out _
+                )
+            );
+            CollectionAssert.AreEqual(new[] { _fleet }, _controller.GetContextItems(window));
+            CollectionAssert.AreEqual(
+                clicked
+                    .Commands.Cast<StrategyMenuCommand>()
+                    .Select(command => (command.Action, command.Enabled)),
+                hovered
+                    .Commands.Cast<StrategyMenuCommand>()
+                    .Select(command => (command.Action, command.Enabled))
+            );
+        }
+
+        [Test]
         public void TryCreateContextMenu_OwnedFleet_AddsIdleBarTrackingCommand()
         {
             FleetWindowView view = OpenWindow(out UIWindow window);

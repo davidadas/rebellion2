@@ -40,7 +40,7 @@ public interface IFleetWindowActions : IOfficerCommandActions
 /// Owns fleet-window sessions, selection, targeting, and semantic command routing.
 /// </summary>
 public sealed class FleetWindowController
-    : IStrategySelectionMenuProvider,
+    : IStrategyShortcutProvider,
         IContextMenuReceiver,
         ITargetingReceiver,
         ITargetingSubmissionReceiver,
@@ -460,44 +460,55 @@ public sealed class FleetWindowController
         )
             return false;
 
-        CaptureContextTarget(view, session, context.EventData);
-        List<ISceneNode> items = session.GetContextItems();
-        StrategyStatusTarget statusTarget =
-            items.Count == 1 ? new StrategyStatusTarget(session.Planet, items[0]) : null;
+        ISceneNode hit = GetPointerItem(view, session, context.EventData, out bool fleetRow);
+        if (hit == null)
+            session.ClearContext();
+        else if (fleetRow)
+            session.CaptureFleetListContext(hit);
+        else
+            session.CaptureContext(hit);
+
         request = CreateContextMenuRequest(
             context.Window,
             context.X,
             context.Y,
-            items,
-            statusTarget
+            session.GetContextItems(),
+            session.Planet
         );
         width = GetContextMenuWidth(request.Commands, context.Layout);
         return true;
     }
 
     /// <summary>
-    /// Builds the normal command set for the selected fleet rows or detail cards.
+    /// Builds commands for selected or hovered fleet rows and detail cards.
     /// </summary>
     /// <param name="window">The window receiving the shortcut.</param>
+    /// <param name="pointer">The hovered item, or null for the selection.</param>
     /// <param name="x">The horizontal targeting position.</param>
     /// <param name="y">The vertical targeting position.</param>
-    /// <returns>The command request, or null when no fleet rows or cards are selected.</returns>
-    ContextMenuRequest IStrategySelectionMenuProvider.CreateSelectionMenu(
+    /// <returns>The command request, or null when no row or card was found.</returns>
+    ContextMenuRequest IStrategyShortcutProvider.CreateShortcutRequest(
         UIWindow window,
+        PointerEventData pointer,
         int x,
         int y
     )
     {
-        if (!TryGetSession(window, out _, out FleetWindowSession session))
+        if (!TryGetSession(window, out FleetWindowView view, out FleetWindowSession session))
             return null;
+
+        if (pointer != null)
+        {
+            ISceneNode hit = GetPointerItem(view, session, pointer, out _);
+            return hit == null
+                ? null
+                : CreateContextMenuRequest(window, x, y, new[] { hit }, session.Planet);
+        }
 
         List<ISceneNode> items = session.GetSelectedItems();
-        if (items.Count == 0)
-            return null;
-
-        StrategyStatusTarget target =
-            items.Count == 1 ? new StrategyStatusTarget(session.Planet, items[0]) : null;
-        return CreateContextMenuRequest(window, x, y, items, target);
+        return items.Count == 0
+            ? null
+            : CreateContextMenuRequest(window, x, y, items, session.Planet);
     }
 
     /// <summary>
@@ -520,13 +531,7 @@ public sealed class FleetWindowController
         if (fleet == null)
             throw new ArgumentNullException(nameof(fleet));
 
-        return CreateContextMenuRequest(
-            null,
-            hotspotX,
-            hotspotY,
-            new[] { fleet },
-            new StrategyStatusTarget(planet, fleet)
-        );
+        return CreateContextMenuRequest(null, hotspotX, hotspotY, new[] { fleet }, planet);
     }
 
     /// <summary>
@@ -536,16 +541,18 @@ public sealed class FleetWindowController
     /// <param name="hotspotX">The source-space horizontal menu position.</param>
     /// <param name="hotspotY">The source-space vertical menu position.</param>
     /// <param name="items">The selected fleet-window entities.</param>
-    /// <param name="statusTarget">The singular status target represented by the request.</param>
+    /// <param name="planet">The planet containing the requested units.</param>
     /// <returns>The normal fleet context-menu request.</returns>
     private ContextMenuRequest CreateContextMenuRequest(
         UIWindow window,
         int hotspotX,
         int hotspotY,
         IReadOnlyList<ISceneNode> items,
-        StrategyStatusTarget statusTarget
+        GalaxyMapPlanet planet
     )
     {
+        StrategyStatusTarget statusTarget =
+            items.Count == 1 ? new StrategyStatusTarget(planet, items[0]) : null;
         string playerFactionId = getUIContext()?.GetPlayerFactionInstanceID();
         Planet targetPlanet = GetFleetCommandTargetPlanet(window, items.OfType<Fleet>().ToList());
         List<StrategyMenuCommand> commands = FleetWindowContextMenuBuilder.Build(
@@ -919,32 +926,29 @@ public sealed class FleetWindowController
     }
 
     /// <summary>
-    /// Captures the exact row or detail card under a context-menu pointer event.
+    /// Finds the row or detail card under the pointer without changing selection.
     /// </summary>
     /// <param name="view">The source fleet view.</param>
     /// <param name="session">The controller-owned fleet session.</param>
     /// <param name="eventData">The pointer event.</param>
-    private static void CaptureContextTarget(
+    /// <param name="fleetRow">Whether the hit is in the fleet list.</param>
+    /// <returns>The hit item, or null for empty space.</returns>
+    private static ISceneNode GetPointerItem(
         FleetWindowView view,
         FleetWindowSession session,
-        PointerEventData eventData
+        PointerEventData eventData,
+        out bool fleetRow
     )
     {
-        if (view.TryGetFleetRowIndex(eventData, out int fleetListItemIndex))
-        {
-            if (session.TryGetFleetListItem(fleetListItemIndex, out ISceneNode item))
-                session.CaptureFleetListContext(item);
-            return;
-        }
+        fleetRow = view.TryGetFleetRowIndex(eventData, out int rowIndex);
+        if (fleetRow)
+            return session.TryGetFleetListItem(rowIndex, out ISceneNode row) ? row : null;
 
-        if (view.TryGetDetailItemIndex(eventData, out int detailItemIndex))
-        {
-            if (session.TryGetDetailItem(detailItemIndex, out ISceneNode item))
-                session.CaptureContext(item);
-            return;
-        }
-
-        session.ClearContext();
+        return
+            view.TryGetDetailItemIndex(eventData, out int itemIndex)
+            && session.TryGetDetailItem(itemIndex, out ISceneNode item)
+            ? item
+            : null;
     }
 
     /// <summary>
@@ -958,22 +962,12 @@ public sealed class FleetWindowController
         if (!TryGetSession(view, out FleetWindowSession session))
             return false;
 
-        if (
-            view.TryGetFleetRowIndex(eventData, out int fleetListItemIndex)
-            && session.TryGetFleetListItem(fleetListItemIndex, out ISceneNode fleetListItem)
-        )
-        {
-            ISceneNode target = fleetListItem is Fleet fleet
-                ? ResolveFleetContainerTarget(fleet)
-                : fleetListItem;
-            return TrySelectTarget(session, target);
-        }
-
-        if (
-            view.TryGetDetailItemIndex(eventData, out int itemIndex)
-            && session.TryGetDetailItem(itemIndex, out ISceneNode item)
-        )
-            return TrySelectTarget(session, item);
+        ISceneNode item = GetPointerItem(view, session, eventData, out _);
+        if (item != null)
+            return TrySelectTarget(
+                session,
+                item is Fleet fleet ? ResolveFleetContainerTarget(fleet) : item
+            );
 
         if (view.IsFleetDetailClick(eventData))
             return TrySelectTarget(session, ResolveFleetContainerTarget(session.SelectedFleet));

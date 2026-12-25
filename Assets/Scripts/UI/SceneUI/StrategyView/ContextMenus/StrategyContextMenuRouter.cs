@@ -94,43 +94,47 @@ public sealed class StrategyContextMenuRouter : ICancelable
         contextMenuPresenter.Reset();
 
         UIWindow active = windowManager.LastInteractedWindow;
-        if (windowManager.CanInteractWithWindow(active))
+        if (active != null && eventData == null)
         {
-            if (eventData == null)
-            {
-                x = active.X + active.Width / 2;
-                y = active.Y + active.Height / 2;
-            }
-            foreach (IStrategyContextMenuProvider provider in providers)
-            {
-                if (provider is not IStrategySelectionMenuProvider selection)
-                    continue;
-                ContextMenuRequest selected = selection.CreateSelectionMenu(active, x, y);
-                if (selected != null)
-                    return ExecuteShortcut(selected, action);
-            }
+            x = active.X + active.Width / 2;
+            y = active.Y + active.Height / 2;
         }
 
-        UIWindow window = windowManager.GetWindow(eventData);
-        if (window == null)
-            return false;
+        ContextMenuRequest request = GetShortcutRequest(active, null, x, y);
+        if (request == null && eventData != null)
+            request = GetShortcutRequest(windowManager.GetWindow(eventData), eventData, x, y);
 
-        StrategyContextMenuProviderContext context = new StrategyContextMenuProviderContext(
-            window,
-            contextMenuPresenter.Layout,
-            eventData,
-            x,
-            y
-        );
+        return request != null && ExecuteShortcut(request, action);
+    }
+
+    /// <summary>
+    /// Queries only providers that can resolve commands without a context-menu interaction.
+    /// </summary>
+    /// <param name="window">The selected or hovered window.</param>
+    /// <param name="pointer">The pointer hit, or null for the window's selection.</param>
+    /// <param name="x">The targeting cursor's horizontal position.</param>
+    /// <param name="y">The targeting cursor's vertical position.</param>
+    /// <returns>The first matching request, even if the requested command is unavailable.</returns>
+    private ContextMenuRequest GetShortcutRequest(
+        UIWindow window,
+        PointerEventData pointer,
+        int x,
+        int y
+    )
+    {
+        if (!windowManager.CanInteractWithWindow(window))
+            return null;
+
         foreach (IStrategyContextMenuProvider provider in providers)
         {
-            if (!provider.TryCreateContextMenu(context, out ContextMenuRequest request, out _))
+            if (provider is not IStrategyShortcutProvider shortcuts)
                 continue;
-
-            return ExecuteShortcut(request, action);
+            ContextMenuRequest request = shortcuts.CreateShortcutRequest(window, pointer, x, y);
+            if (request != null)
+                return request;
         }
 
-        return false;
+        return null;
     }
 
     /// <summary>
