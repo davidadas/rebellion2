@@ -473,6 +473,17 @@ namespace Rebellion.Tests.Generation
         }
 
         [Test]
+        public void Build_MixedSectors_ScalesResearchCostsByAllGeneratedPlanets()
+        {
+            int planetCount = _game
+                .Galaxy.GetChildren<PlanetSector>()
+                .Sum(sector => sector.GetChildren<Planet>().Count);
+
+            foreach (Faction faction in _game.GetFactions())
+                Assert.AreEqual(planetCount, faction.ResearchState.CostScalePercent);
+        }
+
+        [Test]
         public void Build_ValidConfig_SetsFactionResearchCatalog()
         {
             foreach (Faction faction in _game.GetFactions())
