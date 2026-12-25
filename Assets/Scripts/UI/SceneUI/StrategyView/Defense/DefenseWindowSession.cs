@@ -20,6 +20,8 @@ internal sealed class DefenseWindowSession
 
     public DefenseWindowTab ActiveTab { get; private set; } = DefenseWindowTab.Personnel;
 
+    internal bool AwaitingRender { get; set; }
+
     public int ContextItemIndex { get; private set; } = -1;
 
     public GalaxyMapPlanet Planet { get; private set; }
@@ -65,6 +67,7 @@ internal sealed class DefenseWindowSession
     /// </summary>
     public void Reconcile()
     {
+        AwaitingRender = true;
         foreach (DefenseWindowTab tab in DefenseWindowRenderData.OrderedTabs)
             itemsByTab[tab] = GetPlanetItems(Planet?.Planet, tab);
 
@@ -146,6 +149,7 @@ internal sealed class DefenseWindowSession
             return false;
 
         ActiveTab = tab;
+        AwaitingRender = true;
         ClearSelection();
         return true;
     }

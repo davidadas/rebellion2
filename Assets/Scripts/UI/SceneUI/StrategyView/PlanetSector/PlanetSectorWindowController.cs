@@ -474,6 +474,7 @@ public sealed class PlanetSectorWindowController
                 GetMissionDropPlanetInstanceId(session)
             )
         );
+        session.AwaitingRender = false;
     }
 
     /// <summary>
@@ -595,12 +596,17 @@ public sealed class PlanetSectorWindowController
     /// Checks whether the selected overlay owns movement shortcuts, even if its units just left.
     /// </summary>
     /// <param name="window">The window receiving the shortcut.</param>
-    /// <returns>True for a selected fleet or mobile headquarters.</returns>
-    bool IStrategyShortcutProvider.HasShortcutSelection(UIWindow window) =>
+    /// <returns>True for a pending redraw, selected fleet or mobile headquarters.</returns>
+    bool IStrategyShortcutProvider.RequiresShortcutSelection(UIWindow window) =>
         windowManager.TryGetWindowView(window, out PlanetSectorWindowView view)
         && sessions.TryGetValue(view, out PlanetSectorWindowSession session)
-        && session.SelectedPlanetInstanceId != null
-        && session.SelectedIcon is PlanetIcon.Fleet or PlanetIcon.None;
+        && (
+            session.AwaitingRender
+            || (
+                session.SelectedPlanetInstanceId != null
+                && session.SelectedIcon is PlanetIcon.Fleet or PlanetIcon.None
+            )
+        );
 
     /// <summary>
     /// Builds commands for a selected or hovered fleet overlay or mobile headquarters.
@@ -621,6 +627,8 @@ public sealed class PlanetSectorWindowController
             return null;
 
         PlanetSectorWindowSession session = GetSession(view);
+        if (pointer != null && session.AwaitingRender)
+            return null;
         PlanetSectorWindowHit hit =
             pointer == null ? session.GetSelectedHit() : GetPointerHit(view, session, pointer);
         return hit?.Icon == PlanetIcon.Fleet || GetMobileHeadquarters(hit) != null
@@ -1604,6 +1612,8 @@ public sealed class PlanetSectorWindowController
 
         public GalaxyMapSector Sector { get; private set; }
 
+        public bool AwaitingRender { get; set; }
+
         public PlanetIcon SelectedIcon { get; private set; }
 
         public string SelectedPlanetInstanceId { get; private set; }
@@ -1640,6 +1650,7 @@ public sealed class PlanetSectorWindowController
         public void ReconcileSector(GalaxyMapSector sector)
         {
             Sector = sector ?? throw new ArgumentNullException(nameof(sector));
+            AwaitingRender = true;
             ReconcileSelection();
         }
 

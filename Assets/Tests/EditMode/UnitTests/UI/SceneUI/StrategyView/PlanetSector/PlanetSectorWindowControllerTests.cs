@@ -834,6 +834,29 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.PlanetSector
         }
 
         [Test]
+        public void MoveShortcut_SectorRefreshed_WaitsForRedrawBeforeHovering()
+        {
+            PlanetSectorWindowView view = OpenWindow(out UIWindow window);
+            _controller.RenderWindow(view, window);
+            StrategyContextMenuRouter router = CreateRouter();
+            PointerEventData pointer = CreateFleetPointerEvent(view);
+
+            _controller.ReconcileWindows(new[] { _sector });
+            Assert.IsFalse(router.TryExecuteShortcut(pointer, 0, 0, StrategyMenuAction.Move));
+            Assert.IsFalse(_targetingController.IsTargeting);
+
+            _controller.RenderWindow(view, window);
+            Assert.IsTrue(
+                router.TryExecuteShortcut(
+                    CreateFleetPointerEvent(view),
+                    0,
+                    0,
+                    StrategyMenuAction.Move
+                )
+            );
+        }
+
+        [Test]
         public void MoveShortcut_HoveredFleet_DoesNotSelectIt()
         {
             PlanetSectorWindowView view = OpenWindow(out UIWindow window);

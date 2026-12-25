@@ -76,7 +76,7 @@ public sealed class StrategyContextMenuRouter : ICancelable
     }
 
     /// <summary>
-    /// Runs a command on the active selection. Only an empty selection permits a pointer fallback.
+    /// Runs a command on the active selection. Only movement permits an unselected pointer target.
     /// </summary>
     /// <param name="eventData">The current pointer raycast.</param>
     /// <param name="x">The source-space horizontal pointer position.</param>
@@ -90,10 +90,16 @@ public sealed class StrategyContextMenuRouter : ICancelable
         StrategyMenuAction action
     )
     {
-        contextMenuController.Cancel();
-        contextMenuPresenter.Reset();
-
         UIWindow active = windowManager.LastInteractedWindow;
+        bool menuOpen = IsOpen;
+        if (menuOpen)
+        {
+            UIWindow owner = contextMenuPresenter.Window;
+            TryCancel();
+            if (owner == null || owner != active)
+                return false;
+        }
+
         if (active != null && eventData == null)
         {
             x = active.X + active.Width / 2;
@@ -106,7 +112,7 @@ public sealed class StrategyContextMenuRouter : ICancelable
             {
                 if (
                     provider is IStrategyShortcutProvider shortcuts
-                    && shortcuts.HasShortcutSelection(active)
+                    && shortcuts.RequiresShortcutSelection(active)
                 )
                 {
                     ContextMenuRequest selected = shortcuts.CreateShortcutRequest(
@@ -119,6 +125,9 @@ public sealed class StrategyContextMenuRouter : ICancelable
                 }
             }
         }
+
+        if (menuOpen || action is not (StrategyMenuAction.Move or StrategyMenuAction.MoveConfirm))
+            return false;
 
         UIWindow window = windowManager.GetTopHitWindow(eventData);
         if (window == null)

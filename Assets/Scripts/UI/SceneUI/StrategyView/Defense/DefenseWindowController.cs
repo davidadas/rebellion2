@@ -236,6 +236,7 @@ public sealed class DefenseWindowController
         FactionTheme factionTheme = getUIContext()?.GetTheme(session.Planet.OwnerFactionId);
         view.ApplyLayout(factionTheme?.StrategyWindows?.Defense?.Layout);
         view.Render(projector.Build(session, window, active));
+        session.AwaitingRender = false;
         windowManager.ApplyInterfaceLayers(view.gameObject, factionTheme?.InterfaceLayers);
     }
 
@@ -432,13 +433,13 @@ public sealed class DefenseWindowController
     }
 
     /// <summary>
-    /// Checks the selection as displayed before the next roster refresh.
+    /// Prevents a stale card index from replacing a selection during a roster refresh.
     /// </summary>
     /// <param name="window">The window receiving the shortcut.</param>
-    /// <returns>True for a Defense window with selected cards.</returns>
-    bool IStrategyShortcutProvider.HasShortcutSelection(UIWindow window) =>
+    /// <returns>True for selected cards or a grid awaiting redraw.</returns>
+    bool IStrategyShortcutProvider.RequiresShortcutSelection(UIWindow window) =>
         TryGetSession(window, out _, out DefenseWindowSession session)
-        && session.SelectedItemIndexes.Count > 0;
+        && (session.AwaitingRender || session.SelectedItemIndexes.Count > 0);
 
     /// <summary>
     /// Builds commands for selected or hovered Defense cards without selecting the hover target.
@@ -462,7 +463,8 @@ public sealed class DefenseWindowController
         if (
             pointer != null
             && (
-                !view.TryGetItemIndex(pointer, out int index)
+                session.AwaitingRender
+                || !view.TryGetItemIndex(pointer, out int index)
                 || !session.TryGetItem(index, out hovered)
             )
         )

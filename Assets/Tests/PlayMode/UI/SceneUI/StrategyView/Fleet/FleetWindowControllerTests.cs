@@ -832,6 +832,71 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Fleet
         }
 
         [Test]
+        public void MissionShortcut_FleetOfficerSelected_IgnoresFleetRowUnderPointer()
+        {
+            FleetWindowView view = OpenWindow(out UIWindow window);
+            Assert.IsTrue(_controller.SelectTarget(view, _officer));
+            _controller.RenderWindow(view, window, true);
+            StrategyContextMenuPresenter presenter =
+                UIComponentTestHelper.InstantiatePrefabComponent<StrategyContextMenuPresenter>(
+                    _strategyViewPrefabPath
+                );
+            presenter.transform.SetParent(_rootObject.transform, false);
+            var router = new StrategyContextMenuRouter(
+                presenter,
+                new ContextMenuController(),
+                _windowManager,
+                new IStrategyContextMenuProvider[] { _controller }
+            );
+            PointerEventData pointer = CreateFleetPointerEvent(view);
+
+            Assert.IsTrue(
+                router.TryExecuteShortcut(pointer, 10, 20, StrategyMenuAction.CreateMission)
+            );
+            var source = (StrategyWindowTargetingSource)_targetingController.ActiveRequest.Source;
+            Assert.AreSame(_officer, source.Items.Single());
+            _targetingController.Cancel();
+
+            _planet.Planet.RemoveChild(_fleet);
+            _controller.ReconcileWindow(view, _planet);
+            Assert.IsFalse(
+                router.TryExecuteShortcut(pointer, 10, 20, StrategyMenuAction.CreateMission)
+            );
+            Assert.IsFalse(_targetingController.IsTargeting);
+        }
+
+        [Test]
+        public void Shortcut_ReplacedFleet_WaitsForRedrawBeforeHovering()
+        {
+            FleetWindowView view = OpenWindow(out UIWindow window);
+            _controller.RenderWindow(view, window, true);
+            PointerEventData pointer = CreateFleetPointerEvent(view);
+            IStrategyShortcutProvider shortcuts = _controller;
+            _planet.Planet.RemoveChild(_fleet);
+            GameFleet replacement = CreateFleet("replacement", "Replacement Fleet", out _);
+            _planet.Planet.AddChild(replacement);
+            AttachFleetGraph(_planet.Planet, replacement);
+            _controller.ReconcileWindow(view, _planet);
+
+            Assert.IsNull(shortcuts.CreateShortcutRequest(window, pointer, 10, 20));
+            Assert.IsNull(shortcuts.CreateShortcutRequest(window, null, 10, 20));
+            _controller.RenderWindow(view, window, true);
+            ContextMenuRequest hovered = shortcuts.CreateShortcutRequest(
+                window,
+                CreateFleetPointerEvent(view),
+                10,
+                20
+            );
+            StrategyMenuCommand move = hovered
+                .Commands.Cast<StrategyMenuCommand>()
+                .Single(command => command.Action == StrategyMenuAction.Move);
+            Assert.IsTrue(move.Enabled);
+            _controller.OnContextMenuCommandSelected(hovered, move);
+            var source = (StrategyWindowTargetingSource)_targetingController.ActiveRequest.Source;
+            Assert.AreSame(replacement, source.Items.Single());
+        }
+
+        [Test]
         public void Shortcut_HoveredFleet_UsesMenuRulesWithoutSelectingRow()
         {
             FleetWindowView view = OpenWindow(out UIWindow window);
@@ -844,6 +909,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Fleet
             Assert.IsNotNull(hovered);
             Assert.IsEmpty(_controller.GetContextItems(window));
             Assert.IsNull(shortcuts.CreateShortcutRequest(window, null, 10, 20));
+            Assert.IsNotNull(shortcuts.CreateShortcutRequest(window, pointer, 10, 20));
             Assert.IsTrue(
                 _controller.TryCreateContextMenu(
                     new StrategyContextMenuProviderContext(

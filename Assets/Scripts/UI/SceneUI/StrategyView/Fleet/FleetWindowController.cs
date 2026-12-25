@@ -248,6 +248,7 @@ public sealed class FleetWindowController
             ?.GetTheme(session.SelectedFleet?.OwnerInstanceID ?? session.Planet.OwnerFactionId);
         view.ApplyLayout(factionTheme?.StrategyWindows?.Fleet?.Layout);
         view.Render(projector.Build(session, window, active));
+        session.AwaitingRender = false;
         windowManager.ApplyInterfaceLayers(view.gameObject, factionTheme?.InterfaceLayers);
     }
 
@@ -480,13 +481,13 @@ public sealed class FleetWindowController
     }
 
     /// <summary>
-    /// Checks for a deliberate selection in either fleet list.
+    /// Checks for a deliberate selection or a pending redraw of the fleet lists.
     /// </summary>
     /// <param name="window">The window receiving the shortcut.</param>
-    /// <returns>True when the player selected a row or detail card.</returns>
-    bool IStrategyShortcutProvider.HasShortcutSelection(UIWindow window) =>
+    /// <returns>True when a pointer index must not be used.</returns>
+    bool IStrategyShortcutProvider.RequiresShortcutSelection(UIWindow window) =>
         TryGetSession(window, out _, out FleetWindowSession session)
-        && session.HasExplicitSelection;
+        && (session.AwaitingRender || session.HasExplicitSelection);
 
     /// <summary>
     /// Builds commands for selected or hovered fleet rows and detail cards.
@@ -511,10 +512,12 @@ public sealed class FleetWindowController
             items = session.GetSelectedItems();
         else
         {
+            if (session.AwaitingRender)
+                return null;
             ISceneNode hovered = GetPointerItem(view, session, pointer, out bool fleetRow);
             if (hovered == null)
                 return null;
-            items = session.ResolveShortcutItems(new[] { hovered }, fleetRow);
+            items = session.ResolveCurrentItems(new[] { hovered }, fleetRow);
         }
         return items.Count == 0
             ? null

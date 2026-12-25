@@ -256,6 +256,32 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Fleet
         }
 
         [Test]
+        public void GetContextItems_ClickedFleetLeft_DoesNotRetargetOtherSelectedRows()
+        {
+            _session.SelectItem(_fleet);
+            _session.SelectItem(_secondFleet, new SelectionModifierState(true, false));
+            CollectionAssert.AreEqual(new[] { _fleet, _secondFleet }, _session.GetContextItems());
+            _planet.RemoveChild(_secondFleet);
+
+            Assert.IsEmpty(_session.GetContextItems());
+            CollectionAssert.AreEqual(new[] { _fleet }, _session.GetSelectedItems());
+            CollectionAssert.AreEqual(new[] { _fleet, _secondFleet }, _session.FleetListItems);
+        }
+
+        [Test]
+        public void GetSelectedItems_LastFleetDeselected_DoesNotOrderDisplayedFleet()
+        {
+            _session.SelectItem(_fleet);
+            _session.SelectItem(_fleet, new SelectionModifierState(true, false));
+
+            Assert.IsEmpty(_session.SelectedFleetListItems);
+            Assert.IsEmpty(_session.GetSelectedItems());
+            Assert.IsFalse(_session.HasExplicitSelection);
+            _session.Reconcile();
+            Assert.IsEmpty(_session.GetSelectedItems());
+        }
+
+        [Test]
         public void GetSelectedItems_LastClickedFleetRemoved_KeepsOtherSelectedFleet()
         {
             _session.SelectItem(_fleet);
@@ -276,8 +302,8 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Fleet
 
             Assert.IsTrue(_session.HasExplicitSelection);
             Assert.IsEmpty(_session.GetSelectedItems());
-            Assert.IsEmpty(_session.ResolveShortcutItems(new[] { _officer }, false));
-            Assert.IsEmpty(_session.ResolveShortcutItems(new[] { _fleet }, true));
+            Assert.IsEmpty(_session.ResolveCurrentItems(new[] { _officer }, false));
+            Assert.IsEmpty(_session.ResolveCurrentItems(new[] { _fleet }, true));
         }
 
         [Test]

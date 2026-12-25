@@ -77,6 +77,8 @@ internal sealed class FleetWindowSession
 
     internal bool HasExplicitSelection => selectionList != SelectionList.None;
 
+    internal bool AwaitingRender { get; set; }
+
     /// <summary>
     /// Creates a fleet-window session for one planet and owning window.
     /// </summary>
@@ -571,8 +573,8 @@ internal sealed class FleetWindowSession
     {
         return selectionList switch
         {
-            SelectionList.Fleets => ResolveShortcutItems(GetSelectedFleetListSources(), true),
-            SelectionList.Details => ResolveShortcutItems(GetSelectedDetailItems(), false),
+            SelectionList.Fleets => ResolveCurrentItems(GetSelectedFleetListSources(), true),
+            SelectionList.Details => ResolveCurrentItems(GetSelectedDetailItems(), false),
             _ => new List<ISceneNode>(),
         };
     }
@@ -583,10 +585,7 @@ internal sealed class FleetWindowSession
     /// <param name="displayed">The units represented by the last render.</param>
     /// <param name="fleetRows">Whether the units came from the fleet list or its detail panel.</param>
     /// <returns>Only units still present in the same list.</returns>
-    internal List<ISceneNode> ResolveShortcutItems(
-        IEnumerable<ISceneNode> displayed,
-        bool fleetRows
-    )
+    internal List<ISceneNode> ResolveCurrentItems(IEnumerable<ISceneNode> displayed, bool fleetRows)
     {
         List<ISceneNode> rows = GetFleetRows(Planet.Planet.GetChildren<Fleet>()).ToList();
         List<ISceneNode> current = fleetRows
@@ -604,37 +603,23 @@ internal sealed class FleetWindowSession
     }
 
     /// <summary>
-    /// Resolves the current context selection to scene nodes in visual order.
+    /// Resolves a context command without rebuilding the lists beneath the displayed cards.
     /// </summary>
     /// <returns>The current context items.</returns>
     public List<ISceneNode> GetContextItems()
     {
-        Reconcile();
-        if (contextFleetListNode is CapitalShip)
-            return new List<ISceneNode> { contextFleetListNode };
-
-        if (ContextFleetIndex >= 0)
-        {
-            if (selectedFleetItems.Contains(ContextFleetIndex))
-            {
-                List<ISceneNode> selectedFleets = selectedFleetItems
-                    .OrderBy(index => index)
-                    .Select(index => (ISceneNode)fleets[index])
-                    .ToList();
-                if (selectedFleets.Count > 0)
-                    return selectedFleets;
-            }
-
-            return new List<ISceneNode> { fleets[ContextFleetIndex] };
-        }
-
-        if (ContextDetailItemIndex < 0)
+        ISceneNode target = contextFleetListNode ?? contextDetailNode;
+        if (target == null)
             return new List<ISceneNode>();
 
-        if (selectedDetailItems.Contains(ContextDetailItemIndex))
-            return GetSelectedDetailItems();
+        IEnumerable<ISceneNode> displayed = new[] { target };
+        if (target is Fleet && selectedFleetItems.Contains(ContextFleetIndex))
+            displayed = selectedFleetItems.OrderBy(index => index).Select(index => fleets[index]);
+        else if (contextDetailNode != null && selectedDetailItems.Contains(ContextDetailItemIndex))
+            displayed = GetSelectedDetailItems();
 
-        return new List<ISceneNode> { detailItems[ContextDetailItemIndex] };
+        List<ISceneNode> current = ResolveCurrentItems(displayed, contextFleetListNode != null);
+        return ResolveNode(current, target) != null ? current : new List<ISceneNode>();
     }
 
     /// <summary>
@@ -838,6 +823,7 @@ internal sealed class FleetWindowSession
     /// </summary>
     private void RefreshDetailItems()
     {
+        AwaitingRender = true;
         detailItems.Clear();
         foreach (ISceneNode source in GetSelectedFleetListSources())
         {
@@ -1019,6 +1005,8 @@ internal sealed class FleetWindowSession
     /// </summary>
     private void SynchronizeFleetSelection()
     {
+        if (selectionList == SelectionList.Fleets && selectedFleetListItems.Count == 0)
+            selectionList = SelectionList.None;
         selectedFleetNodes.Clear();
         selectedFleetItems.Clear();
         foreach (int itemIndex in selectedFleetListItems.OrderBy(index => index))

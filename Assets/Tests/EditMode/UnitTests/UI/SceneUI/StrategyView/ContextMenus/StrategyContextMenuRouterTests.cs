@@ -397,7 +397,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.ContextMenus
             /// </summary>
             /// <param name="window">The window being queried.</param>
             /// <returns>False so the router uses the pointer hit.</returns>
-            public bool HasShortcutSelection(UIWindow window) => false;
+            public bool RequiresShortcutSelection(UIWindow window) => false;
 
             /// <summary>
             /// Supplies a hovered command without invoking the right-click handler.

@@ -282,6 +282,64 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Defense
         }
 
         [Test]
+        public void MissionShortcut_OutsideStrategySurface_UsesSelectionAndKeepsActiveTargeting()
+        {
+            DefenseWindowView view = OpenSelectionGrid();
+            PressCard(view, 2);
+            StrategyContextMenuRouter router = CreateRouter();
+            var drag = new StrategyDragController(
+                _targetingController,
+                _controller.GetContextItems,
+                _controller.TryGetDragPreview,
+                OutsideSurface,
+                _ => null,
+                _testActions,
+                5
+            );
+            var input = new StrategyScreenInputController(
+                new GalaxyMapController(() => null),
+                _targetingController,
+                router,
+                _windowManager,
+                (_, _) => false,
+                _ => false,
+                drag,
+                OutsideSurface,
+                () => _dirtyCount++,
+                () => { }
+            );
+            EventSystem previous = EventSystem.current;
+            var host = new GameObject("Shortcut input", typeof(ShortcutEventSystem));
+            try
+            {
+                EventSystem.current = host.GetComponent<EventSystem>();
+                Assert.IsTrue(input.TryExecuteContextShortcut(StrategyMenuAction.CreateMission));
+                var source = (StrategyWindowTargetingSource)
+                    _targetingController.ActiveRequest.Source;
+                Assert.AreEqual("officer-2", source.Items.Single().InstanceID);
+                Assert.IsFalse(input.TryExecuteContextShortcut(StrategyMenuAction.Move));
+                Assert.AreSame(source, _targetingController.ActiveRequest.Source);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(host);
+                if (previous != null)
+                    EventSystem.current = previous;
+            }
+
+            static bool OutsideSurface(
+                PointerEventData data,
+                Vector2 position,
+                out int x,
+                out int y
+            )
+            {
+                x = y = 0;
+                return false;
+            }
+        }
+
+        [Test]
         public void Shortcut_HoveringAnotherOfficer_KeepsEntireSelection()
         {
             DefenseWindowView view = OpenSelectionGrid();
@@ -326,11 +384,10 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Defense
         }
 
         [Test]
-        public void Shortcut_RejectedHover_AllowsAnotherOfficerWithoutClicking()
+        public void MissionShortcut_NoSelection_IgnoresHoveredPersonnel()
         {
             DefenseWindowView view = OpenSelectionGrid();
             StrategyContextMenuRouter router = CreateRouter();
-            _officer.InjuryPoints = 1;
 
             Assert.IsFalse(
                 router.TryExecuteShortcut(
@@ -341,7 +398,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Defense
                 )
             );
             Assert.IsEmpty(_controller.GetSelectedItems(view));
-            Assert.IsTrue(
+            Assert.IsFalse(
                 router.TryExecuteShortcut(
                     HoverCard(view, 1),
                     10,
@@ -349,8 +406,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Defense
                     StrategyMenuAction.CreateMission
                 )
             );
-            var source = (StrategyWindowTargetingSource)_targetingController.ActiveRequest.Source;
-            Assert.AreEqual("officer-1", source.Items.Single().InstanceID);
+            Assert.IsFalse(_targetingController.IsTargeting);
         }
 
         [Test]
@@ -369,9 +425,13 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Defense
             Assert.IsFalse(_targetingController.IsTargeting);
         }
 
-        [TestCase(false)]
-        [TestCase(true)]
-        public void Shortcut_RosterChangedBeforeRedraw_UsesDisplayedOfficer(bool selected)
+        [TestCase(false, StrategyMenuAction.Move)]
+        [TestCase(true, StrategyMenuAction.Move)]
+        [TestCase(true, StrategyMenuAction.CreateMission)]
+        public void Shortcut_RosterChangedBeforeRedraw_UsesDisplayedOfficer(
+            bool selected,
+            StrategyMenuAction action
+        )
         {
             DefenseWindowView view = OpenSelectionGrid();
             if (selected)
@@ -379,9 +439,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Defense
             PointerEventData pointer = HoverCard(view, selected ? 2 : 1);
             _planet.Planet.RemoveChild(_officer);
 
-            Assert.IsTrue(
-                CreateRouter().TryExecuteShortcut(pointer, 10, 20, StrategyMenuAction.CreateMission)
-            );
+            Assert.IsTrue(CreateRouter().TryExecuteShortcut(pointer, 10, 20, action));
             var source = (StrategyWindowTargetingSource)_targetingController.ActiveRequest.Source;
             Assert.AreEqual("officer-1", source.Items.Single().InstanceID);
         }
@@ -413,16 +471,12 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Defense
                 raycaster.Card = HoverCard(view, 1).pointerCurrentRaycast.gameObject;
                 raycaster.Cover = host;
                 var pointer = new PointerEventData(EventSystem.current);
-                Assert.IsFalse(
-                    router.TryExecuteShortcut(pointer, 10, 20, StrategyMenuAction.CreateMission)
-                );
+                Assert.IsFalse(router.TryExecuteShortcut(pointer, 10, 20, StrategyMenuAction.Move));
                 Assert.IsFalse(_targetingController.IsTargeting);
 
                 raycaster.Cover = null;
                 pointer = new PointerEventData(EventSystem.current);
-                Assert.IsTrue(
-                    router.TryExecuteShortcut(pointer, 10, 20, StrategyMenuAction.CreateMission)
-                );
+                Assert.IsTrue(router.TryExecuteShortcut(pointer, 10, 20, StrategyMenuAction.Move));
                 var source = (StrategyWindowTargetingSource)
                     _targetingController.ActiveRequest.Source;
                 Assert.AreEqual("officer-1", source.Items.Single().InstanceID);
@@ -436,11 +490,108 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Defense
         }
 
         [Test]
-        public void Shortcut_NoSelection_UsesHoveredOfficer()
+        public void MoveShortcut_NoSelection_UsesHoveredOfficer()
         {
             DefenseWindowView view = OpenSelectionGrid();
             StrategyContextMenuRouter router = CreateRouter();
             Assert.IsEmpty(_controller.GetSelectedItems(view));
+
+            Assert.IsTrue(
+                router.TryExecuteShortcut(HoverCard(view, 1), 10, 20, StrategyMenuAction.Move)
+            );
+            var source = (StrategyWindowTargetingSource)_targetingController.ActiveRequest.Source;
+            Assert.AreEqual("officer-1", source.Items.Single().InstanceID);
+            _targetingController.Cancel();
+
+            Assert.IsEmpty(_controller.GetSelectedItems(view));
+            Assert.IsTrue(
+                router.TryExecuteShortcut(HoverCard(view, 0), 10, 20, StrategyMenuAction.Move)
+            );
+            source = (StrategyWindowTargetingSource)_targetingController.ActiveRequest.Source;
+            Assert.AreSame(_officer, source.Items.Single());
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Shortcut_ReconciledGrid_WaitsForRedrawBeforeHovering(bool selectedOfficerLeft)
+        {
+            DefenseWindowView view = OpenSelectionGrid();
+            StrategyContextMenuRouter router = CreateRouter();
+            if (selectedOfficerLeft)
+                PressCard(view, 0);
+            PointerEventData pointer = HoverCard(view, 1);
+            _planet.Planet.RemoveChild(_officer);
+            _controller.ReconcileWindow(view, _planet);
+
+            Assert.IsFalse(
+                router.TryExecuteShortcut(pointer, 10, 20, StrategyMenuAction.CreateMission)
+            );
+            Assert.IsFalse(router.TryExecuteShortcut(pointer, 10, 20, StrategyMenuAction.Move));
+            Assert.IsFalse(
+                router.TryExecuteShortcut(pointer, 10, 20, StrategyMenuAction.MoveConfirm)
+            );
+            Assert.IsFalse(_targetingController.IsTargeting);
+
+            _controller.RenderWindow(view, _windowManager.LastInteractedWindow, true);
+            pointer = HoverCard(view, 1);
+            Assert.IsFalse(
+                router.TryExecuteShortcut(pointer, 10, 20, StrategyMenuAction.CreateMission)
+            );
+            Assert.IsTrue(router.TryExecuteShortcut(pointer, 10, 20, StrategyMenuAction.Move));
+            var source = (StrategyWindowTargetingSource)_targetingController.ActiveRequest.Source;
+            Assert.AreEqual("officer-2", source.Items.Single().InstanceID);
+        }
+
+        [Test]
+        public void MissionShortcut_ReconciledSelection_UsesSurvivingOfficerBeforeRedraw()
+        {
+            DefenseWindowView view = OpenSelectionGrid();
+            PressCard(view, 1);
+            PointerEventData pointer = HoverCard(view, 1);
+            _planet.Planet.RemoveChild(_officer);
+            _controller.ReconcileWindow(view, _planet);
+
+            Assert.IsTrue(
+                CreateRouter().TryExecuteShortcut(pointer, 10, 20, StrategyMenuAction.CreateMission)
+            );
+            var source = (StrategyWindowTargetingSource)_targetingController.ActiveRequest.Source;
+            Assert.AreEqual("officer-1", source.Items.Single().InstanceID);
+        }
+
+        [TestCase(StrategyMenuAction.CreateMission, false)]
+        [TestCase(StrategyMenuAction.Move, false)]
+        [TestCase(StrategyMenuAction.MoveConfirm, false)]
+        [TestCase(StrategyMenuAction.CreateMission, true)]
+        [TestCase(StrategyMenuAction.Move, true)]
+        public void Shortcut_IdleBarMenu_DismissesWithoutOrderingAnOfficerBehindIt(
+            StrategyMenuAction action,
+            bool selected
+        )
+        {
+            DefenseWindowView view = OpenSelectionGrid();
+            if (selected)
+                PressCard(view, 2);
+            StrategyContextMenuRouter router = CreateRouter();
+            router.OpenRuntimeContextMenu(
+                _controller.CreateContextMenuForItem(_planet, _officer, 10, 20),
+                10,
+                20,
+                170
+            );
+            Assert.IsTrue(router.IsOpen);
+
+            Assert.IsFalse(router.TryExecuteShortcut(HoverCard(view, 1), 10, 20, action));
+            Assert.IsFalse(router.IsOpen);
+            Assert.IsFalse(_targetingController.IsTargeting);
+        }
+
+        [Test]
+        public void MissionShortcut_ActiveWindowMenu_UsesItsSelectedOfficer()
+        {
+            DefenseWindowView view = OpenSelectionGrid();
+            StrategyContextMenuRouter router = CreateRouter();
+            router.OpenContextMenu(_windowManager.LastInteractedWindow, HoverCard(view, 0), 10, 20);
+            Assert.IsTrue(router.IsOpen);
 
             Assert.IsTrue(
                 router.TryExecuteShortcut(
@@ -450,20 +601,8 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Defense
                     StrategyMenuAction.CreateMission
                 )
             );
+            Assert.IsFalse(router.IsOpen);
             var source = (StrategyWindowTargetingSource)_targetingController.ActiveRequest.Source;
-            Assert.AreEqual("officer-1", source.Items.Single().InstanceID);
-            _targetingController.Cancel();
-
-            Assert.IsEmpty(_controller.GetSelectedItems(view));
-            Assert.IsTrue(
-                router.TryExecuteShortcut(
-                    HoverCard(view, 0),
-                    10,
-                    20,
-                    StrategyMenuAction.CreateMission
-                )
-            );
-            source = (StrategyWindowTargetingSource)_targetingController.ActiveRequest.Source;
             Assert.AreSame(_officer, source.Items.Single());
         }
 

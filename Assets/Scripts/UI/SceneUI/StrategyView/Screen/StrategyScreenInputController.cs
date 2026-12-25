@@ -318,7 +318,7 @@ public sealed class StrategyScreenInputController : ICancelable
     }
 
     /// <summary>
-    /// Runs a command for the active selection, falling back to the pointer when nothing is selected.
+    /// Runs a command for the active selection. Movement can also target a hovered unit.
     /// </summary>
     /// <param name="action">The context menu action.</param>
     /// <returns>True when an enabled command was executed.</returns>
