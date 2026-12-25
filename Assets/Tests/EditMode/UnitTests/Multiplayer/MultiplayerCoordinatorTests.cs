@@ -165,6 +165,22 @@ namespace Rebellion.Tests.Multiplayer
         }
 
         [Test]
+        public void IsCompatible_SameReleaseFromDifferentSource_RejectsWorkingCopy()
+        {
+            var listing = new MultiplayerGameListing
+            {
+                transport = EpicLobbyListing.Transport,
+                contentFingerprint = EpicLobbyListing.HashContent("pack|1|scenario|example@1.0.0"),
+            };
+            var summary = CreateSummary();
+            summary.ModIDs = new[] { "example" };
+            summary.ModVersions = new[] { "1.0.0" };
+            Assert.That(_coordinator.IsCompatible(listing, summary), Is.True);
+            summary.ModProjectFolders = new[] { "work" };
+            Assert.That(_coordinator.IsCompatible(listing, summary), Is.False);
+        }
+
+        [Test]
         public void IsCompatible_ClientOnlyThemeDiffers_AcceptsSharedGameplay()
         {
             string directory = Path.Combine(

@@ -53,6 +53,10 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
     private ScrollAreaLayout packages;
 
     [SerializeField]
+    private ContentEditorPackRecoveryView packRecovery;
+    internal ContentEditorPackRecoveryView PackRecovery => packRecovery;
+
+    [SerializeField]
     private ContentEditorModCardView rowTemplate;
 
     [SerializeField]
@@ -365,6 +369,7 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
     internal void SetContentZoom(float zoom)
     {
         contentZoom = zoom;
+        packRecovery.SetZoom(zoom);
         OnRectTransformDimensionsChange();
     }
 
@@ -824,7 +829,7 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
         listingButton.GetComponentInChildren<TMP_Text>(true).text =
             entry?.Listing != null ? "Open on Thunderstore" : "Project website";
         listingButton.gameObject.SetActive(hasListing);
-        folderButton.gameObject.SetActive(canRemove);
+        folderButton.gameObject.SetActive(canRemove || entry?.Installation?.IsDevelopment == true);
         LayoutDetails();
         foreach (
             Button button in new[]

@@ -115,6 +115,48 @@ public sealed class ContentFileResolver
     }
 
     /// <summary>
+    /// Locates editable projects beside the installation and outside package management.
+    /// </summary>
+    /// <param name="contentRootPath">The installed Content directory.</param>
+    /// <returns>The absolute Projects directory.</returns>
+    public static string ResolveProjectsRootPath(string contentRootPath) =>
+        Path.Combine(Path.GetDirectoryName(ResolveModsRootPath(contentRootPath)), "Projects");
+
+    /// <summary>
+    /// Reads development copies for the Library and exact release selection. Unfinished
+    /// projects remain editable in Projects without affecting installed content.
+    /// </summary>
+    /// <param name="contentRootPath">The installed Content directory.</param>
+    /// <returns>Valid development manifests and their working folders.</returns>
+    internal static IEnumerable<(ContentModDefinition Mod, string Root)> GetDevelopmentMods(
+        string contentRootPath
+    )
+    {
+        string projects = ResolveProjectsRootPath(contentRootPath);
+        if (!Directory.Exists(projects))
+            yield break;
+        foreach (string folder in Directory.EnumerateDirectories(projects))
+        {
+            ContentModDefinition mod;
+            try
+            {
+                if (
+                    !ContentPackageManifest.Exists(folder)
+                    || ContentPackageManifest.ReadType(ContentPackageManifest.Find(folder))
+                        != ContentPackageType.Mod
+                )
+                    continue;
+                mod = ReadValidatedMod(folder);
+            }
+            catch (Exception exception) when (IsInvalidModDefinitionException(exception))
+            {
+                continue;
+            }
+            yield return (mod.AsDevelopment(Path.GetFileName(folder)), folder);
+        }
+    }
+
+    /// <summary>
     /// Enumerates retained releases without making them active for new games.
     /// </summary>
     /// <param name="contentRootPath">The installed Content directory.</param>
@@ -309,6 +351,7 @@ public sealed class ContentFileResolver
     /// <param name="clientMods">The local presentation selection to retain when opening saved gameplay.</param>
     /// <param name="preferredModVersions">Remembered releases aligned with the preferred order; null entries select the newest installed release.</param>
     /// <param name="reportedMissingModIDs">Selections to report as inventory issues when missing.</param>
+    /// <param name="modProjectFolders">Working directories aligned with the selected IDs, empty for installations.</param>
     /// <returns>A resolver containing the compatible discovered mods.</returns>
     internal static ContentFileResolver Discover(
         string contentRootPath,
@@ -325,7 +368,8 @@ public sealed class ContentFileResolver
         ContentModDefinition workingModOverride = null,
         IReadOnlyList<ContentModDefinition> clientMods = null,
         IReadOnlyList<string> preferredModVersions = null,
-        IReadOnlyCollection<string> reportedMissingModIDs = null
+        IReadOnlyCollection<string> reportedMissingModIDs = null,
+        IReadOnlyList<string> modProjectFolders = null
     )
     {
         string modsRoot = ResolveModsRootPath(contentRootPath);
@@ -351,6 +395,26 @@ public sealed class ContentFileResolver
                 )
             );
         }
+        var projects = GetProjectSelections(
+            saved?.ModIDs
+                ?? (
+                    appliedModVersions == null ? preferredModOrder ?? appliedModIDs : appliedModIDs
+                ),
+            saved?.ModProjectFolders ?? modProjectFolders,
+            saved == null ? null : clientMods
+        );
+        string projectRoot = ResolveProjectsRootPath(contentRootPath);
+        if (projects.Count > 0)
+        {
+            // Match only enumerated children. Never interpret a saved name as a filesystem path.
+            var selectedFolders = projects.Values.ToHashSet(StringComparer.Ordinal);
+            if (Directory.Exists(projectRoot))
+                folders = folders.Concat(
+                    Directory
+                        .EnumerateDirectories(projectRoot)
+                        .Where(path => selectedFolders.Contains(Path.GetFileName(path)))
+                );
+        }
         foreach (string modRoot in folders)
         {
             if (!ContentPackageManifest.Exists(modRoot))
@@ -374,6 +438,21 @@ public sealed class ContentFileResolver
                     continue;
                 definition =
                     modRoot == workingModRoot ? workingMod : ReadModDefinition(definitionPath);
+                string projectFolder = null;
+                if (projects.Count > 0)
+                {
+                    bool project = Path.GetDirectoryName(modRoot) == projectRoot;
+                    if (
+                        definition.ID != null
+                        && projects.TryGetValue(definition.ID, out projectFolder)
+                    )
+                    {
+                        if (!project || Path.GetFileName(modRoot) != projectFolder)
+                            continue;
+                    }
+                    else if (project)
+                        continue;
+                }
                 if (!definition.SupportsAllPacks)
                 {
                     if (string.IsNullOrWhiteSpace(definition.BasePackID))
@@ -386,6 +465,8 @@ public sealed class ContentFileResolver
                         continue;
                 }
                 ValidateDefinition(definition);
+                if (projectFolder != null)
+                    definition = definition.AsDevelopment(projectFolder);
                 string contentRoot = Path.Combine(modRoot, _modContentDirectoryName);
                 string packOverlay = ResolveModPath(contentRoot, "Pack/pack.xml");
                 if (definition.ExtendsPack && File.Exists(packOverlay))
@@ -422,6 +503,27 @@ public sealed class ContentFileResolver
                 if (!string.IsNullOrEmpty(version))
                     preferredVersions.TryAdd(id, version);
             }
+        // The Library follows the chosen working folder across edits. A campaign always
+        // requires both its recorded folder and its exact authored version.
+        if (saved == null && projects.Count > 0)
+        {
+            var versions = installations
+                .Where(entry => entry.Mod.ProjectFolder != null)
+                .ToDictionary(
+                    entry => entry.Mod.ID,
+                    entry => entry.Mod.Version,
+                    StringComparer.Ordinal
+                );
+            if (appliedModVersions == null)
+                foreach (var pair in versions)
+                    preferredVersions[pair.Key] = pair.Value;
+            else if (appliedModVersions.Count == appliedModIDs?.Count)
+                appliedModVersions = appliedModIDs
+                    .Select(
+                        (id, index) => versions.GetValueOrDefault(id, appliedModVersions[index])
+                    )
+                    .ToArray();
+        }
         var availableInstallations =
             preferredVersions.Count == 0 && workingMod == null
                 ? installations
@@ -429,7 +531,8 @@ public sealed class ContentFileResolver
                         contentRootPath,
                         basePackID,
                         basePackVersion,
-                        installations
+                        installations,
+                        projects
                     )
                     .Where(entry =>
                         (
@@ -461,7 +564,13 @@ public sealed class ContentFileResolver
             )
                 continue;
             bool enabled = !disabledIDs.Contains(id) && appliedIDs?.Contains(id) != false;
-            var missing = new ContentModNotFoundException(id, version);
+            var missing = projects.TryGetValue(id, out string folder)
+                ? new ContentModNotFoundException(
+                    id,
+                    version,
+                    $"Could not load mod '{id}' from Projects/{folder}. Check the folder or select another copy in the Library."
+                )
+                : new ContentModNotFoundException(id, version);
             if (reportedMissingModIDs?.Contains(id) == true)
                 issues.Add(
                     new ContentModIssue(
@@ -577,6 +686,7 @@ public sealed class ContentFileResolver
                 saved != null ? saved.ModIDs : appliedModIDs,
                 saved != null ? saved.ModVersions : appliedModVersions,
                 installations,
+                projects,
                 rootsByID
             );
             if (saved != null)
@@ -597,6 +707,7 @@ public sealed class ContentFileResolver
                     requestedClients.Select(mod => mod.ID).ToArray(),
                     requestedClients.Select(mod => mod.Version).ToArray(),
                     installations,
+                    projects,
                     rootsByID
                 );
                 if (local.Any(mod => !mod.ClientOnly))
@@ -839,7 +950,7 @@ public sealed class ContentFileResolver
         ContentModRequirement[] remaining = pending.Skip(1).ToArray();
         if (selected.TryGetValue(requirement.ID, out ContentModDefinition chosen))
         {
-            if (requirement.MatchesRelease(chosen.ID, chosen.Version))
+            if (requirement.MatchesRelease(chosen))
                 return TrySelectWorkingRequirements(
                     remaining,
                     allPacks,
@@ -862,7 +973,7 @@ public sealed class ContentFileResolver
             + " is not installed.";
         foreach (
             ContentModDefinition candidate in available[requirement.ID]
-                .Where(mod => requirement.MatchesRelease(mod.ID, mod.Version))
+                .Where(mod => requirement.MatchesRelease(mod))
         )
         {
             if (allPacks && !candidate.SupportsAllPacks)
@@ -888,6 +999,37 @@ public sealed class ContentFileResolver
     }
 
     /// <summary>
+    /// Identifies the selected source of each working mod before resolving release versions.
+    /// </summary>
+    /// <param name="ids">Applied mod IDs in selection order.</param>
+    /// <param name="folders">The corresponding project folder names, if any.</param>
+    /// <param name="clients">Local presentation mods retained while loading a save.</param>
+    /// <returns>Project directories keyed by native ID. Other IDs use installed releases.</returns>
+    private static Dictionary<string, string> GetProjectSelections(
+        IReadOnlyList<string> ids,
+        IReadOnlyList<string> folders,
+        IReadOnlyList<ContentModDefinition> clients
+    )
+    {
+        var result = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (folders is { Count: > 0 })
+        {
+            if (folders.Count != ids?.Count)
+                throw new InvalidDataException(
+                    "The selected mods and project folders do not match."
+                );
+            for (int index = 0; index < folders.Count; index++)
+                if (!string.IsNullOrEmpty(folders[index]))
+                    result.Add(ids[index], folders[index]);
+        }
+        if (clients != null)
+            foreach (var client in clients)
+                if (client.ClientOnly && client.ProjectFolder != null)
+                    result.Add(client.ID, client.ProjectFolder);
+        return result;
+    }
+
+    /// <summary>
     /// Selects the exact installed or retained releases in recorded order.
     /// </summary>
     /// <param name="contentRootPath">The installation whose retained versions can be used.</param>
@@ -896,6 +1038,7 @@ public sealed class ContentFileResolver
     /// <param name="ids">The recorded mod IDs.</param>
     /// <param name="versions">The recorded mod versions.</param>
     /// <param name="installations">All compatible installations, including duplicate IDs.</param>
+    /// <param name="projects">Mod IDs reserved for working folders.</param>
     /// <param name="rootsByID">Receives the roots of the exact releases selected by the save.</param>
     /// <returns>The exact recorded mod stack.</returns>
     private static IReadOnlyList<ContentModDefinition> SelectExactMods(
@@ -905,6 +1048,7 @@ public sealed class ContentFileResolver
         IReadOnlyList<string> ids,
         IReadOnlyList<string> versions,
         IReadOnlyList<(ContentModDefinition Mod, string Root)> installations,
+        IReadOnlyDictionary<string, string> projects,
         IDictionary<string, string> rootsByID
     )
     {
@@ -919,7 +1063,8 @@ public sealed class ContentFileResolver
             contentRootPath,
             basePackID,
             basePackVersion,
-            installations
+            installations,
+            projects
         );
         var selected = new List<ContentModDefinition>(ids.Count);
         var byID = releases.ToLookup(entry => entry.Mod.ID, StringComparer.Ordinal);
@@ -941,6 +1086,12 @@ public sealed class ContentFileResolver
                 );
             if (copies.Length == 0)
             {
+                if (projects.TryGetValue(id, out string folder))
+                    throw new ContentModNotFoundException(
+                        id,
+                        version,
+                        $"Could not load mod '{id}' version '{version}' from Projects/{folder}. Check the working copy."
+                    );
                 string found = byID.Contains(id)
                     ? " Available versions: "
                         + string.Join(
@@ -972,12 +1123,14 @@ public sealed class ContentFileResolver
     /// <param name="basePackID">The selected base pack.</param>
     /// <param name="basePackVersion">The selected base pack release.</param>
     /// <param name="installations">The compatible top-level installations.</param>
+    /// <param name="projects">Mod IDs reserved for working folders.</param>
     /// <returns>The compatible releases and their package roots.</returns>
     private static IReadOnlyList<(ContentModDefinition Mod, string Root)> GetCompatibleModReleases(
         string contentRootPath,
         string basePackID,
         string basePackVersion,
-        IReadOnlyList<(ContentModDefinition Mod, string Root)> installations
+        IReadOnlyList<(ContentModDefinition Mod, string Root)> installations,
+        IReadOnlyDictionary<string, string> projects
     )
     {
         var releases = new List<(ContentModDefinition Mod, string Root)>(installations);
@@ -1002,7 +1155,7 @@ public sealed class ContentFileResolver
                     continue;
                 ContentModDefinition mod = ReadModDefinition(path);
                 ValidateDefinition(mod);
-                if (mod.SupportsPack(basePackID, basePackVersion))
+                if (!projects.ContainsKey(mod.ID) && mod.SupportsPack(basePackID, basePackVersion))
                 {
                     bool newRelease = knownReleases.Add((mod.ID, mod.Version));
                     if (!managed || newRelease)

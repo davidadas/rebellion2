@@ -22,6 +22,7 @@ namespace Rebellion.Multiplayer
         private readonly string _scenarioID;
         private readonly string[] _modIDs;
         private readonly string[] _modVersions;
+        private readonly string[] _modProjectFolders;
         private readonly PlayerUIState _state;
 
         /// <summary>
@@ -48,6 +49,7 @@ namespace Rebellion.Multiplayer
             _scenarioID = game.Summary.ScenarioID;
             _modIDs = (game.Summary.ModIDs ?? Array.Empty<string>()).ToArray();
             _modVersions = (game.Summary.ModVersions ?? Array.Empty<string>()).ToArray();
+            _modProjectFolders = game.Summary.ModProjectFolders.ToArray();
             _state = state;
         }
 
@@ -102,6 +104,7 @@ namespace Rebellion.Multiplayer
                 || game.Summary.ScenarioID != _scenarioID
                 || !(game.Summary.ModIDs ?? Array.Empty<string>()).SequenceEqual(_modIDs)
                 || !(game.Summary.ModVersions ?? Array.Empty<string>()).SequenceEqual(_modVersions)
+                || !game.Summary.ModProjectFolders.SequenceEqual(_modProjectFolders)
             )
                 return false;
             Player player = game.GetFactionPlayer(localFactionID);
@@ -136,6 +139,9 @@ namespace Rebellion.Multiplayer
                 )
                 || !(authoritative.Metadata.ModVersions ?? Array.Empty<string>()).SequenceEqual(
                     localSave.Metadata.ModVersions ?? Array.Empty<string>()
+                )
+                || !authoritative.Metadata.ModProjectFolders.SequenceEqual(
+                    localSave.Metadata.ModProjectFolders
                 )
             )
                 return false;

@@ -3,14 +3,32 @@
 Rebellion 2 loads modded art, audio, video, configuration, and game data from loose files. Most
 content can therefore be changed without rebuilding the game.
 
+## Choosing a project
+
+Open **New project** from **Projects** or the **File** menu.
+
+- **Campaign or challenge** gives players a separate campaign with its own starting conditions,
+  objectives and rules.
+- **Add-on** lets players enable extra ships, balance changes or artwork in an existing game pack.
+- **Game universe** lets you start from scratch or build on an installed game pack.
+
 ## Creating a mod
 
 A Rebellion 2 mod is a folder containing a `pack.xml` manifest and a `Content` folder. It can
 replace art, audio, video, configuration, or game-data files without rebuilding the game.
 
-In the Content Pack Editor, choose **File > New > Mod** and pick the game pack it works
-with. A mod saved in the default location appears in **Options > Mods**. Select **Apply** to
-activate it.
+In the Content Pack Editor, choose **New project > Add-on** and pick the game pack it works
+with. New mods go in `Projects/<mod-id>` beside `Mods`. To play your edits, open the mod in
+**Library** and choose **Use this version**. If you also have the published release, choose
+**Manage**, pick **(Development)** or **(Installed)** in the version list, then select
+**Use this version**. Only one copy is active at a time. For new games, the development
+selection follows the chosen project folder when you change its version. Installed releases
+stay at the version you selected.
+
+A development save requires the matching project version and reads its current files. Use the
+installed release for campaigns you want to keep separate from ongoing edits. Projects outside
+`Projects` can still be opened directly in the editor.
+
 Use **Export** to share a ZIP. Mods can add units, factions, or scenarios.
 **Open project** supports both mods and game packs.
 When the editor reopens a project at launch, it selects the first officer if one is available.
@@ -174,6 +192,13 @@ Updates install required dependencies while keeping older versions and your curr
 Select a release to activate or uninstall it. Missing content can be installed, found in the
 catalog, or imported from a ZIP.
 
+When several required game packs are missing, the editor lists them together. Recorded
+releases are preselected. **Match names** suggests unique name and version matches for
+your review. Choose another release or **ZIP…** on any row. **Install selected** verifies
+the selected packs together and leaves any unresolved rows open. **Install and continue**
+resumes your original request once every requirement is available. A missing bundled
+pack requires the matching game files.
+
 ### 4. Enable the mod
 
 Launch Rebellion 2 and open **Options > Mods**. A compatible definition appears by its
@@ -194,9 +219,8 @@ selection and priority.
 Hover over a mod's information icon to see errors or file and setting conflicts. The mod that loads
 later wins a conflict. Files fall back to the selected pack and then shared application content.
 
-Each mod project needs its own ID. If multiple active folders declare the same ID, the Mods page
-lists the folders and blocks the copies from loading for new games. A save can still load a unique
-match for its recorded version. If that version appears in multiple folders, keep one copy and retry.
+Each mod needs its own ID. If two installed folders supply the same ID and version, keep one
+copy of that release. A working copy under `Projects` can share the installed ID and version.
 
 Mods can also register campaigns and factions with `ExtendsPack` set to `true` in their manifest.
 Use a sparse `Content/Pack/pack.xml` to add paths under `ScenarioPaths` or `FactionPaths`.
@@ -205,10 +229,17 @@ in Custom Game when there is more than one available.
 
 ## Creating a game pack
 
-Game packs are the selectable content packs from earlier releases.
-Choose **New project > Game pack** in **Projects** when players should select your project as its own
-game setup. Pick a base game pack. The editor saves your changes in the new project's folder.
-Export records every inherited release in `pack.xml`, starting with the immediate parent.
+**Game universe** defaults to **None** for the base game pack. This creates an independent
+draft in `Projects/<pack-id>` with empty catalogs, a neutral theme and a scenario to configure.
+The first two factions you add to a new universe join its starting scenario. The first is
+the default player. Adding factions to an existing campaign leaves its roster unchanged.
+Add your planets, rules and assets, then validate the pack before playing or publishing.
+
+Select a base game pack to use its content wherever you make no changes. **Campaign or challenge**
+always uses a base pack. Your edits stay in a separate folder and the base pack stays unchanged.
+Players need both packs installed and choose your project under **Game pack** in Custom Game.
+The editor records the selected release and its parent versions in `pack.xml` when you
+create the project. Export preserves that chain, starting with the immediate parent.
 
 ```xml
 <ContentPackage Type="GamePack">
@@ -371,6 +402,16 @@ Use **Browse** to install Thunderstore packages and their dependencies. Use **Li
 choose the default game pack or enable mods for the next game startup. **Install from file…**
 accepts ZIP files. Close the game before updating or uninstalling its content; local edits are protected.
 
+If an older working folder in `Mods` conflicts with an installation, choose **Move to Projects**
+to keep your edits and continue installing. For a missing project, choose **Restore and open**
+when a single backup is available, or **Locate folder…** to find your working folder.
+
+On a new device, connect your Thunderstore team in **Projects** and choose **Import**. This
+creates a working copy from a single published project and its Thunderstore listing, including
+the README and icon. Unpublished edits stay on the other device. Choose **Edit** to open the copy.
+If an older draft on this device matches the team, package name, project ID and type, **Import**
+links it to the release and preserves your edits.
+
 ### Publishing a game pack or mod
 
 Open a working folder from **Projects**, then choose **Publish…**. Provide a package name,
@@ -383,8 +424,9 @@ For direct publishing, click the Thunderstore connection link. Create a service 
 stored in the operating system's credential store, never in the project or export. Linux requires
 libsecret and a running Secret Service. Click the connection link after restarting to reconnect.
 
-Select **Review release**, then **Publish release**. Every update needs a new project version.
-Edit a mod's name and version under **File > Mod settings > Name and version**, then save.
+Enter a new **Release version** for each update, then choose **Review release** and
+**Publish release**. When Thunderstore confirms the upload, choose **View release** to open
+the release page. Save your project to keep the version change on disk.
 If submission times out, check the package's Thunderstore page before retrying.
 
 ### Sharing an add-on mod

@@ -15,6 +15,7 @@ namespace Rebellion.Tests.Game
                 StartingFactionIDs = new[] { "faction" },
                 ModIDs = new[] { "mod" },
                 ModVersions = new[] { "1" },
+                ModProjectFolders = new[] { "work" },
             };
             string before = SerializationHelper.Serialize(source);
             GameSummary copy = source.CreateCopy();
@@ -22,6 +23,7 @@ namespace Rebellion.Tests.Game
             copy.StartingFactionIDs[0] = "other";
             copy.ModIDs[0] = "other";
             copy.ModVersions[0] = "2";
+            copy.ModProjectFolders[0] = "other";
 
             Assert.AreEqual(before, SerializationHelper.Serialize(source));
             Assert.AreEqual(12345, copy.Seed);

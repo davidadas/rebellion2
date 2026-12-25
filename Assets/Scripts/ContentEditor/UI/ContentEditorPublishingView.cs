@@ -96,11 +96,12 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
     private ContentEditorImageCropView _imageCrop;
 
     private string[] _teams = Array.Empty<string>();
-    private string _preferredTeam;
+    private string _selectedTeam;
+    private (string Team, string Package, string Version)? _duplicateRelease;
     private bool _busy;
     private Texture2D _iconTexture;
     private string _iconPath;
-    private (string ID, string Version, string BasePackID, bool AllPacks) _release;
+    private (string ID, string BasePackID, bool AllPacks) _release;
     private bool _bound;
     private int _step;
 
@@ -113,11 +114,12 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
     internal event Action ConnectionRequested;
     internal event Action CancelRequested;
     internal event Action CommunityRequested;
+    internal string ReleaseVersion => _version.text.Trim();
     internal bool IsOpen => gameObject.activeSelf;
     internal ContentEditorDependenciesView Dependencies => _dependencies;
     internal ContentEditorImageCropView ImageCrop => _imageCrop;
     private IEnumerable<TMP_InputField> Fields =>
-        new[] { _packageName, _description, _website, _readme, _changelog };
+        new[] { _packageName, _description, _website, _readme, _changelog, _version };
 
     /// <summary>
     /// Binds the authored publishing controls when their dialog becomes active.
@@ -186,6 +188,7 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
         _dependencies.Changed += RenderPreview;
         _communityButton.onClick.AddListener(RequestCommunity);
         _connectionButton.onClick.AddListener(ShowConnection);
+        _team.onValueChanged.AddListener(SelectTeam);
         _exportButton.onClick.AddListener(RequestExport);
         _bound = true;
     }
@@ -210,6 +213,7 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
             _dependencies.Changed -= RenderPreview;
             _communityButton.onClick.RemoveListener(RequestCommunity);
             _connectionButton.onClick.RemoveListener(ShowConnection);
+            _team.onValueChanged.RemoveListener(SelectTeam);
             _exportButton.onClick.RemoveListener(RequestExport);
         }
         ReleaseIcon();
@@ -223,13 +227,8 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
     internal void Show(ContentPackEditorProject project, ContentEditorPublishingSettings settings)
     {
         BindControls();
-        _release = (
-            project.ID,
-            project.Version,
-            project.BasePackID,
-            project.Mod?.SupportsAllPacks == true
-        );
-        _preferredTeam = settings.TeamName;
+        _release = (project.ID, project.BasePackID, project.Mod?.SupportsAllPacks == true);
+        _selectedTeam = settings.TeamName;
         RenderConnection(_teams);
         _packageName.SetTextWithoutNotify(settings.PackageName ?? string.Empty);
         _description.SetTextWithoutNotify(settings.Description ?? string.Empty);
@@ -237,7 +236,7 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
         _readme.SetTextWithoutNotify(settings.Readme ?? string.Empty);
         _dependencies.Show(settings.GetDependencies());
         _changelog.SetTextWithoutNotify(settings.Changelog ?? string.Empty);
-        _version.SetTextWithoutNotify(_release.Version);
+        _version.SetTextWithoutNotify(project.Version);
         _identity.text = project.DisplayName + (project.Mod == null ? " · Game pack" : " · Mod");
         SetIcon(settings.IconPath, null);
         ShowStatus(string.Empty);
@@ -254,7 +253,7 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
     internal ContentEditorPublishingSettings ReadSettings() =>
         new ContentEditorPublishingSettings
         {
-            TeamName = _teams.Length > 0 ? _teams[_team.value] : _preferredTeam ?? string.Empty,
+            TeamName = _selectedTeam ?? string.Empty,
             PackageName = _packageName.text.Trim(),
             Description = _description.text.Trim(),
             WebsiteUrl = _website.text.Trim(),
@@ -308,6 +307,7 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
         string actionLabel = null
     )
     {
+        _duplicateRelease = null;
         _statusNotice.Show(message, isError ? actionLabel : null, isError ? correction : null);
         _status
             .GetComponent<ContentEditorColorBinding>()
@@ -339,7 +339,23 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
     /// Updates the listing preview after one native text control changes.
     /// </summary>
     /// <param name="value">The edited value.</param>
-    private void HandleFieldChanged(string value) => RenderPreview();
+    private void HandleFieldChanged(string value)
+    {
+        ClearStaleDuplicateWarning();
+        RenderPreview();
+    }
+
+    /// <summary>
+    /// Clears a duplicate warning only when the draft stops targeting that exact release.
+    /// </summary>
+    private void ClearStaleDuplicateWarning()
+    {
+        if (
+            _duplicateRelease is { } release
+            && release != (_selectedTeam, _packageName.text.Trim(), ReleaseVersion)
+        )
+            ShowStatus(string.Empty);
+    }
 
     /// <summary>
     /// Shows the listing fields.
@@ -388,7 +404,7 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
             if (step > 1)
             {
                 invalidStep = 1;
-                settings.ValidateRelease(_release.ID, _release.Version);
+                settings.ValidateRelease(_release.ID, ReleaseVersion);
             }
             return true;
         }
@@ -432,6 +448,8 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
             return;
         else if (_teams.Length == 0)
             ShowConnection();
+        else if (Array.IndexOf(_teams, _selectedTeam) < 0)
+            ShowStatus("Choose an available team or reconnect the saved team.", true);
         else
             PublishRequested?.Invoke();
     }
@@ -483,21 +501,12 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
             _release.AllPacks ? "All game packs"
             : string.IsNullOrEmpty(_release.BasePackID) ? "Standalone game pack"
             : "Requires " + _release.BasePackID;
-        _preview.text =
-            _packageName.text
-            + "\n\nVersion "
-            + _release.Version
-            + "\n\n"
-            + _description.text
-            + "\n\n"
-            + basePack;
+        _preview.text = _packageName.text + "\n\n" + _description.text + "\n\n" + basePack;
         string dependencies =
             _dependencies.Read().Length == 0 ? "None" : string.Join("\n", _dependencies.Read());
         _review.text =
             "Package\n"
             + _packageName.text
-            + " · "
-            + _release.Version
             + "\n\nRequired game pack\n"
             + (
                 _release.AllPacks ? "All game packs"
@@ -518,13 +527,18 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
     {
         BindControls();
         _teams = teams;
+        var options = new List<string>(teams);
+        if (teams.Length == 0)
+            options.Add("Connect Thunderstore to choose a team");
+        else if (string.IsNullOrEmpty(_selectedTeam))
+            _selectedTeam = teams[0];
+
+        int index = Array.IndexOf(teams, _selectedTeam);
+        if (index < 0 && teams.Length > 0)
+            options.Add(_selectedTeam + " (unavailable)");
         _team.ClearOptions();
-        _team.AddOptions(
-            teams.Length == 0
-                ? new List<string> { "Connect Thunderstore to choose a team" }
-                : new List<string>(teams)
-        );
-        _team.SetValueWithoutNotify(Math.Max(0, Array.IndexOf(teams, _preferredTeam)));
+        _team.AddOptions(options);
+        _team.SetValueWithoutNotify(index < 0 ? teams.Length : index);
         _team.RefreshShownValue();
         _team.interactable = !_busy && teams.Length > 0;
         _connectionButton.GetComponentInChildren<TMP_Text>().text =
@@ -532,10 +546,34 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
     }
 
     /// <summary>
+    /// Retains an explicit team choice across account checks and removes the unavailable option.
+    /// </summary>
+    /// <param name="index">The selected entry in the connected team list.</param>
+    private void SelectTeam(int index)
+    {
+        if (index < 0 || index >= _teams.Length)
+            return;
+        _selectedTeam = _teams[index];
+        ClearStaleDuplicateWarning();
+        if (_team.options.Count > _teams.Length)
+            _team.options.RemoveAt(_teams.Length);
+    }
+
+    /// <summary>
+    /// Keeps the review open so the release number can be corrected in place.
+    /// </summary>
+    /// <param name="version">The release already on Thunderstore.</param>
+    internal void ShowDuplicateVersion(string version)
+    {
+        ShowStatus($"Version {version} is already published. Enter a new release version.", true);
+        _duplicateRelease = (_selectedTeam, _packageName.text.Trim(), version);
+    }
+
+    /// <summary>
     /// Points the release review toward the package being published.
     /// </summary>
     /// <param name="available">Whether the controller has a reviewed package URL.</param>
-    internal void SetPublished(bool available) =>
+    internal void SetPackagePageAvailable(bool available) =>
         _communityButton.GetComponentInChildren<TMP_Text>().text = available
             ? "View package page"
             : "Open Thunderstore";

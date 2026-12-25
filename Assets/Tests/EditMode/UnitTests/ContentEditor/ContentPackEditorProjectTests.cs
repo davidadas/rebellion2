@@ -28,6 +28,40 @@ namespace Rebellion.Tests.ContentEditor
             "InTransitSmallImagePath",
         };
 
+        [Test]
+        public void SetReleaseVersion_InvalidVersion_LeavesProjectUnchanged()
+        {
+            using var project = CreateLoadableProject();
+            string original = project.Version;
+
+            Assert.Throws<ArgumentException>(() => project.SetReleaseVersion("1.2"));
+
+            Assert.That(project.Version, Is.EqualTo(original));
+        }
+
+        [Test]
+        public void SetReleaseVersion_ModChange_UndoesWithoutEditingBasePack()
+        {
+            using var basis = CreateLoadableProject();
+            using var mod = ContentPackEditorStorage.CreateInFolder(
+                contentRoot,
+                basis.BasePackID,
+                Path.Combine(contentRoot, "source"),
+                "example-mod",
+                "Example mod",
+                "1.0.0",
+                asMod: true
+            );
+            string original = mod.Definition.Version;
+
+            mod.SetReleaseVersion("2.0.0");
+
+            Assert.That(mod.Version, Is.EqualTo("2.0.0"));
+            Assert.That(mod.Definition.Version, Is.EqualTo(original));
+            Assert.That(mod.Undo(), Is.True);
+            Assert.That(mod.Version, Is.EqualTo("1.0.0"));
+        }
+
         [TestCase(true, "0")]
         [TestCase(true, "-10")]
         [TestCase(false, "0")]
@@ -1804,6 +1838,63 @@ namespace Rebellion.Tests.ContentEditor
         }
 
         [Test]
+        public void AddFaction_FirstInNewUniverse_BecomesDefaultPlayer()
+        {
+            using var project = ContentPackEditorStorage.Create(
+                contentRoot,
+                null,
+                "draft",
+                "Draft",
+                "1.0.0"
+            );
+            string first = project.AddFaction().ID;
+            Assert.That(
+                (string)ReadScenario(project).Element("DefaultPlayerFactionID"),
+                Is.EqualTo(first)
+            );
+        }
+
+        [Test]
+        public void AddFaction_ReopenedUniverse_OnlyFirstTwoJoinStartingRoster()
+        {
+            using var project = ContentPackEditorStorage.Create(
+                contentRoot,
+                null,
+                "draft",
+                "Draft",
+                "1.0.0"
+            );
+            string first = project.AddFaction().ID;
+            ContentPackEditorStorage.Save(project);
+            using var reopened = ContentPackEditorStorage.OpenFolder(
+                contentRoot,
+                project.ProjectRootPath
+            );
+            string second = reopened.AddFaction().ID;
+            reopened.AddFaction();
+            Assert.That(
+                ReadScenario(reopened).Descendants("FactionID").Select(id => id.Value),
+                Is.EqualTo(new[] { first, second })
+            );
+        }
+
+        [Test]
+        public void AddFaction_UndoFirstInNewUniverse_RestoresEmptyScenario()
+        {
+            using var project = ContentPackEditorStorage.Create(
+                contentRoot,
+                null,
+                "draft",
+                "Draft",
+                "1.0.0"
+            );
+            var initial = ReadScenario(project);
+            project.AddFaction();
+            project.Undo();
+            Assert.That(XNode.DeepEquals(initial, ReadScenario(project)), Is.True);
+        }
+
+        [Test]
         public void AddFaction_RepeatedCreation_UsesIndependentIdentitiesAndCatalogs()
         {
             ContentPackEditorProject project = CreateWorkingProject();
@@ -3072,5 +3163,15 @@ namespace Rebellion.Tests.ContentEditor
                 .GetCatalogs()
                 .Single(catalog => catalog.Name == "Officers")
                 .Records.First(record => record.ID == "OFF1");
+
+        /// <summary>
+        /// Reads the authored starting scenario through the project document collection.
+        /// </summary>
+        /// <param name="project">The independent universe under test.</param>
+        /// <returns>The current scenario contents.</returns>
+        private static XElement ReadScenario(ContentPackEditorProject project) =>
+            XElement.Parse(
+                project.Documents.Single(item => item.Address == "Pack/scenario.xml").Text
+            );
     }
 }

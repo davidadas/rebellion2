@@ -20,6 +20,55 @@ namespace Rebellion.Tests.ContentEditor.UI
     [Category("RequiresMedia")]
     public sealed class ContentPackEditorViewTests : ContentEditorViewTestBase
     {
+        [TestCase(false)]
+        [TestCase(true)]
+        public void RenderConnection_SavedTeamUnavailable_RequiresExplicitSwitch(bool switchTeam)
+        {
+            var publishing = OpenPublishingDraft();
+            publishing.RenderConnection(new[] { "Other" });
+            var buttons = publishing.GetComponentsInChildren<Button>(true);
+            buttons.Single(button => button.name == "ReviewStep").onClick.Invoke();
+            var picker = publishing
+                .GetComponentsInChildren<TMP_Dropdown>()
+                .Single(t => t.name == "PublishingTeam");
+            if (switchTeam)
+                picker.value = picker.options.FindIndex(option => option.text == "Other");
+            string requested = null;
+            publishing.PublishRequested += () => requested = publishing.ReadSettings().TeamName;
+
+            buttons.Single(button => button.name == "ContinuePublishing").onClick.Invoke();
+
+            Assert.That(requested, Is.EqualTo(switchTeam ? "Other" : null));
+        }
+
+        [Test]
+        public void RenderConnection_UnavailableSavedTeam_KeepsDraftTeam()
+        {
+            view.Publishing.RenderConnection(new[] { "Other" });
+            view.Publishing.Show(
+                project,
+                new ContentEditorPublishingSettings { TeamName = "Original" }
+            );
+            Assert.That(view.Publishing.ReadSettings().TeamName, Is.EqualTo("Original"));
+        }
+
+        [Test]
+        public void RenderConnection_ExplicitChoiceSurvivesReconnect_KeepsChosenTeam()
+        {
+            view.Publishing.Show(
+                project,
+                new ContentEditorPublishingSettings { TeamName = "Original" }
+            );
+            view.Publishing.RenderConnection(new[] { "Original", "Other" });
+            var picker = view
+                .Publishing.GetComponentsInChildren<TMP_Dropdown>(true)
+                .Single(t => t.name == "PublishingTeam");
+            picker.value = picker.options.FindIndex(o => o.text == "Other");
+            Assert.That(view.Publishing.ReadSettings().TeamName, Is.EqualTo("Other"));
+            view.Publishing.RenderConnection(new[] { "Other", "Original" });
+            Assert.That(view.Publishing.ReadSettings().TeamName, Is.EqualTo("Other"));
+        }
+
         [Test]
         public void RenderProject_ProjectContainsEvents_SelectsFirstOfficer()
         {
@@ -1685,6 +1734,192 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(picker.IsExpanded, Is.True);
         }
 
+        [TestCase("ListingStep")]
+        [TestCase("ReleaseStep")]
+        [TestCase("ReviewStep")]
+        public void Show_PublishingStage_AllowsEditingVersion(string step)
+        {
+            var publishing = OpenPublishingDraft();
+            var button = publishing
+                .GetComponentsInChildren<Button>()
+                .Single(item => item.name == step);
+            if (button.interactable)
+                button.onClick.Invoke();
+            Assert.That(button.interactable, Is.False);
+            var version = publishing
+                .GetComponentsInChildren<TMP_InputField>()
+                .Single(input => input.name == "PublishingVersion");
+            Assert.That(version.IsInteractable() && !version.readOnly, Is.True);
+            version.text = "2.3.4";
+            Assert.That(publishing.ReleaseVersion, Is.EqualTo("2.3.4"));
+        }
+
+        [Test]
+        public void ShowDuplicateVersion_EditingVersion_ClearsOldWarning()
+        {
+            var publishing = OpenPublishingDraft();
+            publishing
+                .GetComponentsInChildren<Button>()
+                .Single(b => b.name == "ReviewStep")
+                .onClick.Invoke();
+            var version = publishing
+                .GetComponentsInChildren<TMP_InputField>()
+                .Single(field => field.name == "PublishingVersion");
+            version.text = "1.0.1";
+            publishing.SetBusy(true);
+            publishing.ShowDuplicateVersion(version.text);
+            publishing.SetBusy(false);
+
+            version.text = "1.0.2";
+
+            Assert.That(
+                publishing
+                    .GetComponentsInChildren<TMP_Text>()
+                    .Any(label => label.name == "PublishingStatus" && label.text.Contains("1.0.1")),
+                Is.False
+            );
+        }
+
+        [Test]
+        public void ShowDuplicateVersion_ChangingTeam_ClearsOldWarning()
+        {
+            var publishing = OpenPublishingDraft();
+            publishing.RenderConnection(new[] { "Original", "Other" });
+            publishing
+                .GetComponentsInChildren<Button>()
+                .Single(b => b.name == "ReviewStep")
+                .onClick.Invoke();
+            publishing.ShowDuplicateVersion(publishing.ReleaseVersion);
+
+            publishing
+                .GetComponentsInChildren<TMP_Dropdown>()
+                .Single(field => field.name == "PublishingTeam")
+                .value = 1;
+
+            Assert.That(
+                publishing
+                    .GetComponentsInChildren<TMP_Text>()
+                    .Any(label =>
+                        label.name == "PublishingStatus" && label.text.Contains("already published")
+                    ),
+                Is.False
+            );
+        }
+
+        [Test]
+        public void ShowDuplicateVersion_ReplacedByAnotherError_PreservesNewErrorOnEdit()
+        {
+            var publishing = OpenPublishingDraft();
+            publishing.ShowDuplicateVersion(publishing.ReleaseVersion);
+            publishing.ShowStatus("Connection failed.", true);
+
+            publishing
+                .GetComponentsInChildren<TMP_InputField>()
+                .Single(field => field.name == "PublishingVersion")
+                .text = "2.0.0";
+
+            Assert.That(
+                publishing
+                    .GetComponentsInChildren<TMP_Text>()
+                    .Single(label => label.name == "PublishingStatus")
+                    .text,
+                Is.EqualTo("Connection failed.")
+            );
+        }
+
+        [Test]
+        public void ShowDuplicateVersion_ChangedOnReview_RetriesWithEditedVersion()
+        {
+            var publishing = OpenPublishingDraft();
+            publishing.RenderConnection(new[] { "Original" });
+            var buttons = publishing.GetComponentsInChildren<Button>();
+            buttons.Single(button => button.name == "ReviewStep").onClick.Invoke();
+            string requested = null;
+            publishing.PublishRequested += () => requested = publishing.ReleaseVersion;
+            publishing.SetBusy(true);
+            publishing.ShowDuplicateVersion(publishing.ReleaseVersion);
+            publishing.SetBusy(false);
+
+            publishing
+                .GetComponentsInChildren<TMP_InputField>()
+                .Single(field => field.name == "PublishingVersion")
+                .text = "1.0.2";
+            buttons.Single(button => button.name == "ContinuePublishing").onClick.Invoke();
+
+            Assert.That(requested, Is.EqualTo("1.0.2"));
+        }
+
+        [Test]
+        public void ShowDuplicateVersion_PublishedRelease_KeepsVersionEditableWithDraftIntact()
+        {
+            var publishing = view.Publishing;
+            publishing.Show(
+                project,
+                new ContentEditorPublishingSettings { Changelog = "Release notes" }
+            );
+            var version = publishing
+                .GetComponentsInChildren<TMP_InputField>(true)
+                .Single(input => input.name == "PublishingVersion");
+            version.text = "1.0.1";
+            publishing.SetBusy(true);
+
+            publishing.ShowDuplicateVersion(version.text);
+            publishing.SetBusy(false);
+
+            Assert.That(version.isActiveAndEnabled && version.interactable, Is.True);
+            Assert.That(publishing.ReadSettings().Changelog, Is.EqualTo("Release notes"));
+            Assert.That(
+                publishing
+                    .GetComponentsInChildren<TMP_Text>()
+                    .Single(label => label.name == "PublishingStatus")
+                    .text,
+                Does.Contain("1.0.1 is already published")
+            );
+        }
+
+        [Test]
+        public void ShowPublishedRelease_ConfirmedVersion_ClosesFormAndShowsSuccessNotice()
+        {
+            view.Publishing.Show(project, new ContentEditorPublishingSettings());
+            view.Publishing.SetBusy(true);
+
+            view.ShowPublishedRelease(
+                "Published Team/Example v1.2.3.",
+                () => { },
+                Array.Empty<string>()
+            );
+            view.Publishing.SetBusy(false);
+
+            Assert.That(view.Publishing.IsOpen, Is.False);
+            Assert.That(
+                view.GetComponentsInChildren<TMP_Text>()
+                    .Any(label =>
+                        label.transform.parent.name == "Notification"
+                        && label.text.Contains("Team/Example v1.2.3")
+                    ),
+                Is.True
+            );
+        }
+
+        [Test]
+        public void ShowPublishedRelease_ViewReleaseSelected_OpensConfirmedPage()
+        {
+            view.Publishing.Show(project, new ContentEditorPublishingSettings());
+            bool opened = false;
+            view.ShowPublishedRelease(
+                "Published Team/Example v1.2.3.",
+                () => opened = true,
+                Array.Empty<string>()
+            );
+
+            view.GetComponentInChildren<ActionDialogView>()
+                .GetComponentsInChildren<Button>()
+                .Single(button => button.GetComponentInChildren<TMP_Text>()?.text == "View release")
+                .onClick.Invoke();
+
+            Assert.That(opened, Is.True);
+        }
+
         [TestCase("ContinuePublishing")]
         [TestCase("ReleaseStep")]
         [TestCase("ReviewStep")]
@@ -2755,6 +2990,38 @@ namespace Rebellion.Tests.ContentEditor.UI
                 RenderTexture.active = previous;
                 UnityEngine.Object.DestroyImmediate(texture);
             }
+        }
+
+        /// <summary>
+        /// Opens a complete listing that can advance through all publishing steps.
+        /// </summary>
+        /// <returns>The visible dialog.</returns>
+        private ContentEditorPublishingView OpenPublishingDraft()
+        {
+            var publishing = view.Publishing;
+            string path = Path.Combine(folder, "icon.png");
+            var icon = new Texture2D(256, 256);
+            try
+            {
+                File.WriteAllBytes(path, icon.EncodeToPNG());
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(icon);
+            }
+            publishing.Show(
+                project,
+                new ContentEditorPublishingSettings
+                {
+                    TeamName = "Original",
+                    PackageName = "Example",
+                    Description = "A mod",
+                    Readme = "# Example",
+                    IconPath = path,
+                }
+            );
+            publishing.SetIcon(path, File.ReadAllBytes(path));
+            return publishing;
         }
     }
 }

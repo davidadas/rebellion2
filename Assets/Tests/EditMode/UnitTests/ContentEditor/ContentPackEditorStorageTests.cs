@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
+using System.Threading.Tasks;
 using System.Xml;
 using System.Xml.Linq;
 using NUnit.Framework;
@@ -940,6 +941,149 @@ namespace Rebellion.Tests.ContentEditor
                     preservePrevious: true
                 )
             );
+        }
+
+        [Test]
+        public void Create_IndependentUniverse_HasNoInstalledPackDependency()
+        {
+            using var draft = ContentPackEditorStorage.Create(
+                contentRoot,
+                null,
+                "blank",
+                "Blank",
+                "1.0.0"
+            );
+
+            Assert.That(draft.Definition.BasePackID, Is.Null);
+            Assert.That(draft.Definition.InheritedPacks, Is.Null.Or.Empty);
+            Assert.That(draft.Definition.FactionPaths, Is.Empty);
+            Assert.That(
+                draft.CreateResolver().PackRootPaths,
+                Is.EquivalentTo(new[] { draft.PackRootPath })
+            );
+            Assert.That(
+                ContentPackLoader.DiscoverPacks(contentRoot).Select(pack => pack.ID),
+                Does.Not.Contain("blank")
+            );
+        }
+
+        [Test]
+        public void Create_IndependentUniverse_SavesAndReopensTheFirstFaction()
+        {
+            string path;
+            string id;
+            using (
+                var draft = ContentPackEditorStorage.Create(
+                    contentRoot,
+                    null,
+                    "blank",
+                    "Blank",
+                    "1.0.0"
+                )
+            )
+            {
+                path = draft.ProjectRootPath;
+                id = draft.AddFaction().ID;
+                ContentPackEditorStorage.Save(draft);
+            }
+
+            using var reopened = ContentPackEditorStorage.OpenFolder(contentRoot, path);
+
+            Assert.That(
+                reopened
+                    .GetCatalogs()
+                    .SelectMany(catalog => catalog.Records)
+                    .Any(record => record.Kind == "Faction" && record.ID == id),
+                Is.True
+            );
+        }
+
+        [Test]
+        public void CreateInFolder_OlderReleaseSelected_ReopensWithTheSelectedParent()
+        {
+            var newer = TestPackFixture.Install(Path.Combine(contentRoot, "other", "Content"));
+            newer.Definition.ID = "base-pack";
+            newer.Definition.Version = "2.0.0";
+            ContentDefinitionSerializer.Serialize(
+                Path.Combine(newer.PackRootPath, "pack.xml"),
+                newer.Definition
+            );
+            Directory.Move(newer.PackRootPath, Path.Combine(contentRoot, "Packs", "Newer"));
+            string folder = Path.Combine(contentRoot, "draft");
+            using (
+                var draft = ContentPackEditorStorage.CreateInFolder(
+                    contentRoot,
+                    "base-pack",
+                    folder,
+                    "draft",
+                    "Draft",
+                    "1.0.0",
+                    basePackVersion: "1.0.0"
+                )
+            ) { }
+            using var reopened = ContentPackEditorStorage.OpenFolder(contentRoot, folder);
+            Assert.That(
+                reopened.CreateResolver().PackRootPaths.Last(),
+                Is.EqualTo(Path.Combine(contentRoot, "Packs", "BasePack"))
+            );
+        }
+
+        [Test]
+        public async Task CreateInFolder_InsideManagedRelease_RejectsBeforeWritingAsync()
+        {
+            var store = new ModPackageStore(contentRoot, new ThunderstoreClient());
+            string archive = Path.Combine(contentRoot, "installed.zip");
+            using (
+                var zip = System.IO.Compression.ZipFile.Open(
+                    archive,
+                    System.IO.Compression.ZipArchiveMode.Create
+                )
+            )
+            using (var writer = new StreamWriter(zip.CreateEntry("pack.xml").Open()))
+                writer.Write(
+                    "<ContentPackage Type='GamePack'><ID>installed</ID><Version>1.0.0</Version><DisplayName>Installed</DisplayName></ContentPackage>"
+                );
+            await store.InstallLocalAsync(
+                archive,
+                Array.Empty<string>(),
+                null,
+                System.Threading.CancellationToken.None
+            );
+            string target = Path.Combine(
+                store
+                    .GetManagedDirectories()
+                    .Single(dir => File.Exists(Path.Combine(dir, "pack.xml"))),
+                "draft"
+            );
+            Assert.Throws<IOException>(() =>
+                ContentPackEditorStorage.CreateInFolder(
+                    contentRoot,
+                    null,
+                    target,
+                    "draft",
+                    "Draft",
+                    "1.0.0"
+                )
+            );
+            Assert.That(Directory.Exists(target), Is.False);
+        }
+
+        [Test]
+        public void CreateInFolder_ModWithoutBase_RejectsBeforeWriting()
+        {
+            string target = Path.Combine(contentRoot, "draft");
+            Assert.Throws<ArgumentException>(() =>
+                ContentPackEditorStorage.CreateInFolder(
+                    contentRoot,
+                    null,
+                    target,
+                    "blank",
+                    "Blank",
+                    "1.0.0",
+                    asMod: true
+                )
+            );
+            Assert.That(Directory.Exists(target), Is.False);
         }
 
         [Test]

@@ -466,6 +466,7 @@ public class SaveGameManager
         game.Metadata.ScenarioID = game.Summary?.ScenarioID;
         game.Metadata.ModIDs = game.Summary?.ModIDs ?? Array.Empty<string>();
         game.Metadata.ModVersions = game.Summary?.ModVersions ?? Array.Empty<string>();
+        game.Metadata.ModProjectFolders = game.Summary?.ModProjectFolders ?? Array.Empty<string>();
         if (normalizedDisplayName.Length > 0)
             game.Metadata.SaveDisplayName = normalizedDisplayName;
         else if (

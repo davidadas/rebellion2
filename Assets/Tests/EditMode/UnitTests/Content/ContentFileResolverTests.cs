@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using NUnit.Framework;
+using Rebellion.Game;
 
 namespace Rebellion.Tests.Content
 {
@@ -36,6 +37,142 @@ namespace Rebellion.Tests.Content
         {
             if (Directory.Exists(_root))
                 Directory.Delete(_root, true);
+        }
+
+        [TestCase("1.0.0", true)]
+        [TestCase("2.0.0", false)]
+        public void Discover_PinnedDevelopmentDependency_RequiresAuthoredVersion(
+            string required,
+            bool compatible
+        )
+        {
+            WriteMod("project", "example", "");
+            Directory.Move(Path.Combine(_root, "Mods"), Path.Combine(_root, "Projects"));
+            WriteMod(
+                "dependent",
+                "dependent",
+                $"<Requires><Mod><ID>example</ID><Version>{required}</Version></Mod></Requires>"
+            );
+
+            var resolver = ContentFileResolver.Discover(
+                _contentRoot,
+                _packRoot,
+                "base-pack",
+                "1.0.0",
+                appliedModIDs: new[] { "example", "dependent" },
+                appliedModVersions: new[] { "1.0.0", "1.0.0" },
+                modProjectFolders: new[] { "project", "" }
+            );
+
+            Assert.That(resolver.Mods.Any(mod => mod.ID == "dependent"), Is.EqualTo(compatible));
+        }
+
+        [TestCase(null, "Mods")]
+        [TestCase("project", "Projects")]
+        public void Discover_SavedCopy_ResolvesOnlyItsOwnFiles(string folder, string location)
+        {
+            WriteMod("project", "example", "");
+            Directory.Move(Path.Combine(_root, "Mods"), Path.Combine(_root, "Projects"));
+            WriteMod("release", "example", "");
+            WriteFile(
+                Path.Combine(_root, "Projects", "project"),
+                "Content/Pack/value.txt",
+                "Projects"
+            );
+            WriteFile(Path.Combine(_root, "Mods", "release"), "Content/Pack/value.txt", "Mods");
+            var saved = new GameMetadata
+            {
+                ModIDs = new[] { "example" },
+                ModVersions = new[] { "1.0.0" },
+                ModProjectFolders = folder == null ? Array.Empty<string>() : new[] { folder },
+            };
+
+            var resolver = ContentFileResolver.Discover(
+                _contentRoot,
+                _packRoot,
+                "base-pack",
+                "1.0.0",
+                saved: saved
+            );
+
+            Assert.That(
+                resolver.ResolveFileLayers("Pack/value.txt").Select(File.ReadAllText),
+                Is.EqualTo(new[] { location })
+            );
+        }
+
+        [Test]
+        public void Discover_SavedProjectVersionChanged_RejectsNewVersion()
+        {
+            WriteMod("project", "example", "");
+            Directory.Move(Path.Combine(_root, "Mods"), Path.Combine(_root, "Projects"));
+            var saved = new GameMetadata
+            {
+                ModIDs = new[] { "example" },
+                ModVersions = new[] { "0.9.0" },
+                ModProjectFolders = new[] { "project" },
+            };
+            Assert.Throws<ContentModNotFoundException>(() =>
+                ContentFileResolver.Discover(
+                    _contentRoot,
+                    _packRoot,
+                    "base-pack",
+                    "1.0.0",
+                    saved: saved
+                )
+            );
+        }
+
+        [Test]
+        public void Discover_TwoProjectsWithMatchingIDAndVersion_LoadsChosenFolder()
+        {
+            WriteMod("first", "example", "");
+            WriteMod("second", "example", "");
+            Directory.Move(Path.Combine(_root, "Mods"), Path.Combine(_root, "Projects"));
+            var resolver = ContentFileResolver.Discover(
+                _contentRoot,
+                _packRoot,
+                "base-pack",
+                "1.0.0",
+                appliedModIDs: new[] { "example" },
+                appliedModVersions: new[] { "1.0.0" },
+                modProjectFolders: new[] { "second" }
+            );
+            Assert.That(resolver.Mods.Single().ProjectFolder, Is.EqualTo("second"));
+        }
+
+        [Test]
+        public void Discover_UnselectedDevelopmentCopy_LeavesProjectDisabled()
+        {
+            WriteMod("project", "example", "");
+            Directory.Move(Path.Combine(_root, "Mods"), Path.Combine(_root, "Projects"));
+
+            var resolver = ContentFileResolver.Discover(
+                _contentRoot,
+                _packRoot,
+                "base-pack",
+                "1.0.0"
+            );
+
+            Assert.That(resolver.Mods, Is.Empty);
+        }
+
+        [Test]
+        public void Discover_MissingDevelopmentCopy_RejectsInstalledSubstitution()
+        {
+            WriteMod("release", "example", "");
+            var error = Assert.Throws<ContentModNotFoundException>(() =>
+                ContentFileResolver.Discover(
+                    _contentRoot,
+                    _packRoot,
+                    "base-pack",
+                    "1.0.0",
+                    appliedModIDs: new[] { "example" },
+                    appliedModVersions: new[] { "1.0.0" },
+                    modProjectFolders: new[] { "missing" }
+                )
+            );
+            Assert.That(error.Message, Does.Contain("Projects/missing"));
         }
 
         [Test]

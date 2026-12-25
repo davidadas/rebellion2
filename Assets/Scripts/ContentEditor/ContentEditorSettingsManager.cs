@@ -121,16 +121,40 @@ public sealed class ContentEditorSettingsManager
         Update(settings =>
             settings.ProjectFolders = new[] { path }
                 .Concat(settings.ProjectFolders)
-                .Distinct(
-                    System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(
-                        System.Runtime.InteropServices.OSPlatform.Windows
-                    )
-                        ? StringComparer.OrdinalIgnoreCase
-                        : StringComparer.Ordinal
-                )
+                .Distinct(ContentEditorSettings.ProjectPaths)
                 .ToArray()
         );
     }
+
+    /// <summary>
+    /// Keeps receipt-verified associations for older drafts without writing to projects or backups.
+    /// </summary>
+    /// <param name="links">Newly verified working folders.</param>
+    internal void RememberReleases(ContentEditorLegacyRelease[] links) =>
+        Update(settings =>
+            settings.LegacyReleases = links
+                .Concat(settings.LegacyReleases)
+                .GroupBy(link => link.Folder, ContentEditorSettings.ProjectPaths)
+                .Select(group => group.First())
+                .ToArray()
+        );
+
+    /// <summary>
+    /// Keeps the existing recent-project order when a project changes location.
+    /// </summary>
+    /// <param name="original">The old project path.</param>
+    /// <param name="destination">The new working path.</param>
+    internal void RelocateProject(string original, string destination) =>
+        Update(settings =>
+        {
+            var comparer = ContentEditorSettings.ProjectPaths;
+            settings.ProjectFolders = settings
+                .ProjectFolders.Select(path => comparer.Equals(path, original) ? destination : path)
+                .ToArray();
+            foreach (var link in settings.LegacyReleases)
+                if (comparer.Equals(link.Folder, original))
+                    link.Folder = destination;
+        });
 
     /// <summary>
     /// Removes a deleted working folder from the remembered projects.
@@ -139,16 +163,39 @@ public sealed class ContentEditorSettingsManager
     internal void ForgetProject(string folder)
     {
         string path = Path.GetFullPath(folder);
-        StringComparison comparison =
-            Path.DirectorySeparatorChar == '\\'
-                ? StringComparison.OrdinalIgnoreCase
-                : StringComparison.Ordinal;
         Update(settings =>
+        {
+            var comparer = ContentEditorSettings.ProjectPaths;
             settings.ProjectFolders = settings
-                .ProjectFolders.Where(candidate => !string.Equals(candidate, path, comparison))
-                .ToArray()
-        );
+                .ProjectFolders.Where(candidate => !comparer.Equals(candidate, path))
+                .ToArray();
+            settings.LegacyReleases = settings
+                .LegacyReleases.Where(link => !comparer.Equals(link.Folder, path))
+                .ToArray();
+        });
     }
+}
+
+/// <summary>
+/// Associates an older draft with the package verified for this folder and native identity.
+/// </summary>
+[Serializable]
+internal sealed class ContentEditorLegacyRelease
+{
+    public string Folder;
+    public string PackageID;
+    public string ContentID;
+    public bool IsPack;
+
+    /// <summary>
+    /// Checks the native identity and exact team listing verified for a working folder.
+    /// </summary>
+    /// <param name="id">The native content ID.</param>
+    /// <param name="isPack">Whether the project is a game pack.</param>
+    /// <param name="packageID">The qualified listing name.</param>
+    /// <returns>Whether this draft still matches the previous receipt.</returns>
+    internal bool Matches(string id, bool isPack, string packageID) =>
+        ContentID == id && IsPack == isPack && PackageID == packageID;
 }
 
 /// <summary>
@@ -157,6 +204,11 @@ public sealed class ContentEditorSettingsManager
 [Serializable]
 public sealed class ContentEditorSettings
 {
+    internal static readonly StringComparer ProjectPaths =
+        Path.DirectorySeparatorChar == '\\'
+            ? StringComparer.OrdinalIgnoreCase
+            : StringComparer.Ordinal;
+
     public ContentEditorColorMode ColorMode = ContentEditorColorMode.Dark;
     public bool AdvancedEditing = true;
     public float Zoom = 1;
@@ -165,11 +217,30 @@ public sealed class ContentEditorSettings
     public string ImageImportDirectory;
     public string[] ProjectFolders = Array.Empty<string>();
 
+    [SerializeField]
+    internal ContentEditorLegacyRelease[] LegacyReleases =
+        Array.Empty<ContentEditorLegacyRelease>();
+
+    /// <summary>
+    /// Finds a receipt previously verified for this working folder.
+    /// </summary>
+    /// <param name="folder">The remembered project path.</param>
+    /// <returns>The verified link, when present.</returns>
+    internal ContentEditorLegacyRelease FindRelease(string folder) =>
+        LegacyReleases.FirstOrDefault(link =>
+            ContentEditorSettings.ProjectPaths.Equals(link.Folder, folder)
+        );
+
     /// <summary>
     /// Keeps persisted values within the same limits used by the workbench.
     /// </summary>
     public void Normalize()
     {
+        LegacyReleases = (LegacyReleases ?? Array.Empty<ContentEditorLegacyRelease>())
+            .Where(link =>
+                !string.IsNullOrEmpty(link?.Folder) && !string.IsNullOrEmpty(link.PackageID)
+            )
+            .ToArray();
         ProjectFolders = (ProjectFolders ?? Array.Empty<string>())
             .Where(folder => !string.IsNullOrWhiteSpace(folder))
             .Distinct(StringComparer.Ordinal)

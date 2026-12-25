@@ -70,6 +70,21 @@ internal static class ContentEditorPaths
     }
 
     /// <summary>
+    /// Keeps working projects outside both bundled content and package manager storage.
+    /// </summary>
+    /// <param name="contentRoot">The installed content directory.</param>
+    /// <param name="folder">The existing or proposed working project.</param>
+    internal static void VerifyProjectLocation(string contentRoot, string folder)
+    {
+        VerifyWritableLocation(contentRoot, folder);
+        foreach (string owned in ModPackageStore.GetManagedDirectories(contentRoot))
+            if (Contains(owned, folder))
+                throw new IOException(
+                    "This is an installed package. Choose an editable project folder."
+                );
+    }
+
+    /// <summary>
     /// Verifies that a write stays within the physical working pack and outside installed content.
     /// </summary>
     /// <param name="project">The owner of the write.</param>

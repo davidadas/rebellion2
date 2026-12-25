@@ -13,6 +13,29 @@ namespace Rebellion.Tests.ContentEditor.Publishing
     [TestFixture]
     public sealed class ThunderstorePackageExporterTests : ContentPackEditorTestBase
     {
+        [Test]
+        public async Task WriteArchiveAsync_EditedReleaseVersion_UsesSameVersionInBothManifests()
+        {
+            using var project = CreateLoadableProject();
+            project.SetReleaseVersion("2.3.4");
+            string destination = Path.Combine(contentRoot, "release.zip");
+
+            await ThunderstorePackageExporter.WriteArchiveAsync(
+                project,
+                CreateSettings(project),
+                destination
+            );
+
+            using var archive = ZipFile.OpenRead(destination);
+            using var listing = new StreamReader(archive.GetEntry("manifest.json").Open());
+            using var native = archive.GetEntry("Mods/" + project.ID + "/pack.xml").Open();
+            Assert.That(
+                JsonUtility.FromJson<Manifest>(listing.ReadToEnd()).version_number,
+                Is.EqualTo("2.3.4")
+            );
+            Assert.That(XDocument.Load(native).Root.Element("Version")?.Value, Is.EqualTo("2.3.4"));
+        }
+
         [TestCase("Team-Dependency-1.2.3")]
         [TestCase("team-name-pack-name-1.2.3")]
         public async Task WriteArchiveAsync_PinnedDependencies_ExportsMetadataAndExcludesPrivateDraftsAsync(

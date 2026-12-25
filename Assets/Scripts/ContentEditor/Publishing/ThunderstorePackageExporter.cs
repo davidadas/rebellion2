@@ -154,7 +154,7 @@ internal static class ThunderstorePackageExporter
     /// Defines the field names required by the Thunderstore package manifest.
     /// </summary>
     [Serializable]
-    private sealed class Manifest
+    internal sealed class Manifest
     {
         public string name;
         public string version_number;

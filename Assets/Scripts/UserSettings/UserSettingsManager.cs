@@ -497,7 +497,11 @@ public sealed class UserSettingsManager
                     preferredModOrder: order,
                     appliedModIDs: order,
                     packVersion: version,
-                    preferredModVersions: versions
+                    preferredModVersions: versions,
+                    modProjectFolders: selected.GetModProjectFolders(
+                        definition.ID,
+                        preferenceVersion
+                    )
                 );
                 string missing = order?.FirstOrDefault(id =>
                     !resolver.Mods.Any(mod => mod.ID == id)
@@ -528,7 +532,8 @@ public sealed class UserSettingsManager
                 selection.ID,
                 selection.Mods.Select(mod => mod.ID),
                 selection.Mods.Select(mod => mod.Version),
-                selection.Version
+                selection.Version,
+                modProjectFolders: ContentModDefinition.GetProjectFolders(selection.Mods)
             );
         }
     }
@@ -586,8 +591,10 @@ public sealed class UserSettingsManager
                 );
                 if (
                     !current
-                        .Select(mod => (mod.ID, mod.Version))
-                        .SequenceEqual(original.Select(mod => (mod.ID, mod.Version)))
+                        .Select(mod => (mod.ID, mod.Version, mod.ProjectFolder))
+                        .SequenceEqual(
+                            original.Select(mod => (mod.ID, mod.Version, mod.ProjectFolder))
+                        )
                 )
                     throw new InvalidOperationException(
                         "The enabled mods changed. Reopen Load order to see the current list."
@@ -622,6 +629,7 @@ public sealed class UserSettingsManager
                     settings.Content.DisabledModIDs,
                     requested,
                     appliedModVersions: versions,
+                    modProjectFolders: ContentModDefinition.GetProjectFolders(ordered),
                     packVersion: packVersion
                 );
                 CampaignContentValidator.ValidateCampaigns(candidate);
@@ -634,7 +642,8 @@ public sealed class UserSettingsManager
                     requested,
                     versions,
                     candidate.Definition.Version,
-                    preferredOrder
+                    preferredOrder,
+                    ContentModDefinition.GetProjectFolders(ordered)
                 );
                 return JsonUtility.ToJson(settings, true);
             }
@@ -665,7 +674,8 @@ public sealed class UserSettingsManager
             preferredModOrder: order,
             appliedModIDs: order,
             packVersion: packVersion,
-            preferredModVersions: versions
+            preferredModVersions: versions,
+            modProjectFolders: preferences.GetModProjectFolders(packID, packVersion)
         );
         string missing = order?.FirstOrDefault(id => !resolver.Mods.Any(mod => mod.ID == id));
         if (missing != null)
@@ -692,20 +702,24 @@ public sealed class UserSettingsManager
     {
         var previous = selection.GetModLoadOrder(packID, packVersion)?.ToList();
         IReadOnlyList<string> versions = selection.GetModVersions(packID, packVersion);
+        var projectFolders = selection.GetModProjectFolders(packID, packVersion);
         var removedIDs = removed
             .Where(mod =>
             {
                 if (previous == null)
-                    return true;
+                    return mod.ProjectRoot == null;
                 int index = previous.IndexOf(mod.ID);
                 string version = versions?.ElementAtOrDefault(index);
-                return index >= 0 && (string.IsNullOrEmpty(version) || version == mod.Version);
+                return index >= 0
+                    && mod.MatchesSelection(version, projectFolders.ElementAtOrDefault(index));
             })
             .Select(mod => mod.ID)
             .ToHashSet(StringComparer.Ordinal);
         selection.SetDisabledModsForPack(
             removedIDs,
-            removed.Where(mod => !mod.SupportsAllPacks).Select(mod => mod.ID)
+            removed
+                .Where(mod => !mod.SupportsAllPacks && removedIDs.Contains(mod.ID))
+                .Select(mod => mod.ID)
         );
         if (previous == null || removedIDs.Count == 0)
             return;
@@ -717,7 +731,12 @@ public sealed class UserSettingsManager
             packID,
             remaining.Select(mod => mod.ID),
             versions == null ? null : remaining.Select(mod => mod.Version),
-            packVersion
+            packVersion,
+            modProjectFolders: selection.GetModProjectFolders(
+                packID,
+                packVersion,
+                remaining.Select(mod => mod.ID).ToArray()
+            )
         );
     }
 
@@ -746,7 +765,7 @@ public sealed class UserSettingsManager
             enabled
             && mods.GroupBy(mod => mod.ID)
                 .Any(group =>
-                    group.Select(mod => mod.Version).Distinct(StringComparer.Ordinal).Count() > 1
+                    group.Select(mod => (mod.Version, mod.ProjectFolder)).Distinct().Count() > 1
                 )
         )
             throw new InvalidOperationException(
@@ -766,13 +785,16 @@ public sealed class UserSettingsManager
             previous = legacy.Mods.Select(mod => mod.ID).ToArray();
             priorVersions = legacy.Mods.Select(mod => mod.Version).ToArray();
         }
+        var priorFolders = selection.GetModProjectFolders(packID, packVersion);
         if (!enabled && previous != null && priorVersions?.Count == previous.Count)
             mods = mods.Where(mod =>
             {
                 int index = previous.ToList().IndexOf(mod.ID);
                 return index < 0
-                    || string.IsNullOrEmpty(priorVersions[index])
-                    || priorVersions[index] == mod.Version;
+                    || mod.MatchesSelection(
+                        priorVersions[index],
+                        priorFolders.ElementAtOrDefault(index)
+                    );
             });
         string[] ids = mods.Select(mod => mod.ID).Distinct(StringComparer.Ordinal).ToArray();
         if (enabled && selection.ActivePackID == packID)
@@ -803,12 +825,18 @@ public sealed class UserSettingsManager
             packVersion: packVersion
         );
         Dictionary<string, string> versions = new(StringComparer.Ordinal);
+        var folders = previous
+            .Zip(priorFolders, (id, folder) => (id, folder))
+            .ToDictionary(pair => pair.id, pair => pair.folder, StringComparer.Ordinal);
         if (priorVersions?.Count == previous.Count)
             for (int index = 0; index < previous.Count; index++)
                 versions[previous[index]] = priorVersions[index];
         if (enabled)
             foreach (InstalledModContent mod in mods)
+            {
                 versions[mod.ID] = mod.Version;
+                folders[mod.ID] = mod.ProjectFolder;
+            }
         string[] requestedVersions = requested
             .Select(id =>
                 versions.TryGetValue(id, out string version) && !string.IsNullOrEmpty(version)
@@ -836,6 +864,9 @@ public sealed class UserSettingsManager
             requested,
             requireValidSelection: true,
             appliedModVersions: requestedVersions,
+            modProjectFolders: requested
+                .Select(id => folders.GetValueOrDefault(id) ?? string.Empty)
+                .ToArray(),
             packVersion: packVersion
         );
         string unavailable = requested.FirstOrDefault(id =>
@@ -851,7 +882,8 @@ public sealed class UserSettingsManager
             candidate.FileResolver.Mods.Select(mod => mod.ID),
             candidate.FileResolver.Mods.Select(mod => mod.Version),
             candidate.Definition.Version,
-            preferredOrder
+            preferredOrder,
+            ContentModDefinition.GetProjectFolders(candidate.FileResolver.Mods)
         );
     }
 
@@ -1157,6 +1189,9 @@ public sealed class UserSettingsManager
             )
             && (left.ModVersions ?? Array.Empty<string>()).SequenceEqual(
                 right.ModVersions ?? Array.Empty<string>()
+            )
+            && (left.ModProjectFolders ?? Array.Empty<string>()).SequenceEqual(
+                right.ModProjectFolders ?? Array.Empty<string>()
             );
 
     /// <summary>

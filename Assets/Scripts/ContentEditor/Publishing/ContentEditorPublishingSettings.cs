@@ -61,15 +61,7 @@ internal sealed class ContentEditorPublishingSettings
     /// <param name="version">The native project release version.</param>
     internal void ValidateRelease(string id, string version)
     {
-        if (
-            !Regex.IsMatch(
-                version ?? string.Empty,
-                "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
-            )
-        )
-            throw new ArgumentException(
-                "Set the project version to three numbers, such as 1.2.0, before exporting."
-            );
+        ValidateVersion(version);
         ContentPackageManifest.ValidateID(id);
         if (
             GetDependencies()
@@ -82,6 +74,23 @@ internal sealed class ContentEditorPublishingSettings
         )
             throw new ArgumentException(
                 "A saved dependency is invalid. Remove it and choose the package again."
+            );
+    }
+
+    /// <summary>
+    /// Validates a release number independently of any unfinished listing fields.
+    /// </summary>
+    /// <param name="version">The proposed project version.</param>
+    internal static void ValidateVersion(string version)
+    {
+        if (
+            !Regex.IsMatch(
+                version ?? string.Empty,
+                "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
+            )
+        )
+            throw new ArgumentException(
+                "Set the project version to three numbers, such as 1.2.0, before exporting."
             );
     }
 

@@ -74,6 +74,9 @@ namespace Rebellion.Game
         [PersistableMember(Name = nameof(ModVersions))]
         private string[] _modVersions = Array.Empty<string>();
 
+        [PersistableMember(Name = nameof(ModProjectFolders))]
+        private string[] _modProjectFolders = Array.Empty<string>();
+
         [PersistableMember(Name = nameof(Seed))]
         private int _seed = Guid.NewGuid().GetHashCode();
 
@@ -161,6 +164,16 @@ namespace Rebellion.Game
             set => _modVersions = value;
         }
 
+        /// <summary>
+        /// Identifies working copies alongside exact versions. Older saves contain only installed mods.
+        /// </summary>
+        [PersistableIgnore]
+        public string[] ModProjectFolders
+        {
+            get => _modProjectFolders ?? Array.Empty<string>();
+            set => _modProjectFolders = value;
+        }
+
         [PersistableIgnore]
         public int Seed
         {
@@ -199,6 +212,7 @@ namespace Rebellion.Game
                 ScenarioID = ScenarioID,
                 ModIDs = ModIDs?.ToArray(),
                 ModVersions = ModVersions?.ToArray(),
+                ModProjectFolders = ModProjectFolders.ToArray(),
                 Seed = Seed,
             };
         }

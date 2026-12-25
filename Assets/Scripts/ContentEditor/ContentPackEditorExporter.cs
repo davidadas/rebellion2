@@ -322,16 +322,8 @@ internal static class ContentPackEditorExporter
     /// <param name="snapshot">The staged derived pack whose manifest will be published.</param>
     private static void PinInheritedPacks(ContentPackEditorProject snapshot)
     {
-        snapshot.Definition.InheritedPacks = snapshot
-            .CreateResolver()
-            .PackRootPaths.Skip(1)
-            .Select(root =>
-            {
-                var parent = ContentDefinitionSerializer.Deserialize<ContentPackDefinition>(
-                    Path.Combine(root, "pack.xml")
-                );
-                return new ContentPackDependency { ID = parent.ID, Version = parent.Version };
-            })
+        snapshot.Definition.InheritedPacks = ContentPackLoader
+            .DescribePackRoots(snapshot.CreateResolver().PackRootPaths.Skip(1))
             .ToList();
         ContentDefinitionSerializer.Serialize(
             Path.Combine(snapshot.ProjectRootPath, "pack.xml"),

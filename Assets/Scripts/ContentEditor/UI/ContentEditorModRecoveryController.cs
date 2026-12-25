@@ -42,6 +42,11 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
         string
     > InstallRequested;
     internal event Action<ContentPackDependency, Action, string> ImportRequested;
+    internal event Action<
+        IReadOnlyList<ContentPackDependency>,
+        ThunderstorePackage[],
+        Action
+    > ReviewRequested;
     internal event Action<ModPackageStore.InstallationConflict, Action> ConflictRemovalRequested;
     internal event Action<ModPackageStore.DependencyConflict> DependencyConflictRequested;
 
@@ -117,14 +122,27 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
         bool automatic = false
     )
     {
+        string bundled = store.BundledPackID;
+        var requiredGame = missing.MissingPacks.FirstOrDefault(pack => pack.ID == bundled);
+        if (requiredGame != null)
+        {
+            ShowError(
+                new InvalidOperationException(
+                    $"This project requires the bundled game pack {bundled} {requiredGame.Version}. Install the matching game files and try again."
+                )
+            );
+            return;
+        }
         Run(
             async token =>
             {
-                ReportProgress("Finding required pack", 0);
+                ReportProgress("Finding required packs", 0);
                 catalog = store.GetAvailablePackages().ToArray();
                 if (
-                    FindRecoveryCandidates(missing.PackID, out _).Count == 0
-                    && store.FindPackSources(missing.PackID, missing.RequiredVersion).Count == 0
+                    missing.MissingPacks.Any(pack =>
+                        FindRecoveryCandidates(pack.ID, out _).Count == 0
+                        && store.FindPackSources(pack.ID, pack.Version).Count == 0
+                    )
                 )
                 {
                     try
@@ -144,7 +162,13 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
                     }
                 }
             },
-            succeeded: () => ShowRecovery(missing, continued, automatic)
+            succeeded: () =>
+            {
+                if (missing.MissingPacks.Count > 1)
+                    ReviewRequested?.Invoke(missing.MissingPacks, catalog, continued);
+                else
+                    ShowRecovery(missing, continued, automatic);
+            }
         );
     }
 

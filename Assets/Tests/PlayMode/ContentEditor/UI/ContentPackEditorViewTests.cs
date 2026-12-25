@@ -20,6 +20,39 @@ namespace Rebellion.Tests.ContentEditor.UI
         private const string _officerFinder = "Finder window (officers)";
 
         [UnityTest]
+        public IEnumerator ZoomContent_NewProjectWindowResized_FitsTheFormAndRestoresZoom()
+        {
+            var canvas = (RectTransform)view.transform;
+            var dialog = view.GetComponentInChildren<ContentEditorPackDialogView>(true);
+            dialog.Show();
+            view.ZoomContent(0.5f);
+            var panel = (RectTransform)dialog.transform.Find("Panel");
+            dialog
+                .GetComponentsInChildren<Button>()
+                .Single(button => button.name == "AddOn")
+                .onClick.Invoke();
+            dialog
+                .GetComponentsInChildren<MenuDropdown>()
+                .Single(item => item.name == "ModType")
+                .value = 1;
+            dialog.ShowError("Choose a different folder.");
+            canvas.sizeDelta = new Vector2(900, 640);
+            yield return null;
+
+            Assert.That(
+                panel.rect.height * panel.localScale.y,
+                Is.LessThanOrEqualTo(canvas.rect.height)
+            );
+            Assert.That(
+                panel.rect.width * panel.localScale.x,
+                Is.LessThanOrEqualTo(canvas.rect.width)
+            );
+            canvas.sizeDelta = new Vector2(1800, 1300);
+            yield return null;
+            Assert.That(panel.localScale.x, Is.EqualTo(1.5f).Within(0.001f));
+        }
+
+        [UnityTest]
         public IEnumerator Components_PreviewUsesTheAuthoredSuperlaserAndReportsInvalidSettings()
         {
             RequireGraphics();

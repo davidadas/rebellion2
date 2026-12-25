@@ -1907,21 +1907,9 @@ public static class ContentPackEditorPrefabBuilder
         TextMeshProUGUI title = Label("Title", actions, "Projects", 36);
         Rect(title.rectTransform, 0, 32, 640, 48);
         title.fontStyle = FontStyles.Bold;
-        TextMeshProUGUI explanation = Label(
-            "Description",
-            actions,
-            "Create, edit, test and publish your own content.",
-            16,
-            true
-        );
-        Rect(explanation.rectTransform, 0, 96, 1120, 24);
-        explanation.rectTransform.anchorMax = Vector2.one;
-        explanation.rectTransform.offsetMax = new Vector2(0, -96);
         RectTransform pageActions = ActionRow(actions, 32, 48);
         Button create = Button("NewPack", pageActions, "New project");
         Rect((RectTransform)create.transform, 0, 0, 160, 44);
-        Stretch(create.GetComponentInChildren<TMP_Text>().rectTransform, 8, 0, 36, 0);
-        AddDropdownArrow(create.transform);
         Button open = Button("OpenPack", pageActions, "Open project…");
         Rect((RectTransform)open.transform, 0, 0, 176, 44);
         Assign(view, "projects", BuildProjects(actions));
@@ -1947,8 +1935,54 @@ public static class ContentPackEditorPrefabBuilder
         RectTransform rect = panel.rectTransform;
         rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(0.5f, 0.5f);
         rect.sizeDelta = new Vector2(640, 600);
-        TextMeshProUGUI title = Label("Heading", rect, "New game pack", 24);
+        TextMeshProUGUI title = Label("Heading", rect, "New project", 24);
         Rect(title.rectTransform, 28, 24, 584, 40);
+        RectTransform choices = Layer("ProjectChoices", rect);
+        Rect(choices, 28, 72, 584, 298);
+        Rect(
+            Label("Question", choices, "What do you want to create?", 17).rectTransform,
+            0,
+            0,
+            584,
+            26
+        );
+        Assign(dialog, "panel", rect);
+        Assign(dialog, "choices", choices);
+        Assign(
+            dialog,
+            "campaignButton",
+            ProjectChoice(
+                choices,
+                "Campaign",
+                42,
+                "Campaign or challenge",
+                "Set starting forces, objectives and rules for a separate campaign."
+            )
+        );
+        Assign(
+            dialog,
+            "addOnButton",
+            ProjectChoice(
+                choices,
+                "AddOn",
+                130,
+                "Add-on",
+                "Add ships, adjust balance or replace artwork in an existing game."
+            )
+        );
+        Assign(
+            dialog,
+            "universeButton",
+            ProjectChoice(
+                choices,
+                "Universe",
+                218,
+                "Game universe",
+                "Create your own factions and rules from scratch or build on a game pack."
+            )
+        );
+        Button back = Button("Back", rect, "Back");
+        Assign(dialog, "backButton", back);
         RectTransform identity = Layer("Identity", rect);
         Rect(identity, 0, 0, 640, 220);
         TMP_InputField id = Input("PackID", identity, "my-game-pack");
@@ -1963,7 +1997,12 @@ public static class ContentPackEditorPrefabBuilder
         Rect(typeLabel.rectTransform, 0, 0, 212, 20);
         TMP_Dropdown type = Dropdown("ModType", compatibility);
         Rect((RectTransform)type.transform, 0, 24, 212, 36);
-        TextMeshProUGUI baseLabel = Label("BaseLabel", compatibility, "Base game pack *", 14);
+        TextMeshProUGUI baseLabel = Label(
+            "BaseLabel",
+            compatibility,
+            "Game pack to build on *",
+            14
+        );
         TMP_Dropdown pack = Dropdown("PackChoice", compatibility);
         TextMeshProUGUI previewLabel = Label("PreviewLabel", compatibility, "Preview using", 14);
         Rect(previewLabel.rectTransform, 0, 74, 584, 20);
@@ -1990,14 +2029,14 @@ public static class ContentPackEditorPrefabBuilder
         error.color = new Color32(255, 130, 130, 255);
         BindColor(error, ContentEditorColorRole.Error);
         error.textWrappingMode = TextWrappingModes.Normal;
-        Button confirm = Button("Confirm", rect, "Create game pack");
+        Button confirm = Button("Confirm", rect, "Create project");
         Rect((RectTransform)confirm.transform, 444, 536, 168, 36);
         Button cancel = Button("Cancel", rect, "Cancel");
         Rect((RectTransform)cancel.transform, 322, 536, 110, 36);
         Assign(view, "packDialog", dialog);
-        TextMeshProUGUI nameLabel = Label("NameLabel", identity, "Game pack name *", 14);
+        TextMeshProUGUI nameLabel = Label("NameLabel", identity, "Name *", 14);
         Rect(nameLabel.rectTransform, 28, 78, 584, 20);
-        TextMeshProUGUI idLabel = Label("IDLabel", identity, "Game pack ID *", 14);
+        TextMeshProUGUI idLabel = Label("IDLabel", identity, "ID *", 14);
         Rect(idLabel.rectTransform, 28, 152, 380, 20);
         Rect(Label("VersionLabel", identity, "Version *", 14).rectTransform, 428, 152, 184, 20);
         Assign(dialog, "identity", identity);
@@ -2014,8 +2053,6 @@ public static class ContentPackEditorPrefabBuilder
         Assign(dialog, "newFolderPathText", destination);
         Assign(dialog, "helpText", help);
         Assign(dialog, "heading", title);
-        Assign(dialog, "nameLabel", nameLabel);
-        Assign(dialog, "idLabel", idLabel);
         Assign(dialog, "baseLabel", baseLabel);
         Assign(dialog, "folderBrowseButton", browse);
         Assign(dialog, "packChoiceDropdown", pack);
@@ -2024,6 +2061,36 @@ public static class ContentPackEditorPrefabBuilder
         Assign(dialog, "dialogConfirmButton", confirm);
         Assign(dialog, "dialogCancelButton", cancel);
         overlay.gameObject.SetActive(false);
+    }
+
+    /// <summary>
+    /// Builds a project choice with its explanation inside the clickable area.
+    /// </summary>
+    /// <param name="parent">The project choices panel.</param>
+    /// <param name="name">The control name.</param>
+    /// <param name="top">The top edge within the panel.</param>
+    /// <param name="title">The authoring goal.</param>
+    /// <param name="description">Examples of what the project can change.</param>
+    /// <returns>The button that selects this goal.</returns>
+    private static Button ProjectChoice(
+        Transform parent,
+        string name,
+        int top,
+        string title,
+        string description
+    )
+    {
+        Button button = Button(name, parent, title);
+        Rect((RectTransform)button.transform, 0, top, 584, 76);
+        var caption = button.GetComponentInChildren<TextMeshProUGUI>();
+        caption.fontSize = 18;
+        caption.fontStyle = FontStyles.Bold;
+        caption.alignment = TextAlignmentOptions.MidlineLeft;
+        Rect(caption.rectTransform, 18, 10, 548, 26);
+        var detail = Label("Description", button.transform, description, 15, bindColor: false);
+        BindColor(detail, ContentEditorColorRole.ButtonText);
+        Rect(detail.rectTransform, 18, 39, 548, 24);
+        return button;
     }
 
     /// <summary>
@@ -2294,7 +2361,7 @@ public static class ContentPackEditorPrefabBuilder
     private static ContentEditorDependenciesView BuildDependencies(Transform parent)
     {
         RectTransform root = Layer("Dependencies", parent);
-        Rect(root, 0, 100, 650, 164);
+        Rect(root, 0, 0, 650, 164);
         ContentEditorDependenciesView view =
             root.gameObject.AddComponent<ContentEditorDependenciesView>();
         Rect(Label("Heading", root, "Dependencies (optional)", 15).rectTransform, 0, 6, 440, 28);
@@ -2654,8 +2721,99 @@ public static class ContentPackEditorPrefabBuilder
         BuildFilters(rect, view);
         BuildDetails(background.transform, view);
         BuildModLoadOrder(background.transform, view);
+        BuildPackRecovery(parent, view);
         background.gameObject.SetActive(false);
         return view;
+    }
+
+    /// <summary>
+    /// Authors the shared dependency review above both the project editor and the library.
+    /// </summary>
+    /// <param name="parent">The full editor overlay root.</param>
+    /// <param name="manager">The manager presenting the review.</param>
+    private static void BuildPackRecovery(Transform parent, ContentEditorModManagerView manager)
+    {
+        Image overlay = Surface("PackRecovery", parent, new Color(0, 0, 0, 0.7f));
+        Stretch(overlay.rectTransform);
+        overlay.raycastTarget = true;
+        var review = overlay.gameObject.AddComponent<ContentEditorPackRecoveryView>();
+        Assign(manager, "packRecovery", review);
+        RectTransform panel = Surface(
+            "Panel",
+            overlay.transform,
+            ContentEditorColorRole.Panel
+        ).rectTransform;
+        panel.anchorMin = panel.anchorMax = panel.pivot = new Vector2(0.5f, 0.5f);
+        panel.sizeDelta = new Vector2(820, 580);
+        Assign(review, "panel", panel);
+        var title = Caption(panel, "Heading", "Missing game packs", 24, 18, 760, 36, 26);
+        title.fontStyle = FontStyles.Bold;
+        Assign(review, "heading", title);
+        var help = Caption(
+            panel,
+            "Help",
+            "Review each source or choose a ZIP. Match names suggests releases with the same name and version. All selected packs will be verified before installation.",
+            24,
+            60,
+            772,
+            52,
+            16,
+            ContentEditorColorRole.Muted
+        );
+        help.textWrappingMode = TextWrappingModes.Normal;
+        Caption(panel, "Required", "Required game pack", 24, 120, 234, 25, 15);
+        Caption(panel, "Source", "Package and release", 270, 120, 420, 25, 15);
+        ScrollAreaLayout scroll = Scroll("RequiredPacks", panel, 8, 8);
+        Stretch((RectTransform)scroll.transform, 24, 150, 24, 88);
+        Assign(review, "scroll", scroll);
+        Image row = Surface(
+            "SourceTemplate",
+            scroll.ScrollArea.ContentRoot,
+            ContentEditorColorRole.Input
+        );
+        Rect(row.rectTransform, 0, 0, 742, 58);
+        var item = row.gameObject.AddComponent<ContentEditorPackSourceRowView>();
+        var identity = Caption(row.transform, "Pack", string.Empty, 10, 3, 218, 27, 16);
+        identity.richText = false;
+        identity.overflowMode = TextOverflowModes.Ellipsis;
+        Assign(item, "identity", identity);
+        var version = Caption(
+            row.transform,
+            "Version",
+            string.Empty,
+            10,
+            29,
+            218,
+            24,
+            14,
+            ContentEditorColorRole.Muted
+        );
+        version.richText = false;
+        Assign(item, "version", version);
+        var release = Dropdown("SourceRelease", row.transform);
+        release.captionText.richText = false;
+        release.itemText.richText = false;
+        release.template.anchoredPosition = Vector2.zero;
+        Rect((RectTransform)release.transform, 238, 9, 392, 40);
+        Assign(item, "release", release);
+        var archive = PlainButton("Archive", row.transform, "ZIP…");
+        Rect((RectTransform)archive.transform, 640, 9, 82, 40);
+        Assign(item, "archive", archive);
+        Assign(review, "rowTemplate", item);
+        row.gameObject.SetActive(false);
+        var status = Caption(panel, "Summary", string.Empty, 24, 510, 254, 44, 16);
+        status.richText = false;
+        Assign(review, "status", status);
+        Button match = PlainButton("Match", panel, "Match names");
+        Rect((RectTransform)match.transform, 280, 512, 162, 42);
+        Assign(review, "match", match);
+        Button cancel = PlainButton("Cancel", panel, "Cancel");
+        Rect((RectTransform)cancel.transform, 456, 512, 108, 42);
+        Assign(review, "cancel", cancel);
+        Button install = Button("Install", panel, "Install and continue");
+        Rect((RectTransform)install.transform, 578, 512, 218, 42);
+        Assign(review, "install", install);
+        overlay.gameObject.SetActive(false);
     }
 
     /// <summary>
@@ -3053,8 +3211,7 @@ public static class ContentPackEditorPrefabBuilder
     {
         RectTransform root = Layer("ProjectLists", parent);
         ContentEditorProjectsView view = root.gameObject.AddComponent<ContentEditorProjectsView>();
-        BuildList(view, root, "Local", "Local projects");
-        BuildList(view, root, "Published", "Published packages");
+        BuildProjectList(view, root);
         RectTransform publishedHeader = Layer("PublishedHeader", root);
         Assign(view, "publishedHeader", publishedHeader);
         RectTransform actions = ActionRow(publishedHeader, 0, 36);
@@ -3080,44 +3237,30 @@ public static class ContentPackEditorPrefabBuilder
     }
 
     /// <summary>
-    /// Authors one column and its reusable metadata row.
+    /// Authors the project list, its status lines, and its reusable row.
     /// </summary>
-    /// <param name="view">The paired-list owner.</param>
+    /// <param name="view">The projects page.</param>
     /// <param name="parent">The list workspace.</param>
-    /// <param name="name">The authored column identity.</param>
-    /// <param name="heading">The readable column title.</param>
-    private static void BuildList(
-        ContentEditorProjectsView view,
-        Transform parent,
-        string name,
-        string heading
-    )
+    private static void BuildProjectList(ContentEditorProjectsView view, Transform parent)
     {
-        TMP_Text title = Label(name + "Heading", parent, heading, 20);
-        Assign(view, name == "Local" ? "localHeading" : "publishedHeading", title);
-        TMP_Text status = Label(
-            name + "Status",
-            parent,
-            name == "Local"
-                ? "Projects you create or open appear here."
-                : "Connect Thunderstore to see your team's published packages.",
-            14,
-            true
-        );
-        status.textWrappingMode = TextWrappingModes.Normal;
-        status.richText = false;
-        Assign(view, name == "Local" ? "localStatus" : "publishedStatus", status);
-        ScrollAreaLayout scroll = Scroll(name + "Projects", parent, 8, 8);
-        Assign(view, name == "Local" ? "localScroll" : "publishedScroll", scroll);
+        foreach (string field in new[] { "localStatus", "publishedStatus" })
+        {
+            TMP_Text status = Label(field, parent, string.Empty, 16, true);
+            status.richText = false;
+            status.textWrappingMode = TextWrappingModes.Normal;
+            Assign(view, field, status);
+        }
+        ScrollAreaLayout scroll = Scroll("LocalProjects", parent, 8, 8);
+        Assign(view, "localScroll", scroll);
         Image card = Surface(
-            name + "ProjectTemplate",
+            "ProjectTemplate",
             scroll.ScrollArea.ContentRoot,
             ContentEditorColorRole.Panel
         );
         Rect(card.rectTransform, 0, 0, 544, ContentEditorProjectRowView.Height);
         ContentEditorProjectRowView row =
             card.gameObject.AddComponent<ContentEditorProjectRowView>();
-        foreach ((string, int) entry in new[] { ("title", 17), ("summary", 13), ("detail", 12) })
+        foreach ((string, int) entry in new[] { ("title", 19), ("summary", 15), ("detail", 16) })
         {
             TMP_Text label = Label(
                 entry.Item1,
@@ -3131,10 +3274,10 @@ public static class ContentPackEditorPrefabBuilder
             label.richText = false;
             Assign(row, entry.Item1, label);
         }
-        Assign(row, "primary", Button("OpenProject", card.transform, "Open"));
+        Assign(row, "primary", Button("OpenProject", card.transform, "Edit"));
         Assign(row, "secondary", PlainButton("ProjectAction", card.transform, "Publish…"));
         Assign(row, "extra", PlainButton("ProjectExtraAction", card.transform, string.Empty));
-        Assign(view, name == "Local" ? "localTemplate" : "publishedTemplate", row);
+        Assign(view, "localTemplate", row);
         card.gameObject.SetActive(false);
     }
 
@@ -3159,11 +3302,11 @@ public static class ContentPackEditorPrefabBuilder
             Label("Heading", rect, "Prepare a Thunderstore release", 24).rectTransform,
             28,
             20,
-            900,
+            650,
             38
         );
         TextMeshProUGUI identity = Label("Identity", rect, string.Empty, 15, true);
-        Rect(identity.rectTransform, 28, 60, 950, 24);
+        Rect(identity.rectTransform, 28, 60, 650, 24);
         Assign(view, "_identity", identity);
         string[] names = { "Listing", "Release", "Review" };
         Button[] steps = new Button[names.Length];
@@ -3186,18 +3329,24 @@ public static class ContentPackEditorPrefabBuilder
         fields[2] = Field(listing, "Website", "Website (optional)", 196, 36);
         fields[3] = Field(listing, "Readme", "Readme (Markdown)", 274, 134);
         Transform release = stages[1].transform;
-        fields[5] = Field(release, "Version", "Release version", 0, 36);
-        fields[5].readOnly = true;
-        TextMeshProUGUI versionHelp = Label(
-            "VersionHelp",
-            release,
-            "Uses the version from your project. Edit it in the project properties.",
-            14,
-            true
+        Rect(Label("VersionLabel", rect, "Release version", 15).rectTransform, 726, 8, 286, 24);
+        fields[5] = Input("PublishingVersion", rect, string.Empty);
+        Rect((RectTransform)fields[5].transform, 726, 34, 286, 36);
+        Rect(
+            Label(
+                "VersionHelp",
+                rect,
+                "Save the project to keep this version.",
+                13,
+                true
+            ).rectTransform,
+            726,
+            70,
+            286,
+            22
         );
-        Rect(versionHelp.rectTransform, 0, 64, 650, 28);
         Assign(view, "_dependencies", BuildDependencies(release));
-        fields[4] = Field(release, "Changelog", "Release notes (Markdown)", 282, 126);
+        fields[4] = Field(release, "Changelog", "Release notes (Markdown)", 182, 226);
         string[] fieldNames =
         {
             "_packageName",

@@ -5,6 +5,26 @@ namespace Rebellion.Tests.UserSettings
     [TestFixture]
     public sealed class UserContentSettingsTests
     {
+        [Test]
+        public void GetModProjectFolders_ReorderedAfterReload_KeepsFoldersWithTheirMods()
+        {
+            UserContentSettings settings = new();
+            settings.SetModLoadOrder(
+                "pack",
+                new[] { "a", "b" },
+                new[] { "1.0.0", "1.0.0" },
+                "1.0.0",
+                modProjectFolders: new[] { "work", "" }
+            );
+            var reopened = UnityEngine.JsonUtility.FromJson<UserContentSettings>(
+                UnityEngine.JsonUtility.ToJson(settings)
+            );
+            Assert.That(
+                reopened.GetModProjectFolders("pack", "1.0.0", new[] { "b", "a", "c" }),
+                Is.EqualTo(new[] { "", "work", "" })
+            );
+        }
+
         [TestCase("1.0.7")]
         [TestCase("1.0.8")]
         public void SetActivePack_SwitchAwayAndRoundTrip_RemembersLastSelectedRelease(

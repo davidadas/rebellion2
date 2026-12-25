@@ -14,6 +14,17 @@ public sealed class ContentEditorPackDialogView : MonoBehaviour, ICancelable
 {
     internal const string ModProjectLabel = "Mod";
 
+    private enum ProjectGoal
+    {
+        Choosing,
+        Campaign,
+        AddOn,
+        Universe,
+    }
+
+    [SerializeField]
+    private RectTransform panel;
+
     [SerializeField]
     private TMP_InputField newIDInput;
 
@@ -36,10 +47,19 @@ public sealed class ContentEditorPackDialogView : MonoBehaviour, ICancelable
     private TextMeshProUGUI heading;
 
     [SerializeField]
-    private TextMeshProUGUI nameLabel;
+    private RectTransform choices;
 
     [SerializeField]
-    private TextMeshProUGUI idLabel;
+    private Button campaignButton;
+
+    [SerializeField]
+    private Button addOnButton;
+
+    [SerializeField]
+    private Button universeButton;
+
+    [SerializeField]
+    private Button backButton;
 
     [SerializeField]
     private TextMeshProUGUI baseLabel;
@@ -85,13 +105,18 @@ public sealed class ContentEditorPackDialogView : MonoBehaviour, ICancelable
 
     private readonly List<ContentPackDefinition> packs = new();
     private ContentPackDefinition chosenPack;
-    private string defaultLocation;
+    private ContentPackDefinition universeBase;
+    private string packLocation;
+    private string projectsLocation;
     private string automaticPackID = string.Empty;
+    private float contentZoom = 1;
     private bool bound;
-    private bool createAsMod;
+    private bool allPacksDraft;
+    private ProjectGoal goal;
     private Action<ContentPackDefinition, bool, bool> applyCompatibility;
 
-    internal bool VisualsOnly => createAsMod && modType.value == 1;
+    private bool CreateAsMod => goal == ProjectGoal.AddOn;
+    internal bool VisualsOnly => CreateAsMod && modType.value == 1;
     internal bool AllPacks => VisualsOnly && packChoiceDropdown.value == 0;
 
     public event Action<
@@ -120,15 +145,19 @@ public sealed class ContentEditorPackDialogView : MonoBehaviour, ICancelable
         if (bound)
             return;
         if (
-            newIDInput == null
+            panel == null
+            || newIDInput == null
             || newNameInput == null
             || newVersionInput == null
             || newFolderInput == null
             || newFolderPathText == null
             || helpText == null
             || heading == null
-            || nameLabel == null
-            || idLabel == null
+            || choices == null
+            || campaignButton == null
+            || addOnButton == null
+            || universeButton == null
+            || backButton == null
             || baseLabel == null
             || folderBrowseButton == null
             || identity == null
@@ -146,6 +175,10 @@ public sealed class ContentEditorPackDialogView : MonoBehaviour, ICancelable
             throw new MissingReferenceException(
                 name + " has incomplete new-pack dialog references."
             );
+        campaignButton.onClick.AddListener(ChooseCampaign);
+        addOnButton.onClick.AddListener(ChooseAddOn);
+        universeButton.onClick.AddListener(ChooseUniverse);
+        backButton.onClick.AddListener(ShowChoices);
         newNameInput.onValueChanged.AddListener(UpdatePackName);
         newIDInput.onValueChanged.AddListener(HandleRequiredFieldChanged);
         newVersionInput.onValueChanged.AddListener(HandleRequiredFieldChanged);
@@ -176,6 +209,10 @@ public sealed class ContentEditorPackDialogView : MonoBehaviour, ICancelable
     {
         if (!bound)
             return;
+        campaignButton.onClick.RemoveListener(ChooseCampaign);
+        addOnButton.onClick.RemoveListener(ChooseAddOn);
+        universeButton.onClick.RemoveListener(ChooseUniverse);
+        backButton.onClick.RemoveListener(ShowChoices);
         newNameInput.onValueChanged.RemoveListener(UpdatePackName);
         newIDInput.onValueChanged.RemoveListener(HandleRequiredFieldChanged);
         newVersionInput.onValueChanged.RemoveListener(HandleRequiredFieldChanged);
@@ -192,8 +229,8 @@ public sealed class ContentEditorPackDialogView : MonoBehaviour, ICancelable
     /// Configures the installed inheritance choices and initial working directory.
     /// </summary>
     /// <param name="definitions">The installed pack choices.</param>
-    /// <param name="modsFolder">The default directory for authored packs.</param>
-    public void Initialize(IReadOnlyList<ContentPackDefinition> definitions, string modsFolder)
+    /// <param name="contentRoot">The installed Content directory.</param>
+    public void Initialize(IReadOnlyList<ContentPackDefinition> definitions, string contentRoot)
     {
         BindControls();
         packs.Clear();
@@ -201,34 +238,89 @@ public sealed class ContentEditorPackDialogView : MonoBehaviour, ICancelable
             packs.AddRange(definitions);
         chosenPack =
             packs.Count == 0 ? null : ContentEditorModCatalog.SelectPackRelease(packs, packs[0].ID);
-        defaultLocation = modsFolder;
+        packLocation = ContentFileResolver.ResolveModsRootPath(contentRoot);
+        projectsLocation = ContentFileResolver.ResolveProjectsRootPath(contentRoot);
     }
 
     /// <summary>
-    /// Opens a fresh creation form while retaining the installed base-pack choices.
+    /// Starts a new draft and asks what the author wants to create.
     /// </summary>
-    /// <param name="asMod">Whether to create a stackable mod.</param>
-    public void Show(bool asMod = false)
+    public void Show()
     {
         BindControls();
         applyCompatibility = null;
-        createAsMod = asMod;
-        heading.text = asMod ? "New mod" : "New game pack";
-        nameLabel.text = asMod ? "Name *" : "Game pack name *";
-        idLabel.text = asMod ? "ID *" : "Game pack ID *";
-        ((TMP_Text)newIDInput.placeholder).text = asMod ? "my-mod" : "my-game-pack";
-        dialogConfirmButton.GetComponentInChildren<TMP_Text>(true).text = asMod
-            ? "Create mod"
-            : "Create game pack";
+        goal = ProjectGoal.Choosing;
+        allPacksDraft = false;
+        universeBase = null;
         modType.SetValueWithoutNotify(0);
         automaticPackID = string.Empty;
         newNameInput.SetTextWithoutNotify(string.Empty);
         newIDInput.SetTextWithoutNotify(string.Empty);
-        newFolderInput.SetTextWithoutNotify(defaultLocation);
+        newFolderInput.SetTextWithoutNotify(packLocation);
         newVersionInput.SetTextWithoutNotify("1.0.0");
-        errorNotice.Show(string.Empty);
-        RefreshPackOptions(false);
+        ShowChoices();
         gameObject.SetActive(true);
+    }
+
+    /// <summary>
+    /// Returns to the project choices without discarding the author's draft.
+    /// </summary>
+    private void ShowChoices()
+    {
+        if (CreateAsMod)
+            allPacksDraft = AllPacks;
+        goal = ProjectGoal.Choosing;
+        heading.text = "New project";
+        errorNotice.Show(string.Empty);
+        LayoutContent();
+    }
+
+    /// <summary>
+    /// Keeps campaign-specific rules in a separately selectable game pack.
+    /// </summary>
+    private void ChooseCampaign() =>
+        Choose(ProjectGoal.Campaign, "New campaign or challenge", "Create campaign", "my-campaign");
+
+    /// <summary>
+    /// Enables mod compatibility settings for an add-on.
+    /// </summary>
+    private void ChooseAddOn() =>
+        Choose(ProjectGoal.AddOn, "New add-on", "Create add-on", "my-add-on");
+
+    /// <summary>
+    /// Starts an independent setting with optional inheritance from an installed pack.
+    /// </summary>
+    private void ChooseUniverse() =>
+        Choose(ProjectGoal.Universe, "New game universe", "Create universe", "my-universe");
+
+    /// <summary>
+    /// Applies the selected goal while keeping any custom destination and draft fields.
+    /// </summary>
+    /// <param name="selection">The author's goal.</param>
+    /// <param name="title">The form heading.</param>
+    /// <param name="action">The creation button caption.</param>
+    /// <param name="example">An example project ID.</param>
+    private void Choose(ProjectGoal selection, string title, string action, string example)
+    {
+        goal = selection;
+        heading.text = title;
+        ((TMP_Text)newIDInput.placeholder).text = example;
+        dialogConfirmButton.GetComponentInChildren<TMP_Text>(true).text = action;
+        UpdateDefaultLocation();
+        RefreshPackOptions(VisualsOnly && allPacksDraft);
+    }
+
+    /// <summary>
+    /// Keeps incomplete universes out of the installed game pack list and preserves custom paths.
+    /// </summary>
+    private void UpdateDefaultLocation()
+    {
+        if (newFolderInput.text == packLocation || newFolderInput.text == projectsLocation)
+            newFolderInput.SetTextWithoutNotify(
+                CreateAsMod || (goal == ProjectGoal.Universe && universeBase == null)
+                    ? projectsLocation
+                    : packLocation
+            );
     }
 
     /// <summary>
@@ -243,7 +335,7 @@ public sealed class ContentEditorPackDialogView : MonoBehaviour, ICancelable
     {
         BindControls();
         applyCompatibility = apply;
-        createAsMod = true;
+        goal = ProjectGoal.AddOn;
         chosenPack = ContentEditorModCatalog.SelectPackRelease(
             packs,
             project.Definition.ID,
@@ -277,16 +369,27 @@ public sealed class ContentEditorPackDialogView : MonoBehaviour, ICancelable
         previewPack.AddOptions(names);
         previewPack.SetValueWithoutNotify(selected);
         previewPack.RefreshShownValue();
-        if (VisualsOnly)
+        if (goal == ProjectGoal.Universe)
+        {
+            names.Insert(0, "None");
+            selected = packs.IndexOf(universeBase) + 1;
+        }
+        else if (VisualsOnly)
+        {
             names.Insert(0, "All game packs");
+            selected = allPacks ? 0 : selected + 1;
+        }
         packChoiceDropdown.ClearOptions();
         packChoiceDropdown.AddOptions(names);
-        packChoiceDropdown.SetValueWithoutNotify(allPacks ? 0 : selected + (VisualsOnly ? 1 : 0));
+        packChoiceDropdown.SetValueWithoutNotify(selected);
         packChoiceDropdown.RefreshShownValue();
         UpdateCreateAvailability();
         SetCaptionHelp(
             baseLabel,
-            !createAsMod ? "Choose the game pack this new pack will inherit from."
+            goal == ProjectGoal.Universe
+                    ? "Choose None to start from scratch, or select a game pack to inherit its content."
+                : !CreateAsMod
+                    ? "Choose the pack that supplies the content you leave unchanged. Your edits are saved separately."
                 : VisualsOnly
                     ? "Choose one pack and version, or choose All game packs. An Empire HUD skin only appears in packs that use the Empire theme."
                 : "Players need this game pack and version to use the mod."
@@ -335,71 +438,47 @@ public sealed class ContentEditorPackDialogView : MonoBehaviour, ICancelable
     }
 
     /// <summary>
+    /// Remembers the editor zoom across dialog steps and updates an open panel in place.
+    /// </summary>
+    /// <param name="zoom">The requested workbench scale.</param>
+    internal void SetContentZoom(float zoom)
+    {
+        contentZoom = zoom;
+        if (IsOpen)
+            OnRectTransformDimensionsChange();
+    }
+
+    /// <summary>
+    /// Refits the centered panel while leaving its full-window input blocker unscaled.
+    /// </summary>
+    private void OnRectTransformDimensionsChange()
+    {
+        if (panel != null)
+            UILayout.FitPanel(panel, preferredScale: contentZoom);
+    }
+
+    /// <summary>
     /// Keeps complete destination paths and wrapped errors above the dialog's action row.
     /// </summary>
     private void LayoutContent()
     {
-        RectTransform panel = (RectTransform)dialogError.transform.parent;
         int width = Mathf.RoundToInt(panel.rect.width - 56);
-        bool creating = applyCompatibility == null;
+        bool choosing = goal == ProjectGoal.Choosing;
+        bool creating = !choosing && applyCompatibility == null;
+        choices.gameObject.SetActive(choosing);
+        compatibility.gameObject.SetActive(!choosing);
+        helpText.gameObject.SetActive(!choosing);
+        backButton.gameObject.SetActive(creating);
+        dialogConfirmButton.gameObject.SetActive(!choosing);
         identity.gameObject.SetActive(creating);
         location.gameObject.SetActive(creating);
         newFolderPathText.gameObject.SetActive(creating);
-        typeLabel.gameObject.SetActive(createAsMod);
-        modType.gameObject.SetActive(createAsMod);
-        previewLabel.gameObject.SetActive(AllPacks);
-        previewPack.gameObject.SetActive(AllPacks);
-        baseLabel.text = createAsMod ? "Compatible with" : "Base game pack *";
-        int top = creating ? 226 : 78;
-        int left = createAsMod ? 232 : 0;
-        int height = AllPacks ? 134 : 60;
-        UILayout.SetSourceRect(compatibility, 28, top, width, height);
-        UILayout.SetSourceRect(baseLabel.rectTransform, left, 0, width - left, 20);
-        UILayout.SetSourceRect(
-            (RectTransform)packChoiceDropdown.transform,
-            left,
-            24,
-            width - left,
-            36
-        );
-        top += height + 16;
-        UILayout.SetSourceRect(location, 28, top, width, 60);
-        if (creating)
-            top += 68;
-        helpText.text =
-            !createAsMod
-                ? "Players can select this game pack when starting a game. Edits are saved in its own project folder."
-            : AllPacks
-                ? "The preview pack only supplies examples while you edit. Players can enable this mod separately for each game pack."
-            : VisualsOnly
-                ? "Changes artwork, interface layouts and audio for this pack. Other players do not need the mod."
-            : "Gameplay changes require this game pack and version. All players must use the same mod in multiplayer.";
-        float pathHeight = creating
-            ? Mathf.Max(
-                22,
-                newFolderPathText.GetPreferredValues(newFolderPathText.text, width, 0).y
-            )
-            : 0;
-        float helpHeight = Mathf.Max(24, helpText.GetPreferredValues(helpText.text, width, 0).y);
+        int errorTop = choosing
+            ? UILayout.GetSourceRect(choices).yMax + 8
+            : LayoutForm(width, creating);
         float errorHeight = string.IsNullOrEmpty(dialogError.text)
             ? 0
             : Mathf.Max(48, dialogError.GetPreferredValues(dialogError.text, width, 0).y);
-        UILayout.SetSourceRect(
-            newFolderPathText.rectTransform,
-            28,
-            top,
-            Mathf.RoundToInt(width),
-            Mathf.CeilToInt(pathHeight)
-        );
-        int helpTop = Mathf.CeilToInt(top + pathHeight + 8);
-        UILayout.SetSourceRect(
-            helpText.rectTransform,
-            28,
-            helpTop,
-            Mathf.RoundToInt(width),
-            Mathf.CeilToInt(helpHeight)
-        );
-        int errorTop = Mathf.CeilToInt(helpTop + helpHeight + 6);
         UILayout.SetSourceRect(
             dialogError.rectTransform,
             28,
@@ -417,12 +496,83 @@ public sealed class ContentEditorPackDialogView : MonoBehaviour, ICancelable
         );
         UILayout.SetSourceRect(
             (RectTransform)dialogCancelButton.transform,
-            322,
+            choosing ? 502 : 322,
             buttonTop,
             110,
             36
         );
+        UILayout.SetSourceRect((RectTransform)backButton.transform, 28, buttonTop, 110, 36);
         panel.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, buttonTop + 64);
+        UILayout.FitPanel(panel, preferredScale: contentZoom);
+    }
+
+    /// <summary>
+    /// Positions the details for a new project or an existing mod's compatibility settings.
+    /// </summary>
+    /// <param name="width">The available width inside the panel.</param>
+    /// <param name="creating">Whether to include project identity and destination.</param>
+    /// <returns>The first available position below the form.</returns>
+    private int LayoutForm(int width, bool creating)
+    {
+        typeLabel.gameObject.SetActive(CreateAsMod);
+        modType.gameObject.SetActive(CreateAsMod);
+        previewLabel.gameObject.SetActive(AllPacks);
+        previewPack.gameObject.SetActive(AllPacks);
+        baseLabel.text =
+            goal == ProjectGoal.Universe ? "Base game pack (optional)"
+            : CreateAsMod ? "Compatible with"
+            : "Game pack to build on *";
+        int top = creating ? 226 : 78;
+        int left = CreateAsMod ? 232 : 0;
+        int height = AllPacks ? 134 : 60;
+        UILayout.SetSourceRect(compatibility, 28, top, width, height);
+        UILayout.SetSourceRect(baseLabel.rectTransform, left, 0, width - left, 20);
+        UILayout.SetSourceRect(
+            (RectTransform)packChoiceDropdown.transform,
+            left,
+            24,
+            width - left,
+            36
+        );
+        top += height + 16;
+        UILayout.SetSourceRect(location, 28, top, width, 60);
+        if (creating)
+            top += 68;
+        helpText.text =
+            goal == ProjectGoal.Campaign
+                ? "Your campaign builds on this pack without changing it. Players install both packs and select your campaign under Game pack in Custom Game."
+            : goal == ProjectGoal.Universe && universeBase == null
+                ? "Start from scratch with empty catalogs. Add factions, planets and campaign rules before playing."
+            : goal == ProjectGoal.Universe
+                ? "Your changes go in a separate pack. The selected pack supplies everything else, so players need both installed."
+            : AllPacks
+                ? "The preview pack only supplies examples while you edit. Players can enable this mod separately for each game pack."
+            : VisualsOnly
+                ? "Changes artwork, interface layouts and audio for this pack. Other players do not need the mod."
+            : "Gameplay changes require this game pack and version. All players must use the same mod in multiplayer.";
+        float pathHeight = creating
+            ? Mathf.Max(
+                22,
+                newFolderPathText.GetPreferredValues(newFolderPathText.text, width, 0).y
+            )
+            : 0;
+        float helpHeight = Mathf.Max(24, helpText.GetPreferredValues(helpText.text, width, 0).y);
+        UILayout.SetSourceRect(
+            newFolderPathText.rectTransform,
+            28,
+            top,
+            Mathf.RoundToInt(width),
+            Mathf.CeilToInt(pathHeight)
+        );
+        int helpTop = Mathf.CeilToInt(top + pathHeight + 8);
+        UILayout.SetSourceRect(
+            helpText.rectTransform,
+            28,
+            helpTop,
+            Mathf.RoundToInt(width),
+            Mathf.CeilToInt(helpHeight)
+        );
+        return Mathf.CeilToInt(helpTop + helpHeight + 6);
     }
 
     /// <summary>
@@ -447,7 +597,13 @@ public sealed class ContentEditorPackDialogView : MonoBehaviour, ICancelable
     /// <param name="index">The selected installed-pack index.</param>
     private void SelectBasePack(int index)
     {
-        if (AllPacks)
+        if (goal == ProjectGoal.Universe)
+        {
+            universeBase = index == 0 ? null : packs[index - 1];
+            UpdateDefaultLocation();
+            UpdateCreateAvailability();
+        }
+        else if (AllPacks)
             SelectPreview(previewPack.value);
         else
             SelectPreview(index - (VisualsOnly ? 1 : 0));
@@ -490,7 +646,7 @@ public sealed class ContentEditorPackDialogView : MonoBehaviour, ICancelable
                 + Path.DirectorySeparatorChar
                 + newIDInput.text;
         dialogConfirmButton.interactable =
-            chosenPack != null
+            (goal == ProjectGoal.Universe || chosenPack != null)
             && (
                 applyCompatibility != null
                 || (
@@ -521,7 +677,7 @@ public sealed class ContentEditorPackDialogView : MonoBehaviour, ICancelable
     /// </summary>
     private void Submit()
     {
-        if (!dialogConfirmButton.interactable)
+        if (goal == ProjectGoal.Choosing || !dialogConfirmButton.interactable)
             return;
         errorNotice.Show(string.Empty);
         if (applyCompatibility != null)
@@ -530,12 +686,12 @@ public sealed class ContentEditorPackDialogView : MonoBehaviour, ICancelable
             return;
         }
         CreateRequested?.Invoke(
-            chosenPack,
+            goal == ProjectGoal.Universe ? universeBase : chosenPack,
             newIDInput.text,
             newNameInput.text,
             newVersionInput.text,
             newFolderInput.text,
-            createAsMod
+            CreateAsMod
         );
     }
 }

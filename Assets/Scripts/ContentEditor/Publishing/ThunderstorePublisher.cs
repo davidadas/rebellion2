@@ -152,6 +152,54 @@ internal sealed class ThunderstorePublisher : IDisposable
     }
 
     /// <summary>
+    /// Verifies that the selected team still belongs to the connected account.
+    /// </summary>
+    /// <param name="team">The requested publishing namespace.</param>
+    private void RequireTeam(string team)
+    {
+        if (token == null || !Teams.Contains(team, StringComparer.Ordinal))
+            throw new InvalidOperationException(
+                "Connect a Thunderstore token and choose its publishing team."
+            );
+    }
+
+    /// <summary>
+    /// Checks the exact remote release before the editor validates or packages the project.
+    /// </summary>
+    /// <param name="team">The connected publishing namespace.</param>
+    /// <param name="name">The listing name.</param>
+    /// <param name="version">The proposed release version.</param>
+    /// <param name="cancellationToken">Cancels the lookup.</param>
+    /// <returns>True when the release exists, false only when Thunderstore returns 404.</returns>
+    internal async Task<bool> IsVersionPublishedAsync(
+        string team,
+        string name,
+        string version,
+        CancellationToken cancellationToken
+    )
+    {
+        RequireTeam(team);
+        string packagePath =
+            "package/"
+            + Uri.EscapeDataString(team)
+            + "/"
+            + Uri.EscapeDataString(name)
+            + "/"
+            + Uri.EscapeDataString(version)
+            + "/";
+        PackageVersion existing = await RequestAsync<PackageVersion>(
+            HttpMethod.Get,
+            packagePath,
+            null,
+            token,
+            cancellationToken,
+            true
+        );
+        cancellationToken.ThrowIfCancellationRequested();
+        return existing != null;
+    }
+
+    /// <summary>
     /// Streams a package in server-defined parts, then submits its completed upload once.
     /// </summary>
     /// <param name="archive">The validated package archive.</param>
@@ -170,30 +218,7 @@ internal sealed class ThunderstorePublisher : IDisposable
         CancellationToken cancellationToken
     )
     {
-        if (token == null || !Teams.Contains(team, StringComparer.Ordinal))
-            throw new InvalidOperationException(
-                "Connect a Thunderstore token and choose its publishing team."
-            );
-        string packagePath =
-            "package/"
-            + Uri.EscapeDataString(team)
-            + "/"
-            + Uri.EscapeDataString(name)
-            + "/"
-            + Uri.EscapeDataString(version)
-            + "/";
-        PackageVersion existing = await RequestAsync<PackageVersion>(
-            HttpMethod.Get,
-            packagePath,
-            null,
-            token,
-            cancellationToken,
-            true
-        );
-        if (existing != null)
-            throw new InvalidOperationException(
-                "This version is already published. Increase the project version before publishing again."
-            );
+        RequireTeam(team);
         string uploadID = null;
         bool finished = false;
         bool submitting = false;

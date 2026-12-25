@@ -1,10 +1,12 @@
 using System;
+using System.Collections.Generic;
 
 /// <summary>
 /// Identifies a game-pack release unavailable in the current installation.
 /// </summary>
 public sealed class ContentPackNotFoundException : InvalidOperationException
 {
+    public IReadOnlyList<ContentPackDependency> MissingPacks { get; }
     public string PackID { get; }
     public string RequiredVersion { get; }
     public string DiagnosticDetails { get; }
@@ -28,10 +30,12 @@ public sealed class ContentPackNotFoundException : InvalidOperationException
     /// <param name="packID">The unavailable native game-pack identifier.</param>
     /// <param name="requiredVersion">The required release, or null when none was specified.</param>
     /// <param name="diagnosticDetails">The searched installation and discovered definitions.</param>
+    /// <param name="missingPacks">All known gaps in the same pinned inheritance chain.</param>
     internal ContentPackNotFoundException(
         string packID,
         string requiredVersion,
-        string diagnosticDetails
+        string diagnosticDetails,
+        IReadOnlyList<ContentPackDependency> missingPacks = null
     )
         : base(
             string.IsNullOrEmpty(requiredVersion)
@@ -39,6 +43,12 @@ public sealed class ContentPackNotFoundException : InvalidOperationException
                 : $"Game pack '{packID}' version '{requiredVersion}' couldn't be found in this installation."
         )
     {
+        MissingPacks =
+            missingPacks
+            ?? new[]
+            {
+                new ContentPackDependency { ID = packID, Version = requiredVersion },
+            };
         PackID = packID;
         RequiredVersion = requiredVersion;
         DiagnosticDetails = diagnosticDetails;

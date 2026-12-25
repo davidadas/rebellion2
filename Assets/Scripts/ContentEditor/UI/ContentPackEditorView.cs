@@ -646,7 +646,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         testButton.onClick.AddListener(ShowTestMenu);
         foreach (MenuBarHeadingView heading in menuHeadings)
             heading.Hovered += HoverMenu;
-        newPackButton.onClick.AddListener(ShowNewProjectMenu);
+        newPackButton.onClick.AddListener(ShowNewProjectDialog);
         openPackButton.onClick.AddListener(RequestOpenPack);
         searchInput.onValueChanged.AddListener(HandleSearchChanged);
         clearSearchButton.onClick.AddListener(ClearSearch);
@@ -902,7 +902,11 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <returns>Whether an editor popup consumed the cancellation.</returns>
     public bool TryCancel()
     {
-        if (connection.TryCancel() || selectionDialog.TryCancel())
+        if (
+            modManager.PackRecovery.TryCancel()
+            || connection.TryCancel()
+            || selectionDialog.TryCancel()
+        )
             return true;
         if (
             packDialog.HasOpenChoice
@@ -986,10 +990,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     public void Initialize(IReadOnlyList<ContentPackDefinition> definitions, string contentRootPath)
     {
         InitializeControls();
-        packDialog.Initialize(
-            definitions,
-            ContentFileResolver.ResolveModsRootPath(contentRootPath)
-        );
+        packDialog.Initialize(definitions, contentRootPath);
         if (project == null)
             ClearProject();
     }
@@ -1504,7 +1505,12 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     {
         var commands = new List<ContentEditorMenuCommand>
         {
-            new ContentEditorMenuCommand("New", children: NewProjectCommands()),
+            new ContentEditorMenuCommand(
+                "New project...",
+                ShowNewProjectDialog,
+                shortcut: ShortcutModifier + "+N",
+                isApplicationCommand: true
+            ),
             new ContentEditorMenuCommand(
                 "Open project...",
                 RequestOpenPack,
@@ -1597,49 +1603,14 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         );
 
     /// <summary>
-    /// Opens the project type menu from the Projects button or keyboard shortcut.
+    /// Starts project creation from Projects, File or the keyboard shortcut.
     /// </summary>
-    private void ShowNewProjectMenu()
-    {
-        if (packageOperationActive)
-            return;
-        Button anchor = newPackButton.gameObject.activeInHierarchy ? newPackButton : fileButton;
-        ShowMenu(anchor, NewProjectCommands());
-    }
-
-    /// <summary>
-    /// Supplies the same ordered project types to the File menu and Projects button.
-    /// </summary>
-    /// <returns>The two creation commands.</returns>
-    private ContentEditorMenuCommand[] NewProjectCommands() =>
-        new[]
-        {
-            new ContentEditorMenuCommand(
-                ContentEditorPackDialogView.ModProjectLabel,
-                ShowNewModDialog
-            ),
-            new ContentEditorMenuCommand("Game pack", ShowNewGamePackDialog),
-        };
-
-    /// <summary>
-    /// Opens the creation form for a selectable game pack derived from an installed game pack.
-    /// </summary>
-    public void ShowNewGamePackDialog() => ShowProjectCreationDialog(asMod: false);
-
-    /// <summary>
-    /// Opens the creation form for a stackable mod.
-    /// </summary>
-    private void ShowNewModDialog() => ShowProjectCreationDialog(asMod: true);
-
-    /// <summary>
-    /// Opens the shared project form for the selected publication type.
-    /// </summary>
-    /// <param name="asMod">Whether to create a stackable mod.</param>
-    private void ShowProjectCreationDialog(bool asMod)
+    private void ShowNewProjectDialog()
     {
         if (!TryUseProjects() || !CommitFields())
             return;
-        packDialog.Show(asMod);
+        menu.TryCancel();
+        packDialog.Show();
     }
 
     /// <summary>
@@ -2161,8 +2132,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         SetEditingMode(settings.AdvancedEditing);
         workbenchLayout.SetZoom(settings.Zoom);
         workbenchLayout.SetSplit(settings.Split);
-        modManager.SetContentZoom(workbenchLayout.Zoom);
-        OnRectTransformDimensionsChange();
+        ApplyContentZoom();
     }
 
     /// <summary>
@@ -2212,12 +2182,21 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         );
 
     /// <summary>
+    /// Applies the current workbench zoom to content outside the editing panes.
+    /// </summary>
+    private void ApplyContentZoom()
+    {
+        modManager.SetContentZoom(workbenchLayout.Zoom);
+        packDialog.SetContentZoom(workbenchLayout.Zoom);
+        OnRectTransformDimensionsChange();
+    }
+
+    /// <summary>
     /// Publishes explicit layout edits without treating a window resize as a preference change.
     /// </summary>
     private void HandleWorkbenchChanged()
     {
-        modManager.SetContentZoom(workbenchLayout.Zoom);
-        OnRectTransformDimensionsChange();
+        ApplyContentZoom();
         LayoutChanged?.Invoke(workbenchLayout.Zoom, workbenchLayout.Split);
     }
 
@@ -2471,6 +2450,33 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         );
 
     /// <summary>
+    /// Closes the release form only after Thunderstore confirms the submitted version.
+    /// </summary>
+    /// <param name="message">The confirmed release and any local persistence issue.</param>
+    /// <param name="openPage">Opens the confirmed release page.</param>
+    /// <param name="warnings">The validation warnings available for review.</param>
+    internal void ShowPublishedRelease(
+        string message,
+        Action openPage,
+        IReadOnlyList<string> warnings
+    )
+    {
+        publishing.Hide();
+        RenderStatus(message, false);
+        confirmation.Show(
+            message,
+            "View release",
+            openPage,
+            warnings.Count == 1 ? "1 warning" : $"{warnings.Count} warnings",
+            warnings.Count > 0 ? () => ShowValidationWarning(warnings, 0) : null,
+            title: "Release published",
+            cancelText: "Close",
+            focusCancel: true,
+            plainText: true
+        );
+    }
+
+    /// <summary>
     /// Displays successful validation or export with reviewable, non-blocking warnings.
     /// </summary>
     /// <param name="message">The successful operation's result.</param>
@@ -2604,6 +2610,12 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                 key.Use();
             return handled;
         }
+        if (modManager.PackRecovery.IsOpen)
+            return workbench.interactable
+                && key?.type == EventType.KeyDown
+                && (key.control || key.command)
+                && !key.alt
+                && TryZoom(key);
         if (modManager.IsOpen && workbench.interactable && modManager.HandleKeyboardShortcut(key))
             return true;
         if (artworkWorkspace.gameObject.activeSelf && workbench.interactable)
@@ -2611,13 +2623,17 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                 && artworkWorkspace.HandleKeyboardShortcut(key);
         if (
             !workbench.interactable
-            || packDialog.IsOpen
             || publishing.IsOpen
             || connection.IsOpen
             || selectionDialog.IsOpen
             || confirmation.gameObject.activeSelf
             || imagePreview.gameObject.activeSelf
         )
+            return false;
+        bool shortcut = key?.type == EventType.KeyDown && (key.control || key.command) && !key.alt;
+        if (shortcut && TryZoom(key))
+            return true;
+        if (packDialog.IsOpen)
             return false;
         if (
             key?.type == EventType.KeyDown
@@ -2636,12 +2652,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         }
         if (TryNudgePreview(key))
             return true;
-        if (
-            key == null
-            || key.type != EventType.KeyDown
-            || (!key.control && !key.command)
-            || key.alt
-        )
+        if (!shortcut)
             return false;
         Action action = key.keyCode switch
         {
@@ -2651,27 +2662,35 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             KeyCode.S => () => SaveRequested?.Invoke(),
             KeyCode.V when key.shift && project != null => () => ValidateRequested?.Invoke(),
             KeyCode.O => RequestOpenPack,
-            KeyCode.N => ShowNewProjectMenu,
+            KeyCode.N => ShowNewProjectDialog,
             KeyCode.W => () => CloseRequested?.Invoke(),
-            KeyCode.Equals or KeyCode.Plus or KeyCode.KeypadPlus => () => ZoomContent(0.1f),
-            KeyCode.Minus or KeyCode.KeypadMinus => () => ZoomContent(-0.1f),
-            KeyCode.Alpha0 or KeyCode.Keypad0 => () => ZoomContent(1 - workbenchLayout.Zoom),
             _ => null,
         };
         if (action == null)
             return false;
-        bool applicationCommand =
-            key.keyCode
-            is KeyCode.N
-                or KeyCode.Equals
-                or KeyCode.Plus
-                or KeyCode.KeypadPlus
-                or KeyCode.Minus
-                or KeyCode.KeypadMinus
-                or KeyCode.Alpha0
-                or KeyCode.Keypad0;
-        if (applicationCommand || TryUseProjects())
+        if (key.keyCode == KeyCode.N || TryUseProjects())
             action();
+        key.Use();
+        return true;
+    }
+
+    /// <summary>
+    /// Handles shared zoom shortcuts without dispatching project commands behind a dialog.
+    /// </summary>
+    /// <param name="key">A modified key press routed to the editor.</param>
+    /// <returns>Whether a zoom command consumed the event.</returns>
+    private bool TryZoom(Event key)
+    {
+        float? change = key.keyCode switch
+        {
+            KeyCode.Equals or KeyCode.Plus or KeyCode.KeypadPlus => 0.1f,
+            KeyCode.Minus or KeyCode.KeypadMinus => -0.1f,
+            KeyCode.Alpha0 or KeyCode.Keypad0 => 1 - workbenchLayout.Zoom,
+            _ => null,
+        };
+        if (!change.HasValue)
+            return false;
+        ZoomContent(change.Value);
         key.Use();
         return true;
     }
@@ -4021,6 +4040,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             events == null
             || !workbench.interactable
             || packDialog.IsOpen
+            || modManager.PackRecovery.IsOpen
             || selectionDialog.IsOpen
             || confirmation.gameObject.activeSelf
             || imagePreview.gameObject.activeSelf
@@ -4072,7 +4092,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <summary>
     /// Forwards a completed creation form to the application controller.
     /// </summary>
-    /// <param name="basePack">The selected inheritance source.</param>
+    /// <param name="basePack">The selected inheritance source, or null for an independent game pack.</param>
     /// <param name="packID">The authored pack identifier.</param>
     /// <param name="displayName">The entered display name.</param>
     /// <param name="version">The entered version.</param>
@@ -4461,6 +4481,14 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         if (revision != project?.EditRevision)
             InvalidateInterfaceThumbnails(ContentEditorContentSections.PlanetSectorWindowPageKey);
     }
+
+    /// <summary>
+    /// Displays the selected project's secondary actions.
+    /// </summary>
+    /// <param name="anchor">The selected row's menu button.</param>
+    /// <param name="commands">Actions available on the selected row.</param>
+    internal void ShowProjectMenu(Button anchor, ContentEditorMenuCommand[] commands) =>
+        ShowMenu(anchor, commands);
 
     /// <summary>
     /// Opens an anchored popup through the shared context-menu view.

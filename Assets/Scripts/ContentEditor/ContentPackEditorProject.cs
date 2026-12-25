@@ -307,6 +307,24 @@ public sealed class ContentPackEditorProject : IDisposable
     }
 
     /// <summary>
+    /// Applies the release version to the project's own manifest as one undoable edit.
+    /// </summary>
+    /// <param name="version">The proposed release version.</param>
+    internal void SetReleaseVersion(string version)
+    {
+        if (version == Version)
+            return;
+        ContentEditorPublishingSettings.ValidateVersion(version);
+        var manifest =
+            ModManifest ?? documents.Single(document => document.Address == _packDefinitionAddress);
+        var field = GetCatalogs()
+            .Single(catalog => catalog.Document == manifest)
+            .DocumentRecord.GetFields()
+            .Single(item => item.MemberName == "Version");
+        SetField(field, version);
+    }
+
+    /// <summary>
     /// Applies a field edit together with any manifest link needed for a local rules override.
     /// </summary>
     /// <param name="field">The project-owned field.</param>
@@ -335,7 +353,8 @@ public sealed class ContentPackEditorProject : IDisposable
                 Mod = ModManifest.ReadModDefinition();
             LinkRulesOverride(field.Document);
             if (
-                field
+                (field.Document.Address == _packDefinitionAddress && field.MemberName == "Version")
+                || field
                     .Container?.AncestorsAndSelf()
                     .Any(element =>
                         element.Name == nameof(WindowBackgroundArtwork)
@@ -1491,7 +1510,7 @@ public sealed class ContentPackEditorProject : IDisposable
     }
 
     /// <summary>
-    /// Adds an independent faction and empty unit catalogs without changing scenario membership.
+    /// Adds a faction and its empty catalogs, filling the two starting slots of a new universe.
     /// </summary>
     /// <returns>The new faction's editable gameplay record.</returns>
     public ContentPackEditorRecord AddFaction()
@@ -1529,8 +1548,17 @@ public sealed class ContentPackEditorProject : IDisposable
             folder,
             neutral
         );
+        var initial = GetInitialScenario();
         using (BeginEdit("Add faction"))
         {
+            if (initial != null)
+            {
+                XElement scenario = XElement.Parse(initial.Text);
+                if (Definition.FactionPaths.Count == 0)
+                    scenario.SetElementValue("DefaultPlayerFactionID", id);
+                scenario.Element("PlayableFactionIDs").Add(new XElement("FactionID", id));
+                initial.SetText(scenario.ToString());
+            }
             foreach (var addition in additions)
             {
                 string address = "Pack/" + addition.Key;
@@ -1563,6 +1591,46 @@ public sealed class ContentPackEditorProject : IDisposable
         return GetCatalogs()
             .Single(catalog => catalog.Document.Address == "Pack/" + folder + "/Data/faction.xml")
             .Records.Single();
+    }
+
+    /// <summary>
+    /// Identifies the editor-created starting roster while it still matches the draft.
+    /// The editor-only marker is excluded from published files. Imported campaigns and
+    /// scenarios with hand-authored membership retain their original faction choices.
+    /// </summary>
+    /// <returns>The owned starting scenario while it has an open slot, otherwise null.</returns>
+    private ContentPackEditorDocument GetInitialScenario()
+    {
+        if (
+            Mod != null
+            || !string.IsNullOrEmpty(Definition.BasePackID)
+            || Definition.ScenarioPaths.Count != 1
+            || Definition.FactionPaths.Count >= 2
+        )
+            return null;
+        string marker = Path.Combine(
+            PackRootPath,
+            ContentEditorAssetChange.EditorDirectory,
+            ContentPackEditorStorage.InitialScenarioFile
+        );
+        if (!File.Exists(marker) || XElement.Load(marker).Value != Definition.DefaultScenarioID)
+            return null;
+        var document = Documents.SingleOrDefault(item =>
+            item.Address == "Pack/" + Definition.ScenarioPaths[0]
+        );
+        if (document == null)
+            return null;
+        XElement scenario = XElement.Parse(document.Text);
+        var playable = scenario.Element("PlayableFactionIDs");
+        var factions = GetFactionOptions().Keys.ToArray();
+        return
+            (string)scenario.Element("ID") == Definition.DefaultScenarioID
+            && factions.Length == Definition.FactionPaths.Count
+            && playable != null
+            && playable.Elements("FactionID").Select(item => item.Value).SequenceEqual(factions)
+            && (string)scenario.Element("DefaultPlayerFactionID") == factions.FirstOrDefault()
+            ? document
+            : null;
     }
 
     /// <summary>
