@@ -9,6 +9,13 @@ using Rebellion.SceneGraph;
 /// </summary>
 internal sealed class FleetWindowSession
 {
+    private enum SelectionList
+    {
+        None,
+        Fleets,
+        Details,
+    }
+
     private readonly List<ISceneNode> detailItems = new List<ISceneNode>();
     private readonly HashSet<string> expandedFleetInstanceIds = new HashSet<string>(
         StringComparer.Ordinal
@@ -30,6 +37,7 @@ internal sealed class FleetWindowSession
     private ISceneNode renameTarget;
     private Fleet selectedFleet;
     private int selectedFleetIndexHint = -1;
+    private SelectionList selectionList;
 
     public FleetWindowTab ActiveTab { get; private set; } = FleetWindowTab.CapitalShips;
 
@@ -165,12 +173,7 @@ internal sealed class FleetWindowSession
         }
 
         ClearContext();
-        contextDetailNode = selectedTarget;
-        if (target is Fleet)
-        {
-            contextFleet = selectedFleet;
-            contextFleetListNode = selectedFleet;
-        }
+        selectionList = target is Fleet ? SelectionList.Fleets : SelectionList.Details;
         Reconcile();
         return true;
     }
@@ -373,6 +376,7 @@ internal sealed class FleetWindowSession
         contextFleet = null;
         ContextFleetIndex = -1;
         contextFleetListNode = rowItem;
+        selectionList = SelectionList.Fleets;
         contextDetailNode = null;
         ContextDetailItemIndex = -1;
         int itemIndex = FindNodeIndex(fleetListItems, rowItem);
@@ -564,12 +568,12 @@ internal sealed class FleetWindowSession
     internal List<ISceneNode> GetSelectedItems()
     {
         Reconcile();
-        if (contextDetailNode != null)
-            return GetSelectedDetailItems();
-
-        return contextFleetListNode != null
-            ? GetSelectedFleetListSources()
-            : new List<ISceneNode>();
+        return selectionList switch
+        {
+            SelectionList.Fleets => GetSelectedFleetListSources(),
+            SelectionList.Details => GetSelectedDetailItems(),
+            _ => new List<ISceneNode>(),
+        };
     }
 
     /// <summary>
@@ -707,6 +711,7 @@ internal sealed class FleetWindowSession
         RefreshDetailItems();
         contextFleet = fleets[fleetIndex];
         contextFleetListNode = fleets[fleetIndex];
+        selectionList = SelectionList.Fleets;
         ContextFleetIndex = fleetIndex;
         contextDetailNode = null;
         ContextDetailItemIndex = -1;
@@ -731,6 +736,7 @@ internal sealed class FleetWindowSession
         contextFleet = item as Fleet;
         ContextFleetIndex = FindNodeIndex(fleets, contextFleet);
         contextFleetListNode = item;
+        selectionList = SelectionList.Fleets;
         contextDetailNode = null;
         ContextDetailItemIndex = -1;
         return selectedFleet != null;
@@ -750,6 +756,7 @@ internal sealed class FleetWindowSession
         contextFleetListNode = null;
         ContextFleetIndex = -1;
         contextDetailNode = detailItems[itemIndex];
+        selectionList = SelectionList.Details;
         ContextDetailItemIndex = itemIndex;
         return true;
     }
@@ -953,7 +960,12 @@ internal sealed class FleetWindowSession
     /// </summary>
     private void SelectRequiredFleetListItem()
     {
-        if (selectedFleet == null || selectedFleetListItems.Count != 0)
+        if (selectedFleetListItems.Count != 0)
+            return;
+
+        if (selectionList == SelectionList.Fleets)
+            selectionList = SelectionList.None;
+        if (selectedFleet == null)
             return;
 
         int itemIndex = FindNodeIndex(fleetListItems, selectedFleet);
@@ -1033,7 +1045,12 @@ internal sealed class FleetWindowSession
     /// </summary>
     private void SelectRequiredItems()
     {
-        if (detailItems.Count == 0 || selectedDetailItems.Count != 0)
+        if (selectedDetailItems.Count != 0)
+            return;
+
+        if (selectionList == SelectionList.Details)
+            selectionList = SelectionList.None;
+        if (detailItems.Count == 0)
             return;
 
         selectedDetailItems.Add(0);

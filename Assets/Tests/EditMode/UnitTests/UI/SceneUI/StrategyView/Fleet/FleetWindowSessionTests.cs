@@ -243,6 +243,54 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Fleet
         }
 
         [Test]
+        public void GetSelectedItems_ContextCleared_PreservesSelectedOfficer()
+        {
+            _session.SelectItem(_fleet);
+            _session.SelectTab(FleetWindowTab.Personnel);
+            _session.SelectItem(_officer);
+
+            _session.ClearContext();
+
+            Assert.IsEmpty(_session.GetContextItems());
+            CollectionAssert.AreEqual(new[] { _officer }, _session.GetSelectedItems());
+        }
+
+        [Test]
+        public void GetSelectedItems_LastClickedFleetRemoved_KeepsOtherSelectedFleet()
+        {
+            _session.SelectItem(_fleet);
+            _session.SelectItem(_secondFleet, new SelectionModifierState(true, false));
+            CollectionAssert.AreEqual(new[] { _fleet, _secondFleet }, _session.GetSelectedItems());
+
+            _planet.RemoveChild(_secondFleet);
+
+            CollectionAssert.AreEqual(new[] { _fleet }, _session.GetSelectedItems());
+        }
+
+        [Test]
+        public void GetSelectedItems_OnlySelectedFleetRemoved_IgnoresAutomaticHighlight()
+        {
+            _session.SelectItem(_secondFleet);
+            _planet.RemoveChild(_secondFleet);
+
+            Assert.IsEmpty(_session.GetSelectedItems());
+            Assert.AreSame(_fleet, _session.SelectedFleet);
+        }
+
+        [Test]
+        public void GetSelectedItems_ChangePersonnelTab_DoesNotOrderFirstShip()
+        {
+            _session.SelectTab(FleetWindowTab.Personnel);
+            _session.SelectItem(_officer);
+            CollectionAssert.AreEqual(new[] { _officer }, _session.GetSelectedItems());
+
+            _session.SelectTab(FleetWindowTab.CapitalShips);
+
+            Assert.IsEmpty(_session.GetSelectedItems());
+            Assert.IsNotEmpty(_session.SelectedDetailItems);
+        }
+
+        [Test]
         public void SelectTarget_ContainedStarfighter_SelectsFleetTabAndItem()
         {
             bool selected = _session.SelectTarget(_starfighter, FleetWindowTab.Starfighters);

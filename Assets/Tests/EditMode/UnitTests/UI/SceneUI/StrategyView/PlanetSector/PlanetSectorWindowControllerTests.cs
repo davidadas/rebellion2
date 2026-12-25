@@ -799,17 +799,19 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.PlanetSector
             Assert.IsNull(_controller.GetStatusTarget(view));
         }
 
-        [Test]
-        public void MoveShortcut_SelectedFleetIcon_UsesSelectedFleetWithoutPointer()
+        [TestCase(PointerEventData.InputButton.Left)]
+        [TestCase(PointerEventData.InputButton.Right)]
+        public void MoveShortcut_SelectedFleetIcon_UsesSelectedFleetWithoutPointer(
+            PointerEventData.InputButton button
+        )
         {
             PlanetSectorWindowView view = OpenWindow(out UIWindow window);
             _controller.RenderWindow(view, window);
             PlanetSectorPlanetView planetView =
                 view.GetComponentsInChildren<PlanetSectorPlanetView>(true)
                     .Single(item => item.name == "Planet0");
-            planetView.OnPointerDown(
-                CreateFleetPointerEvent(view, PointerEventData.InputButton.Left)
-            );
+            planetView.OnPointerDown(CreateFleetPointerEvent(view, button));
+            Assert.AreSame(window, _windowManager.LastInteractedWindow);
             var router = new StrategyContextMenuRouter(
                 _rootObject.GetComponentInChildren<StrategyContextMenuPresenter>(true),
                 new ContextMenuController(),

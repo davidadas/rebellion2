@@ -197,6 +197,60 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Defense
             Assert.AreSame(_officer, target.Item);
         }
 
+        [Test]
+        public void MissionShortcut_TwoWindows_UsesOnlyTheLastInteractedSelection()
+        {
+            DefenseWindowView first = OpenSelectionGrid();
+            PressCard(first, 0);
+            UIWindow firstWindow = _windowManager.LastInteractedWindow;
+            var planet = new Planet
+            {
+                InstanceID = "second",
+                OwnerInstanceID = _playerFactionId,
+                IsColonized = true,
+                DisplayName = "Second",
+            };
+            var officer = new Officer
+            {
+                InstanceID = "other",
+                OwnerInstanceID = _playerFactionId,
+                DisplayImagePath = "entity",
+            };
+            planet.AddTestChild(officer);
+            UIWindow secondWindow = _controller.Open(
+                new GalaxyMapPlanet(new GalaxyPlanetSector(), planet, _playerFactionId),
+                10,
+                20,
+                out bool _
+            );
+            PressCard(RenderCards(secondWindow), 0);
+            StrategyContextMenuRouter router = CreateRouter();
+
+            AssertMissionOfficer(officer);
+            firstWindow.RequestFocus();
+            AssertMissionOfficer(_officer);
+            secondWindow.RequestFocus();
+            AssertMissionOfficer(officer);
+            _windowManager.Unregister(secondWindow);
+            AssertMissionOfficer(_officer);
+
+            void AssertMissionOfficer(Officer expected)
+            {
+                Assert.IsTrue(
+                    router.TryExecuteShortcut(
+                        HoverSecondCard(first),
+                        10,
+                        20,
+                        StrategyMenuAction.CreateMission
+                    )
+                );
+                var source = (StrategyWindowTargetingSource)
+                    _targetingController.ActiveRequest.Source;
+                Assert.AreSame(expected, source.Items.Single());
+                _targetingController.Cancel();
+            }
+        }
+
         [TestCase(0, StrategyMenuAction.CreateMission)]
         [TestCase(1, StrategyMenuAction.CreateMission)]
         [TestCase(2, StrategyMenuAction.CreateMission)]
@@ -807,7 +861,17 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Defense
                     }
                 );
             }
-            DefenseWindowView view = OpenWindow(out UIWindow window);
+            return RenderCards(_controller.Open(_planet, 20, 30, out bool _));
+        }
+
+        /// <summary>
+        /// Renders and binds the cards for pointer interactions.
+        /// </summary>
+        /// <param name="window">The open Defense window.</param>
+        /// <returns>The rendered view.</returns>
+        private DefenseWindowView RenderCards(UIWindow window)
+        {
+            _windowManager.TryGetWindowView(window, out DefenseWindowView view);
             UIComponentTestHelper.InvokeLifecycle(view, "Awake");
             _controller.RenderWindow(view, window, true);
             Canvas.ForceUpdateCanvases();

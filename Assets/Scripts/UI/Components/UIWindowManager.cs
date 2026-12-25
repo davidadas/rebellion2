@@ -10,6 +10,7 @@ using UnityEngine.EventSystems;
 public sealed class UIWindowManager : MonoBehaviour, ICancelable
 {
     private readonly List<RaycastResult> raycastResults = new();
+    private readonly List<UIWindow> interactionOrder = new();
     private readonly List<UIWindow> windows = new();
     private UIWindow exclusiveWindow;
     private RectTransform rectTransform;
@@ -74,9 +75,9 @@ public sealed class UIWindowManager : MonoBehaviour, ICancelable
     public UIWindow ActiveWindow { get; private set; }
 
     /// <summary>
-    /// The last window to request focus, including fixed windows that stay behind the active window.
+    /// The most recently used open window. Fixed windows can receive input without changing the stack.
     /// </summary>
-    internal UIWindow LastInteractedWindow { get; private set; }
+    internal UIWindow LastInteractedWindow => interactionOrder.LastOrDefault();
 
     /// <summary>
     /// Restricts movable windows to a source-space desktop rectangle.
@@ -329,8 +330,7 @@ public sealed class UIWindowManager : MonoBehaviour, ICancelable
 
         if (ActiveWindow == window)
             ActiveWindow = GetTopFocusableWindow();
-        if (LastInteractedWindow == window)
-            LastInteractedWindow = ActiveWindow;
+        interactionOrder.Remove(window);
 
         window.SetActiveWindow(false);
         ApplyActiveState();
@@ -360,7 +360,12 @@ public sealed class UIWindowManager : MonoBehaviour, ICancelable
         if (!CanInteractWithWindow(window))
             return false;
 
-        LastInteractedWindow = window;
+        if (LastInteractedWindow != window)
+        {
+            interactionOrder.Remove(window);
+            interactionOrder.Add(window);
+        }
+
         if (!window.CanFocus)
             return false;
         if (ActiveWindow == window)

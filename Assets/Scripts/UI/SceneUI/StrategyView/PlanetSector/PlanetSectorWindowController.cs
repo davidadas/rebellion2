@@ -1177,7 +1177,11 @@ public sealed class PlanetSectorWindowController
         )
             return;
 
-        if (eventData.button == PointerEventData.InputButton.Left)
+        if (
+            eventData.button
+            is PointerEventData.InputButton.Left
+                or PointerEventData.InputButton.Right
+        )
             session.Window.RequestFocus();
         if (
             targetingController.IsTargeting

@@ -253,6 +253,39 @@ namespace Rebellion.Tests.UI.Components
         }
 
         [Test]
+        public void Unregister_NestedDialogs_RestoresFixedWindowWithoutChangingFocus()
+        {
+            UIWindowManager manager = CreateWindowManager();
+            UIWindow active = CreateWindow(manager, 1, modal: false, canFocus: true);
+            UIWindow sector = CreateWindow(manager, 2, modal: false, canFocus: false);
+            sector.RequestFocus();
+            UIWindow dialog = CreateWindow(manager, 3, modal: true, canFocus: true);
+            UIWindow prompt = CreateWindow(manager, 4, modal: true, canFocus: true);
+
+            manager.Unregister(prompt);
+            Assert.AreSame(dialog, manager.LastInteractedWindow);
+            manager.Unregister(dialog);
+
+            Assert.AreSame(sector, manager.LastInteractedWindow);
+            Assert.AreSame(active, manager.ActiveWindow);
+        }
+
+        [Test]
+        public void Unregister_PreviousWindowClosedWhileBlocked_SkipsClosedWindow()
+        {
+            UIWindowManager manager = CreateWindowManager();
+            UIWindow active = CreateWindow(manager, 1, modal: false, canFocus: true);
+            UIWindow sector = CreateWindow(manager, 2, modal: false, canFocus: false);
+            sector.RequestFocus();
+            UIWindow dialog = CreateWindow(manager, 3, modal: true, canFocus: true);
+
+            manager.Unregister(sector);
+            manager.Unregister(dialog);
+
+            Assert.AreSame(active, manager.LastInteractedWindow);
+        }
+
+        [Test]
         public void RequestFocus_BlockedByModal_KeepsModalAsLastInteraction()
         {
             UIWindowManager windowManager = CreateWindowManager();
