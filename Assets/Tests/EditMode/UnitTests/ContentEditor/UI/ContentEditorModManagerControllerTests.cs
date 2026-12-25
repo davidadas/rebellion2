@@ -390,7 +390,9 @@ namespace Rebellion.Tests.ContentEditor.UI
             ScriptedClient transport = new();
             ModPackageStore store = new(root, transport);
             CacheDuplicateRelease(store);
-            var dependent = store.Catalog.Read().Single();
+            var dependent = ThunderstoreClient
+                .ParseCatalog(File.ReadAllText(store.Catalog.CachePath))
+                .Single();
             dependent.Latest.dependencies = new[] { "Fixture-Needed-1.0.0" };
             string dependentArchive = GetCachedArchivePath(store, "Fixture-Duplicate", "1.0.0");
             using (var zip = ZipFile.Open(dependentArchive, ZipArchiveMode.Update))
@@ -404,18 +406,15 @@ namespace Rebellion.Tests.ContentEditor.UI
             dependent.Latest.file_size = new FileInfo(dependentArchive).Length;
             var needed = CacheNativePack(store, "Needed", "needed", "2.0.0");
             transport.Packages = new[] { dependent, needed };
-            File.WriteAllText(
-                store.Catalog.CachePath,
-                "["
-                    + string.Join(",", transport.Packages.Select(UnityEngine.JsonUtility.ToJson))
-                    + "]"
-            );
+            WriteCatalog(store, transport.Packages);
             var open = OpenCachedBrowse(root, store, cacheRelease: false);
             while (open.MoveNext())
                 await Task.Yield();
-            transport.FailCatalogAfter = catalogFails ? 1 : int.MaxValue;
+            int before = transport.CatalogRequests;
+            transport.FailCatalog = catalogFails;
             ClickInstall();
             await WaitForIdleAsync();
+            Assert.That(transport.CatalogRequests - before, Is.EqualTo(1));
             ClickDialog("Find required package");
             view.ModManager.SelectPackage("Fixture-Needed");
             view.ModManager.GetComponentsInChildren<Button>()
@@ -432,7 +431,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 controller.Cancel();
             var exact = CacheNativePack(store, "Needed", "needed", "1.0.0");
             needed.versions = new[] { needed.Latest, exact.Latest };
-            transport.FailCatalogAfter = int.MaxValue;
+            transport.FailCatalog = false;
             transport.Packages = new[] { dependent, needed };
             view.ModManager.GetComponentsInChildren<Button>()
                 .Single(button => button.name == "refreshButton")
@@ -1832,13 +1831,16 @@ namespace Rebellion.Tests.ContentEditor.UI
             );
         }
 
-        [TestCase(true)]
-        [TestCase(false)]
+        [TestCase(true, false)]
+        [TestCase(false, false)]
+        [TestCase(true, true)]
+        [TestCase(false, true)]
         public async Task RecoverMissingPack_BundleCoversUnavailableSource_ResumesOnceAsync(
-            bool bundleFirst
+            bool bundleFirst,
+            bool corruptDownload
         )
         {
-            var (store, client) = await OpenBundleRecoveryAsync("1.0.0");
+            var (store, client) = await OpenBundleRecoveryAsync("1.0.0", corruptDownload);
             var missing = MissingPair("1.0.0");
             if (!bundleFirst)
                 missing = new ContentPackNotFoundException(
@@ -1859,10 +1861,13 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(client.Downloads, Has.Count.EqualTo(bundleFirst ? 0 : 1));
         }
 
-        [Test]
-        public async Task RecoverMissingPack_BundleHasWrongVersion_RetriesWithoutPartialInstallationAsync()
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task RecoverMissingPack_BundleHasWrongVersion_RetriesWithoutPartialInstallationAsync(
+            bool corruptDownload
+        )
         {
-            var (store, _) = await OpenBundleRecoveryAsync("2.0.0");
+            var (store, _) = await OpenBundleRecoveryAsync("2.0.0", corruptDownload);
             int resumed = 0;
             controller.RecoverMissingPack(MissingPair("1.0.0"), () => resumed++);
             await WaitForIdleAsync();
@@ -1935,12 +1940,14 @@ namespace Rebellion.Tests.ContentEditor.UI
             controller.Cancel();
             while (controller.IsBusy)
                 yield return null;
+            int before = client.CatalogRequests;
             view.ModManager.SelectPackage(parent.full_name);
             view.ModManager.GetComponentsInChildren<Button>()
                 .Single(b => b.name == "installButton")
                 .onClick.Invoke();
             while (controller.IsBusy)
                 yield return null;
+            Assert.That(client.CatalogRequests - before, Is.EqualTo(1));
             RecoveryAction().onClick.Invoke();
             var buttons = view
                 .ModManager.PackRecovery.GetComponentsInChildren<Button>()
@@ -3016,14 +3023,21 @@ namespace Rebellion.Tests.ContentEditor.UI
         /// Caches a bundle and makes the separate source for its second pack fail on the first download.
         /// </summary>
         /// <param name="secondVersion">The version of the second pack inside the bundle.</param>
+        /// <param name="corruptDownload">Whether the first request returns an unreadable ZIP.</param>
         /// <returns>The isolated store and its scripted transport.</returns>
         private async Task<(ModPackageStore Store, ScriptedClient Client)> OpenBundleRecoveryAsync(
-            string secondVersion
+            string secondVersion,
+            bool corruptDownload
         )
         {
             string root = Path.Combine(folder, "bundle", "Content");
             TestPackFixture.Install(root);
-            var client = new ScriptedClient { FailuresRemaining = 1, FailCatalog = true };
+            var client = new ScriptedClient
+            {
+                FailuresRemaining = 1,
+                FailCatalog = true,
+                Failure = corruptDownload ? "corrupt" : "download",
+            };
             var store = new ModPackageStore(root, client);
             var first = CacheNativePack(store, "First", "First", "1.0.0");
             var second = CacheNativePack(store, "Second", "Second", "1.0.0");
@@ -3121,7 +3135,6 @@ namespace Rebellion.Tests.ContentEditor.UI
             public string Failure = "download";
             public int FailuresRemaining;
             public bool FailCatalog;
-            public int FailCatalogAfter = int.MaxValue;
             public int CatalogRequests;
             public readonly List<string> Downloads = new();
             public TaskCompletionSource<bool> WaitForRelease;
@@ -3140,7 +3153,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 cancellationToken.ThrowIfCancellationRequested();
                 if (WaitForCatalog != null)
                     await WaitForCatalog.Task;
-                if (FailCatalog || CatalogRequests > FailCatalogAfter)
+                if (FailCatalog)
                     throw new IOException("The catalog could not be downloaded.");
                 return (
                     Packages,
@@ -3187,6 +3200,12 @@ namespace Rebellion.Tests.ContentEditor.UI
                     await WaitForRelease.Task;
                 cancellationToken.ThrowIfCancellationRequested();
                 if (FailuresRemaining-- > 0)
+                {
+                    if (Failure == "corrupt")
+                    {
+                        File.WriteAllBytes(destination, new byte[Archive.Length]);
+                        return;
+                    }
                     throw Failure switch
                     {
                         "permissions" => new UnauthorizedAccessException(
@@ -3197,6 +3216,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                         ),
                         _ => new IOException("The download connection was interrupted."),
                     };
+                }
                 File.WriteAllBytes(destination, Archive);
                 progress?.Invoke(1);
             }

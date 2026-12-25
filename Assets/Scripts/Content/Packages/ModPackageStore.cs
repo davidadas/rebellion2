@@ -761,8 +761,11 @@ public sealed partial class ModPackageStore
                                     cancellationToken
                                 );
                             }
-                            catch (IOException error)
-                                when (!explicitInstall && request.RequiredPack != null)
+                            catch (Exception error)
+                                when (!explicitInstall
+                                    && request.RequiredPack != null
+                                    && (error is IOException || IsInvalidArchive(error))
+                                )
                             {
                                 cancellationToken.ThrowIfCancellationRequested();
                                 // Another verified bundle may supply this pack. Never accept a partial chain.
@@ -938,6 +941,19 @@ public sealed partial class ModPackageStore
         );
 
     /// <summary>
+    /// Identifies archive, manifest and content parsing failures for cached and downloaded releases.
+    /// </summary>
+    /// <param name="error">The exception raised while preparing the release.</param>
+    /// <returns>Whether the archive failed validation or decoding.</returns>
+    private static bool IsInvalidArchive(Exception error) =>
+        error
+            is InvalidDataException
+                or System.Xml.XmlException
+                or EndOfStreamException
+                or InvalidOperationException
+                or ArgumentException;
+
+    /// <summary>
     /// Creates a separate editable folder from a single published project. The installed release
     /// and registry stay unchanged. The editor prepares listing data before the folder becomes visible.
     /// </summary>
@@ -1020,14 +1036,7 @@ public sealed partial class ModPackageStore
                 progress?.Invoke("Preparing " + package.name, 0);
                 return await PrepareAsync(archive, staging, package, version, cancellationToken);
             }
-            catch (Exception exception)
-                when (exception
-                        is InvalidDataException
-                            or System.Xml.XmlException
-                            or EndOfStreamException
-                            or InvalidOperationException
-                            or ArgumentException
-                )
+            catch (Exception exception) when (IsInvalidArchive(exception))
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 File.Delete(archive);

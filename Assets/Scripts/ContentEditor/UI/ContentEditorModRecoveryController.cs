@@ -429,15 +429,19 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
     /// </summary>
     /// <param name="missing">The unavailable distribution release.</param>
     /// <param name="continued">The original action to resume after a verified installation.</param>
+    /// <param name="refreshIfMissing">Whether this operation still needs to check the online catalog.</param>
     internal void RecoverMissingPackage(
         ModPackageStore.DependencyUnavailable missing,
-        Action continued
+        Action continued,
+        bool refreshIfMissing = true
     )
     {
         Run(
             async token =>
             {
                 catalog = store.GetAvailablePackages().ToArray();
+                if (!refreshIfMissing)
+                    return;
                 var available = catalog
                     .SelectMany(package =>
                         package.versions.Select(version =>
@@ -730,7 +734,8 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
             else if (ContentPackNotFoundException.FromException(failure) is { } missing)
                 RecoverMissingPack(missing, retry);
             else if (failure is ModPackageStore.DependencyUnavailable unavailable)
-                RecoverMissingPackage(unavailable, retry);
+                // InstallWithCatalogRefreshAsync already attempted the refresh, even when offline.
+                RecoverMissingPackage(unavailable, retry, refreshIfMissing: false);
             else if (failure is ModPackageStore.ContentInUse && releaseProject != null)
                 ShowError(
                     failure,
