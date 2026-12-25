@@ -65,16 +65,16 @@ public sealed class ContentEditorPackSourceRowView : MonoBehaviour
         pick = choose;
         change.gameObject.SetActive(false);
         identity.text = source.Label;
-        version.text =
-            source.Rejected ? "Source failed verification. Choose another source."
-            : source.PackageReference != null
-                ? source.Matches.Length > 0 ? "Use this exact release or choose its ZIP."
-                    : "Choose the ZIP for this exact package release."
-            : source.Selected ? "Choose a different release or local ZIP."
-            : source.Matches.Length > 1
-                ? $"{source.Matches.Length} packages match this name and version."
-            : "No exact match. Choose another release or a local ZIP.";
         choices = source.Matches.Length == 0 ? options : source.Matches.Union(options).ToArray();
+        archive.onClick.AddListener(Browse);
+        gameObject.SetActive(true);
+        release.gameObject.SetActive(choices.Length > 0);
+        if (choices.Length == 0)
+        {
+            UILayout.SetSourceRect((RectTransform)archive.transform, 16, 59, 148, 40);
+            RefreshSource();
+            return;
+        }
         release.ClearOptions();
         release.AddOptions(
             choices
@@ -90,13 +90,8 @@ public sealed class ContentEditorPackSourceRowView : MonoBehaviour
                     && o.Release.version_number == source.Release?.version_number
             ) + 1;
         release.SetValueWithoutNotify(selected);
-        release.interactable = choices.Length > 0;
-        if (source.Archive != null)
-            SelectArchive(source.Archive);
-        release.RefreshShownValue();
+        RefreshSource();
         release.onValueChanged.AddListener(Select);
-        archive.onClick.AddListener(Browse);
-        gameObject.SetActive(true);
     }
 
     /// <summary>
@@ -109,11 +104,45 @@ public sealed class ContentEditorPackSourceRowView : MonoBehaviour
         source.Archive = path;
         source.Package = null;
         source.Release = null;
-        if (release.options.Count == choices.Length + 1)
-            release.options.Add(new TMP_Dropdown.OptionData());
-        release.options[^1].text = Path.GetFileName(path);
-        release.SetValueWithoutNotify(release.options.Count - 1);
+        RefreshSource();
+        changed();
+    }
+
+    /// <summary>
+    /// Updates the source guidance and shows the current filename after a choice or a retry.
+    /// </summary>
+    private void RefreshSource()
+    {
+        if (choices.Length == 0)
+        {
+            archive.GetComponentInChildren<TMP_Text>().text =
+                source.Archive == null ? "Choose ZIP…" : "Change ZIP…";
+            version.text =
+                source.Rejected ? "Source failed verification. Choose another ZIP."
+                : source.Archive != null ? Path.GetFileName(source.Archive)
+                : source.PackageReference != null ? "Choose the ZIP for this exact package release."
+                : "Choose a ZIP containing this game pack.";
+            return;
+        }
+
+        if (source.Archive != null)
+        {
+            if (release.options.Count == choices.Length + 1)
+                release.options.Add(new TMP_Dropdown.OptionData());
+            release.options[^1].text = Path.GetFileName(source.Archive);
+            release.SetValueWithoutNotify(release.options.Count - 1);
+        }
+        else if (release.options.Count > choices.Length + 1)
+            release.options.RemoveAt(choices.Length + 1);
         release.RefreshShownValue();
+        version.text =
+            source.Rejected ? "Source failed verification. Choose another source."
+            : source.Selected ? "The editor will verify this source before installation."
+            : source.PackageReference != null ? "Use this exact release or choose its ZIP."
+            : source.Matches.Length > 1
+                ? $"{source.Matches.Length} packages match this name and version."
+            : source.Matches.Length == 1 ? "Choose a release or a local ZIP."
+            : "No exact match. Choose another release or a local ZIP.";
     }
 
     /// <summary>
@@ -126,9 +155,8 @@ public sealed class ContentEditorPackSourceRowView : MonoBehaviour
             return;
         source.Rejected = false;
         source.Archive = null;
-        if (release.options.Count > choices.Length + 1)
-            release.options.RemoveAt(choices.Length + 1);
         (source.Package, source.Release) = index == 0 ? default : choices[index - 1];
+        RefreshSource();
         changed();
     }
 

@@ -307,6 +307,7 @@ public sealed class ContentEditorPackRecoveryView : MonoBehaviour, ICancelable
     /// </summary>
     private void RefreshSelection()
     {
+        status.text = string.Empty;
         int count = sources.Count(s => s.Selected);
         install.interactable = editing.All(s => s.Selected);
         partial.gameObject.SetActive(
@@ -326,10 +327,7 @@ public sealed class ContentEditorPackRecoveryView : MonoBehaviour, ICancelable
         {
             string path = await chooseArchive();
             if (this != null && original == editing && !string.IsNullOrEmpty(path))
-            {
                 row.SelectArchive(path);
-                RefreshSelection();
-            }
         }
         catch (Exception error)
         {

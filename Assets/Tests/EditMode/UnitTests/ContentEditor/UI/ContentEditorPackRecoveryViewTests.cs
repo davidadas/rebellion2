@@ -65,6 +65,56 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
+        public void Show_UnavailablePackage_OffersOnlyZipSelection()
+        {
+            var review = view.ModManager.PackRecovery;
+            var source = new ContentEditorPackRecoveryView.Source
+            {
+                PackageReference = "Team-Fleet-1.0.0",
+            };
+            review.Show(
+                new[] { source },
+                new[] { Package("Other") },
+                () => Task.FromResult("Fleet.zip"),
+                null
+            );
+            Click("Install");
+
+            Assert.That(review.GetComponentsInChildren<TMP_Dropdown>(), Is.Empty);
+            Click("Archive");
+            Assert.That(
+                review.GetComponentsInChildren<TMP_Text>().Select(text => text.text),
+                Does.Contain("Fleet.zip").And.Contain("Change ZIP…")
+            );
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void Show_RejectedSourceReplaced_ClearsVerificationWarning(bool useArchive)
+        {
+            var review = view.ModManager.PackRecovery;
+            var source = Source("Fleet");
+            source.Reject();
+            review.Show(
+                new[] { source },
+                new[] { Package("Fleet") },
+                () => Task.FromResult("Fleet.zip"),
+                null
+            );
+            var message = review
+                .GetComponentsInChildren<TMP_Text>()
+                .Single(text => text.name == "Version");
+            Assert.That(message.text, Does.Contain("failed verification"));
+
+            if (useArchive)
+                Click("Archive");
+            else
+                review.GetComponentInChildren<TMP_Dropdown>().value = 1;
+
+            Assert.That(message.text, Does.Not.Contain("failed verification"));
+        }
+
+        [Test]
         public void Show_TwoUnresolvedPacks_OffersOnlyAmbiguousAndMissingSources()
         {
             var catalog = Enumerable
