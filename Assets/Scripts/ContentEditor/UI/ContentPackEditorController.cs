@@ -29,7 +29,6 @@ public sealed class ContentPackEditorController : MonoBehaviour
     private ModPackageStore packageStore;
     private readonly ThunderstoreClient thunderstore = new();
     private ThunderstorePublisher publisher;
-    private string publishedPackageUrl;
     private ContentAssets assets;
     private ContentAssets applicationAssets;
     private bool quitApproved;
@@ -3014,8 +3013,6 @@ public sealed class ContentPackEditorController : MonoBehaviour
             view.Publishing.Show(project, settings);
             view.Publishing.Dependencies.SetCatalog(packageStore.Catalog.Read());
             view.Publishing.RenderConnection(publisher.Teams);
-            publishedPackageUrl = null;
-            view.Publishing.SetPackagePageAvailable(false);
             RenderPublishingIcon(settings.IconPath);
         });
     }
@@ -3094,10 +3091,11 @@ public sealed class ContentPackEditorController : MonoBehaviour
     }
 
     /// <summary>
-    /// Opens the Rebellion 2 community page without uploading or changing any remote package.
+    /// Opens the release page or the community listing.
     /// </summary>
-    private void OpenThunderstore() =>
-        Application.OpenURL(publishedPackageUrl ?? ThunderstoreClient.CommunityUrl);
+    /// <param name="url">The current submission's URL, when available.</param>
+    private void OpenThunderstore(string url) =>
+        Application.OpenURL(url ?? ThunderstoreClient.CommunityUrl);
 
     /// <summary>
     /// Retains the listing draft and applies the proposed version to the open project.
@@ -3335,8 +3333,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
                 ContentEditorPublishingSettings settings = view.Publishing.ReadSettings();
                 string version = view.Publishing.ReleaseVersion;
                 settings.Validate(project.ID, version);
-                publishedPackageUrl = null;
-                view.Publishing.SetPackagePageAvailable(false);
+                view.Publishing.SetPackagePage(null);
                 view.Publishing.ShowStatus("Checking release version…");
                 bool published = await publisher.IsVersionPublishedAsync(
                     settings.TeamName,
@@ -3368,12 +3365,13 @@ public sealed class ContentPackEditorController : MonoBehaviour
                             ReportValidationProgress,
                             cancellationToken
                         );
-                    publishedPackageUrl = ThunderstorePublisher.GetPackageUrl(
-                        settings.TeamName,
-                        settings.PackageName,
-                        version
+                    view.Publishing.SetPackagePage(
+                        ThunderstorePublisher.GetPackageUrl(
+                            settings.TeamName,
+                            settings.PackageName,
+                            version
+                        )
                     );
-                    view.Publishing.SetPackagePageAvailable(true);
                     Progress<float> progress = new Progress<float>(value =>
                     {
                         if (this != null)
@@ -3394,7 +3392,6 @@ public sealed class ContentPackEditorController : MonoBehaviour
                     );
                     if (this != null)
                     {
-                        publishedPackageUrl = url;
                         string message =
                             $"Published {settings.TeamName}/{settings.PackageName} v{version}.";
                         try

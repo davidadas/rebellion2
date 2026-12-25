@@ -2188,6 +2188,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     {
         modManager.SetContentZoom(workbenchLayout.Zoom);
         packDialog.SetContentZoom(workbenchLayout.Zoom);
+        publishing.SetContentZoom(workbenchLayout.Zoom);
         OnRectTransformDimensionsChange();
     }
 
@@ -2623,7 +2624,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                 && artworkWorkspace.HandleKeyboardShortcut(key);
         if (
             !workbench.interactable
-            || publishing.IsOpen
+            || (publishing.IsOpen && publishing.ImageCrop.IsOpen)
             || connection.IsOpen
             || selectionDialog.IsOpen
             || confirmation.gameObject.activeSelf
@@ -2633,7 +2634,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         bool shortcut = key?.type == EventType.KeyDown && (key.control || key.command) && !key.alt;
         if (shortcut && TryZoom(key))
             return true;
-        if (packDialog.IsOpen)
+        if (packDialog.IsOpen || publishing.IsOpen)
             return false;
         if (
             key?.type == EventType.KeyDown

@@ -265,7 +265,7 @@ public sealed partial class ModPackageStore
     }
 
     /// <summary>
-    /// Locates one displaced loose mod without changing any files.
+    /// Locates one displaced working project without changing any files.
     /// </summary>
     /// <param name="folder">The editor's original working path.</param>
     /// <param name="destination">The vacant destination when a backup is found.</param>
@@ -311,13 +311,12 @@ public sealed partial class ModPackageStore
         string source = matches[0];
         EnsureNoLinks(source);
         EnsureNoLinks(ContentPackageManifest.Find(source));
-        if (ReadContent(source).IsPack)
-            return null;
+        ReadContent(source);
         return source;
     }
 
     /// <summary>
-    /// Recovers a missing remembered loose mod only when one removal transaction matches.
+    /// Recovers a missing working project only when one removal transaction matches.
     /// Staging preserves the recovery copy and prevents partial projects from appearing.
     /// </summary>
     /// <param name="folder">The original working folder remembered by the editor.</param>

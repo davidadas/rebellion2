@@ -90,6 +90,11 @@ public sealed class InstalledModPackage
 
     [NonSerialized]
     internal string InstalledPackageID;
+
+    // Only discovery sets this. A locally imported ZIP still belongs to the installer.
+    [NonSerialized]
+    internal bool IsLooseProject;
+
     public string ProjectFolder => IsDevelopment ? Content[0].ProjectFolder : null;
 
     public string PackageID;

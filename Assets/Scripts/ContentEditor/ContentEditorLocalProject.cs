@@ -85,6 +85,7 @@ internal sealed class ContentEditorLocalProject
                             (info.PackageID, info.DraftID),
                             error: "Project folder not found.",
                             contentID: info.ContentID,
+                            isGamePack: info.IsGamePack,
                             backupFolder: backup
                         );
                 }

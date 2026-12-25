@@ -1810,6 +1810,90 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
+        public void Show_PublishingWithSavedZoom_ScalesPanel()
+        {
+            ((RectTransform)view.transform).sizeDelta = new Vector2(2400, 1500);
+            view.ApplySettings(new ContentEditorSettings { Zoom = 1.5f });
+            var publishing = OpenPublishingDraft();
+            var panel = publishing.transform.Find("Panel");
+            Assert.That(panel.localScale.x, Is.EqualTo(1.5f).Within(.01f));
+        }
+
+        [Test]
+        public void HandleKeyboardShortcut_PublishingOpen_ZoomsPanel()
+        {
+            ((RectTransform)view.transform).sizeDelta = new Vector2(2400, 1500);
+            var panel = OpenPublishingDraft().transform.Find("Panel");
+            float before = panel.localScale.x;
+            view.HandleKeyboardShortcut(
+                new Event
+                {
+                    type = EventType.KeyDown,
+                    keyCode = KeyCode.Plus,
+                    control = true,
+                }
+            );
+            Assert.That(panel.localScale.x, Is.GreaterThan(before));
+        }
+
+        [TestCase("PublishingVersion", "3.4.5")]
+        [TestCase("PublishingPackageName", "Another")]
+        [TestCase("PublishingTeam", "Other")]
+        public void SetPackagePage_ChangingReleaseAfterUploadFailure_OpensCommunity(
+            string field,
+            string value
+        )
+        {
+            var publishing = OpenPublishingDraft();
+            publishing.RenderConnection(new[] { "Original", "Other" });
+            var buttons = publishing.GetComponentsInChildren<Button>(true);
+            buttons.Single(b => b.name == "ReviewStep").onClick.Invoke();
+            publishing.SetBusy(true);
+            publishing.SetPackagePage("https://example.com/release");
+            publishing.ShowStatus("Upload failed", true);
+            publishing.SetBusy(false);
+            if (field == "PublishingTeam")
+                publishing
+                    .GetComponentsInChildren<TMP_Dropdown>(true)
+                    .Single(f => f.name == field)
+                    .value = 1;
+            else
+                publishing
+                    .GetComponentsInChildren<TMP_InputField>(true)
+                    .Single(f => f.name == field)
+                    .text = value;
+
+            string url = "unopened";
+            publishing.CommunityRequested += page => url = page;
+            var open = buttons.Single(b => b.name == "OpenThunderstore");
+            open.onClick.Invoke();
+            Assert.That(url, Is.Null);
+            Assert.That(
+                open.GetComponentInChildren<TMP_Text>().text,
+                Is.EqualTo("Open Thunderstore")
+            );
+        }
+
+        [Test]
+        public void SetPackagePage_ChangingDescription_PreservesSubmissionLink()
+        {
+            var publishing = OpenPublishingDraft();
+            const string page = "https://example.com/release";
+            publishing.SetPackagePage(page);
+            publishing
+                .GetComponentsInChildren<TMP_InputField>(true)
+                .Single(f => f.name == "PublishingDescription")
+                .text = "Changed description";
+            string url = null;
+            publishing.CommunityRequested += target => url = target;
+            publishing
+                .GetComponentsInChildren<Button>(true)
+                .Single(b => b.name == "OpenThunderstore")
+                .onClick.Invoke();
+            Assert.That(url, Is.EqualTo(page));
+        }
+
+        [Test]
         public void ShowDuplicateVersion_EditingVersion_ClearsOldWarning()
         {
             var publishing = OpenPublishingDraft();

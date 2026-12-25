@@ -227,14 +227,32 @@ public sealed partial class ModPackageStore
     public string[] GetUnmanagedProjectFolders(out InstalledModPackage[] receipts)
     {
         receipts = ReadRegistry().Packages;
+        return EnumerateProjectFolders(
+                receipts,
+                _modsRoot,
+                ContentFileResolver.ResolveProjectsRootPath(_contentRoot)
+            )
+            .ToArray();
+    }
+
+    /// <summary>
+    /// Identifies working folders using the same receipt snapshot as the caller.
+    /// </summary>
+    /// <param name="receipts">Packages that own installed folders.</param>
+    /// <param name="roots">Directories to search for projects.</param>
+    /// <returns>Unmanaged folders with a content definition.</returns>
+    private IEnumerable<string> EnumerateProjectFolders(
+        InstalledModPackage[] receipts,
+        params string[] roots
+    )
+    {
         var managed = GetManagedDirectories(_contentRoot, receipts)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return new[] { _modsRoot, ContentFileResolver.ResolveProjectsRootPath(_contentRoot) }
+        return roots
             .Where(Directory.Exists)
             .SelectMany(root => Directory.EnumerateDirectories(root))
             .Where(folder => !managed.Contains(folder) && HasDefinition(folder))
-            .OrderBy(folder => folder, StringComparer.Ordinal)
-            .ToArray();
+            .OrderBy(folder => folder, StringComparer.Ordinal);
     }
 
     /// <summary>
@@ -324,68 +342,59 @@ public sealed partial class ModPackageStore
     /// <returns>The installed package identities.</returns>
     public IReadOnlyList<InstalledModPackage> GetInstalled()
     {
-        List<InstalledModPackage> result = ReadRegistry().Packages.ToList();
-        HashSet<string> managed = new HashSet<string>(
-            result.SelectMany(package => package.Content).Select(content => content.Folder),
-            StringComparer.OrdinalIgnoreCase
-        );
-        if (Directory.Exists(_modsRoot))
-            foreach (
-                string folder in Directory
-                    .EnumerateDirectories(_modsRoot)
-                    .OrderBy(path => path, StringComparer.Ordinal)
-            )
+        var receipts = ReadRegistry().Packages;
+        var result = receipts.ToList();
+        foreach (string folder in EnumerateProjectFolders(receipts, _modsRoot))
+        {
+            string name = Path.GetFileName(folder);
+            try
             {
-                string name = Path.GetFileName(folder);
-                if (managed.Contains(name) || !HasDefinition(folder))
-                    continue;
-                try
-                {
-                    InstalledModContent content = ReadContent(folder);
-                    content.Folder = name;
-                    result.Add(
-                        new InstalledModPackage
-                        {
-                            PackageID = "local-" + HashText(name),
-                            Name = content.DisplayName,
-                            Author = "Local",
-                            Version = content.Version,
-                            Local = true,
-                            Content = new[] { content },
-                        }
-                    );
-                }
-                catch (Exception exception)
-                    when (exception
-                            is IOException
-                                or InvalidDataException
-                                or InvalidOperationException
-                                or System.Xml.XmlException
-                                or FormatException
-                    )
-                {
-                    result.Add(
-                        new InstalledModPackage
-                        {
-                            PackageID = "local-" + HashText(name),
-                            Name = name,
-                            Author = "Local",
-                            Description =
-                                "The content definition could not be read: " + exception.Message,
-                            Local = true,
-                            Content = new[]
-                            {
-                                new InstalledModContent
-                                {
-                                    Folder = name,
-                                    ID = name,
-                                    DisplayName = name,
-                                },
-                            },
-                        }
-                    );
-                }
+                InstalledModContent content = ReadContent(folder);
+                content.Folder = name;
+                result.Add(
+                    new InstalledModPackage
+                    {
+                        PackageID = "local-" + HashText(name),
+                        Name = content.DisplayName,
+                        Author = "Local",
+                        Version = content.Version,
+                        Local = true,
+                        IsLooseProject = true,
+                        Content = new[] { content },
+                    }
+                );
             }
+            catch (Exception exception)
+                when (exception
+                        is IOException
+                            or InvalidDataException
+                            or InvalidOperationException
+                            or System.Xml.XmlException
+                            or FormatException
+                )
+            {
+                result.Add(
+                    new InstalledModPackage
+                    {
+                        PackageID = "local-" + HashText(name),
+                        Name = name,
+                        Author = "Local",
+                        Description =
+                            "The content definition could not be read: " + exception.Message,
+                        Local = true,
+                        Content = new[]
+                        {
+                            new InstalledModContent
+                            {
+                                Folder = name,
+                                ID = name,
+                                DisplayName = name,
+                            },
+                        },
+                    }
+                );
+            }
+        }
         return result.OrderBy(package => package.Name, StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
@@ -681,7 +690,7 @@ public sealed partial class ModPackageStore
                 StringComparer.Ordinal
             );
             var archives = new Dictionary<string, InstalledModPackage>(StringComparer.Ordinal);
-            var targets = await PrepareTargetsAsync(
+            var plans = await PreparePlansAsync(
                 requests,
                 staged,
                 archives,
@@ -689,10 +698,10 @@ public sealed partial class ModPackageStore
                 explicitInstall,
                 cancellationToken
             );
-            catalog ??= targets.Any(item => item.Version.dependencies?.Length > 0)
+            catalog ??= plans.Any(plan => plan.Target.Version?.dependencies?.Length > 0)
                 ? GetAvailablePackages()
                 : Array.Empty<ThunderstorePackage>();
-            var plans = BuildPlans(targets, catalog);
+            ResolveDependencies(plans, catalog);
             var installed = registry.Packages.ToDictionary(
                 p => p.ReleaseID,
                 StringComparer.Ordinal
@@ -707,24 +716,19 @@ public sealed partial class ModPackageStore
                 .Select(item => item.Package.full_name + "-" + item.Version.version_number)
                 .Distinct()
                 .Count();
-            for (int i = 0; i < requests.Count; i++)
+            foreach (var plan in plans)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var request = requests[i];
-                if (
-                    plans[i].Missing.Count > 0
-                    || (
-                        request.RequiredPack != null && ProvidesPack(provided, request.RequiredPack)
-                    )
-                )
+                var request = plan.Request;
+                if (plan.Rejection != null || plan.Missing.Count > 0 || plan.IsCoveredBy(provided))
                     continue;
                 var chain = new List<(InstalledModPackage Receipt, string Payload)>();
-                foreach (var item in plans[i].Releases)
+                foreach (var item in plan.Releases)
                 {
                     string id = item.Package.full_name + "-" + item.Version.version_number;
                     if (failures.TryGetValue(id, out var failure))
                     {
-                        plans[i].Failure = failure;
+                        plan.Failure = failure;
                         break;
                     }
                     if (!staged.TryGetValue(id, out var source))
@@ -769,8 +773,8 @@ public sealed partial class ModPackageStore
                             {
                                 cancellationToken.ThrowIfCancellationRequested();
                                 // Another verified bundle may supply this pack. Never accept a partial chain.
-                                plans[i].Failure = ExceptionDispatchInfo.Capture(error);
-                                failures.Add(id, plans[i].Failure);
+                                plan.Failure = ExceptionDispatchInfo.Capture(error);
+                                failures.Add(id, plan.Failure);
                                 break;
                             }
                         }
@@ -778,15 +782,7 @@ public sealed partial class ModPackageStore
                     }
                     chain.Add(source);
                 }
-                if (plans[i].Failure != null)
-                    continue;
-                if (
-                    request.RequiredPack != null
-                    && !ProvidesPack(
-                        chain.SelectMany(item => item.Receipt.Content),
-                        request.RequiredPack
-                    )
-                )
+                if (plan.Failure != null || !plan.VerifyChain(chain))
                     continue;
                 roots.Add(chain[^1].Receipt);
                 foreach (var source in chain)
@@ -798,7 +794,7 @@ public sealed partial class ModPackageStore
                         prepared.Add(source);
                 }
             }
-            VerifyRequests(requests, plans, provided, explicitInstall);
+            VerifyRequests(plans, provided, explicitInstall);
             foreach (var archive in archives)
                 if (accepted.Contains(archive.Value.ReleaseID))
                     CacheLocalArchive(archive.Key, archive.Value);
@@ -827,10 +823,8 @@ public sealed partial class ModPackageStore
     /// <param name="transaction">The private staging directory.</param>
     /// <param name="explicitInstall">Whether the caller is installing a single release directly.</param>
     /// <param name="cancellationToken">Cancellation during extraction.</param>
-    /// <returns>Root releases in request order.</returns>
-    private static async Task<
-        List<(ThunderstorePackage Package, ThunderstorePackageVersion Version)>
-    > PrepareTargetsAsync(
+    /// <returns>One plan per selection, including any source validation errors.</returns>
+    private static async Task<List<ReleasePlan>> PreparePlansAsync(
         IReadOnlyList<ReleaseRequest> requests,
         Dictionary<string, (InstalledModPackage Receipt, string Payload)> staged,
         Dictionary<string, InstalledModPackage> archives,
@@ -839,12 +833,15 @@ public sealed partial class ModPackageStore
         CancellationToken cancellationToken
     )
     {
-        var targets = new List<(ThunderstorePackage Package, ThunderstorePackageVersion Version)>();
+        var plans = new List<ReleasePlan>(requests.Count);
         foreach (var request in requests)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+            var plan = new ReleasePlan(request);
+            plans.Add(plan);
             if (request.Archive == null)
             {
-                targets.Add((request.Package, request.Version));
+                plan.Target = (request.Package, request.Version);
                 continue;
             }
             try
@@ -853,7 +850,7 @@ public sealed partial class ModPackageStore
                 {
                     var local = await PrepareAsync(
                         request.Archive,
-                        Path.Combine(transaction, "local-" + archives.Count),
+                        Path.Combine(transaction, "local-" + plans.Count),
                         null,
                         null,
                         cancellationToken,
@@ -873,57 +870,69 @@ public sealed partial class ModPackageStore
                     throw new InvalidDataException(
                         "The same ZIP cannot supply two different package releases."
                     );
-                targets.Add(LocalRelease(receipt));
+                plan.Target = LocalRelease(receipt);
             }
-            catch (InvalidDataException error) when (!explicitInstall)
+            catch (Exception error)
+                when (!explicitInstall
+                    && (
+                        IsInvalidArchive(error)
+                        || error is FileNotFoundException or DirectoryNotFoundException
+                    )
+                )
             {
-                throw new RejectedSources(new[] { request }, error.Message);
+                cancellationToken.ThrowIfCancellationRequested();
+                plan.Rejection = error.Message;
             }
         }
 
-        return targets;
+        return plans;
     }
 
     /// <summary>
-    /// Reports the remaining bad matches after allowing verified bundles to cover other requirements.
+    /// Verifies every selection against complete chains before caching or committing anything.
+    /// A native requirement can be covered by another bundle. An exact package must match its own source.
     /// </summary>
-    /// <param name="requests">Requested native identities and their sources.</param>
-    /// <param name="plans">The dependencies reached from each requested source.</param>
+    /// <param name="plans">The dependencies and verification result for each requested source.</param>
     /// <param name="provided">Content from independently verified source chains.</param>
     /// <param name="explicitInstall">Whether the single-release caller expects a validation error.</param>
     private static void VerifyRequests(
-        IReadOnlyList<ReleaseRequest> requests,
-        ReleasePlan[] plans,
+        IEnumerable<ReleasePlan> plans,
         List<InstalledModContent> provided,
         bool explicitInstall
     )
     {
         var missing = new HashSet<string>(StringComparer.Ordinal);
         var rejected = new List<ReleaseRequest>();
-        for (int i = 0; i < requests.Count; i++)
+        string message = null;
+        ExceptionDispatchInfo failure = null;
+        foreach (var plan in plans)
         {
-            var required = requests[i].RequiredPack;
-            if (required != null && ProvidesPack(provided, required))
+            if (plan.IsCoveredBy(provided))
                 continue;
-            plans[i].Failure?.Throw();
-            if (plans[i].Missing.Count > 0)
-                missing.UnionWith(plans[i].Missing);
-            else if (required != null)
-                rejected.Add(requests[i]);
+            if (plan.Rejection != null)
+            {
+                message ??= plan.Rejection;
+                rejected.Add(plan.Request);
+            }
+            else if (plan.Failure != null)
+                failure ??= plan.Failure;
+            else if (plan.Missing.Count > 0)
+                missing.UnionWith(plan.Missing);
         }
-        if (missing.Count > 0)
-            throw new DependencyUnavailable(missing);
         if (rejected.Count > 0)
         {
-            var pack = rejected[0].RequiredPack;
-            string message =
-                $"This release does not provide game pack '{pack.ID}'"
-                + (string.IsNullOrEmpty(pack.Version) ? string.Empty : $" version '{pack.Version}'")
-                + ". Choose another release or import the required pack. No installed content was changed.";
             if (explicitInstall)
                 throw new InvalidDataException(message);
-            throw new RejectedSources(rejected, message);
+            throw new RejectedSources(
+                rejected,
+                rejected.Count == 1
+                    ? message
+                    : $"{rejected.Count} sources could not be verified. Choose replacements for the listed requirements. No installed content was changed."
+            );
         }
+        failure?.Throw();
+        if (missing.Count > 0)
+            throw new DependencyUnavailable(missing);
     }
 
     /// <summary>
@@ -1219,10 +1228,10 @@ public sealed partial class ModPackageStore
     }
 
     /// <summary>
-    /// Moves a confirmed loose mod out of Mods before retrying an installation.
+    /// Moves a confirmed working project out of Mods before retrying an installation.
     /// Rechecks ownership and identity under the same lease as package publication.
     /// </summary>
-    /// <param name="conflict">The exact loose mod shown in the confirmation.</param>
+    /// <param name="conflict">The exact working project shown in the confirmation.</param>
     /// <param name="protectedContentIDs">Content used by the open project.</param>
     /// <param name="cancellationToken">Cancels before moving the folder.</param>
     /// <returns>The old selection and folder to remove from the editor's history.</returns>
@@ -1234,7 +1243,7 @@ public sealed partial class ModPackageStore
     {
         using FileStream lease = AcquireLease();
         if (!conflict.CanMoveToProjects)
-            throw new InvalidOperationException("Only loose mods can move to Projects.");
+            throw new InvalidOperationException("Only working projects can move to Projects.");
         InstalledModContent expected = conflict.Existing.Content.Single();
         string source = ResolveFolder(expected.Folder);
         string projects = ContentFileResolver.ResolveProjectsRootPath(_contentRoot);
@@ -1247,12 +1256,10 @@ public sealed partial class ModPackageStore
         );
         if (
             current == null
-            || current.Content.Length != 1
+            || !current.IsLooseProject
             || current.Content[0].ID != expected.ID
-            || current.Content[0].IsPack
+            || current.Content[0].IsPack != expected.IsPack
             || current.Content[0].Folder != expected.Folder
-            || current.Files.Length != 0
-            || !current.Local
         )
             throw new InvalidOperationException(
                 "The existing copy has changed. Try installing again."
@@ -1361,22 +1368,59 @@ public sealed partial class ModPackageStore
     /// </summary>
     private sealed class ReleasePlan
     {
+        internal readonly ReleaseRequest Request;
+        internal (ThunderstorePackage Package, ThunderstorePackageVersion Version) Target;
+        internal string Rejection;
         internal readonly List<(
             ThunderstorePackage Package,
             ThunderstorePackageVersion Version
         )> Releases = new();
         internal readonly HashSet<string> Missing = new(StringComparer.Ordinal);
         internal ExceptionDispatchInfo Failure;
+
+        /// <summary>
+        /// Keeps the source and its requirement together throughout verification.
+        /// </summary>
+        /// <param name="request">The selected source.</param>
+        internal ReleasePlan(ReleaseRequest request)
+        {
+            Request = request;
+        }
+
+        /// <summary>
+        /// Checks whether another verified chain already supplies this native requirement.
+        /// </summary>
+        /// <param name="provided">Content accepted for installation.</param>
+        /// <returns>True when this source is redundant.</returns>
+        internal bool IsCoveredBy(IEnumerable<InstalledModContent> provided) =>
+            Request.RequiredPack != null && ProvidesPack(provided, Request.RequiredPack);
+
+        /// <summary>
+        /// Requires the requested game pack to come from this release or its dependencies.
+        /// Records a mismatch for review in case no other verified bundle supplies the pack.
+        /// </summary>
+        /// <param name="chain">The complete set of releases for this selection.</param>
+        /// <returns>Whether the chain may contribute to the installation.</returns>
+        internal bool VerifyChain(List<(InstalledModPackage Receipt, string Payload)> chain)
+        {
+            var pack = Request.RequiredPack;
+            if (pack == null || IsCoveredBy(chain.SelectMany(item => item.Receipt.Content)))
+                return true;
+            Rejection =
+                $"This release does not provide game pack '{pack.ID}'"
+                + (string.IsNullOrEmpty(pack.Version) ? string.Empty : $" version '{pack.Version}'")
+                + ". Choose another release or import the required pack. No installed content was changed.";
+            return false;
+        }
     }
 
     /// <summary>
-    /// Finds exact dependency releases and rejects cycles before staging files.
+    /// Finds exact dependencies using the catalog and validated selections.
     /// </summary>
-    /// <param name="targets">The releases requested together.</param>
+    /// <param name="plans">The sources requested together.</param>
     /// <param name="catalog">The available dependency listings.</param>
-    /// <returns>One dependency-first plan per selection, keeping source ownership intact.</returns>
-    private static ReleasePlan[] BuildPlans(
-        IReadOnlyList<(ThunderstorePackage Package, ThunderstorePackageVersion Version)> targets,
+    private static void ResolveDependencies(
+        List<ReleasePlan> plans,
         IReadOnlyList<ThunderstorePackage> catalog
     )
     {
@@ -1389,23 +1433,30 @@ public sealed partial class ModPackageStore
                 item => item.Package.full_name + "-" + item.Version.version_number,
                 StringComparer.Ordinal
             );
-        foreach (var item in targets)
+        var targets = plans.Where(plan => plan.Rejection == null).ToArray();
+        foreach (var plan in targets)
+        {
+            var item = plan.Target;
             releases[item.Package.full_name + "-" + item.Version.version_number] = item;
-        return targets
-            .Select(item =>
+        }
+        foreach (var plan in targets)
+        {
+            try
             {
-                var plan = new ReleasePlan();
                 VisitDependency(
-                    item.Package,
-                    item.Version,
+                    plan.Target.Package,
+                    plan.Target.Version,
                     releases,
                     new HashSet<string>(StringComparer.Ordinal),
                     new HashSet<string>(StringComparer.Ordinal),
                     plan
                 );
-                return plan;
-            })
-            .ToArray();
+            }
+            catch (InvalidDataException error)
+            {
+                plan.Rejection = error.Message;
+            }
+        }
     }
 
     /// <summary>
@@ -3299,12 +3350,7 @@ public sealed partial class ModPackageStore
     {
         internal InstalledModPackage Existing { get; }
         internal bool InPacksDirectory { get; }
-        public bool CanMoveToProjects =>
-            !InPacksDirectory
-            && Existing.Local
-            && Existing.Files.Length == 0
-            && Existing.Content.Length == 1
-            && !Existing.Content[0].IsPack;
+        public bool CanMoveToProjects => Existing.IsLooseProject;
         public string Name => Existing.Name;
         public string Version => Existing.Version;
 

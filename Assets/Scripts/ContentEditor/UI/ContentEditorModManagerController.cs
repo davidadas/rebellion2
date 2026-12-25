@@ -1831,7 +1831,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
             conflict.Message
                 + (
                     move
-                        ? "\n\nMove the local folder to Projects and continue installing? You can enable either copy in Library."
+                        ? "\n\nMove the local folder to Projects and continue installing? You can keep editing the local copy there."
                         : "\n\nDelete "
                             + (hasVersion ? "version " + conflict.Version : "this copy")
                             + "? Its files will be moved to recovery."

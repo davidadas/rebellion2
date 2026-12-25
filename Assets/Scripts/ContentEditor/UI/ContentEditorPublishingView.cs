@@ -118,7 +118,10 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
 
     private string[] _teams = Array.Empty<string>();
     private string _selectedTeam;
-    private (string Team, string Package, string Version)? _duplicateRelease;
+    private float _contentZoom = 1;
+    private (string Team, string Package, string Version) _reviewedRelease;
+    private bool _showingDuplicate;
+    private string _packagePageUrl;
     private bool _busy;
     private Texture2D _iconTexture;
     private string _iconPath;
@@ -134,7 +137,9 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
     internal event Action PublishRequested;
     internal event Action ConnectionRequested;
     internal event Action CancelRequested;
-    internal event Action CommunityRequested;
+    internal event Action<string> CommunityRequested;
+    private (string Team, string Package, string Version) DraftIdentity =>
+        (_selectedTeam, _packageName.text.Trim(), ReleaseVersion);
     internal string ReleaseVersion => _version.text.Trim();
     internal bool IsOpen => gameObject.activeSelf;
     internal ContentEditorDependenciesView Dependencies => _dependencies;
@@ -148,13 +153,24 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
     private void Awake() => BindControls();
 
     /// <summary>
+    /// Applies the workbench zoom while keeping the full dialog within the window.
+    /// </summary>
+    /// <param name="zoom">The requested scale.</param>
+    internal void SetContentZoom(float zoom)
+    {
+        _contentZoom = zoom;
+        if (IsOpen)
+            OnRectTransformDimensionsChange();
+    }
+
+    /// <summary>
     /// Keeps publishing fields and actions inside a resized window.
     /// </summary>
     [SuppressMessage("Roslynator", "RCS1213", Justification = "Invoked by Unity.")]
     private void OnRectTransformDimensionsChange()
     {
         if (_panel != null)
-            UILayout.FitPanel(_panel);
+            UILayout.FitPanel(_panel, preferredScale: _contentZoom);
     }
 
     /// <summary>
@@ -255,6 +271,7 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
     internal void Show(ContentPackEditorProject project, ContentEditorPublishingSettings settings)
     {
         BindControls();
+        SetPackagePage(null);
         _release = (project.ID, project.BasePackID, project.Mod?.SupportsAllPacks == true);
         _selectedTeam = settings.TeamName;
         RenderConnection(_teams);
@@ -271,7 +288,7 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
         gameObject.SetActive(true);
         SetStep(0);
         RenderPreview();
-        UILayout.FitPanel(_panel);
+        OnRectTransformDimensionsChange();
         transform.SetAsLastSibling();
     }
 
@@ -335,7 +352,7 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
         string actionLabel = null
     )
     {
-        _duplicateRelease = null;
+        _showingDuplicate = false;
         _statusNotice.Show(message, isError ? actionLabel : null, isError ? correction : null);
         _status
             .GetComponent<ContentEditorColorBinding>()
@@ -369,21 +386,22 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
     /// <param name="value">The edited value.</param>
     private void HandleFieldChanged(string value)
     {
-        ClearStaleDuplicateWarning();
+        ClearStaleReview();
         if (_step == 0)
             RenderPreview();
     }
 
     /// <summary>
-    /// Clears a duplicate warning only when the draft stops targeting that exact release.
+    /// Discards release-specific feedback when the author changes the team, name or version.
     /// </summary>
-    private void ClearStaleDuplicateWarning()
+    private void ClearStaleReview()
     {
-        if (
-            _duplicateRelease is { } release
-            && release != (_selectedTeam, _packageName.text.Trim(), ReleaseVersion)
-        )
+        if (_reviewedRelease == DraftIdentity)
+            return;
+        if (_showingDuplicate)
             ShowStatus(string.Empty);
+        if (_packagePageUrl != null)
+            SetPackagePage(null);
     }
 
     /// <summary>
@@ -518,7 +536,7 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
     /// <summary>
     /// Requests the community page where the author can upload the exported package.
     /// </summary>
-    private void RequestCommunity() => CommunityRequested?.Invoke();
+    private void RequestCommunity() => CommunityRequested?.Invoke(_packagePageUrl);
 
     /// <summary>
     /// Shows the catalog display name and pack compatibility in the listing preview.
@@ -594,6 +612,7 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
         else if (string.IsNullOrEmpty(_selectedTeam))
             _selectedTeam = teams[0];
 
+        ClearStaleReview();
         int index = Array.IndexOf(teams, _selectedTeam);
         if (index < 0 && teams.Length > 0)
             options.Add(_selectedTeam + " (unavailable)");
@@ -615,7 +634,7 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
         if (index < 0 || index >= _teams.Length)
             return;
         _selectedTeam = _teams[index];
-        ClearStaleDuplicateWarning();
+        ClearStaleReview();
         if (_team.options.Count > _teams.Length)
             _team.options.RemoveAt(_teams.Length);
     }
@@ -627,17 +646,21 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
     internal void ShowDuplicateVersion(string version)
     {
         ShowStatus($"Version {version} is already published. Enter a new release version.", true);
-        _duplicateRelease = (_selectedTeam, _packageName.text.Trim(), version);
+        _reviewedRelease = DraftIdentity;
+        _showingDuplicate = true;
     }
 
     /// <summary>
     /// Points the release review toward the package being published.
     /// </summary>
-    /// <param name="available">Whether the controller has a reviewed package URL.</param>
-    internal void SetPackagePageAvailable(bool available) =>
-        _communityButton.GetComponentInChildren<TMP_Text>().text = available
-            ? "View package page"
-            : "Open Thunderstore";
+    /// <param name="url">The submitted release URL, or null to open the community page.</param>
+    internal void SetPackagePage(string url)
+    {
+        _reviewedRelease = DraftIdentity;
+        _packagePageUrl = url;
+        _communityButton.GetComponentInChildren<TMP_Text>().text =
+            url != null ? "View package page" : "Open Thunderstore";
+    }
 
     /// <summary>
     /// Keeps cancellation available while protecting the release fields during a network operation.
