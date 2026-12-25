@@ -341,7 +341,7 @@ public sealed class MainMenuControlSize
 }
 
 /// <summary>
-/// Identifies an exact inherited content pack release.
+/// Identifies a required game pack and its version when pinned.
 /// </summary>
 [System.Serializable]
 public sealed class ContentPackDependency
@@ -365,6 +365,14 @@ public sealed class ContentPackDependency
         get => _version;
         set => _version = value;
     }
+
+    /// <summary>
+    /// Checks a release of the required pack against the optional version pin.
+    /// </summary>
+    /// <param name="version">The candidate pack's native version.</param>
+    /// <returns>Whether the requirement is unpinned or the versions match exactly.</returns>
+    public bool MatchesVersion(string version) =>
+        string.IsNullOrEmpty(Version) || Version == version;
 }
 
 /// <summary>

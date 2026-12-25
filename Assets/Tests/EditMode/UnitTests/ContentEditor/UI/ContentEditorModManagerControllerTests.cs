@@ -1918,6 +1918,36 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [UnityTest]
+        public IEnumerator RecoverMissingPack_PinnedAndUnpinnedParents_ResumesOnceAfterBothInstall()
+        {
+            string root = Path.Combine(folder, "mixed-parents", "Content");
+            TestPackFixture.Install(root);
+            var store = new ModPackageStore(root, new ScriptedClient { FailCatalog = true });
+            var first = CacheNativePack(store, "First", "First", "2.0.0");
+            var second = CacheNativePack(store, "Second", "Second", "1.0.0");
+            WriteCatalog(store, first, second);
+            yield return OpenCachedBrowse(root, store, cacheRelease: false);
+
+            int resumed = 0;
+            controller.RecoverMissingPack(MissingPair(null), () => resumed++);
+            while (controller.IsBusy)
+                yield return null;
+            RecoveryAction().onClick.Invoke();
+            var choices = view
+                .ModManager.PackRecovery.GetComponentsInChildren<TMP_Dropdown>()
+                .Single();
+            choices.value = choices.options.FindIndex(option =>
+                option.text.StartsWith(first.full_name, StringComparison.Ordinal)
+            );
+            RecoveryAction().onClick.Invoke();
+            RecoveryAction().onClick.Invoke();
+            while (controller.IsBusy)
+                yield return null;
+
+            Assert.That(resumed, Is.EqualTo(1));
+        }
+
+        [UnityTest]
         public IEnumerator RecoverMissingPack_PartialRepair_KeepsOnlyUnresolvedPackForReview()
         {
             string root = Path.Combine(folder, "partial", "Content");

@@ -960,10 +960,9 @@ internal sealed class ContentEditorModManagerController : IDisposable
                 {
                     var installed = ContentPackLoader
                         .DiscoverPackReleases(contentRoot, sources.Select(s => s.Required))
-                        .Select(pack => (pack.ID, pack.Version))
-                        .ToHashSet();
+                        .ToLookup(pack => pack.ID, pack => pack.Version, StringComparer.Ordinal);
                     remaining = sources
-                        .Where(s => !installed.Contains((s.Required.ID, s.Required.Version)))
+                        .Where(s => !installed[s.Required.ID].Any(s.Required.MatchesVersion))
                         .ToArray();
                 }
                 if (remaining.Length > 0)

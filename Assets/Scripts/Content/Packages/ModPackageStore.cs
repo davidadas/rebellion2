@@ -115,18 +115,14 @@ public sealed partial class ModPackageStore
     /// <param name="id">The required native game-pack identifier.</param>
     /// <param name="version">The required native version, or null for any version.</param>
     /// <returns>Verified installation records whose community release can be repaired.</returns>
-    public IReadOnlyList<InstalledModPackage> FindPackSources(string id, string version) =>
-        ReadRegistry()
-            .Packages.Where(package =>
-                !package.Local
-                && package.Content.Any(content =>
-                    content.IsPack
-                    && content.ID == id
-                    && (string.IsNullOrEmpty(version) || content.Version == version)
-                )
-            )
+    public IReadOnlyList<InstalledModPackage> FindPackSources(string id, string version)
+    {
+        var required = new ContentPackDependency { ID = id, Version = version };
+        return ReadRegistry()
+            .Packages.Where(package => !package.Local && ProvidesPack(package.Content, required))
             .OrderByDescending(package => package.Version, ContentPackageManifest.VersionComparer)
             .ToArray();
+    }
 
     /// <summary>
     /// Binds package management to the same external content root used by the game.
@@ -916,9 +912,7 @@ public sealed partial class ModPackageStore
         ContentPackDependency required
     ) =>
         provided.Any(content =>
-            content.IsPack
-            && content.ID == required.ID
-            && (string.IsNullOrEmpty(required.Version) || content.Version == required.Version)
+            content.IsPack && content.ID == required.ID && required.MatchesVersion(content.Version)
         );
 
     /// <summary>
