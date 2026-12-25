@@ -110,8 +110,7 @@ namespace Rebellion.AI.Demands
                 .Where(building =>
                     building.GetOwnerInstanceID() == context.Faction.InstanceID
                     && building.GetBuildingType() == buildingType
-                    && building.GetManufacturingStatus() == ManufacturingStatus.Complete
-                    && building.Movement == null
+                    && building.IsAtAssignedContainer()
                     && building.GetProcessRate() > 0
                 )
                 .ToList();
@@ -227,10 +226,7 @@ namespace Rebellion.AI.Demands
                 .Any(building =>
                     building.GetOwnerInstanceID() == context.Faction.InstanceID
                     && building.GetBuildingType() == buildingType
-                    && (
-                        building.GetManufacturingStatus() != ManufacturingStatus.Complete
-                        || building.Movement != null
-                    )
+                    && !building.IsAtAssignedContainer()
                 );
         }
 
@@ -685,8 +681,7 @@ namespace Rebellion.AI.Demands
                 && context
                     .Assessment.GetPlanetRegiments(planet)
                     .Any(regiment =>
-                        regiment.ManufacturingStatus == ManufacturingStatus.Complete
-                        && regiment.Movement == null
+                        regiment.IsAtAssignedContainer()
                         && regiment.GetOwnerInstanceID() == planet.GetOwnerInstanceID()
                     );
         }
@@ -1473,11 +1468,7 @@ namespace Rebellion.AI.Demands
             long pendingTransportCapacity = fleet
                 .GetChildren<CapitalShip>()
                 .Where(ship =>
-                    ship.HasRole(CapitalShipRole.Transport)
-                    && (
-                        ship.ManufacturingStatus != ManufacturingStatus.Complete
-                        || ship.Movement != null
-                    )
+                    ship.HasRole(CapitalShipRole.Transport) && !ship.IsAtAssignedContainer()
                 )
                 .Sum(ship => (long)ship.RegimentCapacity);
             return (int)Math.Max(0L, required.Count - readyCapacity - pendingTransportCapacity);

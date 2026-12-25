@@ -654,6 +654,25 @@ namespace Rebellion.Game.Units
         }
 
         /// <summary>
+        /// Enumerates units aboard this ship, excluding reservations for future arrivals.
+        /// </summary>
+        /// <typeparam name="T">The type of passenger to include.</typeparam>
+        /// <param name="includeDisabled">Include inactive passengers when resolving a loss.</param>
+        /// <returns>Embarked units in ship order.</returns>
+        internal IEnumerable<T> GetEmbarkedUnits<T>(bool includeDisabled = false)
+            where T : class, IMovable =>
+            GetChildren<T>(includeDisabled: includeDisabled)
+                .Where(unit => unit.IsAtAssignedContainer());
+
+        /// <summary>
+        /// Counts the officers, regiments and special forces aboard the ship.
+        /// </summary>
+        /// <returns>The number of embarked personnel units.</returns>
+        internal int GetEmbarkedPersonnelCount() =>
+            GetEmbarkedUnits<IMovable>()
+                .Count(unit => unit is Officer or Regiment or SpecialForces);
+
+        /// <summary>
         /// Returns the maximum number of starfighters this ship can carry.
         /// </summary>
         /// <returns>The starfighter capacity of this ship.</returns>
@@ -833,7 +852,7 @@ namespace Rebellion.Game.Units
         /// <returns>The ship's active combat value, or zero when unavailable.</returns>
         public int GetCombatValue()
         {
-            if (ManufacturingStatus != ManufacturingStatus.Complete || Movement != null)
+            if (!this.IsAtAssignedContainer())
                 return 0;
 
             if (MaxHullStrength > 0 && CurrentHullStrength <= 0)

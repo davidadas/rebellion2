@@ -1907,7 +1907,7 @@ namespace Rebellion.Gameplay
         {
             List<Officer> fleetOfficers = (fleets ?? Array.Empty<Fleet>())
                 .SelectMany(SpaceCombatQueries.GetActiveCapitalShips)
-                .SelectMany(ship => ship.GetChildren<Officer>())
+                .SelectMany(ship => ship.GetEmbarkedUnits<Officer>())
                 .ToList();
             return GetCommandOfficers(fleetOfficers, planet, ownerInstanceId);
         }
@@ -1944,7 +1944,7 @@ namespace Rebellion.Gameplay
             );
 
             IEnumerable<Officer> commanderCandidates = (
-                planet?.GetAllOfficers() ?? new List<Officer>()
+                planet?.GetStationedUnits<Officer>() ?? Enumerable.Empty<Officer>()
             ).Concat(fleetOfficers);
             Officer commander = SelectBestCommandOfficer(
                 commanderCandidates,
@@ -2109,11 +2109,7 @@ namespace Rebellion.Gameplay
                 .Distinct()
                 .ToList();
             List<CombatUnitSnapshot> units = ships
-                .SelectMany(ship =>
-                    new[] { ship }
-                        .Cast<ISceneNode>()
-                        .Concat(ship.GetChildren<ISceneNode>(recursive: true))
-                )
+                .SelectMany(ship => ship.GetEmbarkedUnits<IMovable>().Prepend(ship))
                 .Concat(fighters)
                 .Where(unit => unit != null)
                 .Distinct()
@@ -2166,7 +2162,7 @@ namespace Rebellion.Gameplay
                 displaced.UnionWith(
                     result
                         .ShipDamage.Where(damage => damage.Ship != null && damage.HullAfter <= 0)
-                        .SelectMany(damage => damage.Ship.GetChildren<Starfighter>())
+                        .SelectMany(damage => damage.Ship.GetEmbarkedUnits<Starfighter>())
                 );
                 RecoverAirborneFighters(
                     result,
@@ -2528,9 +2524,9 @@ namespace Rebellion.Gameplay
                 if (damage.HullAfter <= 0)
                 {
                     foreach (
-                        ISceneNode unit in ship.GetChildren<Regiment>(includeDisabled: true)
+                        ISceneNode unit in ship.GetEmbarkedUnits<Regiment>(includeDisabled: true)
                             .Cast<ISceneNode>()
-                            .Concat(ship.GetChildren<SpecialForces>(includeDisabled: true))
+                            .Concat(ship.GetEmbarkedUnits<SpecialForces>(includeDisabled: true))
                     )
                     {
                         events.Add(CreateCombatDestructionResult(unit, planet, _game.CurrentTick));
@@ -2626,12 +2622,7 @@ namespace Rebellion.Gameplay
                 Tick = tick,
                 CountsAsMilitaryLoss =
                     unit is CapitalShip or Starfighter
-                    || unit
-                        is Regiment
-                        {
-                            ManufacturingStatus: ManufacturingStatus.Complete,
-                            Movement: null
-                        },
+                    || unit is Regiment regiment && regiment.IsAtAssignedContainer(),
             };
 
         /// <summary>

@@ -948,14 +948,7 @@ namespace Rebellion.AI
             }
             foreach (Planet planet in _knownPlanets.Values)
             {
-                if (
-                    planet
-                        .GetAllRegiments()
-                        .Any(regiment =>
-                            regiment.ManufacturingStatus == ManufacturingStatus.Complete
-                            && regiment.Movement == null
-                        )
-                )
+                if (planet.GetAllRegiments().Any(regiment => regiment.IsAtAssignedContainer()))
                     _knownGarrisonedPlanetIds.Add(planet.InstanceID);
             }
             BuildVisibleForceIndex(includeDecisionPlanning);
@@ -1394,8 +1387,7 @@ namespace Rebellion.AI
                 () =>
                     GetPlanetBuildings(planet)
                         .Where(building =>
-                            building.ManufacturingStatus == ManufacturingStatus.Complete
-                            && building.Movement == null
+                            building.IsAtAssignedContainer()
                             && building.GetOwnerInstanceID() == planet.GetOwnerInstanceID()
                             && building.GetProcessRate() > 0
                             && building.GetBuildingType()
@@ -1941,8 +1933,7 @@ namespace Rebellion.AI
                         .Count(regiment =>
                             regiment.GetParent() == planet
                             && regiment.GetOwnerInstanceID() == factionInstanceId
-                            && regiment.ManufacturingStatus == ManufacturingStatus.Complete
-                            && regiment.Movement == null
+                            && regiment.IsAtAssignedContainer()
                         )
             );
         }
@@ -2474,8 +2465,7 @@ namespace Rebellion.AI
             Planet planet = starfighter.GetParentOfType<Planet>();
             if (
                 planet == null
-                || starfighter.ManufacturingStatus != ManufacturingStatus.Complete
-                || starfighter.Movement != null
+                || !starfighter.IsAtAssignedContainer()
                 || string.IsNullOrEmpty(starfighter.GetOwnerInstanceID())
                 || starfighter.GetOwnerInstanceID() == _faction.InstanceID
             )
@@ -2508,20 +2498,14 @@ namespace Rebellion.AI
         {
             string fleetId = fleet.InstanceID;
             bool isReady =
-                capitalShip.ManufacturingStatus == ManufacturingStatus.Complete
-                && capitalShip.Movement == null
+                capitalShip.IsAtAssignedContainer()
                 && (capitalShip.MaxHullStrength <= 0 || capitalShip.CurrentHullStrength > 0);
             bool isProjected =
                 capitalShip.ManufacturingStatus != ManufacturingStatus.Complete
                 || capitalShip.MaxHullStrength <= 0
                 || capitalShip.CurrentHullStrength > 0;
 
-            if (
-                includeProjected
-                && capitalShip.IsEnabled
-                && capitalShip.ManufacturingStatus == ManufacturingStatus.Complete
-                && capitalShip.Movement == null
-            )
+            if (includeProjected && capitalShip.IsEnabled && capitalShip.IsAtAssignedContainer())
             {
                 var availability = _fleetDriveAvailability.GetValueOrDefault(fleetId);
                 int rating = capitalShip.GetOperationalHyperdrive();
@@ -2566,11 +2550,7 @@ namespace Rebellion.AI
 
             foreach (Starfighter starfighter in starfighters)
             {
-                if (
-                    isReady
-                    && starfighter.ManufacturingStatus == ManufacturingStatus.Complete
-                    && starfighter.Movement == null
-                )
+                if (isReady && starfighter.IsAtAssignedContainer())
                 {
                     AddIndexedAmount(
                         _readyCapitalFirepowerByFleetId,
@@ -2690,8 +2670,7 @@ namespace Rebellion.AI
                 && _knownPlanets.ContainsKey(planet.InstanceID)
                 && building.IsDetectionBlocker
                 && building.OwnerInstanceID == _faction.InstanceID
-                && building.ManufacturingStatus == ManufacturingStatus.Complete
-                && building.Movement == null
+                && building.IsAtAssignedContainer()
             )
                 _missionDetectionBlockerPlanetIds.Add(planet.InstanceID);
         }
@@ -2857,9 +2836,7 @@ namespace Rebellion.AI
             return planet
                 .GetAllRegiments()
                 .Count(regiment =>
-                    regiment.GetOwnerInstanceID() == ownerId
-                    && regiment.ManufacturingStatus == ManufacturingStatus.Complete
-                    && regiment.Movement == null
+                    regiment.GetOwnerInstanceID() == ownerId && regiment.IsAtAssignedContainer()
                 );
         }
 
@@ -2887,18 +2864,14 @@ namespace Rebellion.AI
                 return 0;
 
             int leadershipBonus = PlanetaryAssaultResolver.GetLeadershipBonus(
-                planet.GetAllOfficers(),
+                planet.GetStationedUnits<Officer>(),
                 OfficerRank.General,
                 planet.GetOwnerInstanceID(),
                 _game.Config.Combat.PlanetaryAssault
             );
             return planet
-                .GetAllRegiments()
-                .Where(regiment =>
-                    regiment.GetOwnerInstanceID() == planet.GetOwnerInstanceID()
-                    && regiment.ManufacturingStatus == ManufacturingStatus.Complete
-                    && regiment.Movement == null
-                )
+                .GetStationedUnits<Regiment>()
+                .Where(regiment => regiment.GetOwnerInstanceID() == planet.GetOwnerInstanceID())
                 .Sum(regiment => regiment.DefenseRating + leadershipBonus);
         }
 
@@ -3025,8 +2998,7 @@ namespace Rebellion.AI
                 && GetPlanetBuildings(planet)
                     .Count(building =>
                         building.GetOwnerInstanceID() == _faction.InstanceID
-                        && building.ManufacturingStatus == ManufacturingStatus.Complete
-                        && building.Movement == null
+                        && building.IsAtAssignedContainer()
                         && building.IsPlanetaryShieldGenerator()
                     ) >= requiredCount;
         }
@@ -3181,8 +3153,7 @@ namespace Rebellion.AI
             int planetaryFighterStrength = GetPlanetStarfighters(planet)
                 .Where(starfighter =>
                     starfighter.GetOwnerInstanceID() == _faction.InstanceID
-                    && starfighter.ManufacturingStatus == ManufacturingStatus.Complete
-                    && starfighter.Movement == null
+                    && starfighter.IsAtAssignedContainer()
                     && starfighter.CurrentSquadronSize > 0
                 )
                 .Sum(starfighter => starfighter.GetCombatValue());
@@ -3799,10 +3770,8 @@ namespace Rebellion.AI
                 (fleet, FleetCapability.ReadyRegiments),
                 () =>
                     fleet
-                        .GetChildren<CapitalShip>()
-                        .Where(IsReadyCapitalShip)
-                        .SelectMany(ship => ship.GetChildren<Regiment>())
-                        .Count(IsReadyRegiment)
+                        .GetOperationalCapitalShips()
+                        .Sum(ship => ship.GetEmbarkedUnits<Regiment>().Count())
             );
         }
 
@@ -3819,11 +3788,7 @@ namespace Rebellion.AI
             return GetOrAdd(
                 _fleetCapabilities,
                 (fleet, FleetCapability.ReadyRegimentCapacity),
-                () =>
-                    fleet
-                        .GetChildren<CapitalShip>()
-                        .Where(IsReadyCapitalShip)
-                        .Sum(ship => ship.GetRegimentCapacity())
+                () => fleet.GetOperationalCapitalShips().Sum(ship => ship.GetRegimentCapacity())
             );
         }
 
@@ -3843,16 +3808,14 @@ namespace Rebellion.AI
                 () =>
                 {
                     int leadershipBonus = PlanetaryAssaultResolver.GetLeadershipBonus(
-                        fleet.GetOfficers(),
+                        fleet.GetEmbarkedOfficers(),
                         OfficerRank.General,
                         fleet.GetOwnerInstanceID(),
                         _game.Config.Combat.PlanetaryAssault
                     );
                     return fleet
-                        .GetChildren<CapitalShip>()
-                        .Where(IsReadyCapitalShip)
-                        .SelectMany(ship => ship.GetChildren<Regiment>())
-                        .Where(IsReadyRegiment)
+                        .GetOperationalCapitalShips()
+                        .SelectMany(ship => ship.GetEmbarkedUnits<Regiment>())
                         .Sum(regiment => regiment.AttackRating + leadershipBonus);
                 }
             );
@@ -3902,35 +3865,26 @@ namespace Rebellion.AI
                 return default;
 
             int horizon = Math.Max(0, arrivalTicks);
+            bool AvailableByArrival(IMovable unit) =>
+                unit.IsAtAssignedContainer()
+                || unit is not IManufacturable { ManufacturingStatus: ManufacturingStatus.Building }
+                    && unit.Movement != null
+                    && unit.Movement.TicksRemaining() <= horizon;
+
+            var ships = fleet.GetChildren<CapitalShip>().Where(AvailableByArrival);
             int leadershipBonus = PlanetaryAssaultResolver.GetLeadershipBonus(
-                fleet.GetOfficers(),
+                ships.SelectMany(ship => ship.GetChildren<Officer>()).Where(AvailableByArrival),
                 OfficerRank.General,
                 fleet.GetOwnerInstanceID(),
                 _game.Config.Combat.PlanetaryAssault
             );
             int count = 0;
             int strength = 0;
-            foreach (CapitalShip ship in fleet.GetChildren<CapitalShip>())
+            foreach (CapitalShip ship in ships)
             {
-                if (
-                    !IsReadyCapitalShip(ship)
-                    && (
-                        ship.ManufacturingStatus == ManufacturingStatus.Building
-                        || ship.Movement == null
-                        || ship.Movement.TicksRemaining() > horizon
-                    )
-                )
-                    continue;
                 foreach (Regiment regiment in ship.GetChildren<Regiment>())
                 {
-                    if (
-                        !IsReadyRegiment(regiment)
-                        && (
-                            regiment.ManufacturingStatus == ManufacturingStatus.Building
-                            || regiment.Movement == null
-                            || regiment.Movement.TicksRemaining() > horizon
-                        )
-                    )
+                    if (!AvailableByArrival(regiment))
                         continue;
                     count++;
                     strength += regiment.AttackRating + leadershipBonus;
@@ -3946,10 +3900,10 @@ namespace Rebellion.AI
         /// <returns>The ready regiment count.</returns>
         public int GetReadyCapitalShipRegimentCount(CapitalShip capitalShip)
         {
-            if (!IsReadyCapitalShip(capitalShip))
+            if (!capitalShip.IsAtAssignedContainer())
                 return 0;
 
-            return capitalShip.GetChildren<Regiment>().Count(IsReadyRegiment);
+            return capitalShip.GetEmbarkedUnits<Regiment>().Count();
         }
 
         /// <summary>
@@ -3959,7 +3913,7 @@ namespace Rebellion.AI
         /// <returns>The ready regiment capacity.</returns>
         public int GetReadyCapitalShipRegimentCapacity(CapitalShip capitalShip)
         {
-            if (!IsReadyCapitalShip(capitalShip))
+            if (!capitalShip.IsAtAssignedContainer())
                 return 0;
 
             return capitalShip.GetRegimentCapacity();
@@ -3976,7 +3930,11 @@ namespace Rebellion.AI
             CapitalShip capitalShip
         )
         {
-            if (targetFleet == null || !IsReadyCapitalShip(capitalShip) || _game?.Config == null)
+            if (
+                targetFleet == null
+                || !capitalShip.IsAtAssignedContainer()
+                || _game?.Config == null
+            )
                 return 0;
 
             int leadershipBonus = PlanetaryAssaultResolver.GetLeadershipBonus(
@@ -3986,8 +3944,7 @@ namespace Rebellion.AI
                 _game.Config.Combat.PlanetaryAssault
             );
             return capitalShip
-                .GetChildren<Regiment>()
-                .Where(IsReadyRegiment)
+                .GetEmbarkedUnits<Regiment>()
                 .Sum(regiment => regiment.AttackRating + leadershipBonus);
         }
 
@@ -4824,18 +4781,6 @@ namespace Rebellion.AI
         }
 
         /// <summary>
-        /// Returns whether a capital ship is ready for planning.
-        /// </summary>
-        /// <param name="capitalShip">The capital ship to inspect.</param>
-        /// <returns>True if the capital ship is ready.</returns>
-        private static bool IsReadyCapitalShip(CapitalShip capitalShip)
-        {
-            return capitalShip != null
-                && capitalShip.ManufacturingStatus == ManufacturingStatus.Complete
-                && capitalShip.Movement == null;
-        }
-
-        /// <summary>
         /// Returns projected combat value for a capital ship.
         /// </summary>
         /// <param name="capitalShip">Capital ship to inspect.</param>
@@ -4873,7 +4818,7 @@ namespace Rebellion.AI
         /// <returns>The ready combat value.</returns>
         public int GetReadyCapitalShipCombatValue(CapitalShip capitalShip)
         {
-            if (!IsReadyCapitalShip(capitalShip))
+            if (!capitalShip.IsAtAssignedContainer())
                 return 0;
 
             return capitalShip.GetCombatValue()
@@ -4891,18 +4836,6 @@ namespace Rebellion.AI
         private static int GetProjectedStarfighterCombatValue(Starfighter starfighter)
         {
             return starfighter.GetProjectedCombatValue();
-        }
-
-        /// <summary>
-        /// Returns whether a regiment is ready for planning.
-        /// </summary>
-        /// <param name="regiment">The regiment to inspect.</param>
-        /// <returns>True if the regiment is ready.</returns>
-        private static bool IsReadyRegiment(Regiment regiment)
-        {
-            return regiment != null
-                && regiment.ManufacturingStatus == ManufacturingStatus.Complete
-                && regiment.Movement == null;
         }
 
         /// <summary>

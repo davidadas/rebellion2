@@ -274,7 +274,8 @@ namespace Rebellion.Gameplay
                         && !headquarters.Movement.IsComplete() =>
                     _queries.FindHeadquartersDiversion(headquarters, planet),
                 Building => null,
-                _ => _queries.FindBlockadeAutorouteDestination(unit, planet),
+                Starfighter or Regiment => _queries.FindInboundDiversion(unit, planet),
+                _ => _queries.FindSafeRelocationDestinations(unit, planet).FirstOrDefault(),
             };
             if (
                 destination != null
@@ -285,7 +286,32 @@ namespace Rebellion.Gameplay
                 return;
             }
 
-            GameObjectDestroyedResult destroyed = new()
+            GameObjectDestroyedResult destroyed = CreateInboundLoss(
+                unit,
+                planet,
+                cause,
+                sourceEventInstanceID
+            );
+            _game.DeleteNode(unit);
+            reactions.Add(destroyed);
+        }
+
+        /// <summary>
+        /// Records a failed diversion separately from losses sustained in battle.
+        /// </summary>
+        /// <param name="unit">The unit with no safe destination.</param>
+        /// <param name="planet">The planet where the destination was lost.</param>
+        /// <param name="cause">The entity that interrupted the journey, if known.</param>
+        /// <param name="sourceEventInstanceID">The interrupting event when the journey has none.</param>
+        /// <returns>The unit's loss for the result bus.</returns>
+        private GameObjectDestroyedResult CreateInboundLoss(
+            IMovable unit,
+            Planet planet,
+            IGameEntity cause = null,
+            string sourceEventInstanceID = null
+        )
+        {
+            return new GameObjectDestroyedResult
             {
                 DestroyedObject = unit,
                 DestroyedBy = cause,
@@ -293,9 +319,8 @@ namespace Rebellion.Gameplay
                 SourceEventInstanceID =
                     unit.Movement?.SourceEventInstanceID ?? sourceEventInstanceID,
                 Tick = _game.CurrentTick,
+                Reason = UnitDestructionReason.Direct,
             };
-            _game.DeleteNode(unit);
-            reactions.Add(destroyed);
         }
 
         /// <summary>
@@ -323,7 +348,7 @@ namespace Rebellion.Gameplay
                     (CapitalShip)result.DestroyedObject,
                     result.Context,
                     destroyedInstanceIds,
-                    recoverStarfighters: result.Reason == UnitDestructionReason.Combat,
+                    recoverCombatSurvivors: result.Reason == UnitDestructionReason.Combat,
                     results: reactions
                 );
             }
@@ -356,7 +381,7 @@ namespace Rebellion.Gameplay
                     (CapitalShip)result.ScrappedObject,
                     result.Context,
                     scrappedInstanceIds,
-                    recoverStarfighters: false,
+                    recoverCombatSurvivors: false,
                     results: reactions
                 );
             }
@@ -370,13 +395,13 @@ namespace Rebellion.Gameplay
         /// <param name="removedShip">The removed ship retaining its former children.</param>
         /// <param name="context">The removal location.</param>
         /// <param name="removedInstanceIds">Units removed by the same result batch.</param>
-        /// <param name="recoverStarfighters">Whether completed starfighters survived.</param>
+        /// <param name="recoverCombatSurvivors">Whether to recover fighters that survived combat.</param>
         /// <param name="results">The collection receiving recovery facts.</param>
         private void RelocateRemovedCapitalShipOccupants(
             CapitalShip removedShip,
             IGameEntity context,
             ISet<string> removedInstanceIds,
-            bool recoverStarfighters,
+            bool recoverCombatSurvivors,
             ICollection<GameResult> results
         )
         {
@@ -396,16 +421,19 @@ namespace Rebellion.Gameplay
                 .GetChildren<Officer>(includeDisabled: true)
                 .Where(officer => !officer.IsKilled)
                 .Cast<IMovable>();
-            if (recoverStarfighters)
-            {
-                occupants = occupants.Concat(
-                    removedShip
-                        .GetChildren<Starfighter>(includeDisabled: true)
-                        .Where(fighter =>
-                            fighter.ManufacturingStatus == ManufacturingStatus.Complete
-                        )
-                );
-            }
+
+            // The carrier can be a destination for units that never boarded it.
+            occupants = occupants.Concat(
+                removedShip
+                    .GetChildren<IManufacturable>(includeDisabled: true)
+                    .Where(unit =>
+                        unit.Movement != null
+                            ? unit.ManufacturingStatus != ManufacturingStatus.Building
+                            : recoverCombatSurvivors
+                                && unit is Starfighter
+                                && unit.IsAtAssignedContainer()
+                    )
+            );
 
             foreach (
                 IMovable occupant in occupants
@@ -442,16 +470,24 @@ namespace Rebellion.Gameplay
             if (origin == null)
                 return;
 
-            ContainerNode destination = FindFleetRecoveryCarrier(occupant, fleet);
-            if (destination == null && occupant is Starfighter { Hyperdrive: <= 0 })
+            ContainerNode destination;
+            if (occupant.Movement != null && occupant is Starfighter or Regiment)
             {
-                FreeFleetRecoveryCapacity(fleet, origin, results);
-                destination = FindFleetRecoveryCarrier(occupant, fleet);
+                destination = _queries.FindInboundDiversion(occupant, origin, fleet);
             }
+            else
+            {
+                destination = FindFleetRecoveryCarrier(occupant, fleet);
+                if (destination == null && occupant is Starfighter { Hyperdrive: <= 0 })
+                {
+                    FreeFleetRecoveryCapacity(fleet, origin, results);
+                    destination = FindFleetRecoveryCarrier(occupant, fleet);
+                }
 
-            destination ??= _queries
-                .FindSafeRelocationDestinations(occupant, origin, allowOriginPlanet: true)
-                .FirstOrDefault();
+                destination ??= _queries
+                    .FindSafeRelocationDestinations(occupant, origin, allowOriginPlanet: true)
+                    .FirstOrDefault();
+            }
             if (destination == null)
             {
                 ResolveStrandedOccupant(occupant, origin, results);
@@ -467,11 +503,11 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Settles a stranded officer locally when no relocation destination exists.
+        /// Reports stranded inbound units and settles stranded officers locally.
         /// </summary>
         /// <param name="occupant">The stranded occupant.</param>
         /// <param name="origin">The removal planet.</param>
-        /// <param name="results">The collection receiving custody changes.</param>
+        /// <param name="results">The collection receiving losses or custody changes.</param>
         private void ResolveStrandedOccupant(
             IMovable occupant,
             Planet origin,
@@ -479,7 +515,12 @@ namespace Rebellion.Gameplay
         )
         {
             if (occupant is not Officer officer)
+            {
+                // The carrier's removal already removed its children from the scene.
+                if (occupant.Movement != null)
+                    results.Add(CreateInboundLoss(occupant, origin));
                 return;
+            }
 
             officer.Movement = null;
             string captorInstanceId = origin.GetOwnerInstanceID();
@@ -531,11 +572,7 @@ namespace Rebellion.Gameplay
         private static CapitalShip FindFleetRecoveryCarrier(IMovable occupant, Fleet fleet)
         {
             return fleet
-                ?.GetChildren<CapitalShip>()
-                .Where(ship =>
-                    ship.ManufacturingStatus == ManufacturingStatus.Complete
-                    && ship.Movement == null
-                )
+                ?.GetOperationalCapitalShips()
                 .OrderBy(ship => ship.InstanceID, StringComparer.Ordinal)
                 .FirstOrDefault(ship => ship.CanAcceptChild(occupant));
         }
@@ -556,17 +593,11 @@ namespace Rebellion.Gameplay
                 return;
 
             Starfighter mobileFighter = fleet
-                .GetChildren<CapitalShip>()
-                .Where(ship =>
-                    ship.ManufacturingStatus == ManufacturingStatus.Complete
-                    && ship.Movement == null
-                )
+                .GetOperationalCapitalShips()
                 .OrderBy(ship => ship.InstanceID, StringComparer.Ordinal)
-                .SelectMany(ship => ship.GetChildren<Starfighter>())
+                .SelectMany(ship => ship.GetEmbarkedUnits<Starfighter>())
                 .FirstOrDefault(fighter =>
-                    fighter.ManufacturingStatus == ManufacturingStatus.Complete
-                    && fighter.Movement == null
-                    && fighter.GetOperationalHyperdrive() > 0
+                    fighter.GetOperationalHyperdrive() > 0
                     && CanVacateRecoveryCarrier(fighter, origin)
                 );
             if (mobileFighter == null)

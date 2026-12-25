@@ -308,8 +308,7 @@ namespace Rebellion.Gameplay
                 : null;
             Planet garrisonPlanet =
                 item is Regiment regiment
-                && regiment.ManufacturingStatus == ManufacturingStatus.Complete
-                && regiment.Movement == null
+                && regiment.IsAtAssignedContainer()
                 && regiment.GetParent() is Planet planet
                     ? planet
                     : null;

@@ -204,8 +204,7 @@ namespace Rebellion.AI.Proposals
             return fleet
                 ?.GetChildren<CapitalShip>()
                 .Where(ship =>
-                    ship.ManufacturingStatus == ManufacturingStatus.Complete
-                    && ship.Movement == null
+                    ship.IsAtAssignedContainer()
                     && ship.GetChildren<Regiment>().Any(IsReadyRegiment)
                 )
                 .OrderByDescending(ship => ship.HasRole(CapitalShipRole.Transport))
@@ -257,8 +256,7 @@ namespace Rebellion.AI.Proposals
         /// <returns>True when the regiment is ready.</returns>
         private static bool IsReadyRegiment(Regiment regiment)
         {
-            return regiment.ManufacturingStatus == ManufacturingStatus.Complete
-                && regiment.Movement == null;
+            return regiment.IsAtAssignedContainer();
         }
 
         /// <summary>

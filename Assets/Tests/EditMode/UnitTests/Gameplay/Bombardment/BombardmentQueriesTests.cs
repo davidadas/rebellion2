@@ -14,6 +14,35 @@ namespace Rebellion.Tests.Gameplay
     public class BombardmentQueriesTests
     {
         [Test]
+        public void GetProjectedBombardmentStrength_InboundAdmiral_OnlyBoostsProjectionsUntilArrival()
+        {
+            GameRoot game = CreateGame();
+            (Planet planet, _) = CreatePlanet(game, "p1", "empire", energy: 10);
+            Fleet fleet = AddBombardmentFleet(game, planet, "alliance", bombardment: 10);
+            CapitalShip ship = fleet.GetChildren<CapitalShip>()[0];
+            var config = game.Config.Combat.Bombardment;
+            Officer admiral = new Officer
+            {
+                InstanceID = "admiral",
+                OwnerInstanceID = "alliance",
+                CurrentRank = OfficerRank.Admiral,
+                Movement = TestMovement.Create(transitTicks: 10, ticksElapsed: 2),
+            };
+            admiral.SetBaseRating(SkillRating.Leadership, config.AttackerLeadershipDivisor);
+            game.AttachNode(admiral, ship);
+
+            Assert.AreEqual(10, BombardmentQueries.GetBombardmentStrength(new[] { fleet }, config));
+            Assert.AreEqual(20, BombardmentQueries.GetProjectedBombardmentStrength(fleet, config));
+            Assert.AreEqual(
+                20,
+                BombardmentQueries.GetProjectedCapitalShipBombardmentStrength(fleet, ship, config)
+            );
+
+            admiral.Movement = null;
+            Assert.AreEqual(20, BombardmentQueries.GetBombardmentStrength(new[] { fleet }, config));
+        }
+
+        [Test]
         public void CanExecute_NeutralPlanetWithActiveCapitalShip_ReturnsTrue()
         {
             GameRoot game = CreateGame();
