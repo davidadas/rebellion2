@@ -121,6 +121,68 @@ internal static class ContentEditorPaths
     }
 
     /// <summary>
+    /// Checks project ownership before deletion or copying. Only a mod's own pack overlay
+    /// may contain another manifest. Snapshots omit private directories at every depth.
+    /// </summary>
+    /// <param name="root">The project folder.</param>
+    /// <param name="isMod">Whether the project owns a pack overlay.</param>
+    /// <param name="copy">Receives each publishable source path. Omit to check the entire tree for deletion.</param>
+    internal static void VisitProjectFiles(string root, bool isMod, Action<string> copy = null)
+    {
+        string overlay = isMod ? Path.Combine(root, "Content", "Pack") : null;
+        var comparison =
+            Path.DirectorySeparatorChar == '\\'
+                ? StringComparison.OrdinalIgnoreCase
+                : StringComparison.Ordinal;
+        Stack<string> pending = new();
+        pending.Push(root);
+        while (pending.TryPop(out string directory))
+        {
+            if (directory != root && ContentPackageManifest.Exists(directory))
+            {
+                if (
+                    !string.Equals(directory, overlay, comparison)
+                    || File.Exists(Path.Combine(directory, "mod.xml"))
+                )
+                    throw new IOException(
+                        $"This folder contains another project at {directory}. Move it out before continuing."
+                    );
+                ContentPackLoader.ValidateModPackOverlay(
+                    File.ReadAllText(Path.Combine(directory, ContentPackageManifest.FileName))
+                );
+            }
+            foreach (string entry in Directory.EnumerateFileSystemEntries(directory))
+            {
+                string name = Path.GetFileName(entry);
+                if (
+                    copy != null
+                    && (
+                        name.Equals(".git", StringComparison.OrdinalIgnoreCase)
+                        || name.Equals(
+                            ContentEditorPublishingStorage.DirectoryName,
+                            StringComparison.OrdinalIgnoreCase
+                        )
+                        || name.Equals(
+                            ContentEditorAssetChange.EditorDirectory,
+                            StringComparison.OrdinalIgnoreCase
+                        )
+                    )
+                )
+                    continue;
+                FileAttributes attributes = File.GetAttributes(entry);
+                if ((attributes & FileAttributes.ReparsePoint) != 0)
+                    throw new IOException(
+                        $"This project contains a filesystem link at {entry}. Remove the link before continuing."
+                    );
+                if ((attributes & FileAttributes.Directory) != 0)
+                    pending.Push(entry);
+                else
+                    copy?.Invoke(entry);
+            }
+        }
+    }
+
+    /// <summary>
     /// Compares physical paths using an explicit directory boundary.
     /// </summary>
     /// <param name="root">The resolved owning directory.</param>

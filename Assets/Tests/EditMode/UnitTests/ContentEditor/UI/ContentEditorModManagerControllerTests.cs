@@ -309,12 +309,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 "1.0.0"
             );
             OpenSelectionLibrary(root, store);
-            var removed = ContentPackEditorStorage.DeleteLocalProject(
-                root,
-                local,
-                store,
-                Array.Empty<string>()
-            );
+            var removed = ContentPackEditorStorage.DeleteLocalProject(root, local, store, null);
             controller.RefreshAfterRemoval(new[] { removed });
 
             Assert.That(

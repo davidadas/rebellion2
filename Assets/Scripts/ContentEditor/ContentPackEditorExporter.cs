@@ -50,12 +50,7 @@ internal static class ContentPackEditorExporter
             string packSnapshot = Path.Combine(staging, "pack");
             Directory.CreateDirectory(packSnapshot);
             progress?.Invoke("Copying project files");
-            await WriteSnapshotAsync(
-                project,
-                packSnapshot,
-                cancellationToken,
-                EnumerateConversionFiles(project.ProjectRootPath)
-            );
+            await WriteSnapshotAsync(project, packSnapshot, cancellationToken);
             string campaignPath = Path.Combine(packSnapshot, ContentPackageManifest.FileName);
             ContentPackDefinition campaign =
                 ContentDefinitionSerializer.Deserialize<ContentPackDefinition>(campaignPath);
@@ -108,32 +103,6 @@ internal static class ContentPackEditorExporter
         finally
         {
             Directory.Delete(staging, true);
-        }
-    }
-
-    /// <summary>
-    /// Selects local files without importing source control metadata or following directory links.
-    /// </summary>
-    /// <param name="directory">The current project directory.</param>
-    /// <returns>The files in the authored project tree.</returns>
-    private static IEnumerable<string> EnumerateConversionFiles(string directory)
-    {
-        foreach (string entry in Directory.EnumerateFileSystemEntries(directory))
-        {
-            if (string.Equals(Path.GetFileName(entry), ".git", StringComparison.OrdinalIgnoreCase))
-                continue;
-            FileAttributes attributes = File.GetAttributes(entry);
-            if ((attributes & FileAttributes.ReparsePoint) != 0)
-                throw new IOException(
-                    "Copy linked project files into the project before converting it."
-                );
-            if ((attributes & FileAttributes.Directory) != 0)
-            {
-                foreach (string path in EnumerateConversionFiles(entry))
-                    yield return path;
-            }
-            else
-                yield return entry;
         }
     }
 
@@ -238,14 +207,10 @@ internal static class ContentPackEditorExporter
         string staging = CreateStagingDirectory(Path.GetTempPath());
         try
         {
-            IEnumerable<string> documents = Directory
-                .EnumerateFiles(project.ProjectRootPath, "*", SearchOption.AllDirectories)
-                .Where(IsValidationDocument);
-            await WriteSnapshotAsync(project, staging, cancellationToken, documents);
-            using ContentPackEditorProject snapshot = ContentPackEditorStorage.OpenFolder(
-                project.ContentRootPath,
-                staging,
-                project.Definition
+            await WriteSnapshotAsync(project, staging, cancellationToken, IsValidationDocument);
+            using ContentPackEditorProject snapshot = ContentPackEditorStorage.OpenSnapshot(
+                project,
+                staging
             );
             ContentFileResolver mediaResolver = project.CreateResolver(snapshot.Definition);
             if (snapshot.Mod?.ClientOnly == true)
@@ -298,10 +263,9 @@ internal static class ContentPackEditorExporter
     )
     {
         await WriteSnapshotAsync(project, staging, cancellationToken);
-        using ContentPackEditorProject snapshot = ContentPackEditorStorage.OpenFolder(
-            project.ContentRootPath,
-            staging,
-            project.Definition
+        using ContentPackEditorProject snapshot = ContentPackEditorStorage.OpenSnapshot(
+            project,
+            staging
         );
         ContentPackEditorStorage.Save(snapshot);
         if (snapshot.Mod == null && !string.IsNullOrWhiteSpace(snapshot.Definition.BasePackID))
@@ -446,13 +410,13 @@ internal static class ContentPackEditorExporter
     /// <param name="project">The source authoring project.</param>
     /// <param name="staging">The owned staging directory.</param>
     /// <param name="cancellationToken">The requested cancellation.</param>
-    /// <param name="localFiles">An optional prefiltered set of authored files.</param>
+    /// <param name="include">An optional filter for validation documents.</param>
     /// <returns>The completion of the snapshot copy.</returns>
     internal static async Task WriteSnapshotAsync(
         ContentPackEditorProject project,
         string staging,
         CancellationToken cancellationToken,
-        IEnumerable<string> localFiles = null
+        Func<string, bool> include = null
     )
     {
         foreach (ContentPackEditorDocument document in project.AllDocuments)
@@ -487,22 +451,22 @@ internal static class ContentPackEditorExporter
                     .Select(document => document.TargetPath)
             )
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        string[] sources = (
-            localFiles ?? Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
-        )
-            .Where(source =>
-                !source.EndsWith(".meta", StringComparison.OrdinalIgnoreCase)
-                && !source.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)
-                && !Path.GetRelativePath(root, source)
-                    .Split(Path.DirectorySeparatorChar)[0]
-                    .Equals(
-                        ContentEditorPublishingStorage.DirectoryName,
-                        StringComparison.OrdinalIgnoreCase
-                    )
-                && !IsEditorFile(project.PackRootPath, source)
-                && !removed.Contains(source)
-            )
-            .ToArray();
+        List<string> sources = new();
+        ContentEditorPaths.VisitProjectFiles(
+            root,
+            project.Mod != null,
+            source =>
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (
+                    !source.EndsWith(".meta", StringComparison.OrdinalIgnoreCase)
+                    && !source.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)
+                    && !removed.Contains(source)
+                    && (include == null || include(source))
+                )
+                    sources.Add(source);
+            }
+        );
         foreach (string source in sources)
         {
             cancellationToken.ThrowIfCancellationRequested();

@@ -108,10 +108,14 @@ namespace Rebellion.Tests.ContentEditor
             );
         }
 
-        [TestCase(false)]
-        [TestCase(true)]
+        [TestCase(false, "draft", "draft")]
+        [TestCase(true, "draft", "draft")]
+        [TestCase(true, "draft", null)]
+        [TestCase(true, null, "draft")]
         public async Task PrepareAsync_SelectedWorkingDependency_ReopensSameCopyAtLaunchAsync(
-            bool installedCopy
+            bool installedCopy,
+            string openedFolder,
+            string libraryFolder
         )
         {
             string root = project.ContentRootPath;
@@ -151,7 +155,7 @@ namespace Rebellion.Tests.ContentEditor
                 new[] { "helper", "child" },
                 new[] { "1.0.0", "1.0.0" },
                 child.Definition.Version,
-                modProjectFolders: new[] { "draft", "child" }
+                modProjectFolders: new[] { openedFolder ?? "", "child" }
             );
             string settings = Path.Combine(UserDataPaths.GameRoot, "user-settings.json");
             string previous = File.Exists(settings) ? File.ReadAllText(settings) : null;
@@ -168,6 +172,17 @@ namespace Rebellion.Tests.ContentEditor
                     new[] { "helper" }
                 );
                 using var reopened = ContentPackEditorStorage.OpenFolder(root, path);
+                selection.SetModLoadOrder(
+                    child.Definition.ID,
+                    new[] { "helper", "child" },
+                    new[] { "1.0.0", "1.0.0" },
+                    child.Definition.Version,
+                    modProjectFolders: new[] { libraryFolder ?? "", "child" }
+                );
+                File.WriteAllText(
+                    settings,
+                    JsonUtility.ToJson(new global::UserSettings { Content = selection })
+                );
                 using var session = await ContentEditorPlaySession.PrepareAsync(
                     reopened,
                     new ContentEditorPlayOptions(
@@ -181,7 +196,7 @@ namespace Rebellion.Tests.ContentEditor
                 var loaded = request.OpenContent(root);
                 Assert.That(
                     loaded.FileResolver.Mods.Single(mod => mod.ID == "helper").ProjectFolder,
-                    Is.EqualTo("draft")
+                    Is.EqualTo(openedFolder)
                 );
             }
             finally

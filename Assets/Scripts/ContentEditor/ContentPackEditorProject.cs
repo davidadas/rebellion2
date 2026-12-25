@@ -28,6 +28,7 @@ public sealed class ContentPackEditorProject : IDisposable
     private ContentPackEditorHistory history;
     private ContentPackEditorSaveRecovery saveRecovery;
     private IReadOnlyList<ContentPackEditorCatalog> catalogs;
+    private readonly HashSet<string> installedDependencies;
 
     internal IReadOnlyDictionary<string, string> DependencyProjects { get; }
     public string ContentRootPath { get; }
@@ -2426,6 +2427,10 @@ public sealed class ContentPackEditorProject : IDisposable
         ContentPackEditorDocument modManifest = null
     )
     {
+        installedDependencies = resolver
+            .Mods.Where(item => item.ID != mod?.ID && item.ProjectFolder == null)
+            .Select(item => item.ID)
+            .ToHashSet(StringComparer.Ordinal);
         DependencyProjects = resolver
             .Mods.Where(item => item.ProjectFolder != null)
             .ToDictionary(item => item.ID, item => item.ProjectFolder, StringComparer.Ordinal);
@@ -2440,6 +2445,79 @@ public sealed class ContentPackEditorProject : IDisposable
         if (modManifest != null)
             this.documents.Add(modManifest);
         history = new ContentPackEditorHistory(this.documents);
+    }
+
+    /// <summary>
+    /// Retains resolved folders only while the project targets the same preview release.
+    /// </summary>
+    /// <param name="preview">The proposed preview pack.</param>
+    /// <returns>The bound folders, or null to select dependencies for another pack.</returns>
+    internal IReadOnlyDictionary<string, string> GetDependencyProjects(
+        ContentPackDefinition preview
+    ) =>
+        preview.ID == Definition.ID && preview.Version == Definition.Version
+            ? DependencyProjects
+            : null;
+
+    /// <summary>
+    /// Keeps existing sources when editing a rule. Only new dependencies use the current Library selection.
+    /// </summary>
+    /// <param name="packID">The preview pack identity.</param>
+    /// <param name="version">The preview pack release.</param>
+    /// <returns>Working folders for the proposed dependency graph.</returns>
+    internal IReadOnlyDictionary<string, string> SelectDependencyProjects(
+        string packID,
+        string version
+    )
+    {
+        var selected = UserSettingsManager
+            .ReadContentSelection()
+            .GetSelectedProjects(packID, version);
+        if (packID != Definition.ID || version != Definition.Version)
+            return selected;
+        var folders = new Dictionary<string, string>(DependencyProjects, StringComparer.Ordinal);
+        foreach (var pair in selected)
+            if (!installedDependencies.Contains(pair.Key))
+                folders.TryAdd(pair.Key, pair.Value);
+        return folders;
+    }
+
+    /// <summary>
+    /// Checks the actual working folders resolved for this session, including indirect dependencies.
+    /// </summary>
+    /// <param name="folder">The folder selected for deletion.</param>
+    /// <returns>Whether deleting the folder would remove a dependency in use.</returns>
+    internal bool UsesDependencyFolder(string folder)
+    {
+        string root = ContentFileResolver.ResolveProjectsRootPath(ContentRootPath);
+        return DependencyProjects.Values.Any(name =>
+            ContentEditorPaths.Contains(folder, Path.Combine(root, name))
+        );
+    }
+
+    /// <summary>
+    /// Protects the open project's complete inheritance chain from package replacement.
+    /// </summary>
+    /// <returns>The native content identities whose files are in use.</returns>
+    internal string[] GetProtectedContentIDs()
+    {
+        ContentFileResolver resolver = CreateResolver();
+        bool development =
+            Mod != null
+            && ContentEditorPaths.Contains(
+                ContentFileResolver.ResolveProjectsRootPath(ContentRootPath),
+                ProjectRootPath
+            );
+        return resolver
+            .PackRootPaths.Select(path =>
+                ContentDefinitionSerializer
+                    .Deserialize<ContentPackDefinition>(Path.Combine(path, "pack.xml"))
+                    .ID
+            )
+            .Concat(
+                resolver.Mods.Where(mod => !development || mod.ID != Mod.ID).Select(mod => mod.ID)
+            )
+            .ToArray();
     }
 
     /// <summary>
@@ -2460,7 +2538,7 @@ public sealed class ContentPackEditorProject : IDisposable
                 Mod,
                 Definition.ID,
                 Definition.Version,
-                (_, _) => DependencyProjects
+                resolvedProjects: DependencyProjects
             );
 
     /// <summary>

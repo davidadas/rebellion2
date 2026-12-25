@@ -13,6 +13,40 @@ namespace Rebellion.Tests.ContentEditor.Publishing
     [TestFixture]
     public sealed class ThunderstorePackageExporterTests : ContentPackEditorTestBase
     {
+        [TestCase("mod.xml")]
+        [TestCase("pack.xml")]
+        public async Task WriteArchiveAsync_NestedProject_KeepsExistingArchiveUntouched(
+            string manifest
+        )
+        {
+            using var project = CreateLoadableProject();
+            string nested = Path.Combine(project.ProjectRootPath, "drafts", "next");
+            Directory.CreateDirectory(
+                Path.Combine(nested, ContentEditorPublishingStorage.DirectoryName)
+            );
+            File.Copy(
+                Path.Combine(project.ProjectRootPath, "pack.xml"),
+                Path.Combine(nested, manifest)
+            );
+            File.WriteAllText(
+                Path.Combine(nested, ContentEditorPublishingStorage.DirectoryName, "settings.json"),
+                "{}"
+            );
+            string destination = Path.Combine(contentRoot, "release.zip");
+            File.WriteAllText(destination, "previous release");
+
+            var error = await ExpectFailureAsync<IOException>(() =>
+                ThunderstorePackageExporter.WriteArchiveAsync(
+                    project,
+                    CreateSettings(project),
+                    destination
+                )
+            );
+
+            Assert.That(error.Message, Does.Contain(nested));
+            Assert.That(File.ReadAllText(destination), Is.EqualTo("previous release"));
+        }
+
         [Test]
         public async Task WriteArchiveAsync_EditedReleaseVersion_UsesSameVersionInBothManifests()
         {

@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Xml.Linq;
 using NUnit.Framework;
 using Rebellion.Game;
 
@@ -435,6 +437,75 @@ namespace Rebellion.Tests.Content
                 Is.EqualTo(new[] { "dependency", "working" })
             );
             Assert.That(resolver.Mods.First().Version, Is.EqualTo("1.0.0"));
+        }
+
+        [TestCase(false, false)]
+        [TestCase(true, false)]
+        [TestCase(false, true)]
+        [TestCase(true, true)]
+        public void Discover_WorkingProjectPinsOtherRelease_UsesRequiredInstallation(
+            bool transitive,
+            bool retained
+        )
+        {
+            WriteNewerHelperDraft();
+            WriteMod("installed", "helper", "");
+            if (retained)
+            {
+                string archive = Path.Combine(_root, "Mods", ".versions");
+                Directory.CreateDirectory(archive);
+                Directory.Move(
+                    Path.Combine(_root, "Mods", "installed"),
+                    Path.Combine(archive, "old")
+                );
+            }
+            const string pin = "<Mod><ID>helper</ID><Version>1.0.0</Version></Mod>";
+            if (transitive)
+                WriteMod("other", "other", "<Requires>" + pin + "</Requires>");
+            string required = transitive
+                ? "<Mod><ID>helper</ID></Mod><Mod><ID>other</ID></Mod>"
+                : pin;
+            WriteMod("working", "working", "<Requires>" + required + "</Requires>");
+
+            var resolver = ContentFileResolver.Discover(
+                _contentRoot,
+                _packRoot,
+                "base-pack",
+                "1.0.0",
+                workingModRoot: Path.Combine(_root, "Mods", "working"),
+                workingProjects: new Dictionary<string, string> { { "helper", "draft" } }
+            );
+
+            var helper = resolver.Mods.Single(mod => mod.ID == "helper");
+            Assert.That(helper.Version, Is.EqualTo("1.0.0"));
+            Assert.That(helper.ProjectFolder, Is.Null);
+        }
+
+        [Test]
+        public void Discover_WorkingProjectPinsDuplicateInstallation_RejectsAmbiguousRelease()
+        {
+            WriteNewerHelperDraft();
+            WriteMod("first", "helper", "");
+            WriteMod("second", "helper", "");
+            WriteMod(
+                "working",
+                "working",
+                "<Requires><Mod><ID>helper</ID><Version>1.0.0</Version></Mod></Requires>"
+            );
+            var error = Assert.Throws<InvalidOperationException>(() =>
+                ContentFileResolver.Discover(
+                    _contentRoot,
+                    _packRoot,
+                    "base-pack",
+                    "1.0.0",
+                    workingModRoot: Path.Combine(_root, "Mods", "working"),
+                    workingProjects: new Dictionary<string, string> { { "helper", "draft" } }
+                )
+            );
+            Assert.That(
+                error.Message,
+                Does.Contain("Multiple folders").And.Contain("helper").And.Contain("1.0.0")
+            );
         }
 
         [TestCase(false, false, false)]
@@ -1606,6 +1677,19 @@ namespace Rebellion.Tests.Content
             );
 
             Assert.IsEmpty(resolver.Mods);
+        }
+
+        /// <summary>
+        /// Installs a draft at a different version from the exact release required by the working mod.
+        /// </summary>
+        private void WriteNewerHelperDraft()
+        {
+            WriteMod("draft", "helper", "");
+            Directory.Move(Path.Combine(_root, "Mods"), Path.Combine(_root, "Projects"));
+            string path = Path.Combine(_root, "Projects", "draft", "mod.xml");
+            var manifest = XElement.Load(path);
+            manifest.SetElementValue("Version", "2.0.0");
+            manifest.Save(path);
         }
 
         /// <summary>

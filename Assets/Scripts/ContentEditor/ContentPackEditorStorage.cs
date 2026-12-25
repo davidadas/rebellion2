@@ -24,13 +24,38 @@ public static class ContentPackEditorStorage
     /// <param name="contentRoot">The editor's installed content root.</param>
     /// <param name="folder">The exact local project selected for deletion.</param>
     /// <param name="store">The inventory of files owned by downloaded packages.</param>
-    /// <param name="protectedContentIDs">Content currently in use by the editor.</param>
+    /// <param name="openProject">The project still open in the editor, if any.</param>
     /// <returns>The native content definition removed with the project.</returns>
     internal static InstalledModContent DeleteLocalProject(
         string contentRoot,
         string folder,
         ModPackageStore store,
-        IReadOnlyCollection<string> protectedContentIDs
+        ContentPackEditorProject openProject
+    )
+    {
+        var (target, removed) = ValidateLocalProjectRemoval(
+            contentRoot,
+            folder,
+            store,
+            openProject
+        );
+        Directory.Delete(target, recursive: true);
+        return removed;
+    }
+
+    /// <summary>
+    /// Checks the same deletion constraints before closing a project and immediately before removal.
+    /// </summary>
+    /// <param name="contentRoot">The installed content directory.</param>
+    /// <param name="folder">The exact folder selected for deletion.</param>
+    /// <param name="store">The installed content inventory.</param>
+    /// <param name="openProject">The project that will remain open after deletion.</param>
+    /// <returns>The verified directory and the content it owns.</returns>
+    internal static (string Target, InstalledModContent Removed) ValidateLocalProjectRemoval(
+        string contentRoot,
+        string folder,
+        ModPackageStore store,
+        ContentPackEditorProject openProject
     )
     {
         string fullPath = Path.GetFullPath(folder);
@@ -69,43 +94,22 @@ public static class ContentPackEditorStorage
                 "This folder is owned by an installed package. Remove it from the package manager."
             );
 
+        if (
+            openProject != null
+            && (
+                ContentEditorPaths.Contains(target, openProject.ProjectRootPath)
+                || openProject.UsesDependencyFolder(target)
+            )
+        )
+            throw new IOException($"Close {openProject.DisplayName} before deleting this folder.");
         InstalledModContent removed = store.ValidateLocalProjectRemoval(
             target,
-            protectedContentIDs,
+            openProject?.GetProtectedContentIDs() ?? Array.Empty<string>(),
             UserSettingsManager.CreateModRemovalCheck(contentRoot)
         );
 
-        // A mod can contain its own pack overlay. Other project manifests belong to separate drafts.
-        string overlay = removed.IsPack ? null : Path.Combine(target, "Content", "Pack");
-        Stack<string> pending = new();
-        pending.Push(target);
-        while (pending.TryPop(out string directory))
-        {
-            foreach (string entry in Directory.EnumerateFileSystemEntries(directory))
-            {
-                FileAttributes attributes = File.GetAttributes(entry);
-                if ((attributes & FileAttributes.ReparsePoint) != 0)
-                    throw new IOException(
-                        "This project contains a filesystem link. Remove the link before deleting the project."
-                    );
-                if ((attributes & FileAttributes.Directory) != 0)
-                    pending.Push(entry);
-            }
-            if (directory == target || !ContentPackageManifest.Exists(directory))
-                continue;
-            if (
-                !string.Equals(directory, overlay, comparison)
-                || File.Exists(Path.Combine(directory, "mod.xml"))
-            )
-                throw new IOException(
-                    $"This folder contains another project at {directory}. Move it out before deleting this project."
-                );
-            ContentPackLoader.ValidateModPackOverlay(
-                File.ReadAllText(Path.Combine(directory, ContentPackageManifest.FileName))
-            );
-        }
-        Directory.Delete(target, recursive: true);
-        return removed;
+        ContentEditorPaths.VisitProjectFiles(target, !removed.IsPack);
+        return (target, removed);
     }
 
     /// <summary>
@@ -172,7 +176,12 @@ public static class ContentPackEditorStorage
                         && project.Mod.BasePackVersion == preview.Version
             )
         )
-            return OpenFolder(project.ContentRootPath, project.ProjectRootPath, preview);
+            return OpenFolder(
+                project.ContentRootPath,
+                project.ProjectRootPath,
+                preview,
+                project.GetDependencyProjects(preview)
+            );
 
         return UpdateModManifest(
             project,
@@ -237,9 +246,8 @@ public static class ContentPackEditorStorage
                         mod,
                         preview.ID,
                         preview.Version,
-                        selectProjects: UserSettingsManager
-                            .ReadContentSelection()
-                            .GetSelectedProjects
+                        selectProjects: project.SelectDependencyProjects,
+                        resolvedProjects: project.GetDependencyProjects(preview)
                     );
                     if (mod.ClientOnly)
                         resolver.ValidateClientOnlyContent(
@@ -307,6 +315,38 @@ public static class ContentPackEditorStorage
         string contentRootPath,
         string packRootPath,
         ContentPackDefinition preview = null
+    ) => OpenFolder(contentRootPath, packRootPath, preview, null);
+
+    /// <summary>
+    /// Reopens staged files with the working copies used by the open editor, even if the Library changed.
+    /// </summary>
+    /// <param name="project">Source of the preview pack and resolved dependency folders.</param>
+    /// <param name="staging">The staged project directory.</param>
+    /// <returns>The isolated snapshot for validation, publishing or play.</returns>
+    internal static ContentPackEditorProject OpenSnapshot(
+        ContentPackEditorProject project,
+        string staging
+    ) =>
+        OpenFolder(
+            project.ContentRootPath,
+            staging,
+            project.Definition,
+            project.DependencyProjects
+        );
+
+    /// <summary>
+    /// Resolves dependencies from the Library on first open or from a captured selection for a snapshot.
+    /// </summary>
+    /// <param name="contentRootPath">Installed content directory.</param>
+    /// <param name="packRootPath">Authored or staged project directory.</param>
+    /// <param name="preview">Preview pack for a universal mod.</param>
+    /// <param name="dependencies">Resolved working folders, including an empty selection for installed copies only.</param>
+    /// <returns>The editable project.</returns>
+    private static ContentPackEditorProject OpenFolder(
+        string contentRootPath,
+        string packRootPath,
+        ContentPackDefinition preview,
+        IReadOnlyDictionary<string, string> dependencies
     )
     {
         ContentEditorPaths.VerifyWritableLocation(contentRootPath, packRootPath);
@@ -329,9 +369,11 @@ public static class ContentPackEditorStorage
                 mod,
                 preview?.ID,
                 preview?.Version,
-                selectProjects: mod.Requires.Count == 0
-                    ? null
-                    : UserSettingsManager.ReadContentSelection().GetSelectedProjects
+                selectProjects: dependencies == null
+                    ? (id, version) =>
+                        UserSettingsManager.ReadContentSelection().GetSelectedProjects(id, version)
+                    : null,
+                resolvedProjects: dependencies
             );
             ContentPackDefinition effective = ContentPackLoader.ReadModPackDefinition(modResolver);
             string writablePack = Path.Combine(packRootPath, "Content", "Pack");

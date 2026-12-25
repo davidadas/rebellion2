@@ -69,7 +69,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
         modManager = new ContentEditorModManagerController(
             view.ModManager,
             contentRootPath,
-            GetProtectedContentIDs,
+            () => project?.GetProtectedContentIDs() ?? Array.Empty<string>(),
             view.ShowPackageAction,
             RefreshPackChoices,
             packageStore,
@@ -708,20 +708,38 @@ public sealed class ContentPackEditorController : MonoBehaviour
     {
         if (!view.CanUseProjects)
             return;
-        view.ConfirmDeleteProject(
-            item.Name,
-            item.Folder,
-            () =>
-            {
-                if (
-                    project != null
-                    && ContentEditorPaths.Contains(item.Folder, project.ProjectRootPath)
-                )
-                    CloseProject(() => DeleteLocalProject(item));
-                else
-                    DeleteLocalProject(item);
-            }
-        );
+        RunOperation(() =>
+        {
+            var current = project;
+            bool dependency = current?.UsesDependencyFolder(item.Folder) == true;
+            bool close =
+                dependency
+                || (
+                    current != null
+                    && ContentEditorPaths.Contains(item.Folder, current.ProjectRootPath)
+                );
+            if (close)
+                ContentPackEditorStorage.ValidateLocalProjectRemoval(
+                    contentRootPath,
+                    item.Folder,
+                    packageStore,
+                    null
+                );
+            view.ConfirmDeleteProject(
+                item.Name,
+                item.Folder,
+                () =>
+                {
+                    if (current != project)
+                        return;
+                    if (close)
+                        CloseProject(() => DeleteLocalProject(item));
+                    else
+                        DeleteLocalProject(item);
+                },
+                dependency ? current.DisplayName : null
+            );
+        });
     }
 
     /// <summary>
@@ -735,7 +753,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
                 contentRootPath,
                 item.Folder,
                 packageStore,
-                GetProtectedContentIDs()
+                project
             );
             settingsManager.ForgetProject(item.Folder);
             modManager.RefreshAfterRemoval(new[] { removed });
@@ -2912,9 +2930,10 @@ public sealed class ContentPackEditorController : MonoBehaviour
                     contentRootPath,
                     project.Definition.ID,
                     project.Definition.Version,
-                    UserSettingsManager
-                        .ReadContentSelection()
-                        .GetSelectedProjects(project.Definition.ID, project.Definition.Version)
+                    project.SelectDependencyProjects(
+                        project.Definition.ID,
+                        project.Definition.Version
+                    )
                 )
                 .Where(mod =>
                     mod.ID != project.ID && (!project.Mod.SupportsAllPacks || mod.SupportsAllPacks)
@@ -2959,35 +2978,6 @@ public sealed class ContentPackEditorController : MonoBehaviour
                 false
             );
         });
-    }
-
-    /// <summary>
-    /// Protects the open project's complete inheritance chain from package replacement.
-    /// </summary>
-    /// <returns>The native content identities whose files are in use.</returns>
-    private string[] GetProtectedContentIDs()
-    {
-        if (project == null)
-            return Array.Empty<string>();
-        ContentFileResolver resolver = project.CreateResolver();
-        bool development =
-            project.Mod != null
-            && ContentEditorPaths.Contains(
-                ContentFileResolver.ResolveProjectsRootPath(contentRootPath),
-                project.ProjectRootPath
-            );
-        return resolver
-            .PackRootPaths.Select(path =>
-                ContentDefinitionSerializer
-                    .Deserialize<ContentPackDefinition>(Path.Combine(path, "pack.xml"))
-                    .ID
-            )
-            .Concat(
-                resolver
-                    .Mods.Where(mod => !development || mod.ID != project.Mod.ID)
-                    .Select(mod => mod.ID)
-            )
-            .ToArray();
     }
 
     /// <summary>

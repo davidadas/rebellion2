@@ -397,7 +397,8 @@ public static class ContentPackLoader
     /// <param name="mod">The manifest from that directory.</param>
     /// <param name="previewPackID">The pack to preview when the mod supports every pack.</param>
     /// <param name="previewPackVersion">The optional preview release.</param>
-    /// <param name="selectProjects">Working folders selected for the preview pack's dependencies.</param>
+    /// <param name="selectProjects">Library preferences for new dependencies in the preview pack.</param>
+    /// <param name="resolvedProjects">Working folders already in use that must remain bound to this session.</param>
     /// <returns>The isolated mod and base pack resolver.</returns>
     public static ContentFileResolver CreateModFolderResolver(
         string contentRootPath,
@@ -405,7 +406,8 @@ public static class ContentPackLoader
         ContentModDefinition mod,
         string previewPackID = null,
         string previewPackVersion = null,
-        Func<string, string, IReadOnlyDictionary<string, string>> selectProjects = null
+        Func<string, string, IReadOnlyDictionary<string, string>> selectProjects = null,
+        IReadOnlyDictionary<string, string> resolvedProjects = null
     )
     {
         ContentFileResolver baseline = CreatePackResolver(
@@ -423,7 +425,8 @@ public static class ContentPackLoader
                 $"{mod.DisplayName} requires {mod.BasePackID} version {mod.BasePackVersion}, but {pack.Version} is installed."
             );
         if (mod.Requires.Count > 0)
-            return ContentFileResolver.Discover(
+        {
+            var resolver = ContentFileResolver.Discover(
                 contentRootPath,
                 baseline.PackRootPath,
                 pack.ID,
@@ -431,8 +434,19 @@ public static class ContentPackLoader
                 fallbackPackRootPaths: baseline.PackRootPaths.Skip(1),
                 workingModRoot: modRootPath,
                 workingModOverride: mod,
-                workingProjects: selectProjects?.Invoke(pack.ID, pack.Version)
+                workingProjects: selectProjects?.Invoke(pack.ID, pack.Version) ?? resolvedProjects
             );
+            if (resolvedProjects != null)
+                foreach (var dependency in resolver.Mods)
+                    if (
+                        resolvedProjects.TryGetValue(dependency.ID, out string folder)
+                        && folder != dependency.ProjectFolder
+                    )
+                        throw new InvalidOperationException(
+                            $"The working copy of {dependency.DisplayName} no longer satisfies this project. Reopen the project to resolve its dependencies."
+                        );
+            return resolver;
+        }
         return new ContentFileResolver(
             contentRootPath,
             baseline.PackRootPath,
@@ -584,7 +598,7 @@ public static class ContentPackLoader
                 mod,
                 previewPackID,
                 previewPackVersion,
-                (_, _) => workingProjects
+                resolvedProjects: workingProjects
             );
             return LoadPack(resolver, ReadModPackDefinition(resolver), scenarioID);
         }

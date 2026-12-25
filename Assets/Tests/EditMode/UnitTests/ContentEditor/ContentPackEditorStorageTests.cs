@@ -166,6 +166,63 @@ namespace Rebellion.Tests.ContentEditor
             Assert.That(File.ReadAllText(manifest), Is.EqualTo(original));
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void DeleteLocalProject_DuplicateWorkingCopies_ProtectsOnlyTheOpenDependency(
+            bool inUse
+        )
+        {
+            using var open = OpenDependentProject();
+            using var other = CreateWorkingMod("other", "helper");
+            var store = new ModPackageStore(contentRoot, new ThunderstoreClient());
+            string target = inUse
+                ? Path.Combine(ContentFileResolver.ResolveProjectsRootPath(contentRoot), "draft")
+                : other.ProjectRootPath;
+
+            if (inUse)
+                Assert.Throws<IOException>(() =>
+                    ContentPackEditorStorage.DeleteLocalProject(contentRoot, target, store, open)
+                );
+            else
+                ContentPackEditorStorage.DeleteLocalProject(contentRoot, target, store, open);
+
+            Assert.That(Directory.Exists(target), Is.EqualTo(inUse));
+        }
+
+        [Test]
+        public void SaveModRule_LibraryNoLongerSelectsDraft_KeepsOpenDependency()
+        {
+            using var open = OpenDependentProject();
+            using var changed = ContentPackEditorStorage.SaveModRule(
+                open,
+                ContentEditorModRule.LoadAfter,
+                new[] { "helper" }
+            );
+
+            Assert.That(
+                changed.CreateResolver().Mods.Single(mod => mod.ID == "helper").ProjectFolder,
+                Is.EqualTo("draft")
+            );
+        }
+
+        [Test]
+        public void OpenSnapshot_DraftNoLongerMatchesPin_RejectsInstalledSubstitution()
+        {
+            using var open = OpenDependentProject();
+            string manifest = Path.Combine(
+                ContentFileResolver.ResolveProjectsRootPath(contentRoot),
+                "draft",
+                "pack.xml"
+            );
+            XElement draft = XElement.Load(manifest);
+            draft.SetElementValue("Version", "2.0.0");
+            draft.Save(manifest);
+
+            Assert.Throws<InvalidOperationException>(() =>
+                ContentPackEditorStorage.OpenSnapshot(open, open.ProjectRootPath)
+            );
+        }
+
         [TestCase("pack.xml")]
         [TestCase("mod.xml")]
         public void DeleteLocalProject_NestedProject_PreservesBothFolders(string manifest)
@@ -182,7 +239,7 @@ namespace Rebellion.Tests.ContentEditor
                     contentRoot,
                     parent.ProjectRootPath,
                     new ModPackageStore(contentRoot, new ThunderstoreClient()),
-                    Array.Empty<string>()
+                    null
                 )
             );
             Assert.That(File.Exists(Path.Combine(nested, manifest)), Is.True);
@@ -212,7 +269,7 @@ namespace Rebellion.Tests.ContentEditor
                 contentRoot,
                 folder,
                 new ModPackageStore(contentRoot, new ThunderstoreClient()),
-                Array.Empty<string>()
+                null
             );
             Assert.That(Directory.Exists(folder), Is.False);
         }
@@ -229,7 +286,7 @@ namespace Rebellion.Tests.ContentEditor
                 contentRoot,
                 folder,
                 new ModPackageStore(contentRoot, new ThunderstoreClient()),
-                Array.Empty<string>()
+                null
             );
 
             Assert.That(Directory.Exists(folder), Is.False);
@@ -267,12 +324,7 @@ namespace Rebellion.Tests.ContentEditor
             var store = new ModPackageStore(contentRoot, new ThunderstoreClient());
 
             Assert.Throws<IOException>(() =>
-                ContentPackEditorStorage.DeleteLocalProject(
-                    contentRoot,
-                    folder,
-                    store,
-                    Array.Empty<string>()
-                )
+                ContentPackEditorStorage.DeleteLocalProject(contentRoot, folder, store, null)
             );
             Assert.That(File.Exists(manifest), Is.True);
         }
@@ -295,12 +347,7 @@ namespace Rebellion.Tests.ContentEditor
             var store = new ModPackageStore(contentRoot, new ThunderstoreClient());
 
             Assert.Throws<ModPackageStore.DependencyConflict>(() =>
-                ContentPackEditorStorage.DeleteLocalProject(
-                    contentRoot,
-                    basisFolder,
-                    store,
-                    Array.Empty<string>()
-                )
+                ContentPackEditorStorage.DeleteLocalProject(contentRoot, basisFolder, store, null)
             );
 
             Assert.That(File.Exists(Path.Combine(basisFolder, "pack.xml")), Is.True);
@@ -2002,6 +2049,65 @@ namespace Rebellion.Tests.ContentEditor
                     "1.0.0"
                 )
             );
+        }
+
+        /// <summary>
+        /// Creates a working mod in the isolated Projects folder.
+        /// </summary>
+        /// <param name="folder">The working directory name.</param>
+        /// <param name="id">The native mod identity.</param>
+        /// <returns>The editable mod.</returns>
+        private ContentPackEditorProject CreateWorkingMod(string folder, string id) =>
+            ContentPackEditorStorage.CreateInFolder(
+                contentRoot,
+                "base-pack",
+                Path.Combine(ContentFileResolver.ResolveProjectsRootPath(contentRoot), folder),
+                id,
+                id,
+                "1.0.0",
+                asMod: true
+            );
+
+        /// <summary>
+        /// Opens a mod with a pinned working dependency while an identical release is installed.
+        /// </summary>
+        /// <returns>The open project with its captured dependency.</returns>
+        private ContentPackEditorProject OpenDependentProject()
+        {
+            using var helper = CreateWorkingMod("draft", "helper");
+            string installed = Path.Combine(
+                ContentFileResolver.ResolveModsRootPath(contentRoot),
+                "helper"
+            );
+            Directory.CreateDirectory(installed);
+            File.Copy(
+                Path.Combine(helper.ProjectRootPath, "pack.xml"),
+                Path.Combine(installed, "pack.xml")
+            );
+            using var child = CreateWorkingMod("child", "child");
+            string path = Path.Combine(child.ProjectRootPath, "pack.xml");
+            var manifest = XElement.Load(path);
+            manifest.Add(
+                XElement.Parse(
+                    "<Requires><Mod><ID>helper</ID><Version>1.0.0</Version></Mod></Requires>"
+                )
+            );
+            manifest.Save(path);
+            var mod = ContentFileResolver.ReadValidatedMod(child.ProjectRootPath);
+            var resolver = ContentPackLoader.CreateModFolderResolver(
+                contentRoot,
+                child.ProjectRootPath,
+                mod,
+                resolvedProjects: new Dictionary<string, string> { { "helper", "draft" } }
+            );
+            using var source = new ContentPackEditorProject(
+                resolver,
+                child.Definition,
+                Array.Empty<ContentPackEditorDocument>(),
+                child.ProjectRootPath,
+                mod
+            );
+            return ContentPackEditorStorage.OpenSnapshot(source, child.ProjectRootPath);
         }
 
         /// <summary>

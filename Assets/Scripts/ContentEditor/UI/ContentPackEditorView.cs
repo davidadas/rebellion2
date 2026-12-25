@@ -1668,10 +1668,20 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <param name="projectName">The selected project's display name.</param>
     /// <param name="folder">The local folder that will be deleted.</param>
     /// <param name="delete">The operation to run after explicit approval.</param>
-    internal void ConfirmDeleteProject(string projectName, string folder, Action delete) =>
+    /// <param name="dependent">The open project that uses this folder, if any.</param>
+    internal void ConfirmDeleteProject(
+        string projectName,
+        string folder,
+        Action delete,
+        string dependent = null
+    ) =>
         confirmation.Show(
-            $"This permanently deletes {projectName} and all files in this folder.\n\n{folder}",
-            "Delete project",
+            (
+                dependent == null
+                    ? string.Empty
+                    : $"{dependent} uses {projectName}. Deleting it will close {dependent} and may prevent it from reopening.\n\n"
+            ) + $"This permanently deletes {projectName} and all files in this folder.\n\n{folder}",
+            dependent == null ? "Delete project" : "Close and delete",
             delete,
             title: "Delete project?",
             focusCancel: true,

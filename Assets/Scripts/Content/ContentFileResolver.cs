@@ -497,8 +497,17 @@ public sealed class ContentFileResolver
                         && projects.TryGetValue(definition.ID, out projectFolder)
                     )
                     {
-                        if (!project || Path.GetFileName(modRoot) != projectFolder)
-                            continue;
+                        if (project)
+                        {
+                            if (Path.GetFileName(modRoot) != projectFolder)
+                                continue;
+                        }
+                        else
+                        {
+                            if (workingMod == null)
+                                continue;
+                            projectFolder = null;
+                        }
                     }
                     else if (project)
                         continue;
@@ -582,7 +591,7 @@ public sealed class ContentFileResolver
                         basePackID,
                         basePackVersion,
                         installations,
-                        projects
+                        workingMod == null ? projects : null
                     )
                     .Where(entry =>
                         (
@@ -600,6 +609,25 @@ public sealed class ContentFileResolver
                         )
                     )
                     .ToList();
+        if (workingMod != null && projects.Count > 0)
+        {
+            // The selected draft owns its release. Keep other versions for exact requirements,
+            // but never silently substitute an installation for a missing working folder.
+            var pins = availableInstallations
+                .SelectMany(entry => entry.Mod.Requires)
+                .Where(required => !string.IsNullOrEmpty(required.Version))
+                .Select(required => (required.ID, required.Version))
+                .ToHashSet();
+            availableInstallations.RemoveAll(entry =>
+                entry.Mod.ProjectFolder == null
+                && projects.ContainsKey(entry.Mod.ID)
+                && (
+                    !preferredVersions.TryGetValue(entry.Mod.ID, out string version)
+                    || entry.Mod.Version == version
+                    || !pins.Contains((entry.Mod.ID, entry.Mod.Version))
+                )
+            );
+        }
         foreach (
             string id in (preferredModOrder ?? Array.Empty<string>()).Distinct(
                 StringComparer.Ordinal
@@ -935,7 +963,8 @@ public sealed class ContentFileResolver
     )
     {
         var byID = available
-            .OrderByDescending(entry => entry.Mod.Version, ContentPackageManifest.VersionComparer)
+            .OrderByDescending(entry => entry.Mod.ProjectFolder != null)
+            .ThenByDescending(entry => entry.Mod.Version, ContentPackageManifest.VersionComparer)
             .ToLookup(entry => entry.Mod.ID, entry => entry.Mod, StringComparer.Ordinal);
         var selected = new Dictionary<string, ContentModDefinition>(StringComparer.Ordinal)
         {
@@ -951,21 +980,22 @@ public sealed class ContentFileResolver
             )
         )
             throw new InvalidOperationException(workingMod.DisplayName + ": " + issue);
-        foreach (
-            var entry in available.Where(entry =>
-                selected.TryGetValue(entry.Mod.ID, out ContentModDefinition mod)
-                && ReferenceEquals(mod, entry.Mod)
+        // A pin can select a different release from the Library. Verify uniqueness
+        // against the chosen release before assigning any of its files to the editor.
+        foreach (var entry in available)
+        {
+            if (
+                !selected.TryGetValue(entry.Mod.ID, out var mod)
+                || entry.Mod.Version != mod.Version
             )
-        )
+                continue;
+            if (!ReferenceEquals(mod, entry.Mod))
+                throw new InvalidOperationException(
+                    $"Multiple folders provide {mod.DisplayName} version {mod.Version}. Keep one copy of this release."
+                );
             rootsByID[entry.Mod.ID] = Path.Combine(entry.Root, _modContentDirectoryName);
-        return available
-            .Where(entry =>
-                selected.TryGetValue(entry.Mod.ID, out ContentModDefinition mod)
-                && ReferenceEquals(mod, entry.Mod)
-            )
-            .Select(entry => entry.Mod)
-            .OrderBy(mod => mod.ID, StringComparer.Ordinal)
-            .ToArray();
+        }
+        return selected.Values.OrderBy(mod => mod.ID, StringComparer.Ordinal).ToArray();
     }
 
     /// <summary>
@@ -988,6 +1018,23 @@ public sealed class ContentFileResolver
         issue = string.Empty;
         if (pending.Count == 0)
         {
+            // A pin can be discovered later in a different branch. Only an exact requirement
+            // in the chosen graph may displace a Library draft during backtracking.
+            foreach (var mod in selected.Values)
+                if (
+                    mod.ProjectFolder == null
+                    && available[mod.ID].FirstOrDefault()?.ProjectFolder != null
+                    && !selected.Values.Any(parent =>
+                        parent.Requires.Any(required =>
+                            required.ID == mod.ID && required.Version == mod.Version
+                        )
+                    )
+                )
+                {
+                    issue =
+                        $"The selected working copy of '{mod.ID}' cannot load with this project.";
+                    return false;
+                }
             var conflicts = new List<ContentModIssue>();
             var resolved = ContentModLoadOrder.Resolve(selected.Values.ToArray(), conflicts, null);
             if (resolved.Count == selected.Count)
@@ -1173,7 +1220,7 @@ public sealed class ContentFileResolver
     /// <param name="basePackID">The selected base pack.</param>
     /// <param name="basePackVersion">The selected base pack release.</param>
     /// <param name="installations">The compatible top-level installations.</param>
-    /// <param name="projects">Mod IDs reserved for working folders.</param>
+    /// <param name="projects">Reserved working folders, or null when authoring may require other releases.</param>
     /// <returns>The compatible releases and their package roots.</returns>
     private static IReadOnlyList<(ContentModDefinition Mod, string Root)> GetCompatibleModReleases(
         string contentRootPath,
@@ -1205,7 +1252,10 @@ public sealed class ContentFileResolver
                     continue;
                 ContentModDefinition mod = ReadModDefinition(path);
                 ValidateDefinition(mod);
-                if (!projects.ContainsKey(mod.ID) && mod.SupportsPack(basePackID, basePackVersion))
+                if (
+                    projects?.ContainsKey(mod.ID) != true
+                    && mod.SupportsPack(basePackID, basePackVersion)
+                )
                 {
                     bool newRelease = knownReleases.Add((mod.ID, mod.Version));
                     if (!managed || newRelease)

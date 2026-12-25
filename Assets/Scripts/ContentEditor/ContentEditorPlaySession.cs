@@ -76,10 +76,9 @@ public sealed class ContentEditorPlaySession : IDisposable
                 cancellationToken
             );
             cancellationToken.ThrowIfCancellationRequested();
-            using ContentPackEditorProject snapshot = ContentPackEditorStorage.OpenFolder(
-                project.ContentRootPath,
-                session.PackPath,
-                project.Definition
+            using ContentPackEditorProject snapshot = ContentPackEditorStorage.OpenSnapshot(
+                project,
+                session.PackPath
             );
             ContentEditorPackValidator.ValidateFields(snapshot);
             ContentPack pack = ContentPackLoader.OpenFolder(

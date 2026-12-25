@@ -1064,6 +1064,16 @@ namespace Rebellion.Tests.ContentEditor.Integration
             Assert.That(heading.transform.parent.name, Is.EqualTo("WarningBanner"));
         }
 
+        [Test]
+        public void ConfirmDeleteProject_OpenDependent_NamesTheProjectThatWillClose()
+        {
+            view.ConfirmDeleteProject("Helper", folder, () => { }, "Example campaign");
+            var prompt = view.GetComponentInChildren<ActionDialogView>();
+            var labels = prompt.GetComponentsInChildren<TMP_Text>().Select(label => label.text);
+            Assert.That(labels, Has.Some.Contains("Example campaign uses Helper"));
+            Assert.That(labels, Does.Contain("Close and delete"));
+        }
+
         [TestCase("Cancel", false)]
         [TestCase("Primary", true)]
         public void ConfirmDeleteProject_ChoosesAnAction_DeletesOnlyAfterApproval(
