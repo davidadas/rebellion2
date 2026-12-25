@@ -27,6 +27,13 @@ public interface IStrategyContextMenuProvider
 internal interface IStrategyShortcutProvider : IStrategyContextMenuProvider
 {
     /// <summary>
+    /// Checks for an explicit selection before validating its units against the current roster.
+    /// </summary>
+    /// <param name="window">The last window the player interacted with.</param>
+    /// <returns>True if the selection owns this shortcut, even when its units have since left.</returns>
+    bool HasShortcutSelection(UIWindow window);
+
+    /// <summary>
     /// Uses the same command availability as a context menu, including disabled commands.
     /// </summary>
     /// <param name="window">The window to query.</param>

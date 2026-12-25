@@ -432,6 +432,15 @@ public sealed class DefenseWindowController
     }
 
     /// <summary>
+    /// Checks the selection as displayed before the next roster refresh.
+    /// </summary>
+    /// <param name="window">The window receiving the shortcut.</param>
+    /// <returns>True for a Defense window with selected cards.</returns>
+    bool IStrategyShortcutProvider.HasShortcutSelection(UIWindow window) =>
+        TryGetSession(window, out _, out DefenseWindowSession session)
+        && session.SelectedItemIndexes.Count > 0;
+
+    /// <summary>
     /// Builds commands for selected or hovered Defense cards without selecting the hover target.
     /// </summary>
     /// <param name="window">The window receiving the shortcut.</param>
@@ -449,18 +458,17 @@ public sealed class DefenseWindowController
         if (!TryGetSession(window, out DefenseWindowView view, out DefenseWindowSession session))
             return null;
 
-        session.Reconcile();
-        IReadOnlyList<ISceneNode> items;
-        if (pointer == null)
-            items = session.GetSelectedItems();
-        else if (
-            view.TryGetItemIndex(pointer, out int index)
-            && session.TryGetItem(index, out ISceneNode item)
+        ISceneNode hovered = null;
+        if (
+            pointer != null
+            && (
+                !view.TryGetItemIndex(pointer, out int index)
+                || !session.TryGetItem(index, out hovered)
+            )
         )
-            items = new[] { item };
-        else
             return null;
 
+        List<ISceneNode> items = session.GetShortcutItems(hovered);
         if (items.Count == 0)
             return null;
 

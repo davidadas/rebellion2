@@ -75,6 +75,8 @@ internal sealed class FleetWindowSession
 
     public UIWindow Window { get; }
 
+    internal bool HasExplicitSelection => selectionList != SelectionList.None;
+
     /// <summary>
     /// Creates a fleet-window session for one planet and owning window.
     /// </summary>
@@ -567,13 +569,38 @@ internal sealed class FleetWindowSession
     /// <returns>The current selection in visual order, excluding implicit highlights.</returns>
     internal List<ISceneNode> GetSelectedItems()
     {
-        Reconcile();
         return selectionList switch
         {
-            SelectionList.Fleets => GetSelectedFleetListSources(),
-            SelectionList.Details => GetSelectedDetailItems(),
+            SelectionList.Fleets => ResolveShortcutItems(GetSelectedFleetListSources(), true),
+            SelectionList.Details => ResolveShortcutItems(GetSelectedDetailItems(), false),
             _ => new List<ISceneNode>(),
         };
+    }
+
+    /// <summary>
+    /// Resolves displayed rows or cards against the current fleet graph without changing the display order.
+    /// </summary>
+    /// <param name="displayed">The units represented by the last render.</param>
+    /// <param name="fleetRows">Whether the units came from the fleet list or its detail panel.</param>
+    /// <returns>Only units still present in the same list.</returns>
+    internal List<ISceneNode> ResolveShortcutItems(
+        IEnumerable<ISceneNode> displayed,
+        bool fleetRows
+    )
+    {
+        List<ISceneNode> rows = GetFleetRows(Planet.Planet.GetChildren<Fleet>()).ToList();
+        List<ISceneNode> current = fleetRows
+            ? rows
+            : GetSelectedFleetListSources()
+                .Select(source => ResolveNode(rows, source))
+                .Where(source => source != null)
+                .SelectMany(source => GetDetailItems(source, ActiveTab))
+                .ToList();
+
+        return displayed
+            .Select(item => ResolveNode(current, item))
+            .Where(item => item != null)
+            .ToList();
     }
 
     /// <summary>
@@ -851,11 +878,22 @@ internal sealed class FleetWindowSession
     private void RefreshFleetListItems()
     {
         fleetListItems.Clear();
-        foreach (Fleet fleet in fleets)
+        fleetListItems.AddRange(GetFleetRows(fleets));
+    }
+
+    /// <summary>
+    /// Enumerates the rows represented by the current expansion state.
+    /// </summary>
+    /// <param name="source">The fleets at this planet.</param>
+    /// <returns>Each fleet followed by its visible ships.</returns>
+    private IEnumerable<ISceneNode> GetFleetRows(IEnumerable<Fleet> source)
+    {
+        foreach (Fleet fleet in source)
         {
-            fleetListItems.Add(fleet);
+            yield return fleet;
             if (IsFleetExpanded(fleet))
-                fleetListItems.AddRange(fleet.GetChildren<CapitalShip>());
+                foreach (CapitalShip ship in fleet.GetChildren<CapitalShip>())
+                    yield return ship;
         }
     }
 

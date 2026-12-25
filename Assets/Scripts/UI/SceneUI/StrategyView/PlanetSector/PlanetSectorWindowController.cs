@@ -592,6 +592,17 @@ public sealed class PlanetSectorWindowController
     }
 
     /// <summary>
+    /// Checks whether the selected overlay owns movement shortcuts, even if its units just left.
+    /// </summary>
+    /// <param name="window">The window receiving the shortcut.</param>
+    /// <returns>True for a selected fleet or mobile headquarters.</returns>
+    bool IStrategyShortcutProvider.HasShortcutSelection(UIWindow window) =>
+        windowManager.TryGetWindowView(window, out PlanetSectorWindowView view)
+        && sessions.TryGetValue(view, out PlanetSectorWindowSession session)
+        && session.SelectedPlanetInstanceId != null
+        && session.SelectedIcon is PlanetIcon.Fleet or PlanetIcon.None;
+
+    /// <summary>
     /// Builds commands for a selected or hovered fleet overlay or mobile headquarters.
     /// </summary>
     /// <param name="window">The window receiving the shortcut.</param>

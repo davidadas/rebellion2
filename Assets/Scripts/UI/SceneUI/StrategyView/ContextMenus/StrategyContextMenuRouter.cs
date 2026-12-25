@@ -100,41 +100,40 @@ public sealed class StrategyContextMenuRouter : ICancelable
             y = active.Y + active.Height / 2;
         }
 
-        ContextMenuRequest request = GetShortcutRequest(active, null, x, y);
-        if (request == null && eventData != null)
-            request = GetShortcutRequest(windowManager.GetWindow(eventData), eventData, x, y);
+        if (windowManager.CanInteractWithWindow(active))
+        {
+            foreach (IStrategyContextMenuProvider provider in providers)
+            {
+                if (
+                    provider is IStrategyShortcutProvider shortcuts
+                    && shortcuts.HasShortcutSelection(active)
+                )
+                {
+                    ContextMenuRequest selected = shortcuts.CreateShortcutRequest(
+                        active,
+                        null,
+                        x,
+                        y
+                    );
+                    return selected != null && ExecuteShortcut(selected, action);
+                }
+            }
+        }
 
-        return request != null && ExecuteShortcut(request, action);
-    }
-
-    /// <summary>
-    /// Queries only providers that can resolve commands without a context-menu interaction.
-    /// </summary>
-    /// <param name="window">The selected or hovered window.</param>
-    /// <param name="pointer">The pointer hit, or null for the window's selection.</param>
-    /// <param name="x">The targeting cursor's horizontal position.</param>
-    /// <param name="y">The targeting cursor's vertical position.</param>
-    /// <returns>The first matching request, even if the requested command is unavailable.</returns>
-    private ContextMenuRequest GetShortcutRequest(
-        UIWindow window,
-        PointerEventData pointer,
-        int x,
-        int y
-    )
-    {
-        if (!windowManager.CanInteractWithWindow(window))
-            return null;
+        UIWindow window = windowManager.GetTopHitWindow(eventData);
+        if (window == null)
+            return false;
 
         foreach (IStrategyContextMenuProvider provider in providers)
         {
             if (provider is not IStrategyShortcutProvider shortcuts)
                 continue;
-            ContextMenuRequest request = shortcuts.CreateShortcutRequest(window, pointer, x, y);
+            ContextMenuRequest request = shortcuts.CreateShortcutRequest(window, eventData, x, y);
             if (request != null)
-                return request;
+                return ExecuteShortcut(request, action);
         }
 
-        return null;
+        return false;
     }
 
     /// <summary>

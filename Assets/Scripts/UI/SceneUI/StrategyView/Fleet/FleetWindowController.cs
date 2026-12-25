@@ -480,6 +480,15 @@ public sealed class FleetWindowController
     }
 
     /// <summary>
+    /// Checks for a deliberate selection in either fleet list.
+    /// </summary>
+    /// <param name="window">The window receiving the shortcut.</param>
+    /// <returns>True when the player selected a row or detail card.</returns>
+    bool IStrategyShortcutProvider.HasShortcutSelection(UIWindow window) =>
+        TryGetSession(window, out _, out FleetWindowSession session)
+        && session.HasExplicitSelection;
+
+    /// <summary>
     /// Builds commands for selected or hovered fleet rows and detail cards.
     /// </summary>
     /// <param name="window">The window receiving the shortcut.</param>
@@ -497,15 +506,16 @@ public sealed class FleetWindowController
         if (!TryGetSession(window, out FleetWindowView view, out FleetWindowSession session))
             return null;
 
-        if (pointer != null)
+        List<ISceneNode> items;
+        if (pointer == null)
+            items = session.GetSelectedItems();
+        else
         {
-            ISceneNode hit = GetPointerItem(view, session, pointer, out _);
-            return hit == null
-                ? null
-                : CreateContextMenuRequest(window, x, y, new[] { hit }, session.Planet);
+            ISceneNode hovered = GetPointerItem(view, session, pointer, out bool fleetRow);
+            if (hovered == null)
+                return null;
+            items = session.ResolveShortcutItems(new[] { hovered }, fleetRow);
         }
-
-        List<ISceneNode> items = session.GetSelectedItems();
         return items.Count == 0
             ? null
             : CreateContextMenuRequest(window, x, y, items, session.Planet);

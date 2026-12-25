@@ -87,6 +87,22 @@ internal sealed class DefenseWindowSession
     }
 
     /// <summary>
+    /// Matches the displayed cards to the current roster without changing their indices before a redraw.
+    /// </summary>
+    /// <param name="hovered">The unit shown under the pointer, or null for the selection.</param>
+    /// <returns>The remaining units in display order.</returns>
+    internal List<ISceneNode> GetShortcutItems(ISceneNode hovered)
+    {
+        List<ISceneNode> current = GetPlanetItems(Planet.Planet, ActiveTab);
+        IEnumerable<ISceneNode> displayed =
+            hovered == null ? GetSelectedItems() : new[] { hovered };
+        return displayed
+            .Select(item => ResolveNode(current, item))
+            .Where(item => item != null)
+            .ToList();
+    }
+
+    /// <summary>
     /// Gets the selected scene nodes in current visual order.
     /// </summary>
     /// <returns>The selected scene nodes.</returns>

@@ -268,12 +268,28 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Fleet
         }
 
         [Test]
+        public void GetSelectedItems_FleetLeftBeforeRedraw_DoesNotOrderItsOfficer()
+        {
+            _session.SelectTab(FleetWindowTab.Personnel);
+            _session.SelectItem(_officer);
+            _planet.RemoveChild(_fleet);
+
+            Assert.IsTrue(_session.HasExplicitSelection);
+            Assert.IsEmpty(_session.GetSelectedItems());
+            Assert.IsEmpty(_session.ResolveShortcutItems(new[] { _officer }, false));
+            Assert.IsEmpty(_session.ResolveShortcutItems(new[] { _fleet }, true));
+        }
+
+        [Test]
         public void GetSelectedItems_OnlySelectedFleetRemoved_IgnoresAutomaticHighlight()
         {
             _session.SelectItem(_secondFleet);
             _planet.RemoveChild(_secondFleet);
 
             Assert.IsEmpty(_session.GetSelectedItems());
+            Assert.IsTrue(_session.HasExplicitSelection);
+            _session.Reconcile();
+            Assert.IsFalse(_session.HasExplicitSelection);
             Assert.AreSame(_fleet, _session.SelectedFleet);
         }
 

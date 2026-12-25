@@ -536,6 +536,27 @@ public sealed class UIWindowManager : MonoBehaviour, ICancelable
     }
 
     /// <summary>
+    /// Resolves the window directly under the pointer. An overlay outside the window stack blocks the hit.
+    /// </summary>
+    /// <param name="eventData">The pointer event, with an optional existing hit.</param>
+    /// <returns>The interactable window containing the frontmost hit, or null.</returns>
+    internal UIWindow GetTopHitWindow(PointerEventData eventData)
+    {
+        if (eventData == null)
+            return null;
+
+        if (eventData.pointerCurrentRaycast.gameObject == null && EventSystem.current != null)
+        {
+            EventSystem.current.RaycastAll(eventData, raycastResults);
+            if (raycastResults.Count > 0)
+                eventData.pointerCurrentRaycast = raycastResults[0];
+            raycastResults.Clear();
+        }
+
+        return GetInteractableRegisteredWindow(eventData.pointerCurrentRaycast.gameObject);
+    }
+
+    /// <summary>
     /// Resolves the topmost interactable registered window under a pointer event.
     /// </summary>
     /// <param name="eventData">The pointer event to inspect.</param>
