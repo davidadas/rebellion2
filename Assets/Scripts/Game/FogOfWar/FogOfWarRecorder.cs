@@ -176,6 +176,48 @@ namespace Rebellion.Game.FogOfWar
         }
 
         /// <summary>
+        /// Records only the attacking forces present when the defender lost the planet.
+        /// </summary>
+        /// <param name="defender">The faction that witnessed the landing.</param>
+        /// <param name="planet">The site of the assault.</param>
+        /// <param name="attackingFleets">The fleets that participated in the assault.</param>
+        /// <param name="landedRegiments">The regiments that landed on the planet.</param>
+        /// <param name="currentTick">The tick of the assault.</param>
+        internal void RecordAssaultLanding(
+            Faction defender,
+            Planet planet,
+            IEnumerable<Fleet> attackingFleets,
+            IEnumerable<Regiment> landedRegiments,
+            int currentTick
+        )
+        {
+            PlanetSector sector = planet?.GetParentOfType<PlanetSector>();
+            if (defender == null || sector == null)
+                return;
+
+            PlanetSnapshot snapshot = GetOrCreateObservedPlanetSnapshot(
+                defender,
+                planet,
+                sector,
+                currentTick
+            );
+            foreach (Fleet fleet in attackingFleets)
+            {
+                Fleet sighting = CopyObservedFleetForSnapshot(
+                    fleet,
+                    defender.InstanceID,
+                    observedAtTick: currentTick
+                );
+                if (sighting != null)
+                    RecordEntityObservation(defender, snapshot, planet.InstanceID, sighting);
+            }
+            foreach (Regiment regiment in landedRegiments)
+                RecordEntityObservation(defender, snapshot, planet.InstanceID, regiment);
+
+            RemoveUnrepresentedEntityLocations(defender);
+        }
+
+        /// <summary>
         /// Records one selected object in the snapshot for its containing or producing planet.
         /// </summary>
         /// <param name="game">The game.</param>
@@ -212,6 +254,26 @@ namespace Rebellion.Game.FogOfWar
                 return true;
             }
 
+            if (observation is Fleet fleet)
+                observation = CopyFleetForObservation(fleet, currentTick);
+            RecordEntityObservation(faction, snapshot, planet.InstanceID, observation);
+            return true;
+        }
+
+        /// <summary>
+        /// Updates remembered locations using only the entities included in the report.
+        /// </summary>
+        /// <param name="faction">The faction receiving the report.</param>
+        /// <param name="snapshot">The planet receiving the observation.</param>
+        /// <param name="planetID">The observed planet's instance ID.</param>
+        /// <param name="observation">The reported unit, mission, or detached fleet sighting.</param>
+        private void RecordEntityObservation(
+            Faction faction,
+            PlanetSnapshot snapshot,
+            string planetID,
+            ISceneNode observation
+        )
+        {
             CapitalShip carrier =
                 observation as CapitalShip ?? observation.GetParentOfType<CapitalShip>();
             if (carrier != null)
@@ -236,21 +298,20 @@ namespace Rebellion.Game.FogOfWar
 
                 if (observed is not CapitalShip || observation is Fleet)
                     RemoveEntityFromSnapshotState(faction, observed.InstanceID);
-                InvalidateEntityFromOtherSnapshots(faction, observed.InstanceID, planet.InstanceID);
+                InvalidateEntityFromOtherSnapshots(faction, observed.InstanceID, planetID);
             }
 
-            RecordEntityObservation(snapshot, observation);
+            StoreEntityObservation(snapshot, observation);
             foreach (string entityID in GetSnapshotEntityIDs(snapshot))
-                InvalidateEntityFromOtherSnapshots(faction, entityID, planet.InstanceID);
-            return true;
+                InvalidateEntityFromOtherSnapshots(faction, entityID, planetID);
         }
 
         /// <summary>
-        /// Records a selected entity using the snapshot collection appropriate to its type.
+        /// Stores an entity in the snapshot collection appropriate to its type.
         /// </summary>
         /// <param name="snapshot">The snapshot.</param>
-        /// <param name="observation">The observation.</param>
-        private static void RecordEntityObservation(PlanetSnapshot snapshot, ISceneNode observation)
+        /// <param name="observation">The reported entity.</param>
+        private static void StoreEntityObservation(PlanetSnapshot snapshot, ISceneNode observation)
         {
             switch (observation)
             {
@@ -258,7 +319,7 @@ namespace Rebellion.Game.FogOfWar
                     RecordUnitIntelligence(snapshot, officer);
                     break;
                 case Fleet fleet:
-                    Upsert(snapshot.Fleets, CopyFleetForObservation(fleet, snapshot.TickCaptured));
+                    Upsert(snapshot.Fleets, fleet);
                     break;
                 case CapitalShip capitalShip:
                     AddCapitalShipObservation(snapshot, capitalShip);

@@ -89,6 +89,35 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
+        public void TryExecute_InboundDefender_ReportListsOnlyOfficersAtPlanet()
+        {
+            GameRoot game = CreateGame();
+            (Planet planet, _) = CreatePlanet(game, "p1", "empire", energy: 10);
+            AddRegiment(game, planet, "defender", "empire");
+            Officer inbound = EntityFactory.CreateOfficer("inbound", "empire");
+            inbound.Movement = TestMovement.Create(transitTicks: 10, ticksElapsed: 2);
+            game.AttachNode(inbound, planet);
+            game.AttachNode(EntityFactory.CreateOfficer("present", "empire"), planet);
+            Fleet fleet = AddBombardmentFleet(game, planet, "alliance", bombardment: 1);
+
+            BombardmentResult result = MakeBombardment(
+                    game,
+                    new SequenceRNG(intValues: new[] { 1, 0, 10 })
+                )
+                .TryExecute(new[] { fleet }, planet, BombardmentType.Military);
+            CombatReport report = CombatReport.Capture(result, "alliance", null, null);
+
+            CollectionAssert.AreEqual(
+                new[] { "present" },
+                report
+                    .DefendingUnits.Where(unit =>
+                        unit.Category == CombatReportUnitCategory.Personnel
+                    )
+                    .Select(unit => unit.InstanceID)
+            );
+        }
+
+        [Test]
         public void TryExecute_InTransitDefendingFleet_OmitsFleetUnitsFromResult()
         {
             GameRoot game = CreateGame();
