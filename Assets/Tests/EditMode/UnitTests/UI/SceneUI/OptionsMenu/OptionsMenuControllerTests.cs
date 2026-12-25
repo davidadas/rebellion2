@@ -328,6 +328,7 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
             var old = ContentDefinitionSerializer.Deserialize<ContentPackDefinition>(
                 Path.Combine(pack.PackRootPath, "pack.xml")
             );
+            old.DisplayName = "Archived options fixture";
             old.Version = "8.0.0";
             ContentDefinitionSerializer.Serialize(
                 Path.Combine(_testPackDirectoryPath, "pack.xml"),
@@ -343,7 +344,7 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
                             new InstalledModPackage
                             {
                                 PackageID = "Fixture-Archived",
-                                Version = "8.0.0",
+                                Version = old.Version,
                                 Content = new[]
                                 {
                                     new InstalledModContent
@@ -367,15 +368,24 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
                     );
                 _controller = CreateController(GetPrefab());
                 var window = OpenAndRender(OptionsMenuTab.Mods);
-                bool found = false;
-                for (int index = 0; index < 4; index++)
+                var caption = GetField<TextMeshProUGUI>(window, "_contentPackValueField");
+                var next = GetField<Button>(window, "_contentPackNextButton");
+                int packCount = ContentPackLoader
+                    .DiscoverInstalledPacks(pack.ContentRootPath, includeInstalledReleases: true)
+                    .Count;
+                var labels = new List<string>();
+                for (int index = 0; index < packCount; index++)
                 {
-                    found |= GetField<TextMeshProUGUI>(window, "_contentPackValueField")
-                        .text.Contains("8.0.0");
-                    GetField<Button>(window, "_contentPackNextButton").onClick.Invoke();
+                    next.onClick.Invoke();
                     _controller.RenderWindows();
+                    labels.Add(caption.text);
                 }
-                Assert.That(found, Is.EqualTo(installed));
+
+                string archivedLabel = $"{old.DisplayName} {old.Version}";
+                Assert.That(
+                    labels,
+                    installed ? Does.Contain(archivedLabel) : Does.Not.Contain(archivedLabel)
+                );
             }
             finally
             {

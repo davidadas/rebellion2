@@ -352,15 +352,20 @@ public sealed class ConfirmDialogWindowController
     {
         if (item is CapitalShip carrier)
         {
-            foreach (IManufacturable passenger in carrier.GetEmbarkedCombatUnits())
-                yield return passenger;
+            foreach (
+                IManufacturable passenger in carrier.GetChildren<IManufacturable>(
+                    includeDisabled: true
+                )
+            )
+                if (!passenger.CanDivertFromCarrier())
+                    yield return passenger;
         }
         else if (item is Fleet fleet)
         {
             foreach (CapitalShip ship in fleet.GetScrappableShips())
             {
                 yield return ship;
-                foreach (IManufacturable passenger in ship.GetEmbarkedCombatUnits())
+                foreach (ISceneNode passenger in GetScrappedChildren(ship))
                     yield return passenger;
             }
         }

@@ -279,8 +279,9 @@ Delivers a strategy message to a faction identified directly or through a bindin
 **Required options**
 
 - Recipient **[Required]:** Provide `RecipientFactionInstanceID` or `RecipientFactionBinding`.
-  The binding must contain the receiving faction's instance ID and takes precedence when both
-  are provided.
+  The binding accepts a faction or its instance ID and takes precedence when both are provided.
+  If an optional binding has no value, such as the attacker of a neutralized capital, the event
+  skips that message and continues with the next action.
 
 **Optional options**
 
@@ -427,7 +428,7 @@ Sets one faction's popular support on one or more planets to an absolute value a
 
 Permanently deletes the selected units. Destroying a fleet removes the ships present in it. Ships still under construction or traveling to join it are assigned to a replacement fleet at the same planet.
 
-Destroying a carrier also destroys the fighters and troops aboard it. Officers follow the normal relocation rules. Reinforcements still in production or on their way to the carrier are rerouted. To destroy any of these units too, select them explicitly.
+Destroying a carrier also destroys the fighters, troops and special forces aboard it, along with special forces still training for that ship. Officers follow the normal relocation rules. Incoming units and unfinished fighter and regiment orders divert if another destination is available. Select them explicitly to destroy them too.
 
 **Required options**
 

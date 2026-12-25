@@ -4,6 +4,7 @@ using Rebellion.AI;
 using Rebellion.Game;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
+using Rebellion.Game.Missions;
 using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Tests.AI.Helpers;
@@ -14,6 +15,71 @@ namespace Rebellion.Tests.AI
     [Category("RequiresMedia")]
     public class AIStrategicPlanTests
     {
+        [Test]
+        public void ExpectedDiplomacyMaintenanceGain_HiddenSupportChange_UsesLastObservedSupport()
+        {
+            GameRoot game = AITestSceneBuilder.CreateGame(out Faction faction, out _);
+            game.Config.ProbabilityTables.Mission.Diplomacy = new Dictionary<int, int>
+            {
+                { -100, 0 },
+                { 0, 100 },
+            };
+            PlanetSector sector = AITestSceneBuilder.AddSector(game, "sector");
+            sector.SectorType = PlanetSectorType.OuterRim;
+            Planet target = AITestSceneBuilder.AddPlanet(
+                game,
+                sector,
+                "target",
+                null,
+                rawResourceNodes: 1
+            );
+            target.AddVisitor(faction.InstanceID);
+            target.PopularSupport[faction.InstanceID] = 50;
+            AITestSceneBuilder.AddProductionFacility(
+                game,
+                target,
+                "mine",
+                BuildingType.Mine,
+                ManufacturingType.None
+            );
+            AITestSceneBuilder.AddProductionFacility(
+                game,
+                target,
+                "refinery",
+                BuildingType.Refinery,
+                ManufacturingType.None
+            );
+            AITestSceneBuilder.RevealPlanet(game, faction, target);
+            Officer diplomat = EntityFactory.CreateOfficer("diplomat", faction.InstanceID);
+            diplomat.SetBaseRating(SkillRating.Diplomacy, 60);
+            DiplomacyMission mission = DiplomacyMission.TryCreate(
+                new MissionContext
+                {
+                    OwnerInstanceId = faction.InstanceID,
+                    Location = target,
+                    MainParticipants = new List<IMissionParticipant> { diplomat },
+                }
+            );
+            game.AttachNode(mission, target);
+            game.AttachNode(diplomat, mission);
+
+            int known = AITestSceneBuilder
+                .CreateContext(game, faction)
+                .StrategicPlan.ExpectedDiplomacyMaintenanceGain;
+            target.PopularSupport[faction.InstanceID] = 10;
+            int stale = AITestSceneBuilder
+                .CreateContext(game, faction)
+                .StrategicPlan.ExpectedDiplomacyMaintenanceGain;
+            AITestSceneBuilder.RevealPlanet(game, faction, target);
+            int refreshed = AITestSceneBuilder
+                .CreateContext(game, faction)
+                .StrategicPlan.ExpectedDiplomacyMaintenanceGain;
+
+            Assert.Greater(known, 0);
+            Assert.AreEqual(known, stale);
+            Assert.AreEqual(0, refreshed);
+        }
+
         [TestCase(ManufacturingStatus.Complete)]
         [TestCase(ManufacturingStatus.Building)]
         [TestCase(ManufacturingStatus.Delivering)]

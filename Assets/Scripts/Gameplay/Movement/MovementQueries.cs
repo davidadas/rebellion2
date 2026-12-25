@@ -1009,14 +1009,16 @@ namespace Rebellion.Gameplay
         /// <param name="capturedOfficer">The captured officer to check.</param>
         /// <param name="units">The units being moved together.</param>
         /// <returns>True if the group includes an escort from the captor faction.</returns>
-        private static bool HasEscortForCapturedOfficer(
+        internal static bool HasEscortForCapturedOfficer(
             Officer capturedOfficer,
-            IReadOnlyCollection<IMovable> units
+            IEnumerable<ISceneNode> units
         )
         {
             string captorId = capturedOfficer.CaptorInstanceID;
             return !string.IsNullOrEmpty(captorId)
-                && units.Any(escort => CanEscortCapturedOfficer(escort, capturedOfficer));
+                && units
+                    .OfType<IMovable>()
+                    .Any(escort => CanEscortCapturedOfficer(escort, capturedOfficer));
         }
 
         /// <summary>
@@ -1133,45 +1135,78 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Selects a safe destination for an inbound unit using its relocation priorities.
+        /// Tries the previous location first, then friendly planets by proximity to the rejected destination.
         /// </summary>
-        /// <param name="unit">The unit requiring a new destination.</param>
-        /// <param name="blockadedPlanet">The destination that became blockaded.</param>
-        /// <returns>The first valid destination, or null when none exists.</returns>
-        internal ContainerNode FindBlockadeAutorouteDestination(
-            IMovable unit,
-            Planet blockadedPlanet
-        )
+        /// <param name="headquarters">The headquarters in transit.</param>
+        /// <param name="destination">The destination that became unsafe.</param>
+        /// <returns>A safe friendly planet with space for the headquarters, or null.</returns>
+        internal Planet FindHeadquartersDiversion(Building headquarters, Planet destination)
         {
-            if (unit is not Starfighter fighter)
-                return FindSafeRelocationDestinations(unit, blockadedPlanet).FirstOrDefault();
+            if (
+                GetPreviousLocation(headquarters) is Planet origin
+                && CanUseSafeRelocationDestination(headquarters, origin, destination)
+            )
+                return origin;
 
-            return FindFighterDestinationInContext(fighter, fighter.GetParent() as ContainerNode)
-                ?? FindFighterFallback(fighter, blockadedPlanet, GetPreviousLocation(fighter));
+            return _game
+                .GetSceneNodesByType<Planet>()
+                .Where(planet => CanUseSafeRelocationDestination(headquarters, planet, destination))
+                .OrderBy(planet => planet.GetRawDistanceTo(destination.GetPosition()))
+                .ThenBy(planet => planet.InstanceID, StringComparer.Ordinal)
+                .FirstOrDefault();
         }
 
         /// <summary>
-        /// Checks the fighter's source before searching friendly planets and then fleets by distance.
+        /// Checks the assigned ship, fleet and system, then the previous base and nearby systems.
         /// </summary>
-        /// <param name="fighter">The incoming fighter or unfinished order.</param>
-        /// <param name="origin">The system whose destination became unavailable.</param>
-        /// <param name="source">The previous location or the producing planet.</param>
-        /// <returns>The first available destination, or null if none can receive the fighter.</returns>
-        private ContainerNode FindFighterFallback(
-            Starfighter fighter,
-            Planet origin,
-            ContainerNode source
+        /// <param name="unit">The incoming fighter or regiment.</param>
+        /// <param name="destinationPlanet">The system the unit was traveling to.</param>
+        /// <param name="fleet">The surviving fleet when the assigned ship has been removed.</param>
+        /// <returns>The first valid destination, or null when none exists.</returns>
+        internal ContainerNode FindInboundDiversion(
+            IMovable unit,
+            Planet destinationPlanet,
+            Fleet fleet = null
         )
         {
-            if (source != fighter.GetParent())
+            Fleet departingFleet = fleet?.Movement != null ? fleet : null;
+            ContainerNode assigned = unit.GetParent() as ContainerNode;
+            if (assigned is CapitalShip ship)
+            {
+                if (CanReceiveRelocatedUnit(unit, ship))
+                    return ship;
+                fleet ??= ship.GetParent() as Fleet;
+            }
+
+            // The fleet can have started withdrawing before its carrier loss is published.
+            // Existing reinforcements can still follow a surviving ship in that fleet.
+            ContainerNode local =
+                departingFleet != null
+                && departingFleet.GetOwnerInstanceID() == unit.GetOwnerInstanceID()
+                    ? FindInboundCarrier(
+                        unit,
+                        departingFleet
+                            .GetOperationalCapitalShips()
+                            .Where(ship => ship.CanAcceptChild(unit))
+                    )
+                    : FindInboundDestination(unit, fleet);
+            local ??= FindInboundDestination(unit, destinationPlanet);
+            if (local != null)
+                return local;
+
+            ContainerNode previous = unit
+                is IManufacturable { ManufacturingStatus: ManufacturingStatus.Building } order
+                ? _game.GetSceneNodeByInstanceID<Planet>(order.ProducerPlanetID)
+                : GetPreviousLocation(unit);
+            if (previous != assigned)
             {
                 for (
-                    ContainerNode context = source;
+                    ContainerNode context = previous;
                     context != null;
                     context = context.GetParent() as ContainerNode
                 )
                 {
-                    ContainerNode destination = FindFighterDestinationInContext(fighter, context);
+                    ContainerNode destination = FindInboundDestination(unit, context);
                     if (destination != null)
                         return destination;
                     if (context is Planet)
@@ -1179,36 +1214,55 @@ namespace Rebellion.Gameplay
                 }
             }
 
+            string owner = unit.GetOwnerInstanceID();
             List<Planet> planets = _game
                 .GetSceneNodesByType<Planet>()
                 .Where(planet => !planet.IsDestroyed)
-                .OrderBy(planet => planet.GetRawDistanceTo(origin.GetPosition()))
+                .OrderBy(planet => planet.GetRawDistanceTo(destinationPlanet.GetPosition()))
                 .ToList();
-            string ownerInstanceID = fighter.GetOwnerInstanceID();
-            foreach (Planet planet in planets)
-            {
-                if (
-                    planet.GetOwnerInstanceID() != ownerInstanceID
-                    || BlockadeQueries.IsBlockadedFor(_game, planet, ownerInstanceID)
-                )
-                    continue;
-                ContainerNode destination = FindFighterDestinationInContext(fighter, planet);
-                if (destination != null)
-                    return destination;
-            }
+            Planet friendly = planets.FirstOrDefault(planet =>
+                planet.GetOwnerInstanceID() == owner && CanLandInboundUnit(unit, planet)
+            );
+            if (friendly != null)
+                return friendly;
 
+            // A friendly fleet can receive units even in hostile orbit.
             foreach (Planet planet in planets)
             {
-                foreach (Fleet fleet in planet.GetChildren<Fleet>())
+                foreach (Fleet candidate in planet.GetChildren<Fleet>())
                 {
-                    if (fleet.GetOwnerInstanceID() != ownerInstanceID || fleet.Movement != null)
-                        continue;
-                    ContainerNode destination = FindFighterDestinationInContext(fighter, fleet);
+                    ContainerNode destination = FindInboundDestination(unit, candidate);
                     if (destination != null)
                         return destination;
                 }
             }
-            return null;
+
+            return unit is Regiment
+                ? planets.FirstOrDefault(planet =>
+                    string.IsNullOrEmpty(planet.GetOwnerInstanceID())
+                    && CanLandInboundUnit(unit, planet)
+                )
+                : null;
+        }
+
+        /// <summary>
+        /// Friendly outposts can receive diversions before colonization. Only troops can
+        /// divert to an explored, unpopulated neutral world.
+        /// </summary>
+        /// <param name="unit">The incoming fighter or regiment.</param>
+        /// <param name="planet">The potential landing site.</param>
+        /// <returns>Whether the unit can land on the surface.</returns>
+        private bool CanLandInboundUnit(IMovable unit, Planet planet)
+        {
+            string owner = unit.GetOwnerInstanceID();
+            if (string.IsNullOrEmpty(owner) || !planet.CanAcceptChild(unit))
+                return false;
+            if (planet.GetOwnerInstanceID() == owner)
+                return !BlockadeQueries.IsBlockadedFor(_game, planet, owner);
+            return unit is Regiment
+                && !planet.IsColonized
+                && string.IsNullOrEmpty(planet.GetOwnerInstanceID())
+                && planet.WasVisitedBy(owner);
         }
 
         /// <summary>
@@ -1235,62 +1289,50 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Resolves a replacement destination for a reinforcement whose carrier was removed.
+        /// Chooses a valid surface first, then the ship with the most room for this unit.
         /// </summary>
-        /// <param name="unit">The reinforcement whose assigned carrier was removed.</param>
-        /// <param name="origin">The system where the carrier was removed.</param>
-        /// <returns>The replacement destination, or null when none is available.</returns>
-        internal ContainerNode FindReinforcementDestination(IManufacturable unit, Planet origin)
-        {
-            bool building = unit.ManufacturingStatus == ManufacturingStatus.Building;
-            ContainerNode source = building
-                ? _game.GetSceneNodeByInstanceID<Planet>(unit.ProducerPlanetID)
-                : GetPreviousLocation(unit);
-            if (unit is Starfighter fighter)
-            {
-                ContainerNode local = FindFighterDestinationInContext(fighter, origin);
-                if (local != null)
-                    return local;
-                if (building)
-                    return FindFighterFallback(fighter, origin, source);
-            }
-            else if (CanUseSafeRelocationDestination(unit, origin, origin, allowOriginPlanet: true))
-                return origin;
-
-            return CanUseSafeRelocationDestination(unit, source, origin, allowOriginPlanet: true)
-                ? source
-                : FindSafeRelocationDestinations(unit, origin, allowOriginPlanet: true)
-                    .FirstOrDefault();
-        }
-
-        /// <summary>
-        /// Finds an accepting planet or carrier within one destination context.
-        /// Planets require an unobstructed surface; carriers require room aboard a friendly stationary ship.
-        /// </summary>
-        /// <param name="fighter">The fighter requiring a destination.</param>
-        /// <param name="context">The container or planetary system to search.</param>
-        /// <returns>The accepting container, or null when this context cannot receive the fighter.</returns>
-        private ContainerNode FindFighterDestinationInContext(
-            Starfighter fighter,
-            ContainerNode context
-        )
+        /// <param name="unit">The incoming fighter or regiment.</param>
+        /// <param name="context">The ship, fleet or planetary system to search.</param>
+        /// <returns>The accepting container, or null when this location cannot receive the unit.</returns>
+        private ContainerNode FindInboundDestination(IMovable unit, ContainerNode context)
         {
             if (context == null || ResolveRegisteredContainer(context) == null)
                 return null;
-            if (
-                context is Planet planet
-                && !BlockadeQueries.IsBlockadedFor(_game, planet, fighter.GetOwnerInstanceID())
-                && CanReceiveRelocatedUnit(fighter, planet)
-            )
-                return planet;
+            string owner = unit.GetOwnerInstanceID();
             if (context is CapitalShip carrier)
-                return CanReceiveRelocatedUnit(fighter, carrier) ? carrier : null;
+                return CanReceiveRelocatedUnit(unit, carrier) ? carrier : null;
+            if (
+                context is Fleet fleet
+                && (fleet.Movement != null || fleet.GetOwnerInstanceID() != owner)
+            )
+                return null;
+            if (context is Planet planet && CanLandInboundUnit(unit, planet))
+                return planet;
             if (context is not Planet && context is not Fleet)
                 return null;
-            return context
-                .GetChildren<CapitalShip>(recursive: true)
-                .OrderByDescending(ship => ship.GetExcessStarfighterCapacity())
-                .FirstOrDefault(ship => CanReceiveRelocatedUnit(fighter, ship));
+            return FindInboundCarrier(
+                unit,
+                context
+                    .GetChildren<CapitalShip>(recursive: true)
+                    .Where(ship => CanReceiveRelocatedUnit(unit, ship))
+            );
+        }
+
+        /// <summary>
+        /// Chooses the eligible ship with the most space for the incoming unit.
+        /// </summary>
+        /// <param name="unit">The incoming fighter or regiment.</param>
+        /// <param name="ships">Eligible ships in fleet order.</param>
+        /// <returns>The ship with the most remaining berths, or null when none can receive the unit.</returns>
+        private static CapitalShip FindInboundCarrier(IMovable unit, IEnumerable<CapitalShip> ships)
+        {
+            return ships
+                .OrderByDescending(ship =>
+                    unit is Regiment
+                        ? ship.GetExcessRegimentCapacity()
+                        : ship.GetExcessStarfighterCapacity()
+                )
+                .FirstOrDefault();
         }
 
         /// <summary>
@@ -1374,7 +1416,6 @@ namespace Rebellion.Gameplay
             return unit switch
             {
                 CapitalShip ship => HasDisabledHyperdrives(ship.Components),
-                Starfighter fighter => HasDisabledHyperdrives(fighter.Components),
                 Fleet fleet => fleet
                     .GetOperationalCapitalShips()
                     .Any(ship => HasDisabledHyperdrives(ship.Components)),
@@ -1393,10 +1434,7 @@ namespace Rebellion.Gameplay
             bool hasWorkingHyperdrive = false;
             foreach (CapitalShip ship in fleet.GetChildren<CapitalShip>())
             {
-                if (
-                    ship.ManufacturingStatus != ManufacturingStatus.Complete
-                    || ship.Movement != null
-                )
+                if (!ship.IsAtAssignedContainer())
                     continue;
 
                 int hyperdrive = ship.GetOperationalHyperdrive();
@@ -1869,46 +1907,14 @@ namespace Rebellion.Gameplay
             IReadOnlyDictionary<ContainerNode, List<ISceneNode>> reservedChildren
         )
         {
-            if (unit is Starfighter)
-            {
-                if (fleet.Movement != null)
-                    return null;
+            if (unit is Starfighter or Regiment && fleet.Movement != null)
+                return null;
+            if (unit is not (Starfighter or Regiment or Officer or SpecialForces))
+                return null;
 
-                return fleet
-                    .GetChildren<CapitalShip>()
-                    .FirstOrDefault(ship =>
-                        ship.ManufacturingStatus == ManufacturingStatus.Complete
-                        && ship.Movement == null
-                        && CanAcceptReservedChild(ship, unit, reservedChildren)
-                    );
-            }
-
-            if (unit is Regiment)
-            {
-                if (fleet.Movement != null)
-                    return null;
-
-                return fleet
-                    .GetChildren<CapitalShip>()
-                    .FirstOrDefault(ship =>
-                        ship.ManufacturingStatus == ManufacturingStatus.Complete
-                        && ship.Movement == null
-                        && CanAcceptReservedChild(ship, unit, reservedChildren)
-                    );
-            }
-
-            if (unit is Officer || unit is SpecialForces)
-            {
-                return fleet
-                    .GetChildren<CapitalShip>()
-                    .FirstOrDefault(ship =>
-                        ship.ManufacturingStatus == ManufacturingStatus.Complete
-                        && ship.Movement == null
-                        && CanAcceptReservedChild(ship, unit, reservedChildren)
-                    );
-            }
-
-            return null;
+            return fleet
+                .GetOperationalCapitalShips()
+                .FirstOrDefault(ship => CanAcceptReservedChild(ship, unit, reservedChildren));
         }
 
         /// <summary>
@@ -1952,6 +1958,27 @@ namespace Rebellion.Gameplay
                 null
             );
         }
+
+        /// <summary>
+        /// Times a ship group using its precomputed limiting drive rating.
+        /// </summary>
+        /// <param name="origin">The origin planet.</param>
+        /// <param name="destination">The destination planet.</param>
+        /// <param name="hyperdriveRating">The slowest departing ship's rating.</param>
+        /// <returns>The movement duration in ticks.</returns>
+        internal int CalculateShipTransitTicks(
+            Planet origin,
+            Planet destination,
+            int hyperdriveRating
+        ) =>
+            CalculateTransitTicks(
+                null,
+                origin.GetPosition(),
+                destination,
+                IsSameSector(origin, destination),
+                null,
+                hyperdriveRating
+            );
 
         /// <summary>
         /// Calculates movement duration with a group-level personnel travel modifier.
@@ -2114,13 +2141,15 @@ namespace Rebellion.Gameplay
         /// <param name="destination">The destination planet.</param>
         /// <param name="sameSector">Whether the movement remains within one planet sector.</param>
         /// <param name="personnelGroup">The movement group, or null for an individual order.</param>
+        /// <param name="hyperdriveRating">A precomputed ship rating, or null to read the moving unit.</param>
         /// <returns>The movement duration in ticks.</returns>
         private int CalculateTransitTicks(
             IMovable unit,
             Point originPos,
             Planet destination,
             bool sameSector,
-            IReadOnlyList<IMovable> personnelGroup
+            IReadOnlyList<IMovable> personnelGroup,
+            int? hyperdriveRating = null
         )
         {
             int distance = (int)destination.GetRawDistanceTo(originPos);
@@ -2132,7 +2161,10 @@ namespace Rebellion.Gameplay
                 );
             }
 
-            int slowestHyperdriveRating = Math.Max(GetMovementHyperdrive(unit), 1);
+            int slowestHyperdriveRating = Math.Max(
+                hyperdriveRating ?? GetMovementHyperdrive(unit),
+                1
+            );
             int baseTicks = IntegerMath.ScaleByPercent(
                 (int)(distance / distanceDivisor),
                 slowestHyperdriveRating
@@ -2188,7 +2220,7 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="unit">The unit receiving the order.</param>
         /// <returns>The ship, fleet, or transport rating used to calculate travel time.</returns>
-        private int GetMovementHyperdrive(IMovable unit)
+        internal int GetMovementHyperdrive(IMovable unit)
         {
             int transportRating = _game.GetConfig().Movement.DefaultPersonnelHyperdrive;
             if (unit is Fleet fleet)
@@ -2203,7 +2235,7 @@ namespace Rebellion.Gameplay
 
             if (unit is Starfighter fighter)
             {
-                int hyperdrive = GetTravelHyperdrive(fighter.Components);
+                int hyperdrive = fighter.GetOperationalHyperdrive();
                 if (hyperdrive > 0)
                     return hyperdrive;
             }
@@ -2380,8 +2412,7 @@ namespace Rebellion.Gameplay
                 .Any(building =>
                     building.IsDetectionBlocker
                     && building.OwnerInstanceID == ownerInstanceId
-                    && building.ManufacturingStatus == ManufacturingStatus.Complete
-                    && building.Movement == null
+                    && building.IsAtAssignedContainer()
                 );
         }
 

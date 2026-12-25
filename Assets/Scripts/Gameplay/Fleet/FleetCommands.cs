@@ -141,8 +141,7 @@ namespace Rebellion.Gameplay
             var arrivals = fleets
                 .SelectMany(fleet => fleet.GetChildren<CapitalShip>(includeDisabled: true))
                 .Where(ship =>
-                    ((IManufacturable)ship).IsPendingReinforcement()
-                    && explicitTargets?.Contains(ship) != true
+                    !ship.IsAtAssignedContainer() && explicitTargets?.Contains(ship) != true
                 )
                 .GroupBy(ship => (Planet: ship.GetParentOfType<Planet>(), ship.OwnerInstanceID));
 

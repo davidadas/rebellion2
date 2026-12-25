@@ -50,10 +50,7 @@ namespace Rebellion.AI.Planners
                 if (building?.GetBuildingType() == BuildingType.Mine)
                 {
                     mineCount++;
-                    if (
-                        building.ManufacturingStatus == ManufacturingStatus.Complete
-                        && building.Movement == null
-                    )
+                    if (building.IsAtAssignedContainer())
                         activeMineCount++;
                 }
             }

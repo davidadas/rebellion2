@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Rebellion.Game;
+using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Results;
 using Rebellion.Game.Units;
@@ -47,6 +48,8 @@ namespace Rebellion.Gameplay
             _subscriptions = new IDisposable[]
             {
                 results.Subscribe<BlockadeChangedResult>(HandleResults),
+                results.Subscribe<PlanetOwnershipChangedResult>(HandleLostDestinations),
+                results.Subscribe<BombardmentResult>(HandleLostDestinations),
                 results.Subscribe<GameObjectDestroyedResult>(HandleResults),
                 results.Subscribe<GameObjectScrappedResult>(HandleResults),
                 results.Subscribe<SceneNodeActivationChangedResult>(HandleResults),
@@ -142,36 +145,95 @@ namespace Rebellion.Gameplay
                 return;
 
             List<IMovable> inboundUnits = result
-                .Planet.GetChildren<IMovable>(recursive: true)
+                .Planet.GetChildren<IMovable>(recursive: true, includeDisabled: true)
                 .Where(unit => unit.Movement != null)
+                .Where(unit => unit.IsActive() || unit is Building hq && IsInboundHeadquarters(hq))
                 .Where(unit => unit.GetOwnerInstanceID() != blockadingOwner)
                 .ToList();
             foreach (IMovable unit in inboundUnits)
             {
-                if (unit is Building)
-                {
-                    DestroyBlockadeInboundUnit(unit, result.Planet, reactions);
-                    continue;
-                }
-
-                if (!ShouldAutorouteFromBlockade(unit))
-                    continue;
-
-                ContainerNode destination = _queries.FindBlockadeAutorouteDestination(
-                    unit,
-                    result.Planet
-                );
-                Planet destinationPlanet =
-                    destination as Planet ?? destination?.GetParentOfType<Planet>();
-                if (destinationPlanet == null)
-                {
-                    DestroyBlockadeInboundUnit(unit, result.Planet, reactions);
-                    continue;
-                }
-
-                _commands.RedirectMovement(unit, destination, reactions);
+                if (unit is Building || ShouldAutorouteFromBlockade(unit))
+                    RedirectOrDestroyInboundUnit(
+                        unit,
+                        result.Planet,
+                        result.BlockadingFleet,
+                        result.SourceEventInstanceID,
+                        reactions
+                    );
             }
         }
+
+        /// <summary>
+        /// Diverts inbound headquarters if their destination changes hands or is destroyed.
+        /// </summary>
+        /// <param name="results">The control changes or bombardments.</param>
+        /// <returns>Movement and destruction results for displaced headquarters.</returns>
+        private List<GameResult> HandleLostDestinations(IReadOnlyList<GameResult> results)
+        {
+            List<GameResult> reactions = new();
+            foreach (GameResult result in results)
+            {
+                (Planet planet, Faction cause) = result switch
+                {
+                    PlanetOwnershipChangedResult change
+                        when change.PreviousOwner != change.NewOwner => (
+                        change.Planet,
+                        change.NewOwner
+                    ),
+                    BombardmentResult { PlanetDestroyed: true } strike => (
+                        strike.Planet,
+                        strike.AttackingFaction
+                    ),
+                    _ => (null, null),
+                };
+                if (planet == null)
+                    continue;
+
+                var affected =
+                    (result as PlanetOwnershipChangedResult)?.HeadquartersAtChange
+                    ?? HeadquartersQueries.GetHeadquartersAtChange(planet);
+                foreach (var (headquarters, journey) in affected)
+                {
+                    // A later order in the same publication may already have moved this building.
+                    if (
+                        journey == null
+                        || headquarters.Movement != journey
+                        || headquarters.GetParent() != planet
+                        || !IsInboundHeadquarters(headquarters)
+                    )
+                        continue;
+
+                    // At the end of the journey, arrival resolves whether the building can change sides.
+                    if (
+                        !planet.IsDestroyed
+                        && (
+                            headquarters.Movement.IsComplete()
+                            || headquarters.OwnerInstanceID == cause?.InstanceID
+                        )
+                    )
+                        continue;
+
+                    RedirectOrDestroyInboundUnit(
+                        headquarters,
+                        planet,
+                        cause,
+                        result.SourceEventInstanceID,
+                        reactions
+                    );
+                }
+            }
+            return reactions;
+        }
+
+        /// <summary>
+        /// Distinguishes a moving headquarters from a facility being delivered by a builder.
+        /// </summary>
+        /// <param name="unit">The inbound unit.</param>
+        /// <returns>True for a completed headquarters with a pending arrival.</returns>
+        private static bool IsInboundHeadquarters(Building unit) =>
+            unit.BuildingType == BuildingType.Headquarters
+            && unit.ManufacturingStatus == ManufacturingStatus.Complete
+            && unit.Movement != null;
 
         /// <summary>
         /// Returns whether an inbound unit must seek another destination.
@@ -190,26 +252,75 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Destroys an inbound unit that cannot enter or route around a blockade.
+        /// Keeps the unfinished journey when a safe diversion exists. A stranded unit is lost.
         /// </summary>
-        /// <param name="unit">The unit to destroy.</param>
-        /// <param name="planet">The blockaded destination.</param>
-        /// <param name="reactions">The collection receiving the destruction fact.</param>
-        private void DestroyBlockadeInboundUnit(
+        /// <param name="unit">The unit in transit.</param>
+        /// <param name="planet">The destination that became unsafe.</param>
+        /// <param name="cause">The blockading fleet, attacker, or new controller, if any.</param>
+        /// <param name="sourceEventInstanceID">The event that interrupted the journey, if any.</param>
+        /// <param name="reactions">The resulting movement or destruction.</param>
+        private void RedirectOrDestroyInboundUnit(
             IMovable unit,
             Planet planet,
+            IGameEntity cause,
+            string sourceEventInstanceID,
             ICollection<GameResult> reactions
         )
         {
-            _game.DeleteNode(unit);
-            reactions.Add(
-                new GameObjectDestroyedResult
-                {
-                    DestroyedObject = unit,
-                    Context = planet,
-                    Tick = _game.CurrentTick,
-                }
+            ContainerNode destination = unit switch
+            {
+                Building headquarters
+                    when IsInboundHeadquarters(headquarters)
+                        && !headquarters.Movement.IsComplete() =>
+                    _queries.FindHeadquartersDiversion(headquarters, planet),
+                Building => null,
+                Starfighter or Regiment => _queries.FindInboundDiversion(unit, planet),
+                _ => _queries.FindSafeRelocationDestinations(unit, planet).FirstOrDefault(),
+            };
+            if (
+                destination != null
+                && (destination is Planet || destination.GetParentOfType<Planet>() != null)
+            )
+            {
+                _commands.RedirectMovement(unit, destination, reactions);
+                return;
+            }
+
+            GameObjectDestroyedResult destroyed = CreateInboundLoss(
+                unit,
+                planet,
+                cause,
+                sourceEventInstanceID
             );
+            _game.DeleteNode(unit);
+            reactions.Add(destroyed);
+        }
+
+        /// <summary>
+        /// Records a failed diversion separately from losses sustained in battle.
+        /// </summary>
+        /// <param name="unit">The unit with no safe destination.</param>
+        /// <param name="planet">The planet where the destination was lost.</param>
+        /// <param name="cause">The entity that interrupted the journey, if known.</param>
+        /// <param name="sourceEventInstanceID">The interrupting event when the journey has none.</param>
+        /// <returns>The unit's loss for the result bus.</returns>
+        private GameObjectDestroyedResult CreateInboundLoss(
+            IMovable unit,
+            Planet planet,
+            IGameEntity cause = null,
+            string sourceEventInstanceID = null
+        )
+        {
+            return new GameObjectDestroyedResult
+            {
+                DestroyedObject = unit,
+                DestroyedBy = cause,
+                Context = planet,
+                SourceEventInstanceID =
+                    unit.Movement?.SourceEventInstanceID ?? sourceEventInstanceID,
+                Tick = _game.CurrentTick,
+                Reason = UnitDestructionReason.Direct,
+            };
         }
 
         /// <summary>
@@ -238,7 +349,7 @@ namespace Rebellion.Gameplay
                     (CapitalShip)result.DestroyedObject,
                     result.Location ?? result.Context,
                     destroyedInstanceIds,
-                    recoverEmbarkedFighters: result.Reason == UnitDestructionReason.Combat,
+                    removal: result,
                     results: reactions,
                     withdrawals: withdrawals
                 );
@@ -276,7 +387,7 @@ namespace Rebellion.Gameplay
                     (CapitalShip)result.ScrappedObject,
                     result.Context,
                     scrappedInstanceIds,
-                    recoverEmbarkedFighters: false,
+                    removal: result,
                     results: reactions
                 );
             }
@@ -290,18 +401,19 @@ namespace Rebellion.Gameplay
         /// <param name="removedShip">The removed ship retaining its former children.</param>
         /// <param name="context">The removal location.</param>
         /// <param name="removedInstanceIds">Units removed by the same result batch.</param>
-        /// <param name="recoverEmbarkedFighters">Whether fighters already aboard can survive this loss.</param>
+        /// <param name="removal">The carrier loss or scrap that caused the relocation.</param>
         /// <param name="results">The collection receiving recovery facts.</param>
         /// <param name="withdrawals">Already departing fleets that recovered inbound units, keyed to the battle planet.</param>
         private void RelocateRemovedCapitalShipOccupants(
             CapitalShip removedShip,
             IGameEntity context,
             ISet<string> removedInstanceIds,
-            bool recoverEmbarkedFighters,
+            GameResult removal,
             ICollection<GameResult> results,
             IDictionary<Fleet, Planet> withdrawals = null
         )
         {
+            var destruction = removal as GameObjectDestroyedResult;
             Fleet previousFleet =
                 removedShip.GetParent() as Fleet ?? removedShip.GetLastParent() as Fleet;
             Fleet liveFleet = string.IsNullOrEmpty(previousFleet?.InstanceID)
@@ -322,8 +434,9 @@ namespace Rebellion.Gameplay
                         occupant switch
                         {
                             Officer officer => !officer.IsKilled,
-                            Starfighter when recoverEmbarkedFighters => true,
-                            IManufacturable unit => unit.IsPendingReinforcement(),
+                            Starfighter when destruction?.Reason == UnitDestructionReason.Combat =>
+                                true,
+                            IManufacturable unit => !unit.IsAtAssignedContainer(),
                             _ => false,
                         }
                     )
@@ -335,6 +448,19 @@ namespace Rebellion.Gameplay
                     .ToList()
             )
             {
+                if (occupant is SpecialForces team && !team.CanDivertFromCarrier())
+                {
+                    GameObjectDestroyedResult loss = CreateInboundLoss(
+                        team,
+                        origin,
+                        destruction?.DestroyedBy,
+                        removal.SourceEventInstanceID
+                    );
+                    loss.Reason = destruction?.Reason ?? UnitDestructionReason.Direct;
+                    results.Add(loss);
+                    continue;
+                }
+
                 RelocateRemovedCapitalShipOccupant(occupant, liveFleet, origin, results);
                 if (
                     withdrawals != null
@@ -364,18 +490,15 @@ namespace Rebellion.Gameplay
             if (origin == null)
                 return;
 
-            ContainerNode destination = FindFleetRecoveryCarrier(occupant, fleet);
-            if (
-                destination == null
-                && occupant is IManufacturable reinforcement
-                && reinforcement.IsPendingReinforcement()
-            )
+            ContainerNode destination;
+            if (occupant is Starfighter or Regiment && !occupant.IsAtAssignedContainer())
             {
-                destination = _queries.FindReinforcementDestination(reinforcement, origin);
+                destination = _queries.FindInboundDiversion(occupant, origin, fleet);
             }
-            else if (destination == null)
+            else
             {
-                if (occupant is Starfighter { Hyperdrive: <= 0 })
+                destination = FindFleetRecoveryCarrier(occupant, fleet);
+                if (destination == null && occupant is Starfighter { Hyperdrive: <= 0 })
                 {
                     FreeFleetRecoveryCapacity(fleet, origin, results);
                     destination = FindFleetRecoveryCarrier(occupant, fleet);
@@ -385,7 +508,6 @@ namespace Rebellion.Gameplay
                     .FindSafeRelocationDestinations(occupant, origin, allowOriginPlanet: true)
                     .FirstOrDefault();
             }
-
             if (destination == null)
             {
                 ResolveStrandedOccupant(occupant, origin, results);
@@ -412,11 +534,11 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Settles a stranded officer locally when no relocation destination exists.
+        /// Reports stranded inbound units and settles stranded officers locally.
         /// </summary>
         /// <param name="occupant">The stranded occupant.</param>
         /// <param name="origin">The removal planet.</param>
-        /// <param name="results">The collection receiving custody changes.</param>
+        /// <param name="results">The collection receiving losses or custody changes.</param>
         private void ResolveStrandedOccupant(
             IMovable occupant,
             Planet origin,
@@ -424,7 +546,12 @@ namespace Rebellion.Gameplay
         )
         {
             if (occupant is not Officer officer)
+            {
+                // The carrier's removal already removed its children from the scene.
+                if (occupant is IManufacturable unit && !unit.IsAtAssignedContainer())
+                    results.Add(CreateInboundLoss(occupant, origin));
                 return;
+            }
 
             officer.Movement = null;
             string captorInstanceId = origin.GetOwnerInstanceID();
@@ -476,11 +603,7 @@ namespace Rebellion.Gameplay
         private static CapitalShip FindFleetRecoveryCarrier(IMovable occupant, Fleet fleet)
         {
             return fleet
-                ?.GetChildren<CapitalShip>()
-                .Where(ship =>
-                    ship.ManufacturingStatus == ManufacturingStatus.Complete
-                    && ship.Movement == null
-                )
+                ?.GetOperationalCapitalShips()
                 .OrderBy(ship => ship.InstanceID, StringComparer.Ordinal)
                 .FirstOrDefault(ship => ship.CanAcceptChild(occupant));
         }
@@ -501,17 +624,11 @@ namespace Rebellion.Gameplay
                 return;
 
             Starfighter mobileFighter = fleet
-                .GetChildren<CapitalShip>()
-                .Where(ship =>
-                    ship.ManufacturingStatus == ManufacturingStatus.Complete
-                    && ship.Movement == null
-                )
+                .GetOperationalCapitalShips()
                 .OrderBy(ship => ship.InstanceID, StringComparer.Ordinal)
-                .SelectMany(ship => ship.GetChildren<Starfighter>())
+                .SelectMany(ship => ship.GetEmbarkedUnits<Starfighter>())
                 .FirstOrDefault(fighter =>
-                    fighter.ManufacturingStatus == ManufacturingStatus.Complete
-                    && fighter.Movement == null
-                    && fighter.GetOperationalHyperdrive() > 0
+                    fighter.GetOperationalHyperdrive() > 0
                     && CanVacateRecoveryCarrier(fighter, origin)
                 );
             if (mobileFighter == null)

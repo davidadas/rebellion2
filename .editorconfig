@@ -60,6 +60,8 @@ dotnet_diagnostic.REB0010.severity = error    # gameplay config numeric defaults
 dotnet_diagnostic.REB0013.severity = error    # GameRoot references in Game are restricted to missions and events
 dotnet_diagnostic.REB0014.severity = error    # Game must not use native C# events, delegates, or IObserver
 dotnet_diagnostic.REB0015.severity = error    # Game must not use Gameplay types or members
+dotnet_diagnostic.REB0018.severity = error    # AI and UI must use faction-scoped entity collections
+dotnet_diagnostic.REB0019.severity = error    # AI and UI mission estimates must use observed information
 
 [Assets/Scripts/Game/FogOfWar/FogOfWarRecorder.cs]
 dotnet_diagnostic.REB0013.severity = none

@@ -2065,6 +2065,35 @@ namespace Rebellion.Tests.Content
         }
 
         [Test]
+        public void OpenExact_UniversalMenuMusic_AppliesWithoutAddingASaveRequirement()
+        {
+            WithClientOnlyMod(
+                (pack, root) =>
+                {
+                    File.WriteAllText(
+                        Path.Combine(Path.GetDirectoryName(root), "mod.xml"),
+                        "<ContentModDefinition><ID>local</ID><DisplayName>Local UI</DisplayName>"
+                            + "<Version>1.0.0</Version><ClientOnly>true</ClientOnly></ContentModDefinition>"
+                    );
+                    WriteFile(
+                        root,
+                        "Pack/pack.xml",
+                        "<ContentPack Inherit='true'>"
+                            + "<MainMenuMusicPath>Pack/new-music</MainMenuMusicPath></ContentPack>"
+                    );
+                    var applied = ContentPackLoader.OpenExact(
+                        pack.ContentRootPath,
+                        pack.Definition.ID,
+                        pack.Scenario.ID,
+                        null
+                    );
+                    Assert.That(applied.Definition.MainMenuMusicPath, Is.EqualTo("Pack/new-music"));
+                    Assert.That(applied.CreateDefaultGameSummary().ModIDs, Is.Empty);
+                }
+            );
+        }
+
+        [Test]
         public void OpenExact_ClientOnlyTheme_AppliesLocalTheme()
         {
             WithClientOnlyMod(

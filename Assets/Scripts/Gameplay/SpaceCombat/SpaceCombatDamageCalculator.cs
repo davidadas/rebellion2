@@ -269,7 +269,9 @@ namespace Rebellion.Gameplay
                 if (lane < 0 || bank.VolleyDamage <= 0)
                     continue;
 
-                bool operational = _componentDamage?.IsOperational(mount) ?? mount.IsOperational;
+                bool operational = _isStarfighter
+                    ? mount.Health > 0
+                    : _componentDamage?.IsOperational(mount) ?? mount.IsOperational;
                 if (_isStarfighter && !operational)
                     continue;
 

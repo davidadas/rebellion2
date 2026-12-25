@@ -2,8 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using Rebellion.Game.Combat;
+using Rebellion.Game.Results;
 using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
+using Rebellion.SceneGraph;
 using Rebellion.Util.Random;
 
 namespace Rebellion.Tactical
@@ -958,6 +960,92 @@ namespace Rebellion.Tactical
                 target.Position - unit.Position
             );
             return double.IsNaN(distance) || !(distance > unit.TorpedoRange);
+        }
+
+        /// <summary>
+        /// Checks the available weapons against the opposing unit classes, independent of current aim.
+        /// </summary>
+        /// <param name="participants">The units that can still participate in the encounter.</param>
+        /// <returns>Whether either side can deal hull damage.</returns>
+        internal static bool CanDamageHulls(
+            IEnumerable<(BaseSceneNode Unit, CombatSide Side)> participants
+        )
+        {
+            var targets = new (bool Ships, bool Fighters)[2];
+            foreach (var (unit, side) in participants)
+            {
+                if (unit is Starfighter)
+                    targets[(int)side].Fighters = true;
+                else if (unit is CapitalShip ship)
+                {
+                    if (
+                        ship.CanDestroyPlanets
+                        && ship.ManufacturingStatus == ManufacturingStatus.Complete
+                    )
+                        return true;
+                    targets[(int)side].Ships = true;
+                }
+            }
+            foreach (var (unit, side) in participants)
+            {
+                var enemy = targets[
+                    (int)(side == CombatSide.Attacker ? CombatSide.Defender : CombatSide.Attacker)
+                ];
+                if (!enemy.Fighters && !enemy.Ships)
+                    continue;
+                if (unit is Starfighter fighter)
+                {
+                    // Squadron batteries pool laser strength and take the longest installed laser range.
+                    bool damage = false,
+                        range = false;
+                    foreach (
+                        var (mount, bank) in fighter.Components.EnumerateWeaponBanks(
+                            operationalOnly: false
+                        )
+                    )
+                        if (mount.Health > 0 && bank.WeaponType == HardpointWeaponType.LaserCannon)
+                        {
+                            damage |= bank.VolleyDamage > 0;
+                            range |= bank.Range > 0;
+                        }
+                    if (damage && range)
+                        return true;
+                }
+                else if (
+                    unit is CapitalShip ship
+                    && TacticalCombatDamage.GetDamage(ship, TacticalShipSystem.Weapons) < 4
+                )
+                    foreach (var (_, bank) in ship.Components.EnumerateWeaponBanks())
+                    {
+                        if (
+                            bank.WeaponType
+                                is HardpointWeaponType.None
+                                    or HardpointWeaponType.IonCannon
+                            || !(bank.VolleyDamage > 0 && bank.Range > 0)
+                        )
+                            continue;
+                        if (!bank.UsesTimedFire)
+                        {
+                            if (
+                                bank.WeaponType
+                                is HardpointWeaponType.Turbolaser
+                                    or HardpointWeaponType.LaserCannon
+                            )
+                                return true;
+                            continue;
+                        }
+                        if (
+                            enemy.Ships
+                                && GetAccuracy(bank, false) > 0
+                                && GetShotDamage(bank, false) > 0
+                            || enemy.Fighters
+                                && GetAccuracy(bank, true) > 0
+                                && GetShotDamage(bank, true) > 0
+                        )
+                            return true;
+                    }
+            }
+            return false;
         }
 
         /// <summary>

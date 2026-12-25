@@ -86,7 +86,6 @@ namespace Rebellion.Gameplay
                 int Index
             )> Units { get; }
             internal IReadOnlyList<string> PersonnelHostIDs { get; }
-            internal IReadOnlyDictionary<CapitalShip, int> PayloadCounts { get; }
 
             /// <summary>
             /// Captures the admitted encounter before any units are deployed.
@@ -96,14 +95,12 @@ namespace Rebellion.Gameplay
             /// <param name="defender">The force that entered as the defender.</param>
             /// <param name="units">The participants and their assigned registration indexes.</param>
             /// <param name="personnelHostIDs">The ships carrying available officers.</param>
-            /// <param name="payloadCounts">The number of personnel registered aboard each ship.</param>
             internal EncounterRoster(
                 Planet planet,
                 EncounterSide attacker,
                 EncounterSide defender,
                 IReadOnlyList<(BaseSceneNode Source, CombatSide Side, int Index)> units,
-                IReadOnlyList<string> personnelHostIDs,
-                IReadOnlyDictionary<CapitalShip, int> payloadCounts
+                IReadOnlyList<string> personnelHostIDs
             )
             {
                 Planet = planet;
@@ -111,7 +108,6 @@ namespace Rebellion.Gameplay
                 Defender = defender;
                 Units = units;
                 PersonnelHostIDs = personnelHostIDs;
-                PayloadCounts = payloadCounts;
             }
         }
 
@@ -234,7 +230,7 @@ namespace Rebellion.Gameplay
             CombatUnit GetUnit(string id) => id == null ? null : byID[id];
 
             LinearCongruentialRandomProvider random = new(state.RandomState);
-            return new TacticalCombatSession(
+            TacticalCombatSession session = new TacticalCombatSession(
                 battle,
                 Array.Empty<TacticalCombatGroup>(),
                 TacticalCombatSide.RestoreState(
@@ -259,6 +255,8 @@ namespace Rebellion.Gameplay
                 ),
                 personnelHostInstanceIDs: state.PersonnelHostIDs
             );
+            ReserveCampaignBerths(roster, session);
+            return session;
         }
 
         /// <summary>
@@ -306,7 +304,6 @@ namespace Rebellion.Gameplay
                     "Opposing factions require distinct tactical registration indexes."
                 );
             List<string> personnelHostInstanceIDs = new();
-            Dictionary<CapitalShip, int> payloadCounts = new();
             List<(BaseSceneNode Source, CombatSide Side, int Index)> units = new();
             CapitalShip construction = GetConstructionStation(planet);
             EncounterSide constructionSide = null;
@@ -338,22 +335,17 @@ namespace Rebellion.Gameplay
                         EncounterSide fighterSide = GetFactionSide(fighter.OwnerInstanceID);
                         RegisterUnit(fighter, fighterSide, fighterSide.ReserveRegistrationIndex());
                     }
-                    int payloadCount = 0;
-                    foreach (IMovable passenger in ship.GetChildren<IMovable>())
+                    foreach (Officer officer in ship.GetEmbarkedUnits<Officer>())
                     {
-                        if (
-                            passenger is not (Officer or SpecialForces or Regiment)
-                            || !passenger.IsPresentAtDestination()
-                        )
-                            continue;
-
-                        GetFactionSide(passenger.OwnerInstanceID).ReserveRegistrationIndex();
-                        if (passenger is Officer)
-                            personnelHostInstanceIDs.Add(ship.InstanceID);
-                        payloadCount++;
+                        GetFactionSide(officer.OwnerInstanceID).ReserveRegistrationIndex();
+                        personnelHostInstanceIDs.Add(ship.InstanceID);
                     }
-                    if (payloadCount > 0)
-                        payloadCounts.Add(ship, payloadCount);
+                    foreach (
+                        ISceneNode payload in ship.GetEmbarkedUnits<SpecialForces>()
+                            .Cast<ISceneNode>()
+                            .Concat(ship.GetEmbarkedUnits<Regiment>())
+                    )
+                        GetFactionSide(payload.OwnerInstanceID).ReserveRegistrationIndex();
                 }
             }
             foreach (
@@ -366,14 +358,7 @@ namespace Rebellion.Gameplay
             if (constructionIndex != 0)
                 RegisterUnit(construction, constructionSide, constructionIndex);
 
-            return new EncounterRoster(
-                planet,
-                attacker,
-                defender,
-                units,
-                personnelHostInstanceIDs,
-                payloadCounts
-            );
+            return new EncounterRoster(planet, attacker, defender, units, personnelHostInstanceIDs);
 
             EncounterSide GetFactionSide(string ownerID)
             {
@@ -421,7 +406,7 @@ namespace Rebellion.Gameplay
                 if (participant.Source is CapitalShip ship)
                 {
                     unit.HasPlanetaryProtection = HasPlanetaryProtection(ship, planet);
-                    unit.PayloadCount = roster.PayloadCounts.GetValueOrDefault(ship);
+                    unit.PayloadCount = ship.GetEmbarkedPersonnelCount();
                 }
                 TacticalCombatDeployment.InitializeUnit(unit, participant.Side, participant.Index);
                 rosters[(int)participant.Side].Add(unit);
@@ -533,7 +518,31 @@ namespace Rebellion.Gameplay
                 ),
                 personnelHostInstanceIDs: roster.PersonnelHostIDs
             );
+            ReserveCampaignBerths(roster, session);
             return (battle, session);
+        }
+
+        /// <summary>
+        /// Rebuilds noncombat bay reservations from campaign orders on entry and resume.
+        /// </summary>
+        /// <param name="roster">The participating campaign units.</param>
+        /// <param name="session">The battle receiving the reservations.</param>
+        private static void ReserveCampaignBerths(
+            EncounterRoster roster,
+            TacticalCombatSession session
+        )
+        {
+            foreach (var entry in roster.Units)
+            {
+                if (entry.Source is not CapitalShip ship)
+                    continue;
+                int reserved = ship.StarfighterCapacity - ship.GetExcessStarfighterCapacity();
+                foreach (Starfighter fighter in ship.GetChildren<Starfighter>())
+                    if (SpaceCombatQueries.IsActiveStarfighter(fighter))
+                        reserved--;
+                if (reserved > 0)
+                    session.ReserveCampaignBerths(ship.InstanceID, reserved);
+            }
         }
 
         /// <summary>
@@ -568,12 +577,8 @@ namespace Rebellion.Gameplay
             if (ship?.CanDestroyPlanets != true)
                 return false;
             return planet
-                .GetChildren<Building>()
-                .Any(facility =>
-                    facility.ManufacturingStatus == ManufacturingStatus.Complete
-                    && facility.Movement == null
-                    && facility.ProtectedUnitTypeIDs?.Contains(ship.TypeID) == true
-                );
+                .GetStationedUnits<Building>()
+                .Any(facility => facility.ProtectedUnitTypeIDs?.Contains(ship.TypeID) == true);
         }
 
         /// <summary>

@@ -225,18 +225,7 @@ namespace Rebellion.Gameplay
                 .GetOwnedUnitsByType<Planet>()
                 .Where(planet => !IsProductionSuspended(game, planet))
                 .OrderBy(planet => planet.InstanceID, StringComparer.Ordinal)
-                .Select(planet =>
-                    (
-                        planet,
-                        planet
-                            .GetChildren<Building>()
-                            .Where(building =>
-                                building.ManufacturingStatus == ManufacturingStatus.Complete
-                                && building.Movement == null
-                            )
-                            .ToArray()
-                    )
-                )
+                .Select(planet => (planet, planet.GetStationedUnits<Building>().ToArray()))
                 .ToArray();
         }
 
@@ -414,8 +403,7 @@ namespace Rebellion.Gameplay
             IEnumerable<Building> facilities = buildings.Where(building =>
                 building.BuildingType == buildingType
                 && excluded?.Contains(building.InstanceID) != true
-                && building.ManufacturingStatus == ManufacturingStatus.Complete
-                && building.Movement == null
+                && building.IsAtAssignedContainer()
                 && building.ProcessRate > 0
             );
             return buildingType == BuildingType.Mine
@@ -460,9 +448,7 @@ namespace Rebellion.Gameplay
                         )
                     )
                     .OrderBy(building =>
-                        building.ManufacturingStatus == ManufacturingStatus.Complete
-                        && building.Movement == null
-                            ? 0
+                        building.IsAtAssignedContainer() ? 0
                         : building.ManufacturingStatus == ManufacturingStatus.Delivering
                         || building.Movement != null
                             ? 1
@@ -847,20 +833,27 @@ namespace Rebellion.Gameplay
         /// <param name="game">The campaign used to check blockades.</param>
         /// <param name="faction">The owning faction.</param>
         /// <returns>The available material capacity before faction multipliers.</returns>
-        internal static int GetAvailableMaterialsRaw(GameRoot game, Faction faction) =>
-            CalculateMaterialCapacity(GetProducingPlanets(game, faction));
+        internal static int GetAvailableMaterialsRaw(GameRoot game, Faction faction)
+        {
+            var (nodes, mines, refineries) = GetAvailableInputCapacities(game, faction);
+            return Math.Min(nodes, Math.Min(mines, refineries));
+        }
 
         /// <summary>
-        /// Totals the usable inputs at producing planets and returns the limiting capacity.
+        /// Totals usable production inputs while checking each owned planet's blockade once.
         /// </summary>
-        /// <param name="producingPlanets">The planets with active production.</param>
-        /// <returns>The total material capacity before faction multipliers.</returns>
-        private static int CalculateMaterialCapacity(IEnumerable<Planet> producingPlanets)
+        /// <param name="game">The campaign used to check production suspensions.</param>
+        /// <param name="faction">The faction whose resources are counted.</param>
+        /// <returns>The available raw nodes, mined resources, and refinery capacity.</returns>
+        internal static (int Nodes, int Mines, int Refineries) GetAvailableInputCapacities(
+            GameRoot game,
+            Faction faction
+        )
         {
             int resourceNodes = 0;
             int minedResources = 0;
             int refinementCapacity = 0;
-            foreach (Planet planet in producingPlanets)
+            foreach (Planet planet in GetProducingPlanets(game, faction))
             {
                 checked
                 {
@@ -870,7 +863,7 @@ namespace Rebellion.Gameplay
                 }
             }
 
-            return Math.Min(resourceNodes, Math.Min(minedResources, refinementCapacity));
+            return (resourceNodes, minedResources, refinementCapacity);
         }
 
         /// <summary>

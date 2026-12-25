@@ -194,18 +194,7 @@ namespace Rebellion.Gameplay
             List<Building> weapons = GetActiveDefenseWeapons(planet).ToList();
             if (weapons.Count == 0)
                 return GetBombardmentStrength(attackers, config);
-
-            int multiplier = GetDefenseFireMultiplier(planet, config);
-            long shieldDamage = 0;
-            long hullDamage = 0;
-            foreach (Building weapon in weapons)
-            {
-                long damage = Math.Max(0L, (long)weapon.WeaponPower * multiplier);
-                if (weapon.DefenseWeaponEffect == DefenseWeaponEffect.ShieldDamage)
-                    shieldDamage += damage;
-                else if (weapon.DefenseWeaponEffect == DefenseWeaponEffect.HullDamage)
-                    hullDamage += damage;
-            }
+            var (shieldDamage, hullDamage) = GetDefenseFireDamage(planet, config, weapons);
 
             long total = 0;
             foreach (Fleet fleet in attackers)
@@ -217,12 +206,12 @@ namespace Rebellion.Gameplay
                         .Where(IsActiveBombardmentUnit)
                 )
                 {
-                    long remainingShield = Math.Max(
-                        0L,
-                        GetEffectiveShieldStrength(ship) - shieldDamage
+                    long minimumHull = GetHullAfterDefenseFire(
+                        ship.CurrentHullStrength,
+                        GetEffectiveShieldStrength(ship),
+                        shieldDamage,
+                        hullDamage
                     );
-                    long maximumHullDamage = Math.Max(0L, hullDamage - remainingShield);
-                    long minimumHull = (long)ship.CurrentHullStrength - maximumHullDamage;
                     if (minimumHull <= 0)
                         return 0;
                     fleetStrength += ScaleByCondition(
@@ -246,6 +235,48 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
+        /// Totals the shield and hull damage from one concentrated defensive volley.
+        /// </summary>
+        /// <param name="planet">The planet supplying the defenses.</param>
+        /// <param name="config">The bombardment rules.</param>
+        /// <param name="weapons">The active defensive weapons when already collected.</param>
+        /// <returns>The combined shield and hull damage.</returns>
+        internal static (long Shield, long Hull) GetDefenseFireDamage(
+            Planet planet,
+            GameConfig.BombardmentConfig config,
+            IEnumerable<Building> weapons = null
+        )
+        {
+            long shieldDamage = 0;
+            long hullDamage = 0;
+            int multiplier = GetDefenseFireMultiplier(planet, config);
+            foreach (Building weapon in weapons ?? GetActiveDefenseWeapons(planet))
+            {
+                long damage = Math.Max(0L, (long)weapon.WeaponPower * multiplier);
+                if (weapon.DefenseWeaponEffect == DefenseWeaponEffect.ShieldDamage)
+                    shieldDamage += damage;
+                else if (weapon.DefenseWeaponEffect == DefenseWeaponEffect.HullDamage)
+                    hullDamage += damage;
+            }
+            return (shieldDamage, hullDamage);
+        }
+
+        /// <summary>
+        /// Bounds a capital ship's hull after the planet concentrates its defensive fire on it.
+        /// </summary>
+        /// <param name="hull">The ship's current hull.</param>
+        /// <param name="shields">The ship's effective shields.</param>
+        /// <param name="shieldDamage">Shield damage in the volley.</param>
+        /// <param name="hullDamage">Hull damage in the volley.</param>
+        /// <returns>The minimum hull remaining after the volley.</returns>
+        internal static long GetHullAfterDefenseFire(
+            int hull,
+            int shields,
+            long shieldDamage,
+            long hullDamage
+        ) => hull - Math.Max(0L, hullDamage - Math.Max(0L, shields - shieldDamage));
+
+        /// <summary>
         /// Returns complete stationary planetary weapons in their current building order.
         /// </summary>
         /// <param name="planet">The planet supplying counterfire facilities.</param>
@@ -255,8 +286,7 @@ namespace Rebellion.Gameplay
             return planet
                 .GetAllBuildings()
                 .Where(building =>
-                    IsActiveBombardmentUnit(building)
-                    && building.BuildingType == BuildingType.Weapon
+                    building.IsAtAssignedContainer() && building.BuildingType == BuildingType.Weapon
                 );
         }
 
@@ -272,7 +302,7 @@ namespace Rebellion.Gameplay
         )
         {
             int leadership = GetBombardmentLeadership(
-                planet.GetAllOfficers(),
+                planet.GetStationedUnits<Officer>(),
                 OfficerRank.General,
                 planet.GetOwnerInstanceID()
             );
@@ -311,7 +341,7 @@ namespace Rebellion.Gameplay
                     .GetChildren<CapitalShip>()
                     .Where(IsCommittedBombardmentUnit)
                     .Sum(GetProjectedCapitalShipBombardmentStrength)
-                * GetBombardmentMultiplier(fleet, config);
+                * GetBombardmentMultiplier(fleet, config, projected: true);
         }
 
         /// <summary>
@@ -331,7 +361,7 @@ namespace Rebellion.Gameplay
                 return 0;
 
             return GetProjectedCapitalShipBombardmentStrength(capitalShip)
-                * GetBombardmentMultiplier(fleet, config);
+                * GetBombardmentMultiplier(fleet, config, projected: true);
         }
 
         /// <summary>
@@ -347,7 +377,7 @@ namespace Rebellion.Gameplay
             return planet
                 .GetAllBuildings()
                 .Where(building =>
-                    IsActiveBombardmentUnit(building) && building.IsPlanetaryShieldGenerator()
+                    building.IsAtAssignedContainer() && building.IsPlanetaryShieldGenerator()
                 )
                 .Sum(building => building.ShieldStrength);
         }
@@ -362,7 +392,7 @@ namespace Rebellion.Gameplay
             return planet
                     ?.GetAllBuildings()
                     .Any(building =>
-                        IsActiveBombardmentUnit(building) && IsBombardmentDefenseFacility(building)
+                        building.IsAtAssignedContainer() && IsBombardmentDefenseFacility(building)
                     ) == true;
         }
 
@@ -396,7 +426,7 @@ namespace Rebellion.Gameplay
                 || planet
                     .GetAllRegiments()
                     .Any(regiment =>
-                        IsActiveBombardmentUnit(regiment)
+                        regiment.IsAtAssignedContainer()
                         && regiment.GetOwnerInstanceID() == defenderInstanceId
                     );
         }
@@ -406,14 +436,16 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="fleet">The fleet to evaluate.</param>
         /// <param name="config">The applicable configuration.</param>
+        /// <param name="projected">Whether to include assigned officers still en route to the fleet.</param>
         /// <returns>The calculated value.</returns>
         private static int GetBombardmentMultiplier(
             Fleet fleet,
-            GameConfig.BombardmentConfig config
+            GameConfig.BombardmentConfig config,
+            bool projected = false
         )
         {
             int leadership = GetBombardmentLeadership(
-                fleet.GetOfficers(),
+                projected ? fleet.GetOfficers() : fleet.GetEmbarkedOfficers(),
                 OfficerRank.Admiral,
                 fleet.GetOwnerInstanceID()
             );
@@ -515,17 +547,6 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Determines whether a manufacturable unit is complete and stationary.
-        /// </summary>
-        /// <param name="unit">Unit to inspect.</param>
-        /// <returns>True when the unit can participate in bombardment.</returns>
-        internal static bool IsActiveBombardmentUnit(IManufacturable unit)
-        {
-            return unit.ManufacturingStatus == ManufacturingStatus.Complete
-                && unit.Movement == null;
-        }
-
-        /// <summary>
         /// Returns whether committed bombardment unit.
         /// </summary>
         /// <param name="unit">The unit to move.</param>
@@ -544,7 +565,7 @@ namespace Rebellion.Gameplay
         /// <returns>True when the ship is active and has remaining hull strength.</returns>
         internal static bool IsActiveBombardmentUnit(CapitalShip ship)
         {
-            return IsActiveBombardmentUnit((IManufacturable)ship) && ship.CurrentHullStrength > 0;
+            return ship.IsAtAssignedContainer() && ship.CurrentHullStrength > 0;
         }
 
         /// <summary>
@@ -554,8 +575,7 @@ namespace Rebellion.Gameplay
         /// <returns>True when the group is active and has remaining fighters.</returns>
         internal static bool IsActiveBombardmentUnit(Starfighter fighter)
         {
-            return IsActiveBombardmentUnit((IManufacturable)fighter)
-                && fighter.CurrentSquadronSize > 0;
+            return fighter.IsAtAssignedContainer() && fighter.CurrentSquadronSize > 0;
         }
 
         /// <summary>

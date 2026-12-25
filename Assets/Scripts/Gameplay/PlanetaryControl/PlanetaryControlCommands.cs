@@ -241,6 +241,7 @@ namespace Rebellion.Gameplay
             return new UnitOwnershipChangedResult
             {
                 Unit = unit,
+                Location = unit.GetParentOfType<Planet>(),
                 PreviousOwner = previousOwner,
                 NewOwner = newOwner,
                 Tick = _game.CurrentTick,
@@ -540,6 +541,7 @@ namespace Rebellion.Gameplay
                     .Distinct()
                     .ToList(),
                 BlockadedFactionInstanceIDs = blockadedFactionInstanceIDs,
+                HeadquartersAtChange = HeadquartersQueries.GetHeadquartersAtChange(planet),
             };
         }
 
@@ -578,10 +580,7 @@ namespace Rebellion.Gameplay
         {
             foreach (Building building in planet.GetChildren<Building>(includeDisabled: true))
             {
-                if (
-                    building.ManufacturingStatus != ManufacturingStatus.Complete
-                    || building.Movement != null
-                )
+                if (!building.IsAtAssignedContainer())
                     continue;
 
                 _game.ChangeOwnership(building, newOwner?.InstanceID);

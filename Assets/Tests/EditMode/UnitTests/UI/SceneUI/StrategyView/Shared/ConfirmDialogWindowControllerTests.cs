@@ -152,7 +152,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Shared
         }
 
         [Test]
-        public void RenderWindows_ScrapFleet_ListsOnlyPresentShipsAndEmbarkedUnits()
+        public void RenderWindows_ScrapFleet_ListsOnlyShipsAndUnitsLostWithFleet()
         {
             GameFleet fleet = _sourceShip.GetParentOfType<GameFleet>();
             _sourceShip.StarfighterCapacity = 2;
@@ -187,6 +187,16 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Shared
                 },
                 fleet
             );
+            _uiContext.Game.AttachNode(
+                new SpecialForces
+                {
+                    InstanceID = "training",
+                    DisplayName = "Infiltrators",
+                    OwnerInstanceID = _playerFactionId,
+                    ManufacturingStatus = ManufacturingStatus.Building,
+                },
+                _sourceShip
+            );
             _controller.OpenScrap(new ISceneNode[] { fleet }, ConfirmAsync);
             UIWindow window = _windowManager.Windows.Single();
             _windowManager.TryGetWindowView(window, out ConfirmDialogWindowView view);
@@ -201,6 +211,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Shared
                     fleet.GetDisplayName(),
                     "  Also scrapped: Assault Frigate",
                     "  Also scrapped: Fighter",
+                    "  Also scrapped: Infiltrators",
                 },
                 GetVisibleLines(view)
             );

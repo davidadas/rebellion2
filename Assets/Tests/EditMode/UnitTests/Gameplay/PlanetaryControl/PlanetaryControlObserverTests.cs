@@ -238,6 +238,42 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsEmpty(_observer.HandleResults((IReadOnlyList<PopularSupportShiftResult>)null));
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void HandleResults_MultipleGarrisonChanges_UsesFinalSourcePerPlanet(bool colonized)
+        {
+            _game.ChangeOwnership(_targetPlanet, _empire.InstanceID);
+            _targetPlanet.IsColonized = colonized;
+            _targetPlanet.SetPopularSupport(_rebels.InstanceID, 100);
+            _empirePlanet.SetPopularSupport(_rebels.InstanceID, 100);
+
+            List<GameResult> results = _observer.HandleResults(
+                new[]
+                {
+                    new PlanetGarrisonChangedResult
+                    {
+                        Planet = _targetPlanet,
+                        SourceEventInstanceID = "FIRST",
+                    },
+                    new PlanetGarrisonChangedResult { Planet = _empirePlanet },
+                    new PlanetGarrisonChangedResult
+                    {
+                        Planet = _targetPlanet,
+                        SourceEventInstanceID = "LAST",
+                    },
+                }
+            );
+
+            PlanetOwnershipChangedResult[] transfers = results
+                .OfType<PlanetOwnershipChangedResult>()
+                .ToArray();
+            Assert.AreEqual(2, transfers.Length);
+            Assert.AreSame(_targetPlanet, transfers[0].Planet);
+            Assert.AreEqual("LAST", transfers[0].SourceEventInstanceID);
+            Assert.AreSame(_empirePlanet, transfers[1].Planet);
+            Assert.IsNull(transfers[1].SourceEventInstanceID);
+        }
+
         [TestCase("empire", 60, "empire")]
         [TestCase("empire", 59, null)]
         [TestCase("rebels", 60, "rebels")]

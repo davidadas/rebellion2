@@ -133,7 +133,11 @@ namespace Rebellion.Gameplay
 
                 controlResults.AddRange(ApplyBombardmentSupport(result));
                 if (result.DestroyedRegiments?.Count > 0)
-                    controlResults.AddRange(ReconcileGarrisonChange(result.Planet));
+                    ReconcileGarrisonChange(
+                        result.Planet,
+                        result.SourceEventInstanceID,
+                        controlResults
+                    );
             }
 
             return controlResults;
@@ -204,12 +208,18 @@ namespace Rebellion.Gameplay
             if (results == null)
                 return controlResults;
 
-            IEnumerable<Planet> affectedPlanets = results
-                .Select(result => result.Planet)
-                .Where(planet => planet != null)
-                .Distinct();
-            foreach (Planet planet in affectedPlanets)
-                controlResults.AddRange(ReconcileGarrisonChange(planet));
+            // We reconcile the final garrison once per planet. The last departure
+            // is the one that leaves the planet without a defending regiment.
+            foreach (var changes in results.GroupBy(result => result?.Planet))
+            {
+                PlanetGarrisonChangedResult last = changes.Last();
+                if (last.Planet != null)
+                    ReconcileGarrisonChange(
+                        last.Planet,
+                        last.SourceEventInstanceID,
+                        controlResults
+                    );
+            }
 
             return controlResults;
         }
@@ -257,37 +267,43 @@ namespace Rebellion.Gameplay
         /// Resolves control after an active regiment garrison changes.
         /// </summary>
         /// <param name="planet">The planet whose garrison changed.</param>
-        /// <returns>Any resulting ownership change.</returns>
-        private List<GameResult> ReconcileGarrisonChange(Planet planet)
+        /// <param name="sourceEventInstanceID">The event responsible for the garrison change, if any.</param>
+        /// <param name="results">The collection receiving the resulting ownership change.</param>
+        private void ReconcileGarrisonChange(
+            Planet planet,
+            string sourceEventInstanceID,
+            ICollection<GameResult> results
+        )
         {
-            List<GameResult> results = new List<GameResult>();
             if (planet.IsDestroyed)
-                return results;
+                return;
 
-            if (!planet.IsColonized)
+            List<string> regimentOwners = _queries.GetActiveRegimentOwners(planet);
+            PlanetOwnershipChangedResult change;
+            if (planet.IsColonized)
+            {
+                Faction controller = _queries.GetPlanetController(planet, regimentOwners);
+                change = _commands.ChangePlanetOwner(planet, controller);
+                if (change != null && regimentOwners.Count == 0)
+                    change.Reason = PlanetOwnershipChangeReason.GarrisonRemoved;
+            }
+            else
             {
                 string ownerInstanceId = planet.GetOwnerInstanceID();
                 if (
-                    !string.IsNullOrEmpty(ownerInstanceId)
-                    && !_queries.GetActiveRegimentOwners(planet).Contains(ownerInstanceId)
+                    string.IsNullOrEmpty(ownerInstanceId)
+                    || regimentOwners.Contains(ownerInstanceId)
                 )
-                {
-                    results.Add(_commands.ClearPlanetOwnership(planet));
-                }
+                    return;
 
-                return results;
+                change = _commands.ClearPlanetOwnership(planet);
             }
 
-            List<string> regimentOwners = _queries.GetActiveRegimentOwners(planet);
-            Faction controller = _queries.GetPlanetController(planet, regimentOwners);
-            PlanetOwnershipChangedResult change = _commands.ChangePlanetOwner(planet, controller);
             if (change == null)
-                return results;
+                return;
 
-            if (regimentOwners.Count == 0)
-                change.Reason = PlanetOwnershipChangeReason.GarrisonRemoved;
+            change.SourceEventInstanceID = sourceEventInstanceID;
             results.Add(change);
-            return results;
         }
 
         /// <summary>
@@ -539,7 +555,10 @@ namespace Rebellion.Gameplay
                 wasBlockaded
             );
             if (blockade != null)
+            {
+                blockade.SourceEventInstanceID = change.SourceEventInstanceID;
                 results.Add(blockade);
+            }
 
             int shift;
             switch (change.Reason)
@@ -604,6 +623,7 @@ namespace Rebellion.Gameplay
 
                 reaction.Reason = PlanetOwnershipChangeReason.PopularSupport;
                 reaction.Tick = change.Tick;
+                reaction.SourceEventInstanceID = change.SourceEventInstanceID;
                 results.Add(reaction);
             }
 
@@ -680,12 +700,7 @@ namespace Rebellion.Gameplay
                 if (evacuatedPersonnel.Contains(unit))
                     continue;
 
-                bool isStationedFighter =
-                    unit is Starfighter
-                    {
-                        ManufacturingStatus: ManufacturingStatus.Complete,
-                        Movement: null,
-                    };
+                bool isStationedFighter = unit is Starfighter && unit.IsAtAssignedContainer();
                 bool? opposingBlockadeAtDeparture =
                     change.BlockadedFactionInstanceIDs == null
                         ? null

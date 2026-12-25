@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Rebellion.Game;
 using Rebellion.Game.ShipComponents;
@@ -15,13 +16,6 @@ namespace Rebellion.Gameplay
         private const int _laserCapitalFirepowerDivisor = 6;
         private const int _fighterTargetWeaponScale = 10;
         private const int _fighterSpeedDivisor = 8;
-
-        private static readonly HardpointWeaponType[] _capitalWeaponTypes =
-        {
-            HardpointWeaponType.Turbolaser,
-            HardpointWeaponType.IonCannon,
-            HardpointWeaponType.LaserCannon,
-        };
 
         /// <summary>
         /// Returns the ready strength of a fleet against capital ships.
@@ -49,6 +43,48 @@ namespace Rebellion.Gameplay
             return fleet
                 .GetChildren<CapitalShip>()
                 .Sum(ship => GetCapitalShipCombatValueAgainstCapitalShips(ship, config, modifiers));
+        }
+
+        /// <summary>
+        /// Estimates the capital-target strength carried away by a fleet after a split.
+        /// </summary>
+        /// <param name="ships">The departing capital ships.</param>
+        /// <param name="transfers">Passenger placements that fit aboard those ships.</param>
+        /// <param name="ownerInstanceId">The departing faction.</param>
+        /// <param name="config">The space-combat rules.</param>
+        /// <returns>The ready strength of the ships and passengers that can depart.</returns>
+        internal static int GetDepartingFleetCombatValue(
+            IReadOnlyList<CapitalShip> ships,
+            IReadOnlyList<(IMovable Unit, CapitalShip Receiver)> transfers,
+            string ownerInstanceId,
+            GameConfig.SpaceCombatConfig config
+        )
+        {
+            var transfersByReceiver = transfers.ToLookup(
+                transfer => transfer.Receiver,
+                transfer => transfer.Unit
+            );
+            List<Officer> officers = new();
+            foreach (CapitalShip ship in ships)
+            {
+                if (!SpaceCombatQueries.IsActiveCapitalShip(ship))
+                    continue;
+                officers.AddRange(ship.GetEmbarkedUnits<Officer>());
+                officers.AddRange(transfersByReceiver[ship].OfType<Officer>());
+            }
+
+            SpaceCombatCommandModifiers modifiers =
+                SpaceCombatCommands.GetDepartingCommandModifiers(officers, ownerInstanceId);
+            int strength = 0;
+            foreach (CapitalShip ship in ships)
+            {
+                strength += GetCapitalShipCombatValueAgainstCapitalShips(ship, config, modifiers);
+                if (ship.MaxHullStrength > 0 && ship.CurrentHullStrength <= 0)
+                    continue;
+                foreach (Starfighter fighter in transfersByReceiver[ship].OfType<Starfighter>())
+                    strength += GetReadyCarriedStarfighterCombatValue(fighter, config, modifiers);
+            }
+            return strength;
         }
 
         /// <summary>
@@ -96,16 +132,21 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Checks whether manufacture is complete, including finished units being delivered.
+        /// Checks readiness now or by the end of a projected travel window.
         /// </summary>
         /// <param name="unit">The manufactured unit.</param>
         /// <param name="arrivalTicks">The travel window, or null for present readiness.</param>
-        /// <returns>True when manufacturing does not require a future completion assumption.</returns>
-        private static bool IsManufacturedForArrival(IManufacturable unit, int? arrivalTicks)
+        /// <returns>True if the unit is ready or will finish its current journey in time.</returns>
+        private static bool IsReadyForArrival(IManufacturable unit, int? arrivalTicks)
         {
-            return unit?.ManufacturingStatus == ManufacturingStatus.Complete
-                || arrivalTicks.HasValue
-                    && unit?.ManufacturingStatus == ManufacturingStatus.Delivering;
+            if (unit == null)
+                return false;
+            if (!arrivalTicks.HasValue)
+                return unit.IsAtAssignedContainer();
+            return unit.ManufacturingStatus
+                    is ManufacturingStatus.Complete
+                        or ManufacturingStatus.Delivering
+                && HasArrived(unit.Movement, arrivalTicks);
         }
 
         /// <summary>
@@ -155,8 +196,7 @@ namespace Rebellion.Gameplay
         {
             if (
                 ship == null
-                || !IsManufacturedForArrival(ship, arrivalTicks)
-                || !HasArrived(ship.Movement, arrivalTicks)
+                || !IsReadyForArrival(ship, arrivalTicks)
                 || (ship.MaxHullStrength > 0 && ship.CurrentHullStrength <= 0)
             )
                 return 0;
@@ -238,6 +278,23 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
+        /// Applies the configured capital-target effectiveness to a primary rating.
+        /// </summary>
+        /// <param name="type">The weapon category being evaluated.</param>
+        /// <param name="config">The active damage multipliers.</param>
+        /// <returns>The damage multiplier against capital ships.</returns>
+        private static double GetCapitalTargetWeight(
+            HardpointWeaponType type,
+            GameConfig.SpaceCombatConfig config
+        ) =>
+            GetPrimaryWeaponTargetMultiplier(
+                type,
+                false,
+                config.LaserCannonCapitalDamageMultiplier,
+                config.TurbolaserFighterDamageMultiplier
+            );
+
+        /// <summary>
         /// Calculates one capital ship's durability-adjusted value against capital ships.
         /// </summary>
         /// <param name="ship">The capital ship to inspect.</param>
@@ -252,15 +309,13 @@ namespace Rebellion.Gameplay
             SpaceCombatCommandModifiers command
         )
         {
-            double attackStrength = _capitalWeaponTypes.Sum(weapon =>
-                ship.GetWeaponStrength(weapon, operationalOnly: true)
-                * GetPrimaryWeaponTargetMultiplier(
-                    weapon,
-                    targetsFighters: false,
-                    config.LaserCannonCapitalDamageMultiplier,
-                    config.TurbolaserFighterDamageMultiplier
-                )
-            );
+            var weapons = ship.GetPrimaryWeaponTotals(operationalOnly: true);
+            double attackStrength =
+                weapons.Turbolasers * GetCapitalTargetWeight(HardpointWeaponType.Turbolaser, config)
+                + weapons.IonCannons * GetCapitalTargetWeight(HardpointWeaponType.IonCannon, config)
+                + weapons.LaserCannons
+                    * GetCapitalTargetWeight(HardpointWeaponType.LaserCannon, config);
+
             long durability = Math.Max(0L, hullStrength) + Math.Max(0L, ship.MaxShieldStrength);
             // Sustained fire scales with the Admiral's additive weapon-recharge budget.
             double rechargeBonus =
@@ -340,9 +395,7 @@ namespace Rebellion.Gameplay
             int? arrivalTicks = null
         )
         {
-            return
-                IsManufacturedForArrival(fighter, arrivalTicks)
-                && HasArrived(fighter.Movement, arrivalTicks)
+            return IsReadyForArrival(fighter, arrivalTicks)
                 ? GetStarfighterFirepower(
                     fighter,
                     fighter.CurrentSquadronSize,
@@ -362,9 +415,7 @@ namespace Rebellion.Gameplay
             int? arrivalTicks = null
         )
         {
-            return
-                IsManufacturedForArrival(fighter, arrivalTicks)
-                && HasArrived(fighter.Movement, arrivalTicks)
+            return IsReadyForArrival(fighter, arrivalTicks)
                 ? GetStarfighterFirepower(
                     fighter,
                     fighter.CurrentSquadronSize,
@@ -429,13 +480,16 @@ namespace Rebellion.Gameplay
             if (ship == null)
                 return 0;
 
+            Span<CapitalShip.PrimaryBattery> batteries = stackalloc CapitalShip.PrimaryBattery[4];
+            ship.ReadPrimaryBatteries(batteries, operationalOnly: true);
             double strongestWeighted = 0;
             int strongestWeaponCount = 0;
             foreach (TacticalWeaponArc arc in CapitalShip.WeaponArcs)
             {
-                int turbolasers = GetWeaponArcValue(ship, HardpointWeaponType.Turbolaser, arc);
-                int ionCannons = GetWeaponArcValue(ship, HardpointWeaponType.IonCannon, arc);
-                int laserCannons = GetWeaponArcValue(ship, HardpointWeaponType.LaserCannon, arc);
+                var battery = batteries[(int)arc];
+                int turbolasers = Math.Max(0, battery.Turbolasers);
+                int ionCannons = Math.Max(0, battery.IonCannons);
+                int laserCannons = Math.Max(0, battery.LaserCannons);
                 double weighted =
                     turbolasers * turbolaserWeight
                     + ionCannons * ionCannonWeight
@@ -463,19 +517,6 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Returns one weapon type's value in one firing arc.
-        /// </summary>
-        /// <param name="ship">The capital ship to inspect.</param>
-        /// <param name="weaponType">The weapon type.</param>
-        /// <param name="arc">The firing direction.</param>
-        /// <returns>The weapon count in the requested arc.</returns>
-        private static int GetWeaponArcValue(
-            CapitalShip ship,
-            HardpointWeaponType weaponType,
-            TacticalWeaponArc arc
-        ) => Math.Max(0, ship.GetWeaponStrength(weaponType, arc));
-
-        /// <summary>
         /// Returns the ready strength of a carried fighter squadron.
         /// </summary>
         /// <param name="fighter">The fighter squadron to inspect.</param>
@@ -490,10 +531,7 @@ namespace Rebellion.Gameplay
             int? arrivalTicks = null
         )
         {
-            if (
-                !IsManufacturedForArrival(fighter, arrivalTicks)
-                || !HasArrived(fighter.Movement, arrivalTicks)
-            )
+            if (!IsReadyForArrival(fighter, arrivalTicks))
                 return 0;
 
             return GetCommandedStarfighterCombatValue(

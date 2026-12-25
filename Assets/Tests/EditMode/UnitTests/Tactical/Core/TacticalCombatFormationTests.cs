@@ -372,6 +372,7 @@ namespace Rebellion.Tests.Tactical
         /// <returns>The initialized turning unit.</returns>
         private static CombatUnit CreateTurningUnit(int index)
         {
+            // A minimal positive budget preserves the fixtures' command-derived speed.
             CombatUnit unit = CombatUnit.Create(
                 new CapitalShip
                 {
@@ -379,6 +380,7 @@ namespace Rebellion.Tests.Tactical
                     MaxHullStrength = 100,
                     CurrentHullStrength = 100,
                     Maneuverability = 2,
+                    MaximumVelocity = new Vector3(0, 0, float.Epsilon * 4),
                 }
             );
             TacticalCombatDeployment.InitializeUnit(unit, CombatSide.Attacker, index);
@@ -397,6 +399,7 @@ namespace Rebellion.Tests.Tactical
                     InstanceID = "ship",
                     MaxHullStrength = 100,
                     CurrentHullStrength = 100,
+                    MaximumVelocity = new Vector3(0, 0, float.Epsilon * 4),
                 }
             );
             TacticalCombatDeployment.InitializeUnit(unit, CombatSide.Attacker, 1);

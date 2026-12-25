@@ -1498,6 +1498,15 @@ namespace Rebellion.Tests.Gameplay.Scripting
             Starfighter aboard = EntityFactory.CreateStarfighter("aboard", "empire");
             aboard.ManufacturingStatus = ManufacturingStatus.Complete;
             game.AttachNode(aboard, carrier);
+            SpecialForces training = new()
+            {
+                InstanceID = "training",
+                OwnerInstanceID = "empire",
+                ManufacturingStatus = ManufacturingStatus.Building,
+                ProducerPlanetID = home.InstanceID,
+            };
+            game.AttachNode(training, carrier);
+            home.AddToManufacturingQueue(training);
             fleet.Movement = TestMovement.Create(transitTicks: 5);
             DestroyUnitsAction action = new()
             {
@@ -1509,7 +1518,7 @@ namespace Rebellion.Tests.Gameplay.Scripting
             session.Results.Publish(results);
 
             CollectionAssert.AreEquivalent(
-                new ISceneNode[] { fleet, carrier, aboard },
+                new ISceneNode[] { fleet, carrier, aboard, training },
                 results.OfType<GameObjectDestroyedResult>().Select(result => result.DestroyedObject)
             );
             Assert.AreSame(

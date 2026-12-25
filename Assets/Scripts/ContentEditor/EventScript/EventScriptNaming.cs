@@ -52,6 +52,7 @@ internal static class EventScriptNaming
             "ForceDiscoveryChanged" => "Force discovery changes",
             "PlanetOwnershipChanged" => "Planet changes owner",
             "PlanetStatChanged" => "Planet stat changes",
+            "HeadquartersLost" => "Headquarters is lost",
             "All" => "All of these conditions",
             "Any" => "Any of these conditions",
             "Not" => "None of these conditions",
@@ -216,8 +217,10 @@ internal static class EventScriptNaming
             },
             "Triggers" => name switch
             {
-                "PlanetOwnershipChanged" or "UnitOwnershipChanged" or "IntelligenceRevealed" =>
-                    "Factions",
+                "PlanetOwnershipChanged"
+                or "UnitOwnershipChanged"
+                or "IntelligenceRevealed"
+                or "HeadquartersLost" => "Factions",
                 "PlanetStatChanged" or "BlockadeChanged" or "UprisingStarted" or "UprisingEnded" =>
                     "Planets",
                 "OfficerCaptureChanged"

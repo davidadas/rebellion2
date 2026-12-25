@@ -47,13 +47,6 @@ namespace Rebellion.Game.Units
         public ManufacturingStatus ManufacturingStatus { get; set; }
 
         /// <summary>
-        /// Distinguishes reinforcements making their own journey from units traveling with a parent.
-        /// </summary>
-        /// <returns>True while in production, being delivered or traveling independently.</returns>
-        public bool IsPendingReinforcement() =>
-            ManufacturingStatus != ManufacturingStatus.Complete || Movement != null;
-
-        /// <summary>
         /// Records the selected destination when it differs from the item's assigned container.
         /// </summary>
         /// <param name="destination">The destination selected for the item.</param>

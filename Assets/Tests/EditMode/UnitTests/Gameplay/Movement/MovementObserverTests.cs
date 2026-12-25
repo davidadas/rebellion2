@@ -221,6 +221,43 @@ namespace Rebellion.Tests.Gameplay
             );
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void HandleResults_ScrappedCarrierWithAnotherLocalFleet_KeepsArrivalInSystem(
+            bool troops
+        )
+        {
+            var scene = BuildRemovedCarrierScene();
+            scene.game.Config.Movement.SameSectorMinTransitTicks = 5;
+            scene.carrier.StarfighterCapacity = 1;
+            scene.carrier.RegimentCapacity = 1;
+            CapitalShip local = AddFriendlyCarrier(scene.game, scene.origin, "local", 1);
+            local.RegimentCapacity = 1;
+            Starfighter fighter = EntityFactory.CreateStarfighter("fighter", "empire");
+            fighter.Hyperdrive = 1;
+            IManufacturable unit = troops
+                ? EntityFactory.CreateRegiment("troops", "empire")
+                : fighter;
+            unit.ManufacturingStatus = ManufacturingStatus.Complete;
+            scene.game.AttachNode(unit, scene.fallback);
+            scene.movement.RequestMove(unit, scene.carrier);
+            Assert.AreSame(scene.carrier, unit.GetParent());
+            var ticker = new MovementTickProcessor(scene.movement);
+            ticker.ProcessTick(scene.game);
+            int remaining = unit.Movement.TicksRemaining();
+            MaintenanceCommands maintenance = new MaintenanceCommands(scene.game, new FixedRNG());
+            maintenance.ResultsProduced += results => scene.resultBus.Publish(results);
+
+            Assert.IsTrue(maintenance.TryScrap(new[] { scene.carrier }, "empire"));
+
+            Assert.AreSame(local, unit.GetParent());
+            Assert.AreEqual(remaining, unit.Movement.TicksRemaining());
+            for (int tick = 0; tick < remaining; tick++)
+                ticker.ProcessTick(scene.game);
+            Assert.IsNull(unit.Movement);
+            Assert.AreSame(local, unit.GetParent());
+        }
+
         [Test]
         public void HandleResults_CarrierLostDuringWithdrawal_IncomingRegimentFollowsSurvivingCarrier()
         {
@@ -239,10 +276,22 @@ namespace Rebellion.Tests.Gameplay
                 ManufacturingStatus = ManufacturingStatus.Complete,
                 CurrentHullStrength = 100,
                 Hyperdrive = 1,
-                RegimentCapacity = 2,
+                RegimentCapacity = 3,
             };
             scene.carrier.RegimentCapacity = 1;
             scene.game.AttachNode(launch, scene.origin.GetParent());
+            scene.game.AttachNode(
+                new CapitalShip
+                {
+                    InstanceID = "small",
+                    OwnerInstanceID = "empire",
+                    ManufacturingStatus = ManufacturingStatus.Complete,
+                    CurrentHullStrength = 100,
+                    Hyperdrive = 1,
+                    RegimentCapacity = 1,
+                },
+                scene.fleet
+            );
             scene.game.AttachNode(survivor, scene.fleet);
             Regiment incoming = EntityFactory.CreateRegiment("incoming", "empire");
             Regiment direct = EntityFactory.CreateRegiment("direct", "empire");
@@ -856,6 +905,42 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsEmpty(results.OfType<GameObjectDestroyedResult>());
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void HandleResults_InboundHeadquarters_PrefersOriginThenNearestSafePlanet(
+            bool originHasRoom
+        )
+        {
+            var scene = BuildBlockadeRetargetingScene();
+            Building headquarters = EntityFactory.CreateBuilding("hq", "empire");
+            headquarters.BuildingType = BuildingType.Headquarters;
+            headquarters.ManufacturingStatus = ManufacturingStatus.Complete;
+            scene.game.AttachNode(headquarters, scene.blockadedDestination);
+            headquarters.Movement = TestMovement.Create(
+                transitTicks: 10,
+                ticksElapsed: 1,
+                previousLocationInstanceID: scene.origin.InstanceID,
+                destinationPlanetInstanceID: scene.blockadedDestination.InstanceID
+            );
+            if (!originHasRoom)
+                scene.origin.EnergyCapacity = 0;
+            AddBlockadingFleet(scene.game, scene.blockadedDestination);
+
+            List<GameResult> results = ProcessBlockadeStart(
+                scene.game,
+                scene.blockade,
+                scene.resultBus
+            );
+
+            Planet expected = originHasRoom ? scene.origin : scene.nearestSafeDestination;
+            Assert.AreSame(expected, headquarters.GetParent());
+            Assert.AreEqual(
+                expected.InstanceID,
+                headquarters.Movement.NextLeg.DestinationPlanetInstanceID
+            );
+            Assert.IsEmpty(results.OfType<GameObjectDestroyedResult>());
+        }
+
         [Test]
         public void HandleResults_InTransitBuilding_IsDestroyed()
         {
@@ -874,7 +959,7 @@ namespace Rebellion.Tests.Gameplay
             scene.game.AttachNode(building, scene.blockadedDestination);
             scene.movement.RequestMove(building, scene.blockadedDestination, scene.origin);
 
-            AddBlockadingFleet(scene.game, scene.blockadedDestination);
+            (Fleet blockader, _) = AddBlockadingFleet(scene.game, scene.blockadedDestination);
             List<GameResult> results = ProcessBlockadeStart(
                 scene.game,
                 scene.blockade,
@@ -886,6 +971,8 @@ namespace Rebellion.Tests.Gameplay
                 .OfType<GameObjectDestroyedResult>()
                 .Single();
             Assert.AreSame(building, destroyed.DestroyedObject);
+            Assert.AreSame(blockader, destroyed.DestroyedBy);
+            Assert.IsNull(destroyed.SourceEventInstanceID);
             Assert.AreSame(scene.blockadedDestination, destroyed.Context);
         }
 
@@ -1461,6 +1548,46 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
+        public void HandleResults_DestroyedCarrierWithoutDiversion_ReportsStrandedInboundUnitOnce()
+        {
+            var scene = BuildRemovedCarrierScene();
+            scene.fallback.OwnerInstanceID = "rebels";
+            scene.carrier.RegimentCapacity = 1;
+            Regiment regiment = EntityFactory.CreateRegiment("incoming", "empire");
+            regiment.ManufacturingStatus = ManufacturingStatus.Complete;
+            regiment.Movement = TestMovement.Create(
+                transitTicks: 10,
+                ticksElapsed: 2,
+                sourceEventInstanceID: "reinforcements"
+            );
+            scene.game.AttachNode(regiment, scene.carrier);
+            scene.game.DeleteNode(scene.carrier);
+
+            List<GameResult> results = scene.resultBus.Publish(
+                new GameObjectDestroyedResult
+                {
+                    DestroyedObject = scene.carrier,
+                    Context = scene.origin,
+                    Reason = UnitDestructionReason.Combat,
+                }
+            );
+
+            GameObjectDestroyedResult loss = results
+                .OfType<GameObjectDestroyedResult>()
+                .Single(result => result.DestroyedObject == regiment);
+            Assert.AreEqual(UnitDestructionReason.Direct, loss.Reason);
+            Assert.AreSame(scene.origin, loss.Context);
+            Assert.AreEqual("reinforcements", loss.SourceEventInstanceID);
+            Assert.AreEqual(scene.game.CurrentTick, loss.Tick);
+            Assert.IsNull(
+                scene.game.GetSceneNodeByInstanceID<Regiment>(
+                    regiment.InstanceID,
+                    includeDisabled: true
+                )
+            );
+        }
+
+        [Test]
         public void HandleResults_CombatDestroyedCarrierWithoutFriendlyDestination_LeavesFighterDestroyed()
         {
             var scene = BuildRemovedCarrierScene();
@@ -1629,6 +1756,243 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsNotNull(fighter.Movement);
         }
 
+        [TestCase(true, true)]
+        [TestCase(true, false)]
+        [TestCase(false, true)]
+        public void HandleResults_InboundFighterLosesCarrier_FinishesTripAtDestinationSystem(
+            bool friendlyPlanet,
+            bool colonized
+        )
+        {
+            var scene = BuildRemovedCarrierScene();
+            scene.game.Config.Movement.SameSectorMinTransitTicks = 5;
+            scene.carrier.StarfighterCapacity = 1;
+            if (friendlyPlanet)
+                scene.origin.OwnerInstanceID = "empire";
+            scene.origin.IsColonized = colonized;
+            CapitalShip otherCarrier = AddFriendlyCarrier(scene.game, scene.origin, "other", 1);
+            ContainerNode expected = friendlyPlanet ? scene.origin : otherCarrier;
+            Starfighter fighter = EntityFactory.CreateStarfighter("fighter", "empire");
+            fighter.Hyperdrive = 1;
+            fighter.ManufacturingStatus = ManufacturingStatus.Complete;
+            scene.game.AttachNode(fighter, scene.fallback);
+            scene.movement.RequestMove(fighter, scene.carrier);
+            MovementState movement = fighter.Movement;
+            movement.Advance(movement.TransitTicks - 1, scene.origin.GetPosition());
+            scene.game.DeleteNode(scene.carrier);
+
+            scene.resultBus.Publish(
+                new GameObjectDestroyedResult
+                {
+                    DestroyedObject = scene.carrier,
+                    Context = scene.origin,
+                    Reason = UnitDestructionReason.Combat,
+                }
+            );
+
+            Assert.AreSame(expected, fighter.GetParent());
+            Assert.AreSame(movement, fighter.Movement);
+            Assert.AreEqual(1, movement.TicksRemaining());
+            Assert.IsNull(movement.NextLeg);
+
+            new MovementTickProcessor(scene.movement).ProcessTick(scene.game);
+
+            Assert.IsNull(fighter.Movement);
+            Assert.AreSame(expected, fighter.GetParent());
+        }
+
+        [TestCase(true, true, false, true)]
+        [TestCase(false, true, false, false)]
+        [TestCase(true, false, false, false)]
+        [TestCase(true, true, true, false)]
+        public void HandleResults_NoFriendlyBase_OnlyTroopsCanLandOnExploredEmptyWorld(
+            bool troops,
+            bool explored,
+            bool populated,
+            bool lands
+        )
+        {
+            var scene = BuildRemovedCarrierScene();
+            scene.carrier.RegimentCapacity = 1;
+            scene.carrier.StarfighterCapacity = 1;
+            IManufacturable unit = troops
+                ? EntityFactory.CreateRegiment("troops", "empire")
+                : EntityFactory.CreateStarfighter("fighter", "empire");
+            unit.ManufacturingStatus = ManufacturingStatus.Complete;
+            scene.game.AttachNode(unit, scene.fallback);
+            scene.movement.RequestMove(unit, scene.carrier);
+            Assert.IsNotNull(unit.Movement);
+            scene.fallback.OwnerInstanceID = "rebels";
+            Planet neutral = new Planet
+            {
+                InstanceID = "neutral",
+                IsColonized = populated,
+                PositionX = 200,
+            };
+            if (explored)
+                neutral.AddVisitor("empire");
+            scene.game.AttachNode(neutral, scene.origin.GetParent());
+            scene.game.DeleteNode(scene.carrier);
+            var results = scene.resultBus.Publish(
+                new GameObjectScrappedResult
+                {
+                    ScrappedObject = scene.carrier,
+                    Context = scene.origin,
+                }
+            );
+
+            Assert.AreEqual(
+                !lands,
+                results
+                    .OfType<GameObjectDestroyedResult>()
+                    .Any(loss => loss.DestroyedObject == unit)
+            );
+            if (!lands)
+                return;
+            Assert.AreSame(neutral, unit.GetParent());
+            Assert.IsTrue(string.IsNullOrEmpty(neutral.GetOwnerInstanceID()));
+            var ticker = new MovementTickProcessor(scene.movement);
+            int ticks = unit.Movement.TicksRemaining();
+            for (int i = 0; i < ticks; i++)
+                ticker.ProcessTick(scene.game);
+            Assert.IsNull(unit.Movement);
+            Assert.AreSame(neutral, unit.GetParent());
+            Assert.AreEqual("empire", neutral.GetOwnerInstanceID());
+        }
+
+        [TestCase(false, true, true, "spare")]
+        [TestCase(true, true, true, "spare")]
+        [TestCase(false, false, true, "home")]
+        [TestCase(true, false, true, "home")]
+        [TestCase(false, false, false, "fallback")]
+        [TestCase(true, false, false, "fallback")]
+        public void HandleResults_InboundUnitLosesCarrier_PrefersFleetThenPreviousLocation(
+            bool troops,
+            bool spareCarrier,
+            bool safeHome,
+            string expectedDestination
+        )
+        {
+            var scene = BuildRemovedCarrierScene();
+            scene.game.Config.Movement.SameSectorMinTransitTicks = 5;
+            scene.carrier.StarfighterCapacity = 1;
+            scene.carrier.RegimentCapacity = 1;
+            Planet home = new Planet
+            {
+                InstanceID = "home",
+                OwnerInstanceID = "empire",
+                IsColonized = true,
+                PositionX = 300,
+            };
+            scene.game.AttachNode(home, scene.origin.GetParent());
+            if (spareCarrier)
+            {
+                foreach (var (id, capacity) in new[] { ("small", 1), ("spare", 3) })
+                {
+                    CapitalShip spare = new CapitalShip
+                    {
+                        InstanceID = id,
+                        OwnerInstanceID = "empire",
+                        ManufacturingStatus = ManufacturingStatus.Complete,
+                        CurrentHullStrength = 100,
+                        StarfighterCapacity = capacity,
+                        RegimentCapacity = capacity,
+                    };
+                    scene.game.AttachNode(spare, scene.fleet);
+                }
+            }
+            Starfighter fighter = EntityFactory.CreateStarfighter("fighter", "empire");
+            fighter.Hyperdrive = 1;
+            IManufacturable unit = troops
+                ? EntityFactory.CreateRegiment("troops", "empire")
+                : fighter;
+            unit.ManufacturingStatus = ManufacturingStatus.Complete;
+            scene.game.AttachNode(unit, home);
+            scene.movement.RequestMove(unit, scene.carrier);
+            MovementState movement = unit.Movement;
+            movement.Advance(movement.TransitTicks - 1, scene.origin.GetPosition());
+            Assert.Less(
+                scene.fallback.GetRawDistanceTo(movement.CurrentPosition),
+                home.GetRawDistanceTo(movement.CurrentPosition)
+            );
+            if (!safeHome)
+                home.OwnerInstanceID = "rebels";
+            int elapsed = movement.TicksElapsed;
+            scene.game.DeleteNode(scene.carrier);
+
+            scene.resultBus.Publish(
+                new GameObjectScrappedResult
+                {
+                    ScrappedObject = scene.carrier,
+                    Context = scene.origin,
+                }
+            );
+
+            Assert.AreEqual(expectedDestination, unit.GetParent().InstanceID);
+            Assert.AreSame(movement, unit.Movement);
+            Assert.AreEqual(elapsed, movement.TicksElapsed);
+            Assert.AreEqual(home.InstanceID, movement.PreviousLocationInstanceID);
+            Assert.AreEqual(scene.origin.InstanceID, movement.DestinationPlanetInstanceID);
+            if (spareCarrier)
+                Assert.IsNull(movement.NextLeg);
+            else
+                Assert.AreEqual(expectedDestination, movement.NextLeg.DestinationPlanetInstanceID);
+        }
+
+        [TestCase(nameof(GameObjectScrappedResult))]
+        [TestCase(nameof(GameObjectAutoscrappedResult))]
+        [TestCase(nameof(GameObjectSabotagedResult))]
+        public void HandleResults_CarrierRemovedOutsideCombat_DivertsInboundUnits(string removal)
+        {
+            var scene = BuildRemovedCarrierScene();
+            scene.carrier.StarfighterCapacity = 1;
+            scene.carrier.RegimentCapacity = 1;
+            Starfighter fighter = EntityFactory.CreateStarfighter("fighter", "empire");
+            fighter.Hyperdrive = 1;
+            Regiment regiment = EntityFactory.CreateRegiment("troops", "empire");
+            SpecialForces team = new() { InstanceID = "team", OwnerInstanceID = "empire" };
+            IManufacturable[] incoming = { fighter, regiment, team };
+            foreach (IManufacturable unit in incoming)
+            {
+                unit.ManufacturingStatus = ManufacturingStatus.Complete;
+                unit.Movement = TestMovement.Create(transitTicks: 8, ticksElapsed: 3);
+                scene.game.AttachNode(unit, scene.carrier);
+            }
+            scene.game.DeleteNode(scene.carrier);
+            GameResult result = removal switch
+            {
+                nameof(GameObjectScrappedResult) => new GameObjectScrappedResult
+                {
+                    ScrappedObject = scene.carrier,
+                    Context = scene.origin,
+                },
+                nameof(GameObjectAutoscrappedResult) => new GameObjectAutoscrappedResult
+                {
+                    DestroyedObject = scene.carrier,
+                    Context = scene.origin,
+                },
+                nameof(GameObjectSabotagedResult) => new GameObjectSabotagedResult
+                {
+                    DestroyedObject = scene.carrier,
+                    Context = scene.origin,
+                },
+                _ => throw new ArgumentOutOfRangeException(nameof(removal)),
+            };
+
+            List<GameResult> settled = scene.resultBus.Publish(result);
+
+            foreach (IManufacturable unit in incoming)
+            {
+                Assert.AreSame(scene.fallback, unit.GetParent());
+                Assert.AreEqual(3, unit.Movement.TicksElapsed);
+                Assert.IsFalse(
+                    settled
+                        .OfType<GameObjectDestroyedResult>()
+                        .Any(loss => loss.DestroyedObject == unit)
+                );
+            }
+        }
+
         [Test]
         public void HandleResults_SabotagedCarrierWithCompletedFighter_LeavesFighterDestroyed()
         {
@@ -1754,6 +2118,99 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreSame(
                 fighter,
                 scene.game.GetSceneNodeByInstanceID<Starfighter>(fighter.InstanceID)
+            );
+        }
+
+        [TestCase(UnitDestructionReason.Sabotage)]
+        [TestCase(UnitDestructionReason.Direct)]
+        public void HandleResults_RemovedCarrierWithTeamInTraining_LosesOrderWithCarrier(
+            UnitDestructionReason reason
+        )
+        {
+            var scene = BuildRemovedCarrierScene();
+            var manufacturing = new ManufacturingCommands(
+                scene.game,
+                new FleetCommands(scene.game),
+                new ManufacturingQueries(scene.game),
+                scene.movement
+            );
+            SpecialForces team = new() { InstanceID = "team", OwnerInstanceID = "empire" };
+            Assert.IsTrue(manufacturing.Enqueue(scene.fallback, team, scene.fleet));
+            Assert.AreSame(scene.carrier, team.GetParent());
+            Assert.AreEqual(ManufacturingStatus.Building, team.ManufacturingStatus);
+            List<GameResult> settled = new();
+            if (reason == UnitDestructionReason.Direct)
+            {
+                var maintenance = new MaintenanceCommands(scene.game, new FixedRNG());
+                maintenance.ResultsProduced += results =>
+                    settled.AddRange(scene.resultBus.Publish(results));
+                Assert.IsTrue(maintenance.TryScrap(new[] { scene.carrier }, "empire"));
+            }
+            else
+            {
+                scene.game.DeleteNode(scene.carrier);
+                settled = scene.resultBus.Publish(
+                    new GameObjectSabotagedResult
+                    {
+                        DestroyedObject = scene.carrier,
+                        Context = scene.origin,
+                        SourceEventInstanceID = "sabotage",
+                    }
+                );
+            }
+
+            Assert.IsNull(
+                scene.game.GetSceneNodeByInstanceID<SpecialForces>(
+                    team.InstanceID,
+                    includeDisabled: true
+                )
+            );
+            var loss = settled
+                .OfType<GameObjectDestroyedResult>()
+                .Single(result => result.DestroyedObject == team);
+            Assert.AreEqual(reason, loss.Reason);
+            if (reason == UnitDestructionReason.Sabotage)
+                Assert.AreEqual("sabotage", loss.SourceEventInstanceID);
+            new ManufacturingTickProcessor(manufacturing, scene.movement).ProcessTick(scene.game);
+            Assert.IsFalse(
+                scene.fallback.GetManufacturingQueue().ContainsKey(ManufacturingType.Troop)
+            );
+        }
+
+        [Test]
+        public void HandleResults_ScrappedCarrierWithoutAnyLandingSite_ReportsUnfinishedFighterLostOnce()
+        {
+            var scene = BuildRemovedCarrierScene();
+            scene.carrier.StarfighterCapacity = 1;
+            var manufacturing = AddShipyard(scene.game, scene.fallback, scene.movement);
+            var production = new ManufacturingTickProcessor(manufacturing, scene.movement);
+            Starfighter fighter = EntityFactory.CreateStarfighter("fighter", "empire");
+            fighter.ConstructionCost = 2;
+            fighter.BaseBuildSpeed = 1;
+            Assert.IsTrue(manufacturing.Enqueue(scene.fallback, fighter, scene.fleet));
+            production.ProcessTick(scene.game);
+            Assert.AreEqual(1, fighter.ManufacturingProgress);
+            AddBlockadingFleet(scene.game, scene.fallback);
+            List<GameResult> settled = new();
+            MaintenanceCommands maintenance = new MaintenanceCommands(scene.game, new FixedRNG());
+            maintenance.ResultsProduced += results =>
+                settled.AddRange(scene.resultBus.Publish(results));
+
+            Assert.IsTrue(maintenance.TryScrap(new[] { scene.carrier }, "empire"));
+            production.ProcessTick(scene.game);
+
+            GameObjectDestroyedResult loss = settled
+                .OfType<GameObjectDestroyedResult>()
+                .Single(result => result.DestroyedObject == fighter);
+            Assert.AreEqual(UnitDestructionReason.Direct, loss.Reason);
+            Assert.IsNull(
+                scene.game.GetSceneNodeByInstanceID<Starfighter>(
+                    fighter.InstanceID,
+                    includeDisabled: true
+                )
+            );
+            Assert.IsFalse(
+                scene.fallback.GetManufacturingQueue().ContainsKey(ManufacturingType.Ship)
             );
         }
 

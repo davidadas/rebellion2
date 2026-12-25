@@ -231,27 +231,28 @@ namespace Rebellion.AI.Planners
                     unit => unit is CapitalShip ship && ship.HasGravityWell ? 1 : 0
                 );
             }
-            Planet headquarters = context.Assessment.FactionHeadquarters;
-            if (headquarters != null)
+            var orbitalDefenders = units
+                .Where(unit =>
+                    unit is CapitalShip or Starfighter
+                    && unit.GetManufacturingStatus() == ManufacturingStatus.Complete
+                    && unit is IMovable movable
+                    && movable.GetTransitMovement() == null
+                    && unit.GetParentOfType<Fleet>() != null
+                )
+                .ToLookup(unit => unit.GetParentOfType<Planet>()?.InstanceID);
+            foreach (Planet planet in context.Assessment.OwnedPlanets)
             {
-                List<IManufacturable> guards = units
-                    .Where(unit =>
-                        unit.GetParentOfType<Fleet>() is Fleet fleet
-                        && fleet.GetParentOfType<Planet>() == headquarters
-                        && fleet.Movement == null
-                        && unit.GetManufacturingStatus() == ManufacturingStatus.Complete
-                        && unit is IMovable movable
-                        && movable.GetTransitMovement() == null
-                    )
-                    .ToList();
-                double minimum = context.StrategicPlan.GetDefenseStrength(headquarters);
+                int minimum = context.StrategicPlan.GetDefenseStrength(planet);
+                if (minimum <= 0)
+                    continue;
                 AddRequirement(
                     contributions,
-                    guards,
+                    orbitalDefenders[planet.InstanceID],
                     minimum,
                     config.DefenseWeight,
                     GetCombatValue,
-                    protectedMinimum: minimum
+                    protectedMinimum: minimum,
+                    orbitalPlanet: planet
                 );
             }
         }
@@ -448,14 +449,16 @@ namespace Rebellion.AI.Planners
         /// <param name="measure">The additive contribution of one unit.</param>
         /// <param name="protectedMinimum">The hard safety floor.</param>
         /// <param name="capitalIncludesFighters">Whether the capital-ship measure includes its fighter children.</param>
+        /// <param name="orbitalPlanet">The planet defended by the measured local strength.</param>
         private static void AddRequirement(
             Dictionary<IManufacturable, List<KeyValuePair<Requirement, double>>> contributions,
-            List<IManufacturable> supply,
+            IEnumerable<IManufacturable> supply,
             double target,
             double weight,
             Func<IManufacturable, double> measure,
             double protectedMinimum = 0,
-            bool capitalIncludesFighters = false
+            bool capitalIncludesFighters = false,
+            Planet orbitalPlanet = null
         )
         {
             if (target <= 0 && protectedMinimum <= 0)
@@ -463,7 +466,13 @@ namespace Rebellion.AI.Planners
             double available = supply
                 .Where(unit => !capitalIncludesFighters || unit is not Starfighter)
                 .Sum(unit => Math.Max(0, measure(unit)));
-            Requirement requirement = new(target, available, weight, protectedMinimum);
+            Requirement requirement = new(
+                target,
+                available,
+                weight,
+                protectedMinimum,
+                orbitalPlanet
+            );
             foreach (IManufacturable unit in supply)
             {
                 if (!contributions.TryGetValue(unit, out var effects))

@@ -591,6 +591,7 @@ public sealed class PlanetSectorWindowController
             mobileHeadquarters != null
                 ? new List<ISceneNode> { mobileHeadquarters }
                 : GetPlayerOverlayItems(hit);
+        List<ISceneNode> assaultItems = GetPlayerAssaultFleetItems(hit?.Planet);
         string playerFactionId = GetUIContext().GetPlayerFactionInstanceID();
         List<StrategyMenuCommand> commands = PlanetSectorWindowContextMenuBuilder.Create(
             hit,
@@ -608,7 +609,7 @@ public sealed class PlanetSectorWindowController
                 StrategyMenuAction.DestroyPlanet
             ),
             fleetCommandController.CanExecutePlanetaryCombat(
-                items,
+                assaultItems,
                 hit?.Planet,
                 StrategyMenuAction.PlanetaryAssault
             )
@@ -927,7 +928,9 @@ public sealed class PlanetSectorWindowController
         PlanetSectorWindowHit hit = session.GetContextHit() ?? session.GetSelectedHit();
         List<ISceneNode> items =
             hit?.Icon == PlanetIcon.Fleet
-                ? GetPlayerFleetItems(hit.Planet)
+                ? action == StrategyMenuAction.PlanetaryAssault
+                    ? GetPlayerAssaultFleetItems(hit.Planet)
+                    : GetPlayerFleetItems(hit.Planet)
                 : new List<ISceneNode>();
         GameRoot requestGame = getUIContext()?.Game;
         CombatReport report = await fleetCommandController.ExecutePlanetaryCombatAsync(
@@ -1289,6 +1292,24 @@ public sealed class PlanetSectorWindowController
                 )
                 .ToList()
             ?? new List<ISceneNode>();
+    }
+
+    /// <summary>
+    /// Gets the player-controlled fleets at one planet that can join an assault.
+    /// </summary>
+    /// <param name="planet">The planet being assaulted.</param>
+    /// <returns>The fleets independently eligible to join the assault.</returns>
+    private List<ISceneNode> GetPlayerAssaultFleetItems(Planet planet)
+    {
+        return GetPlayerFleetItems(planet)
+            .Where(item =>
+                fleetCommandController.CanExecutePlanetaryCombat(
+                    new[] { item },
+                    planet,
+                    StrategyMenuAction.PlanetaryAssault
+                )
+            )
+            .ToList();
     }
 
     /// <summary>

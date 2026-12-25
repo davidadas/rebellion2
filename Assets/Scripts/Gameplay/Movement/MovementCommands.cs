@@ -575,6 +575,148 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
+        /// Moves ready passengers onto the departing ships and forms a separate fleet from the ships left behind.
+        /// </summary>
+        /// <param name="leavingBehind">The ships whose passengers should board the departing ships.</param>
+        /// <param name="departing">The ships available to accept passengers.</param>
+        /// <param name="planet">The common orbital location.</param>
+        /// <param name="ownerInstanceId">The faction controlling the ships and their passengers.</param>
+        internal void DetachWithPassengerTransfers(
+            IReadOnlyList<CapitalShip> leavingBehind,
+            IReadOnlyList<CapitalShip> departing,
+            Planet planet,
+            string ownerInstanceId
+        )
+        {
+            foreach (
+                var (unit, receiver) in PlanDeparturePassengerTransfers(
+                    leavingBehind,
+                    departing,
+                    planet,
+                    ownerInstanceId
+                )
+            )
+            {
+                MoveNode(unit, receiver, _pendingResults);
+                _pendingResults.Add(new UnitPlacedResult { Unit = unit, Tick = _game.CurrentTick });
+            }
+
+            new FleetCommands(_game).CreateFleet(leavingBehind, ownerInstanceId, _pendingResults);
+        }
+
+        /// <summary>
+        /// Projects passenger transfers onto departing ships in fleet and passenger order.
+        /// </summary>
+        /// <param name="leavingBehind">The stranded ships whose passengers can transfer.</param>
+        /// <param name="departing">The ships that can receive passengers.</param>
+        /// <param name="planet">The planet where the transfer takes place.</param>
+        /// <param name="ownerInstanceId">The faction commanding the movement.</param>
+        /// <returns>The accepted passenger placements.</returns>
+        internal List<(IMovable Unit, CapitalShip Receiver)> PlanDeparturePassengerTransfers(
+            IReadOnlyList<CapitalShip> leavingBehind,
+            IReadOnlyList<CapitalShip> departing,
+            Planet planet,
+            string ownerInstanceId
+        )
+        {
+            bool blockaded = BlockadeQueries.IsBlockadedFor(_game, planet, ownerInstanceId);
+            List<(IMovable Unit, CapitalShip Receiver)> transfers = new();
+            Dictionary<CapitalShip, List<ISceneNode>> planned = new();
+            List<Officer> captives = null;
+            List<Starfighter> fighters = null;
+            foreach (CapitalShip ship in leavingBehind)
+            {
+                foreach (IMovable unit in ship.GetChildren<IMovable>())
+                {
+                    if (
+                        MovementQueries.GetMovementControlOwner(unit) != ownerInstanceId
+                        || unit.GetTransitMovement() != null
+                        || unit
+                            is IManufacturable
+                            {
+                                ManufacturingStatus: not ManufacturingStatus.Complete
+                            }
+                        || (blockaded && unit is Starfighter or Regiment)
+                    )
+                        continue;
+
+                    if (unit is Officer { IsCaptured: true } captive)
+                        (captives ??= new()).Add(captive);
+                    else if (unit is Starfighter fighter)
+                        (fighters ??= new()).Add(fighter);
+                    else
+                        TryAssign(unit);
+                }
+            }
+
+            if (captives != null)
+                foreach (Officer captive in captives)
+                    TryAssign(captive);
+            if (fighters != null)
+            {
+                int space = 0;
+                foreach (CapitalShip receiver in departing)
+                    space += Math.Max(0, receiver.GetExcessStarfighterCapacity());
+                if (space > 0 && fighters.Count > space)
+                {
+                    var officers = departing
+                        .Where(SpaceCombatQueries.IsActiveCapitalShip)
+                        .SelectMany(ship => ship.GetChildren<Officer>())
+                        .Concat(transfers.Select(transfer => transfer.Unit).OfType<Officer>());
+                    var command = SpaceCombatCommands.GetDepartingCommandModifiers(
+                        officers.ToList(),
+                        ownerInstanceId
+                    );
+                    foreach (
+                        Starfighter fighter in fighters.OrderByDescending(fighter =>
+                            SpaceCombatStrengthCalculator.GetProjectedCarriedStarfighterCombatValue(
+                                fighter,
+                                _game.Config.Combat.SpaceCombat,
+                                command
+                            )
+                        )
+                    )
+                        TryAssign(fighter);
+                }
+                else if (space > 0)
+                    foreach (Starfighter fighter in fighters)
+                        TryAssign(fighter);
+            }
+            return transfers;
+
+            // Captives can only board a ship that has already accepted their escort.
+            void TryAssign(IMovable unit)
+            {
+                foreach (CapitalShip receiver in departing)
+                {
+                    planned.TryGetValue(receiver, out List<ISceneNode> passengers);
+                    if (
+                        unit is Officer { IsCaptured: true } captive
+                        && (
+                            passengers == null
+                            || !MovementQueries.HasEscortForCapturedOfficer(captive, passengers)
+                        )
+                    )
+                        continue;
+
+                    if (
+                        !receiver.CanAcceptChild(
+                            unit,
+                            passengers ?? (IReadOnlyCollection<ISceneNode>)Array.Empty<ISceneNode>()
+                        )
+                    )
+                        continue;
+
+                    if (passengers == null)
+                        planned.Add(receiver, passengers = new());
+                    passengers.Add(unit);
+                    transfers.Add((unit, receiver));
+                    return;
+                }
+            }
+        }
+
+        /// <summary>
         /// Attempts to move one unit through normal movement validation.
         /// </summary>
         /// <param name="unit">The unit to move.</param>
@@ -2142,7 +2284,12 @@ namespace Rebellion.Gameplay
             try
             {
                 CompleteArrival(movable, destination, destinationPlanet, results);
-                TransferArrivingBuildingOwnership(movable, destinationPlanet, results);
+                TransferArrivingBuildingOwnership(
+                    movable,
+                    destinationPlanet,
+                    results,
+                    sourceEventInstanceID
+                );
                 if (completesManufacturingDelivery)
                     CompleteManufacturingDelivery(movable);
                 CaptureArrivalSnapshot(movable, destinationPlanet);
@@ -2155,7 +2302,12 @@ namespace Rebellion.Gameplay
                     completesManufacturingDelivery,
                     arrivedFleet
                 );
-                AddBlockadeChangedResult(destinationPlanet, wasBlockaded, results);
+                AddBlockadeChangedResult(
+                    destinationPlanet,
+                    wasBlockaded,
+                    results,
+                    sourceEventInstanceID
+                );
             }
             catch (SceneAccessException ex)
             {
@@ -2228,6 +2380,31 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
+        /// Records the movement's source event before removing a unit lost on arrival.
+        /// </summary>
+        /// <param name="movable">The arriving unit.</param>
+        /// <param name="destinationPlanet">The planet where the unit was lost.</param>
+        /// <param name="cause">The blockading fleet or hostile controller, if any.</param>
+        /// <returns>The destruction result for the arrival.</returns>
+        private GameObjectDestroyedOnArrivalResult DestroyOnArrival(
+            IMovable movable,
+            Planet destinationPlanet,
+            IGameEntity cause = null
+        )
+        {
+            GameObjectDestroyedOnArrivalResult destroyed = new()
+            {
+                DestroyedObject = movable,
+                DestroyedBy = cause,
+                Context = destinationPlanet,
+                SourceEventInstanceID = movable.Movement?.SourceEventInstanceID,
+                Tick = _game.CurrentTick,
+            };
+            _game.DeleteNode(movable);
+            return destroyed;
+        }
+
+        /// <summary>
         /// Destroys a delivered facility when its reserved destination no longer has capacity.
         /// </summary>
         /// <param name="movable">The unit completing arrival.</param>
@@ -2249,18 +2426,14 @@ namespace Rebellion.Gameplay
                 return false;
             }
 
-            _game.DeleteNode(building);
+            GameObjectDestroyedOnArrivalResult destroyed = DestroyOnArrival(
+                building,
+                destinationPlanet
+            );
             GameLogger.Log(
                 $"{building.GetDisplayName()} destroyed on arrival at full {destinationPlanet.GetDisplayName()}."
             );
-            results.Add(
-                new GameObjectDestroyedOnArrivalResult
-                {
-                    DestroyedObject = building,
-                    Context = destinationPlanet,
-                    Tick = _game.CurrentTick,
-                }
-            );
+            results.Add(destroyed);
             return true;
         }
 
@@ -2291,10 +2464,12 @@ namespace Rebellion.Gameplay
         /// <param name="movable">The unit completing arrival.</param>
         /// <param name="destinationPlanet">The planet receiving the unit.</param>
         /// <param name="results">The collection receiving the ownership transition.</param>
+        /// <param name="sourceEventInstanceID">The event that sent the building, if any.</param>
         private void TransferArrivingBuildingOwnership(
             IMovable movable,
             Planet destinationPlanet,
-            ICollection<GameResult> results
+            ICollection<GameResult> results,
+            string sourceEventInstanceID
         )
         {
             if (
@@ -2315,7 +2490,10 @@ namespace Rebellion.Gameplay
                 newOwner
             );
             if (result != null)
+            {
+                result.SourceEventInstanceID = sourceEventInstanceID;
                 results.Add(result);
+            }
         }
 
         /// <summary>
@@ -2347,19 +2525,15 @@ namespace Rebellion.Gameplay
             if (blockadingFleet == null)
                 return false;
 
-            _game.DeleteNode(movable);
+            GameObjectDestroyedOnArrivalResult destroyed = DestroyOnArrival(
+                movable,
+                destinationPlanet,
+                blockadingFleet
+            );
             GameLogger.Log(
                 $"{movable.GetDisplayName()} destroyed on arrival at blockaded {destinationPlanet.GetDisplayName()}."
             );
-            results.Add(
-                new GameObjectDestroyedOnArrivalResult
-                {
-                    DestroyedObject = movable,
-                    DestroyedBy = blockadingFleet,
-                    Context = destinationPlanet,
-                    Tick = _game.CurrentTick,
-                }
-            );
+            results.Add(destroyed);
             return true;
         }
 
@@ -2381,18 +2555,18 @@ namespace Rebellion.Gameplay
                 return;
             }
 
-            _game.DeleteNode(movable);
+            Faction controller = string.IsNullOrEmpty(destinationPlanet.OwnerInstanceID)
+                ? null
+                : _game.GetFactionByOwnerInstanceID(destinationPlanet.OwnerInstanceID);
+            GameObjectDestroyedOnArrivalResult destroyed = DestroyOnArrival(
+                building,
+                destinationPlanet,
+                controller
+            );
             GameLogger.Log(
                 $"Building {movable.GetDisplayName()} destroyed: destination changed sides during transit."
             );
-            results.Add(
-                new GameObjectDestroyedOnArrivalResult
-                {
-                    DestroyedObject = building,
-                    Context = destinationPlanet,
-                    Tick = _game.CurrentTick,
-                }
-            );
+            results.Add(destroyed);
         }
 
         /// <summary>
@@ -2411,6 +2585,8 @@ namespace Rebellion.Gameplay
         {
             MoveNode(movable, destination, results);
             movable.Movement = null;
+            // A diverted regiment may have had no friendly base left when it was rerouted.
+            ClaimUncolonizedDestinationFromRegiment(movable, destination, results);
             GameLogger.Log($"{movable.GetDisplayName()} arrived at {destination.GetDisplayName()}");
 
             if (
@@ -3045,14 +3221,9 @@ namespace Rebellion.Gameplay
                 CapitalShip currentShip = node?.GetParentOfType<CapitalShip>();
                 Fleet fleet = node?.GetParentOfType<Fleet>();
                 List<CapitalShip> availableShips = (
-                    fleet?.GetChildren<CapitalShip>() ?? Array.Empty<CapitalShip>()
+                    fleet?.GetOperationalCapitalShips() ?? Array.Empty<CapitalShip>()
                 )
-                    .Where(ship =>
-                        ship != currentShip
-                        && ship.ManufacturingStatus == ManufacturingStatus.Complete
-                        && ship.Movement == null
-                        && ship.CurrentHullStrength > 0
-                    )
+                    .Where(ship => ship != currentShip && ship.CurrentHullStrength > 0)
                     .ToList();
                 CapitalShip destination = availableShips.FirstOrDefault(ship =>
                     ship.CanAcceptChild(node)
@@ -3067,11 +3238,9 @@ namespace Rebellion.Gameplay
                     foreach (CapitalShip availableShip in availableShips)
                     {
                         independentlyMobileOccupant = availableShip
-                            .GetChildren<Starfighter>()
+                            .GetEmbarkedUnits<Starfighter>()
                             .FirstOrDefault(fighter =>
-                                fighter.ManufacturingStatus == ManufacturingStatus.Complete
-                                && fighter.Movement == null
-                                && fighter.GetOperationalHyperdrive() > 0
+                                fighter.GetOperationalHyperdrive() > 0
                                 && _queries.CanEvacuateToNearestFriendlyPlanet(fighter)
                             );
                         if (independentlyMobileOccupant == null)
@@ -3405,10 +3574,12 @@ namespace Rebellion.Gameplay
         /// <param name="planet">The affected planet.</param>
         /// <param name="wasBlockaded">The blockade state captured before the mutation.</param>
         /// <param name="results">The result collection receiving the transition.</param>
+        /// <param name="sourceEventInstanceID">The event that sent the arriving unit, if any.</param>
         private void AddBlockadeChangedResult(
             Planet planet,
             bool? wasBlockaded,
-            ICollection<GameResult> results
+            ICollection<GameResult> results,
+            string sourceEventInstanceID = null
         )
         {
             if (!wasBlockaded.HasValue)
@@ -3419,7 +3590,10 @@ namespace Rebellion.Gameplay
                 wasBlockaded.Value
             );
             if (result != null)
+            {
+                result.SourceEventInstanceID = sourceEventInstanceID;
                 results.Add(result);
+            }
         }
 
         /// <summary>
@@ -3713,6 +3887,9 @@ namespace Rebellion.Gameplay
                     NewOwner = faction,
                     Tick = _game.CurrentTick,
                     BlockadedFactionInstanceIDs = blockadedFactionInstanceIDs,
+                    HeadquartersAtChange = HeadquartersQueries.GetHeadquartersAtChange(
+                        destinationPlanet
+                    ),
                 }
             );
         }

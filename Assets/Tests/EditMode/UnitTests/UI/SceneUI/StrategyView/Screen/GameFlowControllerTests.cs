@@ -125,17 +125,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Screen
         public void GetHeadquartersDestroyedCutscenePath_HeadquartersLost_ReturnsDefenderMovie()
         {
             Faction defender = new Faction { InstanceID = "defender" };
-            FactionThemeLibrary themes = new FactionThemeLibrary(
-                new FactionThemes
-                {
-                    new FactionTheme { FactionInstanceID = "DEFAULT" },
-                    new FactionTheme
-                    {
-                        FactionInstanceID = defender.InstanceID,
-                        HeadquartersDestroyedCutscenePath = "defender-headquarters-destroyed",
-                    },
-                }
-            );
+            FactionThemeLibrary themes = CreateHeadquartersThemeLibrary(defender);
 
             string path = GameFlowController.GetHeadquartersDestroyedCutscenePath(
                 themes,
@@ -143,6 +133,20 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Screen
             );
 
             Assert.AreEqual("defender-headquarters-destroyed", path);
+        }
+
+        [Test]
+        public void GetHeadquartersDestroyedCutscenePath_NeutralCapital_SkipsLossMovie()
+        {
+            Faction defender = new Faction { InstanceID = "defender" };
+            FactionThemeLibrary themes = CreateHeadquartersThemeLibrary(defender);
+
+            Assert.IsNull(
+                GameFlowController.GetHeadquartersDestroyedCutscenePath(
+                    themes,
+                    new HeadquartersNeutralizedResult { Defender = defender }
+                )
+            );
         }
 
         [Test]
@@ -337,6 +341,24 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Screen
                 )
                 .Invoke(_controller, arguments);
         }
+
+        /// <summary>
+        /// Creates a defender theme with a headquarters loss movie.
+        /// </summary>
+        /// <param name="defender">The faction whose movie is configured.</param>
+        /// <returns>The themes used to select a headquarters cutscene.</returns>
+        private static FactionThemeLibrary CreateHeadquartersThemeLibrary(Faction defender) =>
+            new(
+                new FactionThemes
+                {
+                    new FactionTheme { FactionInstanceID = "DEFAULT" },
+                    new FactionTheme
+                    {
+                        FactionInstanceID = defender.InstanceID,
+                        HeadquartersDestroyedCutscenePath = "defender-headquarters-destroyed",
+                    },
+                }
+            );
 
         /// <summary>
         /// Creates default only theme library.

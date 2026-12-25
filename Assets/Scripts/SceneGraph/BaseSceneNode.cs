@@ -302,6 +302,13 @@ namespace Rebellion.SceneGraph
                 )
             )
             {
+                if (child is LeafNode)
+                {
+                    if (child is T matchingLeaf)
+                        descendants.Add(matchingLeaf);
+                    continue;
+                }
+
                 if (!currentPath.Add(child))
                     throw new InvalidOperationException("Cycle detected in scene graph.");
                 if (child is T matchingChild)

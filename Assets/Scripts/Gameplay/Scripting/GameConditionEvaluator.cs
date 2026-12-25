@@ -240,6 +240,9 @@ namespace Rebellion.Gameplay.Scripting
             )
                 return false;
 
+            if (actual is Faction faction)
+                actual = faction.InstanceID;
+
             object expected;
             if (hasBinding)
             {
@@ -250,6 +253,8 @@ namespace Rebellion.Gameplay.Scripting
                     )
                 )
                     return false;
+                if (expected is Faction otherFaction)
+                    expected = otherFaction.InstanceID;
             }
             else
             {
