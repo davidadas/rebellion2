@@ -72,6 +72,47 @@ namespace Rebellion.Analyzers.Tests
             "presence query"
         )]
         [TestCase("UI", "planet.GetChildren().OfType<Officer>();", "GetStationedUnits")]
+        [TestCase(
+            "AI",
+            "ISceneNode target = fleet; target.GetChildren<ISceneNode>(true).OfType<Officer>();",
+            "presence query"
+        )]
+        [TestCase(
+            "Gameplay",
+            "planet.GetChildren().Where(node => node is Officer);",
+            "GetStationedUnits"
+        )]
+        [TestCase(
+            "UI",
+            "var children = planet.GetChildren(); children.OfType<Officer>();",
+            "GetStationedUnits"
+        )]
+        [TestCase(
+            "Gameplay",
+            "var nodes = planet.GetChildren(); var copy = nodes; copy.Any(n => n is Officer o);",
+            "GetStationedUnits"
+        )]
+        [TestCase(
+            "AI",
+            "ISceneNode[] nodes; nodes = planet.GetChildren(); nodes.ToArray().Cast<Officer>();",
+            "GetStationedUnits"
+        )]
+        [TestCase(
+            "UI",
+            "planet.GetChildren().Where(n => n != null).OfType<Officer>();",
+            "GetStationedUnits"
+        )]
+        [TestCase(
+            "UI",
+            "var nodes = planet.GetChildren(); nodes = nodes.ToArray(); nodes.OfType<Officer>();",
+            "GetStationedUnits"
+        )]
+        [TestCase("AI", "planet.GetChildren().Count(n => n is Officer { });", "GetStationedUnits")]
+        [TestCase(
+            "UI",
+            "var nodes = planet?.GetChildren(); nodes?.OfType<Officer>();",
+            "GetStationedUnits"
+        )]
         [TestCase("Gameplay", "ship.GetChildren();", "GetEmbarkedUnits")]
         public async Task Analyze_UnitTraversal_ExplainsWhichQueryToUseAsync(
             string area,
@@ -89,6 +130,16 @@ namespace Rebellion.Analyzers.Tests
         [TestCase("AI", "fleet.GetOfficers(); fleet.GetAssignedOfficers();")]
         [TestCase("UI", "ship.GetEmbarkedUnits<Officer>(); planet.GetStationedUnits<Fleet>();")]
         [TestCase("Gameplay", "planet.GetChildren<Planet>(); new Other().GetChildren<Officer>();")]
+        [TestCase("Gameplay", "var nodes = planet.GetChildren(); nodes.OfType<Planet>();")]
+        [TestCase(
+            "UI",
+            "ISceneNode other = ship; planet.GetChildren().Where(n => other is Officer);"
+        )]
+        [TestCase(
+            "AI",
+            "var nodes = planet.GetChildren(); nodes = new ISceneNode[0]; nodes.OfType<Officer>();"
+        )]
+        [TestCase("Gameplay", "planet.GetChildren().Select(n => new Officer()).OfType<Officer>();")]
         [TestCase("Generation", "fleet.GetChildren<Officer>();")]
         [TestCase("Game/Units", "ship.GetChildren<Officer>();")]
         public async Task Analyze_ExplicitQueriesOrUnrelatedTraversal_AllowsReadAsync(

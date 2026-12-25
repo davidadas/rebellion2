@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.CodeAnalysis;
@@ -101,8 +102,7 @@ namespace Rebellion.Analyzers
                 {
                     // A unit read through a base-typed parameter still needs a roster decision.
                     if (
-                        mixed
-                        || !SymbolEqualityComparer.Default.Equals(type, receiver.Type)
+                        !SymbolEqualityComparer.Default.Equals(type, receiver.Type)
                         || type.ToDisplayString()
                             is not (
                                 "Rebellion.SceneGraph.ContainerNode"
@@ -113,11 +113,14 @@ namespace Rebellion.Analyzers
                         continue;
                     query = "the planet, fleet or ship's presence query";
                 }
-                // A planet can also contain non-unit records such as missions.
+                // Planets and generic scene nodes can also contain non-unit records.
                 if (
                     mixed
-                    && type.Name == "Planet"
-                    && path.IndexOf("/Game/Results/", StringComparison.OrdinalIgnoreCase) < 0
+                    && type.Name is not ("Fleet" or "CapitalShip")
+                    && !(
+                        type.Name == "Planet"
+                        && path.IndexOf("/Game/Results/", StringComparison.OrdinalIgnoreCase) >= 0
+                    )
                     && !FiltersUnits(context.Operation, movable)
                 )
                     return;
@@ -145,20 +148,171 @@ namespace Rebellion.Analyzers
             || type.AllInterfaces.Contains(movable, SymbolEqualityComparer.Default);
 
         /// <summary>
-        /// Checks whether a mixed traversal immediately selects a unit type using LINQ.
+        /// Follows a mixed traversal through LINQ and local aliases in the containing member.
         /// </summary>
         /// <param name="operation">The child read.</param>
         /// <param name="movable">The shared unit interface.</param>
         /// <returns>Whether the consumer is selecting a unit roster.</returns>
         private static bool FiltersUnits(IOperation operation, INamedTypeSymbol movable)
         {
-            IOperation parent = operation.Parent;
-            while (parent is IConversionOperation or IArgumentOperation)
-                parent = parent.Parent;
-            return parent is IInvocationOperation call
-                && call.TargetMethod.Name is "OfType" or "Cast"
-                && call.TargetMethod.ContainingType.ToDisplayString() == "System.Linq.Enumerable"
-                && IsUnit(call.TargetMethod.TypeArguments[0], movable);
+            if (SelectsUnits(operation, movable, out ILocalSymbol local))
+                return true;
+            if (local == null)
+                return false;
+
+            IOperation scope = operation;
+            while (scope.Parent != null)
+                scope = scope.Parent;
+            HashSet<ILocalSymbol> aliases = new(SymbolEqualityComparer.Default) { local };
+            foreach (var read in scope.Descendants().OfType<ILocalReferenceOperation>())
+            {
+                if (
+                    read.Syntax.SpanStart < operation.Syntax.Span.End
+                    || !aliases.Contains(read.Local)
+                )
+                    continue;
+                if (
+                    read.Parent is ISimpleAssignmentOperation assignment
+                    && assignment.Target == read
+                )
+                {
+                    if (
+                        !assignment
+                            .Value.DescendantsAndSelf()
+                            .OfType<ILocalReferenceOperation>()
+                            .Any(source => aliases.Contains(source.Local))
+                    )
+                        aliases.Remove(read.Local);
+                    continue;
+                }
+                if (SelectsUnits(read, movable, out ILocalSymbol alias))
+                    return true;
+                if (alias != null)
+                    aliases.Add(alias);
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Gets the local receiving a sequence in a declaration or assignment.
+        /// </summary>
+        /// <param name="value">The expression supplying the sequence.</param>
+        /// <returns>The receiving local, if any.</returns>
+        private static ILocalSymbol StoredLocal(IOperation value) =>
+            value.Parent switch
+            {
+                IVariableInitializerOperation { Parent: IVariableDeclaratorOperation variable } =>
+                    variable.Symbol,
+                ISimpleAssignmentOperation { Target: ILocalReferenceOperation target } =>
+                    target.Local,
+                _ => null,
+            };
+
+        /// <summary>
+        /// Checks LINQ calls using the sequence as their source, stopping at projections.
+        /// </summary>
+        /// <param name="value">The sequence expression.</param>
+        /// <param name="movable">The unit interface.</param>
+        /// <param name="local">The local receiving the sequence for later use, if any.</param>
+        /// <returns>Whether the sequence is filtered for units.</returns>
+        private static bool SelectsUnits(
+            IOperation value,
+            INamedTypeSymbol movable,
+            out ILocalSymbol local
+        )
+        {
+            local = null;
+            while (true)
+            {
+                while (value.Parent is IConversionOperation or IConditionalAccessOperation)
+                {
+                    if (
+                        value.Parent is IConditionalAccessOperation access
+                        && access.Operation == value
+                    )
+                    {
+                        value = access
+                            .WhenNotNull.DescendantsAndSelf()
+                            .OfType<IConditionalAccessInstanceOperation>()
+                            .FirstOrDefault();
+                        if (value == null)
+                            return false;
+                    }
+                    else
+                        value = value.Parent;
+                }
+                if (
+                    value.Parent
+                        is not IArgumentOperation
+                        {
+                            Parameter.Ordinal: 0,
+                            Parent: IInvocationOperation call
+                        }
+                    || call.TargetMethod.ContainingType.ToDisplayString()
+                        != "System.Linq.Enumerable"
+                )
+                {
+                    local = StoredLocal(value);
+                    return false;
+                }
+                IMethodSymbol method = call.TargetMethod;
+                if (method.Name is "OfType" or "Cast" && IsUnit(method.TypeArguments[0], movable))
+                    return true;
+                if (
+                    call.Arguments.Length > 1
+                    && call.Arguments[1].Parameter?.Name == "predicate"
+                    && call.Arguments[1].Value
+                        is IDelegateCreationOperation
+                        {
+                            Target: IAnonymousFunctionOperation predicate
+                        }
+                    && TestsUnitType(predicate, movable)
+                )
+                    return true;
+                // Stop at projections and scalar results that no longer carry scene nodes.
+                ITypeSymbol element = call.Type switch
+                {
+                    IArrayTypeSymbol array => array.ElementType,
+                    INamedTypeSymbol { TypeArguments.Length: 1 } result => result.TypeArguments[0],
+                    _ => null,
+                };
+                if (element?.ToDisplayString() != "Rebellion.SceneGraph.ISceneNode")
+                    return false;
+                value = call;
+            }
+        }
+
+        /// <summary>
+        /// Matches type tests on the candidate element, ignoring tests of unrelated values.
+        /// </summary>
+        /// <param name="predicate">The LINQ predicate.</param>
+        /// <param name="movable">The unit interface.</param>
+        /// <returns>Whether the predicate checks the element for a unit type.</returns>
+        private static bool TestsUnitType(
+            IAnonymousFunctionOperation predicate,
+            INamedTypeSymbol movable
+        )
+        {
+            foreach (IOperation test in predicate.Body.Descendants())
+            {
+                var (value, type) = test switch
+                {
+                    IIsTypeOperation check => (check.ValueOperand, check.TypeOperand),
+                    IIsPatternOperation check => (check.Value, check.Pattern.NarrowedType),
+                    _ => (null, null),
+                };
+                if (
+                    type != null
+                    && value is IParameterReferenceOperation item
+                    && SymbolEqualityComparer.Default.Equals(
+                        item.Parameter,
+                        predicate.Symbol.Parameters[0]
+                    )
+                    && IsUnit(type, movable)
+                )
+                    return true;
+            }
+            return false;
         }
 
         /// <summary>
