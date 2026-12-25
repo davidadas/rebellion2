@@ -1659,8 +1659,7 @@ namespace Rebellion.AI.Planners
                 .Assessment.GetPlanetRegiments(planet)
                 .Count(regiment =>
                     regiment.GetOwnerInstanceID() == context.Faction.InstanceID
-                    && regiment.ManufacturingStatus == ManufacturingStatus.Complete
-                    && regiment.Movement == null
+                    && regiment.IsAtAssignedContainer()
                 );
             int requiredGarrison = UprisingQueries.CalculateGarrisonRequirement(
                 planet,
@@ -1689,8 +1688,7 @@ namespace Rebellion.AI.Planners
                 .Assessment.GetPlanetRegiments(planet)
                 .Where(regiment =>
                     regiment.GetOwnerInstanceID() == context.Faction.InstanceID
-                    && regiment.ManufacturingStatus == ManufacturingStatus.Complete
-                    && regiment.Movement == null
+                    && regiment.IsAtAssignedContainer()
                 )
                 .OrderByDescending(regiment => regiment.AttackRating)
                 .ThenBy(regiment => regiment.InstanceID)
@@ -1923,11 +1921,7 @@ namespace Rebellion.AI.Planners
             CapitalShip capitalShip
         )
         {
-            if (
-                capitalShip == null
-                || capitalShip.Movement != null
-                || capitalShip.ManufacturingStatus != ManufacturingStatus.Complete
-            )
+            if (!capitalShip.IsAtAssignedContainer())
                 return false;
 
             if (

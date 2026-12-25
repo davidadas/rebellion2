@@ -205,8 +205,7 @@ namespace Rebellion.Gameplay
                 .GetAllRegiments()
                 .Any(regiment =>
                     regiment.OwnerInstanceID == mission.OwnerInstanceID
-                    && regiment.ManufacturingStatus == ManufacturingStatus.Complete
-                    && regiment.Movement == null
+                    && regiment.IsAtAssignedContainer()
                 );
             return !opposingFactionControlsPlanet && !missionFactionHasTroops;
         }
@@ -395,8 +394,7 @@ namespace Rebellion.Gameplay
                 .GetAllRegiments()
                 .Count(regiment =>
                     regiment.GetOwnerInstanceID() == faction.InstanceID
-                    && regiment.ManufacturingStatus == ManufacturingStatus.Complete
-                    && regiment.Movement == null
+                    && regiment.IsAtAssignedContainer()
                 );
         }
 
@@ -986,9 +984,7 @@ namespace Rebellion.Gameplay
             List<Building> facilities = planet
                 .GetAllBuildings()
                 .Where(b =>
-                    b.GetOwnerInstanceID() == controllerInstanceId
-                    && b.ManufacturingStatus == ManufacturingStatus.Complete
-                    && b.Movement == null
+                    b.GetOwnerInstanceID() == controllerInstanceId && b.IsAtAssignedContainer()
                 )
                 .ToList();
 
@@ -1010,9 +1006,7 @@ namespace Rebellion.Gameplay
             List<Regiment> regiments = planet
                 .GetAllRegiments()
                 .Where(r =>
-                    r.GetOwnerInstanceID() == controllerInstanceId
-                    && r.ManufacturingStatus == ManufacturingStatus.Complete
-                    && r.Movement == null
+                    r.GetOwnerInstanceID() == controllerInstanceId && r.IsAtAssignedContainer()
                 )
                 .ToList();
 

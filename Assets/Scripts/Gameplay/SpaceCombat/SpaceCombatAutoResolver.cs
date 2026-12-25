@@ -828,11 +828,7 @@ namespace Rebellion.Gameplay
             List<CombatUnitSnapshot> units = force
                 .Ships.Select(ship => ship.Ship)
                 .Concat(force.PlanetDestroyers.Select(planetDestroyer => planetDestroyer.Ship))
-                .SelectMany(ship =>
-                    new[] { ship }
-                        .Cast<ISceneNode>()
-                        .Concat(ship.GetChildren<ISceneNode>(recursive: true))
-                )
+                .SelectMany(ship => ship.GetEmbarkedUnits<IMovable>().Prepend(ship))
                 .Concat(force.Fighters.Select(fighter => fighter.Fighter))
                 .Where(unit => unit != null)
                 .Distinct()
@@ -2149,18 +2145,7 @@ namespace Rebellion.Gameplay
                 HasGravityWell = ship.HasGravityWell;
                 _shields = _maximumShields;
                 _force = force;
-                _hostedUnitCount = ship.GetChildren()
-                    .Count(child =>
-                        child switch
-                        {
-                            Officer officer => officer.Movement == null,
-                            Regiment regiment => regiment.Movement == null
-                                && regiment.ManufacturingStatus == ManufacturingStatus.Complete,
-                            SpecialForces forces => forces.Movement == null
-                                && forces.ManufacturingStatus == ManufacturingStatus.Complete,
-                            _ => false,
-                        }
-                    );
+                _hostedUnitCount = ship.GetEmbarkedPersonnelCount();
                 _damage = new SpaceCombatDamageCalculator(ship, config, ComponentDamage);
             }
 

@@ -700,12 +700,7 @@ namespace Rebellion.Gameplay
                 if (evacuatedPersonnel.Contains(unit))
                     continue;
 
-                bool isStationedFighter =
-                    unit is Starfighter
-                    {
-                        ManufacturingStatus: ManufacturingStatus.Complete,
-                        Movement: null,
-                    };
+                bool isStationedFighter = unit is Starfighter && unit.IsAtAssignedContainer();
                 bool? opposingBlockadeAtDeparture =
                     change.BlockadedFactionInstanceIDs == null
                         ? null

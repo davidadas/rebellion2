@@ -2604,6 +2604,8 @@ namespace Rebellion.Gameplay
         {
             MoveNode(movable, destination, results);
             movable.Movement = null;
+            // A diverted regiment may have had no friendly base left when it was rerouted.
+            ClaimUncolonizedDestinationFromRegiment(movable, destination, results);
             GameLogger.Log($"{movable.GetDisplayName()} arrived at {destination.GetDisplayName()}");
 
             if (
@@ -3239,14 +3241,9 @@ namespace Rebellion.Gameplay
                 CapitalShip currentShip = node?.GetParentOfType<CapitalShip>();
                 Fleet fleet = node?.GetParentOfType<Fleet>();
                 List<CapitalShip> availableShips = (
-                    fleet?.GetChildren<CapitalShip>() ?? Array.Empty<CapitalShip>()
+                    fleet?.GetOperationalCapitalShips() ?? Array.Empty<CapitalShip>()
                 )
-                    .Where(ship =>
-                        ship != currentShip
-                        && ship.ManufacturingStatus == ManufacturingStatus.Complete
-                        && ship.Movement == null
-                        && ship.CurrentHullStrength > 0
-                    )
+                    .Where(ship => ship != currentShip && ship.CurrentHullStrength > 0)
                     .ToList();
                 CapitalShip destination = availableShips.FirstOrDefault(ship =>
                     ship.CanAcceptChild(node)
@@ -3261,11 +3258,9 @@ namespace Rebellion.Gameplay
                     foreach (CapitalShip availableShip in availableShips)
                     {
                         independentlyMobileOccupant = availableShip
-                            .GetChildren<Starfighter>()
+                            .GetEmbarkedUnits<Starfighter>()
                             .FirstOrDefault(fighter =>
-                                fighter.ManufacturingStatus == ManufacturingStatus.Complete
-                                && fighter.Movement == null
-                                && fighter.GetOperationalHyperdrive() > 0
+                                fighter.GetOperationalHyperdrive() > 0
                                 && _queries.CanEvacuateToNearestFriendlyPlanet(fighter)
                             );
                         if (independentlyMobileOccupant == null)

@@ -312,12 +312,7 @@ namespace Rebellion.Gameplay
 
             foreach (
                 ManufacturingType type in removedBuildings
-                    .Where(building =>
-                        building != null
-                        && building.ManufacturingStatus == ManufacturingStatus.Complete
-                        && building.Movement == null
-                        && building.ProcessRate > 0
-                    )
+                    .Where(building => building.IsAtAssignedContainer() && building.ProcessRate > 0)
                     .Select(building => building.ProductionType)
                     .Where(type => type != ManufacturingType.None)
                     .Distinct()
@@ -327,8 +322,7 @@ namespace Rebellion.Gameplay
                     .GetChildren<Building>()
                     .Any(facility =>
                         facility.ProductionType == type
-                        && facility.ManufacturingStatus == ManufacturingStatus.Complete
-                        && facility.Movement == null
+                        && facility.IsAtAssignedContainer()
                         && facility.ProcessRate > 0
                     );
                 if (!hasProducer)

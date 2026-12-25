@@ -497,7 +497,7 @@ namespace Rebellion.Game.Units
         /// <returns>The squadron's combat value, or zero when it is unavailable.</returns>
         public int GetCombatValue()
         {
-            if (ManufacturingStatus != ManufacturingStatus.Complete || Movement != null)
+            if (!this.IsAtAssignedContainer())
                 return 0;
 
             return CalculateCombatValue(CurrentSquadronSize);

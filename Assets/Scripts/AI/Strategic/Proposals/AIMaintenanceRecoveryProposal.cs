@@ -181,8 +181,7 @@ namespace Rebellion.AI.Proposals
                     .GetChildren<Regiment>()
                     .Count(other =>
                         other.GetOwnerInstanceID() == context.Faction.InstanceID
-                        && other.ManufacturingStatus == ManufacturingStatus.Complete
-                        && other.Movement == null
+                        && other.IsAtAssignedContainer()
                     ) <= 1
             )
                 return false;
