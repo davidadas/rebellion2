@@ -133,9 +133,53 @@ public sealed class ContentFileResolver
     )
     {
         string projects = ResolveProjectsRootPath(contentRootPath);
-        if (!Directory.Exists(projects))
-            yield break;
-        foreach (string folder in Directory.EnumerateDirectories(projects))
+        return ReadModFolders(projects)
+            .Select(entry => (entry.Mod.AsDevelopment(Path.GetFileName(entry.Root)), entry.Root));
+    }
+
+    /// <summary>
+    /// Lists readable manifests independently so one missing selection cannot hide another mod's requirements.
+    /// </summary>
+    /// <param name="contentRootPath">The installed Content directory.</param>
+    /// <returns>Installed, retained and development copies with their source identities.</returns>
+    internal static IEnumerable<ContentModDefinition> GetModInventory(string contentRootPath)
+    {
+        var installed = ResolveModsRootPath(contentRootPath);
+        return ReadModFolders(installed)
+            .Concat(ReadModManifests(GetArchivedPackageFolders(contentRootPath)))
+            .Concat(
+                ReadModManifests(
+                    ContentInstallationRegistry.GetRetainedReleaseFolders(contentRootPath)
+                )
+            )
+            .Concat(GetDevelopmentMods(contentRootPath))
+            .Select(entry => entry.Mod);
+    }
+
+    /// <summary>
+    /// Reads direct children of an optional mod directory.
+    /// </summary>
+    /// <param name="root">The directory to inspect.</param>
+    /// <returns>Readable mod manifests and their folders.</returns>
+    private static IEnumerable<(ContentModDefinition Mod, string Root)> ReadModFolders(
+        string root
+    ) =>
+        ReadModManifests(
+            Directory.Exists(root)
+                ? Directory.EnumerateDirectories(root)
+                : Enumerable.Empty<string>()
+        );
+
+    /// <summary>
+    /// Skips game packs and invalid drafts without requiring the entire installation to load.
+    /// </summary>
+    /// <param name="folders">Native content folders.</param>
+    /// <returns>The validated mods and their owning directories.</returns>
+    private static IEnumerable<(ContentModDefinition Mod, string Root)> ReadModManifests(
+        IEnumerable<string> folders
+    )
+    {
+        foreach (string folder in folders)
         {
             ContentModDefinition mod;
             try
@@ -152,7 +196,7 @@ public sealed class ContentFileResolver
             {
                 continue;
             }
-            yield return (mod.AsDevelopment(Path.GetFileName(folder)), folder);
+            yield return (mod, folder);
         }
     }
 
@@ -352,6 +396,7 @@ public sealed class ContentFileResolver
     /// <param name="preferredModVersions">Remembered releases aligned with the preferred order; null entries select the newest installed release.</param>
     /// <param name="reportedMissingModIDs">Selections to report as inventory issues when missing.</param>
     /// <param name="modProjectFolders">Working directories aligned with the selected IDs, empty for installations.</param>
+    /// <param name="workingProjects">Development sources selected for authoring dependencies.</param>
     /// <returns>A resolver containing the compatible discovered mods.</returns>
     internal static ContentFileResolver Discover(
         string contentRootPath,
@@ -369,7 +414,8 @@ public sealed class ContentFileResolver
         IReadOnlyList<ContentModDefinition> clientMods = null,
         IReadOnlyList<string> preferredModVersions = null,
         IReadOnlyCollection<string> reportedMissingModIDs = null,
-        IReadOnlyList<string> modProjectFolders = null
+        IReadOnlyList<string> modProjectFolders = null,
+        IReadOnlyDictionary<string, string> workingProjects = null
     )
     {
         string modsRoot = ResolveModsRootPath(contentRootPath);
@@ -403,6 +449,10 @@ public sealed class ContentFileResolver
             saved?.ModProjectFolders ?? modProjectFolders,
             saved == null ? null : clientMods
         );
+        if (workingProjects != null)
+            foreach (var pair in workingProjects)
+                if (pair.Key != workingMod?.ID)
+                    projects.Add(pair.Key, pair.Value);
         string projectRoot = ResolveProjectsRootPath(contentRootPath);
         if (projects.Count > 0)
         {
@@ -439,7 +489,7 @@ public sealed class ContentFileResolver
                 definition =
                     modRoot == workingModRoot ? workingMod : ReadModDefinition(definitionPath);
                 string projectFolder = null;
-                if (projects.Count > 0)
+                if (projects.Count > 0 && modRoot != workingModRoot)
                 {
                     bool project = Path.GetDirectoryName(modRoot) == projectRoot;
                     if (

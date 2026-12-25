@@ -393,10 +393,13 @@ namespace Rebellion.Tests.Managers
             );
         }
 
-        [TestCase(true)]
-        [TestCase(false)]
+        [TestCase(true, false)]
+        [TestCase(false, false)]
+        [TestCase(true, true)]
+        [TestCase(false, true)]
         public void CreateModRemovalCheck_RequiredWorkingCopy_ProtectsOnlyAppliedFolder(
-            bool useProject
+            bool useProject,
+            bool missingSibling
         )
         {
             WithInstalledSelection(
@@ -427,10 +430,14 @@ namespace Rebellion.Tests.Managers
                     var selection = new UserContentSettings();
                     selection.SetModLoadOrder(
                         pack.Definition.ID,
-                        new[] { "required", "dependent" },
-                        new[] { "1.0.0", "1.0.0" },
+                        missingSibling
+                            ? new[] { "required", "missing", "dependent" }
+                            : new[] { "required", "dependent" },
+                        Enumerable.Repeat("1.0.0", missingSibling ? 3 : 2),
                         pack.Definition.Version,
-                        modProjectFolders: new[] { useProject ? "draft" : "", "" }
+                        modProjectFolders: new[] { useProject ? "draft" : "" }.Concat(
+                            Enumerable.Repeat("", missingSibling ? 2 : 1)
+                        )
                     );
                     File.WriteAllText(
                         path,

@@ -75,6 +75,8 @@ public static class ContentPackEditorStorage
             UserSettingsManager.CreateModRemovalCheck(contentRoot)
         );
 
+        // A mod can contain its own pack overlay. Other project manifests belong to separate drafts.
+        string overlay = removed.IsPack ? null : Path.Combine(target, "Content", "Pack");
         Stack<string> pending = new();
         pending.Push(target);
         while (pending.TryPop(out string directory))
@@ -89,6 +91,18 @@ public static class ContentPackEditorStorage
                 if ((attributes & FileAttributes.Directory) != 0)
                     pending.Push(entry);
             }
+            if (directory == target || !ContentPackageManifest.Exists(directory))
+                continue;
+            if (
+                !string.Equals(directory, overlay, comparison)
+                || File.Exists(Path.Combine(directory, "mod.xml"))
+            )
+                throw new IOException(
+                    $"This folder contains another project at {directory}. Move it out before deleting this project."
+                );
+            ContentPackLoader.ValidateModPackOverlay(
+                File.ReadAllText(Path.Combine(directory, ContentPackageManifest.FileName))
+            );
         }
         Directory.Delete(target, recursive: true);
         return removed;
@@ -222,7 +236,10 @@ public static class ContentPackEditorStorage
                         project.ProjectRootPath,
                         mod,
                         preview.ID,
-                        preview.Version
+                        preview.Version,
+                        selectProjects: UserSettingsManager
+                            .ReadContentSelection()
+                            .GetSelectedProjects
                     );
                     if (mod.ClientOnly)
                         resolver.ValidateClientOnlyContent(
@@ -311,7 +328,10 @@ public static class ContentPackEditorStorage
                 packRootPath,
                 mod,
                 preview?.ID,
-                preview?.Version
+                preview?.Version,
+                selectProjects: mod.Requires.Count == 0
+                    ? null
+                    : UserSettingsManager.ReadContentSelection().GetSelectedProjects
             );
             ContentPackDefinition effective = ContentPackLoader.ReadModPackDefinition(modResolver);
             string writablePack = Path.Combine(packRootPath, "Content", "Pack");

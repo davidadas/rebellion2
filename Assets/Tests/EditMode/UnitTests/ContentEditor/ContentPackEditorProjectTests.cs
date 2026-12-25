@@ -1969,6 +1969,57 @@ namespace Rebellion.Tests.ContentEditor
             Assert.That((string)scenario.Element("DefaultPlayerFactionID"), Is.EqualTo(ids[0]));
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void SetField_CustomStartingRoster_RenamesOnlyMatchingPlayerReferences(
+            bool renameDefault
+        )
+        {
+            using var project = ContentPackEditorStorage.Create(
+                contentRoot,
+                null,
+                "draft",
+                "Draft",
+                "1.0.0"
+            );
+            string first = project.AddFaction().ID;
+            string second = project.AddFaction().ID;
+            var scenario = ReadScenario(project);
+            scenario.SetElementValue("DefaultPlayerFactionID", second);
+            scenario.Element("PlayableFactionIDs").ReplaceNodes(new XElement("FactionID", second));
+            project.SetDocumentText(
+                project.Documents.Single(item => item.Address == "Pack/scenario.xml"),
+                scenario.ToString()
+            );
+            string oldID = renameDefault ? second : first;
+            var record = project
+                .GetCatalogs()
+                .SelectMany(c => c.Records)
+                .Single(r =>
+                    r.Kind == "Faction" && (string)r.Element.Element("InstanceID") == oldID
+                );
+            project.SetField(record.GetField("InstanceID"), "RENAMED");
+            ContentPackEditorStorage.Save(project);
+            using var reopened = ContentPackEditorStorage.OpenFolder(
+                contentRoot,
+                project.ProjectRootPath
+            );
+            var saved = ReadScenario(reopened);
+            string expected = renameDefault ? "RENAMED" : second;
+            Assert.That(
+                saved.Descendants("FactionID").Select(item => item.Value),
+                Is.EqualTo(new[] { expected })
+            );
+            Assert.That((string)saved.Element("DefaultPlayerFactionID"), Is.EqualTo(expected));
+            Assert.That(
+                reopened
+                    .GetCatalogs()
+                    .Where(item => item.DocumentRecord.Element.Element("FactionDataPath") != null)
+                    .Select(item => item.DocumentRecord.ID),
+                Is.EquivalentTo(reopened.GetFactionOptions().Keys)
+            );
+        }
+
         [Test]
         public void RemoveRecord_CustomStartingRoster_PreservesAuthoredMembership()
         {

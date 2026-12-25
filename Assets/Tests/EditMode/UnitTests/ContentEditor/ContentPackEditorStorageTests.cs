@@ -166,6 +166,57 @@ namespace Rebellion.Tests.ContentEditor
             Assert.That(File.ReadAllText(manifest), Is.EqualTo(original));
         }
 
+        [TestCase("pack.xml")]
+        [TestCase("mod.xml")]
+        public void DeleteLocalProject_NestedProject_PreservesBothFolders(string manifest)
+        {
+            using var parent = CreateWorkingProject();
+            string nested = Path.Combine(parent.ProjectRootPath, "campaigns", "nested");
+            Directory.CreateDirectory(nested);
+            File.WriteAllText(
+                Path.Combine(nested, manifest),
+                "<ContentPackage Type='Mod'><ID>nested</ID><DisplayName>Nested</DisplayName><Version>1.0.0</Version></ContentPackage>"
+            );
+            Assert.Throws<IOException>(() =>
+                ContentPackEditorStorage.DeleteLocalProject(
+                    contentRoot,
+                    parent.ProjectRootPath,
+                    new ModPackageStore(contentRoot, new ThunderstoreClient()),
+                    Array.Empty<string>()
+                )
+            );
+            Assert.That(File.Exists(Path.Combine(nested, manifest)), Is.True);
+            Assert.That(File.Exists(Path.Combine(parent.ProjectRootPath, "pack.xml")), Is.True);
+        }
+
+        [Test]
+        public void DeleteLocalProject_ModWithPackOverlay_DeletesItsOwnFiles()
+        {
+            string folder = Path.Combine(
+                ContentFileResolver.ResolveProjectsRootPath(contentRoot),
+                "example"
+            );
+            using var project = ContentPackEditorStorage.CreateInFolder(
+                contentRoot,
+                "base-pack",
+                folder,
+                "example",
+                "Example",
+                "1.0.0",
+                asMod: true
+            );
+            string overlay = Path.Combine(folder, "Content", "Pack");
+            Directory.CreateDirectory(overlay);
+            File.WriteAllText(Path.Combine(overlay, "pack.xml"), "<ContentPack Inherit='true'/>");
+            ContentPackEditorStorage.DeleteLocalProject(
+                contentRoot,
+                folder,
+                new ModPackageStore(contentRoot, new ThunderstoreClient()),
+                Array.Empty<string>()
+            );
+            Assert.That(Directory.Exists(folder), Is.False);
+        }
+
         [Test]
         public void DeleteLocalProject_LocalWorkingCopy_DeletesOnlyItsFolder()
         {

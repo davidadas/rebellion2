@@ -565,6 +565,7 @@ public sealed class UserSettingsManager
             throw new InvalidOperationException("Cannot verify the selected mods.", error);
         return removed =>
         {
+            ILookup<string, ContentModDefinition> inventory = null;
             foreach (var order in selection.ModLoadOrders)
             {
                 if (
@@ -585,24 +586,31 @@ public sealed class UserSettingsManager
                     .ToArray();
                 if (affected.Length == 0)
                     continue;
-                IReadOnlyList<ContentModDefinition> active;
-                try
+                inventory ??= ContentFileResolver
+                    .GetModInventory(contentRoot)
+                    .ToLookup(mod => mod.ID, StringComparer.Ordinal);
+                for (int index = 0; index < order.ModIDs.Length; index++)
                 {
-                    active = ResolveSavedModOrder(
-                        contentRoot,
-                        order.PackID,
-                        selection,
-                        order.PackVersion
-                    );
-                }
-                catch (Exception exception)
-                    when (exception is ContentPackNotFoundException or ContentModNotFoundException)
-                {
-                    // An already missing stack must remain removable.
-                    continue;
-                }
-                foreach (var mod in active.Where(mod => !affected.Any(item => item.ID == mod.ID)))
-                {
+                    string id = order.ModIDs[index];
+                    if (affected.Any(item => item.ID == id))
+                        continue;
+                    string folder = order.ModProjectFolders.ElementAtOrDefault(index);
+                    string version = order.ModVersions?.ElementAtOrDefault(index);
+                    var mod = inventory[id]
+                        .FirstOrDefault(candidate =>
+                            candidate.SupportsPack(order.PackID, order.PackVersion)
+                            && (
+                                string.IsNullOrEmpty(folder)
+                                    ? candidate.ProjectFolder == null
+                                        && (
+                                            string.IsNullOrEmpty(version)
+                                            || candidate.Version == version
+                                        )
+                                    : candidate.ProjectFolder == folder
+                            )
+                        );
+                    if (mod == null)
+                        continue;
                     var required = affected.FirstOrDefault(item =>
                         mod.Requires.Any(requirement => requirement.ID == item.ID)
                     );

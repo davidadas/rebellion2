@@ -29,6 +29,7 @@ public sealed class ContentPackEditorProject : IDisposable
     private ContentPackEditorSaveRecovery saveRecovery;
     private IReadOnlyList<ContentPackEditorCatalog> catalogs;
 
+    internal IReadOnlyDictionary<string, string> DependencyProjects { get; }
     public string ContentRootPath { get; }
 
     public string PackRootPath { get; }
@@ -1596,15 +1597,11 @@ public sealed class ContentPackEditorProject : IDisposable
     }
 
     /// <summary>
-    /// Identifies the editor-created starting roster while it still matches the draft.
-    /// The editor-only marker is excluded from published files. Imported campaigns and
-    /// scenarios with hand-authored membership retain their original faction choices.
+    /// Identifies the editor-created scenario independently of the author's player choices.
     /// </summary>
-    /// <param name="roster">Registered faction IDs in manifest order.</param>
-    /// <returns>The editor-owned scenario, or null for a custom roster.</returns>
-    private ContentPackEditorCatalog GetInitialScenario(out string[] roster)
+    /// <returns>The original draft scenario, or null for an imported or inherited campaign.</returns>
+    private ContentPackEditorCatalog GetDraftScenario()
     {
-        roster = Array.Empty<string>();
         if (
             Mod != null
             || !string.IsNullOrEmpty(Definition.BasePackID)
@@ -1622,8 +1619,23 @@ public sealed class ContentPackEditorProject : IDisposable
         var catalog = current.SingleOrDefault(item =>
             item.Document.Address == "Pack/" + Definition.ScenarioPaths[0]
         );
+        return (string)catalog?.DocumentRecord.Element.Element("ID") == Definition.DefaultScenarioID
+            ? catalog
+            : null;
+    }
+
+    /// <summary>
+    /// Allows automatic slot assignment only while the draft uses its generated roster.
+    /// </summary>
+    /// <param name="roster">Registered faction IDs in manifest order.</param>
+    /// <returns>The generated scenario, or null for custom membership or a custom default.</returns>
+    private ContentPackEditorCatalog GetInitialScenario(out string[] roster)
+    {
+        roster = Array.Empty<string>();
+        var catalog = GetDraftScenario();
         if (catalog == null)
             return null;
+        var current = GetCatalogs();
         XElement scenario = catalog.DocumentRecord.Element;
         var playable = scenario.Element("PlayableFactionIDs");
         roster = Definition
@@ -1636,8 +1648,7 @@ public sealed class ContentPackEditorProject : IDisposable
             )
             .ToArray();
         return
-            (string)scenario.Element("ID") == Definition.DefaultScenarioID
-            && GetFactionOptions().Keys.ToHashSet(StringComparer.Ordinal).SetEquals(roster)
+            GetFactionOptions().Keys.ToHashSet(StringComparer.Ordinal).SetEquals(roster)
             && playable != null
             && playable
                 .Elements("FactionID")
@@ -1674,7 +1685,7 @@ public sealed class ContentPackEditorProject : IDisposable
     /// <param name="value">The new identity.</param>
     private void RenameInitialFaction(ContentPackEditorField field, string value)
     {
-        var initial = GetInitialScenario(out var roster);
+        var initial = GetDraftScenario();
         if (initial == null)
             return;
         var declaration = GetCatalogs()
@@ -1701,7 +1712,16 @@ public sealed class ContentPackEditorProject : IDisposable
             link.Element.SetElementValue("FactionInstanceID", value);
             theme.Commit();
         }
-        SetInitialRoster(initial, roster.Select(id => id == field.Value ? value : id));
+        var scenario = initial.DocumentRecord.Element;
+        foreach (
+            var reference in scenario
+                .Elements("PlayableFactionIDs")
+                .Elements("FactionID")
+                .Concat(scenario.Elements("DefaultPlayerFactionID"))
+        )
+            if (reference.Value == field.Value)
+                reference.Value = value;
+        initial.Commit();
     }
 
     /// <summary>
@@ -2199,6 +2219,18 @@ public sealed class ContentPackEditorProject : IDisposable
         {
             if (GetInitialScenario(out var roster) is { } initial)
                 SetInitialRoster(initial, roster.Where(id => !removedFactionIDs.Contains(id)));
+            else if (GetDraftScenario() is { } draft)
+            {
+                var scenario = draft.DocumentRecord.Element;
+                var playable = scenario.Elements("PlayableFactionIDs").Elements("FactionID");
+                playable.Where(item => removedFactionIDs.Contains(item.Value)).Remove();
+                if (removedFactionIDs.Contains((string)scenario.Element("DefaultPlayerFactionID")))
+                    scenario.SetElementValue(
+                        "DefaultPlayerFactionID",
+                        playable.FirstOrDefault()?.Value
+                    );
+                draft.Commit();
+            }
             foreach (ContentPackEditorRecord report in removedReports)
                 report.Catalog.Remove(report);
             xml.Root.Element("FactionPaths")
@@ -2394,6 +2426,9 @@ public sealed class ContentPackEditorProject : IDisposable
         ContentPackEditorDocument modManifest = null
     )
     {
+        DependencyProjects = resolver
+            .Mods.Where(item => item.ProjectFolder != null)
+            .ToDictionary(item => item.ID, item => item.ProjectFolder, StringComparer.Ordinal);
         ContentRootPath = resolver.ContentRootPath;
         ProjectRootPath = modRoot == null ? resolver.PackRootPath : Path.GetFullPath(modRoot);
         PackRootPath =
@@ -2424,7 +2459,8 @@ public sealed class ContentPackEditorProject : IDisposable
                 ProjectRootPath,
                 Mod,
                 Definition.ID,
-                Definition.Version
+                Definition.Version,
+                (_, _) => DependencyProjects
             );
 
     /// <summary>

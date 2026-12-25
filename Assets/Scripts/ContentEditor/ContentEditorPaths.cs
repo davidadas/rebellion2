@@ -70,6 +70,23 @@ internal static class ContentEditorPaths
     }
 
     /// <summary>
+    /// Prevents a new authoring project from sharing another project's deletion boundary.
+    /// </summary>
+    /// <param name="folder">The chosen parent directory for the new project.</param>
+    internal static void VerifyProjectParent(string folder)
+    {
+        for (
+            var parent = new DirectoryInfo(Resolve(folder));
+            parent != null;
+            parent = parent.Parent
+        )
+            if (ContentPackageManifest.Exists(parent.FullName))
+                throw new IOException(
+                    "Choose a folder outside the existing project at " + parent.FullName + "."
+                );
+    }
+
+    /// <summary>
     /// Keeps working projects outside both bundled content and package manager storage.
     /// </summary>
     /// <param name="contentRoot">The installed content directory.</param>

@@ -968,10 +968,12 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That((active.ProjectFolder, active.Version), Is.EqualTo(("example", "1.0.1")));
         }
 
-        [TestCase(true)]
-        [TestCase(false)]
+        [TestCase(true, false)]
+        [TestCase(false, false)]
+        [TestCase(true, true)]
         public async Task Uninstall_DevelopmentModRequiresOneCopy_ProtectsOnlySelectedReleaseAsync(
-            bool useInstalled
+            bool useInstalled,
+            bool missingSibling
         )
         {
             var (root, _, store, release, _) = await CreateDevelopmentCopyAsync();
@@ -980,6 +982,22 @@ namespace Rebellion.Tests.ContentEditor.UI
                 store,
                 useInstalled ? release : store.GetLibrary().Single(item => item.IsDevelopment)
             );
+            if (missingSibling)
+            {
+                var selection = UserSettingsManager.ReadContentSelection();
+                var order = selection.ModLoadOrders.Single(item => item.ModIDs.Contains("child"));
+                selection.SetModLoadOrder(
+                    order.PackID,
+                    order.ModIDs.Append("missing"),
+                    order.ModVersions.Append("1.0.0"),
+                    order.PackVersion,
+                    modProjectFolders: order.ModProjectFolders.Append("")
+                );
+                File.WriteAllText(
+                    settingsPath,
+                    UnityEngine.JsonUtility.ToJson(new UserSettingsModel { Content = selection })
+                );
+            }
             OpenSelectionLibrary(root, store);
             view.ModManager.SelectPackage(release.PackageID);
             var versions = view

@@ -87,7 +87,8 @@ public sealed class ContentEditorPlaySession : IDisposable
                 session.PackPath,
                 options.ScenarioID,
                 project.Definition.ID,
-                project.Definition.Version
+                project.Definition.Version,
+                snapshot.DependencyProjects
             );
             CampaignContentValidator.ValidateDefinitions(pack);
             GameSummary summary = pack.CreateDefaultGameSummary();
@@ -110,7 +111,15 @@ public sealed class ContentEditorPlaySession : IDisposable
             );
             new GameSerializer(typeof(NewGameLaunchRequest)).Serialize(
                 output,
-                new NewGameLaunchRequest { PackDirectory = session.PackPath, Summary = summary }
+                new NewGameLaunchRequest
+                {
+                    PackDirectory = session.PackPath,
+                    Summary = summary,
+                    DependencyProjects = snapshot.DependencyProjects.ToDictionary(
+                        pair => pair.Key,
+                        pair => pair.Value
+                    ),
+                }
             );
             cancellationToken.ThrowIfCancellationRequested();
             return session;

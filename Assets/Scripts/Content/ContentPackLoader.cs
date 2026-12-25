@@ -255,6 +255,7 @@ public static class ContentPackLoader
     /// <param name="preferredModVersions">Remembered releases aligned with the preferred order.</param>
     /// <param name="reportedMissingModIDs">Selections to report as inventory issues when missing.</param>
     /// <param name="modProjectFolders">Working folders aligned with the selected mods.</param>
+    /// <param name="workingProjects">Working folders selected by the author for dependency choices.</param>
     /// <returns>A resolver containing the selected pack's compatible mods.</returns>
     internal static ContentFileResolver DiscoverModResolver(
         string contentRootPath,
@@ -266,7 +267,8 @@ public static class ContentPackLoader
         string packVersion = null,
         IReadOnlyList<string> preferredModVersions = null,
         IReadOnlyCollection<string> reportedMissingModIDs = null,
-        IReadOnlyList<string> modProjectFolders = null
+        IReadOnlyList<string> modProjectFolders = null,
+        IReadOnlyDictionary<string, string> workingProjects = null
     )
     {
         IReadOnlyList<string> packRoots = ResolvePackRoots(
@@ -289,7 +291,8 @@ public static class ContentPackLoader
             appliedModVersions: appliedModVersions,
             preferredModVersions: preferredModVersions,
             reportedMissingModIDs: reportedMissingModIDs,
-            modProjectFolders: modProjectFolders
+            modProjectFolders: modProjectFolders,
+            workingProjects: workingProjects
         );
     }
 
@@ -299,17 +302,20 @@ public static class ContentPackLoader
     /// <param name="contentRootPath">The installed content directory.</param>
     /// <param name="packID">The game pack the working mod targets.</param>
     /// <param name="packVersion">The exact base release targeted by the working mod.</param>
+    /// <param name="workingProjects">Working folders selected for the preview pack's dependencies.</param>
     /// <returns>The compatible, unambiguous releases.</returns>
     public static IReadOnlyList<ContentModDefinition> DiscoverCompatibleMods(
         string contentRootPath,
         string packID,
-        string packVersion = null
+        string packVersion = null,
+        IReadOnlyDictionary<string, string> workingProjects = null
     ) =>
         DiscoverModResolver(
             contentRootPath,
             packID,
             Array.Empty<string>(),
-            packVersion: packVersion
+            packVersion: packVersion,
+            workingProjects: workingProjects
         ).AvailableMods;
 
     /// <summary>
@@ -391,13 +397,15 @@ public static class ContentPackLoader
     /// <param name="mod">The manifest from that directory.</param>
     /// <param name="previewPackID">The pack to preview when the mod supports every pack.</param>
     /// <param name="previewPackVersion">The optional preview release.</param>
+    /// <param name="selectProjects">Working folders selected for the preview pack's dependencies.</param>
     /// <returns>The isolated mod and base pack resolver.</returns>
     public static ContentFileResolver CreateModFolderResolver(
         string contentRootPath,
         string modRootPath,
         ContentModDefinition mod,
         string previewPackID = null,
-        string previewPackVersion = null
+        string previewPackVersion = null,
+        Func<string, string, IReadOnlyDictionary<string, string>> selectProjects = null
     )
     {
         ContentFileResolver baseline = CreatePackResolver(
@@ -422,7 +430,8 @@ public static class ContentPackLoader
                 pack.Version,
                 fallbackPackRootPaths: baseline.PackRootPaths.Skip(1),
                 workingModRoot: modRootPath,
-                workingModOverride: mod
+                workingModOverride: mod,
+                workingProjects: selectProjects?.Invoke(pack.ID, pack.Version)
             );
         return new ContentFileResolver(
             contentRootPath,
@@ -554,13 +563,15 @@ public static class ContentPackLoader
     /// <param name="scenarioID">The scenario, or null to use the authored default.</param>
     /// <param name="previewPackID">The game pack for an all-packs mod preview.</param>
     /// <param name="previewPackVersion">The game pack release used for the preview.</param>
+    /// <param name="workingProjects">Working folders selected for the preview pack's dependencies.</param>
     /// <returns>The loaded content and scenario.</returns>
     public static ContentPack OpenFolder(
         string contentRootPath,
         string packRootPath,
         string scenarioID = null,
         string previewPackID = null,
-        string previewPackVersion = null
+        string previewPackVersion = null,
+        IReadOnlyDictionary<string, string> workingProjects = null
     )
     {
         string manifest = ContentPackageManifest.Find(packRootPath, ContentPackageType.GamePack);
@@ -572,7 +583,8 @@ public static class ContentPackLoader
                 packRootPath,
                 mod,
                 previewPackID,
-                previewPackVersion
+                previewPackVersion,
+                (_, _) => workingProjects
             );
             return LoadPack(resolver, ReadModPackDefinition(resolver), scenarioID);
         }

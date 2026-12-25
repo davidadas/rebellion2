@@ -108,6 +108,91 @@ namespace Rebellion.Tests.ContentEditor
             );
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task PrepareAsync_SelectedWorkingDependency_ReopensSameCopyAtLaunchAsync(
+            bool installedCopy
+        )
+        {
+            string root = project.ContentRootPath;
+            string projects = ContentFileResolver.ResolveProjectsRootPath(root);
+            string draft = Path.Combine(projects, "draft");
+            using var dependency = ContentPackEditorStorage.CreateInFolder(
+                root,
+                project.BasePackID,
+                draft,
+                "helper",
+                "Helper",
+                "1.0.0",
+                asMod: true
+            );
+            if (installedCopy)
+            {
+                string installed = Path.Combine(
+                    ContentFileResolver.ResolveModsRootPath(root),
+                    "helper"
+                );
+                Directory.CreateDirectory(installed);
+                File.Copy(Path.Combine(draft, "pack.xml"), Path.Combine(installed, "pack.xml"));
+            }
+            string path = Path.Combine(projects, "child");
+            using var child = ContentPackEditorStorage.CreateInFolder(
+                root,
+                project.BasePackID,
+                path,
+                "child",
+                "Child",
+                "1.0.0",
+                asMod: true
+            );
+            var selection = new UserContentSettings();
+            selection.SetModLoadOrder(
+                child.Definition.ID,
+                new[] { "helper", "child" },
+                new[] { "1.0.0", "1.0.0" },
+                child.Definition.Version,
+                modProjectFolders: new[] { "draft", "child" }
+            );
+            string settings = Path.Combine(UserDataPaths.GameRoot, "user-settings.json");
+            string previous = File.Exists(settings) ? File.ReadAllText(settings) : null;
+            Directory.CreateDirectory(Path.GetDirectoryName(settings));
+            try
+            {
+                File.WriteAllText(
+                    settings,
+                    JsonUtility.ToJson(new global::UserSettings { Content = selection })
+                );
+                using var linked = ContentPackEditorStorage.SaveModRule(
+                    child,
+                    ContentEditorModRule.Requires,
+                    new[] { "helper" }
+                );
+                using var reopened = ContentPackEditorStorage.OpenFolder(root, path);
+                using var session = await ContentEditorPlaySession.PrepareAsync(
+                    reopened,
+                    new ContentEditorPlayOptions(
+                        project.Definition.DefaultScenarioID,
+                        project.GetFactionOptions().Keys.First(),
+                        GameSize.Large,
+                        GameDifficulty.Medium
+                    )
+                );
+                var request = NewGameLaunchRequest.Read(new[] { "-newGame", session.RequestPath });
+                var loaded = request.OpenContent(root);
+                Assert.That(
+                    loaded.FileResolver.Mods.Single(mod => mod.ID == "helper").ProjectFolder,
+                    Is.EqualTo("draft")
+                );
+            }
+            finally
+            {
+                if (previous == null)
+                    File.Delete(settings);
+                else
+                    File.WriteAllText(settings, previous);
+            }
+        }
+
         [Test]
         public async Task Dispose_PreparedSession_RemovesOnlyItsSnapshotAsync()
         {

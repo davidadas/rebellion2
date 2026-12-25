@@ -536,6 +536,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
         {
             try
             {
+                ContentEditorPaths.VerifyProjectParent(folder);
                 OpenProject(
                     ContentPackEditorStorage.CreateInFolder(
                         contentRootPath,
@@ -2910,7 +2911,10 @@ public sealed class ContentPackEditorController : MonoBehaviour
                 .DiscoverCompatibleMods(
                     contentRootPath,
                     project.Definition.ID,
-                    project.Definition.Version
+                    project.Definition.Version,
+                    UserSettingsManager
+                        .ReadContentSelection()
+                        .GetSelectedProjects(project.Definition.ID, project.Definition.Version)
                 )
                 .Where(mod =>
                     mod.ID != project.ID && (!project.Mod.SupportsAllPacks || mod.SupportsAllPacks)

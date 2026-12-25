@@ -104,6 +104,26 @@ public sealed class UserContentSettings
     }
 
     /// <summary>
+    /// Maps explicitly selected development copies to their native IDs for the authoring resolver.
+    /// </summary>
+    /// <param name="packID">The game pack used for editing.</param>
+    /// <param name="packVersion">The resolved preview release.</param>
+    /// <returns>Only working folders selected for this release.</returns>
+    public IReadOnlyDictionary<string, string> GetSelectedProjects(
+        string packID,
+        string packVersion
+    )
+    {
+        var ids = GetModLoadOrder(packID, packVersion);
+        var folders = GetModProjectFolders(packID, packVersion);
+        var selected = new Dictionary<string, string>(StringComparer.Ordinal);
+        for (int i = 0; i < folders.Count && i < (ids?.Count ?? 0); i++)
+            if (!string.IsNullOrEmpty(folders[i]))
+                selected.Add(ids[i], folders[i]);
+        return selected;
+    }
+
+    /// <summary>
     /// Aligns remembered releases with a pending order while leaving newly enabled mods unpinned.
     /// </summary>
     /// <param name="packID">The selected base pack.</param>
