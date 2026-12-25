@@ -39,6 +39,32 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
+        public void Show_ExactDistributionRequirements_ChoosesOnlyTheRequestedReleases()
+        {
+            var review = view.ModManager.PackRecovery;
+            ContentEditorPackRecoveryView.Source[] approved = null;
+            var releases = new[] { Package("First"), Package("Second"), Package("First", "Other") };
+            review.Show(
+                new[] { "Fixture-First-1.0.0", "Fixture-Second-1.0.0" }
+                    .Select(reference => new ContentEditorPackRecoveryView.Source
+                    {
+                        PackageReference = reference,
+                    })
+                    .ToArray(),
+                releases,
+                null,
+                chosen => approved = chosen
+            );
+
+            Click("Install");
+
+            Assert.That(
+                approved.Select(source => source.Package.full_name),
+                Is.EqualTo(new[] { "Fixture-First", "Fixture-Second" })
+            );
+        }
+
+        [Test]
         public void Show_TwoUnresolvedPacks_OffersOnlyAmbiguousAndMissingSources()
         {
             var catalog = Enumerable

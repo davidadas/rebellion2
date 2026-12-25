@@ -197,8 +197,14 @@ unique name and version matches. Choose **View packs** to inspect or change them
 pack needs attention, choose **Resolve** and select a release or local ZIP. You can install
 the selected packs first and return to the remaining ones.
 
-**Download and continue** verifies all required pack IDs and versions before installation,
-then resumes your original request. A missing bundled pack requires the matching game files.
+**Download and continue** checks each pack against its selected source and that source’s
+declared dependencies. A bundle can supply several packs. If verification fails, the
+editor keeps the other choices and asks you to replace the rejected sources.
+
+For missing Thunderstore packages, the editor groups the known requirements and looks
+for the exact releases. Choose a matching ZIP for each unavailable release. The editor
+resumes the original request after installation. A missing bundled game pack requires
+the matching game files.
 
 ### 4. Enable the mod
 

@@ -36,7 +36,7 @@ public sealed class ContentEditorPackSourceRowView : MonoBehaviour
     /// <param name="edit">Opens the source chooser for this pack.</param>
     internal void ShowRelease(ContentEditorPackRecoveryView.Source draft, Action edit)
     {
-        identity.text = $"{draft.Required.ID}  {draft.Required.Version}";
+        identity.text = draft.Label;
         version.text =
             draft.Archive != null
                 ? Path.GetFileName(draft.Archive)
@@ -64,9 +64,13 @@ public sealed class ContentEditorPackSourceRowView : MonoBehaviour
         changed = refresh;
         pick = choose;
         change.gameObject.SetActive(false);
-        identity.text = $"{source.Required.ID}  {source.Required.Version}";
+        identity.text = source.Label;
         version.text =
-            source.Selected ? "Choose a different release or local ZIP."
+            source.Rejected ? "Source failed verification. Choose another source."
+            : source.PackageReference != null
+                ? source.Matches.Length > 0 ? "Use this exact release or choose its ZIP."
+                    : "Choose the ZIP for this exact package release."
+            : source.Selected ? "Choose a different release or local ZIP."
             : source.Matches.Length > 1
                 ? $"{source.Matches.Length} packages match this name and version."
             : "No exact match. Choose another release or a local ZIP.";
@@ -86,6 +90,7 @@ public sealed class ContentEditorPackSourceRowView : MonoBehaviour
                     && o.Release.version_number == source.Release?.version_number
             ) + 1;
         release.SetValueWithoutNotify(selected);
+        release.interactable = choices.Length > 0;
         if (source.Archive != null)
             SelectArchive(source.Archive);
         release.RefreshShownValue();
@@ -100,6 +105,7 @@ public sealed class ContentEditorPackSourceRowView : MonoBehaviour
     /// <param name="path">The selected ZIP file.</param>
     internal void SelectArchive(string path)
     {
+        source.Rejected = false;
         source.Archive = path;
         source.Package = null;
         source.Release = null;
@@ -118,6 +124,7 @@ public sealed class ContentEditorPackSourceRowView : MonoBehaviour
     {
         if (index > choices.Length)
             return;
+        source.Rejected = false;
         source.Archive = null;
         if (release.options.Count > choices.Length + 1)
             release.options.RemoveAt(choices.Length + 1);

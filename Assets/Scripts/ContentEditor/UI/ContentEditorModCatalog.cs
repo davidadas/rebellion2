@@ -151,6 +151,13 @@ internal sealed class ContentEditorModEntry
 internal static class ContentEditorModCatalog
 {
     /// <summary>
+    /// Normalizes case and the separators used in distribution names.
+    /// </summary>
+    /// <param name="name">The native identifier or package name.</param>
+    /// <returns>The name used for catalog suggestions only.</returns>
+    internal static string MatchKey(string name) => name.Replace('_', '-').ToUpperInvariant();
+
+    /// <summary>
     /// Uses the newest installed release for update checks, falling back to local projects
     /// only when no installed release exists.
     /// </summary>

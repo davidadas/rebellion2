@@ -425,15 +425,18 @@ namespace Rebellion.Tests.Content.Packages
         {
             var first = CacheChildArchive(CreateArchive("First"), "First");
             var second = CreateArchive("Second");
+            var one = new ModPackageStore.ReleaseRequest(
+                first,
+                first.Latest,
+                new ContentPackDependency { ID = "First", Version = "1.0.0" }
+            );
+            var two = new ModPackageStore.ReleaseRequest(
+                second,
+                new ContentPackDependency { ID = "Second", Version = "1.0.0" }
+            );
             await store.InstallReleasesAsync(
-                new[] { (first, first.Latest), (first, first.Latest) },
+                new[] { one, one, two, two },
                 new[] { first },
-                new[] { second, second },
-                new[]
-                {
-                    new ContentPackDependency { ID = "First", Version = "1.0.0" },
-                    new ContentPackDependency { ID = "Second", Version = "1.0.0" },
-                },
                 Array.Empty<string>(),
                 null,
                 CancellationToken.None
@@ -444,23 +447,186 @@ namespace Rebellion.Tests.Content.Packages
             );
         }
 
+        [TestCase(false, false)]
+        [TestCase(true, false)]
+        [TestCase(false, true)]
+        [TestCase(true, true)]
+        public async Task InstallReleasesAsync_BundleCoversAnotherMatch_OmitsUnrelatedReleaseAsync(
+            bool bundleFirst,
+            bool missingDependency
+        )
+        {
+            string archive = CreateArchive("First");
+            using (var zip = ZipFile.Open(archive, ZipArchiveMode.Update))
+            {
+                zip.GetEntry("pack.xml").Delete();
+                foreach (var id in new[] { "First", "Second" })
+                {
+                    using var writer = new StreamWriter(zip.CreateEntry(id + "/pack.xml").Open());
+                    writer.Write(
+                        $"<ContentPack><ID>{id}</ID><DisplayName>{id}</DisplayName><Version>1.0.0</Version></ContentPack>"
+                    );
+                }
+            }
+            var bundle = CacheChildArchive(archive, "First");
+            var other = CacheChildArchive(CreateArchive("Second", nativeID: "Unrelated"), "Second");
+            if (missingDependency)
+                other.Latest.dependencies = new[] { "Fixture-Unrelated-1.0.0" };
+            var first = new ModPackageStore.ReleaseRequest(
+                bundle,
+                bundle.Latest,
+                new ContentPackDependency { ID = "First", Version = "1.0.0" }
+            );
+            var second = new ModPackageStore.ReleaseRequest(
+                other,
+                other.Latest,
+                new ContentPackDependency { ID = "Second", Version = "1.0.0" }
+            );
+            await store.InstallReleasesAsync(
+                bundleFirst ? new[] { first, second } : new[] { second, first },
+                new[] { bundle, other },
+                Array.Empty<string>(),
+                null,
+                CancellationToken.None
+            );
+
+            Assert.That(
+                store.GetInstalled().Select(item => item.Name),
+                Is.EqualTo(new[] { "First" })
+            );
+        }
+
+        [Test]
+        public async Task InstallReleasesAsync_SwappedMatches_RejectsBothSourcesAsync()
+        {
+            var first = CacheChildArchive(CreateArchive("First", nativeID: "Second"), "First");
+            var second = CacheChildArchive(CreateArchive("Second", nativeID: "First"), "Second");
+            var requests = new[]
+            {
+                new ModPackageStore.ReleaseRequest(
+                    first,
+                    first.Latest,
+                    new ContentPackDependency { ID = "First", Version = "1.0.0" }
+                ),
+                new ModPackageStore.ReleaseRequest(
+                    second,
+                    second.Latest,
+                    new ContentPackDependency { ID = "Second", Version = "1.0.0" }
+                ),
+            };
+            var failure = await ExpectFailureAsync<ModPackageStore.RejectedSources>(() =>
+                store.InstallReleasesAsync(
+                    requests,
+                    new[] { first, second },
+                    Array.Empty<string>(),
+                    null,
+                    CancellationToken.None
+                )
+            );
+
+            Assert.That(failure.Requests, Is.EquivalentTo(requests));
+        }
+
+        [Test]
+        public async Task InstallReleasesAsync_MultipleExactArchives_ResolvesDependencyWithinBatchAsync()
+        {
+            var parent = CreateArchive("Parent");
+            SetArchiveDependencies(parent, "Fixture-Child-1.0.0");
+            var child = CreateArchive("Child");
+            await store.InstallReleasesAsync(
+                new[]
+                {
+                    new ModPackageStore.ReleaseRequest(parent, null, "Fixture-Parent-1.0.0"),
+                    new ModPackageStore.ReleaseRequest(child, null, "Fixture-Child-1.0.0"),
+                },
+                Array.Empty<ThunderstorePackage>(),
+                Array.Empty<string>(),
+                null,
+                CancellationToken.None
+            );
+
+            Assert.That(
+                store.GetInstalled().Select(item => item.ReleaseID),
+                Is.EquivalentTo(new[] { "Fixture-Parent-1.0.0", "Fixture-Child-1.0.0" })
+            );
+        }
+
+        [Test]
+        public async Task InstallLocalAsync_MissingAcrossDependencyBranches_ReportsEveryMissingReleaseOnceAsync()
+        {
+            var child = CacheChildArchive(
+                CreateArchive("Child"),
+                "Child",
+                "Fixture-Deep-1.0.0",
+                "Fixture-Shared-1.0.0"
+            );
+            child.Latest.download_url = "https://thunderstore.io/fixture.zip";
+            File.WriteAllText(store.Catalog.CachePath, "[" + JsonUtility.ToJson(child) + "]");
+            var root = CreateArchive("Root");
+            SetArchiveDependencies(
+                root,
+                "Fixture-Shared-1.0.0",
+                "Fixture-Child-1.0.0",
+                "Fixture-Other-2.0.0"
+            );
+            var error = await ExpectFailureAsync<ModPackageStore.DependencyUnavailable>(() =>
+                store.InstallLocalAsync(root, Array.Empty<string>(), null, CancellationToken.None)
+            );
+
+            Assert.That(
+                error.References,
+                Is.EquivalentTo(
+                    new[] { "Fixture-Deep-1.0.0", "Fixture-Shared-1.0.0", "Fixture-Other-2.0.0" }
+                )
+            );
+        }
+
+        [Test]
+        public void GetRequiredPackages_MissingInstalledDependencies_ReportsEveryReleaseOnce()
+        {
+            var child = new InstalledModPackage
+            {
+                PackageID = "Team-Child",
+                Version = "1.0.0",
+                Dependencies = new[] { "Team-Missing-1.0.0", "Team-Shared-1.0.0" },
+            };
+            var root = new InstalledModPackage
+            {
+                PackageID = "Team-Root",
+                Version = "1.0.0",
+                Dependencies = new[] { "Team-Shared-1.0.0", child.ReleaseID },
+            };
+            var error = Assert.Throws<ModPackageStore.DependencyUnavailable>(() =>
+                store.GetRequiredPackages(root, new[] { root, child })
+            );
+
+            Assert.That(
+                error.References,
+                Is.EquivalentTo(new[] { "Team-Missing-1.0.0", "Team-Shared-1.0.0" })
+            );
+        }
+
         [Test]
         public async Task InstallReleasesAsync_WrongNativeVersion_LeavesWholeBatchUninstalledAsync()
         {
             var first = CacheChildArchive(CreateArchive("First"), "First");
             var second = CreateArchive("Second");
-            var targets = new[] { (first, first.Latest) };
-            var required = new[]
+            var targets = new[]
             {
-                new ContentPackDependency { ID = "First", Version = "1.0.0" },
-                new ContentPackDependency { ID = "Second", Version = "2.0.0" },
+                new ModPackageStore.ReleaseRequest(
+                    first,
+                    first.Latest,
+                    new ContentPackDependency { ID = "First", Version = "1.0.0" }
+                ),
+                new ModPackageStore.ReleaseRequest(
+                    second,
+                    new ContentPackDependency { ID = "Second", Version = "2.0.0" }
+                ),
             };
-            await ExpectFailureAsync<InvalidDataException>(() =>
+            await ExpectFailureAsync<ModPackageStore.RejectedSources>(() =>
                 store.InstallReleasesAsync(
                     targets,
                     new[] { first },
-                    new[] { second },
-                    required,
                     Array.Empty<string>(),
                     null,
                     CancellationToken.None

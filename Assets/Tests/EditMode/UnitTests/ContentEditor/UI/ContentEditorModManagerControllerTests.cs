@@ -1808,11 +1808,121 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [UnityTest]
+        public IEnumerator RecoverMissingPack_StaleVersion_RefreshesOnceForTheEntireReview()
+        {
+            string root = Path.Combine(folder, "stale", "Content");
+            TestPackFixture.Install(root);
+            ScriptedClient client = new();
+            var store = new ModPackageStore(root, client);
+            var old = CacheNativePack(store, "First", "First", "1.0.0");
+            var current = CacheNativePack(store, "First", "First", "2.0.0");
+            var second = CacheNativePack(store, "Second", "Second", "1.0.0");
+            WriteCatalog(store, old, second);
+            client.Packages = new[] { current, second };
+            yield return OpenCachedBrowse(root, store, cacheRelease: false);
+            int before = client.CatalogRequests;
+            controller.RecoverMissingPack(MissingPair("2.0.0"));
+            while (controller.IsBusy)
+                yield return null;
+
+            Assert.That(client.CatalogRequests - before, Is.EqualTo(1));
+            Assert.That(
+                RecoveryAction().GetComponentInChildren<TMP_Text>().text,
+                Is.EqualTo("Download and continue")
+            );
+        }
+
+        [UnityTest]
+        public IEnumerator RecoverMissingPack_WrongMatch_ReopensOnlyRejectedRow()
+        {
+            string root = Path.Combine(folder, "retry", "Content");
+            TestPackFixture.Install(root);
+            var store = new ModPackageStore(root, new ScriptedClient { FailCatalog = true });
+            var first = CacheNativePack(store, "First", "Unrelated", "1.0.0");
+            var second = CacheNativePack(store, "Second", "Second", "1.0.0");
+            WriteCatalog(store, first, second);
+            yield return OpenCachedBrowse(root, store, cacheRelease: false);
+            controller.RecoverMissingPack(MissingPair("1.0.0"));
+            while (controller.IsBusy)
+                yield return null;
+            RecoveryAction().onClick.Invoke();
+            while (controller.IsBusy)
+                yield return null;
+
+            var rows = view
+                .ModManager.PackRecovery.GetComponentsInChildren<TMP_Text>()
+                .Where(label => label.name == "Pack")
+                .Select(label => label.text);
+            Assert.That(rows, Is.EqualTo(new[] { "First  1.0.0" }));
+            Assert.That(RecoveryAction().interactable, Is.False);
+        }
+
+        [UnityTest]
+        public IEnumerator Install_TwoMissingDistributionReleases_ImportsBothAndResumesOnce()
+        {
+            string root = Path.Combine(folder, "group", "Content");
+            TestPackFixture.Install(root);
+            var client = new ScriptedClient();
+            var store = new ModPackageStore(root, client);
+            var parent = CacheNativePack(store, "Parent", "Parent", "1.0.0");
+            parent.Latest.dependencies = new[] { "Fixture-First-1.0.0", "Fixture-Second-1.0.0" };
+            client.Packages = new[] { parent };
+            WriteCatalog(store, parent);
+            var archives = new Queue<string>();
+            foreach (string id in new[] { "First", "Second" })
+            {
+                var item = CacheNativePack(store, id, id, "1.0.0");
+                var zip = Path.Combine(folder, id + ".zip");
+                File.Move(GetCachedArchivePath(store, item.full_name, "1.0.0"), zip);
+                archives.Enqueue(zip);
+            }
+            controller = new ContentEditorModManagerController(
+                view.ModManager,
+                root,
+                () => Array.Empty<string>(),
+                view.ShowPackageAction,
+                () => { },
+                store,
+                view.ShowMissingPack,
+                selectArchive: () => Task.FromResult(archives.Dequeue())
+            );
+            controller.Show(false, refresh: false);
+            controller.Cancel();
+            while (controller.IsBusy)
+                yield return null;
+            view.ModManager.SelectPackage(parent.full_name);
+            view.ModManager.GetComponentsInChildren<Button>()
+                .Single(b => b.name == "installButton")
+                .onClick.Invoke();
+            while (controller.IsBusy)
+                yield return null;
+            RecoveryAction().onClick.Invoke();
+            var buttons = view
+                .ModManager.PackRecovery.GetComponentsInChildren<Button>()
+                .Where(b => b.name == "Archive")
+                .ToArray();
+            Assert.That(buttons, Has.Length.EqualTo(2));
+            foreach (var button in buttons)
+                button.onClick.Invoke();
+            RecoveryAction().onClick.Invoke();
+            RecoveryAction().onClick.Invoke();
+            while (controller.IsBusy)
+                yield return null;
+
+            Assert.That(
+                store.GetInstalled().Select(item => item.ReleaseID),
+                Is.EquivalentTo(
+                    new[] { "Fixture-First-1.0.0", "Fixture-Second-1.0.0", "Fixture-Parent-1.0.0" }
+                )
+            );
+        }
+
+        [UnityTest]
         public IEnumerator RecoverMissingPack_PartialRepair_KeepsOnlyUnresolvedPackForReview()
         {
             string root = Path.Combine(folder, "partial", "Content");
             TestPackFixture.Install(root);
-            var store = new ModPackageStore(root, new ThunderstoreClient());
+            var store = new ModPackageStore(root, new ScriptedClient { FailCatalog = true });
             var first = CacheNativePack(store, "First", "First", "1.0.0");
             var second = CacheNativePack(
                 store,
@@ -1873,7 +1983,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         {
             string root = Path.Combine(folder, "chain", "Content");
             TestPackFixture.Install(root);
-            var store = new ModPackageStore(root, new ThunderstoreClient());
+            var store = new ModPackageStore(root, new ScriptedClient { FailCatalog = true });
             var releases = new List<ThunderstorePackage>();
             var parents = new List<ContentPackDependency>();
             for (int i = 0; i < 50; i++)
@@ -1932,7 +2042,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         {
             string root = Path.Combine(folder, "independent-versions", "Content");
             TestPackFixture.Install(root);
-            ModPackageStore store = new(root, new ThunderstoreClient());
+            ModPackageStore store = new(root, new ScriptedClient { FailCatalog = true });
             ThunderstorePackage older = CacheNativePack(
                 store,
                 "Example",
@@ -1990,7 +2100,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         {
             string root = Path.Combine(folder, "native-name", "Content");
             TestPackFixture.Install(root);
-            ModPackageStore store = new(root, new ThunderstoreClient());
+            ModPackageStore store = new(root, new ScriptedClient { FailCatalog = true });
             ThunderstorePackage listing = CacheNativePack(
                 store,
                 "25th_Anniversary",
@@ -2026,7 +2136,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         {
             string root = Path.Combine(folder, "recover-recorded", "Content");
             TestPackFixture.Install(root);
-            ModPackageStore store = new(root, new ThunderstoreClient());
+            ModPackageStore store = new(root, new ScriptedClient { FailCatalog = true });
             yield return OpenCachedBrowse(root, store);
             ThunderstorePackage listing = store.Catalog.Read().Single();
             Task install = store.InstallAsync(
@@ -2081,7 +2191,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         {
             string root = Path.Combine(folder, "recover-older", "Content");
             TestPackFixture.Install(root);
-            ModPackageStore store = new(root, new ThunderstoreClient());
+            ModPackageStore store = new(root, new ScriptedClient { FailCatalog = true });
             CacheDuplicateRelease(store);
             ThunderstorePackage listing = ThunderstoreClient
                 .ParseCatalog(File.ReadAllText(store.Catalog.CachePath))
@@ -2123,7 +2233,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         {
             string root = Path.Combine(folder, "recover-wrong", "Content");
             TestPackFixture.Install(root);
-            ModPackageStore store = new(root, new ThunderstoreClient());
+            ModPackageStore store = new(root, new ScriptedClient { FailCatalog = true });
             yield return OpenCachedBrowse(root, store);
             bool resumed = false;
 
@@ -2151,7 +2261,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         {
             string root = Path.Combine(folder, "recover-cancel", "Content");
             TestPackFixture.Install(root);
-            ModPackageStore store = new(root, new ThunderstoreClient());
+            ModPackageStore store = new(root, new ScriptedClient { FailCatalog = true });
             yield return OpenCachedBrowse(root, store);
             bool resumed = false;
 
@@ -2179,7 +2289,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         {
             string root = Path.Combine(folder, "recover-download-cancel", "Content");
             TestPackFixture.Install(root);
-            ModPackageStore store = new(root, new ThunderstoreClient());
+            ModPackageStore store = new(root, new ScriptedClient { FailCatalog = true });
             yield return OpenCachedBrowse(root, store);
             bool resumed = false;
 
@@ -2976,6 +3086,46 @@ namespace Rebellion.Tests.ContentEditor.UI
                 progress?.Invoke(1);
             }
         }
+
+        /// <summary>
+        /// Writes the fixture catalog before the browser reads it.
+        /// </summary>
+        /// <param name="store">The isolated package store.</param>
+        /// <param name="listings">Cached packages.</param>
+        private static void WriteCatalog(
+            ModPackageStore store,
+            params ThunderstorePackage[] listings
+        ) =>
+            File.WriteAllText(
+                store.Catalog.CachePath,
+                "[" + string.Join(",", listings.Select(UnityEngine.JsonUtility.ToJson)) + "]"
+            );
+
+        /// <summary>
+        /// Returns the active recovery action.
+        /// </summary>
+        /// <returns>The primary button.</returns>
+        private Button RecoveryAction() =>
+            view
+                .ModManager.PackRecovery.GetComponentsInChildren<Button>()
+                .Single(b => b.name == "Install");
+
+        /// <summary>
+        /// Describes the two missing fixture packs.
+        /// </summary>
+        /// <param name="version">Required version of the first pack.</param>
+        /// <returns>The missing release identities.</returns>
+        private static ContentPackNotFoundException MissingPair(string version) =>
+            new(
+                "First",
+                version,
+                "Fixture",
+                new[]
+                {
+                    new ContentPackDependency { ID = "First", Version = version },
+                    new ContentPackDependency { ID = "Second", Version = "1.0.0" },
+                }
+            );
 
         /// <summary>
         /// Caches a community release whose native identity and inheritance can differ from its listing.

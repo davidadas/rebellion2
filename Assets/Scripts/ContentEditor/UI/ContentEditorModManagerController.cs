@@ -149,6 +149,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
         );
         recovery.InstallRequested += InstallRelease;
         recovery.ReviewRequested += ReviewPacks;
+        recovery.PackageReviewRequested += ReviewPackages;
         recovery.ImportRequested += ChooseArchive;
         recovery.ConflictRemovalRequested += ConfirmConflictRemoval;
         recovery.DependencyConflictRequested += ShowDependencyConflict;
@@ -848,6 +849,30 @@ internal sealed class ContentEditorModManagerController : IDisposable
     }
 
     /// <summary>
+    /// Reviews missing distribution references together, preserving their exact release identities.
+    /// </summary>
+    /// <param name="references">Missing package releases across all dependency branches.</param>
+    /// <param name="listings">The current catalog snapshot.</param>
+    /// <param name="continued">The operation to resume after repair.</param>
+    private void ReviewPackages(
+        IReadOnlyList<string> references,
+        ThunderstorePackage[] listings,
+        Action continued
+    )
+    {
+        catalog = listings;
+        ReviewSources(
+            references
+                .Select(reference => new ContentEditorPackRecoveryView.Source
+                {
+                    PackageReference = reference,
+                })
+                .ToArray(),
+            continued
+        );
+    }
+
+    /// <summary>
     /// Keeps unresolved sources in the same review until the original request can resume.
     /// </summary>
     /// <param name="sources">The author’s pending source choices.</param>
@@ -887,43 +912,67 @@ internal sealed class ContentEditorModManagerController : IDisposable
         if (disposed || IsBusy)
             return;
         recovery.Clear();
-        var targets = selected
-            .Where(s => s.Release != null)
-            .Select(s => (s.Package, s.Release))
+        var requests = selected
+            .Select(s =>
+                s.Archive != null
+                    ? new ModPackageStore.ReleaseRequest(s.Archive, s.Required, s.PackageReference)
+                    : new ModPackageStore.ReleaseRequest(s.Package, s.Release, s.Required)
+            )
             .ToArray();
-        var archives = selected.Where(s => s.Archive != null).Select(s => s.Archive).ToArray();
-        var requirements = selected.Select(s => s.Required).ToArray();
         recovery.Run(
-            token =>
-                InstallWithCatalogRefreshAsync(
-                    next =>
-                        store.InstallReleasesAsync(
-                            targets,
-                            catalog,
-                            archives,
-                            requirements,
-                            protectedIDs(),
-                            Progress,
-                            next
-                        ),
-                    token
-                ),
+            async token =>
+            {
+                try
+                {
+                    await InstallWithCatalogRefreshAsync(
+                        next =>
+                            store.InstallReleasesAsync(
+                                requests,
+                                catalog,
+                                protectedIDs(),
+                                Progress,
+                                next
+                            ),
+                        token
+                    );
+                }
+                catch (ModPackageStore.RejectedSources rejection)
+                {
+                    foreach (var rejected in rejection.Requests)
+                        selected[Array.IndexOf(requests, rejected)].Reject();
+                    throw;
+                }
+            },
             succeeded: () =>
             {
-                var installed = ContentPackLoader
-                    .DiscoverPackReleases(contentRoot, sources.Select(s => s.Required))
-                    .Select(pack => (pack.ID, pack.Version))
-                    .ToHashSet();
-                var remaining = sources
-                    .Where(s => !installed.Contains((s.Required.ID, s.Required.Version)))
-                    .ToArray();
+                ContentEditorPackRecoveryView.Source[] remaining;
+                if (sources[0].PackageReference != null)
+                {
+                    var available = store
+                        .GetInstalled()
+                        .Select(p => p.ReleaseID)
+                        .ToHashSet(StringComparer.Ordinal);
+                    remaining = sources
+                        .Where(s => !available.Contains(s.PackageReference))
+                        .ToArray();
+                }
+                else
+                {
+                    var installed = ContentPackLoader
+                        .DiscoverPackReleases(contentRoot, sources.Select(s => s.Required))
+                        .Select(pack => (pack.ID, pack.Version))
+                        .ToHashSet();
+                    remaining = sources
+                        .Where(s => !installed.Contains((s.Required.ID, s.Required.Version)))
+                        .ToArray();
+                }
                 if (remaining.Length > 0)
                     ReviewSources(remaining, continued);
                 else
                     continued?.Invoke();
             },
             retry: () => ReviewSources(sources, continued),
-            refreshAfterSuccess: () => RefreshAfterInstallation("Selected game packs installed.")
+            refreshAfterSuccess: () => RefreshAfterInstallation("Selected dependencies installed.")
         );
     }
 
@@ -1058,10 +1107,18 @@ internal sealed class ContentEditorModManagerController : IDisposable
         {
             await install(token);
         }
-        catch (ModPackageStore.DependencyUnavailable)
+        catch (ModPackageStore.DependencyUnavailable missing)
         {
             Progress("Checking dependency downloads", 0);
-            await store.Catalog.RefreshAsync(token);
+            try
+            {
+                await store.Catalog.RefreshAsync(token);
+            }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                Rebellion.Util.Logging.GameLogger.Warning(error.Message);
+                throw missing;
+            }
             catalog = store.GetAvailablePackages().ToArray();
             await install(token);
         }
@@ -1934,6 +1991,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
         recovery.Clear();
         recovery.InstallRequested -= InstallRelease;
         recovery.ReviewRequested -= ReviewPacks;
+        recovery.PackageReviewRequested -= ReviewPackages;
         if (view != null && view.PackRecovery != null)
             view.PackRecovery.Hide();
         recovery.ImportRequested -= ChooseArchive;

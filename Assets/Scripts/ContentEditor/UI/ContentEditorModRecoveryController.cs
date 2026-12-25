@@ -47,6 +47,11 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
         ThunderstorePackage[],
         Action
     > ReviewRequested;
+    internal event Action<
+        IReadOnlyList<string>,
+        ThunderstorePackage[],
+        Action
+    > PackageReviewRequested;
     internal event Action<ModPackageStore.InstallationConflict, Action> ConflictRemovalRequested;
     internal event Action<ModPackageStore.DependencyConflict> DependencyConflictRequested;
 
@@ -138,9 +143,24 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
             {
                 ReportProgress("Finding required packs", 0);
                 catalog = store.GetAvailablePackages().ToArray();
+                bool includeAdult = view.Filters.Read().ShowNsfw;
+                var available = catalog
+                    .Where(item => !item.has_nsfw_content || includeAdult)
+                    .SelectMany(item =>
+                        item.versions.Select(version =>
+                            (ContentEditorModCatalog.MatchKey(item.name), version.version_number)
+                        )
+                    )
+                    .ToHashSet();
                 if (
                     missing.MissingPacks.Any(pack =>
-                        FindRecoveryCandidates(pack.ID, out _).Count == 0
+                        (
+                            string.IsNullOrEmpty(pack.Version)
+                                ? FindRecoveryCandidates(pack.ID, out _).Count == 0
+                                : !available.Contains(
+                                    (ContentEditorModCatalog.MatchKey(pack.ID), pack.Version)
+                                )
+                        )
                         && store.FindPackSources(pack.ID, pack.Version).Count == 0
                     )
                 )
@@ -414,13 +434,18 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
         Action continued
     )
     {
-        (ThunderstorePackage Package, ThunderstorePackageVersion Version) match = default;
         Run(
             async token =>
             {
                 catalog = store.GetAvailablePackages().ToArray();
-                match = ContentEditorModCatalog.FindPackageRelease(catalog, missing.Reference);
-                if (match.Package != null)
+                var available = catalog
+                    .SelectMany(package =>
+                        package.versions.Select(version =>
+                            package.full_name + "-" + version.version_number
+                        )
+                    )
+                    .ToHashSet(StringComparer.Ordinal);
+                if (missing.References.All(available.Contains))
                     return;
 
                 try
@@ -433,12 +458,16 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
                     GameLogger.Warning(exception.ToString());
                     return;
                 }
-
-                match = ContentEditorModCatalog.FindPackageRelease(catalog, missing.Reference);
             },
             false,
             succeeded: () =>
             {
+                if (missing.References.Count > 1)
+                {
+                    PackageReviewRequested?.Invoke(missing.References, catalog, continued);
+                    return;
+                }
+                var match = ContentEditorModCatalog.FindPackageRelease(catalog, missing.Reference);
                 if (match.Package != null)
                     recoveryDialog(
                         missing.Message,
@@ -696,7 +725,9 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
         else if (failure != null && !disposed && installConflict == null)
         {
             Clear();
-            if (ContentPackNotFoundException.FromException(failure) is { } missing)
+            if (failure is ModPackageStore.RejectedSources && retry != null)
+                retry();
+            else if (ContentPackNotFoundException.FromException(failure) is { } missing)
                 RecoverMissingPack(missing, retry);
             else if (failure is ModPackageStore.DependencyUnavailable unavailable)
                 RecoverMissingPackage(unavailable, retry);

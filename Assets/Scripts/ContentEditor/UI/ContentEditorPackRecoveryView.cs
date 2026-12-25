@@ -58,11 +58,25 @@ public sealed class ContentEditorPackRecoveryView : MonoBehaviour, ICancelable
     internal sealed class Source
     {
         internal ContentPackDependency Required;
+        internal string PackageReference;
+        internal bool Rejected;
+        internal string Label => PackageReference ?? $"{Required.ID}  {Required.Version}";
         internal ThunderstorePackage Package;
         internal ThunderstorePackageVersion Release;
         internal string Archive;
         internal (ThunderstorePackage Package, ThunderstorePackageVersion Release)[] Matches;
         internal bool Selected => Release != null || Archive != null;
+
+        /// <summary>
+        /// Keeps an invalid match out of automatic selection until the user chooses another source.
+        /// </summary>
+        internal void Reject()
+        {
+            Rejected = true;
+            Package = null;
+            Release = null;
+            Archive = null;
+        }
     }
 
     /// <summary>
@@ -109,13 +123,27 @@ public sealed class ContentEditorPackRecoveryView : MonoBehaviour, ICancelable
             .OrderBy(p => p.full_name, StringComparer.OrdinalIgnoreCase)
             .SelectMany(p => p.versions.Select(v => (Package: p, Release: v)))
             .ToArray();
-        var matches = options.ToLookup(o => (MatchKey(o.Package.name), o.Release.version_number));
+        var matches = options.ToLookup(o =>
+            (ContentEditorModCatalog.MatchKey(o.Package.name), o.Release.version_number)
+        );
         var releases = options.ToDictionary(o => (o.Package.full_name, o.Release.version_number));
+        var exact = options.ToLookup(
+            o => o.Package.full_name + "-" + o.Release.version_number,
+            StringComparer.Ordinal
+        );
         foreach (Source source in sources)
         {
-            source.Matches = matches[(MatchKey(source.Required.ID), source.Required.Version)]
-                .ToArray();
-            if (source.Archive != null)
+            source.Matches =
+                source.PackageReference != null
+                    ? exact[source.PackageReference].ToArray()
+                    : matches[
+                        (
+                            ContentEditorModCatalog.MatchKey(source.Required.ID),
+                            source.Required.Version
+                        )
+                    ]
+                        .ToArray();
+            if (source.Archive != null || source.Rejected)
                 continue;
             if (source.Release != null)
             {
@@ -130,15 +158,11 @@ public sealed class ContentEditorPackRecoveryView : MonoBehaviour, ICancelable
         }
         gameObject.SetActive(true);
         transform.SetAsLastSibling();
-        Summary(false);
+        if (sources.Any(source => source.Rejected))
+            Resolve();
+        else
+            Summary(false);
     }
-
-    /// <summary>
-    /// Normalizes case and the separators used in distribution names.
-    /// </summary>
-    /// <param name="name">The native identifier or package name.</param>
-    /// <returns>The name used for catalog suggestions only.</returns>
-    private static string MatchKey(string name) => name.Replace('_', '-').ToUpperInvariant();
 
     /// <summary>
     /// Presents the counts and optionally shows the chosen sources for inspection.
@@ -150,21 +174,24 @@ public sealed class ContentEditorPackRecoveryView : MonoBehaviour, ICancelable
         var selected = sources.Where(s => s.Selected).ToArray();
         int missing = sources.Length - selected.Length;
         int local = selected.Count(s => s.Archive != null);
+        bool distribution = sources[0].PackageReference != null;
+        string noun = distribution ? "package" : "pack";
+        string unit = distribution ? "package" : "game pack";
         heading.text =
-            sources.Length == 1 ? "1 missing game pack" : $"{sources.Length} missing game packs";
+            sources.Length == 1 ? $"1 missing {unit}" : $"{sources.Length} missing {unit}s";
         ready.gameObject.SetActive(selected.Length > 0);
         ready.GetComponentInChildren<TMP_Text>(true).text =
             local == 0
                 ? $"{selected.Length} ready to download"
                 : $"{selected.Length} ready to install";
-        disclosure.text = expanded ? "Hide packs  >" : "View packs  >";
+        disclosure.text = expanded ? $"Hide {noun}s  >" : $"View {noun}s  >";
         attention.gameObject.SetActive(missing > 0);
         attention.GetComponentInChildren<TMP_Text>(true).text =
             missing == 1 ? "1 needs your attention" : $"{missing} need your attention";
         status.text =
-            missing == 0
-                ? "The editor will verify every pack before installing it."
-                : "Choose a release or a local ZIP for each unresolved pack.";
+            missing == 0 ? $"The editor will verify every {noun} before installing it."
+            : distribution ? "Choose a ZIP for each unavailable package release."
+            : "Choose a release or a local ZIP for each unresolved pack.";
         cancel.GetComponentInChildren<TMP_Text>().text = "Cancel";
         partial.gameObject.SetActive(false);
         install.interactable = true;
@@ -174,8 +201,8 @@ public sealed class ContentEditorPackRecoveryView : MonoBehaviour, ICancelable
                     ? "Download and continue"
                     : "Install and continue"
                 : missing == 1
-                    ? "Resolve 1 pack"
-                    : $"Resolve {missing} packs";
+                    ? $"Resolve 1 {noun}"
+                    : $"Resolve {missing} {noun}s";
         int y = selected.Length > 0 ? 134 : 76;
         y += RenderList(expanded ? selected : Array.Empty<Source>(), y);
         UILayout.SetSourceRect((RectTransform)attention.transform, 28, y, 564, 56);
@@ -195,7 +222,9 @@ public sealed class ContentEditorPackRecoveryView : MonoBehaviour, ICancelable
     {
         editing = items;
         heading.text =
-            items.Length == 1 ? "Choose a source" : $"Choose sources for {items.Length} packs";
+            items.Length == 1
+                ? "Choose a source"
+                : $"Choose sources for {items.Length} {(items[0].PackageReference == null ? "packs" : "packages")}";
         ready.gameObject.SetActive(false);
         attention.gameObject.SetActive(false);
         cancel.GetComponentInChildren<TMP_Text>().text = "Back";
@@ -231,7 +260,12 @@ public sealed class ContentEditorPackRecoveryView : MonoBehaviour, ICancelable
                 if (editing == null)
                     row.ShowRelease(source, () => Edit(new[] { source }));
                 else
-                    row.Render(source, options, RefreshSelection, PickArchive);
+                    row.Render(
+                        source,
+                        source.PackageReference == null ? options : source.Matches,
+                        RefreshSelection,
+                        PickArchive
+                    );
             }
         );
         return height;
@@ -275,7 +309,9 @@ public sealed class ContentEditorPackRecoveryView : MonoBehaviour, ICancelable
     {
         int count = sources.Count(s => s.Selected);
         install.interactable = editing.All(s => s.Selected);
-        partial.gameObject.SetActive(count > 0 && count < sources.Length);
+        partial.gameObject.SetActive(
+            sources[0].PackageReference == null && count > 0 && count < sources.Length
+        );
         partial.GetComponentInChildren<TMP_Text>(true).text = $"Install {count} selected";
     }
 
