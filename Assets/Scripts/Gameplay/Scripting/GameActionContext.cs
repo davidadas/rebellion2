@@ -14,7 +14,8 @@ namespace Rebellion.Gameplay.Scripting
     public sealed class GameActionContext
     {
         private Stack<Action> _preparationUndo;
-        private long? _arrivalRandomIndex;
+        private SystemRandomProvider _arrivalStream;
+        private int _sequenceDepth;
         private bool _hasCommittedEffects;
 
         public GameRoot Game { get; }
@@ -58,13 +59,37 @@ namespace Rebellion.Gameplay.Scripting
                 (_preparationUndo ??= new Stack<Action>()).Push(undo);
         }
 
+        internal void EnterSequence() => _sequenceDepth++;
+
+        internal void ExitSequence()
+        {
+            if (--_sequenceDepth == 0)
+                FinishArrivals();
+        }
+
         /// <summary>
         /// Keep the shared stream reversible from the first provisional arrival.
         /// </summary>
         internal void BeginArrival()
         {
-            if (!_hasCommittedEffects && Random is SystemRandomProvider seeded)
-                _arrivalRandomIndex ??= seeded.CallCount;
+            if (
+                _sequenceDepth == 0
+                || _hasCommittedEffects
+                || _arrivalStream != null
+                || Random is not SystemRandomProvider seeded
+            )
+                return;
+            seeded.BeginCheckpoint();
+            _arrivalStream = seeded;
+        }
+
+        /// <summary>
+        /// Releases the checkpoint even if action interpretation exits with an exception.
+        /// </summary>
+        private void FinishArrivals()
+        {
+            _arrivalStream?.EndCheckpoint(rollback: RetryRequested);
+            _arrivalStream = null;
         }
 
         /// <summary>
@@ -74,7 +99,7 @@ namespace Rebellion.Gameplay.Scripting
         {
             _hasCommittedEffects = true;
             _preparationUndo = null;
-            _arrivalRandomIndex = null;
+            FinishArrivals();
         }
 
         /// <summary>
@@ -87,8 +112,7 @@ namespace Rebellion.Gameplay.Scripting
             {
                 while (_preparationUndo.TryPop(out Action undo))
                     undo();
-                if (_arrivalRandomIndex is long index && Random is SystemRandomProvider seeded)
-                    seeded.RestorePosition(index);
+                FinishArrivals();
             }
         }
 

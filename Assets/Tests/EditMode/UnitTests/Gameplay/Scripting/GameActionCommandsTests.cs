@@ -58,6 +58,34 @@ namespace Rebellion.Tests.Gameplay.Scripting
         }
 
         [Test]
+        public void Execute_NestedArrivalThenDuplicate_RollsBackWholeGroupAndAllowsRetry()
+        {
+            GameRoot game = BuildGame(out _, out _);
+            GameActionCommands commands = new(game, game.Random);
+            AddOfficerAction first = Arrival("first", "p1");
+            IfAction branch = new() { Actions = { first } };
+            long before = game.RandomIndex;
+            commands.Execute(new GameAction[] { branch, first }, null);
+            Assert.That(game.RegisteredOfficers, Is.Empty);
+            Assert.That(game.RandomIndex, Is.EqualTo(before));
+            commands.Execute(new[] { first }, null);
+            Assert.That(game.RegisteredOfficers.Single().InstanceID, Is.EqualTo("first"));
+            Assert.That(game.RandomIndex, Is.GreaterThan(before));
+        }
+
+        [Test]
+        public void Execute_StandaloneArrival_DoesNotLeaveCheckpointOpen()
+        {
+            GameRoot game = BuildGame(out _, out _);
+            Arrival("first", "p1").Execute(game);
+            new GameActionCommands(game, game.Random).Execute(
+                new[] { Arrival("second", "p1") },
+                null
+            );
+            Assert.That(game.RegisteredOfficers.Count, Is.EqualTo(2));
+        }
+
+        [Test]
         public void Execute_RejectedOfficerGroup_PreservesRosterAndRandomIndex()
         {
             GameRoot game = BuildGame(out _, out _);

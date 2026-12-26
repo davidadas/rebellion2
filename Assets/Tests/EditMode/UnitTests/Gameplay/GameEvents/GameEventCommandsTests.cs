@@ -46,6 +46,44 @@ namespace Rebellion.Tests.Gameplay.GameEvents
         }
 
         [Test]
+        public void ProcessScheduledEvents_DuplicateArrival_StopsBeforeRewardAndPreservesActivation()
+        {
+            _game.GetFactions().Add(new Faction { InstanceID = "owner" });
+            PlanetSector sector = new() { InstanceID = "sector" };
+            _game.AttachNode(sector, _game.Galaxy);
+            _game.AttachNode(new Planet { InstanceID = "p", OwnerInstanceID = "owner" }, sector);
+            GameEvent Arrival(string id) =>
+                new()
+                {
+                    InstanceID = id,
+                    MaximumActivations = 1,
+                    Schedule = new GameEventSchedule { At = new AtTick { Tick = 1 } },
+                    Actions =
+                    {
+                        new AddOfficerAction
+                        {
+                            PlanetInstanceID = "p",
+                            Officer = new Officer
+                            {
+                                InstanceID = "pilot",
+                                TypeID = "T",
+                                OwnerInstanceID = "owner",
+                            },
+                        },
+                    },
+                };
+            GameEvent second = Arrival("second");
+            second.Actions.Add(new SetEventVariableAction { Key = "reward", Operand = 1 });
+            _system.InstallDefinitions(new[] { Arrival("first"), second });
+            _game.CurrentTick = 1;
+            _system.ProcessScheduledEvents(_game.GetEventPool());
+            Assert.That(_game.RegisteredOfficers.Single().InstanceID, Is.EqualTo("pilot"));
+            Assert.That(_game.EventRuntime.GetState("first").ActivationCount, Is.EqualTo(1));
+            Assert.That(_game.EventRuntime.GetState("second").ActivationCount, Is.Zero);
+            Assert.That(_game.EventRuntime.GetVariable("reward"), Is.Zero);
+        }
+
+        [Test]
         public void InvalidArrivalOwner_FailsValidationAndCannotConsumeActivationOrGrantReward()
         {
             GameEvent arrival = new()

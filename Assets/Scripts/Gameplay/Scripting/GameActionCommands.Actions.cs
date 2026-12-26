@@ -2161,9 +2161,10 @@ namespace Rebellion.Gameplay.Scripting
                 || game.GetUnrecruitedOfficers()
                     .Any(candidate => candidate.InstanceID == template.InstanceID)
             )
-                throw new InvalidOperationException(
-                    $"Officer '{template.InstanceID}' already exists."
-                );
+            {
+                context.StopAfterRejectedTransfer();
+                return;
+            }
 
             Officer officer = (Officer)template.CreateCopy();
 

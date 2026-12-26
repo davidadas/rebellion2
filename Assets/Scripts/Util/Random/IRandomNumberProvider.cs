@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+
 namespace Rebellion.Util.Random
 {
     /// <summary>
@@ -28,7 +30,12 @@ namespace Rebellion.Util.Random
     /// </summary>
     public class SystemRandomProvider : IRandomNumberProvider
     {
-        private System.Random _rng;
+        private readonly System.Random _rng;
+
+        // Retain raw samples, since the retried action may request different bounds.
+        private List<int> _samples;
+        private int _cursor;
+        private bool _recording;
 
         /// <summary>
         /// Gets the seed actually used to initialize this stream, independently of mutable game settings.
@@ -50,19 +57,57 @@ namespace Rebellion.Util.Random
         public SystemRandomProvider(int seed, long advanceTo = 0)
         {
             Seed = seed;
-            RestorePosition(advanceTo);
-        }
-
-        /// <summary>
-        /// Restores the seeded stream in place so all services keep the same provider.
-        /// </summary>
-        /// <param name="advanceTo">Number of draws before the next sample.</param>
-        internal void RestorePosition(long advanceTo)
-        {
-            _rng = new System.Random(Seed);
+            _rng = new System.Random(seed);
             for (long i = 0; i < advanceTo; i++)
                 _rng.Next();
             CallCount = advanceTo;
+        }
+
+        /// <summary>
+        /// Starts a reversible sequence at the current logical stream position.
+        /// </summary>
+        internal void BeginCheckpoint()
+        {
+            if (_recording)
+                throw new System.InvalidOperationException(
+                    "A random checkpoint is already active."
+                );
+            _samples ??= new List<int>();
+            _samples.RemoveRange(0, _cursor);
+            _cursor = 0;
+            _recording = true;
+        }
+
+        /// <summary>
+        /// Replays only the provisional samples on rollback, preserving any unread suffix.
+        /// </summary>
+        /// <param name="rollback">Whether to undo the draws since the checkpoint.</param>
+        internal void EndCheckpoint(bool rollback)
+        {
+            if (!_recording)
+                throw new System.InvalidOperationException("No random checkpoint is active.");
+            _recording = false;
+            if (rollback)
+            {
+                CallCount -= _cursor;
+                _cursor = 0;
+            }
+            else if (_cursor == _samples.Count)
+            {
+                _samples.Clear();
+                _cursor = 0;
+            }
+        }
+
+        private int NextRawSample()
+        {
+            if (_cursor == _samples.Count)
+            {
+                if (!_recording)
+                    return _rng.Next();
+                _samples.Add(_rng.Next());
+            }
+            return _samples[_cursor++];
         }
 
         /// <summary>
@@ -72,7 +117,9 @@ namespace Rebellion.Util.Random
         public double NextDouble()
         {
             CallCount++;
-            return _rng.NextDouble();
+            if (!_recording && (_samples == null || _cursor == _samples.Count))
+                return _rng.NextDouble();
+            return NextRawSample() * (1.0 / int.MaxValue);
         }
 
         /// <summary>
@@ -83,9 +130,26 @@ namespace Rebellion.Util.Random
         /// <returns>A random integer within the requested range.</returns>
         public int NextInt(int min, int max)
         {
-            int value = _rng.Next(min, max);
-            CallCount += (long)max - min > int.MaxValue ? 2 : 1;
-            return value;
+            if (!_recording && (_samples == null || _cursor == _samples.Count))
+            {
+                int value = _rng.Next(min, max);
+                CallCount += (long)max - min > int.MaxValue ? 2 : 1;
+                return value;
+            }
+            if (min > max)
+                throw new System.ArgumentOutOfRangeException(nameof(min));
+
+            // Match seeded System.Random.Next, including its two-draw signed wide range.
+            long range = (long)max - min;
+            if (range <= int.MaxValue)
+                return min + (int)(NextDouble() * range);
+
+            int sample = NextRawSample();
+            if (NextRawSample() % 2 == 0)
+                sample = -sample;
+            CallCount += 2;
+            double fraction = ((double)sample + (int.MaxValue - 1)) / (2.0 * int.MaxValue - 1);
+            return (int)((long)(fraction * range) + min);
         }
     }
 }
