@@ -1878,6 +1878,14 @@ namespace Rebellion.Gameplay
             List<IMovable> waitingForTransport = null;
             arrivals.RemoveAll(movable =>
             {
+                // A saved journey may have lost its destination before observers were connected.
+                if (movable is Officer && movable.GetParent() is Planet { IsDestroyed: true } lost)
+                {
+                    DivertInboundOfficers(lost, results);
+                    if (movable.GetParent() == lost || movable.Movement?.IsComplete() != true)
+                        return true;
+                }
+
                 if (GetReceivingTransportMovement(movable, movable.GetParent()) == null)
                     return false;
                 (waitingForTransport ??= new()).Add(movable);
@@ -2017,6 +2025,7 @@ namespace Rebellion.Gameplay
                     IsFreePersonnel(movable)
                     && movable.GetParent() is not Mission
                     && movable.Movement?.ResolveEncounterOnArrival == true
+                    && movable.Movement.IsComplete()
                 )
                 .ToList();
             foreach (
@@ -2150,7 +2159,7 @@ namespace Rebellion.Gameplay
             if (participant is SpecialForces specialForces)
             {
                 if (!evaded)
-                    DestroyDetectedSpecialForces(specialForces, planet, results);
+                    DestroySpecialForces(specialForces, planet, results);
                 return;
             }
 
@@ -2213,17 +2222,18 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Removes detected special forces that fail to evade.
+        /// Removes special forces that failed to evade or have no return route.
         /// </summary>
         /// <param name="specialForces">The unit to remove.</param>
         /// <param name="planet">The planetary system where the unit was destroyed.</param>
         /// <param name="results">The collection receiving the destruction result.</param>
-        private void DestroyDetectedSpecialForces(
+        private void DestroySpecialForces(
             SpecialForces specialForces,
             Planet planet,
             ICollection<GameResult> results
         )
         {
+            string sourceEventInstanceID = specialForces.Movement?.SourceEventInstanceID;
             specialForces.Movement = null;
             _game.DeleteNode(specialForces);
             results.Add(
@@ -2231,6 +2241,7 @@ namespace Rebellion.Gameplay
                 {
                     DestroyedObject = specialForces,
                     Context = planet,
+                    SourceEventInstanceID = sourceEventInstanceID,
                     Reason = UnitDestructionReason.Detection,
                     Tick = _game.CurrentTick,
                 }
@@ -3832,13 +3843,16 @@ namespace Rebellion.Gameplay
         /// <param name="officer">The relocated officer.</param>
         /// <param name="previousCommandTarget">The command associated with the resignation.</param>
         /// <param name="results">The movement results receiving the resignation.</param>
-        private void ResignRelocatedOfficer(
+        internal void ResignRelocatedOfficer(
             Officer officer,
             ISceneNode previousCommandTarget,
             ICollection<GameResult> results
         )
         {
             OfficerRank previousRank = officer.CurrentRank;
+            if (previousRank == OfficerRank.None)
+                return;
+
             officer.CurrentRank = OfficerRank.None;
             results.Add(
                 new CommandKindChangedResult

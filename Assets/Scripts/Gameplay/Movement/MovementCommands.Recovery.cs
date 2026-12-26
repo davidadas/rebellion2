@@ -107,22 +107,9 @@ namespace Rebellion.Gameplay
                     CaptureStrandedOfficer(officer, origin, captor, results, applyInjury);
                 if (!officer.IsCaptured || officer.CaptorInstanceID != captor.InstanceID)
                     continue;
-                if (
-                    !origin.IsDestroyed
-                    && origin.OwnerInstanceID == captor.InstanceID
-                    && origin.CanAcceptChild(officer)
-                )
+                destination ??= FindCustodyDestination(officer, captor, origin, planets);
+                if (destination == origin)
                     continue;
-
-                destination ??=
-                    MovementQueries.FindRecoveryShip(origin, captor.InstanceID)
-                    ?? _queries.FindRemoteOfficerRecovery(
-                        captor.InstanceID,
-                        origin,
-                        planets ?? GetReturnSystems(captor),
-                        officer
-                    )
-                    ?? _game.GetOrCreatePrison(captor);
                 if (destination is OffMapLocation)
                 {
                     StartOffMapMove(new[] { officer }, origin, destination, null, results);
@@ -135,20 +122,228 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Finds systems that can receive returning personnel using the faction's registered units.
+        /// Registers a retained child beneath a live destination.
         /// </summary>
-        /// <param name="faction">The faction receiving the officer.</param>
-        /// <returns>Owned worlds and systems hosting friendly fleets.</returns>
-        private static IEnumerable<Planet> GetReturnSystems(Faction faction) =>
-            faction
-                .GetOwnedUnitsByType<Planet>()
-                .Concat(
-                    faction
-                        .GetOwnedUnitsByType<Fleet>()
-                        .Select(fleet => fleet.GetParentOfType<Planet>())
+        /// <param name="occupant">The retained scene node.</param>
+        /// <param name="destination">The receiving container.</param>
+        internal void RestoreOccupant(ISceneNode occupant, ContainerNode destination)
+        {
+            _game.DetachNode(occupant);
+            _game.AttachNode(occupant, destination);
+        }
+
+        /// <summary>
+        /// Reroutes inbound personnel after the loss of their receiving ship or surface.
+        /// Passengers already aboard a ship follow the separate wreck recovery path.
+        /// </summary>
+        /// <param name="planet">The system where the destination was lost.</param>
+        /// <param name="results">The collection receiving custody and journey changes.</param>
+        /// <param name="occupants">The surviving occupants of a removed ship, or null for a surface.</param>
+        /// <param name="fleet">The surviving fleet of the removed ship, if any.</param>
+        internal void DivertInboundOfficers(
+            Planet planet,
+            ICollection<GameResult> results,
+            IEnumerable<IMovable> occupants = null,
+            Fleet fleet = null
+        )
+        {
+            occupants ??= planet.GetChildren<IMissionParticipant>();
+            var parties = occupants
+                .OfType<IMissionParticipant>()
+                .Where(unit =>
+                    unit.Movement != null
+                    && unit.IsActive()
+                    && unit is not Officer { IsKilled: true } and not Officer { IsRetired: true }
                 )
-                .Where(planet => planet != null)
-                .Distinct();
+                .GroupBy(unit =>
+                    string.IsNullOrEmpty(unit.Movement.MovementGroupID)
+                        ? unit.GetInstanceID()
+                        : unit.Movement.MovementGroupID
+                )
+                .Where(party => party.Any(unit => unit is Officer))
+                .ToList();
+            if (parties.Count == 0)
+                return;
+
+            IReadOnlyList<Planet> systems = _game.GetSceneNodesByType<Planet>();
+            foreach (var party in parties)
+            {
+                var routes = party.ToDictionary(
+                    unit => unit,
+                    unit => _queries.FindPersonnelReturn(unit, planet, systems, fleet)
+                );
+                foreach (Officer officer in party.OfType<Officer>())
+                {
+                    ContainerNode destination = routes[officer];
+                    if (
+                        officer.IsCaptured
+                        && (
+                            destination == null
+                            || !MovementQueries.HasEscortForCapturedOfficer(
+                                officer,
+                                party.Where(member => routes[member] == destination)
+                            )
+                        )
+                    )
+                    {
+                        results.Add(
+                            CaptiveStateTransition.Release(
+                                officer,
+                                planet,
+                                _game.CurrentTick,
+                                officer.CaptorInstanceID
+                            )
+                        );
+                        destination = _queries.FindPersonnelReturn(officer, planet, systems, fleet);
+                    }
+                    if (
+                        officer.GetParent() is CapitalShip removedShip
+                        && (
+                            destination is not CapitalShip
+                            || destination.GetParentOfType<Fleet>() != fleet
+                        )
+                    )
+                        ResignRelocatedOfficer(officer, removedShip.GetLastParent(), results);
+
+                    routes[officer] =
+                        destination ?? ResolveStrandedTraveler(officer, planet, systems, results);
+                }
+
+                foreach (SpecialForces escort in party.OfType<SpecialForces>())
+                    if (routes[escort] == null)
+                        DestroySpecialForces(escort, planet, results);
+
+                foreach (
+                    var route in routes
+                        .Where(entry => entry.Value != null)
+                        .GroupBy(entry => entry.Value, entry => entry.Key)
+                )
+                    DivertOfficerParty(route.ToList(), planet, route.Key, results);
+            }
+        }
+
+        /// <summary>
+        /// Resolves capture when no friendly post remains, preserving the unfinished journey.
+        /// </summary>
+        /// <param name="officer">The traveler without a return route.</param>
+        /// <param name="planet">The system where the destination was lost.</param>
+        /// <param name="systems">The active systems in map order.</param>
+        /// <param name="results">The collection receiving injuries and custody changes.</param>
+        /// <returns>The new custody location, or null if no capture occurred.</returns>
+        private ContainerNode ResolveStrandedTraveler(
+            Officer officer,
+            Planet planet,
+            IReadOnlyList<Planet> systems,
+            ICollection<GameResult> results
+        )
+        {
+            Faction captor = _queries.FindStrandedCaptor(planet, officer);
+            if (captor == null)
+                return null;
+
+            if (officer.GetParent() is CapitalShip)
+                _game.RestoreShipSurvivor(officer, planet);
+
+            MovementState journey = officer.Movement;
+            officer.Movement = null;
+            try
+            {
+                CaptureStrandedOfficer(officer, planet, captor, results);
+            }
+            finally
+            {
+                if (!officer.IsKilled)
+                    officer.Movement = journey;
+            }
+
+            return officer.IsCaptured
+                ? FindCustodyDestination(officer, captor, planet, systems)
+                : null;
+        }
+
+        /// <summary>
+        /// Preserves the current leg and schedules a shared onward leg for the diversion.
+        /// </summary>
+        /// <param name="party">Personnel sharing a journey and a new destination.</param>
+        /// <param name="planet">The lost destination.</param>
+        /// <param name="destination">The new destination.</param>
+        /// <param name="results">The collection receiving the new orders.</param>
+        private void DivertOfficerParty(
+            IReadOnlyList<IMovable> party,
+            Planet planet,
+            ContainerNode destination,
+            ICollection<GameResult> results
+        )
+        {
+            if (destination is not OffMapLocation)
+                RetargetMovementGroup(
+                    party,
+                    planet,
+                    MovementQueries.RequireDestinationPlanet(destination),
+                    0
+                );
+
+            foreach (IMovable unit in party)
+            {
+                MovementState journey = unit.Movement;
+                if (destination is OffMapLocation)
+                {
+                    Planet endpoint = _queries.GetTransitLegDestination(journey, planet);
+                    journey.Redirect(
+                        new MovementLeg(_offMapTransitTicks, endpoint.GetPosition(), null),
+                        endpoint.InstanceID,
+                        journey.PreviousLocationInstanceID
+                    );
+                }
+
+                // A removed ship's children have also been removed from the game registry.
+                if (unit.GetParent() is CapitalShip)
+                    RestoreOccupant(unit, destination);
+                else
+                    MoveNode(unit, destination, results);
+                results.Add(
+                    new GameObjectEnrouteResult
+                    {
+                        GameObject = unit,
+                        PreviousPlanet = planet,
+                        SourceEventInstanceID = journey.SourceEventInstanceID,
+                        Tick = _game.CurrentTick,
+                    }
+                );
+            }
+        }
+
+        /// <summary>
+        /// Finds a ship, world or prison that can hold a stranded prisoner.
+        /// </summary>
+        /// <param name="officer">The officer in custody.</param>
+        /// <param name="captor">The faction holding the officer.</param>
+        /// <param name="origin">The system where the route was lost.</param>
+        /// <param name="systems">The available systems in map order.</param>
+        /// <returns>The receiving location.</returns>
+        private ContainerNode FindCustodyDestination(
+            Officer officer,
+            Faction captor,
+            Planet origin,
+            IReadOnlyList<Planet> systems
+        )
+        {
+            if (
+                !origin.IsDestroyed
+                && origin.OwnerInstanceID == captor.InstanceID
+                && origin.CanAcceptChild(officer)
+            )
+                return origin;
+
+            return MovementQueries.FindRecoveryShip(origin, captor.InstanceID)
+                ?? _queries.FindRemoteOfficerRecovery(
+                    captor.InstanceID,
+                    origin,
+                    systems ?? _game.GetSceneNodesByType<Planet>(),
+                    officer
+                )
+                ?? _game.GetOrCreatePrison(captor);
+        }
 
         /// <summary>
         /// Starts the return journey for a prisoner who has a friendly destination again.
@@ -172,11 +367,10 @@ namespace Rebellion.Gameplay
             )
                 return false;
 
-            Faction owner = _game.GetFactionByOwnerInstanceID(officer.OwnerInstanceID);
             ContainerNode destination = _queries.FindRemoteOfficerRecovery(
-                owner.InstanceID,
+                officer.OwnerInstanceID,
                 null,
-                GetReturnSystems(owner)
+                _game.GetSceneNodesByType<Planet>()
             );
             if (destination == null)
                 return false;

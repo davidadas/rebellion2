@@ -1478,6 +1478,39 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
+        public void ProcessTick_DestroyedOfficerDestination_DivertsBeforeArrival()
+        {
+            var (game, origin, destination, officer, movement) = BuildScene();
+            game.MoveNode(officer, destination);
+            officer.Movement = TestMovement.Create(
+                transitTicks: 1,
+                originPosition: origin.GetPosition(),
+                movementGroupID: "party",
+                sourceEventInstanceID: "evacuation",
+                previousLocationInstanceID: origin.InstanceID,
+                destinationPlanetInstanceID: destination.InstanceID
+            );
+            destination.IsDestroyed = true;
+            game.NeutralizeDestroyedPlanet(destination);
+
+            var processor = new MovementTickProcessor(movement);
+            var diverted = processor.ProcessTick(game);
+
+            Assert.IsEmpty(diverted.OfType<UnitArrivedResult>());
+            Assert.AreSame(origin, officer.GetParent());
+            Assert.IsNotNull(officer.Movement);
+            Assert.AreEqual("party", officer.Movement.MovementGroupID);
+            Assert.AreEqual("evacuation", officer.Movement.SourceEventInstanceID);
+            TestMovement.AdvanceTo(officer.Movement, officer.Movement.TransitTicks - 1);
+            UnitArrivedResult arrival = processor
+                .ProcessTick(game)
+                .OfType<UnitArrivedResult>()
+                .Single();
+            Assert.AreSame(origin, arrival.Destination);
+            Assert.AreEqual("evacuation", arrival.SourceEventInstanceID);
+        }
+
+        [Test]
         public void ProcessTick_OrbitalDestinationDestroyedDuringTransit_CompletesFleetArrival()
         {
             (GameRoot game, Planet origin, Planet destination, _, MovementCommands movement) =
