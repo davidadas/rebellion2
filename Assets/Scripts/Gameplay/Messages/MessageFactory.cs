@@ -1495,8 +1495,7 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Gets the preferred reporting officer from a participant collection.
-        /// Main characters take priority, followed by the first officer with matching audio.
+        /// Gets the first available reporting officer who is a main character or has matching audio.
         /// </summary>
         /// <param name="participants">The mission participants to inspect.</param>
         /// <param name="voiceLineType">The voice line type to require.</param>
@@ -1508,12 +1507,10 @@ namespace Rebellion.Gameplay
             ISet<string> killedOfficerIDs
         )
         {
-            Officer[] officers = (participants ?? Enumerable.Empty<IMissionParticipant>())
+            return (participants ?? Enumerable.Empty<IMissionParticipant>())
                 .OfType<Officer>()
                 .Where(officer => IsAvailableReporter(officer, killedOfficerIDs))
-                .ToArray();
-            return officers.FirstOrDefault(officer => officer.IsMain)
-                ?? officers.FirstOrDefault(officer => officer.HasVoicePath(voiceLineType));
+                .FirstOrDefault(officer => officer.IsMain || officer.HasVoicePath(voiceLineType));
         }
 
         /// <summary>
