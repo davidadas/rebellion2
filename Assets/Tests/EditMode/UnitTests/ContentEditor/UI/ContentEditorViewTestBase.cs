@@ -86,6 +86,62 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         /// <summary>
+        /// Finds a named control in the authored package manager.
+        /// </summary>
+        /// <typeparam name="T">The expected control type.</typeparam>
+        /// <param name="name">The authored object name.</param>
+        /// <param name="includeInactive">Whether to include hidden controls.</param>
+        /// <returns>The one matching control.</returns>
+        protected T ManagerControl<T>(string name, bool includeInactive = false)
+            where T : Component =>
+            view
+                .ModManager.GetComponentsInChildren<T>(includeInactive)
+                .Single(control => control.name == name);
+
+        /// <summary>
+        /// Presents installed releases on the library page or in its details panel.
+        /// </summary>
+        /// <param name="details">Whether to open package details.</param>
+        /// <param name="versions">Releases in display order.</param>
+        protected void RenderLibraryChoices(bool details, params string[] versions)
+        {
+            var manager = view.ModManager;
+            if (!manager.IsOpen)
+            {
+                manager.Show();
+                manager.RenderRows(Array.Empty<ContentEditorModEntry>(), true, 0, true);
+                if (details)
+                    manager.SelectPackage("fleet");
+            }
+            var packs = versions
+                .Select(version => new ContentPackDefinition
+                {
+                    ID = "fleet",
+                    DisplayName = "Fleet",
+                    Version = version,
+                })
+                .ToArray();
+            manager.RenderActivePacks(packs, "fleet");
+            if (!details)
+                return;
+            manager.RenderDetails(
+                new ContentEditorModEntry(null, null, includedPack: packs[0]),
+                "Installed",
+                "",
+                "",
+                "",
+                versions.ToList(),
+                0,
+                "",
+                false,
+                "Set as default",
+                true,
+                false,
+                false
+            );
+        }
+
+        /// <summary>
         /// Delivers a test image drop with the given object under the pointer.
         /// </summary>
         /// <param name="target">The object returned by the test raycaster.</param>

@@ -166,9 +166,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             ClickInstall();
             await WaitForIdleAsync();
             ClickDialog("Find required package");
-            var import = view
-                .ModManager.GetComponentsInChildren<Button>()
-                .Single(button => button.name == "importButton");
+            var import = ManagerControl<Button>("importButton");
             Assert.That(import.interactable, Is.True);
             import.onClick.Invoke();
             await WaitForIdleAsync();
@@ -230,9 +228,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             var card = view
                 .ModManager.GetComponentsInChildren<ContentEditorModCardView>()
                 .Single(c => c.Entry.ID == release.PackageID);
-            var picker = view
-                .ModManager.GetComponentsInChildren<TMP_Dropdown>(true)
-                .Single(t => t.name == "versions");
+            var picker = ManagerControl<TMP_Dropdown>("versions", includeInactive: true);
             Assert.That(picker.captionText.text, Does.StartWith(card.Entry.Version));
         }
 
@@ -246,10 +242,9 @@ namespace Rebellion.Tests.ContentEditor.UI
                 store,
                 pack.Definition,
                 "1.0.0",
-                "1.0.0",
-                true
+                gamePack: true
             );
-            await InstallSelectionFixtureAsync(store, pack.Definition, "2.0.0", "2.0.0", true);
+            await InstallSelectionFixtureAsync(store, pack.Definition, "2.0.0", gamePack: true);
             UserSettingsManager.UpdateContentSelection(
                 root,
                 "example",
@@ -260,13 +255,9 @@ namespace Rebellion.Tests.ContentEditor.UI
             );
             OpenSelectionLibrary(root, store);
             view.ModManager.SelectPackage(older.PackageID);
-            var versions = view
-                .ModManager.GetComponentsInChildren<TMP_Dropdown>(true)
-                .Single(item => item.name == "versions");
+            var versions = ManagerControl<TMP_Dropdown>("versions", includeInactive: true);
             versions.value = versions.options.FindIndex(option => option.text == "1.0.0");
-            var activate = view
-                .ModManager.GetComponentsInChildren<Button>()
-                .Single(button => button.name == "activateButton");
+            var activate = ManagerControl<Button>("activateButton");
             Assert.That(activate.interactable, Is.True);
             activate.onClick.Invoke();
             Assert.That(
@@ -370,13 +361,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 scenario == "missing-base"
                     ? new ContentPackDefinition { ID = "unavailable-base", Version = "1.0.0" }
                     : pack.Definition;
-            var installed = await InstallSelectionFixtureAsync(
-                store,
-                basis,
-                "1.0.0",
-                "1.0.0",
-                false
-            );
+            var installed = await InstallSelectionFixtureAsync(store, basis, "1.0.0");
             var preferences = new UserContentSettings();
             preferences.SetActivePack(
                 pack.Definition.ID,
@@ -397,9 +382,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             );
             OpenSelectionLibrary(root, store);
             view.ModManager.SelectPackage(installed.PackageID);
-            var uninstall = view
-                .ModManager.GetComponentsInChildren<Button>(true)
-                .Single(button => button.name == "uninstallButton");
+            var uninstall = ManagerControl<Button>("uninstallButton", includeInactive: true);
             Assert.That(uninstall.interactable, Is.True);
             uninstall.onClick.Invoke();
             ClickDialog("Uninstall");
@@ -460,9 +443,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(transport.CatalogRequests - before, Is.EqualTo(1));
             ClickDialog("Find required package");
             view.ModManager.SelectPackage("Fixture-Needed");
-            view.ModManager.GetComponentsInChildren<Button>()
-                .Single(button => button.name == "installButton")
-                .onClick.Invoke();
+            ManagerControl<Button>("installButton").onClick.Invoke();
             await WaitForIdleAsync();
             Assert.That(
                 store.GetInstalled(),
@@ -476,18 +457,12 @@ namespace Rebellion.Tests.ContentEditor.UI
             needed.versions = new[] { needed.Latest, exact.Latest };
             transport.FailCatalog = false;
             transport.Packages = new[] { dependent, needed };
-            view.ModManager.GetComponentsInChildren<Button>()
-                .Single(button => button.name == "refreshButton")
-                .onClick.Invoke();
+            ManagerControl<Button>("refreshButton").onClick.Invoke();
             await WaitForIdleAsync();
             view.ModManager.SelectPackage("Fixture-Needed");
-            var releases = view
-                .ModManager.GetComponentsInChildren<TMP_Dropdown>()
-                .Single(item => item.name == "versions");
+            var releases = ManagerControl<TMP_Dropdown>("versions");
             releases.value = releases.options.FindIndex(option => option.text == "1.0.0");
-            view.ModManager.GetComponentsInChildren<Button>()
-                .Single(button => button.name == "installButton")
-                .onClick.Invoke();
+            ManagerControl<Button>("installButton").onClick.Invoke();
             await WaitForIdleAsync();
             Assert.That(
                 store.GetInstalled().Select(package => package.ReleaseID),
@@ -510,10 +485,9 @@ namespace Rebellion.Tests.ContentEditor.UI
                 store,
                 pack.Definition,
                 "1.0.0",
-                "1.0.0",
-                true
+                gamePack: true
             );
-            await InstallSelectionFixtureAsync(store, pack.Definition, "2.0.0", "2.0.0", true);
+            await InstallSelectionFixtureAsync(store, pack.Definition, "2.0.0", gamePack: true);
             var catalog = ContentDefinitionSerializer.Deserialize<ContentCatalogDefinition>(
                 Path.Combine(root, "catalog.xml")
             );
@@ -538,14 +512,10 @@ namespace Rebellion.Tests.ContentEditor.UI
                 );
             OpenSelectionLibrary(root, store);
             view.ModManager.SelectPackage(older.PackageID);
-            var releases = view
-                .ModManager.GetComponentsInChildren<TMP_Dropdown>(true)
-                .Single(item => item.name == "versions");
+            var releases = ManagerControl<TMP_Dropdown>("versions", includeInactive: true);
             releases.value = releases.options.FindIndex(option => option.text == older.Version);
 
-            view.ModManager.GetComponentsInChildren<Button>(true)
-                .Single(button => button.name == "uninstallButton")
-                .onClick.Invoke();
+            ManagerControl<Button>("uninstallButton", includeInactive: true).onClick.Invoke();
             ClickDialog("Uninstall");
             await WaitForIdleAsync();
 
@@ -562,6 +532,38 @@ namespace Rebellion.Tests.ContentEditor.UI
                     .PackRootPath,
                 Does.Not.Contain("retained")
             );
+        }
+
+        [Test]
+        public async Task RecoverMissingPack_ReceiptChangesDuringSearch_UsesRefreshedPickerOrderAsync()
+        {
+            var (store, transport) = await OpenDownloadFixtureAsync();
+            ClickInstall();
+            await WaitForIdleAsync();
+            AddNewerRelease(store);
+            transport.FailCatalog = true;
+            string root = Path.Combine(folder, "downloads", "Content");
+            var registry = ContentInstallationRegistry.Read(root);
+            var receipt = registry.Packages.Single();
+            receipt.Version = "3.0.0";
+            registry.Write(root);
+            controller.OperationChanged += (_, _, busy) =>
+            {
+                if (!busy)
+                {
+                    receipt.Version = "1.0.0";
+                    registry.Write(root);
+                }
+            };
+
+            controller.RecoverMissingPack(MissingPair("1.0.0"));
+            await WaitForIdleAsync();
+            view.ModManager.PackRecovery.TryCancel();
+            var picker = ManagerControl<TMP_Dropdown>("versions", includeInactive: true);
+            Assert.That(picker.options[0].text, Is.EqualTo("2.0.0"));
+            picker.value = 0;
+
+            Assert.That(picker.captionText.text, Is.EqualTo("2.0.0"));
         }
 
         [TestCase(false)]
@@ -689,9 +691,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             view.ModManager.FailureRequested += (_, label, _, _) => action = label;
             File.WriteAllText(settingsPath, invalid);
 
-            view.ModManager.GetComponentsInChildren<Button>(true)
-                .Single(button => button.name == "installButton")
-                .onClick.Invoke();
+            ManagerControl<Button>("installButton", includeInactive: true).onClick.Invoke();
             await WaitForIdleAsync();
 
             Assert.That(action, Is.EqualTo("Open settings folder"));
@@ -763,9 +763,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             var card = view
                 .ModManager.GetComponentsInChildren<ContentEditorModCardView>()
                 .Single(item => item.Entry.ID == pack.Definition.ID);
-            var versions = view
-                .ModManager.GetComponentsInChildren<TMP_Dropdown>(true)
-                .Single(item => item.name == "versions");
+            var versions = ManagerControl<TMP_Dropdown>("versions", includeInactive: true);
             Assert.That(card.Entry.Version, Is.EqualTo(pack.Definition.Version));
             Assert.That(card.Entry.IsActivePack, Is.True);
             Assert.That(versions.options[versions.value].text, Is.EqualTo(pack.Definition.Version));
@@ -788,16 +786,12 @@ namespace Rebellion.Tests.ContentEditor.UI
             var card = view
                 .ModManager.GetComponentsInChildren<ContentEditorModCardView>()
                 .Single(item => item.Entry.ID == definition.ID);
-            var versions = view
-                .ModManager.GetComponentsInChildren<TMP_Dropdown>(true)
-                .Single(item => item.name == "versions");
+            var versions = ManagerControl<TMP_Dropdown>("versions", includeInactive: true);
 
             Assert.That(card.Entry.Version, Is.EqualTo("2.0.0"));
             Assert.That(versions.options[versions.value].text, Does.Contain("2.0.0"));
             versions.value = 1;
-            view.ModManager.GetComponentsInChildren<Button>(true)
-                .Single(item => item.name == "activateButton")
-                .onClick.Invoke();
+            ManagerControl<Button>("activateButton", includeInactive: true).onClick.Invoke();
 
             Assert.That(
                 UserSettingsManager.ReadContentSelection().ActivePackVersion,
@@ -810,9 +804,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(card.Entry.IsActivePack, Is.True);
             versions.value = 0;
             Assert.That(
-                view.ModManager.GetComponentsInChildren<Button>(true)
-                    .Single(item => item.name == "activateButton")
-                    .interactable,
+                ManagerControl<Button>("activateButton", includeInactive: true).interactable,
                 Is.True
             );
         }
@@ -832,10 +824,9 @@ namespace Rebellion.Tests.ContentEditor.UI
                 store,
                 pack.Definition,
                 "1.0.0",
-                "1.0.0",
                 gamePack
             );
-            await InstallSelectionFixtureAsync(store, pack.Definition, "2.0.0", "2.0.0", gamePack);
+            await InstallSelectionFixtureAsync(store, pack.Definition, "2.0.0", gamePack);
             if (remembered)
                 UserSettingsManager.UpdateContentSelection(
                     root,
@@ -853,9 +844,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             var card = view
                 .ModManager.GetComponentsInChildren<ContentEditorModCardView>()
                 .Single(item => item.Entry.ID == older.PackageID);
-            var versions = view
-                .ModManager.GetComponentsInChildren<TMP_Dropdown>(true)
-                .Single(item => item.name == "versions");
+            var versions = ManagerControl<TMP_Dropdown>("versions", includeInactive: true);
             Assert.That(card.Entry.Version, Is.EqualTo(remembered ? "1.0.0" : "2.0.0"));
             Assert.That(card.Entry.IsActivePack, Is.EqualTo(gamePack));
             Assert.That(
@@ -878,22 +867,17 @@ namespace Rebellion.Tests.ContentEditor.UI
                 store,
                 pack.Definition,
                 "1.0.0",
-                "1.0.0",
-                true
+                gamePack: true
             );
-            await InstallSelectionFixtureAsync(store, pack.Definition, "2.0.0", "2.0.0", true);
+            await InstallSelectionFixtureAsync(store, pack.Definition, "2.0.0", gamePack: true);
             File.WriteAllText(settingsPath, "{\"Content\":{\"ActivePackID\":\"example\"}}");
             OpenSelectionLibrary(root, store);
             view.ModManager.SelectPackage(first.PackageID);
-            var versions = view
-                .ModManager.GetComponentsInChildren<TMP_Dropdown>(true)
-                .Single(item => item.name == "versions");
+            var versions = ManagerControl<TMP_Dropdown>("versions", includeInactive: true);
 
             versions.value = versions.options.FindIndex(option => option.text.Contains(version));
 
-            var action = view
-                .ModManager.GetComponentsInChildren<Button>(true)
-                .Single(button => button.name == "activateButton");
+            var action = ManagerControl<Button>("activateButton", includeInactive: true);
             Assert.That(action.interactable, Is.EqualTo(canActivate));
         }
 
@@ -903,14 +887,8 @@ namespace Rebellion.Tests.ContentEditor.UI
             string root = Path.Combine(folder, "changed-type", "Content");
             var pack = TestPackFixture.Install(root);
             ModPackageStore store = new(root, new ThunderstoreClient());
-            var mod = await InstallSelectionFixtureAsync(
-                store,
-                pack.Definition,
-                "1.0.0",
-                "1.0.0",
-                false
-            );
-            await InstallSelectionFixtureAsync(store, pack.Definition, "2.0.0", "2.0.0", true);
+            var mod = await InstallSelectionFixtureAsync(store, pack.Definition, "1.0.0");
+            await InstallSelectionFixtureAsync(store, pack.Definition, "2.0.0", gamePack: true);
             UserSettingsManager.UpdateContentSelection(
                 root,
                 pack.Definition.ID,
@@ -995,13 +973,9 @@ namespace Rebellion.Tests.ContentEditor.UI
             }
             OpenSelectionLibrary(root, store);
             view.ModManager.SelectPackage(release.PackageID);
-            var versions = view
-                .ModManager.GetComponentsInChildren<TMP_Dropdown>(true)
-                .Single(item => item.name == "versions");
+            var versions = ManagerControl<TMP_Dropdown>("versions", includeInactive: true);
             versions.value = versions.options.FindIndex(opt => opt.text == "1.0.0 (Installed)");
-            var uninstall = view
-                .ModManager.GetComponentsInChildren<Button>(true)
-                .Single(item => item.name == "uninstallButton");
+            var uninstall = ManagerControl<Button>("uninstallButton", includeInactive: true);
             Assert.That(uninstall.interactable && uninstall.gameObject.activeSelf, Is.True);
             uninstall.onClick.Invoke();
             ClickDialog("Uninstall");
@@ -1036,6 +1010,61 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(active.Single().ProjectFolder, Is.EqualTo("example"));
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task Activate_DevelopmentCopyNeedsRepair_OnlyEnablesOriginalProjectAsync(
+            bool removeProject
+        )
+        {
+            var (pack, projectRoot, activate) = await SelectProjectForRepairAsync();
+            string error = null;
+            view.ModManager.FailureRequested += (message, _, _, _) => error = message;
+            activate.onClick.Invoke();
+            await WaitForIdleAsync();
+
+            if (removeProject)
+                Directory.Delete(projectRoot, true);
+            ClickDialog("Import from file");
+            await WaitForIdleAsync();
+
+            Assert.That(error, Is.Null, error);
+            var saved = UserSettingsManager.ReadContentSelection();
+            Assert.That(
+                saved.GetModLoadOrder(pack.Definition.ID, pack.Definition.Version),
+                Does.Not.Contain("example")
+            );
+            Assert.That(
+                saved.GetModProjectFolders("needed", "1.0.0"),
+                removeProject ? Is.Empty : Is.EqualTo(new[] { "example" })
+            );
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task Activate_LibraryClosedDuringValidation_DoesNotReopenRepairDialogAsync(
+            bool useProjects
+        )
+        {
+            var (_, _, activate) = await SelectProjectForRepairAsync();
+            activate.onClick.Invoke();
+            Assert.That(controller.IsBusy, Is.True);
+            view.TryCancel();
+            if (useProjects)
+                view.GetComponentsInChildren<Button>()
+                    .Single(button => button.name == "Projects")
+                    .onClick.Invoke();
+            else
+                view.TryCancel();
+            Assert.That(view.ModManager.IsOpen, Is.False);
+            await WaitForIdleAsync();
+
+            Assert.That(
+                view.GetComponentsInChildren<ActionDialogView>()
+                    .Any(item => item.name == "Confirmation"),
+                Is.False
+            );
+        }
+
         [Test]
         public async Task Activate_SameReleaseAndProject_SwitchesCopiesOnOneCard()
         {
@@ -1043,20 +1072,14 @@ namespace Rebellion.Tests.ContentEditor.UI
             OpenSelectionLibrary(root, store);
 
             view.ModManager.SelectPackage(release.PackageID);
-            var versions = view
-                .ModManager.GetComponentsInChildren<TMP_Dropdown>(true)
-                .Single(item => item.name == "versions");
-            var activate = view
-                .ModManager.GetComponentsInChildren<Button>(true)
-                .Single(item => item.name == "activateButton");
+            var versions = ManagerControl<TMP_Dropdown>("versions", includeInactive: true);
+            var activate = ManagerControl<Button>("activateButton", includeInactive: true);
             foreach (string source in new[] { "Development", "Installed" })
             {
                 versions.value = versions.options.FindIndex(option =>
                     option.text == $"1.0.0 ({source})"
                 );
-                var uninstall = view
-                    .ModManager.GetComponentsInChildren<Button>(true)
-                    .Single(item => item.name == "uninstallButton");
+                var uninstall = ManagerControl<Button>("uninstallButton", includeInactive: true);
                 Assert.That(uninstall.gameObject.activeSelf, Is.EqualTo(source == "Installed"));
                 Assert.That(versions.captionText.text, Is.EqualTo($"1.0.0 ({source})"));
                 Assert.That(activate.interactable, Is.True);
@@ -1085,14 +1108,8 @@ namespace Rebellion.Tests.ContentEditor.UI
             string root = Path.Combine(folder, "card-enablement", "Content");
             ContentPack pack = TestPackFixture.Install(root);
             ModPackageStore store = new(root, new ThunderstoreClient());
-            var older = await InstallSelectionFixtureAsync(
-                store,
-                pack.Definition,
-                "1.0.0",
-                "1.0.0",
-                false
-            );
-            await InstallSelectionFixtureAsync(store, pack.Definition, "2.0.0", "2.0.0", false);
+            var older = await InstallSelectionFixtureAsync(store, pack.Definition, "1.0.0");
+            await InstallSelectionFixtureAsync(store, pack.Definition, "2.0.0");
             UserSettingsManager.UpdateContentSelection(
                 root,
                 pack.Definition.ID,
@@ -1139,9 +1156,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             InstalledModPackage receipt = await InstallSelectionFixtureAsync(
                 store,
                 pack.Definition,
-                "1.0.0",
-                "1.0.0",
-                false
+                "1.0.0"
             );
             string archive = Directory
                 .GetFiles(
@@ -1150,9 +1165,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 )
                 .Single();
             OpenSelectionLibrary(root, store);
-            Button cleanup = view
-                .ModManager.GetComponentsInChildren<Button>()
-                .Single(button => button.name == "cleanupButton");
+            Button cleanup = ManagerControl<Button>("cleanupButton");
 
             cleanup.onClick.Invoke();
             if (switchTabs)
@@ -1181,9 +1194,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(cleanup.interactable, Is.True);
             if (approve)
                 Assert.That(
-                    view.ModManager.GetComponentsInChildren<TMP_Text>()
-                        .Single(text => text.name == "ManagerStatus")
-                        .text,
+                    ManagerControl<TMP_Text>("ManagerStatus").text,
                     Does.StartWith("Freed ")
                 );
         }
@@ -1200,9 +1211,7 @@ namespace Rebellion.Tests.ContentEditor.UI
 
             Assert.That(File.Exists(archive), Is.True);
             Assert.That(
-                view.ModManager.GetComponentsInChildren<TMP_Text>()
-                    .Single(text => text.name == "ManagerStatus")
-                    .text,
+                ManagerControl<TMP_Text>("ManagerStatus").text,
                 Does.StartWith("Freed 0 B").And.Contain("Some files changed")
             );
         }
@@ -1220,12 +1229,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                     .Any(dialog => dialog.name == "Confirmation"),
                 Is.False
             );
-            Assert.That(
-                view.ModManager.GetComponentsInChildren<TMP_Text>()
-                    .Single(text => text.name == "ManagerStatus")
-                    .text,
-                Does.Contain("canceled")
-            );
+            Assert.That(ManagerControl<TMP_Text>("ManagerStatus").text, Does.Contain("canceled"));
         }
 
         [Test]
@@ -1234,9 +1238,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             string root = Path.Combine(folder, "empty-cleanup", "Content");
             TestPackFixture.Install(root);
             OpenSelectionLibrary(root, new ModPackageStore(root, new ThunderstoreClient()));
-            Button cleanup = view
-                .ModManager.GetComponentsInChildren<Button>()
-                .Single(button => button.name == "cleanupButton");
+            Button cleanup = ManagerControl<Button>("cleanupButton");
 
             cleanup.onClick.Invoke();
             await WaitForIdleAsync();
@@ -1247,9 +1249,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 Is.False
             );
             Assert.That(
-                view.ModManager.GetComponentsInChildren<TMP_Text>()
-                    .Single(text => text.name == "ManagerStatus")
-                    .text,
+                ManagerControl<TMP_Text>("ManagerStatus").text,
                 Does.Contain("No cached ZIPs")
             );
             controller.Show(false, refresh: false);
@@ -1266,20 +1266,8 @@ namespace Rebellion.Tests.ContentEditor.UI
             string root = Path.Combine(folder, "unused-release", "Content");
             ContentPack pack = TestPackFixture.Install(root);
             ModPackageStore store = new(root, new ThunderstoreClient());
-            var older = await InstallSelectionFixtureAsync(
-                store,
-                pack.Definition,
-                "1.0.0",
-                "1.0.0",
-                false
-            );
-            var newer = await InstallSelectionFixtureAsync(
-                store,
-                pack.Definition,
-                "2.0.0",
-                "2.0.0",
-                false
-            );
+            var older = await InstallSelectionFixtureAsync(store, pack.Definition, "1.0.0");
+            var newer = await InstallSelectionFixtureAsync(store, pack.Definition, "2.0.0");
             var chosen = applied == "1.0.0" ? older : newer;
             UserSettingsManager.UpdateContentSelection(
                 root,
@@ -1291,13 +1279,9 @@ namespace Rebellion.Tests.ContentEditor.UI
             );
             OpenSelectionLibrary(root, store);
             view.ModManager.SelectPackage(chosen.PackageID);
-            view
-                .ModManager.GetComponentsInChildren<TMP_Dropdown>(true)
-                .Single(dropdown => dropdown.name == "versions")
-                .value = removed == "2.0.0" ? 0 : 1;
-            view.ModManager.GetComponentsInChildren<Button>(true)
-                .Single(button => button.name == "uninstallButton")
-                .onClick.Invoke();
+            ManagerControl<TMP_Dropdown>("versions", includeInactive: true).value =
+                removed == "2.0.0" ? 0 : 1;
+            ManagerControl<Button>("uninstallButton", includeInactive: true).onClick.Invoke();
             ClickDialog("Uninstall");
             await WaitForIdleAsync();
 
@@ -1354,19 +1338,12 @@ namespace Rebellion.Tests.ContentEditor.UI
             newerPack.Version = "2.0.0";
             ContentDefinitionSerializer.Serialize(path, newerPack);
             var store = new ModPackageStore(root, new ThunderstoreClient());
-            var older = await InstallSelectionFixtureAsync(
-                store,
-                pack.Definition,
-                "1.0.0",
-                "1.0.0",
-                false
-            );
+            var older = await InstallSelectionFixtureAsync(store, pack.Definition, "1.0.0");
             var newer = await InstallSelectionFixtureAsync(
                 store,
                 newerPack,
                 "2.0.0",
-                "1.0.0",
-                false
+                native: "1.0.0"
             );
             UserSettingsManager.UpdateContentSelection(
                 root,
@@ -1406,13 +1383,9 @@ namespace Rebellion.Tests.ContentEditor.UI
             );
             OpenSelectionLibrary(root, store);
             view.ModManager.SelectPackage(older.PackageID);
-            view
-                .ModManager.GetComponentsInChildren<TMP_Dropdown>(true)
-                .Single(dropdown => dropdown.name == "versions")
-                .value = removedVersion == "1.0.0" ? 1 : 0;
-            view.ModManager.GetComponentsInChildren<Button>(true)
-                .Single(button => button.name == "uninstallButton")
-                .onClick.Invoke();
+            ManagerControl<TMP_Dropdown>("versions", includeInactive: true).value =
+                removedVersion == "1.0.0" ? 1 : 0;
+            ManagerControl<Button>("uninstallButton", includeInactive: true).onClick.Invoke();
             ClickDialog("Uninstall");
             await WaitForIdleAsync();
 
@@ -1446,15 +1419,14 @@ namespace Rebellion.Tests.ContentEditor.UI
                 store,
                 pack.Definition,
                 "1.0.0",
-                "1.0.0",
                 gamePack
             );
             var newer = await InstallSelectionFixtureAsync(
                 store,
                 pack.Definition,
                 "2.0.0",
-                "1.0.0",
-                gamePack
+                gamePack,
+                native: "1.0.0"
             );
             Assert.That(older.Content.Single().Folder, Is.EqualTo(newer.Content.Single().Folder));
             UserSettingsManager.UpdateContentSelection(
@@ -1467,9 +1439,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             );
             OpenSelectionLibrary(root, store);
             view.ModManager.SelectPackage(older.PackageID);
-            view.ModManager.GetComponentsInChildren<Button>(true)
-                .Single(button => button.name == "uninstallButton")
-                .onClick.Invoke();
+            ManagerControl<Button>("uninstallButton", includeInactive: true).onClick.Invoke();
             ClickDialog("Uninstall");
             await WaitForIdleAsync();
 
@@ -1520,10 +1490,18 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(File.ReadAllText(retained), Is.EqualTo("Existing content"));
         }
 
-        [Test]
-        public async Task Show_NewerReleaseAddedDuringRefresh_KeepsSelectedDevelopmentCopyAsync()
+        [TestCase("1.0.0", true)]
+        [TestCase("1.0.1", true)]
+        [TestCase("1.0.0", false)]
+        public async Task Show_NewerReleaseAddedDuringRefresh_KeepsSelectedDevelopmentCopyAsync(
+            string version,
+            bool alreadyInstalled
+        )
         {
-            var (root, pack, _, release, _) = await CreateDevelopmentCopyAsync();
+            var (root, pack, original, release, projectRoot) = await CreateDevelopmentCopyAsync();
+            if (!alreadyInstalled)
+                original.Uninstall(release, Array.Empty<string>());
+            var project = original.GetLibrary().Single(item => item.IsDevelopment);
             var client = new ScriptedClient
             {
                 Packages = Array.Empty<ThunderstorePackage>(),
@@ -1532,43 +1510,31 @@ namespace Rebellion.Tests.ContentEditor.UI
             var store = new ModPackageStore(root, client);
             OpenSelectionLibrary(root, store);
             controller.Show();
-            view.ModManager.SelectPackage(release.PackageID);
-            var picker = view
-                .ModManager.GetComponentsInChildren<TMP_Dropdown>(true)
-                .Single(item => item.name == "versions");
+            view.ModManager.SelectPackage(project.LibraryID);
+            var picker = ManagerControl<TMP_Dropdown>("versions", includeInactive: true);
             picker.value = picker.options.FindIndex(option => option.text == "1.0.0 (Development)");
+            Assert.That(picker.captionText.text, Is.EqualTo("1.0.0 (Development)"));
 
-            await InstallSelectionFixtureAsync(store, pack.Definition, "2.0.0", "2.0.0", false);
+            using var edited = ContentPackEditorStorage.OpenFolder(root, projectRoot);
+            edited.SetReleaseVersion(version);
+            ContentPackEditorStorage.Save(edited);
+            await InstallSelectionFixtureAsync(store, pack.Definition, "2.0.0");
             client.WaitForCatalog.SetResult(true);
             await WaitForIdleAsync();
 
             Assert.That(picker.options.First().text, Is.EqualTo("2.0.0 (Installed)"));
-            Assert.That(picker.captionText.text, Is.EqualTo("1.0.0 (Development)"));
+            Assert.That(picker.captionText.text, Is.EqualTo($"{version} (Development)"));
         }
 
         [Test]
         public async Task Show_ReleaseSelectedDuringRefresh_PreservesLatestChoice()
         {
             var (store, transport) = await OpenDownloadFixtureAsync();
-            var listing = store.Catalog.Read().Single();
-            var older = listing.Latest;
-            listing.versions = new[]
-            {
-                new ThunderstorePackageVersion
-                {
-                    version_number = "2.0.0",
-                    download_url = older.download_url,
-                    file_size = older.file_size,
-                    dependencies = Array.Empty<string>(),
-                },
-                older,
-            };
+            var listing = AddNewerRelease(store);
             view.ModManager.SelectPackage(listing.full_name);
             transport.WaitForCatalog = new TaskCompletionSource<bool>();
             controller.Show(false);
-            var picker = view
-                .ModManager.GetComponentsInChildren<TMP_Dropdown>(true)
-                .Single(dropdown => dropdown.name == "versions");
+            var picker = ManagerControl<TMP_Dropdown>("versions", includeInactive: true);
             Assert.That(picker.interactable, Is.True);
             picker.value = 1;
             Assert.That(picker.captionText.text, Is.EqualTo("1.0.0"));
@@ -1583,33 +1549,13 @@ namespace Rebellion.Tests.ContentEditor.UI
         public async Task Install_RetryAfterChangingRelease_InstallsTheOriginallyRequestedReleaseAsync()
         {
             var (store, transport) = await OpenDownloadFixtureAsync();
-            ThunderstorePackage listing = store.Catalog.Read().Single();
-            ThunderstorePackageVersion older = listing.Latest;
-            listing.versions = new[]
-            {
-                new ThunderstorePackageVersion
-                {
-                    version_number = "2.0.0",
-                    download_url = older.download_url,
-                    file_size = older.file_size,
-                    dependencies = Array.Empty<string>(),
-                },
-                older,
-            };
-            File.WriteAllText(
-                store.Catalog.CachePath,
-                "[" + UnityEngine.JsonUtility.ToJson(listing) + "]"
-            );
+            WriteCatalog(store, AddNewerRelease(store));
             controller.Show(false, refresh: false);
             transport.FailuresRemaining = 1;
             view.ModManager.SelectPackage("Fixture-Duplicate");
-            TMP_Dropdown releases = view
-                .ModManager.GetComponentsInChildren<TMP_Dropdown>(true)
-                .Single(dropdown => dropdown.name == "versions");
+            TMP_Dropdown releases = ManagerControl<TMP_Dropdown>("versions", includeInactive: true);
             releases.value = 1;
-            view.ModManager.GetComponentsInChildren<Button>(true)
-                .Single(button => button.name == "installButton")
-                .onClick.Invoke();
+            ManagerControl<Button>("installButton", includeInactive: true).onClick.Invoke();
             await WaitForIdleAsync();
             releases.value = 0;
 
@@ -1646,6 +1592,43 @@ namespace Rebellion.Tests.ContentEditor.UI
 
             Assert.That(resumed, Is.False);
             Assert.That(store.GetInstalled(), Is.Empty);
+        }
+
+        [Test]
+        public async Task Install_ProjectsOpenedDuringDownload_ResumesOriginalActionAsync()
+        {
+            var (_, transport) = await OpenDownloadFixtureAsync();
+            transport.WaitForRelease = new TaskCompletionSource<bool>();
+            bool resumed = false;
+            controller.RecoverMissingPack(
+                new ContentPackNotFoundException("duplicate", "1.0.0", "Fixture"),
+                () => resumed = true
+            );
+            await WaitForIdleAsync();
+            ChooseRecoveryRelease("1.0.0");
+            Assert.That(controller.IsBusy, Is.True);
+
+            view.ShowProjects();
+            transport.WaitForRelease.SetResult(true);
+            await WaitForIdleAsync();
+
+            Assert.That(resumed, Is.True);
+        }
+
+        [Test]
+        public async Task Install_DownloadFailsAfterCancellation_DoesNotOfferRetryAsync()
+        {
+            var (_, transport) = await OpenDownloadFixtureAsync();
+            transport.WaitForRelease = new TaskCompletionSource<bool>();
+            string action = null;
+            view.ModManager.FailureRequested += (_, label, _, _) => action = label;
+            ClickInstall();
+
+            controller.Cancel();
+            transport.WaitForRelease.SetException(new IOException("Connection closed."));
+            await WaitForIdleAsync();
+
+            Assert.That(action, Is.Null);
         }
 
         [Test]
@@ -1731,9 +1714,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             );
             controller.Show(false, refresh: false);
             view.ModManager.SelectPackage("Fixture-Duplicate");
-            view.ModManager.GetComponentsInChildren<Button>(true)
-                .Single(button => button.name == "installButton")
-                .onClick.Invoke();
+            ManagerControl<Button>("installButton", includeInactive: true).onClick.Invoke();
             await WaitForIdleAsync();
             Assert.That(closeRequested, Is.False);
 
@@ -1749,10 +1730,12 @@ namespace Rebellion.Tests.ContentEditor.UI
             );
         }
 
-        [TestCase("duplicate", true)]
-        [TestCase("other", false)]
+        [TestCase("duplicate", false, true)]
+        [TestCase("other", false, false)]
+        [TestCase("duplicate", true, false)]
         public async Task Import_PickerFailsThenRetries_VerifiesOriginalNativeRequirementAsync(
             string id,
+            bool cancel,
             bool expectedResume
         )
         {
@@ -1788,6 +1771,8 @@ namespace Rebellion.Tests.ContentEditor.UI
             ClickDialog("Import from file");
             Assert.That(controller.IsBusy, Is.True);
             Assert.That(store.GetInstalled(), Is.Empty);
+            if (cancel)
+                controller.Cancel();
             selection.SetResult(archive);
             await WaitForIdleAsync();
 
@@ -1825,6 +1810,26 @@ namespace Rebellion.Tests.ContentEditor.UI
                 store.GetInstalled().Single().ReleaseID,
                 Is.EqualTo("Fixture-Duplicate-1.0.0")
             );
+        }
+
+        [Test]
+        public async Task Show_LibraryRefreshFails_KeepsDefaultPackActionDisabledAsync()
+        {
+            var (_, transport) = await OpenDownloadFixtureAsync();
+            transport.WaitForCatalog = new TaskCompletionSource<bool>();
+            controller.Show();
+            view.ModManager.SelectPackage("editor-fixture");
+            var action = ManagerControl<Button>("activateButton");
+            Assert.That(
+                action.GetComponentInChildren<TMP_Text>().text,
+                Is.EqualTo("Default game pack")
+            );
+
+            File.Delete(Path.Combine(folder, "downloads", "Content", "catalog.xml"));
+            transport.WaitForCatalog.SetResult(true);
+            await WaitForIdleAsync();
+
+            Assert.That(action.interactable, Is.False);
         }
 
         [Test]
@@ -2094,9 +2099,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 yield return null;
             int before = client.CatalogRequests;
             view.ModManager.SelectPackage(parent.full_name);
-            view.ModManager.GetComponentsInChildren<Button>()
-                .Single(b => b.name == "installButton")
-                .onClick.Invoke();
+            ManagerControl<Button>("installButton").onClick.Invoke();
             while (controller.IsBusy)
                 yield return null;
             Assert.That(client.CatalogRequests - before, Is.EqualTo(1));
@@ -2701,13 +2704,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             yield return WaitForSelection();
             string root = Path.Combine(folder, "library", "Content");
             var store = new ModPackageStore(root, new ThunderstoreClient());
-            var alternate = InstallSelectionFixtureAsync(
-                store,
-                null,
-                "1.0.0",
-                "1.0.0",
-                gamePack: true
-            );
+            var alternate = InstallSelectionFixtureAsync(store, null, "1.0.0", gamePack: true);
             while (!alternate.IsCompleted)
                 yield return null;
             InstalledModContent pack = alternate.GetAwaiter().GetResult().Content.Single();
@@ -2763,13 +2760,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             yield return PrepareLibrary(universalDependency: true);
             string root = Path.Combine(folder, "library", "Content");
             var store = new ModPackageStore(root, new ThunderstoreClient());
-            var alternate = InstallSelectionFixtureAsync(
-                store,
-                null,
-                "1.0.0",
-                "1.0.0",
-                gamePack: true
-            );
+            var alternate = InstallSelectionFixtureAsync(store, null, "1.0.0", gamePack: true);
             while (!alternate.IsCompleted)
                 yield return null;
             var pack = alternate.GetAwaiter().GetResult().Content.Single();
@@ -3018,9 +3009,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                     button = PointerEventData.InputButton.Left,
                 }
             );
-            Button install = view
-                .ModManager.GetComponentsInChildren<Button>()
-                .Single(button => button.name == "installButton");
+            Button install = ManagerControl<Button>("installButton");
             ActionDialogView dialog = view.GetComponentsInChildren<ActionDialogView>(true)
                 .Single(item => item.name == "Confirmation");
 
@@ -3057,9 +3046,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             using (FileStream stream = File.Create(archive))
                 stream.SetLength(1024 * 1024);
             OpenSelectionLibrary(root, new ModPackageStore(root, new ThunderstoreClient()));
-            view.ModManager.GetComponentsInChildren<Button>()
-                .Single(button => button.name == "cleanupButton")
-                .onClick.Invoke();
+            ManagerControl<Button>("cleanupButton").onClick.Invoke();
             return archive;
         }
 
@@ -3068,7 +3055,12 @@ namespace Rebellion.Tests.ContentEditor.UI
         /// </summary>
         /// <param name="root">The fixture content root.</param>
         /// <param name="store">The fixture package inventory.</param>
-        private void OpenSelectionLibrary(string root, ModPackageStore store)
+        /// <param name="selectArchive">The optional archive chosen for dependency repair.</param>
+        private void OpenSelectionLibrary(
+            string root,
+            ModPackageStore store,
+            Func<Task<string>> selectArchive = null
+        )
         {
             controller = new ContentEditorModManagerController(
                 view.ModManager,
@@ -3077,9 +3069,49 @@ namespace Rebellion.Tests.ContentEditor.UI
                 view.ShowPackageAction,
                 () => { },
                 store,
-                view.ShowMissingPack
+                view.ShowMissingPack,
+                selectArchive: selectArchive
             );
             controller.Show(true, refresh: false);
+        }
+
+        /// <summary>
+        /// Removes the selected project's parent after the library renders and supplies its ZIP for repair.
+        /// </summary>
+        /// <returns>The installed copy's pack, working folder and activation control.</returns>
+        private async Task<(
+            ContentPack Pack,
+            string ProjectRoot,
+            Button Activate
+        )> SelectProjectForRepairAsync()
+        {
+            var (root, pack, _, release, projectRoot) = await CreateDevelopmentCopyAsync();
+            var store = new ModPackageStore(root, new ScriptedClient { FailCatalog = true });
+            string local = Path.Combine(Path.GetDirectoryName(projectRoot), "needed");
+            using var parent = ContentPackEditorStorage.CreateInFolder(
+                root,
+                pack.Definition.ID,
+                local,
+                "needed",
+                "Needed",
+                "1.0.0"
+            );
+            string archive = Path.Combine(folder, "needed.zip");
+            ZipFile.CreateFromDirectory(local, archive);
+            string supplied = Path.Combine(root, "Packs", "needed");
+            ZipFile.ExtractToDirectory(archive, supplied);
+            string manifest = Path.Combine(projectRoot, "pack.xml");
+            var editable = XElement.Load(manifest);
+            editable.Element("BasePackID").Value = "needed";
+            editable.Save(manifest);
+            OpenSelectionLibrary(root, store, () => Task.FromResult(archive));
+            view.ModManager.SelectPackage(release.PackageID);
+            var picker = ManagerControl<TMP_Dropdown>("versions", includeInactive: true);
+            picker.value = picker.options.FindIndex(item => item.text == "1.0.0 (Development)");
+            var activate = ManagerControl<Button>("activateButton", includeInactive: true);
+            Assert.That(activate.interactable, Is.True);
+            Directory.Delete(supplied, true);
+            return (pack, projectRoot, activate);
         }
 
         /// <summary>
@@ -3101,13 +3133,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             );
             ContentPack pack = TestPackFixture.Install(root);
             ModPackageStore store = new(root, new ThunderstoreClient());
-            var release = await InstallSelectionFixtureAsync(
-                store,
-                pack.Definition,
-                "1.0.0",
-                "1.0.0",
-                false
-            );
+            var release = await InstallSelectionFixtureAsync(store, pack.Definition, "1.0.0");
             string projectRoot = Path.Combine(
                 ContentFileResolver.ResolveProjectsRootPath(root),
                 "example"
@@ -3166,15 +3192,15 @@ namespace Rebellion.Tests.ContentEditor.UI
         /// <param name="store">The fixture package inventory.</param>
         /// <param name="basePack">The compatible game pack for add-on fixtures.</param>
         /// <param name="distribution">The distribution release.</param>
-        /// <param name="native">The native content release.</param>
-        /// <param name="gamePack">Whether the payload is a game pack rather than an add-on.</param>
+        /// <param name="gamePack">Whether the fixture supplies a game pack.</param>
+        /// <param name="native">The content version when different from the distribution release.</param>
         /// <returns>The installed release receipt.</returns>
         private async Task<InstalledModPackage> InstallSelectionFixtureAsync(
             ModPackageStore store,
             ContentPackDefinition basePack,
             string distribution,
-            string native,
-            bool gamePack
+            bool gamePack = false,
+            string native = null
         )
         {
             string archive = Path.Combine(folder, "selection-" + distribution + ".zip");
@@ -3189,7 +3215,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                     "<ContentPackage Type=\""
                         + (gamePack ? "GamePack" : "Mod")
                         + "\"><ID>example</ID><DisplayName>Example</DisplayName><Version>"
-                        + native
+                        + (native ?? distribution)
                         + "</Version>"
                         + (
                             gamePack
@@ -3415,6 +3441,29 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         /// <summary>
+        /// Adds a newer release to the browsing fixture so a test can choose the older version.
+        /// </summary>
+        /// <param name="store">The fixture with a single cached listing.</param>
+        /// <returns>The amended listing.</returns>
+        private static ThunderstorePackage AddNewerRelease(ModPackageStore store)
+        {
+            var listing = store.Catalog.Read().Single();
+            var older = listing.Latest;
+            listing.versions = new[]
+            {
+                new ThunderstorePackageVersion
+                {
+                    version_number = "2.0.0",
+                    download_url = older.download_url,
+                    file_size = older.file_size,
+                    dependencies = Array.Empty<string>(),
+                },
+                older,
+            };
+            return listing;
+        }
+
+        /// <summary>
         /// Writes the fixture catalog before the browser reads it.
         /// </summary>
         /// <param name="store">The isolated package store.</param>
@@ -3542,15 +3591,11 @@ namespace Rebellion.Tests.ContentEditor.UI
         {
             ClickDialog("Find required pack");
             view.ModManager.SelectPackage(packageID);
-            TMP_Dropdown versions = view
-                .ModManager.GetComponentsInChildren<TMP_Dropdown>()
-                .Single(dropdown => dropdown.name == "versions");
+            TMP_Dropdown versions = ManagerControl<TMP_Dropdown>("versions");
             int index = versions.options.FindIndex(option => option.text == version);
             Assert.That(index, Is.GreaterThanOrEqualTo(0));
             versions.value = index;
-            view.ModManager.GetComponentsInChildren<Button>()
-                .Single(button => button.name == "installButton")
-                .onClick.Invoke();
+            ManagerControl<Button>("installButton").onClick.Invoke();
         }
 
         /// <summary>
@@ -3756,13 +3801,9 @@ namespace Rebellion.Tests.ContentEditor.UI
             File.Copy(source, Path.Combine(working, Path.GetFileName(source)));
             controller.Show(true, refresh: false);
             view.ModManager.SelectPackage(dependency.PackageID);
-            var versions = view
-                .ModManager.GetComponentsInChildren<TMP_Dropdown>(true)
-                .Single(t => t.name == "versions");
+            var versions = ManagerControl<TMP_Dropdown>("versions", includeInactive: true);
             versions.value = versions.options.FindIndex(t => t.text.Contains("Development"));
-            view.ModManager.GetComponentsInChildren<Button>()
-                .Single(b => b.name == "activateButton")
-                .onClick.Invoke();
+            ManagerControl<Button>("activateButton").onClick.Invoke();
             yield return WaitForSelection();
             Assert.That(
                 UserSettingsManager.ReadContentSelection().GetModProjectFolders(_eraId),
@@ -3826,9 +3867,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                     button = PointerEventData.InputButton.Left,
                 }
             );
-            Button activate = view
-                .ModManager.GetComponentsInChildren<Button>()
-                .Single(button => button.name == "activateButton");
+            Button activate = ManagerControl<Button>("activateButton");
             Assert.IsTrue(activate.interactable);
             activate.onClick.Invoke();
             yield return WaitForSelection();

@@ -1597,6 +1597,39 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(captions.Select(label => label.text), Does.Contain("Edit"));
         }
 
+        [TestCase(true, true)]
+        [TestCase(false, true)]
+        [TestCase(true, false)]
+        [TestCase(false, false)]
+        public void TryCancel_LeavingModManager_RestoresPreviousWorkspace(
+            bool library,
+            bool editing
+        )
+        {
+            string root = Path.Combine(folder, "escape", "Content");
+            TestPackFixture.Install(root);
+            using var manager = new ContentEditorModManagerController(
+                view.ModManager,
+                root,
+                () => Array.Empty<string>(),
+                view.ShowPackageAction,
+                () => { }
+            );
+            if (!editing)
+                view.ShowProjects();
+            var previous = view.GetComponentsInChildren<Transform>()
+                .Single(item => item.name == (editing ? "ProjectWorkspace" : "Welcome"));
+            view.SetWorkspaceNavigation(
+                library ? ContentEditorPage.Library : ContentEditorPage.Browse
+            );
+            manager.Show(library, refresh: false);
+            Assert.That(previous.gameObject.activeInHierarchy, Is.False);
+
+            view.TryCancel();
+
+            Assert.That(previous.gameObject.activeInHierarchy, Is.True);
+        }
+
         [TestCase(true)]
         [TestCase(false)]
         public void ZoomContent_ModPageIsSelected_PreservesPageAndOpenProjectDraft(bool library)

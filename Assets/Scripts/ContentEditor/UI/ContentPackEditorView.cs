@@ -637,6 +637,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         browseButton.onClick.AddListener(RequestBrowse);
         libraryButton.onClick.AddListener(RequestLibrary);
         projectsButton.onClick.AddListener(ShowProjects);
+        modManager.CloseRequested += RestoreProjectPage;
         cancelPackageButton.onClick.AddListener(CancelPackageOperation);
         publishButton.onClick.AddListener(RequestPublishing);
         editingMode.onValueChanged.AddListener(RequestEditingMode);
@@ -827,6 +828,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             browseButton.onClick.RemoveListener(RequestBrowse);
             libraryButton.onClick.RemoveListener(RequestLibrary);
             projectsButton.onClick.RemoveListener(ShowProjects);
+            modManager.CloseRequested -= RestoreProjectPage;
             cancelPackageButton.onClick.RemoveListener(CancelPackageOperation);
             publishButton.onClick.RemoveListener(RequestPublishing);
             editingMode.onValueChanged.RemoveListener(RequestEditingMode);
@@ -2258,6 +2260,17 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             projectWorkspace.SetActive(false);
             welcomePane.SetActive(false);
         }
+    }
+
+    /// <summary>
+    /// Restores the project page that was visible before opening Library or Browse.
+    /// </summary>
+    private void RestoreProjectPage()
+    {
+        if (editingProject)
+            EditCurrentProject();
+        else
+            ShowProjects();
     }
 
     /// <summary>
