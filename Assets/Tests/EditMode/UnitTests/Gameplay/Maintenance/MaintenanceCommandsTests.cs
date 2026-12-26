@@ -1104,6 +1104,67 @@ namespace Rebellion.Tests.Gameplay
 
         [TestCase(false)]
         [TestCase(true)]
+        public void ProcessTick_FighterOnFirstDelivery_ScrapsSelectedFighterOnlyOnArrival(
+            bool carrierCostsMaintenance
+        )
+        {
+            var scene = BuildCarrierScrapScene();
+            GameRoot game = scene.game;
+            Planet producer = scene.nearestDestination;
+            string owner = scene.owner.InstanceID;
+            scene.carrier.MaintenanceCost = carrierCostsMaintenance ? 1 : 0;
+            scene.carrier.StarfighterCapacity = 1;
+            scene.owner.RefinedMaterialStockpile = 10;
+            Building mine = CreateMine("mine", owner);
+            game.AttachNode(mine, producer);
+            game.AttachNode(CreateRefinery("refinery", owner), producer);
+            game.AttachNode(
+                new Building
+                {
+                    InstanceID = "shipyard",
+                    OwnerInstanceID = owner,
+                    BuildingType = BuildingType.Shipyard,
+                    ProductionType = ManufacturingType.Ship,
+                    ProcessRate = 1,
+                    ManufacturingStatus = ManufacturingStatus.Complete,
+                },
+                producer
+            );
+            using GameSession session = new(game, TestGameData.Create(game.Config));
+            var manufacturing = session.GetService<ManufacturingCommands>();
+            var movement = session.GetService<MovementCommands>();
+            // The fixed draw selects the fighter before the carrier in ordinal ID order.
+            var fighter = EntityFactory.CreateStarfighter("fighter", owner);
+            fighter.ConstructionCost = 1;
+            fighter.BaseBuildSpeed = 1;
+            fighter.MaintenanceCost = 1;
+            Assert.IsTrue(manufacturing.Enqueue(producer, fighter, scene.carrier));
+            new ManufacturingTickProcessor(manufacturing, movement).ProcessTick(game);
+            Assert.AreEqual(ManufacturingStatus.Delivering, fighter.ManufacturingStatus);
+            int travelTicks = fighter.Movement.TicksRemaining();
+
+            game.DeleteNode(mine);
+            scene.owner.NextMaintenanceAutoscrapTick = game.CurrentTick;
+            var maintenance = new MaintenanceTickProcessor(scene.maintenance);
+            var results = session.Results.Publish(maintenance.ProcessTick(game));
+            Assert.IsTrue(fighter.IsAutoscrapRequested);
+            Assert.IsEmpty(results.OfType<GameObjectAutoscrappedResult>());
+
+            var ticker = new MovementTickProcessor(movement);
+            int arrivalTick = game.CurrentTick + travelTicks;
+            while (game.CurrentTick < arrivalTick)
+            {
+                game.CurrentTick++;
+                results.AddRange(session.Results.Publish(ticker.ProcessTick(game)));
+            }
+            var loss = results.OfType<GameObjectAutoscrappedResult>().Single();
+            Assert.AreSame(fighter, loss.DestroyedObject);
+            Assert.AreEqual(arrivalTick, loss.Tick);
+            Assert.IsNull(game.GetSceneNodeByInstanceID<Starfighter>(fighter.InstanceID));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
         public void ProcessTick_CarrierSelectedInTransit_KeepsOfficerAboardUntilArrival(
             bool movingFleet
         )
