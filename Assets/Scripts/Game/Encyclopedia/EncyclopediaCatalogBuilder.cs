@@ -97,10 +97,8 @@ namespace Rebellion.Game.Encyclopedia
                 && arrivals.Contains(entry.TypeID);
 
             EncyclopediaCatalog catalog = new(mergedEntries.Where(entry => !IsArrival(entry)));
-#pragma warning disable CS0618 // Preserve separately authored entries in existing packs.
             foreach (EncyclopediaEntry entry in mergedEntries.Where(IsArrival))
                 catalog.ArrivalEntries.TryAdd(entry.TypeID, entry);
-#pragma warning restore CS0618
             return catalog;
         }
 
@@ -126,14 +124,12 @@ namespace Rebellion.Game.Encyclopedia
             {
                 if (string.IsNullOrWhiteSpace(officer.TypeID) || !known.Add(officer.TypeID))
                     continue;
-#pragma warning disable CS0618 // Reveal legacy entries only after the officer joins.
                 EncyclopediaEntry entry = catalog.ArrivalEntries.TryGetValue(
                     officer.TypeID,
                     out EncyclopediaEntry authored
                 )
                     ? Clone(authored)
                     : CreateEntry(officer, EncyclopediaEntryCategory.Personnel, defaultBackground);
-#pragma warning restore CS0618
                 if (entry == null)
                     continue;
                 entry.VisibleFactionInstanceID =

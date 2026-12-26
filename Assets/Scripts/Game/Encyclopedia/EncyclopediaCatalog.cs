@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using Rebellion.Util.Serialization;
 
 namespace Rebellion.Game.Encyclopedia
 {
@@ -12,7 +13,7 @@ namespace Rebellion.Game.Encyclopedia
     {
         private readonly List<EncyclopediaEntry> _entries;
 
-        [Obsolete("Define encyclopedia data inline on the officer in AddOfficer instead.")]
+        [PersistableReadAlias("ArrivalEntries", Deprecated = true)]
         internal Dictionary<string, EncyclopediaEntry> ArrivalEntries { get; } =
             new(StringComparer.Ordinal);
 
