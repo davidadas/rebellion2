@@ -202,6 +202,19 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
+        /// Gets the whole distance used to rank personnel destinations and time their journeys.
+        /// Exact powers of two above one close the preceding distance band.
+        /// </summary>
+        /// <param name="distance">The unrounded distance between the endpoints.</param>
+        /// <returns>The personnel travel distance before speed modifiers.</returns>
+        private static int GetPersonnelDistance(double distance)
+        {
+            int whole = (int)distance;
+            bool isBoundary = whole > 1 && distance == whole && (whole & (whole - 1)) == 0;
+            return isBoundary ? whole - 1 : whole;
+        }
+
+        /// <summary>
         /// Searches for an open friendly world, then a fleet, then a blockaded friendly world.
         /// Distance orders the candidates within each group.
         /// </summary>
@@ -231,7 +244,10 @@ namespace Rebellion.Gameplay
                 if (planet == origin)
                     continue;
 
-                int distance = reference == null ? 0 : (int)planet.GetRawDistanceTo(reference);
+                int distance =
+                    reference == null
+                        ? 0
+                        : GetPersonnelDistance(planet.GetRawDistanceTo(reference));
                 if (distance >= openDistance)
                     continue;
 
@@ -2313,7 +2329,9 @@ namespace Rebellion.Gameplay
             int? hyperdriveRating = null
         )
         {
-            int distance = (int)destination.GetRawDistanceTo(originPos);
+            double rawDistance = destination.GetRawDistanceTo(originPos);
+            int distance =
+                unit is IMissionParticipant ? GetPersonnelDistance(rawDistance) : (int)rawDistance;
             double distanceDivisor = _game.GetConfig().Movement.DistanceDivisor;
             if (distanceDivisor <= 0)
             {

@@ -440,6 +440,37 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsNull(officer.Movement);
         }
 
+        [TestCase(8, 2, true)]
+        [TestCase(16, 1, true)]
+        [TestCase(256, 4, true)]
+        [TestCase(10, 1, false)]
+        [TestCase(1, 1, false)]
+        public void HandleResults_RecoveryWorldAtDistanceBoundary_UsesWholeMapDistance(
+            int distance,
+            int offset,
+            bool separateBands
+        )
+        {
+            var scene = BuildRemovedCarrierScene();
+            scene.fallback.PositionX = scene.origin.PositionX + distance;
+            scene.fallback.PositionY = scene.origin.PositionY + offset;
+            var aligned = new Planet
+            {
+                InstanceID = "aligned",
+                OwnerInstanceID = "empire",
+                IsColonized = true,
+                PositionX = scene.fallback.PositionX,
+                PositionY = scene.origin.PositionY,
+            };
+            scene.game.AttachNode(aligned, scene.origin.GetParent());
+            Officer officer = EntityFactory.CreateOfficer("officer", "empire");
+            scene.game.AttachNode(officer, scene.carrier);
+
+            DestroyCarrier(scene.game, scene.resultBus, scene.carrier);
+
+            Assert.AreSame(separateBands ? aligned : scene.fallback, officer.GetParent());
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void HandleResults_DistantHomeAndNearbyFleet_PrefersUnblockedHomeUnlessBlockaded(
