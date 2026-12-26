@@ -274,6 +274,26 @@ it fullscreen at a supported resolution. Click during playback to return to the 
 Set **Faction icon** in the faction's **Identity** section to use the same image in the editor,
 save lists, and custom game presets.
 
+Use a faction's **Default backgrounds > Victory screen** image to replace the built-in
+victory summary background. A 16:9 image is recommended; leave the field empty to use
+the placeholder. The heading identifies the winning faction ("Rebel Victory" or
+"Imperial Victory" for the standard factions), and the first row names the selected
+base game pack, not its active mods. The summary counts completed facilities on
+intact owned planets and shows each side's currently captive officers as a snapshot.
+The standard Alliance and Empire use provisional faction-colored frames and controls;
+other factions use the neutral style.
+The side-by-side campaign tables show each faction's battles won and capital ships destroyed,
+that faction's officers captured and killed, gross resources mined and refined, raw material
+consumed by refining, and mission MVPs by successful mission type (including ties). Manufacturing
+consumption is not currently tracked, so the resource-use total is not a manufacturing total.
+Battles count decisive space battles and defended ground assaults; ship totals count capital
+ships. Each primary officer participating in a successful mission receives credit.
+Games loaded from older saves show partial history from the day tracking began;
+events before that day are not included. If tracking has not begun, history is unavailable.
+Tables can be scrolled when extra factions, mission types, or long names exceed the available space.
+See the [example victory screen](../Assets/victory-screen-empire-preview.png) for a mockup
+with fictional statistics.
+
 In the Content Pack Editor, open a faction's **Colors** tab to set its primary
 color, selected menu text color, and individual interface tints. **Reset colors**
 restores the inherited or default colors for that theme.

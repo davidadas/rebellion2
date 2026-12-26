@@ -49,6 +49,16 @@ namespace Rebellion.Game
         [PersistableMember(Name = nameof(Metadata))]
         private GameMetadata _metadata = new GameMetadata();
 
+        [PersistableMember(Name = nameof(CampaignStatistics))]
+        private CampaignStatistics _campaignStatistics;
+
+        /// <summary>
+        /// Gets the saved lifetime counters for this campaign.
+        /// </summary>
+        [PersistableIgnore]
+        public CampaignStatistics CampaignStatistics =>
+            _campaignStatistics ??= new CampaignStatistics();
+
         [PersistableIgnore]
         public GameSummary Summary
         {

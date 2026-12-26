@@ -548,6 +548,8 @@ internal static class ContentPackEditorFieldMetadata
         }
         if (field.MemberName == nameof(FactionTheme.MainMenuMedallionModelPath))
             return "A GLB model displayed as this faction's rotating main-menu medallion. The model is centered and scaled to fit automatically.";
+        if (field.MemberName == nameof(FactionTheme.VictoryScreenBackgroundImagePath))
+            return "Optional 16:9 background for the victory screen. Leave empty to use the built-in placeholder.";
         if (
             field.MemberName
             is nameof(ContentPackDefinition.StartupIntroVideoPath)

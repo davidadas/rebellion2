@@ -771,7 +771,11 @@ internal static class ContentEditorContentSections
     /// <param name="field">A faction-theme image field.</param>
     /// <returns>Whether the field belongs to the background editor instead of interface theming.</returns>
     internal static bool IsFactionBackgroundField(ContentPackEditorField field) =>
-        IsFactionArtworkField(field) && field.Group == nameof(FactionTheme.ArtworkDefaults);
+        IsFactionArtworkField(field)
+        && (
+            field.Group == nameof(FactionTheme.ArtworkDefaults)
+            || field.MemberName == nameof(FactionTheme.VictoryScreenBackgroundImagePath)
+        );
 
     /// <summary>
     /// Identifies a keyed large or small mission icon in the owning faction theme.
@@ -1069,6 +1073,13 @@ internal static class ContentEditorContentSections
                 )
             );
         }
+        if (
+            !neutral
+            && !fields.Any(field =>
+                field.MemberName == nameof(FactionTheme.VictoryScreenBackgroundImagePath)
+            )
+        )
+            fields.Add(theme.GetField(nameof(FactionTheme.VictoryScreenBackgroundImagePath)));
         fields.AddRange(FactionColorFields(theme));
         return fields;
     }
@@ -1252,7 +1263,7 @@ internal static class ContentEditorContentSections
     /// <returns>The artwork browser category.</returns>
     internal static string FactionArtworkCategory(ContentPackEditorField field)
     {
-        if (field.Group == nameof(FactionTheme.ArtworkDefaults))
+        if (IsFactionBackgroundField(field))
             return "Default backgrounds";
         if (ContentPackEditorFieldMetadata.IsMapMarker(field))
             return "Galaxy map icons";
@@ -1595,7 +1606,7 @@ internal static class ContentEditorContentSections
             "Window title bars" =>
                 "Choose active and inactive artwork. Position and size are set in each window.",
             "Default backgrounds" =>
-                "The default officer, capital-ship, and starfighter backgrounds used when a unit does not provide an override.",
+                "The default officer, capital-ship, and starfighter backgrounds, and the victory screen background.",
             _ => "Interface artwork outside the previews.",
         };
 

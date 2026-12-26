@@ -22,6 +22,9 @@ public sealed class GameFlowController : MonoBehaviour
     [SerializeField]
     private StrategyController strategyController;
 
+    [SerializeField]
+    private VictoryScreenView victoryScreen;
+
     private GameManager activeGameManager;
     private GameSession activeSession;
     private GameRoot game;
@@ -34,6 +37,7 @@ public sealed class GameFlowController : MonoBehaviour
     private bool finishCampaignAfterCutscenes;
     private bool campaignPresentationCompleted;
     private Task<bool> campaignCompletion;
+    private VictoryResult campaignResult;
     private IEnumerator activeTick;
     private CancellationTokenSource presentationCancellation;
     private readonly Queue<string> cutsceneQueue = new Queue<string>();
@@ -184,7 +188,7 @@ public sealed class GameFlowController : MonoBehaviour
             {
                 campaignCompletion ??= runtime.WaitForCampaignCompletionAsync();
                 if (campaignCompletion.IsCompletedSuccessfully && campaignCompletion.Result)
-                    FinishCampaign();
+                    CompleteCampaign();
             }
             return;
         }
@@ -648,6 +652,7 @@ public sealed class GameFlowController : MonoBehaviour
             return;
 
         campaignEnding = true;
+        campaignResult = result;
         activeGameManager.SetGameSpeed(TickSpeed.Paused);
 
         string cutscenePath = null;
@@ -774,13 +779,45 @@ public sealed class GameFlowController : MonoBehaviour
     }
 
     /// <summary>
-    /// Ends the completed session and returns to the main menu after the ending movie.
+    /// Releases the settled session after both multiplayer participants finish their movies.
+    /// The winner can then inspect the local snapshot without holding the connection open.
     /// </summary>
-    private void FinishCampaign()
+    private void CompleteCampaign()
     {
         AppBootstrap bootstrap = AppBootstrap.EnsureExists();
+        Faction player = activeSession.Game.GetPlayerFaction();
+        bool won = player != null && campaignResult?.Winner?.InstanceID == player.InstanceID;
+        if (won)
+        {
+            if (victoryScreen == null)
+                throw new MissingReferenceException(
+                    "The generated strategy scene has no victory screen."
+                );
+
+            VictorySummary summary = VictorySummary.Capture(
+                activeSession.Game,
+                campaignResult,
+                bootstrap.GetContentPack().Definition
+            );
+            string artworkPath =
+                themeLibrary?.TryGetTheme(player.InstanceID, out FactionTheme theme) == true
+                    ? theme.VictoryScreenBackgroundImagePath
+                    : null;
+            Texture2D artwork = uiContext?.GetTexture(artworkPath);
+            if (!string.IsNullOrWhiteSpace(artworkPath) && artwork == null)
+                GameLogger.Warning($"Victory screen artwork could not be loaded: {artworkPath}");
+            victoryScreen.Show(summary, artwork, ReturnToMainMenu);
+            strategyController.enabled = false;
+        }
+
         bootstrap.GetGameSessionManager()?.EndGame();
         MultiplayerCoordinator.Instance?.Disconnect();
-        bootstrap.LoadScene("MainMenu");
+        if (!won)
+            ReturnToMainMenu();
     }
+
+    /// <summary>
+    /// Returns to the main menu after the campaign ends.
+    /// </summary>
+    private static void ReturnToMainMenu() => AppBootstrap.EnsureExists().LoadScene("MainMenu");
 }

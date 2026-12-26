@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Results;
 using Rebellion.Game.Units;
@@ -10,6 +11,52 @@ using Rebellion.Util.Serialization;
 
 namespace Rebellion.Game.Missions
 {
+    /// <summary>
+    /// Retains completion-time attribution until the transient result is no longer referenced.
+    /// </summary>
+    internal sealed class MissionCompletionStatisticsSnapshot
+    {
+        private static readonly ConditionalWeakTable<
+            MissionCompletedResult,
+            MissionCompletionStatisticsSnapshot
+        > _snapshots = new();
+
+        public string OwnerInstanceID { get; private set; }
+        public HashSet<string> MainParticipantIDs { get; private set; }
+
+        /// <summary>
+        /// Captures the mission owner and roster before completion tears down the mission.
+        /// </summary>
+        /// <param name="result">The transient completion result.</param>
+        /// <param name="mission">The mission producing the result.</param>
+        internal static void Record(MissionCompletedResult result, Mission mission)
+        {
+            _snapshots.Add(
+                result,
+                new MissionCompletionStatisticsSnapshot
+                {
+                    OwnerInstanceID = mission.OwnerInstanceID,
+                    MainParticipantIDs = mission
+                        .GetMainParticipants(includeDisabled: true)
+                        .Where(participant => !string.IsNullOrEmpty(participant?.InstanceID))
+                        .Select(participant => participant.InstanceID)
+                        .ToHashSet(),
+                }
+            );
+        }
+
+        /// <summary>
+        /// Retrieves attribution captured for a completion.
+        /// </summary>
+        /// <param name="result">The completion result.</param>
+        /// <param name="snapshot">The captured attribution, if available.</param>
+        /// <returns>True when this result has a completion-time snapshot.</returns>
+        internal static bool TryGet(
+            MissionCompletedResult result,
+            out MissionCompletionStatisticsSnapshot snapshot
+        ) => _snapshots.TryGetValue(result, out snapshot);
+    }
+
     /// <summary>
     /// Identifies a mission whose objective is a particular scene entity.
     /// </summary>
@@ -1210,7 +1257,7 @@ namespace Rebellion.Game.Missions
             IReadOnlyList<GameResult> objectiveResults = null
         )
         {
-            return new MissionCompletedResult
+            MissionCompletedResult result = new MissionCompletedResult
             {
                 Mission = this,
                 MissionInstanceID = InstanceID,
@@ -1225,6 +1272,8 @@ namespace Rebellion.Game.Missions
                 Tick = game.CurrentTick,
                 SourceEventInstanceID = SourceEventInstanceID,
             };
+            MissionCompletionStatisticsSnapshot.Record(result, this);
+            return result;
         }
 
         /// <summary>
