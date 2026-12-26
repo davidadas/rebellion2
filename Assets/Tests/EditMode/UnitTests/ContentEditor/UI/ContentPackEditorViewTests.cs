@@ -1802,6 +1802,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             var settings = publishing.ReadSettings();
             settings.Dependencies = selection;
             publishing.Hide();
+            var basePack = TestContent.Pack.Definition;
             var receipt = new InstalledModPackage
             {
                 PackageID = "Team-Base",
@@ -1811,8 +1812,8 @@ namespace Rebellion.Tests.ContentEditor.UI
                     new InstalledModContent
                     {
                         IsPack = true,
-                        ID = "editor-fixture",
-                        Version = "1.0.0",
+                        ID = basePack.ID,
+                        Version = basePack.Version,
                     },
                 },
             };
@@ -1846,7 +1847,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .GetComponentsInChildren<TMP_Text>()
                 .Single(item => item.name == "GamePack")
                 .text;
-            Assert.That(requirement, Does.Contain("editor-fixture v1.0.0"));
+            Assert.That(requirement, Does.Contain($"{basePack.ID} v{basePack.Version}"));
             Assert.That(requirement.Contains("Team-Base-3.0.0"), Is.EqualTo(missing));
             CollectionAssert.AreEqual(settings.GetDependencies(), publishing.Dependencies.Read());
         }
