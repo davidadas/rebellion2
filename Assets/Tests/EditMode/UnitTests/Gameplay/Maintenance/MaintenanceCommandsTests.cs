@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Drawing;
 using System.Linq;
 using NUnit.Framework;
 using Rebellion.Game;
@@ -1103,54 +1102,77 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsNotNull(game.GetSceneNodeByInstanceID<Regiment>("r1"));
         }
 
-        [Test]
-        public void ProcessTick_UnitInTransit_RemainsEligibleForAutoscrap()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ProcessTick_CarrierSelectedInTransit_KeepsOfficerAboardUntilArrival(
+            bool movingFleet
+        )
         {
-            GameRoot game = CreateGame();
-            Faction empire = CreateFaction("empire", "Empire");
-            game.GetFactions().Add(empire);
+            var scene = BuildCarrierScrapScene();
+            GameRoot game = scene.game;
+            Fleet fleet = scene.carrier.GetParentOfType<Fleet>();
+            Fleet receiving = EntityFactory.CreateFleet("receiving", scene.owner.InstanceID);
+            game.AttachNode(receiving, scene.fartherDestination);
+            scene.carrier.Hyperdrive = 100;
+            game.Config.Movement.DistanceDivisor = 5;
+            using GameSession session = new(game, TestGameData.Create(game.Config));
+            var movement = session.GetService<MovementCommands>();
+            if (movingFleet)
+                movement.RequestMove(fleet, scene.fartherDestination);
+            else
+                movement.RequestMove(scene.carrier, receiving);
 
-            PlanetSector sector = new PlanetSector { InstanceID = "s1", DisplayName = "Sector" };
-            Planet planet = CreatePlanet("p1", "Coruscant", "empire");
-            planet.NumRawResourceNodes = 0;
-            game.AttachNode(sector, game.GetGalaxyMap());
-            game.AttachNode(planet, sector);
-
-            Fleet fleet = EntityFactory.CreateFleet("f1", "empire");
-            game.AttachNode(fleet, planet);
-
-            CapitalShip ship = new CapitalShip
+            var maintenance = new MaintenanceTickProcessor(scene.maintenance);
+            maintenance.ProcessTick(game);
+            var ticker = new MovementTickProcessor(movement);
+            int due = scene.owner.NextMaintenanceAutoscrapTick.Value;
+            while (game.CurrentTick < due)
             {
-                InstanceID = "cs1",
-                DisplayName = "Star Destroyer",
-                OwnerInstanceID = "empire",
-                ManufacturingStatus = ManufacturingStatus.Complete,
-                MaintenanceCost = 1,
-                ConstructionCost = 1,
-                Movement = TestMovement.Create(
-                    transitTicks: 10,
-                    ticksElapsed: 1,
-                    originPosition: new Point(0, 0),
-                    currentPosition: new Point(0, 0)
-                ),
-            };
-            game.AttachNode(ship, fleet);
+                game.CurrentTick++;
+                session.Results.Publish(ticker.ProcessTick(game));
+            }
+            MovementState journey = ((IMovable)scene.officer).GetTransitMovement();
+            Assert.Greater(journey.TicksRemaining(), 0);
+            List<GameResult> results = session.Results.Publish(maintenance.ProcessTick(game));
 
-            FixedRNG rng = new FixedRNG();
-            MaintenanceCommands maintenanceSystem = new MaintenanceCommands(game, rng);
+            Assert.IsEmpty(results.OfType<GameObjectAutoscrappedResult>());
+            Assert.AreSame(scene.carrier, scene.officer.GetParent());
+            Assert.AreSame(journey, ((IMovable)scene.officer).GetTransitMovement());
+            Assert.IsFalse(movement.TryRequestMove(scene.officer, scene.origin));
+        }
 
-            new MaintenanceTickProcessor(maintenanceSystem).ProcessTick(game);
-            game.CurrentTick = game.Config.Production.MaintenanceShortfallAutoscrapInterval;
-
-            IReadOnlyList<GameResult> results = new MaintenanceTickProcessor(
-                maintenanceSystem
-            ).ProcessTick(game);
-
-            Assert.IsNull(game.GetSceneNodeByInstanceID<CapitalShip>(ship.InstanceID));
-            Assert.AreSame(
-                ship,
-                results.OfType<GameObjectAutoscrappedResult>().Single().DestroyedObject
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ProcessTick_PendingAutoscrapAfterReload_ScrapsOnceOnArrival(bool movingFleet)
+        {
+            var scene = BuildCarrierScrapScene();
+            IMovable transport = movingFleet
+                ? scene.carrier.GetParentOfType<Fleet>()
+                : scene.carrier;
+            transport.Movement = TestMovement.Create(transitTicks: 3);
+            scene.owner.NextMaintenanceAutoscrapTick = scene.game.CurrentTick;
+            var maintenance = new MaintenanceTickProcessor(scene.maintenance);
+            scene.resultBus.Publish(maintenance.ProcessTick(scene.game));
+            GameRoot game = SerializationHelper.Deserialize<GameRoot>(
+                SerializationHelper.Serialize(scene.game)
             );
+            game.SetConfig(scene.game.Config);
+            using GameSession session = new(game, TestGameData.Create(game.Config));
+            var moves = new MovementTickProcessor(session.GetService<MovementCommands>());
+            var results = new List<GameResult>();
+            for (int tick = 1; tick <= 4; tick++)
+            {
+                game.CurrentTick++;
+                results.AddRange(session.Results.Publish(moves.ProcessTick(game)));
+            }
+
+            var loss = results.OfType<GameObjectAutoscrappedResult>().Single();
+            Assert.AreEqual(scene.carrier.InstanceID, loss.DestroyedObject.InstanceID);
+            Assert.AreEqual(scene.game.CurrentTick + 3, loss.Tick);
+            Assert.IsNull(game.GetSceneNodeByInstanceID<CapitalShip>(scene.carrier.InstanceID));
+            Officer officer = game.GetSceneNodeByInstanceID<Officer>(scene.officer.InstanceID);
+            Assert.AreEqual(scene.origin.InstanceID, officer.GetParent().InstanceID);
+            Assert.IsNull(((IMovable)officer).GetTransitMovement());
         }
 
         [Test]

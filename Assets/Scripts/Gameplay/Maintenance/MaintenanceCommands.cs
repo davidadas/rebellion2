@@ -15,7 +15,7 @@ namespace Rebellion.Gameplay
     /// <summary>
     /// Applies maintenance capacity limits and explicit scrap operations.
     /// When a faction's committed maintenance cost exceeds its resource-facility capacity,
-    /// one random eligible unit is scrapped on each configured timer pulse until balance is restored.
+    /// each timer pulse selects a unit for scrapping once it is present at its destination.
     /// </summary>
     public class MaintenanceCommands
     {
@@ -260,6 +260,49 @@ namespace Rebellion.Gameplay
                 return;
 
             IManufacturable victim = candidates[_provider.NextInt(0, candidates.Count)];
+            if (victim.GetTransitMovement() != null)
+            {
+                victim.IsAutoscrapRequested = true;
+                return;
+            }
+
+            Autoscrap(victim, results);
+        }
+
+        /// <summary>
+        /// Applies outstanding maintenance losses when a unit or its transport finishes moving.
+        /// </summary>
+        /// <param name="unit">The arriving unit or transport.</param>
+        /// <param name="results">Receives destruction and location changes.</param>
+        internal void CompletePendingAutoscraps(IMovable unit, List<GameResult> results)
+        {
+            if (unit == null || unit.GetTransitMovement() != null)
+                return;
+
+            if (unit is IManufacturable { IsAutoscrapRequested: true } item)
+            {
+                if (_game.GetSceneNodeByInstanceID<IManufacturable>(item.InstanceID, true) == item)
+                    Autoscrap(item, results);
+                return;
+            }
+
+            if (unit is Fleet or CapitalShip)
+                foreach (
+                    IManufacturable child in unit.GetChildren<IManufacturable>(
+                        includeDisabled: true
+                    )
+                )
+                    CompletePendingAutoscraps(child, results);
+        }
+
+        /// <summary>
+        /// Scraps the selected unit at its current planet and reports the maintenance loss.
+        /// </summary>
+        /// <param name="victim">The selected unit after transit has ended.</param>
+        /// <param name="results">Receives destruction and location changes.</param>
+        private void Autoscrap(IManufacturable victim, List<GameResult> results)
+        {
+            victim.IsAutoscrapRequested = false;
             Planet location = victim.GetParentOfType<Planet>();
 
             results.Add(
@@ -273,7 +316,7 @@ namespace Rebellion.Gameplay
             Scrap(victim, results);
 
             GameLogger.Log(
-                $"Maintenance shortfall: scrapped {victim.GetDisplayName()} from {faction.DisplayName}"
+                $"Maintenance shortfall: scrapped {victim.GetDisplayName()} at {location?.GetDisplayName()}"
             );
         }
 

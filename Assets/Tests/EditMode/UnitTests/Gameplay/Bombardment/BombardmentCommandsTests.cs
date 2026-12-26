@@ -849,6 +849,7 @@ namespace Rebellion.Tests.Gameplay
         public void TryExecute_DefenseFireDestroysCarrier_RelocatesActiveOfficer()
         {
             GameRoot game = CreateGame();
+            game.Config.Assassination.KillProbability = 0;
             (Planet planet, _) = CreatePlanet(game, "p1", "empire", energy: 1);
             (Planet fallback, _) = CreatePlanet(game, "fallback", "alliance", energy: 1);
             Building lnr = AddBuilding(game, planet, "lnr", "empire", BuildingType.Weapon);
