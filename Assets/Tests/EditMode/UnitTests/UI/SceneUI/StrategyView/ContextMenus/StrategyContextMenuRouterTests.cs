@@ -198,6 +198,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.ContextMenus
             );
 
             Assert.IsTrue(executed);
+            Assert.IsFalse(_provider.Called, "A shortcut must not capture a right-click target.");
             Assert.AreEqual(1, receiver.SelectedCount);
             Assert.AreSame(command, receiver.LastCommand);
             Assert.IsFalse(_menuController.IsOpen);
@@ -383,13 +384,35 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.ContextMenus
             return new StrategyMenuCommand(StrategyMenuAction.Status, text, true);
         }
 
-        private sealed class RecordingProvider : IStrategyContextMenuProvider
+        private sealed class RecordingProvider : IStrategyShortcutProvider
         {
             public bool Called { get; private set; }
             public bool Handle { get; set; }
             public StrategyContextMenuProviderContext LastContext { get; private set; }
             public ContextMenuRequest Request { get; set; }
             public int Width { get; set; }
+
+            /// <summary>
+            /// Models a window with no selected units.
+            /// </summary>
+            /// <param name="window">The window being queried.</param>
+            /// <returns>False so the router uses the pointer hit.</returns>
+            public bool RequiresShortcutSelection(UIWindow window) => false;
+
+            /// <summary>
+            /// Supplies a hovered command without invoking the right-click handler.
+            /// </summary>
+            /// <param name="window">The queried window.</param>
+            /// <param name="pointer">The hover event, or null for the selection.</param>
+            /// <param name="x">The horizontal targeting position.</param>
+            /// <param name="y">The vertical targeting position.</param>
+            /// <returns>The configured request for a pointer hit.</returns>
+            public ContextMenuRequest CreateShortcutRequest(
+                UIWindow window,
+                PointerEventData pointer,
+                int x,
+                int y
+            ) => Handle && pointer != null ? Request : null;
 
             /// <summary>
             /// Attempts create context menu.

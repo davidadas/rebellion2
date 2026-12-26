@@ -28,7 +28,7 @@ public interface IDefenseWindowActions : IOfficerCommandActions
 /// Owns Defense-window sessions, selection, targeting, command routing, and presentation requests.
 /// </summary>
 public sealed class DefenseWindowController
-    : IStrategyContextMenuProvider,
+    : IStrategyShortcutProvider,
         IContextMenuReceiver,
         ITargetingReceiver
 {
@@ -236,6 +236,7 @@ public sealed class DefenseWindowController
         FactionTheme factionTheme = getUIContext()?.GetTheme(session.Planet.OwnerFactionId);
         view.ApplyLayout(factionTheme?.StrategyWindows?.Defense?.Layout);
         view.Render(projector.Build(session, window, active));
+        session.AwaitingRender = false;
         windowManager.ApplyInterfaceLayers(view.gameObject, factionTheme?.InterfaceLayers);
     }
 
@@ -429,6 +430,53 @@ public sealed class DefenseWindowController
         );
         width = context.Layout.DefenseMenuWidth;
         return request.Commands.Count > 0;
+    }
+
+    /// <summary>
+    /// Prevents a stale card index from replacing a selection during a roster refresh.
+    /// </summary>
+    /// <param name="window">The window receiving the shortcut.</param>
+    /// <returns>True for selected cards or a grid awaiting redraw.</returns>
+    bool IStrategyShortcutProvider.RequiresShortcutSelection(UIWindow window) =>
+        TryGetSession(window, out _, out DefenseWindowSession session)
+        && (session.AwaitingRender || session.SelectedItemIndexes.Count > 0);
+
+    /// <summary>
+    /// Builds commands for selected or hovered Defense cards without selecting the hover target.
+    /// </summary>
+    /// <param name="window">The window receiving the shortcut.</param>
+    /// <param name="pointer">The hovered card, or null for the selection.</param>
+    /// <param name="x">The horizontal targeting position.</param>
+    /// <param name="y">The vertical targeting position.</param>
+    /// <returns>The command request, or null when no card was found.</returns>
+    ContextMenuRequest IStrategyShortcutProvider.CreateShortcutRequest(
+        UIWindow window,
+        PointerEventData pointer,
+        int x,
+        int y
+    )
+    {
+        if (!TryGetSession(window, out DefenseWindowView view, out DefenseWindowSession session))
+            return null;
+
+        ISceneNode hovered = null;
+        if (
+            pointer != null
+            && (
+                session.AwaitingRender
+                || !view.TryGetItemIndex(pointer, out int index)
+                || !session.TryGetItem(index, out hovered)
+            )
+        )
+            return null;
+
+        List<ISceneNode> items = session.GetShortcutItems(hovered);
+        if (items.Count == 0)
+            return null;
+
+        StrategyStatusTarget target =
+            items.Count == 1 ? new StrategyStatusTarget(session.Planet, items[0]) : null;
+        return CreateContextMenuRequest(window, x, y, items, items[0], target);
     }
 
     /// <summary>
@@ -701,14 +749,15 @@ public sealed class DefenseWindowController
         if (!TryGetSession(view, out DefenseWindowSession session) || eventData == null)
             return;
 
-        if (!session.TryGetItem(itemIndex, out ISceneNode pressedItem))
+        session.Window.RequestFocus();
+        if (session.AwaitingRender || !session.TryGetItem(itemIndex, out ISceneNode pressedItem))
+        {
+            session.SelectionClick.Cancel();
             return;
+        }
         SelectionModifierState modifiers = getSelectionModifiers();
         if (eventData.button == PointerEventData.InputButton.Left)
-        {
-            session.Window.RequestFocus();
             session.SelectionClick.Capture(pressedItem.InstanceID, eventData.pointerId, modifiers);
-        }
         if (
             targetingController.IsTargeting
             && eventData.button == PointerEventData.InputButton.Left
@@ -805,17 +854,21 @@ public sealed class DefenseWindowController
         )
             return;
 
-        bool hasItem = session.TryGetItem(itemIndex, out ISceneNode item);
-        SelectionModifierState modifiers =
+        session.TryGetItem(itemIndex, out ISceneNode item);
+        if (
             session.SelectionClick.Complete(item?.InstanceID, eventData.pointerId)
-            ?? getSelectionModifiers();
-        if (!hasItem)
+                is not SelectionModifierState modifiers
+            || item == null
+        )
         {
+            eventData.Use();
             endItemDrag(eventData);
             return;
         }
 
         bool targetSelected = TrySelectTarget(session, item);
+        if (targetSelected)
+            eventData.Use();
         endItemDrag(eventData);
         if (targetSelected)
             return;
@@ -842,7 +895,7 @@ public sealed class DefenseWindowController
         if (!TryGetSession(view, out DefenseWindowSession session))
             return;
 
-        if (session.TryGetItem(itemIndex, out ISceneNode item))
+        if (!session.AwaitingRender && session.TryGetItem(itemIndex, out ISceneNode item))
             TrySelectTarget(session, item);
     }
 
@@ -923,6 +976,7 @@ public sealed class DefenseWindowController
         )
             return;
 
+        session.Window.RequestFocus();
         session.SelectTab(tab);
         markDirty();
     }

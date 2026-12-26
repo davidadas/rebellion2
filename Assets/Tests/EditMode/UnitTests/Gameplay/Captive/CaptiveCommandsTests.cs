@@ -115,6 +115,220 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(game.CurrentTick, result.Tick);
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void TryReleaseOfficer_HeadquartersMoved_UsesFixedStartingPlanet(bool custom)
+        {
+            var (game, planet, captive, _) = BuildScene();
+            GameConfig config = TestConfig.Create();
+            config.Captive = game.Config.Captive;
+            game.SetConfig(config);
+            game.MoveNode(
+                captive,
+                game.GetOrCreatePrison(game.GetFactionByOwnerInstanceID("rebels"))
+            );
+            planet.TypeID = "fixed-start";
+            planet.PositionX = 270;
+            var nearest = new Planet
+            {
+                InstanceID = "nearest",
+                OwnerInstanceID = "empire",
+                IsColonized = true,
+                PositionX = 265,
+            };
+            game.AttachNode(nearest, planet.GetParent());
+            var headquarters = new Planet
+            {
+                InstanceID = "mobile-hq",
+                OwnerInstanceID = "empire",
+                IsColonized = true,
+                PositionX = 300,
+            };
+            game.AttachNode(headquarters, planet.GetParent());
+            var data = TestGameData.Create(game.Config);
+            var setup = new GalaxyClassificationSection
+            {
+                FactionSetups = new List<FactionSetup>
+                {
+                    new()
+                    {
+                        FactionID = "empire",
+                        StartingPlanets = new List<StartingPlanet>
+                        {
+                            new() { IsHeadquarters = true, PickFromRim = true },
+                            new() { PlanetTypeID = planet.TypeID },
+                        },
+                    },
+                },
+            };
+            if (custom)
+                game.Summary.CustomSettings = new CustomGameSettings
+                {
+                    GenerationConfig = new GameGenerationConfig { GalaxyClassification = setup },
+                };
+            else
+                data.GenerationConfig.GalaxyClassification = setup;
+            using var session = new GameSession(game, data);
+            game.GetFactionByOwnerInstanceID("empire").HQInstanceID = headquarters.InstanceID;
+
+            Assert.IsTrue(session.GetService<CaptiveCommands>().TryReleaseOfficer(captive));
+
+            Assert.AreSame(nearest, captive.GetParent());
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void TryReleaseOfficer_ReacquiredWorld_ReturnsToSamePlanetAfterReload(bool escape)
+        {
+            var (game, planet, captive, _) = BuildScene();
+            GameConfig config = TestConfig.Create();
+            config.Captive = game.Config.Captive;
+            game.SetConfig(config);
+            game.MoveNode(
+                captive,
+                game.GetOrCreatePrison(game.GetFactionByOwnerInstanceID("rebels"))
+            );
+            var first = game.GetSceneNodeByInstanceID<Planet>("emp_planet");
+            var alternate = new Planet
+            {
+                InstanceID = "alternate",
+                OwnerInstanceID = "empire",
+                IsColonized = true,
+                PositionX = 120,
+            };
+            game.AttachNode(alternate, planet.GetParent());
+            using var liveSession = TestGameData.CreateSession(game);
+            game.ChangeOwnership(first, "rebels");
+            game.ChangeOwnership(first, "empire");
+            GameRoot restored = SerializationHelper.Deserialize<GameRoot>(
+                SerializationHelper.Serialize(game)
+            );
+            restored.SetConfig(game.Config.CreateCopy());
+            restored.RebuildSceneState();
+
+            using var loadedSession = TestGameData.CreateSession(restored);
+            foreach (GameSession session in new[] { liveSession, loadedSession })
+            {
+                GameRoot world = session.Game;
+                var prisoner = world.GetSceneNodeByInstanceID<Officer>(captive.InstanceID);
+                var commands = CreateCommands(
+                    world,
+                    new FixedRNG(0),
+                    session.GetService<MovementCommands>()
+                );
+                if (escape)
+                    new CaptiveTickProcessor(commands).ProcessTick(world);
+                else
+                    Assert.IsTrue(commands.TryReleaseOfficer(prisoner));
+
+                Assert.IsFalse(prisoner.IsCaptured);
+                Assert.AreEqual(first.InstanceID, prisoner.ParentInstanceID);
+            }
+        }
+
+        [Test]
+        public void TryReleaseOfficer_PrisonerHasHome_SendsOfficerHomeAndPublishesRelease()
+        {
+            var (game, _, captive, movement) = BuildScene();
+            OffMapLocation prison = game.GetOrCreatePrison(
+                game.GetFactionByOwnerInstanceID("rebels")
+            );
+            game.MoveNode(captive, prison);
+            var commands = CreateCommands(game, new ThrowingRNG(), movement);
+            IReadOnlyList<GameResult> published = null;
+            commands.ResultsProduced += results => published = results;
+
+            Assert.IsTrue(commands.TryReleaseOfficer(captive));
+
+            Assert.AreEqual("emp_planet", captive.GetParent().InstanceID);
+            Assert.IsNotNull(captive.Movement);
+            Assert.IsFalse(captive.IsCaptured);
+            Assert.IsFalse(captive.CanEscape);
+            Assert.IsNull(captive.CaptorInstanceID);
+            Assert.AreEqual(0, captive.NextEscapeAttemptTick);
+            var release = published.OfType<OfficerCaptureStateResult>().Single();
+            Assert.AreSame(prison, release.Context);
+            Assert.AreEqual("rebels", release.CaptorInstanceID);
+            Assert.IsFalse(release.IsCaptured);
+            Assert.AreEqual(1, published.OfType<GameObjectEnrouteResult>().Count());
+            Assert.IsFalse(commands.TryReleaseOfficer(captive));
+        }
+
+        [Test]
+        public void ProcessTick_PrisonerWithoutRoute_RetriesWhenFleetReturns()
+        {
+            var (game, planet, captive, movement) = BuildScene();
+            game.ChangeOwnership(game.GetSceneNodeByInstanceID<Planet>("emp_planet"), "rebels");
+            OffMapLocation prison = game.GetOrCreatePrison(
+                game.GetFactionByOwnerInstanceID("rebels")
+            );
+            game.MoveNode(captive, prison);
+            CaptiveCommands commands = CreateCommands(game, new FixedRNG(0), movement);
+            var processor = new CaptiveTickProcessor(commands);
+
+            Assert.IsFalse(commands.TryReleaseOfficer(captive));
+            Assert.IsEmpty(processor.ProcessTick(game));
+            Assert.AreSame(prison, captive.GetParent());
+            Assert.AreEqual("rebels", captive.CaptorInstanceID);
+            Assert.IsTrue(captive.IsCaptured);
+            Assert.Greater(captive.NextEscapeAttemptTick, game.CurrentTick);
+
+            Fleet fleet = EntityFactory.CreateFleet("return_fleet", "empire");
+            game.AttachNode(fleet, planet);
+            var ship = new CapitalShip
+            {
+                InstanceID = "return_ship",
+                OwnerInstanceID = "empire",
+                ManufacturingStatus = ManufacturingStatus.Complete,
+            };
+            game.AttachNode(ship, fleet);
+            game.CurrentTick = captive.NextEscapeAttemptTick;
+            var results = processor.ProcessTick(game);
+
+            Assert.AreSame(ship, captive.GetParent());
+            Assert.IsFalse(captive.IsCaptured);
+            Assert.AreEqual(0, captive.NextEscapeAttemptTick);
+            Assert.AreEqual(
+                "rebels",
+                results.OfType<OfficerCaptureStateResult>().Single().CaptorInstanceID
+            );
+            var arrivals = new MovementTickProcessor(movement).ProcessTick(game);
+            Assert.AreEqual(1, arrivals.OfType<UnitArrivedResult>().Count());
+            Assert.IsNull(captive.Movement);
+            Assert.AreSame(ship, captive.GetParent());
+        }
+
+        [Test]
+        public void ProcessTick_FailedPrisonEscape_KeepsCustodyAndReschedules()
+        {
+            var (game, _, captive, movement) = BuildScene();
+            OffMapLocation prison = game.GetOrCreatePrison(
+                game.GetFactionByOwnerInstanceID("rebels")
+            );
+            game.MoveNode(captive, prison);
+            var commands = CreateCommands(game, new FixedRNG(0.99), movement);
+
+            Assert.IsEmpty(new CaptiveTickProcessor(commands).ProcessTick(game));
+
+            Assert.AreSame(prison, captive.GetParent());
+            Assert.IsTrue(captive.IsCaptured);
+            Assert.Greater(captive.NextEscapeAttemptTick, game.CurrentTick);
+        }
+
+        [Test]
+        public void ProcessTick_ScriptedOffMapCaptivity_LeavesReleaseToTheEvent()
+        {
+            var (game, _, captive, movement) = BuildScene();
+            var location = game.CreateOffMapLocation("story", "Story location");
+            game.MoveNode(captive, location);
+            var commands = CreateCommands(game, new ThrowingRNG(), movement);
+
+            Assert.IsEmpty(new CaptiveTickProcessor(commands).ProcessTick(game));
+            Assert.IsFalse(commands.TryReleaseOfficer(captive));
+            Assert.IsTrue(captive.IsCaptured);
+            Assert.AreSame(location, captive.GetParent());
+        }
+
         [Test]
         public void ProcessTick_EscapeRollSucceeds_FreesOfficer()
         {

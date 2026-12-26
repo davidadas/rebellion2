@@ -35,8 +35,16 @@ public sealed class SelectionClick
             && string.Equals(pressedItemId, itemId, StringComparison.Ordinal)
                 ? pressedModifiers
                 : null;
+        Cancel();
+        return result;
+    }
+
+    /// <summary>
+    /// Discards an unfinished gesture when a new press has no valid displayed item.
+    /// </summary>
+    internal void Cancel()
+    {
         pressedModifiers = null;
         pressedItemId = null;
-        return result;
     }
 }

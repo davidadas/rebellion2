@@ -2162,14 +2162,32 @@ namespace Rebellion.Tests.Gameplay
 
         [TestCase(
             false,
-            TestName = "CreateMessages_MissionReport_MainCharacterLaterInMainTeam_UsesMatchingImageAndVoice"
+            true,
+            true,
+            TestName = "CreateMessages_MissionReport_MainCharacterFirst_UsesMainCharacter"
+        )]
+        [TestCase(
+            false,
+            false,
+            true,
+            TestName = "CreateMessages_MissionReport_VoicedOfficerBeforeMainCharacter_UsesVoicedOfficer"
         )]
         [TestCase(
             true,
-            TestName = "CreateMessages_MissionReport_MainCharacterInDecoyTeam_UsesMatchingImageAndVoice"
+            false,
+            true,
+            TestName = "CreateMessages_MissionReport_VoicedMainTeamOfficerBeforeMainCharacterDecoy_UsesVoicedOfficer"
         )]
-        public void CreateMessages_MissionReport_PrefersMainCharacterReporter(
-            bool mainCharacterIsDecoy
+        [TestCase(
+            false,
+            false,
+            false,
+            TestName = "CreateMessages_MissionReport_UnvoicedOfficerBeforeMainCharacter_UsesMainCharacter"
+        )]
+        public void CreateMessages_MissionReport_EligibleReporters_UsesFirstParticipant(
+            bool mainCharacterIsDecoy,
+            bool mainCharacterFirst,
+            bool supportingOfficerHasAudio
         )
         {
             GameRoot game = TestGame.Create(new GameConfig());
@@ -2195,7 +2213,9 @@ namespace Rebellion.Tests.Gameplay
                 MessageImagePath = "supporting-officer-card",
                 VoiceSet = new OfficerVoiceSet
                 {
-                    MissionSuccessPaths = new List<string> { "supporting-officer-success" },
+                    MissionSuccessPaths = supportingOfficerHasAudio
+                        ? new List<string> { "supporting-officer-success" }
+                        : new List<string>(),
                 },
             };
             Officer mainCharacter = new Officer
@@ -2216,10 +2236,22 @@ namespace Rebellion.Tests.Gameplay
                 OwnerInstanceID = alliance.InstanceID,
             };
             game.AttachNode(mission, target);
-            game.AttachNode(supportingOfficer, mission);
             if (mainCharacterIsDecoy)
+            {
+                game.AttachNode(supportingOfficer, mission);
                 mission.AddDecoyParticipant(mainCharacter);
-            game.AttachNode(mainCharacter, mission);
+                game.AttachNode(mainCharacter, mission);
+            }
+            else if (mainCharacterFirst)
+            {
+                game.AttachNode(mainCharacter, mission);
+                game.AttachNode(supportingOfficer, mission);
+            }
+            else
+            {
+                game.AttachNode(supportingOfficer, mission);
+                game.AttachNode(mainCharacter, mission);
+            }
             Assert.AreEqual(
                 mainCharacterIsDecoy,
                 mission.GetDecoyParticipants().Contains(mainCharacter)
@@ -2254,10 +2286,17 @@ namespace Rebellion.Tests.Gameplay
                 alliance
             );
 
-            Assert.AreEqual("report:Main Character", message.Title);
-            Assert.AreEqual("main-character-card", message.OverlayImagePath);
-            Assert.AreEqual("main-character-success", message.OfficerVoicePath);
-            Assert.AreEqual(mainCharacter.TypeID, DeliveryFor(message).AdvisorSubjectTypeID);
+            Officer expectedReporter =
+                mainCharacterFirst || !supportingOfficerHasAudio
+                    ? mainCharacter
+                    : supportingOfficer;
+            Assert.AreEqual($"report:{expectedReporter.DisplayName}", message.Title);
+            Assert.AreEqual(expectedReporter.MessageImagePath, message.OverlayImagePath);
+            Assert.AreEqual(
+                expectedReporter.VoiceSet.MissionSuccessPaths[0],
+                message.OfficerVoicePath
+            );
+            Assert.AreEqual(expectedReporter.TypeID, DeliveryFor(message).AdvisorSubjectTypeID);
         }
 
         [Test]

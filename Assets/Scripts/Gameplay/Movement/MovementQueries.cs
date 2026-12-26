@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
 using Rebellion.Game;
+using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Missions;
 using Rebellion.Game.ShipComponents;
@@ -19,15 +20,18 @@ namespace Rebellion.Gameplay
     public class MovementQueries
     {
         private readonly GameRoot _game;
+        private readonly IReadOnlyList<FactionSetup> _factionSetups;
         private Func<Building, bool> _completedBuildingMovementPolicy;
 
         /// <summary>
         /// Creates movement queries for the authoritative game state.
         /// </summary>
         /// <param name="game">The game containing the units and destinations.</param>
-        public MovementQueries(GameRoot game)
+        /// <param name="generation">The campaign's starting locations, when available.</param>
+        public MovementQueries(GameRoot game, GameGenerationConfig generation = null)
         {
             _game = game;
+            _factionSetups = generation?.GalaxyClassification?.FactionSetups;
         }
 
         /// <summary>
@@ -77,6 +81,207 @@ namespace Rebellion.Gameplay
                 return returnLocation;
 
             return FindSafeRelocationDestinations(participant, missionPlanet).FirstOrDefault();
+        }
+
+        /// <summary>
+        /// Finds a compatible surviving carrier in the removed ship's fleet.
+        /// </summary>
+        /// <param name="occupant">The occupant requiring recovery.</param>
+        /// <param name="fleet">The surviving fleet.</param>
+        /// <returns>The first compatible carrier, or null.</returns>
+        internal static CapitalShip FindFleetRecoveryCarrier(IMovable occupant, Fleet fleet)
+        {
+            return fleet
+                ?.GetOperationalCapitalShips()
+                .OrderBy(ship => ship.InstanceID, StringComparer.Ordinal)
+                .FirstOrDefault(ship => ship.CanAcceptChild(occupant));
+        }
+
+        /// <summary>
+        /// Finds a return post for a traveler whose receiving ship or surface was lost.
+        /// A remaining carrier in the receiving fleet can take over the same journey.
+        /// </summary>
+        /// <param name="unit">The traveler whose destination was lost.</param>
+        /// <param name="planet">The system where the destination was lost.</param>
+        /// <param name="systems">The active systems in map order.</param>
+        /// <param name="fleet">The remaining receiving fleet, if any.</param>
+        /// <returns>The new destination, or null when the controlling faction has no route.</returns>
+        internal ContainerNode FindPersonnelReturn(
+            IMissionParticipant unit,
+            Planet planet,
+            IReadOnlyList<Planet> systems,
+            Fleet fleet
+        )
+        {
+            string owner = GetMovementControlOwner(unit);
+            if (
+                fleet?.OwnerInstanceID == owner
+                && FindFleetRecoveryCarrier(unit, fleet) is CapitalShip ship
+            )
+                return ship;
+
+            ContainerNode previous = GetPreviousLocation(unit);
+            if (CanUseSafeRelocationDestination(unit, previous, planet))
+                return previous;
+
+            if (
+                !planet.IsDestroyed
+                && planet.OwnerInstanceID == owner
+                && planet.CanAcceptChild(unit)
+            )
+                return planet;
+
+            return FindRecoveryShip(planet, owner)
+                ?? FindRemoteOfficerRecovery(owner, planet, systems, unit);
+        }
+
+        /// <summary>
+        /// Finds a stationary ship that can take on officers of the specified faction.
+        /// </summary>
+        /// <param name="planet">The system being searched.</param>
+        /// <param name="ownerID">The survivors' faction.</param>
+        /// <returns>The first available ship, or null if none can receive the officers.</returns>
+        internal static CapitalShip FindRecoveryShip(Planet planet, string ownerID)
+        {
+            foreach (Fleet fleet in planet.DirectOrbitalFleets)
+            {
+                if (!fleet.IsActive() || fleet.OwnerInstanceID != ownerID || fleet.Movement != null)
+                    continue;
+
+                CapitalShip ship = fleet.GetOperationalCapitalShips().FirstOrDefault();
+                if (ship != null)
+                    return ship;
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// Keeps existing custody during a transfer, otherwise identifies the occupier or sole opponent.
+        /// </summary>
+        /// <param name="origin">The system where the ship was lost.</param>
+        /// <param name="officer">A member of the stranded party.</param>
+        /// <returns>The captor, or null if no single faction can be identified.</returns>
+        internal Faction FindStrandedCaptor(Planet origin, Officer officer)
+        {
+            if (officer.IsCaptured && !string.IsNullOrEmpty(officer.CaptorInstanceID))
+                return _game.GetFactionByOwnerInstanceID(officer.CaptorInstanceID);
+            if (!string.IsNullOrEmpty(origin.OwnerInstanceID))
+                return _game.GetFactionByOwnerInstanceID(origin.OwnerInstanceID);
+
+            Faction opponent = null;
+            foreach (Faction faction in _game.GetFactions())
+            {
+                if (faction.InstanceID == officer.OwnerInstanceID)
+                    continue;
+                if (opponent != null)
+                    return null;
+                opponent = faction;
+            }
+            return opponent;
+        }
+
+        /// <summary>
+        /// Locates the faction's fixed starting world even after a change of control.
+        /// A mobile headquarters does not change the origin of off-map returns.
+        /// </summary>
+        /// <param name="ownerID">The returning officer's faction.</param>
+        /// <param name="planets">The active galaxy in map order.</param>
+        /// <returns>The configured world, or null for a map with no fixed start.</returns>
+        private Planet GetReturnOrigin(string ownerID, IReadOnlyList<Planet> planets)
+        {
+            string typeID = _factionSetups
+                ?.FirstOrDefault(setup => setup.FactionID == ownerID)
+                ?.StartingPlanets?.FirstOrDefault(start =>
+                    !start.PickFromRim && !string.IsNullOrEmpty(start.PlanetTypeID)
+                )
+                ?.PlanetTypeID;
+            return typeID == null
+                ? null
+                : planets.FirstOrDefault(planet => planet.TypeID == typeID);
+        }
+
+        /// <summary>
+        /// Gets the whole distance used to rank personnel destinations and time their journeys.
+        /// Exact powers of two above one close the preceding distance band.
+        /// </summary>
+        /// <param name="distance">The unrounded distance between the endpoints.</param>
+        /// <returns>The personnel travel distance before speed modifiers.</returns>
+        private static int GetPersonnelDistance(double distance)
+        {
+            int whole = (int)distance;
+            bool isBoundary = whole > 1 && distance == whole && (whole & (whole - 1)) == 0;
+            return isBoundary ? whole - 1 : whole;
+        }
+
+        /// <summary>
+        /// Searches for an open friendly world, then a fleet, then a blockaded friendly world.
+        /// Distance orders the candidates within each group.
+        /// </summary>
+        /// <param name="ownerID">The survivors' faction.</param>
+        /// <param name="origin">The wreck system, or null for a return from prison.</param>
+        /// <param name="planets">The live systems shared by the recovery parties.</param>
+        /// <param name="traveler">A traveler who must be accepted by the receiving planet.</param>
+        /// <returns>A receiving world or ship, or null when no route exists.</returns>
+        internal ContainerNode FindRemoteOfficerRecovery(
+            string ownerID,
+            Planet origin,
+            IReadOnlyList<Planet> planets,
+            IMovable traveler = null
+        )
+        {
+            Planet reference = origin ?? GetReturnOrigin(ownerID, planets);
+            Planet open = null;
+            Planet blockaded = null;
+            CapitalShip pickup = null;
+            int openDistance = int.MaxValue;
+            int blockadedDistance = int.MaxValue;
+            int pickupDistance = int.MaxValue;
+
+            // Keep the first world in map order at each equal distance.
+            foreach (Planet planet in planets)
+            {
+                if (planet == origin)
+                    continue;
+
+                int distance =
+                    reference == null
+                        ? 0
+                        : GetPersonnelDistance(planet.GetRawDistanceTo(reference));
+                if (distance >= openDistance)
+                    continue;
+
+                if (
+                    !planet.IsDestroyed
+                    && planet.OwnerInstanceID == ownerID
+                    && (traveler == null || planet.CanAcceptChild(traveler))
+                )
+                {
+                    if (!BlockadeQueries.IsBlockadedFor(_game, planet, ownerID))
+                    {
+                        open = planet;
+                        openDistance = distance;
+                        continue;
+                    }
+                    if (distance < blockadedDistance)
+                    {
+                        blockaded = planet;
+                        blockadedDistance = distance;
+                    }
+                }
+
+                if (
+                    open == null
+                    && distance < pickupDistance
+                    && FindRecoveryShip(planet, ownerID) is CapitalShip ship
+                )
+                {
+                    pickup = ship;
+                    pickupDistance = distance;
+                }
+            }
+
+            return (ContainerNode)open ?? (ContainerNode)pickup ?? blockaded;
         }
 
         /// <summary>
@@ -2163,7 +2368,9 @@ namespace Rebellion.Gameplay
             int? hyperdriveRating = null
         )
         {
-            int distance = (int)destination.GetRawDistanceTo(originPos);
+            double rawDistance = destination.GetRawDistanceTo(originPos);
+            int distance =
+                unit is IMissionParticipant ? GetPersonnelDistance(rawDistance) : (int)rawDistance;
             double distanceDivisor = _game.GetConfig().Movement.DistanceDivisor;
             if (distanceDivisor <= 0)
             {
@@ -2308,11 +2515,13 @@ namespace Rebellion.Gameplay
         /// <param name="participants">The active personnel crossing together for one faction.</param>
         /// <param name="planet">The planetary system being crossed.</param>
         /// <param name="location">The local area the personnel are crossing.</param>
+        /// <param name="leader">The officer facing detection when companions act as decoys.</param>
         /// <returns>The complete encounter odds in scene traversal order.</returns>
         internal PersonnelMovementEncounterOdds GetPersonnelEncounterOdds(
             IReadOnlyList<IMissionParticipant> participants,
             Planet planet,
-            PersonnelMovementEncounterLocation location
+            PersonnelMovementEncounterLocation location,
+            Officer leader = null
         )
         {
             if (participants == null || participants.Count == 0 || planet == null)
@@ -2332,27 +2541,38 @@ namespace Rebellion.Gameplay
                     nameof(participants)
                 );
 
+            bool ground = location != PersonnelMovementEncounterLocation.Orbit;
+            List<Fleet> fleets =
+                location != PersonnelMovementEncounterLocation.Surface
+                && !HasPersonnelDetectionBlocker(ownerInstanceId, planet)
+                    ? GetHostileStationaryFleets(ownerInstanceId, planet)
+                    : null;
             List<ISceneNode> detectors = new();
-            if (location == PersonnelMovementEncounterLocation.Surface)
+            if (ground)
             {
+                if (fleets?.Count > 0)
+                    AddEligiblePersonnelDetectors(
+                        ownerInstanceId,
+                        planet.GetChildren<Starfighter>(),
+                        detectors
+                    );
                 AddEligiblePersonnelDetectors(
                     ownerInstanceId,
                     planet.GetChildren<Regiment>(),
                     detectors
                 );
             }
-            else if (!HasPersonnelDetectionBlocker(ownerInstanceId, planet))
-            {
-                List<Fleet> hostileFleets = GetHostileStationaryFleets(ownerInstanceId, planet);
-                detectors = GetPersonnelDetectors(ownerInstanceId, hostileFleets);
-            }
+            if (fleets?.Count > 0)
+                AddFleetPersonnelDetectors(ownerInstanceId, fleets, ground, detectors);
+            IReadOnlyList<IMissionParticipant> team =
+                leader == null ? participants : new[] { leader };
             List<PersonnelMovementDetectorOdds> odds = detectors.ConvertAll(detector =>
             {
-                Officer commander = FindDetectorCommander(detector, planet);
+                Officer commander = Mission.GetDetectorCommander(detector, planet);
                 return new PersonnelMovementDetectorOdds(
                     detector,
                     commander,
-                    GetPersonnelDetectionProbability(participants, detector, commander),
+                    GetPersonnelDetectionProbability(team, detector, commander),
                     participants.ToDictionary(
                         participant => participant,
                         participant => GetPersonnelEvasionProbability(participant, commander)
@@ -2363,20 +2583,19 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Returns hostile units eligible to detect personnel in one system.
+        /// Adds eligible defenders aboard each ship in encounter order.
         /// </summary>
-        /// <param name="ownerInstanceId">The traveling personnel's faction identifier.</param>
-        /// <param name="hostileFleets">The stationary hostile fleets at the planet.</param>
-        /// <returns>The eligible detectors in scene traversal order.</returns>
-        private static List<ISceneNode> GetPersonnelDetectors(
+        /// <param name="ownerInstanceId">The faction moving through the system.</param>
+        /// <param name="hostileFleets">Stationary enemy fleets above the planet.</param>
+        /// <param name="includeRegiments">Whether the search also includes troops.</param>
+        /// <param name="detectors">The ordered list of defenders.</param>
+        private static void AddFleetPersonnelDetectors(
             string ownerInstanceId,
-            IReadOnlyList<Fleet> hostileFleets
+            IReadOnlyList<Fleet> hostileFleets,
+            bool includeRegiments,
+            List<ISceneNode> detectors
         )
         {
-            List<ISceneNode> detectors = new List<ISceneNode>();
-            if (hostileFleets.Count == 0)
-                return detectors;
-
             foreach (Fleet fleet in hostileFleets)
             {
                 foreach (CapitalShip capitalShip in fleet.GetChildren<CapitalShip>())
@@ -2388,10 +2607,14 @@ namespace Rebellion.Gameplay
                         capitalShip.GetChildren<Starfighter>(),
                         detectors
                     );
+                    if (includeRegiments)
+                        AddEligiblePersonnelDetectors(
+                            ownerInstanceId,
+                            capitalShip.GetChildren<Regiment>(),
+                            detectors
+                        );
                 }
             }
-
-            return detectors;
         }
 
         /// <summary>
@@ -2447,50 +2670,67 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Finds the assigned commander paired with a detector.
+        /// Finds the opposing Force users present at a ship recovery checkpoint.
         /// </summary>
-        /// <param name="detector">The detector whose commander is requested.</param>
-        /// <param name="planet">The planet containing the detector.</param>
-        /// <returns>The eligible commander, or null when none is assigned.</returns>
-        private static Officer FindDetectorCommander(ISceneNode detector, Planet planet)
+        /// <param name="ownerInstanceID">The faction of the surviving officers.</param>
+        /// <param name="planet">The system being crossed.</param>
+        /// <param name="location">The orbital or surface checkpoint.</param>
+        /// <returns>Eligible defenders, excluding fleets screened by a detection blocker.</returns>
+        internal IReadOnlyList<Officer> GetRecoveryForceDefenders(
+            string ownerInstanceID,
+            Planet planet,
+            PersonnelMovementEncounterLocation location
+        )
         {
-            OfficerRank requiredRank = detector switch
-            {
-                Starfighter => OfficerRank.Commander,
-                CapitalShip => OfficerRank.Admiral,
-                Regiment => OfficerRank.General,
-                _ => OfficerRank.None,
-            };
-            if (requiredRank == OfficerRank.None)
-                return null;
-
-            Fleet fleet = detector.GetParentOfType<Fleet>();
-            IEnumerable<Officer> candidates =
-                fleet != null
-                    ? fleet.GetChildren<Officer>(recursive: true)
-                    : planet
-                        .GetChildren<Officer>(recursive: true)
-                        .Where(officer => officer.GetParentOfType<Fleet>() == null);
-            string defenderOwnerId = detector.GetOwnerInstanceID();
-            return candidates.FirstOrDefault(officer =>
-                officer.GetOwnerInstanceID() == defenderOwnerId
-                && officer.CurrentRank == requiredRank
-                && IsEligibleDetectorCommander(officer)
-            );
+            List<Officer> defenders =
+                location != PersonnelMovementEncounterLocation.Orbit
+                    ? MissionForceEncounterScope.GetDefenders(
+                        _game.RegisteredOfficers,
+                        _game.Config.Jedi,
+                        ownerInstanceID,
+                        planet,
+                        true
+                    )
+                    : new();
+            if (
+                location != PersonnelMovementEncounterLocation.Surface
+                && !HasPersonnelDetectionBlocker(ownerInstanceID, planet)
+                && GetHostileStationaryFleets(ownerInstanceID, planet).Count != 0
+            )
+                defenders.AddRange(
+                    MissionForceEncounterScope.GetDefenders(
+                        _game.RegisteredOfficers,
+                        _game.Config.Jedi,
+                        ownerInstanceID,
+                        planet,
+                        false
+                    )
+                );
+            return defenders;
         }
 
         /// <summary>
-        /// Returns whether an officer can support a detector.
+        /// Looks up a recovery decoy's chance of diverting an orbital or surface detector.
         /// </summary>
-        /// <param name="officer">The officer to inspect.</param>
-        /// <returns>True when the officer can command the detector.</returns>
-        private static bool IsEligibleDetectorCommander(Officer officer)
+        /// <param name="decoy">The officer attempting to divert the detector.</param>
+        /// <param name="detector">The opposing unit and its commander.</param>
+        /// <returns>The configured diversion percentage.</returns>
+        internal int GetRecoveryDecoyProbability(
+            Officer decoy,
+            PersonnelMovementDetectorOdds detector
+        )
         {
-            return officer?.Movement == null
-                && officer.GetParent() is not Mission
-                && !officer.IsCaptured
-                && !officer.IsKilled
-                && officer.InjuryPoints == 0;
+            GameConfig.MissionProbabilityTablesConfig config = GetMissionProbabilityTables();
+            int score = MissionQueries.GetDecoyScore(
+                decoy,
+                detector.Commander,
+                GetAuthoredDetectionRating(detector.Detector),
+                config
+            );
+            return LookupProbability(
+                detector.Detector.GetParent() is Planet ? config.PlanetaryDecoy : config.FleetDecoy,
+                score
+            );
         }
 
         /// <summary>
