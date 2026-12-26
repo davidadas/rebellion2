@@ -256,6 +256,7 @@ public static class ContentPackLoader
     /// <param name="reportedMissingModIDs">Selections to report as inventory issues when missing.</param>
     /// <param name="modProjectFolders">Working folders aligned with the selected mods.</param>
     /// <param name="workingProjects">Working folders selected by the author for dependency choices.</param>
+    /// <param name="workingBindings">Releases and folders already in use by the open project.</param>
     /// <returns>A resolver containing the selected pack's compatible mods.</returns>
     internal static ContentFileResolver DiscoverModResolver(
         string contentRootPath,
@@ -268,7 +269,8 @@ public static class ContentPackLoader
         IReadOnlyList<string> preferredModVersions = null,
         IReadOnlyCollection<string> reportedMissingModIDs = null,
         IReadOnlyList<string> modProjectFolders = null,
-        IReadOnlyDictionary<string, string> workingProjects = null
+        IReadOnlyDictionary<string, string> workingProjects = null,
+        ContentModBindings workingBindings = null
     )
     {
         IReadOnlyList<string> packRoots = ResolvePackRoots(
@@ -292,7 +294,8 @@ public static class ContentPackLoader
             preferredModVersions: preferredModVersions,
             reportedMissingModIDs: reportedMissingModIDs,
             modProjectFolders: modProjectFolders,
-            workingProjects: workingProjects
+            workingProjects: workingProjects,
+            workingBindings: workingBindings
         );
     }
 
@@ -303,19 +306,22 @@ public static class ContentPackLoader
     /// <param name="packID">The game pack the working mod targets.</param>
     /// <param name="packVersion">The exact base release targeted by the working mod.</param>
     /// <param name="workingProjects">Working folders selected for the preview pack's dependencies.</param>
+    /// <param name="workingBindings">Releases and folders already in use by the open project.</param>
     /// <returns>The compatible, unambiguous releases.</returns>
     public static IReadOnlyList<ContentModDefinition> DiscoverCompatibleMods(
         string contentRootPath,
         string packID,
         string packVersion = null,
-        IReadOnlyDictionary<string, string> workingProjects = null
+        IReadOnlyDictionary<string, string> workingProjects = null,
+        ContentModBindings workingBindings = null
     ) =>
         DiscoverModResolver(
             contentRootPath,
             packID,
             Array.Empty<string>(),
             packVersion: packVersion,
-            workingProjects: workingProjects
+            workingProjects: workingProjects,
+            workingBindings: workingBindings
         ).AvailableMods;
 
     /// <summary>

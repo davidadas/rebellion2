@@ -587,6 +587,11 @@ public sealed class ContentFileResolver
                     )
                     .ToArray();
         }
+        // The rule picker has no working manifest. Include retained releases for its bound
+        // dependencies while leaving new choices on the Library's current releases.
+        if (workingMod == null && workingBindings != null)
+            foreach (var pair in workingBindings.Versions)
+                preferredVersions[pair.Key] = pair.Value;
         var availableInstallations =
             preferredVersions.Count == 0 && workingMod == null
                 ? installations
@@ -613,9 +618,9 @@ public sealed class ContentFileResolver
                         )
                     )
                     .ToList();
-        if (workingMod != null && workingBindings != null)
+        if (workingBindings != null)
             availableInstallations.RemoveAll(entry =>
-                entry.Mod.ID != workingMod.ID && !workingBindings.Allows(entry.Mod)
+                entry.Mod.ID != workingMod?.ID && !workingBindings.Allows(entry.Mod)
             );
         if (workingMod != null && projects.Count > 0)
         {
