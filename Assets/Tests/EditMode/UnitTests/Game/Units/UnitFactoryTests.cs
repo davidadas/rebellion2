@@ -36,6 +36,27 @@ namespace Rebellion.Tests.Game.Units
             Assert.IsNull(unit.GetParent());
         }
 
+        [TestCase("different", false)]
+        [TestCase("arrival", true)]
+        public void CreateArrivingOfficer_InvalidEventOrRecruitableOfficer_RejectsArrival(
+            string eventID,
+            bool recruitable
+        )
+        {
+            Officer officer = new Officer
+            {
+                InstanceID = "agent",
+                ArrivalEventInstanceID = "arrival",
+                OwnerInstanceID = "empire",
+                IsRecruitable = recruitable,
+            };
+            UnitFactory factory = new UnitFactory(null, null, null, null, null, new[] { officer });
+
+            Assert.Throws<InvalidOperationException>(() =>
+                factory.CreateArrivingOfficer(officer.InstanceID, eventID)
+            );
+        }
+
         [Test]
         public void Create_UnknownType_ThrowsInvalidOperationException()
         {

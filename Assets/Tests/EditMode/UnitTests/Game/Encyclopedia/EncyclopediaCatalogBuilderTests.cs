@@ -3,6 +3,7 @@ using System.Linq;
 using NUnit.Framework;
 using Rebellion.Game.Encyclopedia;
 using Rebellion.Game.Galaxy;
+using Rebellion.Game.GameEvents;
 using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 
@@ -11,6 +12,38 @@ namespace Rebellion.Tests.Game.Encyclopedia
     [TestFixture]
     public class EncyclopediaCatalogBuilderTests
     {
+        [Test]
+        public void Build_ArrivingOfficer_VisibleOnlyToReceivingFactionAfterArrival()
+        {
+            GameEventRuntimeState runtime = new GameEventRuntimeState();
+            Officer officer = new Officer
+            {
+                TypeID = "OFF1",
+                InstanceID = "agent",
+                DisplayName = "Agent",
+                OwnerInstanceID = "empire",
+                ArrivalEventInstanceID = "arrival",
+                EncyclopediaDescription = "An officer.",
+            };
+            EncyclopediaCatalog catalog = new EncyclopediaCatalogBuilder().Build(
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                new[] { officer },
+                eventRuntime: runtime
+            );
+
+            Assert.That(catalog, Is.Empty);
+            Assert.That(catalog.FindEntry("OFF1", "empire"), Is.Null);
+            runtime.GetState("arrival").ActivationCount = 1;
+            Assert.That(catalog.GetRows(null, "empire").Single().TypeID, Is.EqualTo("OFF1"));
+            Assert.That(catalog.FindEntry("OFF1", "rebels"), Is.Null);
+        }
+
         [Test]
         public void Build_WithEntityEncyclopediaData_UsesEntitySpecificFields()
         {

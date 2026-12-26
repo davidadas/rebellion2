@@ -79,7 +79,8 @@ namespace Rebellion.Sessions
                     content.CapitalShips,
                     content.Starfighters,
                     content.Regiments,
-                    content.SpecialForces
+                    content.SpecialForces,
+                    content.Officers
                 );
             });
 

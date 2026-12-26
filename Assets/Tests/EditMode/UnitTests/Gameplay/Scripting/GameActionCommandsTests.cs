@@ -36,6 +36,33 @@ namespace Rebellion.Tests.Gameplay.Scripting
         }
 
         [Test]
+        public void Execute_AddOfficerFromXml_CreatesUniqueOfficerOnOwnedPlanet()
+        {
+            GameRoot game = BuildGame(out Planet planet, out _);
+            Officer template = new Officer
+            {
+                InstanceID = "agent",
+                TypeID = "OFF1",
+                ArrivalEventInstanceID = "arrival",
+                OwnerInstanceID = "empire",
+                IsKnownJedi = true,
+                JediLevel = 50,
+            };
+            UnitFactory factory = new UnitFactory(null, null, null, null, null, new[] { template });
+            GameEvent definition = SerializationHelper.Deserialize<GameEvent>(
+                "<GameEvent><Actions><AddOfficer OfficerInstanceID='agent' PlanetInstanceID='p1'/></Actions></GameEvent>"
+            );
+            GameEvaluationContext context = new("arrival", sourceEventInstanceID: "arrival");
+            new GameActionCommands(game, game.Random, factory).Execute(definition.Actions, context);
+
+            Officer officer = game.GetSceneNodeByInstanceID<Officer>("agent");
+            Assert.That(officer, Is.Not.Null.And.Not.SameAs(template));
+            Assert.That(officer.GetParent(), Is.SameAs(planet));
+            Assert.That(officer.ForceRank, Is.EqualTo(50));
+            Assert.That(game.GetUnrecruitedOfficers(), Is.Empty);
+        }
+
+        [Test]
         public void Execute_CreateOffMapLocationFromXml_RegistersLocationOutsideGalaxy()
         {
             const string xml =

@@ -125,7 +125,9 @@ namespace Rebellion.Generation
                 Starfighters = CopyTemplates(_gameData.Starfighters),
                 Regiments = CopyTemplates(_gameData.Regiments),
                 SpecialForces = CopyTemplates(_gameData.SpecialForces),
-                Officers = CopyTemplates(_gameData.Officers),
+                Officers = CopyTemplates(
+                    _gameData.Officers.Where(o => string.IsNullOrEmpty(o.ArrivalEventInstanceID))
+                ),
                 Events = _gameData.CreateGameEvents(generationConfig),
             };
         }

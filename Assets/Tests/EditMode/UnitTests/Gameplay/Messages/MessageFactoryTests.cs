@@ -4563,6 +4563,47 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
+        public void CreateMessages_ForceDiscoveryReport_UsesDiscovererVoice()
+        {
+            (GameRoot game, Faction alliance, Planet origin, _) = BuildMessageScene();
+            Officer discoverer = new Officer
+            {
+                OwnerInstanceID = alliance.InstanceID,
+                VoiceSet = new OfficerVoiceSet
+                {
+                    ForceDiscoveryReportPaths = new List<string> { "discovery" },
+                },
+            };
+            Officer candidate = new Officer { OwnerInstanceID = alliance.InstanceID };
+            game.AttachNode(discoverer, origin);
+            game.AttachNode(candidate, origin);
+
+            Message message = FirstMessageFor(
+                CreateMessages(
+                    game,
+                    new[]
+                    {
+                        Definition(
+                            MessageResultType.ForceUserDiscoveredByStudent,
+                            MessageType.Mission,
+                            "discovery",
+                            "discovered:{officer}"
+                        ),
+                    },
+                    new ForceDiscoveryResult
+                    {
+                        EventType = ForceEventType.ForceUserDiscovered,
+                        Officer = candidate,
+                        Discoverer = discoverer,
+                    }
+                ),
+                alliance
+            );
+
+            Assert.That(message.OfficerVoicePath, Is.EqualTo("discovery"));
+        }
+
+        [Test]
         public void CreateMessages_ForceUserDiscovered_DoesNotUseDialog()
         {
             (GameRoot game, Faction alliance, Planet origin, _) = BuildMessageScene();

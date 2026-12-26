@@ -474,6 +474,12 @@ namespace Rebellion.Game.Scripting
 
         [PersistableCollectionItem(Name = "Path")]
         public List<string> RescueAttempt { get; set; } = new List<string>();
+
+        [PersistableCollectionItem(Name = "Path")]
+        public List<string> RescueOrder { get; set; } = new List<string>();
+
+        [PersistableCollectionItem(Name = "Path")]
+        public List<string> ForceDiscoveryReport { get; set; } = new List<string>();
     }
 
     /// <summary>
@@ -784,6 +790,19 @@ namespace Rebellion.Game.Scripting
         Active,
 
         Inactive,
+    }
+
+    /// <summary>
+    /// Introduces a unique officer at an owned planet or at faction headquarters.
+    /// </summary>
+    [PersistableObject(Name = "AddOfficer")]
+    public sealed class AddOfficerAction : GameAction
+    {
+        [PersistableAttribute]
+        public string OfficerInstanceID { get; set; }
+
+        [PersistableAttribute]
+        public string PlanetInstanceID { get; set; }
     }
 
     /// <summary>

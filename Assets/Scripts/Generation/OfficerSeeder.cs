@@ -25,7 +25,8 @@ namespace Rebellion.Generation
                 ctx.Config.Officers,
                 ctx.Summary.GalaxySize
             );
-            DecorateOfficers(ctx.Officers, ctx.Rng);
+            foreach (Officer officer in ctx.Officers)
+                officer.RollStartingAttributes(ctx.Rng);
             Officer[] selected = SelectOfficers(
                 ctx.Officers,
                 ctx.Config,
@@ -204,76 +205,6 @@ namespace Rebellion.Generation
             foreach (Officer officer in picked)
                 officer.OwnerInstanceID = factionId;
             return picked;
-        }
-
-        /// <summary>
-        /// Rolls variance for each officer's ratings and attributes and resolves their
-        /// force-sensitivity state (known Jedi, dormant potential, or non-Jedi).
-        /// </summary>
-        /// <param name="officers">The officers to decorate.</param>
-        /// <param name="rng">Random number provider for variance rolls.</param>
-        private void DecorateOfficers(Officer[] officers, IRandomNumberProvider rng)
-        {
-            foreach (Officer officer in officers)
-            {
-                AddRatingVariance(officer, SkillRating.Diplomacy, officer.DiplomacyVariance, rng);
-                AddRatingVariance(officer, SkillRating.Espionage, officer.EspionageVariance, rng);
-                AddRatingVariance(officer, SkillRating.Combat, officer.CombatVariance, rng);
-                AddRatingVariance(officer, SkillRating.Leadership, officer.LeadershipVariance, rng);
-
-                officer.TryAdjustLoyalty(RollVariance(officer.LoyaltyVariance, rng));
-                officer.ShipResearch += RollVariance(officer.ShipResearchVariance, rng);
-                officer.TroopResearch += RollVariance(officer.TroopResearchVariance, rng);
-                officer.FacilityResearch += RollVariance(officer.FacilityResearchVariance, rng);
-
-                if (officer.IsKnownJedi)
-                {
-                    officer.IsForceSensitive = true;
-                    officer.IsForceEligible = true;
-                    officer.InitializeForceValue(rng);
-                }
-                else if (officer.JediProbability > 0)
-                {
-                    double jediProbability = officer.JediProbability / 100.0;
-                    if (rng.NextDouble() < jediProbability)
-                    {
-                        officer.IsForceSensitive = true;
-                        officer.IsForceEligible = false;
-                        officer.ForceValue = 0;
-                    }
-                }
-            }
-        }
-
-        /// <summary>
-        /// Adds an inclusive variance roll to the officer's existing rating.
-        /// </summary>
-        /// <param name="officer">The officer whose rating is rolled.</param>
-        /// <param name="rating">The rating to add variance to.</param>
-        /// <param name="variance">The signed extent of the random variance.</param>
-        /// <param name="rng">Random number provider.</param>
-        private void AddRatingVariance(
-            Officer officer,
-            SkillRating rating,
-            int variance,
-            IRandomNumberProvider rng
-        )
-        {
-            officer.SetBaseRating(
-                rating,
-                officer.GetBaseRating(rating) + RollVariance(variance, rng)
-            );
-        }
-
-        /// <summary>
-        /// Returns a variance roll that includes both zero and the configured extent.
-        /// </summary>
-        /// <param name="variance">Signed extent of the roll.</param>
-        /// <param name="rng">Random number provider.</param>
-        /// <returns>A value from zero through a positive extent, or from a negative extent through zero.</returns>
-        private int RollVariance(int variance, IRandomNumberProvider rng)
-        {
-            return variance >= 0 ? rng.NextInt(0, checked(variance + 1)) : rng.NextInt(variance, 1);
         }
 
         /// <summary>
