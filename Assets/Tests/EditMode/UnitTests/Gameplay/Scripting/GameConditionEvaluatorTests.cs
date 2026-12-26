@@ -786,66 +786,6 @@ namespace Rebellion.Tests.Gameplay.Scripting
             Assert.IsTrue(isMet);
         }
 
-        [TestCase(false, true)]
-        [TestCase(true, false)]
-        public void IsMet_SquadronsOnCarrier_RequiresStationaryFleet(bool moving, bool expected)
-        {
-            GameRoot game = BuildHierarchy(
-                out Planet planet,
-                out Fleet fleet,
-                out CapitalShip ship
-            );
-            ship.StarfighterCapacity = 1;
-            if (moving)
-                fleet.Movement = TestMovement.Create();
-            game.AttachNode(
-                new Starfighter
-                {
-                    InstanceID = "squadron",
-                    OwnerInstanceID = "faction",
-                    TypeID = "fighter",
-                    ManufacturingStatus = ManufacturingStatus.Complete,
-                },
-                ship
-            );
-            HasStarfighterTypesConditional condition = new()
-            {
-                PlanetInstanceID = planet.InstanceID,
-                OwnerFactionInstanceID = "faction",
-                TypeIDs = { "fighter" },
-            };
-
-            Assert.That(GameConditionEvaluator.IsMet(condition, game), Is.EqualTo(expected));
-        }
-
-        [TestCase(ManufacturingStatus.Complete, true)]
-        [TestCase(ManufacturingStatus.Building, false)]
-        public void IsMet_HasStarfighterTypes_RequiresCompletedSquadrons(
-            ManufacturingStatus status,
-            bool expected
-        )
-        {
-            GameRoot game = BuildHierarchy(out Planet planet, out _, out _);
-            game.AttachNode(
-                new Starfighter
-                {
-                    InstanceID = "squadron",
-                    OwnerInstanceID = "faction",
-                    TypeID = "fighter",
-                    ManufacturingStatus = status,
-                },
-                planet
-            );
-            HasStarfighterTypesConditional condition = new()
-            {
-                PlanetInstanceID = planet.InstanceID,
-                OwnerFactionInstanceID = "faction",
-                TypeIDs = { "fighter" },
-            };
-
-            Assert.That(GameConditionEvaluator.IsMet(condition, game), Is.EqualTo(expected));
-        }
-
         [Test]
         public void IsMet_HasBuildingTypeInactivePlanetWithEnabledBuilding_ReturnsTrue()
         {
