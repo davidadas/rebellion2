@@ -330,7 +330,6 @@
       <xs:element name="HasOfficerTrait" type="HasOfficerTraitConditionalType"/>
       <xs:element name="HasForceRank" type="OfficerForceRankConditionalType"/>
       <xs:element name="HasBuildingType" type="HasBuildingTypeConditionalType"/>
-      <xs:element name="HasStarfighterTypes" type="HasStarfighterTypesConditionalType"/>
     </xs:choice>
   </xs:complexType>
   <xs:complexType name="UnitConditionalType">
@@ -486,19 +485,6 @@
       <xs:enumeration value="ForceMaster"/>
     </xs:restriction>
   </xs:simpleType>
-  <xs:complexType name="HasStarfighterTypesConditionalType">
-    <xs:sequence>
-      <xs:element name="TypeIDs">
-        <xs:complexType>
-          <xs:sequence>
-            <xs:element name="TypeID" type="NonBlankStringType" maxOccurs="unbounded"/>
-          </xs:sequence>
-        </xs:complexType>
-      </xs:element>
-    </xs:sequence>
-    <xs:attribute name="PlanetInstanceID" type="NonBlankStringType" use="required"/>
-    <xs:attribute name="OwnerFactionInstanceID" type="NonBlankStringType" use="required"/>
-  </xs:complexType>
   <xs:complexType name="HasBuildingTypeConditionalType">
     <xs:attribute name="Type" type="BuildingTypeType" use="required"/>
     <xs:attribute name="PlanetInstanceID" type="NonBlankStringType" use="optional"/>
@@ -538,7 +524,6 @@
       <xs:element name="HasOfficerTrait" type="HasOfficerTraitConditionalType"/>
       <xs:element name="HasForceRank" type="OfficerForceRankConditionalType"/>
       <xs:element name="HasBuildingType" type="HasBuildingTypeConditionalType"/>
-      <xs:element name="HasStarfighterTypes" type="HasStarfighterTypesConditionalType"/>
     </xs:choice>
   </xs:complexType>
   <!-- Shared action payloads -->
