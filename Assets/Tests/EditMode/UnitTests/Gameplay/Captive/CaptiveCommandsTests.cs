@@ -344,6 +344,185 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsFalse(captive.CanEscape, "CanEscape should be cleared after escape");
         }
 
+        [TestCase(false, false)]
+        [TestCase(false, true)]
+        [TestCase(true, false)]
+        [TestCase(true, true)]
+        public void ProcessTick_DetectedDuringEscape_RemainsCapturedWithoutCombat(
+            bool orbital,
+            bool aboardFleet
+        )
+        {
+            (GameRoot game, Planet planet, Officer captive, MovementCommands movement) =
+                BuildScene();
+            game.Config.ProbabilityTables.Mission.Foil = new() { [int.MinValue] = 100 };
+            captive.InjuryPoints = 4;
+            if (aboardFleet)
+            {
+                Fleet custodyFleet = EntityFactory.CreateFleet("custody-fleet", "rebels");
+                CapitalShip custodyShip = new CapitalShip
+                {
+                    InstanceID = "custody-ship",
+                    OwnerInstanceID = "rebels",
+                    ManufacturingStatus = ManufacturingStatus.Complete,
+                };
+                game.AttachNode(custodyFleet, planet);
+                game.AttachNode(custodyShip, custodyFleet);
+                game.MoveNode(captive, custodyShip);
+            }
+            ISceneNode originalParent = captive.GetParent();
+            if (orbital)
+            {
+                Fleet fleet = EntityFactory.CreateFleet("detector-fleet", "rebels");
+                CapitalShip ship = new CapitalShip
+                {
+                    InstanceID = "detector-ship",
+                    OwnerInstanceID = "rebels",
+                    ManufacturingStatus = ManufacturingStatus.Complete,
+                };
+                game.AttachNode(fleet, planet);
+                game.AttachNode(ship, fleet);
+            }
+            else
+            {
+                Regiment regiment = EntityFactory.CreateRegiment("detector", "rebels");
+                regiment.ManufacturingStatus = ManufacturingStatus.Complete;
+                game.AttachNode(regiment, planet);
+            }
+            CaptiveCommands commands = CreateCommands(game, new FixedRNG(0), movement);
+
+            IReadOnlyList<GameResult> results = new CaptiveTickProcessor(commands).ProcessTick(
+                game
+            );
+
+            Assert.IsTrue(captive.IsCaptured);
+            Assert.AreEqual("rebels", captive.CaptorInstanceID);
+            Assert.AreSame(originalParent, captive.GetParent());
+            Assert.IsFalse(captive.IsKilled);
+            Assert.AreEqual(4, captive.InjuryPoints);
+            Assert.IsNull(captive.Movement);
+            Assert.AreEqual(101, captive.NextEscapeAttemptTick);
+            Assert.IsEmpty(results);
+            Assert.IsEmpty(movement.TakePendingResults());
+        }
+
+        [TestCase(0.75, false)]
+        [TestCase(0.25, true)]
+        public void ProcessTick_OrbitalDetectionAfterSurface_RequiresAvoidance(
+            double orbitalRoll,
+            bool remainsCaptured
+        )
+        {
+            (GameRoot game, Planet planet, Officer captive, MovementCommands movement) =
+                BuildScene();
+            game.Config.ProbabilityTables.Mission.Foil = new() { [int.MinValue] = 50 };
+            Regiment regiment = EntityFactory.CreateRegiment("detector", "rebels");
+            regiment.ManufacturingStatus = ManufacturingStatus.Complete;
+            game.AttachNode(regiment, planet);
+            Fleet fleet = EntityFactory.CreateFleet("detector-fleet", "rebels");
+            CapitalShip ship = new CapitalShip
+            {
+                InstanceID = "detector-ship",
+                OwnerInstanceID = "rebels",
+                ManufacturingStatus = ManufacturingStatus.Complete,
+            };
+            game.AttachNode(fleet, planet);
+            game.AttachNode(ship, fleet);
+            CaptiveCommands commands = CreateCommands(
+                game,
+                new SequenceRNG(doubleValues: new[] { 0.0, 0.75, orbitalRoll }),
+                movement
+            );
+
+            IReadOnlyList<GameResult> results = new CaptiveTickProcessor(commands).ProcessTick(
+                game
+            );
+
+            Assert.AreEqual(remainsCaptured, captive.IsCaptured);
+            Assert.IsFalse(captive.IsKilled);
+            if (remainsCaptured)
+            {
+                Assert.AreSame(planet, captive.GetParent());
+                Assert.IsNull(captive.Movement);
+                Assert.IsEmpty(results);
+            }
+            else
+            {
+                Assert.IsNotNull(captive.Movement);
+                Assert.IsFalse(captive.Movement.ResolveEncounterOnArrival);
+                Assert.AreEqual(1, results.OfType<OfficerCaptureStateResult>().Count());
+            }
+        }
+
+        [Test]
+        public void ProcessTick_SecondSurfaceDetectorFindsPrisoner_RemainsCaptured()
+        {
+            (GameRoot game, Planet planet, Officer captive, MovementCommands movement) =
+                BuildScene();
+            game.Config.ProbabilityTables.Mission.Foil = new() { [int.MinValue] = 50 };
+            foreach (string id in new[] { "first", "second" })
+            {
+                Regiment regiment = EntityFactory.CreateRegiment(id, "rebels");
+                regiment.ManufacturingStatus = ManufacturingStatus.Complete;
+                game.AttachNode(regiment, planet);
+            }
+            CaptiveCommands commands = CreateCommands(
+                game,
+                new SequenceRNG(doubleValues: new[] { 0.0, 0.75, 0.25 }),
+                movement
+            );
+
+            IReadOnlyList<GameResult> results = new CaptiveTickProcessor(commands).ProcessTick(
+                game
+            );
+
+            Assert.IsTrue(captive.IsCaptured);
+            Assert.IsFalse(captive.IsKilled);
+            Assert.IsEmpty(results);
+        }
+
+        [Test]
+        public void ProcessTick_OrbitalFighterDetectsPrisoner_RemainsCaptured()
+        {
+            (GameRoot game, Planet planet, Officer captive, MovementCommands movement) =
+                BuildScene();
+            captive.SetBaseRating(SkillRating.Espionage, 150);
+            game.Config.ProbabilityTables.Mission.Foil = new()
+            {
+                [int.MinValue] = 100,
+                [0] = 0,
+                [40] = 50,
+            };
+            Fleet fleet = EntityFactory.CreateFleet("detector-fleet", "rebels");
+            CapitalShip ship = new CapitalShip
+            {
+                InstanceID = "detector-ship",
+                OwnerInstanceID = "rebels",
+                ManufacturingStatus = ManufacturingStatus.Complete,
+                StarfighterCapacity = 1,
+                DetectionRating = 150,
+            };
+            Starfighter fighter = EntityFactory.CreateStarfighter("detector-fighter", "rebels");
+            fighter.ManufacturingStatus = ManufacturingStatus.Complete;
+            fighter.DetectionRating = 100;
+            game.AttachNode(fleet, planet);
+            game.AttachNode(ship, fleet);
+            game.AttachNode(fighter, ship);
+            CaptiveCommands commands = CreateCommands(
+                game,
+                new SequenceRNG(doubleValues: new[] { 0.0, 0.25 }),
+                movement
+            );
+
+            IReadOnlyList<GameResult> results = new CaptiveTickProcessor(commands).ProcessTick(
+                game
+            );
+
+            Assert.IsTrue(captive.IsCaptured);
+            Assert.IsFalse(captive.IsKilled);
+            Assert.IsEmpty(results);
+        }
+
         [Test]
         public void ProcessTick_MultipleEscapeDestinations_StopsAfterAcceptedMove()
         {
@@ -487,17 +666,20 @@ namespace Rebellion.Tests.Gameplay
         [Test]
         public void ProcessTick_FailedEscape_RollsEscapeBeforeNextInterval()
         {
-            (GameRoot game, Planet _, Officer captive, MovementCommands movement) = BuildScene();
-            CaptiveCommands commands = CreateCommands(
-                game,
-                new FixedRandomProvider(new[] { 0.99, 0.25 }),
-                movement
-            );
+            (GameRoot game, Planet planet, Officer captive, MovementCommands movement) =
+                BuildScene();
+            game.Config.ProbabilityTables.Mission.Foil = new() { [int.MinValue] = 100 };
+            Regiment regiment = EntityFactory.CreateRegiment("detector", "rebels");
+            regiment.ManufacturingStatus = ManufacturingStatus.Complete;
+            game.AttachNode(regiment, planet);
+            FixedRandomProvider random = new(new[] { 0.99, 0.25, 0.75 });
+            CaptiveCommands commands = CreateCommands(game, random, movement);
 
             new CaptiveTickProcessor(commands).ProcessTick(game);
 
             Assert.IsTrue(captive.IsCaptured);
             Assert.AreEqual(351, captive.NextEscapeAttemptTick);
+            Assert.AreEqual(0.75, random.NextDouble());
         }
 
         [Test]
