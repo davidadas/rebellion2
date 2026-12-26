@@ -76,7 +76,7 @@ public sealed class StrategyContextMenuRouter : ICancelable
     }
 
     /// <summary>
-    /// Runs a context menu action at the pointer position.
+    /// Runs a command on the active selection. Only movement permits an unselected pointer target.
     /// </summary>
     /// <param name="eventData">The current pointer raycast.</param>
     /// <param name="x">The source-space horizontal pointer position.</param>
@@ -90,41 +90,77 @@ public sealed class StrategyContextMenuRouter : ICancelable
         StrategyMenuAction action
     )
     {
-        contextMenuController.Cancel();
-        contextMenuPresenter.Reset();
+        UIWindow active = windowManager.LastInteractedWindow;
+        bool menuOpen = IsOpen;
+        if (menuOpen)
+        {
+            UIWindow owner = contextMenuPresenter.Window;
+            TryCancel();
+            if (owner == null || owner != active)
+                return false;
+        }
 
-        UIWindow window = windowManager.GetWindow(eventData);
+        if (active != null && eventData == null)
+        {
+            x = active.X + active.Width / 2;
+            y = active.Y + active.Height / 2;
+        }
+
+        if (windowManager.CanInteractWithWindow(active))
+        {
+            foreach (IStrategyContextMenuProvider provider in providers)
+            {
+                if (
+                    provider is IStrategyShortcutProvider shortcuts
+                    && shortcuts.RequiresShortcutSelection(active)
+                )
+                {
+                    ContextMenuRequest selected = shortcuts.CreateShortcutRequest(
+                        active,
+                        null,
+                        x,
+                        y
+                    );
+                    return selected != null && ExecuteShortcut(selected, action);
+                }
+            }
+        }
+
+        if (menuOpen || action is not (StrategyMenuAction.Move or StrategyMenuAction.MoveConfirm))
+            return false;
+
+        UIWindow window = windowManager.GetTopHitWindow(eventData);
         if (window == null)
             return false;
 
-        StrategyContextMenuProviderContext context = new StrategyContextMenuProviderContext(
-            window,
-            contextMenuPresenter.Layout,
-            eventData,
-            x,
-            y
-        );
         foreach (IStrategyContextMenuProvider provider in providers)
         {
-            if (!provider.TryCreateContextMenu(context, out ContextMenuRequest request, out _))
+            if (provider is not IStrategyShortcutProvider shortcuts)
                 continue;
-
-            for (int index = 0; index < request.Commands.Count; index++)
-            {
-                if (
-                    request.Commands[index] is StrategyMenuCommand command
-                    && command.Action == action
-                    && command.Enabled
-                )
-                {
-                    contextMenuController.Open(request);
-                    return contextMenuController.TrySelectCommand(command);
-                }
-            }
-
-            return false;
+            ContextMenuRequest request = shortcuts.CreateShortcutRequest(window, eventData, x, y);
+            if (request != null)
+                return ExecuteShortcut(request, action);
         }
 
+        return false;
+    }
+
+    /// <summary>
+    /// Dispatches an enabled shortcut through the same receiver as a menu click.
+    /// </summary>
+    /// <param name="request">The resolved feature command request.</param>
+    /// <param name="action">The bound shortcut action.</param>
+    /// <returns>True when the command was executed.</returns>
+    private bool ExecuteShortcut(ContextMenuRequest request, StrategyMenuAction action)
+    {
+        foreach (IContextMenuCommand item in request.Commands)
+        {
+            if (item is StrategyMenuCommand command && command.Action == action && command.Enabled)
+            {
+                contextMenuController.Open(request);
+                return contextMenuController.TrySelectCommand(command);
+            }
+        }
         return false;
     }
 

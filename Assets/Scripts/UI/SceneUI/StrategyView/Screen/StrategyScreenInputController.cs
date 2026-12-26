@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -22,9 +21,6 @@ public sealed class StrategyScreenInputController : ICancelable
     private readonly Action renderOverlay;
     private UIWindow pressedWindow;
     private bool suppressNextClick;
-    private GameObject _lastCommandTarget;
-    private int _lastCommandX;
-    private int _lastCommandY;
 
     /// <summary>
     /// Creates the strategy-surface input router.
@@ -102,16 +98,6 @@ public sealed class StrategyScreenInputController : ICancelable
             strategyContextMenuRouter.OpenContextMenu(eventData, x, y);
             markDirty();
             return;
-        }
-
-        if (
-            eventData.button == PointerEventData.InputButton.Left
-            && windowManager.GetWindow(eventData) != null
-        )
-        {
-            _lastCommandTarget = GetRaycastTarget(eventData);
-            _lastCommandX = x;
-            _lastCommandY = y;
         }
 
         pressedWindow = windowManager.GetWindow(eventData);
@@ -332,7 +318,7 @@ public sealed class StrategyScreenInputController : ICancelable
     }
 
     /// <summary>
-    /// Runs a context menu action for the item under the pointer.
+    /// Runs a command for the active selection. Movement can also target a hovered unit.
     /// </summary>
     /// <param name="action">The context menu action.</param>
     /// <returns>True when an enabled command was executed.</returns>
@@ -341,44 +327,19 @@ public sealed class StrategyScreenInputController : ICancelable
         if (targetingController.IsTargeting || EventSystem.current == null)
             return false;
 
-        if (_lastCommandTarget != null)
+        PointerEventData eventData = null;
+        int x = 0;
+        int y = 0;
+        if (Mouse.current != null)
         {
-            PointerEventData selectedEvent = new PointerEventData(EventSystem.current)
+            eventData = new PointerEventData(EventSystem.current)
             {
                 button = PointerEventData.InputButton.Right,
-                pointerCurrentRaycast = new RaycastResult { gameObject = _lastCommandTarget },
+                position = Mouse.current.position.ReadValue(),
             };
-            if (
-                strategyContextMenuRouter.TryExecuteShortcut(
-                    selectedEvent,
-                    _lastCommandX,
-                    _lastCommandY,
-                    action
-                )
-            )
-            {
-                markDirty();
-                renderOverlay();
-                return true;
-            }
+            if (!tryGetSourcePosition(eventData, eventData.position, out x, out y))
+                eventData = null;
         }
-
-        if (Mouse.current == null)
-            return false;
-
-        PointerEventData eventData = new PointerEventData(EventSystem.current)
-        {
-            button = PointerEventData.InputButton.Right,
-            position = Mouse.current.position.ReadValue(),
-        };
-        List<RaycastResult> raycasts = new List<RaycastResult>();
-        EventSystem.current.RaycastAll(eventData, raycasts);
-        if (raycasts.Count == 0)
-            return false;
-
-        eventData.pointerCurrentRaycast = raycasts[0];
-        if (!tryGetSourcePosition(eventData, eventData.position, out int x, out int y))
-            return false;
 
         if (!strategyContextMenuRouter.TryExecuteShortcut(eventData, x, y, action))
             return false;
