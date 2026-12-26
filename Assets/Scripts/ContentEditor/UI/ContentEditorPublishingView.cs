@@ -282,18 +282,17 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
         SetPackagePage(null);
         _release = (project.ID, project.Mod?.SupportsAllPacks == true);
         var packs = project.GetRequiredPacks();
-        var providers = (receipts ?? Array.Empty<InstalledModPackage>())
-            .SelectMany(package =>
-                package
-                    .Content.Where(content => content.IsPack)
-                    .Select(content => (content.ID, content.Version, package.ReleaseID))
-            )
-            .ToLookup(entry => (entry.ID, entry.Version), entry => entry.ReleaseID);
+        var providers = ContentEditorModCatalog.IndexPackSources(
+            receipts ?? Array.Empty<InstalledModPackage>()
+        );
         _requiredPacks = packs
             .Select(pack =>
                 (
                     $"{pack.ID} v{pack.Version}",
-                    providers[(pack.ID, pack.Version)].Distinct().ToArray()
+                    providers[(pack.ID, pack.Version)]
+                        .Select(package => package.ReleaseID)
+                        .Distinct()
+                        .ToArray()
                 )
             )
             .ToArray();

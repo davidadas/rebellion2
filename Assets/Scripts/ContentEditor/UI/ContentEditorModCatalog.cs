@@ -158,6 +158,22 @@ internal static class ContentEditorModCatalog
     internal static string MatchKey(string name) => name.Replace('_', '-').ToUpperInvariant();
 
     /// <summary>
+    /// Groups distribution releases by the exact native game packs they supply.
+    /// </summary>
+    /// <param name="receipts">Community receipts in the caller's preferred order.</param>
+    /// <returns>Providers for each native pack and version, preserving receipt order.</returns>
+    internal static ILookup<(string ID, string Version), InstalledModPackage> IndexPackSources(
+        IEnumerable<InstalledModPackage> receipts
+    ) =>
+        receipts
+            .SelectMany(package =>
+                package
+                    .Content.Where(item => item.IsPack)
+                    .Select(item => (item.ID, item.Version, package))
+            )
+            .ToLookup(entry => (entry.ID, entry.Version), entry => entry.package);
+
+    /// <summary>
     /// Uses the newest installed release for update checks, falling back to local projects
     /// only when no installed release exists.
     /// </summary>

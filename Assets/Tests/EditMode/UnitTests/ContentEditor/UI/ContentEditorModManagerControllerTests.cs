@@ -1521,6 +1521,32 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
+        public async Task Show_NewerReleaseAddedDuringRefresh_KeepsSelectedDevelopmentCopyAsync()
+        {
+            var (root, pack, _, release, _) = await CreateDevelopmentCopyAsync();
+            var client = new ScriptedClient
+            {
+                Packages = Array.Empty<ThunderstorePackage>(),
+                WaitForCatalog = new TaskCompletionSource<bool>(),
+            };
+            var store = new ModPackageStore(root, client);
+            OpenSelectionLibrary(root, store);
+            controller.Show();
+            view.ModManager.SelectPackage(release.PackageID);
+            var picker = view
+                .ModManager.GetComponentsInChildren<TMP_Dropdown>(true)
+                .Single(item => item.name == "versions");
+            picker.value = picker.options.FindIndex(option => option.text == "1.0.0 (Development)");
+
+            await InstallSelectionFixtureAsync(store, pack.Definition, "2.0.0", "2.0.0", false);
+            client.WaitForCatalog.SetResult(true);
+            await WaitForIdleAsync();
+
+            Assert.That(picker.options.First().text, Is.EqualTo("2.0.0 (Installed)"));
+            Assert.That(picker.captionText.text, Is.EqualTo("1.0.0 (Development)"));
+        }
+
+        [Test]
         public async Task Show_ReleaseSelectedDuringRefresh_PreservesLatestChoice()
         {
             var (store, transport) = await OpenDownloadFixtureAsync();
@@ -1896,6 +1922,39 @@ namespace Rebellion.Tests.ContentEditor.UI
                     store.GetInstalled().Single(package => package.Name == "Expansion")
                 ),
                 Is.Empty
+            );
+        }
+
+        [Test]
+        public async Task RecoverMissingPack_RecordedPacksHaveDifferentListingNames_SkipsCatalogRefreshAsync()
+        {
+            string root = Path.Combine(folder, "recorded-sources", "Content");
+            TestPackFixture.Install(root);
+            var client = new ScriptedClient { FailCatalog = true };
+            var store = new ModPackageStore(root, client);
+            var releases = new[]
+            {
+                CacheNativePack(store, "Alpha", "First", "1.0.0", distributionVersion: "2.0.0"),
+                CacheNativePack(store, "Beta", "Second", "1.0.0"),
+            };
+            foreach (var listing in releases)
+                await store.InstallAsync(
+                    listing,
+                    listing.Latest,
+                    releases,
+                    Array.Empty<string>(),
+                    null,
+                    CancellationToken.None
+                );
+            OpenSelectionLibrary(root, store);
+
+            controller.RecoverMissingPack(MissingPair("1.0.0"));
+            await WaitForIdleAsync();
+
+            Assert.That(client.CatalogRequests, Is.Zero);
+            Assert.That(
+                RecoveryAction().GetComponentInChildren<TMP_Text>().text,
+                Is.EqualTo("Download and continue")
             );
         }
 

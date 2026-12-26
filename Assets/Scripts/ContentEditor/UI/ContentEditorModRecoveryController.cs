@@ -142,7 +142,11 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
             async token =>
             {
                 ReportProgress("Finding required packs", 0);
-                catalog = store.GetAvailablePackages().ToArray();
+                catalog = store.GetAvailablePackages(out var receipts).ToArray();
+                var recorded = ContentEditorModCatalog.IndexPackSources(receipts);
+                var recordedIDs = recorded
+                    .Select(group => group.Key.ID)
+                    .ToHashSet(StringComparer.Ordinal);
                 bool includeAdult = view.Filters.Read().ShowNsfw;
                 var available = catalog
                     .Where(item => !item.has_nsfw_content || includeAdult)
@@ -154,14 +158,13 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
                     .ToHashSet();
                 if (
                     missing.MissingPacks.Any(pack =>
-                        (
-                            string.IsNullOrEmpty(pack.Version)
-                                ? FindRecoveryCandidates(pack.ID, out _).Count == 0
-                                : !available.Contains(
+                        string.IsNullOrEmpty(pack.Version)
+                            ? !recordedIDs.Contains(pack.ID)
+                                && FindRecoveryCandidates(pack.ID, out _).Count == 0
+                            : !recorded.Contains((pack.ID, pack.Version))
+                                && !available.Contains(
                                     (ContentEditorModCatalog.MatchKey(pack.ID), pack.Version)
                                 )
-                        )
-                        && store.FindPackSources(pack.ID, pack.Version).Count == 0
                     )
                 )
                 {
