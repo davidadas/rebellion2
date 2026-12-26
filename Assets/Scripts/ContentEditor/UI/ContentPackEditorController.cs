@@ -2753,7 +2753,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
         bool keepUnappliedInput = false
     )
     {
-        string previousBase = project.Definition.BasePackID;
+        var previousRoots = project.PackRoots;
         try
         {
             ContentPackEditorStorage.Save(
@@ -2772,7 +2772,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
             return;
         }
         if (
-            previousBase != project.Definition.BasePackID
+            !previousRoots.SequenceEqual(project.PackRoots, StringComparer.Ordinal)
             || !string.IsNullOrEmpty(project.ArtworkConversionReport)
         )
             OpenProject(project);

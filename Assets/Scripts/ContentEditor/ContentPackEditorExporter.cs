@@ -207,7 +207,9 @@ internal static class ContentPackEditorExporter
         string staging = CreateStagingDirectory(Path.GetTempPath());
         try
         {
-            await WriteSnapshotAsync(project, staging, cancellationToken, IsValidationDocument);
+            // Validate the in-memory draft first. Save handles disk conflicts separately so
+            // authors can choose whether to reload or overwrite the changed file.
+            await StageSnapshotAsync(project, staging, cancellationToken, IsValidationDocument);
             using ContentPackEditorProject snapshot = ContentPackEditorStorage.OpenSnapshot(
                 project,
                 staging
@@ -406,18 +408,36 @@ internal static class ContentPackEditorExporter
     }
 
     /// <summary>
-    /// Freezes document contents before asynchronously copying local media into an export snapshot.
+    /// Checks local revisions before copying the project for play, conversion or release.
+    /// </summary>
+    /// <param name="project">The open project.</param>
+    /// <param name="staging">The owned staging directory.</param>
+    /// <param name="cancellationToken">The requested cancellation.</param>
+    /// <returns>The completion of the snapshot copy.</returns>
+    internal static Task WriteSnapshotAsync(
+        ContentPackEditorProject project,
+        string staging,
+        CancellationToken cancellationToken
+    )
+    {
+        foreach (ContentPackEditorDocument document in project.AllDocuments)
+            document.VerifyUnchangedTarget();
+        return StageSnapshotAsync(project, staging, cancellationToken, null);
+    }
+
+    /// <summary>
+    /// Freezes document contents before asynchronously copying local files into a snapshot.
     /// </summary>
     /// <param name="project">The source authoring project.</param>
     /// <param name="staging">The owned staging directory.</param>
     /// <param name="cancellationToken">The requested cancellation.</param>
     /// <param name="include">An optional filter for validation documents.</param>
     /// <returns>The completion of the snapshot copy.</returns>
-    internal static async Task WriteSnapshotAsync(
+    private static async Task StageSnapshotAsync(
         ContentPackEditorProject project,
         string staging,
         CancellationToken cancellationToken,
-        Func<string, bool> include = null
+        Func<string, bool> include
     )
     {
         foreach (ContentPackEditorDocument document in project.AllDocuments)
@@ -436,7 +456,6 @@ internal static class ContentPackEditorExporter
             .ToList();
         if (project.ModManifest is { } manifest)
         {
-            manifest.VerifyUnchangedSources();
             documents.Add(
                 (
                     Path.Combine(staging, Path.GetFileName(manifest.TargetPath)),

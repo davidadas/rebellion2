@@ -28,8 +28,8 @@ public sealed class ContentPackEditorProject : IDisposable
     private ContentPackEditorHistory history;
     private ContentPackEditorSaveRecovery saveRecovery;
     private IReadOnlyList<ContentPackEditorCatalog> catalogs;
-    private readonly IReadOnlyList<string> packRoots;
 
+    internal IReadOnlyList<string> PackRoots { get; private set; }
     internal ContentModBindings Dependencies { get; }
     public string ContentRootPath { get; }
 
@@ -112,11 +112,11 @@ public sealed class ContentPackEditorProject : IDisposable
     /// </summary>
     /// <param name="document">The project-owned document to replace.</param>
     /// <param name="diskDocuments">The loaded document and its refreshed registrations.</param>
-    /// <param name="definition">The pack definition when refreshing document registrations.</param>
+    /// <param name="pack">The definition and resolved roots used to refresh document registrations.</param>
     internal void ReloadDocument(
         ContentPackEditorDocument document,
         IReadOnlyList<ContentPackEditorDocument> diskDocuments,
-        ContentPackDefinition definition = null
+        (ContentPackDefinition Definition, IReadOnlyList<string> Roots)? pack = null
     )
     {
         if (!documents.Contains(document))
@@ -126,7 +126,7 @@ public sealed class ContentPackEditorProject : IDisposable
             );
         Dictionary<ContentPackEditorDocument, ContentPackEditorDocumentState> savePoints = null;
         List<ContentPackEditorDocument> updated;
-        if (definition == null)
+        if (pack == null)
         {
             ContentPackEditorDocument disk = diskDocuments.Single(item =>
                 item.Address == document.Address
@@ -156,7 +156,8 @@ public sealed class ContentPackEditorProject : IDisposable
             ModManifest = updated.Single(item => item.IsModManifest);
             Mod = ModManifest.ReadModDefinition();
         }
-        Definition = definition ?? Definition;
+        if (pack.HasValue)
+            (Definition, PackRoots) = pack.Value;
         catalogs = null;
     }
 
@@ -2427,7 +2428,7 @@ public sealed class ContentPackEditorProject : IDisposable
         ContentPackEditorDocument modManifest = null
     )
     {
-        packRoots = resolver.PackRootPaths;
+        PackRoots = resolver.PackRootPaths;
         Dependencies = new ContentModBindings(resolver.Mods, mod?.ID);
         ContentRootPath = resolver.ContentRootPath;
         ProjectRootPath = modRoot == null ? resolver.PackRootPath : Path.GetFullPath(modRoot);
@@ -2482,7 +2483,7 @@ public sealed class ContentPackEditorProject : IDisposable
             )
         )
             installed = installed.Append(Mod.ID);
-        var parents = ContentPackLoader.DescribePackRoots(packRoots.Skip(Mod == null ? 1 : 0));
+        var parents = ContentPackLoader.DescribePackRoots(PackRoots.Skip(Mod == null ? 1 : 0));
         var packs = parents.Select(parent => parent.ID);
         if (Mod == null)
             packs = packs.Prepend(Definition.ID);
@@ -2557,14 +2558,17 @@ public sealed class ContentPackEditorProject : IDisposable
     /// Accepts a persisted manifest and an optional replacement document collection.
     /// </summary>
     /// <param name="definition">The manifest written successfully.</param>
+    /// <param name="packRoots">The resolved pack chain used for the saved documents.</param>
     /// <param name="refreshedDocuments">Resolved documents when inheritance changed, otherwise null.</param>
     internal void AcceptSave(
         ContentPackDefinition definition,
+        IReadOnlyList<string> packRoots,
         IReadOnlyList<ContentPackEditorDocument> refreshedDocuments
     )
     {
         history.AcceptSave();
         Definition = definition;
+        PackRoots = packRoots;
         if (refreshedDocuments == null)
             return;
         history.Dispose();

@@ -952,21 +952,17 @@ public static class ContentPackEditorStorage
             ValidateIdentity(definition.ID, definition.DisplayName, definition.Version);
         }
 
+        ContentFileResolver nextResolver = project.CreateResolver(definition);
         Dictionary<string, ContentPackEditorDocument> openDocuments = null;
-        if (definition.BasePackID == project.Definition.BasePackID)
+        if (project.PackRoots.SequenceEqual(nextResolver.PackRootPaths, StringComparer.Ordinal))
         {
             openDocuments = project.AllDocuments.ToDictionary(item => item.Address);
             openDocuments[document.Address] = disk;
         }
         project.ReloadDocument(
             document,
-            CreateDocuments(
-                project.CreateResolver(definition),
-                definition,
-                modPackRoot,
-                openDocuments
-            ),
-            definition
+            CreateDocuments(nextResolver, definition, modPackRoot, openDocuments),
+            (definition, nextResolver.PackRootPaths)
         );
     }
 
@@ -1836,10 +1832,9 @@ public static class ContentPackEditorStorage
             ContentDefinitionSerializer.DeserializeText<ContentPackDefinition>(manifest.Text);
         ValidateIdentity(nextDefinition.ID, nextDefinition.DisplayName, nextDefinition.Version);
         ContentFileResolver nextResolver = project.CreateResolver(nextDefinition);
-        bool baseChanged = !string.Equals(
-            project.Definition.BasePackID,
-            nextDefinition.BasePackID,
-            StringComparison.Ordinal
+        bool baseChanged = !project.PackRoots.SequenceEqual(
+            nextResolver.PackRootPaths,
+            StringComparer.Ordinal
         );
         if (baseChanged && !allowBaseChange)
             throw new InvalidOperationException(
@@ -1870,13 +1865,21 @@ public static class ContentPackEditorStorage
             document.VerifyUnchangedSources(overwrites?.GetValueOrDefault(document));
         }
         ContentPackEditorSaveRecovery recovery = project.BeginDocumentSave(dirtyDocuments);
-        IReadOnlyList<ContentPackEditorDocument> refreshed = null;
+        List<ContentPackEditorDocument> refreshed = null;
         try
         {
             foreach (ContentPackEditorDocument document in dirtyDocuments)
                 recovery.Write(document, overwrites?.GetValueOrDefault(document));
             if (baseChanged)
-                refreshed = CreateDocuments(nextResolver, nextDefinition);
+            {
+                refreshed = CreateDocuments(
+                    nextResolver,
+                    nextDefinition,
+                    project.Mod == null ? null : project.PackRootPath
+                );
+                if (project.ModManifest != null)
+                    refreshed.Add(project.ModManifest);
+            }
         }
         catch (Exception saveFailure)
         {
@@ -1895,7 +1898,7 @@ public static class ContentPackEditorStorage
         }
         foreach (ContentPackEditorDocument document in dirtyDocuments)
             document.AcceptSave();
-        project.AcceptSave(nextDefinition, refreshed);
+        project.AcceptSave(nextDefinition, nextResolver.PackRootPaths, refreshed);
         project.CompleteDocumentSave();
     }
 

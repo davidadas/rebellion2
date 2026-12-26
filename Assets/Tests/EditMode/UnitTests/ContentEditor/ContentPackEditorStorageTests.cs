@@ -352,6 +352,44 @@ namespace Rebellion.Tests.ContentEditor
             Assert.That(File.Exists(manifest), Is.True);
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ValidateLocalProjectRemoval_ChangedParent_ProtectsTheNewParent(bool reload)
+        {
+            using var parent = CreateWorkingProject();
+            using var child = ContentPackEditorStorage.CreateInFolder(
+                contentRoot,
+                "base-pack",
+                Path.Combine(Path.GetDirectoryName(contentRoot), "outside", "child"),
+                "child",
+                "Child",
+                "1.0.0"
+            );
+            var manifest = child.Documents.Single(item => item.Address == "Pack/pack.xml");
+            var xml = XElement.Load(manifest.TargetPath);
+            xml.SetElementValue("BasePackID", parent.ID);
+            if (reload)
+            {
+                xml.Save(manifest.TargetPath);
+                ContentPackEditorStorage.ReloadDocument(child, manifest);
+            }
+            else
+            {
+                child.SetDocumentText(manifest, xml.ToString());
+                ContentPackEditorStorage.Save(child);
+            }
+            var store = new ModPackageStore(contentRoot, new ThunderstoreClient());
+
+            Assert.Throws<ModPackageStore.ContentInUse>(() =>
+                ContentPackEditorStorage.ValidateLocalProjectRemoval(
+                    contentRoot,
+                    parent.ProjectRootPath,
+                    store,
+                    child
+                )
+            );
+        }
+
         [Test]
         public void DeleteLocalProject_InheritedByAnotherProject_PreservesBothProjects()
         {

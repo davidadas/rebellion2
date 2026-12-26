@@ -85,6 +85,29 @@ namespace Rebellion.Tests.ContentEditor.Publishing
         }
 
         [Test]
+        public async Task WriteArchiveAsync_ChangedPackManifest_ReportsDiskConflictAsync()
+        {
+            using var project = CreateLoadableProject();
+            string path = Path.Combine(project.ProjectRootPath, "pack.xml");
+            var manifest = XElement.Load(path);
+            manifest.SetElementValue("Version", "4.2.1");
+            manifest.Save(path);
+
+            var error = await ExpectFailureAsync<IOException>(() =>
+                ThunderstorePackageExporter.WriteArchiveAsync(
+                    project,
+                    CreateSettings(project),
+                    Path.Combine(contentRoot, "release.zip")
+                )
+            );
+
+            Assert.That(
+                ContentPackEditorFileConflict.FromException(error)?.FilePath,
+                Is.EqualTo(path)
+            );
+        }
+
+        [Test]
         public async Task WriteArchiveAsync_EditedReleaseVersion_UsesSameVersionInBothManifests()
         {
             using var project = CreateLoadableProject();
