@@ -976,7 +976,12 @@ namespace Rebellion.Tests.Game.Units
         public void TryCapture_DisabledEscapePermission_CancelsPendingTimer()
         {
             GameRoot game = TestGame.Create(TestConfig.Create());
-            Officer officer = new Officer { CanEscape = true, NextEscapeAttemptTick = 180 };
+            Officer officer = new Officer
+            {
+                CanEscape = true,
+                NextEscapeAttemptTick = 180,
+                HasPendingEscapeAttempt = true,
+            };
 
             officer.TryCapture(
                 "captor",
@@ -987,6 +992,7 @@ namespace Rebellion.Tests.Game.Units
             );
 
             Assert.AreEqual(0, officer.NextEscapeAttemptTick);
+            Assert.IsFalse(officer.HasPendingEscapeAttempt);
         }
 
         [Test]
@@ -1095,6 +1101,7 @@ namespace Rebellion.Tests.Game.Units
             originalOfficer.NextForceDiscoveryTick = 713;
             originalOfficer.ForceDiscoveryOrder = 4294967300L;
             originalOfficer.NextEscapeAttemptTick = 725;
+            originalOfficer.HasPendingEscapeAttempt = true;
             originalOfficer.MissionReturnParentInstanceID = "return-parent";
             originalOfficer.MissionReturnLocationInstanceID = "return-location";
             originalOfficer.Traits.Add("smuggler");
@@ -1103,7 +1110,17 @@ namespace Rebellion.Tests.Game.Units
             );
             string xml = SerializationHelper.Serialize(originalOfficer);
             Officer deserializedOfficer = SerializationHelper.Deserialize<Officer>(xml);
+            Officer copiedOfficer = (Officer)originalOfficer.CreateCopy();
 
+            Assert.IsTrue(deserializedOfficer.HasPendingEscapeAttempt);
+            Assert.IsTrue(copiedOfficer.HasPendingEscapeAttempt);
+            XDocument legacySave = XDocument.Parse(xml);
+            legacySave.Descendants(nameof(Officer.HasPendingEscapeAttempt)).Remove();
+            Assert.IsFalse(
+                SerializationHelper
+                    .Deserialize<Officer>(legacySave.ToString())
+                    .HasPendingEscapeAttempt
+            );
             StringAssert.Contains("<CanBetray>False</CanBetray>", xml);
             StringAssert.Contains("<Loyalty>75</Loyalty>", xml);
             Assert.AreEqual(713, deserializedOfficer.NextForceDiscoveryTick);

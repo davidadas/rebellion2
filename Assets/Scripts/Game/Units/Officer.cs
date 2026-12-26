@@ -301,6 +301,7 @@ namespace Rebellion.Game.Units
         public string CaptorInstanceID { get; set; }
         public bool CanEscape { get; set; }
         public int NextEscapeAttemptTick { get; set; }
+        public bool HasPendingEscapeAttempt { get; set; }
         public bool IsKilled { get; set; }
 
         /// <summary>
@@ -611,6 +612,7 @@ namespace Rebellion.Game.Units
             copy.CaptorInstanceID = CaptorInstanceID;
             copy.CanEscape = CanEscape;
             copy.NextEscapeAttemptTick = NextEscapeAttemptTick;
+            copy.HasPendingEscapeAttempt = HasPendingEscapeAttempt;
             copy.IsKilled = IsKilled;
             copy._canBetray = _canBetray;
             copy._loyalty = _loyalty;
@@ -1221,6 +1223,8 @@ namespace Rebellion.Game.Units
             }
 
             bool captureStateChanged = !IsCaptured;
+            if (captureStateChanged || !canEscape)
+                HasPendingEscapeAttempt = false;
             IsCaptured = true;
             CaptorInstanceID = captorInstanceId;
             if (captureStateChanged && !CanEscape)
@@ -1246,7 +1250,9 @@ namespace Rebellion.Game.Units
         /// </summary>
         /// <param name="interval">The configured range between escape attempts.</param>
         /// <param name="random">The simulation random stream.</param>
-        /// <param name="previousTick">The capture tick or the preceding attempt's due tick.</param>
+        /// <param name="previousTick">
+        /// The capture tick, preceding attempt's due tick, or deferred attempt's arrival tick.
+        /// </param>
         internal void ScheduleEscapeAttempt(
             GameConfig.TickRangeConfig interval,
             IRandomNumberProvider random,
@@ -1268,6 +1274,7 @@ namespace Rebellion.Game.Units
             CaptorInstanceID = null;
             CanEscape = false;
             NextEscapeAttemptTick = 0;
+            HasPendingEscapeAttempt = false;
         }
 
         /// <summary>

@@ -14,13 +14,16 @@ namespace Rebellion.Gameplay
     /// <summary>
     /// Establishes custody, releases officers, and evaluates scheduled escape attempts.
     /// Escape probability is based on the officer's skills and the forces guarding
-    /// the planet, fleet, or ship where the officer is held.
+    /// the planet, fleet, or ship where the officer is held. An escape also requires
+    /// avoiding detection at the planet and in orbit. Successful attempts during
+    /// transit wait for arrival before resolving detection or release.
     /// </summary>
     public class CaptiveCommands
     {
         private readonly GameRoot _game;
         private readonly IRandomNumberProvider _provider;
         private readonly MovementCommands _movementCommands;
+        private readonly MovementQueries _movementQueries;
         private readonly ProbabilityTable _escapeTable;
 
         /// <summary>
@@ -44,6 +47,7 @@ namespace Rebellion.Gameplay
             _provider = provider ?? throw new ArgumentNullException(nameof(provider));
             _movementCommands =
                 movementCommands ?? throw new ArgumentNullException(nameof(movementCommands));
+            _movementQueries = new MovementQueries(game);
             _escapeTable = new ProbabilityTable(game.Config.Captive.EscapeTable);
         }
 
@@ -121,6 +125,13 @@ namespace Rebellion.Gameplay
             if (!officer.IsCaptured || !officer.CanEscape || officer.IsKilled)
             {
                 officer.NextEscapeAttemptTick = 0;
+                officer.HasPendingEscapeAttempt = false;
+                return;
+            }
+
+            if (officer.HasPendingEscapeAttempt)
+            {
+                ProcessPendingEscape(officer, results);
                 return;
             }
 
@@ -143,19 +154,71 @@ namespace Rebellion.Gameplay
             if (
                 custodyContext != null
                 && planet != null
-                && ((IMovable)officer).GetTransitMovement() == null
                 && RollEscapeAttempt(officer, custodyContext)
             )
             {
-                OfficerCaptureStateResult result = TryReleaseToSafety(officer, planet);
-                if (result != null)
-                    results.Add(result);
+                if (((IMovable)officer).GetTransitMovement() != null)
+                {
+                    officer.HasPendingEscapeAttempt = true;
+                    officer.NextEscapeAttemptTick = 0;
+                    return;
+                }
+                ResolveEscapeAttempt(officer, planet, results);
             }
             officer.ScheduleEscapeAttempt(
                 _game.Config?.Captive?.EscapeAttemptInterval,
                 _provider,
                 previousAttemptTick
             );
+        }
+
+        /// <summary>
+        /// Resolves a successful transit attempt once the officer is stationary at a planet.
+        /// </summary>
+        /// <param name="officer">The officer whose deferred attempt should resolve.</param>
+        /// <param name="results">The collection receiving a successful release.</param>
+        internal void ProcessPendingEscape(Officer officer, List<GameResult> results)
+        {
+            if (!officer.HasPendingEscapeAttempt)
+                return;
+            if (!officer.IsCaptured || !officer.CanEscape || officer.IsKilled)
+            {
+                officer.HasPendingEscapeAttempt = false;
+                officer.NextEscapeAttemptTick = 0;
+                return;
+            }
+            if (
+                ((IMovable)officer).GetTransitMovement() != null
+                || officer.GetParentOfType<Planet>() is not Planet planet
+            )
+                return;
+
+            officer.HasPendingEscapeAttempt = false;
+            ResolveEscapeAttempt(officer, planet, results);
+            officer.ScheduleEscapeAttempt(
+                _game.Config?.Captive?.EscapeAttemptInterval,
+                _provider,
+                _game.CurrentTick
+            );
+        }
+
+        /// <summary>
+        /// Applies detection and release without repeating the successful cell escape roll.
+        /// </summary>
+        /// <param name="officer">The prisoner attempting to reach safety.</param>
+        /// <param name="planet">The system where the attempt resolves.</param>
+        /// <param name="results">The collection receiving a successful release.</param>
+        private void ResolveEscapeAttempt(Officer officer, Planet planet, List<GameResult> results)
+        {
+            if (
+                IsDetectedDuringEscape(officer, planet, PersonnelMovementEncounterLocation.Surface)
+                || IsDetectedDuringEscape(officer, planet, PersonnelMovementEncounterLocation.Orbit)
+            )
+                return;
+
+            OfficerCaptureStateResult result = TryReleaseToSafety(officer, planet);
+            if (result != null)
+                results.Add(result);
         }
 
         /// <summary>
@@ -189,6 +252,30 @@ namespace Rebellion.Gameplay
                 return roll <= probability;
             probability = Math.Clamp(probability + adjustment, 0, 100);
             return probability > 0 && roll <= probability;
+        }
+
+        /// <summary>
+        /// Checks detection without resolving a confrontation or changing the officer's custody.
+        /// </summary>
+        /// <param name="officer">The prisoner attempting escape.</param>
+        /// <param name="planet">The system where the officer is held.</param>
+        /// <param name="location">The surface or orbital detection checkpoint.</param>
+        /// <returns>True if an eligible detector finds the prisoner.</returns>
+        private bool IsDetectedDuringEscape(
+            Officer officer,
+            Planet planet,
+            PersonnelMovementEncounterLocation location
+        )
+        {
+            PersonnelMovementEncounterOdds odds = _movementQueries.GetPersonnelEncounterOdds(
+                new IMissionParticipant[] { officer },
+                planet,
+                location
+            );
+            return odds.Detectors.Any(detector =>
+                detector.DetectionProbability > 0
+                && _provider.NextDouble() * 100 < detector.DetectionProbability
+            );
         }
 
         /// <summary>
