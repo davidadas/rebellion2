@@ -2939,6 +2939,7 @@ namespace Rebellion.Gameplay
         /// </param>
         /// <param name="noDestinationLogLevel">The severity when no destination accepts the unit.</param>
         /// <param name="receivingContainers">The registered destinations already collected for this operation, when available.</param>
+        /// <param name="resolveOfficerBlockadeEncounter">Whether a stationed officer must evade an opposing blockade.</param>
         /// <returns>True when a safe destination accepts the unit.</returns>
         internal bool TryEvacuateToNearestFriendlyPlanet(
             IMovable unit,
@@ -2948,7 +2949,8 @@ namespace Rebellion.Gameplay
             bool leaveOriginPlanet = false,
             bool preferFriendlyPlanets = false,
             GameLogger.LogLevel noDestinationLogLevel = GameLogger.LogLevel.Warning,
-            IEnumerable<ContainerNode> receivingContainers = null
+            IEnumerable<ContainerNode> receivingContainers = null,
+            bool resolveOfficerBlockadeEncounter = false
         )
         {
             if (unit == null)
@@ -3026,7 +3028,8 @@ namespace Rebellion.Gameplay
                         results,
                         out _,
                         opposingBlockadeAtDeparture: opposingBlockadeAtDeparture,
-                        forceInterplanetaryTravel: force
+                        forceInterplanetaryTravel: force,
+                        resolveOfficerBlockadeEncounter: resolveOfficerBlockadeEncounter
                     )
                 )
                     return true;
@@ -3345,6 +3348,7 @@ namespace Rebellion.Gameplay
         /// null to inspect the current planet state.
         /// </param>
         /// <param name="forceInterplanetaryTravel">Whether this mechanic supplies transportation.</param>
+        /// <param name="resolveOfficerBlockadeEncounter">Whether a stationed officer must evade an opposing blockade.</param>
         /// <returns>True when the movement order was accepted; otherwise false.</returns>
         private bool ExecuteMove(
             IMovable unit,
@@ -3355,7 +3359,8 @@ namespace Rebellion.Gameplay
             string sourceEventInstanceID = null,
             int? transitTicksOverride = null,
             bool? opposingBlockadeAtDeparture = null,
-            bool forceInterplanetaryTravel = false
+            bool forceInterplanetaryTravel = false,
+            bool resolveOfficerBlockadeEncounter = false
         )
         {
             movementGroupID ??= _game.GenerateRuntimeIdentifier();
@@ -3371,6 +3376,28 @@ namespace Rebellion.Gameplay
                 )
             )
                 return false;
+
+            if (
+                resolveOfficerBlockadeEncounter
+                && unit is Officer
+                {
+                    IsEnabled: true,
+                    IsKilled: false,
+                    IsCaptured: false,
+                    Movement: null,
+                } officer
+                && officer.GetParent() is Planet origin
+                && MovementQueries.RequireDestinationPlanet(resolvedDestination) != origin
+                && (
+                    opposingBlockadeAtDeparture
+                    ?? BlockadeQueries.IsBlockadedFor(_game, origin, officer.GetOwnerInstanceID())
+                )
+            )
+            {
+                ResolvePersonnelEncounterGroup(new[] { officer }, origin, results);
+                if (officer.IsCaptured || officer.IsKilled)
+                    return true;
+            }
 
             return ExecuteAcceptedMove(
                 unit,

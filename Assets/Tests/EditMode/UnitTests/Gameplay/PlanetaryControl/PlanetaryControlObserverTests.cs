@@ -823,6 +823,110 @@ namespace Rebellion.Tests.Gameplay
             );
         }
 
+        [TestCase(true, 100, 0, true, true)]
+        [TestCase(true, 100, 0, false, true)]
+        [TestCase(true, 100, 100, true, false)]
+        [TestCase(true, 0, 0, true, false)]
+        [TestCase(false, 100, 0, true, false)]
+        public void LastGarrisonRemoved_StationedOfficerFacesPriorBlockade(
+            bool blockaded,
+            int detection,
+            int evasion,
+            bool immediateTransition,
+            bool captured
+        )
+        {
+            _targetPlanet.IsColonized = false;
+            _game.ChangeOwnership(_targetPlanet, _empire.InstanceID);
+            _game.Config.ProbabilityTables.Mission.Foil = new Dictionary<int, int>
+            {
+                { -1000, detection },
+            };
+            _game.Config.ProbabilityTables.Mission.Evasion = new Dictionary<int, int>
+            {
+                { -1000, evasion },
+            };
+            _game.Config.DuelResolution.CaptureEvasionInjuryBaseChance = 0;
+            _game.Config.DuelResolution.MinimumInjuryChance = 0;
+            _game.Config.Assassination.KillProbability = 0;
+            Regiment garrison = EntityFactory.CreateRegiment("garrison", _empire.InstanceID);
+            garrison.ManufacturingStatus = ManufacturingStatus.Complete;
+            _game.AttachNode(garrison, _targetPlanet);
+            Officer officer = EntityFactory.CreateOfficer("evacuee", _empire.InstanceID);
+            _game.AttachNode(officer, _targetPlanet);
+            if (blockaded)
+            {
+                AddBlockadingFleet(_targetPlanet, "blockading");
+                _targetPlanet.GetChildren<Fleet>().Single()
+                    .GetChildren<CapitalShip>().Single().DetectionRating = 100;
+            }
+            MovementQueries queries = new MovementQueries(_game);
+            MovementCommands movement = new MovementCommands(
+                _game,
+                new FogOfWarCommands(_game),
+                new FleetCommands(_game),
+                new FogOfWarQueries(_game),
+                queries,
+                new FixedRNG()
+            );
+            using PlanetaryControlObserver observer = new PlanetaryControlObserver(
+                _game,
+                _commands,
+                movement,
+                new PlanetaryControlQueries(_game)
+            );
+            using CaptiveObserver captiveObserver = new CaptiveObserver(_game, movement, queries);
+            GameResultBus bus = new GameResultBus();
+            observer.Connect(bus);
+            captiveObserver.Connect(bus);
+            if (immediateTransition)
+                _commands.OwnershipChanging += observer.ObserveOwnershipChange;
+            _game.DeleteNode(garrison);
+
+            List<GameResult> results = bus.Publish(
+                new PlanetGarrisonChangedResult { Planet = _targetPlanet, Tick = _game.CurrentTick }
+            );
+
+            Assert.IsNull(_targetPlanet.OwnerInstanceID);
+            Assert.AreEqual(captured, officer.IsCaptured);
+            Assert.AreEqual(captured ? _rebels.InstanceID : null, officer.CaptorInstanceID);
+            Assert.AreEqual(captured ? 1 : 0, results.OfType<OfficerCaptureStateResult>().Count());
+            if (captured)
+            {
+                Assert.AreEqual(_rebels.InstanceID, officer.GetParent().OwnerInstanceID);
+                Assert.IsNull(officer.Movement);
+            }
+            else
+            {
+                Assert.AreSame(_empirePlanet, officer.GetParent());
+                Assert.IsNotNull(officer.Movement);
+            }
+        }
+
+        [Test]
+        public void LastGarrisonRemoved_OfficerAlreadyInTransit_IsNotInterceptedAtDestination()
+        {
+            (Regiment garrison, List<IMovable> inboundUnits) = BuildOuterRimGarrisonRemovalScene(
+                unitsPerType: 1
+            );
+            Officer officer = inboundUnits.OfType<Officer>().Single();
+            AddBlockadingFleet(_targetPlanet, "blockading");
+            _game.Config.ProbabilityTables.Mission.Foil = new Dictionary<int, int>
+            {
+                { -1000, 100 },
+            };
+            _game.Config.ProbabilityTables.Mission.Evasion = new Dictionary<int, int>
+            {
+                { -1000, 0 },
+            };
+
+            RemoveGarrisonAndReconcile(garrison);
+
+            Assert.IsFalse(officer.IsCaptured);
+            Assert.AreSame(_empirePlanet, officer.GetParent());
+            Assert.IsNotNull(officer.Movement);
+        }
+
         [Test]
         public void HandleResults_OwnershipChangeStartsBlockade_ReportsBlockadeStart()
         {
