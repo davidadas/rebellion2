@@ -197,33 +197,148 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Defense
             Assert.AreSame(_officer, target.Item);
         }
 
+        [TestCase(false, false)]
+        [TestCase(false, true)]
+        [TestCase(true, false)]
+        [TestCase(true, true)]
+        public void MissionShortcut_RosterChangesDuringClick_NeverSelectsReplacement(
+            bool redraw,
+            bool removePressed
+        )
+        {
+            DefenseWindowView view = OpenSelectionGrid();
+            int index = removePressed ? 0 : 1;
+            PointerEventData pointer = PressCard(view, index);
+            GameObject card = pointer.pointerCurrentRaycast.gameObject;
+
+            _planet.Planet.RemoveChild(_officer);
+            _controller.ReconcileWindow(view, _planet);
+            if (redraw)
+                _controller.RenderWindow(view, _windowManager.LastInteractedWindow, true);
+            Assert.AreSame(card, HoverCard(view, index).pointerCurrentRaycast.gameObject);
+            ExecuteEvents.Execute(card, pointer, ExecuteEvents.pointerClickHandler);
+
+            Assert.AreEqual(
+                !removePressed,
+                CreateRouter().TryExecuteShortcut(null, 0, 0, StrategyMenuAction.CreateMission)
+            );
+            if (!removePressed)
+            {
+                var source = (StrategyWindowTargetingSource)
+                    _targetingController.ActiveRequest.Source;
+                Assert.AreEqual("officer-1", source.Items.Single().InstanceID);
+            }
+        }
+
+        [Test]
+        public void Targeting_DropBeforeRedraw_DoesNotTargetReplacement()
+        {
+            DefenseWindowView view = OpenSelectionGrid();
+            var receiver = new RecordingTargetingReceiver();
+            _targetingController.Begin(new TargetingRequest("Target", null, receiver));
+            PointerEventData pointer = HoverCard(view, 1);
+            _planet.Planet.RemoveChild(_officer);
+            _controller.ReconcileWindow(view, _planet);
+
+            Assert.IsTrue(
+                ExecuteEvents.Execute(
+                    pointer.pointerCurrentRaycast.gameObject,
+                    pointer,
+                    ExecuteEvents.dropHandler
+                )
+            );
+            Assert.IsNull(receiver.Target);
+            Assert.IsTrue(_targetingController.IsTargeting);
+        }
+
+        [Test]
+        public void MissionShortcut_UnchangedRosterBeforeRedraw_AcceptsClick()
+        {
+            DefenseWindowView view = OpenSelectionGrid();
+            _controller.ReconcileWindow(view, _planet);
+            PointerEventData pointer = PressCard(view, 1);
+            ExecuteEvents.Execute(
+                pointer.pointerCurrentRaycast.gameObject,
+                pointer,
+                ExecuteEvents.pointerClickHandler
+            );
+
+            Assert.IsTrue(
+                CreateRouter().TryExecuteShortcut(null, 0, 0, StrategyMenuAction.CreateMission)
+            );
+            var source = (StrategyWindowTargetingSource)_targetingController.ActiveRequest.Source;
+            Assert.AreEqual("officer-1", source.Items.Single().InstanceID);
+        }
+
+        [Test]
+        public void MissionShortcut_PressBeforeRedraw_IgnoresStaleCard()
+        {
+            DefenseWindowView view = OpenSelectionGrid();
+            _planet.Planet.RemoveChild(_officer);
+            _controller.ReconcileWindow(view, _planet);
+            PointerEventData pointer = PressCard(view, 1);
+            _controller.RenderWindow(view, _windowManager.LastInteractedWindow, true);
+            ExecuteEvents.Execute(
+                pointer.pointerCurrentRaycast.gameObject,
+                pointer,
+                ExecuteEvents.pointerClickHandler
+            );
+
+            Assert.IsFalse(
+                CreateRouter().TryExecuteShortcut(null, 0, 0, StrategyMenuAction.CreateMission)
+            );
+        }
+
+        [TestCase(DefenseWindowTab.Personnel)]
+        [TestCase(DefenseWindowTab.Regiments)]
+        public void MissionShortcut_ClickTabInEmptySelectionWindow_DoesNotUseOtherWindow(
+            DefenseWindowTab tab
+        )
+        {
+            var theme = _uiContext.GetTheme(_playerFactionId).StrategyWindows.Defense;
+            theme.PersonnelTab = theme.TroopTab = new WindowTabImageTheme
+            {
+                ActiveImagePath = "selection",
+                InactiveImagePath = "selection",
+                DisabledImagePath = "selection",
+                EmptyImagePath = "selection",
+            };
+            _planet.Planet.AddTestChild(
+                new Regiment
+                {
+                    InstanceID = "trooper",
+                    OwnerInstanceID = _playerFactionId,
+                    DisplayImagePath = "entity",
+                }
+            );
+            DefenseWindowView first = OpenSelectionGrid();
+            UIWindow firstWindow = _windowManager.LastInteractedWindow;
+            UIWindow secondWindow = SelectOfficerInSecondWindow(out _);
+            Assert.AreSame(secondWindow, _windowManager.LastInteractedWindow);
+
+            Button button = first
+                .GetComponentsInChildren<Button>()
+                .Single(item => item.name == $"{tab}TabButtonImage");
+            ExecuteEvents.Execute(
+                button.gameObject,
+                new PointerEventData(null) { button = PointerEventData.InputButton.Left },
+                ExecuteEvents.pointerClickHandler
+            );
+
+            Assert.AreEqual(tab, _controller.GetActiveTab(first));
+            Assert.AreSame(firstWindow, _windowManager.LastInteractedWindow);
+            Assert.IsFalse(
+                CreateRouter().TryExecuteShortcut(null, 0, 0, StrategyMenuAction.CreateMission)
+            );
+        }
+
         [Test]
         public void MissionShortcut_TwoWindows_UsesOnlyTheLastInteractedSelection()
         {
             DefenseWindowView first = OpenSelectionGrid();
             PressCard(first, 0);
             UIWindow firstWindow = _windowManager.LastInteractedWindow;
-            var planet = new Planet
-            {
-                InstanceID = "second",
-                OwnerInstanceID = _playerFactionId,
-                IsColonized = true,
-                DisplayName = "Second",
-            };
-            var officer = new Officer
-            {
-                InstanceID = "other",
-                OwnerInstanceID = _playerFactionId,
-                DisplayImagePath = "entity",
-            };
-            planet.AddTestChild(officer);
-            UIWindow secondWindow = _controller.Open(
-                new GalaxyMapPlanet(new GalaxyPlanetSector(), planet, _playerFactionId),
-                10,
-                20,
-                out bool _
-            );
-            PressCard(RenderCards(secondWindow), 0);
+            UIWindow secondWindow = SelectOfficerInSecondWindow(out Officer officer);
             StrategyContextMenuRouter router = CreateRouter();
 
             AssertMissionOfficer(officer);
@@ -900,6 +1015,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Defense
                 button = PointerEventData.InputButton.Left,
             };
 
+            card.GetComponent<UIPointerGestureRelay>().OnPointerDown(eventData);
             card.GetComponent<UIPointerGestureRelay>().OnPointerClick(eventData);
 
             Assert.AreEqual(1, completedDragCount);
@@ -1105,6 +1221,37 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Defense
             {
                 pointerCurrentRaycast = new RaycastResult { gameObject = card.gameObject },
             };
+        }
+
+        /// <summary>
+        /// Opens a second Defense window and selects its only officer.
+        /// </summary>
+        /// <param name="officer">The officer selected in the second window.</param>
+        /// <returns>The second window.</returns>
+        private UIWindow SelectOfficerInSecondWindow(out Officer officer)
+        {
+            var planet = new Planet
+            {
+                InstanceID = "second",
+                OwnerInstanceID = _playerFactionId,
+                IsColonized = true,
+                DisplayName = "Second",
+            };
+            officer = new Officer
+            {
+                InstanceID = "other",
+                OwnerInstanceID = _playerFactionId,
+                DisplayImagePath = "entity",
+            };
+            planet.AddTestChild(officer);
+            UIWindow secondWindow = _controller.Open(
+                new GalaxyMapPlanet(new GalaxyPlanetSector(), planet, _playerFactionId),
+                10,
+                20,
+                out bool _
+            );
+            PressCard(RenderCards(secondWindow), 0);
+            return secondWindow;
         }
 
         /// <summary>

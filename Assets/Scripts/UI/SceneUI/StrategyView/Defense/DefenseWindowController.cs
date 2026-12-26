@@ -749,14 +749,15 @@ public sealed class DefenseWindowController
         if (!TryGetSession(view, out DefenseWindowSession session) || eventData == null)
             return;
 
-        if (!session.TryGetItem(itemIndex, out ISceneNode pressedItem))
+        session.Window.RequestFocus();
+        if (session.AwaitingRender || !session.TryGetItem(itemIndex, out ISceneNode pressedItem))
+        {
+            session.SelectionClick.Cancel();
             return;
+        }
         SelectionModifierState modifiers = getSelectionModifiers();
         if (eventData.button == PointerEventData.InputButton.Left)
-        {
-            session.Window.RequestFocus();
             session.SelectionClick.Capture(pressedItem.InstanceID, eventData.pointerId, modifiers);
-        }
         if (
             targetingController.IsTargeting
             && eventData.button == PointerEventData.InputButton.Left
@@ -853,17 +854,21 @@ public sealed class DefenseWindowController
         )
             return;
 
-        bool hasItem = session.TryGetItem(itemIndex, out ISceneNode item);
-        SelectionModifierState modifiers =
+        session.TryGetItem(itemIndex, out ISceneNode item);
+        if (
             session.SelectionClick.Complete(item?.InstanceID, eventData.pointerId)
-            ?? getSelectionModifiers();
-        if (!hasItem)
+                is not SelectionModifierState modifiers
+            || item == null
+        )
         {
+            eventData.Use();
             endItemDrag(eventData);
             return;
         }
 
         bool targetSelected = TrySelectTarget(session, item);
+        if (targetSelected)
+            eventData.Use();
         endItemDrag(eventData);
         if (targetSelected)
             return;
@@ -890,7 +895,7 @@ public sealed class DefenseWindowController
         if (!TryGetSession(view, out DefenseWindowSession session))
             return;
 
-        if (session.TryGetItem(itemIndex, out ISceneNode item))
+        if (!session.AwaitingRender && session.TryGetItem(itemIndex, out ISceneNode item))
             TrySelectTarget(session, item);
     }
 
@@ -971,6 +976,7 @@ public sealed class DefenseWindowController
         )
             return;
 
+        session.Window.RequestFocus();
         session.SelectTab(tab);
         markDirty();
     }

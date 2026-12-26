@@ -16,7 +16,6 @@ internal sealed class FleetWindowSession
         Details,
     }
 
-    private readonly List<ISceneNode> detailItems = new List<ISceneNode>();
     private readonly HashSet<string> expandedFleetInstanceIds = new HashSet<string>(
         StringComparer.Ordinal
     );
@@ -33,6 +32,7 @@ internal sealed class FleetWindowSession
     private ISceneNode contextDetailNode;
     private Fleet contextFleet;
     private ISceneNode contextFleetListNode;
+    private List<ISceneNode> detailItems = new();
     private bool renameFleetListTarget;
     private ISceneNode renameTarget;
     private Fleet selectedFleet;
@@ -823,17 +823,19 @@ internal sealed class FleetWindowSession
     /// </summary>
     private void RefreshDetailItems()
     {
-        AwaitingRender = true;
-        detailItems.Clear();
+        List<ISceneNode> refreshed = new(detailItems.Count);
         foreach (ISceneNode source in GetSelectedFleetListSources())
         {
             IEnumerable<ISceneNode> sourceItems = GetDetailItems(source, ActiveTab);
             foreach (ISceneNode item in sourceItems)
             {
-                if (!detailItems.Any(existing => HasSameIdentity(existing, item)))
-                    detailItems.Add(item);
+                if (!refreshed.Any(existing => HasSameIdentity(existing, item)))
+                    refreshed.Add(item);
             }
         }
+
+        AwaitingRender |= !detailItems.SequenceEqual(refreshed);
+        detailItems = refreshed;
     }
 
     /// <summary>
@@ -863,6 +865,10 @@ internal sealed class FleetWindowSession
     /// </summary>
     private void RefreshFleetListItems()
     {
+        if (fleetListItems.SequenceEqual(GetFleetRows(fleets)))
+            return;
+
+        AwaitingRender = true;
         fleetListItems.Clear();
         fleetListItems.AddRange(GetFleetRows(fleets));
     }

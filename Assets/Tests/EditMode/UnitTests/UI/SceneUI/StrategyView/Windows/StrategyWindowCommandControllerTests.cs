@@ -735,6 +735,54 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Windows
             Assert.AreEqual(0, _invalidOrderRejectionCount);
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void ExecuteTargetedCommand_ClickPersonnel_OnlyTeamMembersResolveToPlanet(
+            bool teamMember
+        )
+        {
+            Planet origin = _officer.GetParentOfType<Planet>();
+            origin.VisitingFactionIDs.Add(_playerFactionId);
+            _officer.SetBaseRating(SkillRating.Diplomacy, 70);
+            var planet = new GalaxyMapPlanet(
+                origin.GetParentOfType<GalaxyPlanetSector>(),
+                origin,
+                _playerFactionId
+            );
+            var source = new StrategyWindowTargetingSource(
+                _sourceWindow,
+                StrategyMenuAction.CreateMission,
+                0,
+                0,
+                new ISceneNode[] { _officer }
+            );
+            Assert.IsTrue(
+                _missionCreateController.CanOpen(
+                    new StrategyMissionTarget(planet, origin),
+                    source.Items,
+                    _playerFactionId
+                )
+            );
+
+            _controller.ExecuteTargetedCommand(
+                source,
+                new StrategyMissionTarget(
+                    planet,
+                    teamMember ? (ISceneNode)_officer : _specialForces
+                )
+            );
+
+            Assert.AreEqual(teamMember ? 1 : 0, _windowManager.Windows.Count);
+            Assert.AreEqual(teamMember ? 0 : 1, _invalidOrderRejectionCount);
+            if (teamMember)
+                Assert.IsTrue(
+                    _windowManager.TryGetWindowView(
+                        _windowManager.Windows.Single(),
+                        out MissionCreateWindowView _
+                    )
+                );
+        }
+
         [Test]
         public void ExecuteTargetedCommand_CreateMissionWithoutItem_PlaysAdvisorRejection()
         {

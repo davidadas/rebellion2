@@ -54,7 +54,7 @@ public sealed class UIPointerGestureRelay
             return;
 
         Released?.Invoke(eventData);
-        if (eventData.clickCount >= doubleClickCount)
+        if (!eventData.used && eventData.clickCount >= doubleClickCount)
             DoubleClicked?.Invoke(eventData);
     }
 

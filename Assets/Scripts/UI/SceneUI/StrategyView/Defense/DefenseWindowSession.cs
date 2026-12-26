@@ -67,11 +67,12 @@ internal sealed class DefenseWindowSession
     /// </summary>
     public void Reconcile()
     {
-        AwaitingRender = true;
+        IReadOnlyList<ISceneNode> displayed = GetItems(ActiveTab);
         foreach (DefenseWindowTab tab in DefenseWindowRenderData.OrderedTabs)
             itemsByTab[tab] = GetPlanetItems(Planet?.Planet, tab);
 
         IReadOnlyList<ISceneNode> activeItems = GetItems(ActiveTab);
+        AwaitingRender |= !displayed.SequenceEqual(activeItems);
         ReconcileSelection(activeItems);
         contextItem = ResolveNode(activeItems, contextItem);
         ContextItemIndex = FindNodeIndex(activeItems, contextItem);
