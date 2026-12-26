@@ -26,8 +26,11 @@ selection follows the chosen project folder when you change its version. Install
 stay at the version you selected.
 
 A development save requires the matching project version and reads its current files. Use the
-installed release for campaigns you want to keep separate from ongoing edits. Projects outside
-`Projects` can still be opened directly in the editor.
+installed release for campaigns you want to keep separate from ongoing edits.
+
+The Library finds add-ons directly inside `Projects` and `Mods`. Other locations work for
+editing and publishing. Choose **Use Projects folder** during creation to make the add-on
+available in the Library as a development copy.
 
 Use **Export** to share a ZIP. Mods can add units, factions, or scenarios.
 **Open project** supports both mods and game packs.

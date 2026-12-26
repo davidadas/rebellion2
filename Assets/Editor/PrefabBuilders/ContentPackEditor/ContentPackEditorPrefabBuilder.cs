@@ -2022,6 +2022,24 @@ public static class ContentPackEditorPrefabBuilder
         TextMeshProUGUI destination = Label("PackFolder", rect, string.Empty, 14, true);
         Rect(destination.rectTransform, 28, 370, 584, 48);
         destination.textWrappingMode = TextWrappingModes.Normal;
+        RectTransform libraryNotice = Layer("LibraryNotice", rect);
+        Rect(libraryNotice, 28, 418, 584, 34);
+        Caption(
+            libraryNotice,
+            "Message",
+            "This add-on won't appear in the Library.",
+            0,
+            0,
+            396,
+            34,
+            14,
+            ContentEditorColorRole.Accent
+        );
+        Button useProjects = Button("UseProjects", libraryNotice, "Use Projects folder");
+        Rect((RectTransform)useProjects.transform, 404, 0, 180, 34);
+        Assign(dialog, "libraryNotice", libraryNotice);
+        Assign(dialog, "useProjectsButton", useProjects);
+        libraryNotice.gameObject.SetActive(false);
         Rect(help.rectTransform, 28, 426, 584, 48);
         help.textWrappingMode = TextWrappingModes.Normal;
         TextMeshProUGUI error = Label("Error", rect, string.Empty, 14);

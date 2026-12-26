@@ -41,6 +41,12 @@ public sealed class ContentEditorPackDialogView : MonoBehaviour, ICancelable
     private TextMeshProUGUI newFolderPathText;
 
     [SerializeField]
+    private RectTransform libraryNotice;
+
+    [SerializeField]
+    private Button useProjectsButton;
+
+    [SerializeField]
     private TextMeshProUGUI helpText;
 
     [SerializeField]
@@ -151,6 +157,8 @@ public sealed class ContentEditorPackDialogView : MonoBehaviour, ICancelable
             || newVersionInput == null
             || newFolderInput == null
             || newFolderPathText == null
+            || libraryNotice == null
+            || useProjectsButton == null
             || helpText == null
             || heading == null
             || choices == null
@@ -197,6 +205,7 @@ public sealed class ContentEditorPackDialogView : MonoBehaviour, ICancelable
         previewPack.onValueChanged.AddListener(SelectPreview);
         packChoiceDropdown.onValueChanged.AddListener(SelectBasePack);
         folderBrowseButton.onClick.AddListener(RequestBrowse);
+        useProjectsButton.onClick.AddListener(UseProjectsFolder);
         dialogConfirmButton.onClick.AddListener(Submit);
         dialogCancelButton.onClick.AddListener(Hide);
         bound = true;
@@ -221,6 +230,7 @@ public sealed class ContentEditorPackDialogView : MonoBehaviour, ICancelable
         previewPack.onValueChanged.RemoveListener(SelectPreview);
         packChoiceDropdown.onValueChanged.RemoveListener(SelectBasePack);
         folderBrowseButton.onClick.RemoveListener(RequestBrowse);
+        useProjectsButton.onClick.RemoveListener(UseProjectsFolder);
         dialogConfirmButton.onClick.RemoveListener(Submit);
         dialogCancelButton.onClick.RemoveListener(Hide);
     }
@@ -473,6 +483,7 @@ public sealed class ContentEditorPackDialogView : MonoBehaviour, ICancelable
         identity.gameObject.SetActive(creating);
         location.gameObject.SetActive(creating);
         newFolderPathText.gameObject.SetActive(creating);
+        libraryNotice.gameObject.SetActive(creating && CreateAsMod && IsOutsideLibrary());
         int errorTop = choosing
             ? UILayout.GetSourceRect(choices).yMax + 8
             : LayoutForm(width, creating);
@@ -565,6 +576,11 @@ public sealed class ContentEditorPackDialogView : MonoBehaviour, ICancelable
             Mathf.CeilToInt(pathHeight)
         );
         int helpTop = Mathf.CeilToInt(top + pathHeight + 8);
+        if (libraryNotice.gameObject.activeSelf)
+        {
+            UILayout.SetSourceRect(libraryNotice, 28, helpTop, width, 34);
+            helpTop += 42;
+        }
         UILayout.SetSourceRect(
             helpText.rectTransform,
             28,
@@ -574,6 +590,33 @@ public sealed class ContentEditorPackDialogView : MonoBehaviour, ICancelable
         );
         return Mathf.CeilToInt(helpTop + helpHeight + 6);
     }
+
+    /// <summary>
+    /// Checks the parent folder against the two roots whose direct children appear in the Library.
+    /// </summary>
+    /// <returns>Whether the proposed add-on will be outside both discovery roots.</returns>
+    private bool IsOutsideLibrary()
+    {
+        string folder = newFolderInput.text;
+        if (string.IsNullOrWhiteSpace(folder))
+            return false;
+        try
+        {
+            return Path.GetRelativePath(projectsLocation, folder) != "."
+                && Path.GetRelativePath(packLocation, folder) != ".";
+        }
+        catch (Exception error)
+            when (error is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            // Leave incomplete paths to the creation flow's existing validation.
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Restores the default add-on location while preserving the current draft.
+    /// </summary>
+    private void UseProjectsFolder() => SetLocation(projectsLocation);
 
     /// <summary>
     /// Displays the parent folder chosen by the application's native file picker.

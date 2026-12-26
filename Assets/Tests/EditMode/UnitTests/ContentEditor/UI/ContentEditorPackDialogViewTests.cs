@@ -270,6 +270,114 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
+        public void SetLocation_OutsideLibrary_OffersProjectsFolderWithoutChangingSelection()
+        {
+            StartProject("AddOn");
+            view.SetLocation(folder);
+
+            Assert.That(
+                view.GetComponentsInChildren<TMP_Text>()
+                    .Any(text => text.text.Contains("won't appear in the Library")),
+                Is.True
+            );
+            Assert.That(
+                view.GetComponentsInChildren<TMP_InputField>()
+                    .Single(field => field.name == "Location")
+                    .text,
+                Is.EqualTo(folder)
+            );
+        }
+
+        [Test]
+        public void SetLocation_RestoreProjectsFolder_CreatesInDefaultLocationWithDraftIntact()
+        {
+            StartProject("AddOn");
+            view.GetComponentsInChildren<TMP_InputField>()
+                .Single(field => field.name == "DisplayName")
+                .text = "Fleet balance";
+            view.SetLocation(folder);
+            string destination = null;
+            view.CreateRequested += (_, id, _, _, path, _) => destination = Path.Combine(path, id);
+
+            Click("UseProjects");
+            Click("Confirm");
+
+            Assert.That(
+                destination,
+                Is.EqualTo(
+                    Path.Combine(
+                        ContentFileResolver.ResolveProjectsRootPath(project.ContentRootPath),
+                        "fleet-balance"
+                    )
+                )
+            );
+        }
+
+        [TestCase("Projects")]
+        [TestCase("Mods")]
+        public void Show_TypingLibraryRootAfterCustomLocation_ClearsNotice(string root)
+        {
+            StartProject("AddOn");
+            view.SetLocation(folder);
+            var location = view.GetComponentsInChildren<TMP_InputField>()
+                .Single(field => field.name == "Location");
+
+            location.text =
+                Path.Combine(Directory.GetParent(project.ContentRootPath).FullName, root)
+                + Path.DirectorySeparatorChar;
+
+            Assert.That(
+                view.GetComponentsInChildren<Button>().Any(button => button.name == "UseProjects"),
+                Is.False
+            );
+        }
+
+        [Test]
+        public void SetLocation_SubfolderOfProjects_ShowsNoticeBelowWrappedDestination()
+        {
+            StartProject("AddOn");
+            view.GetComponentsInChildren<TMP_InputField>()
+                .Single(field => field.name == "DisplayName")
+                .text = "Fleet balance";
+            view.SetContentZoom(1.25f);
+            view.SetLocation(
+                Path.Combine(
+                    ContentFileResolver.ResolveProjectsRootPath(project.ContentRootPath),
+                    new string('a', 120)
+                )
+            );
+
+            var notice = UILayout.GetSourceRect(
+                view.GetComponentsInChildren<RectTransform>()
+                    .Single(item => item.name == "LibraryNotice")
+            );
+            var labels = view.GetComponentsInChildren<TMP_Text>();
+            var destination = UILayout.GetSourceRect(
+                labels.Single(item => item.name == "PackFolder").rectTransform
+            );
+            var help = UILayout.GetSourceRect(
+                labels.Single(item => item.name == "Help").rectTransform
+            );
+            Assert.That(notice.y, Is.GreaterThanOrEqualTo(destination.yMax));
+            Assert.That(help.y, Is.GreaterThanOrEqualTo(notice.yMax));
+        }
+
+        [TestCase("Campaign")]
+        [TestCase("Universe")]
+        public void Show_LeavingAddOnWithCustomLocation_HidesLibraryNotice(string choice)
+        {
+            StartProject("AddOn");
+            view.SetLocation(folder);
+            Click("Back");
+            Click(choice);
+
+            Assert.That(
+                view.GetComponentsInChildren<Button>().Any(button => button.name == "UseProjects"),
+                Is.False
+            );
+        }
+
+        [Test]
         public void Show_EnteringAName_GeneratesThePackFolderUnderMods()
         {
             StartProject("Campaign");
