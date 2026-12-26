@@ -130,6 +130,46 @@ namespace Rebellion.Tests.ContentEditor.Publishing
             Assert.That(XDocument.Load(native).Root.Element("Version")?.Value, Is.EqualTo("2.3.4"));
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task WriteArchiveAsync_DraftVersion_UpdatesOnlyReleaseManifestsAsync(
+            bool addOn
+        )
+        {
+            using var pack = CreateLoadableProject();
+            using var mod = addOn
+                ? ContentPackEditorStorage.CreateInFolder(
+                    contentRoot,
+                    pack.BasePackID,
+                    Path.Combine(contentRoot, "working-mod"),
+                    "working-mod",
+                    "Working mod",
+                    "1.0.0",
+                    asMod: true
+                )
+                : null;
+            var project = mod ?? pack;
+            var source = Path.Combine(project.ProjectRootPath, "pack.xml");
+            var before = File.ReadAllText(source);
+            string version = project.Version;
+            var settings = CreateSettings(project);
+            settings.ReleaseVersion = "5.4.3";
+            string destination = Path.Combine(contentRoot, "draft-release.zip");
+
+            await ThunderstorePackageExporter.WriteArchiveAsync(project, settings, destination);
+
+            using var archive = ZipFile.OpenRead(destination);
+            using var listing = new StreamReader(archive.GetEntry("manifest.json").Open());
+            using var native = archive.GetEntry("Mods/" + project.ID + "/pack.xml").Open();
+            Assert.That(
+                JsonUtility.FromJson<Manifest>(listing.ReadToEnd()).version_number,
+                Is.EqualTo("5.4.3")
+            );
+            Assert.That(XDocument.Load(native).Root.Element("Version")?.Value, Is.EqualTo("5.4.3"));
+            Assert.That(project.Version, Is.EqualTo(version));
+            Assert.That(File.ReadAllText(source), Is.EqualTo(before));
+        }
+
         [TestCase("Team-Dependency-1.2.3")]
         [TestCase("team-name-pack-name-1.2.3")]
         public async Task WriteArchiveAsync_PinnedDependencies_ExportsMetadataAndExcludesPrivateDraftsAsync(

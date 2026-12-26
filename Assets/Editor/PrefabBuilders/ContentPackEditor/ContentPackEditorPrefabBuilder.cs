@@ -2370,20 +2370,14 @@ public static class ContentPackEditorPrefabBuilder
         Rect(root, 0, 0, 650, 164);
         ContentEditorDependenciesView view =
             root.gameObject.AddComponent<ContentEditorDependenciesView>();
-        Rect(Label("Heading", root, "Dependencies (optional)", 15).rectTransform, 0, 6, 440, 28);
+        Rect(Label("Heading", root, "Thunderstore dependencies", 15).rectTransform, 0, 6, 440, 28);
         Button choose = Button("ChooseDependencies", root, "Choose packages…");
         Rect((RectTransform)choose.transform, 470, 0, 180, 34);
         Assign(view, "choose", choose);
         ScrollAreaLayout scroll = Scroll("SelectedDependencies", root);
         Rect((RectTransform)scroll.transform, 0, 42, 650, 116);
         Assign(view, "scroll", scroll);
-        TMP_Text empty = Label(
-            "Empty",
-            root,
-            "No dependencies. Add packages if your pack needs them.",
-            14,
-            true
-        );
+        TMP_Text empty = Label("Empty", root, "No packages selected.", 14, true);
         Rect(empty.rectTransform, 12, 52, 600, 28);
         Assign(view, "empty", empty);
         Image row = Surface(
@@ -3417,7 +3411,7 @@ public static class ContentPackEditorPrefabBuilder
             Label(
                 "VersionHelp",
                 rect,
-                "Save the project to keep this version.",
+                "Release only. Saved with the draft.",
                 13,
                 true
             ).rectTransform,
@@ -3456,7 +3450,7 @@ public static class ContentPackEditorPrefabBuilder
         Assign(
             view,
             "_reviewPack",
-            PublishingValue(review, "GamePack", 968, 16, "Required game pack")
+            PublishingValue(review, "GamePack", 968, 16, "Required game packs")
         );
         Assign(
             view,

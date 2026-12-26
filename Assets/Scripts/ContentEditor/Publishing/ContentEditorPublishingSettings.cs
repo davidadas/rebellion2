@@ -9,6 +9,7 @@ using System.Text.RegularExpressions;
 [Serializable]
 internal sealed class ContentEditorPublishingSettings
 {
+    public string ReleaseVersion = string.Empty;
     public string TeamName = string.Empty;
     public string PackageName = string.Empty;
     public string Description = string.Empty;
@@ -17,6 +18,14 @@ internal sealed class ContentEditorPublishingSettings
     public string Readme = string.Empty;
     public string Changelog = string.Empty;
     public string IconPath = string.Empty;
+
+    /// <summary>
+    /// Uses the authored version for new listings and older drafts without a release version.
+    /// </summary>
+    /// <param name="project">The working project supplying the initial version.</param>
+    /// <returns>The version to show and write to both release manifests.</returns>
+    internal string GetReleaseVersion(ContentPackEditorProject project) =>
+        string.IsNullOrEmpty(ReleaseVersion) ? project.Version : ReleaseVersion;
 
     /// <summary>
     /// Checks the listing and release identity before preparing an installable package.
@@ -89,9 +98,7 @@ internal sealed class ContentEditorPublishingSettings
                 "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
             )
         )
-            throw new ArgumentException(
-                "Set the project version to three numbers, such as 1.2.0, before exporting."
-            );
+            throw new ArgumentException("Enter a version with three numbers, such as 1.2.0.");
     }
 
     /// <summary>

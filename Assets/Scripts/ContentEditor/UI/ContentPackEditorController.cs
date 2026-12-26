@@ -3004,8 +3004,9 @@ public sealed class ContentPackEditorController : MonoBehaviour
             )
                 return;
             ContentEditorPublishingSettings settings = ContentEditorPublishingStorage.Load(project);
-            view.Publishing.Show(project, settings);
-            view.Publishing.Dependencies.SetCatalog(packageStore.Catalog.Read());
+            var catalog = packageStore.GetAvailablePackages(out var receipts);
+            view.Publishing.Dependencies.SetCatalog(catalog.ToArray());
+            view.Publishing.Show(project, settings, receipts);
             view.Publishing.RenderConnection(publisher.Teams);
             RenderPublishingIcon(settings.IconPath);
         });
@@ -3092,7 +3093,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
         Application.OpenURL(url ?? ThunderstoreClient.CommunityUrl);
 
     /// <summary>
-    /// Retains the listing draft and applies the proposed version to the open project.
+    /// Saves the listing and release version independently of the working project.
     /// </summary>
     private void SavePublishing()
     {
@@ -3121,27 +3122,15 @@ public sealed class ContentPackEditorController : MonoBehaviour
     }
 
     /// <summary>
-    /// Saves and returns the complete current listing draft.
+    /// Saves the publishing draft without committing project edits.
     /// </summary>
-    /// <param name="settings">The checked listing, or null to read the current draft.</param>
-    /// <param name="version">The checked release version, or null to read the current field.</param>
-    /// <returns>The saved publishing values, including the project-owned icon path.</returns>
-    private ContentEditorPublishingSettings PersistPublishingDraft(
-        ContentEditorPublishingSettings settings = null,
-        string version = null
-    )
+    /// <param name="settings">The checked draft, or null to read the visible fields.</param>
+    private void PersistPublishingDraft(ContentEditorPublishingSettings settings = null)
     {
         settings ??= view.Publishing.ReadSettings();
-        version ??= view.Publishing.ReleaseVersion;
-        if (project.Version != version)
-        {
-            project.SetReleaseVersion(version);
-            view.RefreshInspector();
-        }
         ContentEditorPublishingStorage.Save(project, settings);
         projects?.RefreshLocal();
         RenderPublishingIcon(settings.IconPath);
-        return settings;
     }
 
     /// <summary>
@@ -3152,27 +3141,27 @@ public sealed class ContentPackEditorController : MonoBehaviour
         await RunOperationAsync(
             async cancellationToken =>
             {
-                ThunderstorePackage[] catalog;
+                view.Publishing.ShowStatus("Loading Thunderstore packages…");
                 try
                 {
-                    view.Publishing.ShowStatus("Loading Thunderstore packages…");
-                    catalog = await packageStore.Catalog.RefreshAsync(cancellationToken);
+                    await packageStore.Catalog.RefreshAsync(cancellationToken);
                 }
                 catch (IOException)
                 {
-                    catalog = packageStore.Catalog.Read();
-                    if (catalog.Length == 0)
-                    {
-                        view.Publishing.ShowStatus(
-                            "Packages could not be loaded. Check your connection and choose packages again to retry.",
-                            true
-                        );
-                        return;
-                    }
+                    // Previously installed releases remain selectable offline.
                 }
                 if (this == null)
                     return;
-                view.Publishing.Dependencies.SetCatalog(catalog);
+                var catalog = packageStore.GetAvailablePackages();
+                if (catalog.Count == 0)
+                {
+                    view.Publishing.ShowStatus(
+                        "Packages could not be loaded. Check your connection and choose packages again to retry.",
+                        true
+                    );
+                    return;
+                }
+                view.Publishing.Dependencies.SetCatalog(catalog.ToArray());
                 view.Publishing.ShowStatus(string.Empty);
                 view.ShowDependencyChoices(
                     view.Publishing.Dependencies.GetChoices(),
@@ -3325,7 +3314,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
             async cancellationToken =>
             {
                 ContentEditorPublishingSettings settings = view.Publishing.ReadSettings();
-                string version = view.Publishing.ReleaseVersion;
+                string version = settings.ReleaseVersion;
                 settings.Validate(project.ID, version);
                 view.Publishing.SetPackagePage(null);
                 view.Publishing.ShowStatus("Checking release version…");
@@ -3344,7 +3333,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
                 }
                 if (!view.CheckEventConnections() || !view.CommitFields())
                     return;
-                PersistPublishingDraft(settings, version);
+                PersistPublishingDraft(settings);
                 string archive = Path.Combine(
                     Path.GetTempPath(),
                     "rebellion2-publish-" + Guid.NewGuid().ToString("N") + ".zip"
@@ -3429,16 +3418,16 @@ public sealed class ContentPackEditorController : MonoBehaviour
             if (!view.CheckEventConnections() || !view.CommitFields())
                 return;
             ContentEditorPublishingSettings settings = view.Publishing.ReadSettings();
-            settings.Validate(project.ID, view.Publishing.ReleaseVersion);
+            settings.Validate(project.ID, settings.ReleaseVersion);
             string destination = await ContentEditorFileDialog.SaveFileAsync(
                 Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
-                settings.PackageName + "-" + view.Publishing.ReleaseVersion + ".zip",
+                settings.PackageName + "-" + settings.ReleaseVersion + ".zip",
                 new[] { ".zip" },
                 cancellationToken
             );
             if (string.IsNullOrEmpty(destination))
                 return;
-            settings = PersistPublishingDraft();
+            PersistPublishingDraft(settings);
             view.RenderStatus("Validating and exporting release. Press Escape to cancel.", false);
             IReadOnlyList<string> warnings = await ThunderstorePackageExporter.WriteArchiveAsync(
                 project,

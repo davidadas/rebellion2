@@ -2464,6 +2464,15 @@ public sealed class ContentPackEditorProject : IDisposable
     }
 
     /// <summary>
+    /// Lists the exact game packs required by this release, excluding preview-only content.
+    /// </summary>
+    /// <returns>Resolved pack identities from the direct base through its ancestors.</returns>
+    internal ContentPackDependency[] GetRequiredPacks() =>
+        Mod?.SupportsAllPacks == true
+            ? Array.Empty<ContentPackDependency>()
+            : ContentPackLoader.DescribePackRoots(PackRoots.Skip(Mod == null ? 1 : 0));
+
+    /// <summary>
     /// Protects the open project's complete inheritance chain from package replacement.
     /// </summary>
     /// <returns>The native content identities whose files are in use.</returns>

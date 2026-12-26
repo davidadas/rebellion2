@@ -32,9 +32,10 @@ internal static class ThunderstorePackageExporter
     {
         cancellationToken.ThrowIfCancellationRequested();
         ContentEditorPaths.VerifyWritableLocation(project.ContentRootPath, project.ProjectRootPath);
-        settings.Validate(project.ID, project.Version);
+        string version = settings.GetReleaseVersion(project);
+        settings.Validate(project.ID, version);
         byte[] icon = ContentEditorPublishingStorage.ReadIcon(settings.IconPath);
-        string manifest = JsonUtility.ToJson(new Manifest(settings, project.Version), true);
+        string manifest = JsonUtility.ToJson(new Manifest(settings, version), true);
         string readme = settings.Readme;
         string changelog = settings.Changelog;
         string packID = project.ID;
@@ -58,7 +59,8 @@ internal static class ThunderstorePackageExporter
                     project,
                     snapshot,
                     progress,
-                    cancellationToken
+                    cancellationToken,
+                    version
                 );
             Directory.CreateDirectory(Path.GetDirectoryName(destination));
             using (

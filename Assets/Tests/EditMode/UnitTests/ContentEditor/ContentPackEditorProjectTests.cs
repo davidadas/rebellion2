@@ -29,6 +29,56 @@ namespace Rebellion.Tests.ContentEditor
         };
 
         [Test]
+        public void GetRequiredPacks_DerivedPack_OnlyIncludesParents()
+        {
+            using var project = CreateLoadableProject();
+            var required = project.GetRequiredPacks().Single();
+
+            Assert.That(required.ID, Is.EqualTo(project.BasePackID));
+            Assert.That(required.Version, Is.EqualTo("1.0.0"));
+        }
+
+        [Test]
+        public void GetRequiredPacks_AddOn_IncludesTargetAndInheritedReleases()
+        {
+            using var pack = CreateLoadableProject();
+            using var mod = ContentPackEditorStorage.CreateInFolder(
+                contentRoot,
+                pack.ID,
+                Path.Combine(contentRoot, "source"),
+                "example-mod",
+                "Example mod",
+                "2.0.0",
+                asMod: true
+            );
+
+            var requirements = mod.GetRequiredPacks().Select(item => (item.ID, item.Version));
+            CollectionAssert.AreEqual(
+                new[] { (pack.ID, pack.Version), (pack.BasePackID, "1.0.0") },
+                requirements
+            );
+        }
+
+        [Test]
+        public void GetRequiredPacks_UniversalMod_ExcludesPreviewPack()
+        {
+            using var pack = CreateLoadableProject();
+            using var mod = ContentPackEditorStorage.CreateInFolder(
+                contentRoot,
+                pack.BasePackID,
+                Path.Combine(contentRoot, "source"),
+                "example-mod",
+                "Example mod",
+                "2.0.0",
+                asMod: true,
+                clientOnly: true,
+                allPacks: true
+            );
+
+            Assert.That(mod.GetRequiredPacks(), Is.Empty);
+        }
+
+        [Test]
         public void SetReleaseVersion_InvalidVersion_LeavesProjectUnchanged()
         {
             using var project = CreateLoadableProject();

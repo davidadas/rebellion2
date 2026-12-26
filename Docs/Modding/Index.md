@@ -422,9 +422,12 @@ links it to the release and preserves your edits.
 ### Publishing a game pack or mod
 
 Open a working folder from **Projects**, then choose **Publish…**. Provide a package name,
-description, readme, and 256 × 256 icon. Choose required packages, including any downloaded
-base pack, under **Dependencies**.
-**Save draft** retains unfinished work; **Export ZIP…** creates a package for manual upload.
+description, readme, and 256 × 256 icon. The preview and review show the required game pack
+versions. When an installed Thunderstore release supplies a required pack, the editor suggests
+the exact download if your selected dependencies do not already provide it. Use **Choose packages…**
+on the **Release** step to add it and check the version. Bundled content needs no download.
+
+**Save draft** keeps the listing and release version. **Export ZIP…** creates a package for manual upload.
 
 For direct publishing, click the Thunderstore connection link. Create a service account in
 [your team's settings](https://thunderstore.io/settings/teams/) and paste its token. The token is
@@ -433,7 +436,8 @@ libsecret and a running Secret Service. Click the connection link after restarti
 
 Enter a new **Release version** for each update, then choose **Review release** and
 **Publish release**. When Thunderstore confirms the upload, choose **View release** to open
-the release page. Save your project to keep the version change on disk.
+the release page. The release version goes into both manifests in the published package.
+Your working project keeps its own version.
 If submission times out, check the package's Thunderstore page before retrying.
 
 ### Sharing an add-on mod

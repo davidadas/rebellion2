@@ -39,16 +39,22 @@ public sealed partial class ModPackageStore
     /// Combines catalog releases with recorded download identities so an older installation can be repaired offline.
     /// </summary>
     /// <returns>Known community releases, including previously installed releases absent from the cached catalog.</returns>
-    public IReadOnlyList<ThunderstorePackage> GetAvailablePackages()
+    public IReadOnlyList<ThunderstorePackage> GetAvailablePackages() => GetAvailablePackages(out _);
+
+    /// <summary>
+    /// Shares the same installation records with callers matching native content to package releases.
+    /// </summary>
+    /// <param name="receipts">Community installations represented by the returned catalogue.</param>
+    /// <returns>Cached listings including the recorded versions.</returns>
+    public IReadOnlyList<ThunderstorePackage> GetAvailablePackages(
+        out InstalledModPackage[] receipts
+    )
     {
         var packages = Catalog
             .Read()
             .ToDictionary(package => package.full_name, StringComparer.Ordinal);
-        foreach (
-            var group in ReadRegistry()
-                .Packages.Where(package => !package.Local)
-                .GroupBy(package => package.PackageID)
-        )
+        receipts = ReadRegistry().Packages.Where(package => !package.Local).ToArray();
+        foreach (var group in receipts.GroupBy(package => package.PackageID))
         {
             InstalledModPackage receipt = group.First();
             if (!packages.TryGetValue(group.Key, out ThunderstorePackage listing))

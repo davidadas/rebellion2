@@ -1789,6 +1789,95 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(area.ViewportRoot.rect.Contains(point), Is.True);
         }
 
+        [TestCase(null, true)]
+        [TestCase("Team-Base-2.0.0", true)]
+        [TestCase("Team-Base-3.0.0", false)]
+        [TestCase("Team-Bundle-1.0.0", false)]
+        public void Show_PackSuppliedByCommunityRelease_IdentifiesMissingDownload(
+            string selection,
+            bool missing
+        )
+        {
+            var publishing = OpenPublishingDraft();
+            var settings = publishing.ReadSettings();
+            settings.Dependencies = selection;
+            publishing.Hide();
+            var receipt = new InstalledModPackage
+            {
+                PackageID = "Team-Base",
+                Version = "3.0.0",
+                Content = new[]
+                {
+                    new InstalledModContent
+                    {
+                        IsPack = true,
+                        ID = "editor-fixture",
+                        Version = "1.0.0",
+                    },
+                },
+            };
+            publishing.Dependencies.SetCatalog(
+                new[]
+                {
+                    new ThunderstorePackage
+                    {
+                        name = "Bundle",
+                        full_name = "Team-Bundle",
+                        owner = "Team",
+                        versions = new[]
+                        {
+                            new ThunderstorePackageVersion
+                            {
+                                version_number = "1.0.0",
+                                dependencies = new[] { receipt.ReleaseID },
+                            },
+                        },
+                    },
+                }
+            );
+            publishing.Show(project, settings, new[] { receipt });
+            publishing.SetIcon(settings.IconPath, File.ReadAllBytes(settings.IconPath));
+            publishing
+                .GetComponentsInChildren<Button>()
+                .Single(item => item.name == "ReviewStep")
+                .onClick.Invoke();
+
+            string requirement = publishing
+                .GetComponentsInChildren<TMP_Text>()
+                .Single(item => item.name == "GamePack")
+                .text;
+            Assert.That(requirement, Does.Contain("editor-fixture v1.0.0"));
+            Assert.That(requirement.Contains("Team-Base-3.0.0"), Is.EqualTo(missing));
+            CollectionAssert.AreEqual(settings.GetDependencies(), publishing.Dependencies.Read());
+        }
+
+        [Test]
+        public void Show_SavedPublishingVersion_ReopensIndependentlyOfProjectVersion()
+        {
+            var publishing = OpenPublishingDraft();
+            var original = project.Version;
+            publishing
+                .GetComponentsInChildren<TMP_InputField>()
+                .Single(field => field.name == "PublishingVersion")
+                .text = "5.4.3";
+            ContentEditorPublishingStorage.Save(project, publishing.ReadSettings());
+            publishing.Hide();
+
+            publishing.Show(project, ContentEditorPublishingStorage.Load(project));
+
+            Assert.That(publishing.ReleaseVersion, Is.EqualTo("5.4.3"));
+            Assert.That(project.Version, Is.EqualTo(original));
+        }
+
+        [Test]
+        public void Show_LegacyPublishingDraft_StartsAtProjectVersion()
+        {
+            var settings = JsonUtility.FromJson<ContentEditorPublishingSettings>("{}");
+            view.Publishing.Show(project, settings);
+
+            Assert.That(view.Publishing.ReleaseVersion, Is.EqualTo(project.Version));
+        }
+
         [TestCase("ListingStep")]
         [TestCase("ReleaseStep")]
         [TestCase("ReviewStep")]

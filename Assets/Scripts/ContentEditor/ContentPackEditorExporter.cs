@@ -256,12 +256,14 @@ internal static class ContentPackEditorExporter
     /// <param name="staging">The owned, empty staging directory.</param>
     /// <param name="progress">The validation progress callback.</param>
     /// <param name="cancellationToken">The requested cancellation.</param>
+    /// <param name="releaseVersion">An optional version applied only to the staged release.</param>
     /// <returns>The non-blocking authoring warnings.</returns>
     internal static async Task<IReadOnlyList<string>> WriteValidatedSnapshotAsync(
         ContentPackEditorProject project,
         string staging,
         Action<string> progress,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        string releaseVersion = null
     )
     {
         await WriteSnapshotAsync(project, staging, cancellationToken);
@@ -269,6 +271,8 @@ internal static class ContentPackEditorExporter
             project,
             staging
         );
+        if (releaseVersion != null)
+            snapshot.SetReleaseVersion(releaseVersion);
         ContentPackEditorStorage.Save(snapshot);
         if (snapshot.Mod == null && !string.IsNullOrWhiteSpace(snapshot.Definition.BasePackID))
             PinInheritedPacks(snapshot);

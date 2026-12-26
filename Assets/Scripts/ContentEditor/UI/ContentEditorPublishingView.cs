@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
+using System.Linq;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -125,7 +126,9 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
     private bool _busy;
     private Texture2D _iconTexture;
     private string _iconPath;
-    private (string ID, string BasePackID, bool AllPacks) _release;
+    private (string ID, bool AllPacks) _release;
+    private (string Pack, string[] Sources)[] _requiredPacks = Array.Empty<(string, string[])>();
+    private string _packSummary;
     private bool _bound;
     private int _step;
 
@@ -229,7 +232,7 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
         _closeButton.onClick.AddListener(RequestClose);
         _browseButton.onClick.AddListener(RequestIcon);
         _dependencies.ChooseRequested += RequestDependencies;
-        _dependencies.Changed += RenderReview;
+        _dependencies.Changed += RefreshRequirements;
         _communityButton.onClick.AddListener(RequestCommunity);
         _connectionButton.onClick.AddListener(ShowConnection);
         _team.onValueChanged.AddListener(SelectTeam);
@@ -254,7 +257,7 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
             _closeButton.onClick.RemoveListener(RequestClose);
             _browseButton.onClick.RemoveListener(RequestIcon);
             _dependencies.ChooseRequested -= RequestDependencies;
-            _dependencies.Changed -= RenderReview;
+            _dependencies.Changed -= RefreshRequirements;
             _communityButton.onClick.RemoveListener(RequestCommunity);
             _connectionButton.onClick.RemoveListener(ShowConnection);
             _team.onValueChanged.RemoveListener(SelectTeam);
@@ -268,11 +271,32 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
     /// </summary>
     /// <param name="project">The project whose current snapshot will be released.</param>
     /// <param name="settings">The saved publishing draft.</param>
-    internal void Show(ContentPackEditorProject project, ContentEditorPublishingSettings settings)
+    /// <param name="receipts">Known community releases that can supply required game packs.</param>
+    internal void Show(
+        ContentPackEditorProject project,
+        ContentEditorPublishingSettings settings,
+        IReadOnlyList<InstalledModPackage> receipts = null
+    )
     {
         BindControls();
         SetPackagePage(null);
-        _release = (project.ID, project.BasePackID, project.Mod?.SupportsAllPacks == true);
+        _release = (project.ID, project.Mod?.SupportsAllPacks == true);
+        var packs = project.GetRequiredPacks();
+        var providers = (receipts ?? Array.Empty<InstalledModPackage>())
+            .SelectMany(package =>
+                package
+                    .Content.Where(content => content.IsPack)
+                    .Select(content => (content.ID, content.Version, package.ReleaseID))
+            )
+            .ToLookup(entry => (entry.ID, entry.Version), entry => entry.ReleaseID);
+        _requiredPacks = packs
+            .Select(pack =>
+                (
+                    $"{pack.ID} v{pack.Version}",
+                    providers[(pack.ID, pack.Version)].Distinct().ToArray()
+                )
+            )
+            .ToArray();
         _selectedTeam = settings.TeamName;
         RenderConnection(_teams);
         _packageName.SetTextWithoutNotify(settings.PackageName ?? string.Empty);
@@ -281,13 +305,12 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
         _readme.SetTextWithoutNotify(settings.Readme ?? string.Empty);
         _dependencies.Show(settings.GetDependencies());
         _changelog.SetTextWithoutNotify(settings.Changelog ?? string.Empty);
-        _version.SetTextWithoutNotify(project.Version);
+        _version.SetTextWithoutNotify(settings.GetReleaseVersion(project));
         _identity.text = project.DisplayName + (project.Mod == null ? " · Game pack" : " · Mod");
         SetIcon(settings.IconPath, null);
         ShowStatus(string.Empty);
         gameObject.SetActive(true);
         SetStep(0);
-        RenderPreview();
         OnRectTransformDimensionsChange();
         transform.SetAsLastSibling();
     }
@@ -299,6 +322,7 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
     internal ContentEditorPublishingSettings ReadSettings() =>
         new ContentEditorPublishingSettings
         {
+            ReleaseVersion = ReleaseVersion,
             TeamName = _selectedTeam ?? string.Empty,
             PackageName = _packageName.text.Trim(),
             Description = _description.text.Trim(),
@@ -480,7 +504,7 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
             step == 2 ? "Publish release"
             : step == 1 ? "Review release"
             : "Continue to release";
-        RenderReview();
+        RefreshRequirements();
     }
 
     /// <summary>
@@ -539,6 +563,29 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
     private void RequestCommunity() => CommunityRequested?.Invoke(_packagePageUrl);
 
     /// <summary>
+    /// Updates the release preview and review without changing the author's dependency selections.
+    /// </summary>
+    private void RefreshRequirements()
+    {
+        var included = _dependencies.GetIncludedReleases();
+        _packSummary = string.Join(
+            "\n",
+            _requiredPacks.Select(item =>
+                item.Sources.Length == 0 || item.Sources.Any(included.Contains)
+                    ? item.Pack
+                    : item.Pack
+                        + "\nAdd "
+                        + string.Join(" or ", item.Sources)
+                        + " under Dependencies for automatic installation."
+            )
+        );
+        if (_step == 2)
+            RenderReview();
+        else
+            RenderPreview();
+    }
+
+    /// <summary>
     /// Shows the catalog display name and pack compatibility in the listing preview.
     /// </summary>
     private void RenderPreview()
@@ -547,8 +594,8 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
             return;
         string basePack =
             _release.AllPacks ? "All game packs"
-            : string.IsNullOrEmpty(_release.BasePackID) ? "Standalone game pack"
-            : "Requires " + _release.BasePackID;
+            : _requiredPacks.Length == 0 ? "Standalone game pack"
+            : "Requires " + _packSummary;
         float next = PlaceValue(_previewName, _packageName.text.Replace('_', ' '), 0);
         next = PlaceValue(_previewDescription, _description.text, next + 12);
         _preview.SetContentHeight(PlaceValue(_previewRequirement, basePack, next + 12), true);
@@ -565,8 +612,8 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
         string[] dependencies = _dependencies.Read();
         string requirement =
             _release.AllPacks ? "All game packs"
-            : string.IsNullOrEmpty(_release.BasePackID) ? "None"
-            : _release.BasePackID;
+            : _requiredPacks.Length == 0 ? "None"
+            : _packSummary;
         float next = PlaceValue(_reviewPackage, _packageName.text.Trim(), 14);
         next = PlaceValue(_reviewPack, requirement, next + 28);
         next = PlaceValue(
