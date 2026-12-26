@@ -33,6 +33,43 @@ namespace Rebellion.Tests.ContentEditor.UI
             Directory.Delete(directory, true);
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void GetFields_Officer_OffersRecruitmentOnlyForRegularRecords(bool eventOfficer)
+        {
+            ContentPackEditorCatalog catalog = Catalog(
+                "Officers",
+                "Officer",
+                "Pack/Factions/SideA/Data/officers.xml",
+                "OF1",
+                "Regular"
+            );
+            ContentPackEditorRecord officer = catalog.Records.Single();
+            if (eventOfficer)
+            {
+                ContentPackEditorCatalog events = Catalog(
+                    "GameEvents",
+                    "GameEvent",
+                    "Pack/Shared/Data/game-events.xml",
+                    "EVENT",
+                    "Arrival"
+                );
+                XElement element = new(officer.Element);
+                events
+                    .Records.Single()
+                    .Element.Add(new XElement("Actions", new XElement("AddOfficer", element)));
+                officer = new ContentPackEditorRecord(events, element);
+            }
+            officer.Element.Add(new XElement("RosterOrder", 31));
+            string[] fields = ContentEditorInspectorLayout
+                .GetFields(officer)
+                .Select(field => field.MemberName)
+                .ToArray();
+            Assert.That(fields.Contains("IsRecruitable"), Is.EqualTo(!eventOfficer));
+            Assert.That(fields.Contains("RecruitingFactionInstanceIDs"), Is.EqualTo(!eventOfficer));
+            Assert.That(fields, Does.Contain("RosterOrder"));
+        }
+
         [Test]
         public void Render_AlternativeOfficers_RestoresEachBranchByKey()
         {
@@ -70,9 +107,14 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .ToArray();
             Assert.That(rows.Length, Is.EqualTo(2));
             Assert.That(rows[0].Key, Is.Not.EqualTo(rows[1].Key));
+            navigation.Reset();
             navigation.Render(catalogs);
             foreach (var row in rows)
-                Assert.That(navigation.Find(row.Key).Record.Element, Is.SameAs(row.Record.Element));
+            {
+                var restored = navigation.RestoreRecord(catalogs, row.Key);
+                Assert.That(restored.Element, Is.SameAs(row.Record.Element));
+                Assert.That(restored.Name, Is.EqualTo("Agent"));
+            }
         }
 
         [Test]

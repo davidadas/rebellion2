@@ -852,6 +852,25 @@ public sealed class ContentEditorNavigation
     }
 
     /// <summary>
+    /// Restores a selection from catalog records or nested navigation entries after a refresh.
+    /// </summary>
+    /// <param name="catalogs">The refreshed catalogs.</param>
+    /// <param name="key">The previously selected record key.</param>
+    /// <returns>The matching record, or null if the selection is gone.</returns>
+    internal ContentPackEditorRecord RestoreRecord(
+        IReadOnlyList<ContentPackEditorCatalog> catalogs,
+        string key
+    ) =>
+        key == null
+            ? null
+            : catalogs
+                .SelectMany(catalog =>
+                    catalog.Records.Concat(catalog.Records.SelectMany(record => record.Planets))
+                )
+                .FirstOrDefault(record => record.Key == key)
+                ?? Find(key)?.Record;
+
+    /// <summary>
     /// Finds a logical page after history replaces its underlying XML records.
     /// </summary>
     /// <param name="key">The stable navigation key.</param>

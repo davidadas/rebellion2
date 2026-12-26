@@ -1,0 +1,394 @@
+<?xml version="1.0" encoding="utf-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+  <xs:simpleType name="NonBlankStringType">
+    <xs:restriction base="xs:string">
+      <xs:pattern value=".*\S.*"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="PercentType">
+    <xs:restriction base="xs:integer">
+      <xs:minInclusive value="0"/>
+      <xs:maxInclusive value="100"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="DifficultyType">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="Easy"/>
+      <xs:enumeration value="Medium"/>
+      <xs:enumeration value="Hard"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="ControllerType">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="Human"/>
+      <xs:enumeration value="AI"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="GalaxySizeIndexType">
+    <xs:restriction base="xs:integer">
+      <xs:minInclusive value="0"/>
+      <xs:maxInclusive value="2"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="GameSizeType">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="Small"/>
+      <xs:enumeration value="Medium"/>
+      <xs:enumeration value="Large"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="ResourceAvailabilityType">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="Limited"/>
+      <xs:enumeration value="Normal"/>
+      <xs:enumeration value="Abundant"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:complexType name="PlanetSizeProfileType">
+    <xs:sequence>
+      <xs:element name="Small" type="xs:nonNegativeInteger"/>
+      <xs:element name="Medium" type="xs:nonNegativeInteger"/>
+      <xs:element name="Large" type="xs:nonNegativeInteger"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="GameSizeListType">
+    <xs:sequence>
+      <xs:element name="GameSize" type="GameSizeType" minOccurs="1" maxOccurs="3"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="StartingOfficerRuleType">
+    <xs:sequence>
+      <xs:element name="OfficerInstanceID" type="NonBlankStringType"/>
+      <xs:element name="GalaxySizes" type="GameSizeListType" minOccurs="0"/>
+      <xs:choice minOccurs="0">
+        <xs:element name="DestinationTypeID" type="NonBlankStringType"/>
+        <xs:element name="DestinationInstanceID" type="NonBlankStringType"/>
+      </xs:choice>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="StartingOfficerRulesType">
+    <xs:sequence>
+      <xs:element name="StartingOfficerRule" type="StartingOfficerRuleType" minOccurs="0" maxOccurs="unbounded"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="OfficerSectionType">
+    <xs:sequence>
+      <xs:element name="StartingOfficers" type="StartingOfficerRulesType"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="FactionIdListType">
+    <xs:sequence>
+      <xs:element name="FactionID" type="NonBlankStringType" minOccurs="1" maxOccurs="unbounded"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="StartingPlanetType">
+    <xs:sequence>
+      <xs:element name="PlanetTypeID" type="NonBlankStringType" minOccurs="0"/>
+      <xs:element name="IsHeadquarters" type="xs:boolean"/>
+      <xs:element name="Loyalty" type="PercentType"/>
+      <xs:element name="PickFromRim" type="xs:boolean"/>
+      <xs:element name="VisibleToFactionIDs" type="FactionIdListType" minOccurs="0"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="StartingPlanetsType">
+    <xs:sequence>
+      <xs:element name="StartingPlanet" type="StartingPlanetType" minOccurs="1" maxOccurs="unbounded"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="FactionSetupType">
+    <xs:sequence>
+      <xs:element name="FactionID" type="NonBlankStringType"/>
+      <xs:element name="StartingResearchLevel" type="xs:nonNegativeInteger"/>
+      <xs:element name="NumStartingOfficers" type="PlanetSizeProfileType"/>
+      <xs:element name="StartingPlanets" type="StartingPlanetsType"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="FactionSetupsType">
+    <xs:sequence>
+      <xs:element name="FactionSetup" type="FactionSetupType" minOccurs="1" maxOccurs="unbounded"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="FactionBucketOverrideType">
+    <xs:sequence>
+      <xs:element name="Difficulty" type="DifficultyType"/>
+      <xs:element name="ControllerType" type="ControllerType"/>
+      <xs:element name="StrongPct" type="PercentType"/>
+      <xs:element name="WeakPct" type="PercentType"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="FactionBucketOverridesType">
+    <xs:sequence>
+      <xs:element name="FactionBucketOverride" type="FactionBucketOverrideType" minOccurs="1" maxOccurs="unbounded"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="FactionBucketConfigType">
+    <xs:sequence>
+      <xs:element name="FactionID" type="NonBlankStringType"/>
+      <xs:element name="StrongPct" type="PercentType"/>
+      <xs:element name="WeakPct" type="PercentType"/>
+      <xs:element name="Overrides" type="FactionBucketOverridesType" minOccurs="0"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="FactionBucketsType">
+    <xs:sequence>
+      <xs:element name="FactionBucketConfig" type="FactionBucketConfigType" minOccurs="1" maxOccurs="unbounded"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="GalaxyClassificationSectionType">
+    <xs:sequence>
+      <xs:element name="FactionSetups" type="FactionSetupsType"/>
+      <xs:element name="FactionBuckets" type="FactionBucketsType"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="DiceFormulaType">
+    <xs:sequence>
+      <xs:element name="Base" type="xs:nonNegativeInteger"/>
+      <xs:element name="Random1" type="xs:nonNegativeInteger"/>
+      <xs:element name="Random2" type="xs:nonNegativeInteger"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="PlanetResourceProfileType">
+    <xs:sequence>
+      <xs:element name="Availability" type="ResourceAvailabilityType"/>
+      <xs:element name="CoreEnergy" type="DiceFormulaType"/>
+      <xs:element name="RimEnergy" type="DiceFormulaType"/>
+      <xs:element name="CoreRawMaterials" type="DiceFormulaType"/>
+      <xs:element name="RimRawMaterials" type="DiceFormulaType"/>
+      <xs:element name="EnergyMin" type="xs:nonNegativeInteger"/>
+      <xs:element name="EnergyMax" type="xs:nonNegativeInteger"/>
+      <xs:element name="RawMaterialsMin" type="xs:nonNegativeInteger"/>
+      <xs:element name="RawMaterialsMax" type="xs:nonNegativeInteger"/>
+      <xs:element name="RimColonizationPct" type="PercentType"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="PlanetResourceProfilesType">
+    <xs:sequence>
+      <xs:element name="PlanetResourceProfile" type="PlanetResourceProfileType" minOccurs="1" maxOccurs="unbounded"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="PlanetResourcesSectionType">
+    <xs:sequence>
+      <xs:element name="Profiles" type="PlanetResourceProfilesType"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="SupportFormulaType">
+    <xs:sequence>
+      <xs:element name="Base" type="PercentType"/>
+      <xs:element name="Random" type="PercentType"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="PlanetSupportSectionType">
+    <xs:sequence>
+      <xs:element name="Strong" type="SupportFormulaType"/>
+      <xs:element name="Weak" type="SupportFormulaType"/>
+      <xs:element name="Neutral" type="SupportFormulaType"/>
+      <xs:element name="RimSupportRandom" type="PercentType"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="WeightedFacilityEntryType">
+    <xs:sequence>
+      <xs:element name="CumulativeWeight" type="PercentType"/>
+      <xs:element name="TypeID" type="NonBlankStringType" minOccurs="0"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="WeightedFacilityTableType">
+    <xs:sequence>
+      <xs:element name="WeightedFacilityEntry" type="WeightedFacilityEntryType" minOccurs="1" maxOccurs="unbounded"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="FacilityTypeIdsType">
+    <xs:choice minOccurs="1" maxOccurs="unbounded">
+      <xs:element name="String" type="NonBlankStringType"/>
+      <xs:element name="string" type="NonBlankStringType"/>
+    </xs:choice>
+  </xs:complexType>
+  <xs:complexType name="HqFacilityLoadoutType">
+    <xs:sequence>
+      <xs:element name="PlanetTypeID" type="NonBlankStringType"/>
+      <xs:element name="FactionID" type="NonBlankStringType" minOccurs="0"/>
+      <xs:element name="FacilityTypeIDs" type="FacilityTypeIdsType"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="HqFacilityLoadoutsType">
+    <xs:sequence>
+      <xs:element name="HQFacilityLoadout" type="HqFacilityLoadoutType" minOccurs="1" maxOccurs="unbounded"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="FacilityGenerationSectionType">
+    <xs:sequence>
+      <xs:element name="CoreMineMultiplier" type="xs:nonNegativeInteger"/>
+      <xs:element name="RimMineMultiplier" type="xs:nonNegativeInteger"/>
+      <xs:element name="MineTypeID" type="NonBlankStringType"/>
+      <xs:element name="FacilityTableRollMin" type="xs:nonNegativeInteger"/>
+      <xs:element name="FacilityTableRollMaxExclusive" type="xs:positiveInteger"/>
+      <xs:element name="CoreFacilityTable" type="WeightedFacilityTableType"/>
+      <xs:element name="RimFacilityTable" type="WeightedFacilityTableType"/>
+      <xs:element name="HQLoadouts" type="HqFacilityLoadoutsType"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="UnitEntryType">
+    <xs:sequence>
+      <xs:element name="TypeID" type="NonBlankStringType"/>
+      <xs:element name="Count" type="xs:positiveInteger"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="UnitEntriesType">
+    <xs:sequence>
+      <xs:element name="UnitEntry" type="UnitEntryType" minOccurs="1" maxOccurs="unbounded"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="FixedGarrisonType">
+    <xs:sequence>
+      <xs:element name="PlanetTypeID" type="NonBlankStringType"/>
+      <xs:element name="FactionID" type="NonBlankStringType"/>
+      <xs:element name="Units" type="UnitEntriesType"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="FixedGarrisonsType">
+    <xs:sequence>
+      <xs:element name="FixedGarrison" type="FixedGarrisonType" minOccurs="0" maxOccurs="unbounded"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="TargetPlanetsType">
+    <xs:sequence>
+      <xs:element name="PlanetTypeID" type="NonBlankStringType" minOccurs="1" maxOccurs="unbounded"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="FixedFleetShipType">
+    <xs:sequence>
+      <xs:element name="TypeID" type="NonBlankStringType"/>
+      <xs:element name="Count" type="xs:positiveInteger"/>
+      <xs:element name="Cargo" type="UnitEntriesType" minOccurs="0"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="FixedFleetShipsType">
+    <xs:sequence>
+      <xs:element name="FixedFleetShip" type="FixedFleetShipType" minOccurs="1" maxOccurs="unbounded"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="FixedFleetType">
+    <xs:sequence>
+      <xs:choice>
+        <xs:element name="PlanetTypeID" type="NonBlankStringType"/>
+        <xs:element name="TargetPlanets" type="TargetPlanetsType"/>
+      </xs:choice>
+      <xs:element name="FactionID" type="NonBlankStringType"/>
+      <xs:element name="SpawnChancePct" type="PercentType" minOccurs="0"/>
+      <xs:element name="ShipEntries" type="FixedFleetShipsType"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="FixedFleetsType">
+    <xs:sequence>
+      <xs:element name="FixedFleet" type="FixedFleetType" minOccurs="0" maxOccurs="unbounded"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="BudgetLevelType">
+    <xs:sequence>
+      <xs:element name="GalaxySize" type="GalaxySizeIndexType"/>
+      <xs:element name="Percentage" type="PercentType"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="BudgetLevelsType">
+    <xs:sequence>
+      <xs:element name="BudgetLevel" type="BudgetLevelType" minOccurs="1" maxOccurs="unbounded"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="WeightedUnitEntryType">
+    <xs:sequence>
+      <xs:element name="Weight" type="xs:positiveInteger"/>
+      <xs:element name="Units" type="UnitEntriesType"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="WeightedUnitTableType">
+    <xs:sequence>
+      <xs:element name="WeightedUnitEntry" type="WeightedUnitEntryType" minOccurs="1" maxOccurs="unbounded"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="StartingUnitBudgetBonusType">
+    <xs:sequence>
+      <xs:element name="Difficulty" type="DifficultyType"/>
+      <xs:element name="AIOnly" type="xs:boolean"/>
+      <xs:element name="Category" type="StartingUnitBudgetCategoryType"/>
+      <xs:element name="BudgetLevels" type="BudgetLevelsType"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:simpleType name="StartingUnitBudgetCategoryType">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="Starfighter"/>
+      <xs:enumeration value="Regiment"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:complexType name="StartingUnitBudgetBonusesType">
+    <xs:sequence>
+      <xs:element name="StartingUnitBudgetBonus" type="StartingUnitBudgetBonusType" minOccurs="1" maxOccurs="unbounded"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="FactionBudgetType">
+    <xs:sequence>
+      <xs:element name="FactionID" type="NonBlankStringType"/>
+      <xs:element name="BudgetLevels" type="BudgetLevelsType"/>
+      <xs:element name="UnitTable" type="WeightedUnitTableType"/>
+      <xs:element name="Bonuses" type="StartingUnitBudgetBonusesType" minOccurs="0"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="FactionBudgetsType">
+    <xs:sequence>
+      <xs:element name="FactionBudget" type="FactionBudgetType" minOccurs="1" maxOccurs="unbounded"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="UnitDeploymentSectionType">
+    <xs:sequence>
+      <xs:element name="UprisingPreventionThreshold" type="PercentType"/>
+      <xs:element name="SupportDeficitPerGarrisonTroop" type="xs:positiveInteger"/>
+      <xs:element name="FixedGarrisons" type="FixedGarrisonsType"/>
+      <xs:element name="FixedFleets" type="FixedFleetsType"/>
+      <xs:element name="FactionBudgets" type="FactionBudgetsType"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="BalanceSectionType">
+    <xs:sequence>
+      <xs:element name="SupportBoostPerUnit" type="xs:nonNegativeInteger"/>
+      <xs:element name="MaxMilitaryPresenceBoost" type="xs:nonNegativeInteger"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="StartingIntelligenceProfileType">
+    <xs:sequence>
+      <xs:element name="Difficulty" type="DifficultyType"/>
+      <xs:element name="RevealAgents" type="xs:boolean" minOccurs="0"/>
+      <xs:element name="RevealFleets" type="xs:boolean" minOccurs="0"/>
+      <xs:element name="RevealBuildings" type="xs:boolean" minOccurs="0"/>
+      <xs:element name="StartWithUnexploredPlanets" type="xs:boolean" minOccurs="0"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="StartingIntelligenceType">
+    <xs:sequence>
+      <xs:element name="StartingIntelligenceProfile" type="StartingIntelligenceProfileType" minOccurs="0" maxOccurs="unbounded"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="GameGenerationConfigType">
+    <xs:sequence>
+      <xs:element name="Officers" type="OfficerSectionType"/>
+      <xs:element name="GalaxyClassification" type="GalaxyClassificationSectionType"/>
+      <xs:element name="PlanetResources" type="PlanetResourcesSectionType"/>
+      <xs:element name="PlanetSupport" type="PlanetSupportSectionType"/>
+      <xs:element name="FacilityGeneration" type="FacilityGenerationSectionType"/>
+      <xs:element name="UnitDeployment" type="UnitDeploymentSectionType"/>
+      <xs:element name="Balance" type="BalanceSectionType" minOccurs="0"/>
+      <xs:element name="StartingIntelligence" type="StartingIntelligenceType" minOccurs="0"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:element name="GameGenerationConfig" type="GameGenerationConfigType">
+    <xs:unique name="UniqueFactionSetupID">
+      <xs:selector xpath="GalaxyClassification/FactionSetups/FactionSetup"/>
+      <xs:field xpath="FactionID"/>
+    </xs:unique>
+    <xs:unique name="UniqueStartingOfficerInstanceID">
+      <xs:selector xpath="Officers/StartingOfficers/StartingOfficerRule"/>
+      <xs:field xpath="OfficerInstanceID"/>
+    </xs:unique>
+    <xs:unique name="UniqueStartingIntelligenceDifficulty">
+      <xs:selector xpath="StartingIntelligence/StartingIntelligenceProfile"/>
+      <xs:field xpath="Difficulty"/>
+    </xs:unique>
+  </xs:element>
+</xs:schema>

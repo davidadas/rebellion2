@@ -1076,15 +1076,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             SelectRecord(restoredPage.Catalog.DocumentRecord, restoredPage);
             return;
         }
-        ContentPackEditorRecord selected =
-            selectedKey == null
-                ? null
-                : catalogs
-                    .SelectMany(catalog =>
-                        catalog.Records.Concat(catalog.Records.SelectMany(record => record.Planets))
-                    )
-                    .FirstOrDefault(record => record.Key == selectedKey)
-                    ?? navigation.Find(selectedKey)?.Record;
+        ContentPackEditorRecord selected = navigation.RestoreRecord(catalogs, selectedKey);
         selected ??= catalogs
             .FirstOrDefault(catalog =>
                 catalog.Name == (value.Mod?.ClientOnly == true ? "Mod settings" : "Officers")

@@ -42,7 +42,6 @@ namespace Rebellion.Gameplay.Scripting
                 HasOfficerTraitConditional value => IsMet(value, context),
                 HasForceRankConditional value => IsMet(value, context),
                 HasBuildingTypeConditional value => IsMet(value, context),
-                HasStarfighterTypesConditional value => IsMet(value, context),
                 IsOwnedConditional value => IsMet(value, context),
                 RollAgainstPopularSupportConditional value => IsMet(value, context),
                 ShareParentConditional value => IsMet(value, context),
@@ -505,36 +504,6 @@ namespace Rebellion.Gameplay.Scripting
                     $"Force rank '{definition.Rank}' is not configured."
                 );
             return IntegerComparison.Evaluate(current, definition.Comparison, expected);
-        }
-
-        /// <summary>
-        /// Checks only the specified system, including fighters aboard ships in orbit.
-        /// </summary>
-        /// <param name="definition">The system, faction and required squadron types.</param>
-        /// <param name="context">The current campaign.</param>
-        /// <returns>Whether all required types are present and complete.</returns>
-        private static bool IsMet(
-            HasStarfighterTypesConditional definition,
-            GameConditionContext context
-        )
-        {
-            Planet planet = context.Game.GetSceneNodeByInstanceID<Planet>(
-                definition.PlanetInstanceID
-            );
-            if (planet == null || definition.TypeIDs.Count == 0)
-                return false;
-
-            HashSet<string> missing = new(definition.TypeIDs, StringComparer.Ordinal);
-            foreach (Starfighter fighter in planet.GetChildren<Starfighter>(recursive: true))
-                if (
-                    fighter.OwnerInstanceID == definition.OwnerFactionInstanceID
-                    && fighter.ManufacturingStatus == ManufacturingStatus.Complete
-                    && ((IMovable)fighter).GetTransitMovement() == null
-                    && missing.Remove(fighter.TypeID)
-                    && missing.Count == 0
-                )
-                    return true;
-            return false;
         }
 
         /// <summary>

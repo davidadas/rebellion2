@@ -9,6 +9,15 @@ import tempfile
 from pathlib import Path
 
 
+SCHEMA_ROOT = Path("Content/Application/Schemas")
+SCHEMAS = (
+    "game-config.xsd",
+    "game-events.xsd",
+    "generation-config.xsd",
+    "message-definitions.xsd",
+)
+
+
 def check_path(path):
     try:
         info = path.lstat()
@@ -42,16 +51,23 @@ def fingerprint(path, *, source=False):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def is_engine_schema(relative):
+    """Reserve the schema directory even when staging older media checkouts."""
+    return relative.as_posix().casefold().startswith(SCHEMA_ROOT.as_posix().casefold() + "/")
+
+
 def source_files(media):
     """Validate both inputs before updating either destination."""
-    for name in ("Content/catalog.xml", "Content/Application/Schemas/game-config.xsd"):
-        if not (media / name).is_file():
-            raise FileNotFoundError(f"Required build media is missing: {media / name}")
+    catalog = media / "Content/catalog.xml"
+    if not catalog.is_file():
+        raise FileNotFoundError(f"Required build media is missing: {catalog}")
     if not (media / "Content/Packs").is_dir():
         raise FileNotFoundError(f"Missing content packs: {media / 'Content/Packs'}")
 
     for path in files(media / "Content", metadata=False):
-        yield path.relative_to(media), path
+        relative = path.relative_to(media)
+        if not is_engine_schema(relative):
+            yield relative, path
     overlay = media / "UnityAssets"
     guids = {}
     for path in files(overlay, metadata=True):
@@ -167,6 +183,11 @@ def plan_install(media, assets, previous, ci):
     copies = {}
     backups = set()
     checked = set()
+    for name in SCHEMAS:
+        relative = SCHEMA_ROOT / name
+        check_destination(assets, relative, directories)
+        if not (assets / relative).is_file():
+            raise FileNotFoundError(f"Required engine schema is missing: {assets / relative}")
     for relative, source in source_files(media):
         key = relative.as_posix().casefold()
         if key in checked:
@@ -193,7 +214,7 @@ def plan_install(media, assets, previous, ci):
     if content.exists():
         for path in files(content, metadata=False):
             relative = path.relative_to(assets)
-            if relative in incoming:
+            if relative in incoming or is_engine_schema(relative):
                 continue
             removals.add(relative)
             if not ci and previous.get(relative.as_posix()) != fingerprint(path):

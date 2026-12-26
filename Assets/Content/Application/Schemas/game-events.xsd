@@ -1,0 +1,2011 @@
+<?xml version="1.0" encoding="utf-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+  <xs:simpleType name="NonBlankStringType">
+    <xs:restriction base="xs:string">
+      <xs:minLength value="1"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="BindingNameType">
+    <xs:restriction base="xs:string">
+      <xs:minLength value="1"/>
+      <xs:pattern value=".*[^\s].*"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="ProbabilityType">
+    <xs:restriction base="xs:decimal">
+      <xs:minInclusive value="0"/>
+      <xs:maxInclusive value="1"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="NonNegativeDecimalType">
+    <xs:restriction base="xs:decimal">
+      <xs:minInclusive value="0"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="PercentType">
+    <xs:restriction base="xs:integer">
+      <xs:minInclusive value="0"/>
+      <xs:maxInclusive value="100"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="ComparisonType">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="Equal"/>
+      <xs:enumeration value="NotEqual"/>
+      <xs:enumeration value="GreaterThan"/>
+      <xs:enumeration value="GreaterThanOrEqual"/>
+      <xs:enumeration value="LessThan"/>
+      <xs:enumeration value="LessThanOrEqual"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="BuildingTypeType">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="Mine"/>
+      <xs:enumeration value="Refinery"/>
+      <xs:enumeration value="Shipyard"/>
+      <xs:enumeration value="TrainingFacility"/>
+      <xs:enumeration value="ConstructionFacility"/>
+      <xs:enumeration value="Defense"/>
+      <xs:enumeration value="Weapon"/>
+      <xs:enumeration value="Headquarters"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="MessageTypeType">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="PopularSupport"/>
+      <xs:enumeration value="Fleet"/>
+      <xs:enumeration value="Mission"/>
+      <xs:enumeration value="Resource"/>
+      <xs:enumeration value="Manufacturing"/>
+      <xs:enumeration value="Defense"/>
+      <xs:enumeration value="Conflict"/>
+      <xs:enumeration value="Story"/>
+      <xs:enumeration value="Chat"/>
+      <xs:enumeration value="Advice"/>
+      <xs:enumeration value="Uncategorized"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="PlanetSectorTypeType">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="Core"/>
+      <xs:enumeration value="OuterRim"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="PlanetIntelligenceCategoryType">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="Planet"/>
+      <xs:enumeration value="CapitalShips"/>
+      <xs:enumeration value="Starfighters"/>
+      <xs:enumeration value="GroundForces"/>
+      <xs:enumeration value="Buildings"/>
+      <xs:enumeration value="Officers"/>
+      <xs:enumeration value="Missions"/>
+      <xs:enumeration value="Manufacturing"/>
+      <xs:enumeration value="PlanetControl"/>
+      <xs:enumeration value="PlanetResources"/>
+      <xs:enumeration value="Regiments"/>
+      <xs:enumeration value="SpecialForces"/>
+      <xs:enumeration value="PlanetaryDefenses"/>
+      <xs:enumeration value="ProductionFacilities"/>
+      <xs:enumeration value="Fleets"/>
+      <xs:enumeration value="PlanetMilitaryProduction"/>
+      <xs:enumeration value="All"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="EventVariableOperationType">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="Set"/>
+      <xs:enumeration value="Add"/>
+      <xs:enumeration value="Minimum"/>
+      <xs:enumeration value="Maximum"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="OfficerVoicePresetType">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="Order"/>
+      <xs:enumeration value="PersonnelArrived"/>
+      <xs:enumeration value="MissionSuccess"/>
+      <xs:enumeration value="MissionFailure"/>
+      <xs:enumeration value="MissionAbort"/>
+      <xs:enumeration value="Released"/>
+      <xs:enumeration value="Recovered"/>
+      <xs:enumeration value="EnemyDetected"/>
+      <xs:enumeration value="ForceGrowth"/>
+      <xs:enumeration value="ForceUserDiscovered"/>
+      <xs:enumeration value="TraitorDiscovered"/>
+      <xs:enumeration value="RescueAttempt"/>
+      <xs:enumeration value="RescueOrder"/>
+      <xs:enumeration value="ForceDiscoveryReport"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="AdvisorNotificationPresetType">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="None"/>
+      <xs:enumeration value="PositivePopularSupport"/>
+      <xs:enumeration value="NegativePopularSupport"/>
+      <xs:enumeration value="Manufacturing"/>
+      <xs:enumeration value="Research"/>
+      <xs:enumeration value="FleetArrived"/>
+      <xs:enumeration value="UnitsArrived"/>
+      <xs:enumeration value="CapitalShipRepaired"/>
+      <xs:enumeration value="StarfighterRepaired"/>
+      <xs:enumeration value="Maintenance"/>
+      <xs:enumeration value="BlockadeInitiated"/>
+      <xs:enumeration value="BlockadeDetected"/>
+      <xs:enumeration value="FieldPersonnel"/>
+      <xs:enumeration value="AgentReport"/>
+      <xs:enumeration value="PlanetaryStatus"/>
+      <xs:enumeration value="PrisonerEscaped"/>
+      <xs:enumeration value="InterceptedCommunication"/>
+      <xs:enumeration value="Bombardment"/>
+      <xs:enumeration value="PlanetaryAssault"/>
+      <xs:enumeration value="SubjectReport"/>
+      <xs:enumeration value="SubjectCaptured"/>
+      <xs:enumeration value="SubjectReleased"/>
+      <xs:enumeration value="ChatReceived"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="PlanetOwnershipChangeReasonType">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="None"/>
+      <xs:enumeration value="PopularSupport"/>
+      <xs:enumeration value="GarrisonRemoved"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="ForceEventTypeType">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="DiscoveringForceUser"/>
+      <xs:enumeration value="ForceUserDiscovered"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="UnitDestructionReasonType">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="Direct"/>
+      <xs:enumeration value="Arrival"/>
+      <xs:enumeration value="Maintenance"/>
+      <xs:enumeration value="Sabotage"/>
+      <xs:enumeration value="Blockade"/>
+      <xs:enumeration value="Detection"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="PlanetChangeCategoryType">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="Energy"/>
+      <xs:enumeration value="EnergyAllocated"/>
+      <xs:enumeration value="Loyalty"/>
+      <xs:enumeration value="ProductionModifier"/>
+      <xs:enumeration value="RawMaterial"/>
+      <xs:enumeration value="RawMaterialAllocated"/>
+      <xs:enumeration value="Smuggling"/>
+      <xs:enumeration value="TroopWithdrawPercent"/>
+      <xs:enumeration value="TroopSurplus"/>
+      <xs:enumeration value="TroopRequired"/>
+      <xs:enumeration value="ControlUprising"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="ResearchDisciplineType">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="None"/>
+      <xs:enumeration value="ShipDesign"/>
+      <xs:enumeration value="FacilityDesign"/>
+      <xs:enumeration value="TroopTraining"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="HeadquartersLossOutcomeType">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="Captured"/>
+      <xs:enumeration value="Neutralized"/>
+      <xs:enumeration value="Destroyed"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="CombatSideType">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="Attacker"/>
+      <xs:enumeration value="Defender"/>
+      <xs:enumeration value="Draw"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="BombardmentTypeType">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="Military"/>
+      <xs:enumeration value="Civilian"/>
+      <xs:enumeration value="General"/>
+      <xs:enumeration value="DestroyPlanet"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="MissionOutcomeType">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="Success"/>
+      <xs:enumeration value="Failed"/>
+      <xs:enumeration value="Foiled"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="MissionCompletionReasonType">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="None"/>
+      <xs:enumeration value="Success"/>
+      <xs:enumeration value="Failure"/>
+      <xs:enumeration value="Foiled"/>
+      <xs:enumeration value="TargetUnavailable"/>
+      <xs:enumeration value="TargetChangedSides"/>
+      <xs:enumeration value="NoResearchFacilities"/>
+      <xs:enumeration value="ResearchProgress"/>
+      <xs:enumeration value="ResearchBreakthrough"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:complexType name="StringListType">
+    <xs:sequence>
+      <xs:element name="String" type="NonBlankStringType" minOccurs="0" maxOccurs="unbounded"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="PathListType">
+    <xs:sequence>
+      <xs:element name="Path" type="NonBlankStringType" minOccurs="0" maxOccurs="unbounded"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="BackgroundImageType">
+    <xs:all>
+      <xs:element name="Key" type="NonBlankStringType" minOccurs="0"/>
+      <xs:element name="Path" type="NonBlankStringType" minOccurs="0"/>
+    </xs:all>
+    <xs:attribute name="Key" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="Path" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="Binding" type="BindingNameType" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="MessageAudioType">
+    <xs:all>
+      <xs:element name="Path" type="NonBlankStringType" minOccurs="0"/>
+    </xs:all>
+    <xs:attribute name="Path" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="Binding" type="BindingNameType" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="MessageImageType">
+    <xs:all>
+      <xs:element name="Path" type="NonBlankStringType" minOccurs="0"/>
+    </xs:all>
+    <xs:attribute name="Path" type="NonBlankStringType" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="OfficerVoiceType">
+    <xs:all>
+      <xs:element name="Path" type="NonBlankStringType" minOccurs="0"/>
+      <xs:element name="Preset" type="OfficerVoicePresetType" minOccurs="0"/>
+    </xs:all>
+    <xs:attribute name="Path" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="Preset" type="OfficerVoicePresetType" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="AdvisorAnimationType">
+    <xs:all>
+      <xs:element name="Animation" type="NonBlankStringType" minOccurs="0"/>
+      <xs:element name="AnimationPath" type="NonBlankStringType" minOccurs="0"/>
+      <xs:element name="FrameCount" type="xs:positiveInteger" minOccurs="0"/>
+      <xs:element name="Audio" type="NonBlankStringType" minOccurs="0"/>
+      <xs:element name="AudioPath" type="NonBlankStringType" minOccurs="0"/>
+      <xs:element name="DelayBeforeSeconds" type="NonNegativeDecimalType" minOccurs="0"/>
+      <xs:element name="RequiresAnnouncementsEnabled" type="xs:boolean" minOccurs="0"/>
+    </xs:all>
+    <xs:attribute name="Animation" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="AnimationPath" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="FrameCount" type="xs:positiveInteger" use="optional"/>
+    <xs:attribute name="Audio" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="AudioPath" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="DelayBeforeSeconds" type="NonNegativeDecimalType" use="optional"/>
+    <xs:attribute name="RequiresAnnouncementsEnabled" type="xs:boolean" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="AdvisorNotificationType">
+    <xs:all>
+      <xs:element name="Droid" type="AdvisorAnimationType" minOccurs="0"/>
+      <xs:element name="Protocol" type="AdvisorAnimationType" minOccurs="0"/>
+      <xs:element name="Preset" type="AdvisorNotificationPresetType" minOccurs="0"/>
+    </xs:all>
+    <xs:attribute name="Preset" type="AdvisorNotificationPresetType" use="optional"/>
+  </xs:complexType>
+  <!-- Conditional definitions -->
+  <xs:complexType name="ConditionalGroupType">
+    <xs:choice minOccurs="1" maxOccurs="unbounded">
+      <xs:element name="All" type="ConditionalGroupType"/>
+      <xs:element name="Any" type="ConditionalGroupType"/>
+      <xs:element name="Not" type="ConditionalGroupType"/>
+      <xs:element name="Xor" type="ConditionalGroupType"/>
+      <xs:element name="ShareParent" type="SharedNodeConditionalType"/>
+      <xs:element name="ShareAncestor" type="SharedAncestorConditionalType"/>
+      <xs:element name="AreOnOpposingFactions" type="OpposingFactionsConditionalType"/>
+      <xs:element name="IsActive" type="SceneNodeConditionalType"/>
+      <xs:element name="IsOnMission" type="UnitConditionalType"/>
+      <xs:element name="IsInTransit" type="UnitConditionalType"/>
+      <xs:element name="TickCount" type="TickCountConditionalType"/>
+      <xs:element name="HasEventActivated" type="EventReferenceConditionalType"/>
+      <xs:element name="IsEventComplete" type="EventReferenceConditionalType"/>
+      <xs:element name="EvaluateEventVariable" type="EventVariableConditionalType"/>
+      <xs:element name="IsAtLocation" type="IsAtLocationConditionalType"/>
+      <xs:element name="HasParent" type="HasParentConditionalType"/>
+      <xs:element name="IsOwned" type="IsOwnedConditionalType"/>
+      <xs:element name="RollAgainstPopularSupport" type="PopularSupportRollConditionalType"/>
+      <xs:element name="EvaluateBinding" type="EvaluateBindingConditionalType"/>
+      <xs:element name="BindingIncludesUnit" type="BindingIncludesUnitConditionalType"/>
+      <xs:element name="IsCaptured" type="IsCapturedConditionalType"/>
+      <xs:element name="IsKilled" type="OfficerConditionalType"/>
+      <xs:element name="IsInjured" type="OfficerConditionalType"/>
+      <xs:element name="IsForceEligible" type="OfficerConditionalType"/>
+      <xs:element name="IsForceSensitive" type="OfficerConditionalType"/>
+      <xs:element name="HasOfficerTrait" type="HasOfficerTraitConditionalType"/>
+      <xs:element name="HasForceRank" type="OfficerForceRankConditionalType"/>
+      <xs:element name="HasBuildingType" type="HasBuildingTypeConditionalType"/>
+    </xs:choice>
+  </xs:complexType>
+  <xs:complexType name="UnitConditionalType">
+    <xs:attribute name="UnitInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="UnitBinding" type="BindingNameType" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="SceneNodeConditionalType">
+    <xs:attribute name="NodeInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="NodeBinding" type="BindingNameType" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="TickCountConditionalType">
+    <xs:attribute name="Comparison" type="ComparisonType" use="required"/>
+    <xs:attribute name="Ticks" type="xs:nonNegativeInteger" use="required"/>
+  </xs:complexType>
+  <xs:complexType name="EventReferenceConditionalType">
+    <xs:attribute name="EventInstanceID" type="NonBlankStringType" use="required"/>
+  </xs:complexType>
+  <xs:complexType name="StringListConditionalType">
+    <xs:all>
+      <xs:element name="UnitInstanceIDs" type="StringListType"/>
+    </xs:all>
+  </xs:complexType>
+  <xs:complexType name="EventUnitReferenceType">
+    <xs:attribute name="UnitInstanceID" type="NonBlankStringType" use="required"/>
+  </xs:complexType>
+  <xs:complexType name="UnitReferenceListType">
+    <xs:sequence>
+      <xs:element name="Unit" type="EventUnitReferenceType" minOccurs="1" maxOccurs="unbounded"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="SharedNodeConditionalType">
+    <xs:sequence>
+      <xs:element name="Units" minOccurs="0">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="Unit" type="EventUnitReferenceType" minOccurs="1" maxOccurs="unbounded"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+      <xs:choice minOccurs="0" maxOccurs="unbounded">
+        <xs:element name="SelectPlanets" type="SelectPlanetsType"/>
+        <xs:element name="SelectOfficers" type="SelectOfficersType"/>
+        <xs:element name="SelectSpecialForces" type="LocatedSelectorType"/>
+        <xs:element name="SelectFleets" type="LocatedSelectorType"/>
+        <xs:element name="SelectMissions" type="LocatedSelectorType"/>
+        <xs:element name="SelectCapitalShips" type="SelectManufacturableType"/>
+        <xs:element name="SelectStarfighters" type="SelectManufacturableType"/>
+        <xs:element name="SelectRegiments" type="SelectManufacturableType"/>
+        <xs:element name="SelectBuildings" type="SelectBuildingsType"/>
+        <xs:element name="SelectPlanetSectors" type="SelectPlanetSectorsType"/>
+        <xs:element name="SelectBinding" type="SelectBindingType"/>
+      </xs:choice>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="OpposingFactionsConditionalType">
+    <xs:sequence>
+      <xs:element name="UnitInstanceIDs" type="StringListType" minOccurs="0"/>
+      <xs:choice minOccurs="0" maxOccurs="unbounded">
+        <xs:element name="SelectPlanets" type="SelectPlanetsType"/>
+        <xs:element name="SelectOfficers" type="SelectOfficersType"/>
+        <xs:element name="SelectSpecialForces" type="LocatedSelectorType"/>
+        <xs:element name="SelectFleets" type="LocatedSelectorType"/>
+        <xs:element name="SelectMissions" type="LocatedSelectorType"/>
+        <xs:element name="SelectCapitalShips" type="SelectManufacturableType"/>
+        <xs:element name="SelectStarfighters" type="SelectManufacturableType"/>
+        <xs:element name="SelectRegiments" type="SelectManufacturableType"/>
+        <xs:element name="SelectBuildings" type="SelectBuildingsType"/>
+        <xs:element name="SelectPlanetSectors" type="SelectPlanetSectorsType"/>
+        <xs:element name="SelectBinding" type="SelectBindingType"/>
+      </xs:choice>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:simpleType name="SceneAncestorType">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="Galaxy"/>
+      <xs:enumeration value="PlanetSector"/>
+      <xs:enumeration value="Planet"/>
+      <xs:enumeration value="Fleet"/>
+      <xs:enumeration value="Mission"/>
+      <xs:enumeration value="CapitalShip"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:complexType name="SharedAncestorConditionalType">
+    <xs:complexContent>
+      <xs:extension base="SharedNodeConditionalType">
+        <xs:attribute name="Type" type="SceneAncestorType" use="required"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:complexType name="EventVariableConditionalType">
+    <xs:attribute name="Key" type="NonBlankStringType" use="required"/>
+    <xs:attribute name="Comparison" type="ComparisonType" use="required"/>
+    <xs:attribute name="CompareTo" type="xs:integer" use="optional"/>
+    <xs:attribute name="CompareToVariable" type="NonBlankStringType" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="IsAtLocationConditionalType">
+    <xs:all>
+      <xs:element name="UnitInstanceID" type="NonBlankStringType" minOccurs="0"/>
+      <xs:element name="UnitBinding" type="BindingNameType" minOccurs="0"/>
+      <xs:element name="LocationInstanceID" type="NonBlankStringType" minOccurs="0"/>
+      <xs:element name="LocationBinding" type="BindingNameType" minOccurs="0"/>
+    </xs:all>
+  </xs:complexType>
+  <xs:complexType name="HasParentConditionalType">
+    <xs:attribute name="UnitInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="UnitBinding" type="BindingNameType" use="optional"/>
+    <xs:attribute name="ParentInstanceID" type="NonBlankStringType"/>
+    <xs:attribute name="ParentBinding" type="BindingNameType"/>
+  </xs:complexType>
+  <xs:complexType name="IsOwnedConditionalType">
+    <xs:attribute name="PlanetInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="PlanetBinding" type="BindingNameType" use="optional"/>
+    <xs:attribute name="FactionInstanceID" type="NonBlankStringType" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="PopularSupportRollConditionalType">
+    <xs:attribute name="FactionInstanceID" type="NonBlankStringType" use="required"/>
+    <xs:attribute name="PlanetInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="PlanetBinding" type="BindingNameType" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="OfficerConditionalType">
+    <xs:attribute name="OfficerInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="OfficerBinding" type="BindingNameType" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="HasOfficerTraitConditionalType">
+    <xs:attribute name="OfficerInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="OfficerBinding" type="BindingNameType" use="optional"/>
+    <xs:attribute name="TraitID" type="NonBlankStringType" use="required"/>
+  </xs:complexType>
+  <xs:complexType name="EvaluateBindingConditionalType">
+    <xs:attribute name="Binding" type="BindingNameType" use="required"/>
+    <xs:attribute name="Comparison" type="ComparisonType" use="required"/>
+    <xs:attribute name="CompareTo" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="CompareToBinding" type="BindingNameType" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="IsCapturedConditionalType">
+    <xs:attribute name="OfficerInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="OfficerBinding" type="BindingNameType" use="optional"/>
+    <xs:attribute name="CaptorFactionInstanceID" type="NonBlankStringType" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="OfficerForceRankConditionalType">
+    <xs:attribute name="OfficerInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="OfficerBinding" type="BindingNameType" use="optional"/>
+    <xs:attribute name="Comparison" type="ComparisonType" use="required"/>
+    <xs:attribute name="Rank" type="ForceRankLabelType" use="required"/>
+  </xs:complexType>
+  <xs:simpleType name="ForceRankLabelType">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="None"/>
+      <xs:enumeration value="Novice"/>
+      <xs:enumeration value="Trainee"/>
+      <xs:enumeration value="ForceStudent"/>
+      <xs:enumeration value="ForceKnight"/>
+      <xs:enumeration value="ForceMaster"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:complexType name="HasBuildingTypeConditionalType">
+    <xs:attribute name="Type" type="BuildingTypeType" use="required"/>
+    <xs:attribute name="PlanetInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="PlanetBinding" type="BindingNameType" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="BindingIncludesUnitConditionalType">
+    <xs:attribute name="Binding" type="BindingNameType" use="required"/>
+    <xs:attribute name="UnitInstanceID" type="NonBlankStringType" use="required"/>
+  </xs:complexType>
+  <xs:complexType name="ConditionalsType">
+    <xs:choice minOccurs="0" maxOccurs="unbounded">
+      <xs:element name="All" type="ConditionalGroupType"/>
+      <xs:element name="Any" type="ConditionalGroupType"/>
+      <xs:element name="Not" type="ConditionalGroupType"/>
+      <xs:element name="Xor" type="ConditionalGroupType"/>
+      <xs:element name="ShareParent" type="SharedNodeConditionalType"/>
+      <xs:element name="ShareAncestor" type="SharedAncestorConditionalType"/>
+      <xs:element name="AreOnOpposingFactions" type="OpposingFactionsConditionalType"/>
+      <xs:element name="IsActive" type="SceneNodeConditionalType"/>
+      <xs:element name="IsOnMission" type="UnitConditionalType"/>
+      <xs:element name="IsInTransit" type="UnitConditionalType"/>
+      <xs:element name="TickCount" type="TickCountConditionalType"/>
+      <xs:element name="HasEventActivated" type="EventReferenceConditionalType"/>
+      <xs:element name="IsEventComplete" type="EventReferenceConditionalType"/>
+      <xs:element name="EvaluateEventVariable" type="EventVariableConditionalType"/>
+      <xs:element name="IsAtLocation" type="IsAtLocationConditionalType"/>
+      <xs:element name="HasParent" type="HasParentConditionalType"/>
+      <xs:element name="IsOwned" type="IsOwnedConditionalType"/>
+      <xs:element name="RollAgainstPopularSupport" type="PopularSupportRollConditionalType"/>
+      <xs:element name="EvaluateBinding" type="EvaluateBindingConditionalType"/>
+      <xs:element name="BindingIncludesUnit" type="BindingIncludesUnitConditionalType"/>
+      <xs:element name="IsCaptured" type="IsCapturedConditionalType"/>
+      <xs:element name="IsKilled" type="OfficerConditionalType"/>
+      <xs:element name="IsInjured" type="OfficerConditionalType"/>
+      <xs:element name="IsForceEligible" type="OfficerConditionalType"/>
+      <xs:element name="IsForceSensitive" type="OfficerConditionalType"/>
+      <xs:element name="HasOfficerTrait" type="HasOfficerTraitConditionalType"/>
+      <xs:element name="HasForceRank" type="OfficerForceRankConditionalType"/>
+      <xs:element name="HasBuildingType" type="HasBuildingTypeConditionalType"/>
+    </xs:choice>
+  </xs:complexType>
+  <!-- Shared action payloads -->
+  <xs:complexType name="RollIntegerType">
+    <xs:attribute name="Minimum" type="xs:int" use="required"/>
+    <xs:attribute name="Maximum" type="xs:int" use="required"/>
+  </xs:complexType>
+  <xs:complexType name="RollDoubleType">
+    <xs:attribute name="Minimum" type="xs:double" use="required"/>
+    <xs:attribute name="Maximum" type="xs:double" use="required"/>
+  </xs:complexType>
+  <xs:simpleType name="PlanetStatType">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="RawResourceNodes"/>
+      <xs:enumeration value="EnergyCapacity"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:complexType name="ChangePlanetValueActionType">
+    <xs:sequence>
+      <xs:choice>
+        <xs:element name="Amount" type="xs:int"/>
+        <xs:element name="AmountBinding" type="BindingNameType"/>
+        <xs:element name="RollInteger" type="RollIntegerType"/>
+        <xs:element name="PercentOfCurrent" type="xs:int"/>
+      </xs:choice>
+      <xs:element name="Planets" minOccurs="0">
+        <xs:complexType>
+          <xs:choice minOccurs="0" maxOccurs="unbounded">
+            <xs:element name="SelectPlanets" type="SelectPlanetsType"/>
+            <xs:element name="SelectRandom" type="SelectRandomPlanetsType"/>
+            <xs:element name="SelectBinding" type="SelectBindingType"/>
+          </xs:choice>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+    <xs:attribute name="PlanetInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="PlanetBinding" type="BindingNameType" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="ChangePopularSupportActionType">
+    <xs:complexContent>
+      <xs:extension base="ChangePlanetValueActionType">
+        <xs:attribute name="FactionInstanceID" type="NonBlankStringType" use="required"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:complexType name="SetPopularSupportActionType">
+    <xs:sequence>
+      <xs:choice>
+        <xs:element name="Support" type="xs:int"/>
+        <xs:element name="SupportBinding" type="BindingNameType"/>
+        <xs:element name="RollInteger" type="RollIntegerType"/>
+      </xs:choice>
+      <xs:element name="Planets" minOccurs="0">
+        <xs:complexType>
+          <xs:choice minOccurs="0" maxOccurs="unbounded">
+            <xs:element name="SelectPlanets" type="SelectPlanetsType"/>
+            <xs:element name="SelectRandom" type="SelectRandomPlanetsType"/>
+            <xs:element name="SelectBinding" type="SelectBindingType"/>
+          </xs:choice>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+    <xs:attribute name="FactionInstanceID" type="NonBlankStringType" use="required"/>
+    <xs:attribute name="PlanetInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="PlanetBinding" type="BindingNameType" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="DamagePlanetResourcesActionType">
+    <xs:sequence>
+      <xs:element name="RollDouble" type="RollDoubleType" minOccurs="0"/>
+    </xs:sequence>
+    <xs:attribute name="LossProbabilityPerResource" type="ProbabilityType" use="optional"/>
+    <xs:attribute name="ProbabilityBinding" type="BindingNameType" use="optional"/>
+    <xs:attribute name="MinimumTotalLoss" type="xs:nonNegativeInteger" use="optional"/>
+    <xs:attribute name="PlanetInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="PlanetBinding" type="BindingNameType" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="LocatedSelectorType">
+    <xs:attribute name="InstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="PlanetInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="PlanetBinding" type="BindingNameType" use="optional"/>
+    <xs:attribute name="OwnerFactionInstanceID" type="NonBlankStringType" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="SelectPlanetsType">
+    <xs:attribute name="InstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="OwnerFactionInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="IsOwned" type="xs:boolean" use="optional"/>
+    <xs:attribute name="SectorType" type="PlanetSectorTypeType" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="SelectPlanetSectorsType">
+    <xs:attribute name="InstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="SectorType" type="PlanetSectorTypeType" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="SelectOfficersType">
+    <xs:complexContent>
+      <xs:extension base="LocatedSelectorType">
+        <xs:attribute name="IsCaptured" type="xs:boolean" use="optional"/>
+        <xs:attribute name="IncludeInactive" type="xs:boolean" use="optional"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:complexType name="SelectManufacturableType">
+    <xs:complexContent>
+      <xs:extension base="LocatedSelectorType">
+        <xs:attribute name="TypeID" type="NonBlankStringType" use="optional"/>
+        <xs:attribute name="ManufacturingStatus" type="ManufacturingStatusType" use="optional"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:simpleType name="ManufacturingStatusType">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="Building"/>
+      <xs:enumeration value="Complete"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="ManufacturingTypeType">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="Ship"/>
+      <xs:enumeration value="Building"/>
+      <xs:enumeration value="Troop"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:complexType name="SelectManufacturingOrdersType">
+    <xs:attribute name="PlanetInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="PlanetBinding" type="BindingNameType" use="optional"/>
+    <xs:attribute name="OwnerFactionInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="ManufacturingType" type="ManufacturingTypeType" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="SelectBuildingsType">
+    <xs:complexContent>
+      <xs:extension base="SelectManufacturableType">
+        <xs:attribute name="Category" type="BuildingSelectionCategoryType" use="optional"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:simpleType name="BuildingSelectionCategoryType">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="Any"/>
+      <xs:enumeration value="PlanetaryDefense"/>
+      <xs:enumeration value="ManufacturingFacility"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:complexType name="SelectRandomType">
+    <xs:sequence>
+      <xs:element name="From">
+        <xs:complexType>
+          <xs:choice minOccurs="1" maxOccurs="unbounded">
+            <xs:element name="SelectPlanets" type="SelectPlanetsType"/>
+            <xs:element name="SelectOfficers" type="SelectOfficersType"/>
+            <xs:element name="SelectSpecialForces" type="LocatedSelectorType"/>
+            <xs:element name="SelectFleets" type="LocatedSelectorType"/>
+            <xs:element name="SelectMissions" type="LocatedSelectorType"/>
+            <xs:element name="SelectCapitalShips" type="SelectManufacturableType"/>
+            <xs:element name="SelectStarfighters" type="SelectManufacturableType"/>
+            <xs:element name="SelectRegiments" type="SelectManufacturableType"/>
+            <xs:element name="SelectBuildings" type="SelectBuildingsType"/>
+            <xs:element name="SelectManufacturingOrders" type="SelectManufacturingOrdersType"/>
+            <xs:element name="SelectBinding" type="SelectBindingType"/>
+          </xs:choice>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+    <xs:attribute name="ChancePercent" type="PercentType" use="optional"/>
+    <xs:attribute name="Count" type="xs:nonNegativeInteger" use="optional"/>
+    <xs:attribute name="MinimumCount" type="xs:nonNegativeInteger" use="optional"/>
+    <xs:attribute name="MaximumCount" type="xs:nonNegativeInteger" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="SelectRandomMovableType">
+    <xs:sequence>
+      <xs:element name="From">
+        <xs:complexType>
+          <xs:choice minOccurs="1" maxOccurs="unbounded">
+            <xs:element name="SelectOfficers" type="SelectOfficersType"/>
+            <xs:element name="SelectSpecialForces" type="LocatedSelectorType"/>
+            <xs:element name="SelectFleets" type="LocatedSelectorType"/>
+            <xs:element name="SelectCapitalShips" type="SelectManufacturableType"/>
+            <xs:element name="SelectStarfighters" type="SelectManufacturableType"/>
+            <xs:element name="SelectRegiments" type="SelectManufacturableType"/>
+            <xs:element name="SelectBuildings" type="SelectBuildingsType"/>
+            <xs:element name="SelectBinding" type="SelectBindingType"/>
+          </xs:choice>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+    <xs:attribute name="ChancePercent" type="PercentType" use="optional"/>
+    <xs:attribute name="Count" type="xs:nonNegativeInteger" use="optional"/>
+    <xs:attribute name="MinimumCount" type="xs:nonNegativeInteger" use="optional"/>
+    <xs:attribute name="MaximumCount" type="xs:nonNegativeInteger" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="SelectRandomOfficersType">
+    <xs:sequence>
+      <xs:element name="From">
+        <xs:complexType>
+          <xs:choice minOccurs="1" maxOccurs="unbounded">
+            <xs:element name="SelectOfficers" type="SelectOfficersType"/>
+            <xs:element name="SelectBinding" type="SelectBindingType"/>
+          </xs:choice>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+    <xs:attribute name="ChancePercent" type="PercentType" use="optional"/>
+    <xs:attribute name="Count" type="xs:nonNegativeInteger" use="optional"/>
+    <xs:attribute name="MinimumCount" type="xs:nonNegativeInteger" use="optional"/>
+    <xs:attribute name="MaximumCount" type="xs:nonNegativeInteger" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="SelectRandomPlanetsType">
+    <xs:sequence>
+      <xs:element name="From">
+        <xs:complexType>
+          <xs:choice minOccurs="1" maxOccurs="unbounded">
+            <xs:element name="SelectPlanets" type="SelectPlanetsType"/>
+            <xs:element name="SelectBinding" type="SelectBindingType"/>
+          </xs:choice>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+    <xs:attribute name="ChancePercent" type="PercentType" use="optional"/>
+    <xs:attribute name="Count" type="xs:nonNegativeInteger" use="optional"/>
+    <xs:attribute name="MinimumCount" type="xs:nonNegativeInteger" use="optional"/>
+    <xs:attribute name="MaximumCount" type="xs:nonNegativeInteger" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="SelectBindingType">
+    <xs:attribute name="Binding" type="BindingNameType" use="required"/>
+  </xs:complexType>
+  <xs:complexType name="SelectNearestParentType">
+    <xs:sequence>
+      <xs:element name="From">
+        <xs:complexType>
+          <xs:choice minOccurs="1" maxOccurs="unbounded">
+            <xs:element name="SelectPlanets" type="SelectPlanetsType"/>
+            <xs:element name="SelectOfficers" type="SelectOfficersType"/>
+            <xs:element name="SelectSpecialForces" type="LocatedSelectorType"/>
+            <xs:element name="SelectFleets" type="LocatedSelectorType"/>
+            <xs:element name="SelectMissions" type="LocatedSelectorType"/>
+            <xs:element name="SelectCapitalShips" type="SelectManufacturableType"/>
+            <xs:element name="SelectStarfighters" type="SelectManufacturableType"/>
+            <xs:element name="SelectRegiments" type="SelectManufacturableType"/>
+            <xs:element name="SelectBuildings" type="SelectBuildingsType"/>
+            <xs:element name="SelectBinding" type="SelectBindingType"/>
+            <xs:element name="SelectPreviousLocation" type="SelectPreviousLocationType"/>
+          </xs:choice>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+    <xs:attribute name="Type" type="SceneAncestorType" use="required"/>
+  </xs:complexType>
+  <xs:complexType name="SelectPreviousLocationType">
+    <xs:attribute name="UnitInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="UnitBinding" type="BindingNameType" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="UnitLocationSelectorType">
+    <xs:attribute name="UnitInstanceID" type="NonBlankStringType" use="required"/>
+  </xs:complexType>
+  <xs:complexType name="SelectFirstDestinationType">
+    <xs:sequence>
+      <xs:element name="From">
+        <xs:complexType>
+          <xs:choice minOccurs="1" maxOccurs="unbounded">
+            <xs:element name="SelectPlanets" type="SelectPlanetsType"/>
+            <xs:element name="SelectFleets" type="LocatedSelectorType"/>
+            <xs:element name="SelectMissions" type="LocatedSelectorType"/>
+            <xs:element name="SelectCapitalShips" type="SelectManufacturableType"/>
+            <xs:element name="SelectBinding" type="SelectBindingType"/>
+            <xs:element name="SelectNearestParent" type="SelectNearestParentType"/>
+            <xs:element name="SelectParent" type="UnitLocationSelectorType"/>
+            <xs:element name="SelectEscapeDestinations" type="UnitLocationSelectorType"/>
+            <xs:element name="SelectPreviousLocation" type="SelectPreviousLocationType"/>
+          </xs:choice>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="DestroyUnitsActionType">
+    <xs:sequence>
+      <xs:element name="Units">
+        <xs:complexType>
+          <xs:choice minOccurs="1" maxOccurs="unbounded">
+            <xs:element name="SelectOfficers" type="SelectOfficersType"/>
+            <xs:element name="SelectSpecialForces" type="LocatedSelectorType"/>
+            <xs:element name="SelectFleets" type="LocatedSelectorType"/>
+            <xs:element name="SelectCapitalShips" type="SelectManufacturableType"/>
+            <xs:element name="SelectStarfighters" type="SelectManufacturableType"/>
+            <xs:element name="SelectRegiments" type="SelectManufacturableType"/>
+            <xs:element name="SelectBuildings" type="SelectBuildingsType"/>
+            <xs:element name="SelectRandom" type="SelectRandomMovableType"/>
+            <xs:element name="SelectBinding" type="SelectBindingType"/>
+          </xs:choice>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+    <xs:attribute name="PlanetInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="PlanetBinding" type="BindingNameType" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="ChangeOwnerActionType">
+    <xs:choice>
+      <xs:element name="Planets">
+        <xs:complexType>
+          <xs:choice minOccurs="1" maxOccurs="unbounded">
+            <xs:element name="SelectPlanets" type="SelectPlanetsType"/>
+            <xs:element name="SelectRandom" type="SelectRandomPlanetsType"/>
+            <xs:element name="SelectBinding" type="SelectBindingType"/>
+          </xs:choice>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="Units">
+        <xs:complexType>
+          <xs:choice minOccurs="1" maxOccurs="unbounded">
+            <xs:element name="SelectOfficers" type="SelectOfficersType"/>
+            <xs:element name="SelectSpecialForces" type="LocatedSelectorType"/>
+            <xs:element name="SelectCapitalShips" type="SelectManufacturableType"/>
+            <xs:element name="SelectStarfighters" type="SelectManufacturableType"/>
+            <xs:element name="SelectRegiments" type="SelectManufacturableType"/>
+            <xs:element name="SelectBuildings" type="SelectBuildingsType"/>
+            <xs:element name="SelectRandom" type="SelectRandomMovableType"/>
+            <xs:element name="SelectBinding" type="SelectBindingType"/>
+          </xs:choice>
+        </xs:complexType>
+      </xs:element>
+    </xs:choice>
+    <xs:attribute name="FactionInstanceID" type="NonBlankStringType" use="required"/>
+  </xs:complexType>
+  <xs:complexType name="SkillRatingBindingSourceType">
+    <xs:attribute name="OfficerInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="OfficerBinding" type="BindingNameType" use="optional"/>
+    <xs:attribute name="Rating" type="SkillRatingType" use="required"/>
+  </xs:complexType>
+  <xs:complexType name="OfficerForceBindingSourceType">
+    <xs:attribute name="OfficerInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="OfficerBinding" type="BindingNameType" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="PlanetStatBindingSourceType">
+    <xs:attribute name="PlanetInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="PlanetBinding" type="BindingNameType" use="optional"/>
+    <xs:attribute name="Stat" type="PlanetStatType" use="required"/>
+  </xs:complexType>
+  <xs:complexType name="SelectionCountBindingSourceType">
+    <xs:sequence>
+      <xs:element name="From">
+        <xs:complexType>
+          <xs:choice minOccurs="1" maxOccurs="unbounded">
+            <xs:element name="SelectPlanets" type="SelectPlanetsType"/>
+            <xs:element name="SelectPlanetSectors" type="SelectPlanetSectorsType"/>
+            <xs:element name="SelectOfficers" type="SelectOfficersType"/>
+            <xs:element name="SelectSpecialForces" type="LocatedSelectorType"/>
+            <xs:element name="SelectFleets" type="LocatedSelectorType"/>
+            <xs:element name="SelectMissions" type="LocatedSelectorType"/>
+            <xs:element name="SelectCapitalShips" type="SelectManufacturableType"/>
+            <xs:element name="SelectStarfighters" type="SelectManufacturableType"/>
+            <xs:element name="SelectRegiments" type="SelectManufacturableType"/>
+            <xs:element name="SelectBuildings" type="SelectBuildingsType"/>
+            <xs:element name="SelectManufacturingOrders" type="SelectManufacturingOrdersType"/>
+            <xs:element name="SelectRandom" type="SelectRandomType"/>
+            <xs:element name="SelectBinding" type="SelectBindingType"/>
+          </xs:choice>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="EventBindingType">
+    <xs:sequence>
+      <xs:choice>
+        <xs:element name="From">
+          <xs:complexType>
+            <xs:choice>
+              <xs:element name="SelectPlanets" type="SelectPlanetsType"/>
+              <xs:element name="SelectOfficers" type="SelectOfficersType"/>
+              <xs:element name="SelectSpecialForces" type="LocatedSelectorType"/>
+              <xs:element name="SelectFleets" type="LocatedSelectorType"/>
+              <xs:element name="SelectMissions" type="LocatedSelectorType"/>
+              <xs:element name="SelectCapitalShips" type="SelectManufacturableType"/>
+              <xs:element name="SelectStarfighters" type="SelectManufacturableType"/>
+              <xs:element name="SelectRegiments" type="SelectManufacturableType"/>
+              <xs:element name="SelectBuildings" type="SelectBuildingsType"/>
+              <xs:element name="SelectManufacturingOrders" type="SelectManufacturingOrdersType"/>
+              <xs:element name="SelectRandom" type="SelectRandomType"/>
+              <xs:element name="SelectBinding" type="SelectBindingType"/>
+            </xs:choice>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="RollInteger" type="RollIntegerType"/>
+        <xs:element name="RollDouble" type="RollDoubleType"/>
+        <xs:element name="SkillRating" type="SkillRatingBindingSourceType"/>
+        <xs:element name="OfficerForce" type="OfficerForceBindingSourceType"/>
+        <xs:element name="PlanetStat" type="PlanetStatBindingSourceType"/>
+        <xs:element name="SelectionCount" type="SelectionCountBindingSourceType"/>
+      </xs:choice>
+    </xs:sequence>
+    <xs:attribute name="As" type="BindingNameType" use="required"/>
+  </xs:complexType>
+  <xs:complexType name="EventBindingsType">
+    <xs:sequence>
+      <xs:element name="Bind" type="EventBindingType" minOccurs="1" maxOccurs="unbounded"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="ScopedLocatedSelectorType">
+    <xs:complexContent>
+      <xs:restriction base="LocatedSelectorType">
+        <xs:attribute name="PlanetBinding" use="prohibited"/>
+      </xs:restriction>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:complexType name="ScopedSelectOfficersType">
+    <xs:complexContent>
+      <xs:restriction base="SelectOfficersType">
+        <xs:attribute name="PlanetBinding" use="prohibited"/>
+      </xs:restriction>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:complexType name="ScopedSelectManufacturableType">
+    <xs:complexContent>
+      <xs:restriction base="SelectManufacturableType">
+        <xs:attribute name="PlanetBinding" use="prohibited"/>
+      </xs:restriction>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:complexType name="ScopedSelectBuildingsType">
+    <xs:complexContent>
+      <xs:restriction base="SelectBuildingsType">
+        <xs:attribute name="PlanetBinding" use="prohibited"/>
+      </xs:restriction>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:complexType name="ScopedSelectManufacturingOrdersType">
+    <xs:complexContent>
+      <xs:restriction base="SelectManufacturingOrdersType">
+        <xs:attribute name="PlanetBinding" use="prohibited"/>
+      </xs:restriction>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:complexType name="EventScopeType">
+    <xs:sequence>
+      <xs:element name="From">
+        <xs:complexType>
+          <xs:choice>
+            <xs:element name="SelectPlanets" type="SelectPlanetsType"/>
+            <xs:element name="SelectOfficers" type="ScopedSelectOfficersType"/>
+            <xs:element name="SelectSpecialForces" type="ScopedLocatedSelectorType"/>
+            <xs:element name="SelectFleets" type="ScopedLocatedSelectorType"/>
+            <xs:element name="SelectMissions" type="ScopedLocatedSelectorType"/>
+            <xs:element name="SelectCapitalShips" type="ScopedSelectManufacturableType"/>
+            <xs:element name="SelectStarfighters" type="ScopedSelectManufacturableType"/>
+            <xs:element name="SelectRegiments" type="ScopedSelectManufacturableType"/>
+            <xs:element name="SelectBuildings" type="ScopedSelectBuildingsType"/>
+            <xs:element name="SelectManufacturingOrders" type="ScopedSelectManufacturingOrdersType"/>
+          </xs:choice>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+    <xs:attribute name="As" type="BindingNameType" use="required"/>
+  </xs:complexType>
+  <xs:complexType name="RandomOutcomeType">
+    <xs:sequence>
+      <xs:element name="Conditionals" type="ConditionalsType" minOccurs="0"/>
+      <xs:element name="Actions" type="ActionsType"/>
+    </xs:sequence>
+    <xs:attribute name="Weight" type="xs:positiveInteger" use="required"/>
+  </xs:complexType>
+  <xs:complexType name="RandomActionType">
+    <xs:sequence>
+      <xs:element name="Outcomes">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="Outcome" type="RandomOutcomeType" minOccurs="1" maxOccurs="unbounded"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="RollChanceActionType">
+    <xs:sequence>
+      <xs:element name="RollDouble" type="RollDoubleType" minOccurs="0"/>
+      <xs:element name="Actions" type="ActionsType"/>
+    </xs:sequence>
+    <xs:attribute name="Probability" type="ProbabilityType" use="optional"/>
+    <xs:attribute name="ProbabilityBinding" type="BindingNameType" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="TriggerDuelActionType">
+    <xs:all>
+      <xs:element name="Combatants" type="DuelCombatantSelectorsType" minOccurs="0"/>
+      <xs:element name="ImagePath" type="NonBlankStringType" minOccurs="0"/>
+      <xs:element name="AudioPath" type="NonBlankStringType" minOccurs="0"/>
+    </xs:all>
+    <xs:attribute name="FirstOfficerInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="SecondOfficerInstanceID" type="NonBlankStringType" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="PlayVideoActionType">
+    <xs:attribute name="Path" type="NonBlankStringType" use="required"/>
+  </xs:complexType>
+  <xs:complexType name="SendMessageActionType">
+    <xs:all>
+      <xs:element name="Subject" type="xs:string" minOccurs="0"/>
+      <xs:element name="Body" type="xs:string" minOccurs="0"/>
+      <xs:element name="BodySections" minOccurs="0">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="Section" minOccurs="0" maxOccurs="unbounded">
+              <xs:complexType>
+                <xs:all>
+                  <xs:element name="Conditionals" type="ConditionalsType" minOccurs="0"/>
+                  <xs:element name="Text" type="xs:string"/>
+                </xs:all>
+              </xs:complexType>
+            </xs:element>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="BackgroundImage" type="BackgroundImageType" minOccurs="0"/>
+      <xs:element name="OverlayImage" type="MessageImageType" minOccurs="0"/>
+      <xs:element name="BackgroundAudio" type="MessageAudioType" minOccurs="0"/>
+      <xs:element name="OfficerVoice" type="OfficerVoiceType" minOccurs="0"/>
+      <xs:element name="AdvisorNotification" type="AdvisorNotificationType" minOccurs="0"/>
+    </xs:all>
+    <xs:attribute name="RecipientFactionInstanceID" type="NonBlankStringType"/>
+    <xs:attribute name="RecipientFactionBinding" type="BindingNameType"/>
+    <xs:attribute name="SubjectInstanceID" type="NonBlankStringType"/>
+    <xs:attribute name="SubjectBinding" type="BindingNameType"/>
+    <xs:attribute name="RelatedSubjectInstanceID" type="NonBlankStringType"/>
+    <xs:attribute name="RelatedSubjectBinding" type="BindingNameType"/>
+    <xs:attribute name="ShowSubjectImage" type="xs:boolean" use="optional" default="false"/>
+    <xs:attribute name="LocationInstanceID" type="NonBlankStringType"/>
+    <xs:attribute name="LocationBinding" type="BindingNameType"/>
+    <xs:attribute name="Type" type="MessageTypeType"/>
+  </xs:complexType>
+  <xs:complexType name="RevealToFactionActionType">
+    <xs:sequence>
+      <xs:element name="Targets" minOccurs="0">
+        <xs:complexType>
+          <xs:choice minOccurs="1" maxOccurs="unbounded">
+            <xs:element name="SelectPlanets" type="SelectPlanetsType"/>
+            <xs:element name="SelectPlanetSectors" type="SelectPlanetSectorsType"/>
+            <xs:element name="SelectFleets" type="LocatedSelectorType"/>
+            <xs:element name="SelectMissions" type="LocatedSelectorType"/>
+            <xs:element name="SelectOfficers" type="SelectOfficersType"/>
+            <xs:element name="SelectSpecialForces" type="LocatedSelectorType"/>
+            <xs:element name="SelectCapitalShips" type="SelectManufacturableType"/>
+            <xs:element name="SelectStarfighters" type="SelectManufacturableType"/>
+            <xs:element name="SelectRegiments" type="SelectManufacturableType"/>
+            <xs:element name="SelectBuildings" type="SelectBuildingsType"/>
+            <xs:element name="SelectManufacturingOrders" type="SelectManufacturingOrdersType"/>
+            <xs:element name="SelectRandom" type="SelectRandomType"/>
+            <xs:element name="SelectBinding" type="SelectBindingType"/>
+          </xs:choice>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+    <xs:attribute name="FactionInstanceID" type="NonBlankStringType" use="required"/>
+    <xs:attribute name="PlanetInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="PlanetBinding" type="BindingNameType" use="optional"/>
+    <xs:attribute name="Category" type="PlanetIntelligenceCategoryType" use="optional"/>
+    <xs:attribute name="IncludeDescendants" type="xs:boolean" use="optional" default="true"/>
+  </xs:complexType>
+  <xs:complexType name="IfActionType">
+    <xs:sequence>
+      <xs:element name="Conditionals" type="ConditionalsType"/>
+      <xs:element name="Actions" type="ActionsType"/>
+      <xs:element name="Else" type="ActionsType" minOccurs="0"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="SetEventVariableActionType">
+    <xs:sequence>
+      <xs:element name="Key" type="NonBlankStringType"/>
+      <xs:element name="Operation" type="EventVariableOperationType" minOccurs="0"/>
+      <xs:choice>
+        <xs:element name="Operand" type="xs:int"/>
+        <xs:element name="OperandBinding" type="BindingNameType"/>
+        <xs:element name="RollInteger" type="RollIntegerType"/>
+      </xs:choice>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="SetOfficerImagesActionType">
+    <xs:all>
+      <xs:element name="DisplayImagePath" type="NonBlankStringType" minOccurs="0"/>
+      <xs:element name="SmallDisplayImagePath" type="NonBlankStringType" minOccurs="0"/>
+      <xs:element name="MessageImagePath" type="NonBlankStringType" minOccurs="0"/>
+      <xs:element name="EncyclopediaImagePath" type="NonBlankStringType" minOccurs="0"/>
+    </xs:all>
+    <xs:attribute name="OfficerInstanceID" type="NonBlankStringType" use="required"/>
+  </xs:complexType>
+  <xs:complexType name="OfficerVoiceSetType">
+    <xs:all>
+      <xs:element name="Order" type="PathListType" minOccurs="0"/>
+      <xs:element name="PersonnelArrived" type="PathListType" minOccurs="0"/>
+      <xs:element name="MissionSuccess" type="PathListType" minOccurs="0"/>
+      <xs:element name="MissionFailure" type="PathListType" minOccurs="0"/>
+      <xs:element name="MissionAbort" type="PathListType" minOccurs="0"/>
+      <xs:element name="Released" type="PathListType" minOccurs="0"/>
+      <xs:element name="Recovered" type="PathListType" minOccurs="0"/>
+      <xs:element name="EnemyDetected" type="PathListType" minOccurs="0"/>
+      <xs:element name="ForceGrowth" type="PathListType" minOccurs="0"/>
+      <xs:element name="ForceUserDiscovered" type="PathListType" minOccurs="0"/>
+      <xs:element name="TraitorDiscovered" type="PathListType" minOccurs="0"/>
+      <xs:element name="RescueAttempt" type="PathListType" minOccurs="0"/>
+      <xs:element name="RescueOrder" type="PathListType" minOccurs="0"/>
+      <xs:element name="ForceDiscoveryReport" type="PathListType" minOccurs="0"/>
+    </xs:all>
+  </xs:complexType>
+  <xs:complexType name="SetOfficerVoiceSetActionType">
+    <xs:complexContent>
+      <xs:extension base="OfficerVoiceSetType">
+        <xs:attribute name="OfficerInstanceID" type="NonBlankStringType" use="required"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:complexType name="UnitTransferActionType">
+    <xs:all>
+      <xs:element name="Units" type="MovableSelectorsType" minOccurs="0"/>
+      <xs:element name="Destination" type="DestinationSelectorsType" minOccurs="0"/>
+    </xs:all>
+    <xs:attribute name="UnitInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="DestinationInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="DepartureUnitInstanceID" type="NonBlankStringType" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="SendUnitsActionType">
+    <xs:all>
+      <xs:element name="Units" type="MovableSelectorsType" minOccurs="0"/>
+      <xs:element name="Destination" type="DestinationSelectorsType" minOccurs="0"/>
+    </xs:all>
+    <xs:attribute name="UnitInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="DestinationInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="DepartureUnitInstanceID" type="NonBlankStringType" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="SpawnUnitsType">
+    <xs:attribute name="TypeID" type="NonBlankStringType" use="required"/>
+    <xs:attribute name="Count" type="xs:positiveInteger" use="optional"/>
+    <xs:attribute name="OwnerFactionInstanceID" type="NonBlankStringType" use="required"/>
+  </xs:complexType>
+  <xs:complexType name="PlaceUnitsActionType">
+    <xs:all>
+      <xs:element name="Units" type="PlaceUnitSourcesType" minOccurs="0"/>
+      <xs:element name="Destination" type="DestinationSelectorsType" minOccurs="0"/>
+    </xs:all>
+    <xs:attribute name="UnitInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="DestinationInstanceID" type="NonBlankStringType" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="PlaceUnitSourcesType">
+    <xs:choice minOccurs="1" maxOccurs="unbounded">
+      <xs:element name="SelectOfficers" type="SelectOfficersType"/>
+      <xs:element name="SelectSpecialForces" type="LocatedSelectorType"/>
+      <xs:element name="SelectFleets" type="LocatedSelectorType"/>
+      <xs:element name="SelectCapitalShips" type="SelectManufacturableType"/>
+      <xs:element name="SelectStarfighters" type="SelectManufacturableType"/>
+      <xs:element name="SelectRegiments" type="SelectManufacturableType"/>
+      <xs:element name="SelectBuildings" type="SelectBuildingsType"/>
+      <xs:element name="SelectRandom" type="SelectRandomMovableType"/>
+      <xs:element name="SelectBinding" type="SelectBindingType"/>
+      <xs:element name="SpawnUnits" type="SpawnUnitsType"/>
+    </xs:choice>
+  </xs:complexType>
+  <xs:complexType name="MovableSelectorsType">
+    <xs:choice minOccurs="1" maxOccurs="unbounded">
+      <xs:element name="SelectOfficers" type="SelectOfficersType"/>
+      <xs:element name="SelectSpecialForces" type="LocatedSelectorType"/>
+      <xs:element name="SelectFleets" type="LocatedSelectorType"/>
+      <xs:element name="SelectCapitalShips" type="SelectManufacturableType"/>
+      <xs:element name="SelectStarfighters" type="SelectManufacturableType"/>
+      <xs:element name="SelectRegiments" type="SelectManufacturableType"/>
+      <xs:element name="SelectBuildings" type="SelectBuildingsType"/>
+      <xs:element name="SelectRandom" type="SelectRandomMovableType"/>
+      <xs:element name="SelectBinding" type="SelectBindingType"/>
+    </xs:choice>
+  </xs:complexType>
+  <xs:complexType name="DestinationSelectorsType">
+    <xs:choice minOccurs="1" maxOccurs="unbounded">
+      <xs:element name="SelectPlanets" type="SelectPlanetsType"/>
+      <xs:element name="SelectFleets" type="LocatedSelectorType"/>
+      <xs:element name="SelectMissions" type="LocatedSelectorType"/>
+      <xs:element name="SelectCapitalShips" type="SelectManufacturableType"/>
+      <xs:element name="SelectBinding" type="SelectBindingType"/>
+      <xs:element name="SelectNearestParent" type="SelectNearestParentType"/>
+      <xs:element name="SelectParent" type="UnitLocationSelectorType"/>
+      <xs:element name="SelectPreviousLocation" type="SelectPreviousLocationType"/>
+      <xs:element name="SelectFirst" type="SelectFirstDestinationType"/>
+    </xs:choice>
+  </xs:complexType>
+  <xs:simpleType name="OfficerRankType">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="None"/>
+      <xs:enumeration value="Commander"/>
+      <xs:enumeration value="Admiral"/>
+      <xs:enumeration value="General"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:complexType name="ArrivalOfficerType">
+    <xs:all>
+      <xs:element name="TypeID" type="NonBlankStringType"/>
+      <xs:element name="InstanceID" type="NonBlankStringType"/>
+      <xs:element name="OwnerInstanceID" type="NonBlankStringType"/>
+      <xs:element name="DisplayName" type="NonBlankStringType"/>
+      <xs:element name="AllowedRanks" minOccurs="0">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="OfficerRank" type="OfficerRankType" minOccurs="0" maxOccurs="unbounded"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="Ratings" minOccurs="0">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="Entry" maxOccurs="unbounded">
+              <xs:complexType>
+                <xs:all>
+                  <xs:element name="Key" type="SkillRatingType"/>
+                  <xs:element name="Value" type="xs:int"/>
+                </xs:all>
+              </xs:complexType>
+            </xs:element>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="Traits" minOccurs="0">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="TraitID" type="NonBlankStringType" minOccurs="0" maxOccurs="unbounded"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="AIBehavior" minOccurs="0">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="Conditionals" type="ConditionalsType" minOccurs="0"/>
+          </xs:sequence>
+          <xs:attribute name="Type" type="xs:string" use="required" fixed="HoldPosition"/>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="ForceDiscoveryConditionals" type="ConditionalsType" minOccurs="0"/>
+      <xs:element name="EncyclopediaStats" minOccurs="0">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="EncyclopediaEntryStat" minOccurs="0" maxOccurs="unbounded">
+              <xs:complexType>
+                <xs:all>
+                  <xs:element name="Label" type="xs:string" minOccurs="0"/>
+                  <xs:element name="Value" type="xs:string" minOccurs="0"/>
+                  <xs:element name="WeaponType" minOccurs="0">
+                    <xs:simpleType>
+                      <xs:restriction base="xs:string">
+                        <xs:enumeration value="None"/>
+                        <xs:enumeration value="LaserCannon"/>
+                        <xs:enumeration value="Turbolaser"/>
+                        <xs:enumeration value="IonCannon"/>
+                        <xs:enumeration value="MissileLauncher"/>
+                        <xs:enumeration value="TorpedoLauncher"/>
+                      </xs:restriction>
+                    </xs:simpleType>
+                  </xs:element>
+                </xs:all>
+              </xs:complexType>
+            </xs:element>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="LoyaltyVariance" type="xs:int" minOccurs="0"/>
+      <xs:element name="DiplomacyVariance" type="xs:int" minOccurs="0"/>
+      <xs:element name="EspionageVariance" type="xs:int" minOccurs="0"/>
+      <xs:element name="CombatVariance" type="xs:int" minOccurs="0"/>
+      <xs:element name="LeadershipVariance" type="xs:int" minOccurs="0"/>
+      <xs:element name="ShipResearchVariance" type="xs:int" minOccurs="0"/>
+      <xs:element name="TroopResearchVariance" type="xs:int" minOccurs="0"/>
+      <xs:element name="FacilityResearchVariance" type="xs:int" minOccurs="0"/>
+      <xs:element name="InTransitImagePath" type="xs:string" minOccurs="0"/>
+      <xs:element name="InTransitSmallImagePath" type="xs:string" minOccurs="0"/>
+      <xs:element name="RosterOrder" type="xs:int" minOccurs="0"/>
+      <xs:element name="Loyalty" type="xs:int" minOccurs="0"/>
+      <xs:element name="FacilityResearch" type="xs:int" minOccurs="0"/>
+      <xs:element name="ShipResearch" type="xs:int" minOccurs="0"/>
+      <xs:element name="TroopResearch" type="xs:int" minOccurs="0"/>
+      <xs:element name="JediProbability" type="xs:int" minOccurs="0"/>
+      <xs:element name="JediLevel" type="xs:int" minOccurs="0"/>
+      <xs:element name="JediLevelVariance" type="xs:int" minOccurs="0"/>
+      <xs:element name="CanBetray" type="xs:boolean" minOccurs="0"/>
+      <xs:element name="IsMain" type="xs:boolean" minOccurs="0"/>
+      <xs:element name="IsKnownJedi" type="xs:boolean" minOccurs="0"/>
+      <xs:element name="IsJediTrainer" type="xs:boolean" minOccurs="0"/>
+      <xs:element name="GrowsForceOnMission" type="xs:boolean" minOccurs="0"/>
+      <xs:element name="CurrentRank" type="OfficerRankType" minOccurs="0"/>
+      <xs:element name="DisplayImagePath" type="xs:string" minOccurs="0"/>
+      <xs:element name="SmallDisplayImagePath" type="xs:string" minOccurs="0"/>
+      <xs:element name="MessageImagePath" type="xs:string" minOccurs="0"/>
+      <xs:element name="CapturedOverlayImagePath" type="xs:string" minOccurs="0"/>
+      <xs:element name="EncyclopediaImagePath" type="xs:string" minOccurs="0"/>
+      <xs:element name="InjuredImagePath" type="xs:string" minOccurs="0"/>
+      <xs:element name="EncyclopediaDescription" type="xs:string" minOccurs="0"/>
+      <xs:element name="BackgroundImagePath" type="xs:string" minOccurs="0"/>
+      <xs:element name="VoiceSet" type="OfficerVoiceSetType" minOccurs="0"/>
+    </xs:all>
+  </xs:complexType>
+  <xs:complexType name="AddOfficerActionType">
+    <xs:sequence>
+      <xs:element name="Officer" type="ArrivalOfficerType"/>
+    </xs:sequence>
+    <xs:attribute name="PlanetInstanceID" type="NonBlankStringType"/>
+  </xs:complexType>
+  <xs:complexType name="SetNodeStateActionType">
+    <xs:sequence>
+      <xs:element name="InstanceID" type="NonBlankStringType" minOccurs="0"/>
+      <xs:element name="Targets" minOccurs="0">
+        <xs:complexType>
+          <xs:choice minOccurs="1" maxOccurs="unbounded">
+            <xs:element name="SelectPlanets" type="SelectPlanetsType"/>
+            <xs:element name="SelectPlanetSectors" type="SelectPlanetSectorsType"/>
+            <xs:element name="SelectOfficers" type="SelectOfficersType"/>
+            <xs:element name="SelectSpecialForces" type="LocatedSelectorType"/>
+            <xs:element name="SelectFleets" type="LocatedSelectorType"/>
+            <xs:element name="SelectMissions" type="LocatedSelectorType"/>
+            <xs:element name="SelectCapitalShips" type="SelectManufacturableType"/>
+            <xs:element name="SelectStarfighters" type="SelectManufacturableType"/>
+            <xs:element name="SelectRegiments" type="SelectManufacturableType"/>
+            <xs:element name="SelectBuildings" type="SelectBuildingsType"/>
+            <xs:element name="SelectManufacturingOrders" type="SelectManufacturingOrdersType"/>
+            <xs:element name="SelectRandom" type="SelectRandomType"/>
+            <xs:element name="SelectBinding" type="SelectBindingType"/>
+          </xs:choice>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+    <xs:attribute name="InstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="State" use="required">
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="Active"/>
+          <xs:enumeration value="Inactive"/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+  </xs:complexType>
+  <xs:complexType name="DisplayActionType">
+    <xs:sequence>
+      <xs:element name="Targets" minOccurs="0">
+        <xs:complexType>
+          <xs:choice minOccurs="0" maxOccurs="unbounded">
+            <xs:element name="SelectPlanets" type="SelectPlanetsType"/>
+            <xs:element name="SelectPlanetSectors" type="SelectPlanetSectorsType"/>
+            <xs:element name="SelectOfficers" type="SelectOfficersType"/>
+            <xs:element name="SelectCapitalShips" type="SelectManufacturableType"/>
+            <xs:element name="SelectStarfighters" type="SelectManufacturableType"/>
+            <xs:element name="SelectRegiments" type="SelectManufacturableType"/>
+            <xs:element name="SelectSpecialForces" type="SelectManufacturableType"/>
+            <xs:element name="SelectBuildings" type="SelectBuildingsType"/>
+            <xs:element name="SelectBinding" type="SelectBindingType"/>
+          </xs:choice>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+    <xs:attribute name="TargetInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="Name" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="Status" type="NonBlankStringType" use="optional"/>
+  </xs:complexType>
+  <xs:simpleType name="SkillRatingType">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="Diplomacy"/>
+      <xs:enumeration value="Espionage"/>
+      <xs:enumeration value="Combat"/>
+      <xs:enumeration value="Leadership"/>
+      <xs:enumeration value="ShipResearch"/>
+      <xs:enumeration value="TroopResearch"/>
+      <xs:enumeration value="FacilityResearch"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:complexType name="ChangeOfficerRatingActionType">
+    <xs:sequence>
+      <xs:choice>
+        <xs:element name="Amount" type="xs:int"/>
+        <xs:element name="AmountBinding" type="BindingNameType"/>
+        <xs:element name="RollInteger" type="RollIntegerType"/>
+        <xs:element name="PercentOfStored" type="xs:int"/>
+        <xs:element name="PercentOfEffective" type="xs:int"/>
+        <xs:element name="PercentOfPositiveGap" type="xs:nonNegativeInteger"/>
+      </xs:choice>
+      <xs:element name="Officers" minOccurs="0">
+        <xs:complexType>
+          <xs:choice minOccurs="0" maxOccurs="unbounded">
+            <xs:element name="SelectOfficers" type="SelectOfficersType"/>
+            <xs:element name="SelectRandom" type="SelectRandomOfficersType"/>
+            <xs:element name="SelectBinding" type="SelectBindingType"/>
+          </xs:choice>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+    <xs:attribute name="OfficerInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="Rating" type="SkillRatingType" use="required"/>
+    <xs:attribute name="ReferenceOfficerInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="MinimumAmount" type="xs:nonNegativeInteger" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="OfficerTraitActionType">
+    <xs:sequence>
+      <xs:element name="Officers" minOccurs="0">
+        <xs:complexType>
+          <xs:choice minOccurs="0" maxOccurs="unbounded">
+            <xs:element name="SelectOfficers" type="SelectOfficersType"/>
+            <xs:element name="SelectRandom" type="SelectRandomOfficersType"/>
+            <xs:element name="SelectBinding" type="SelectBindingType"/>
+          </xs:choice>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+    <xs:attribute name="TraitID" type="NonBlankStringType" use="required"/>
+    <xs:attribute name="OfficerInstanceID" type="NonBlankStringType" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="IncreaseForceRankActionType">
+    <xs:sequence>
+      <xs:choice>
+        <xs:element name="Amount" type="xs:positiveInteger"/>
+        <xs:element name="AmountBinding" type="BindingNameType"/>
+        <xs:element name="RollInteger" type="RollIntegerType"/>
+        <xs:element name="PercentOfStored" type="xs:positiveInteger"/>
+        <xs:element name="PercentOfEffective" type="xs:positiveInteger"/>
+        <xs:element name="PercentOfPositiveGap" type="xs:positiveInteger"/>
+      </xs:choice>
+      <xs:element name="Officers" minOccurs="0">
+        <xs:complexType>
+          <xs:choice minOccurs="0" maxOccurs="unbounded">
+            <xs:element name="SelectOfficers" type="SelectOfficersType"/>
+            <xs:element name="SelectRandom" type="SelectRandomOfficersType"/>
+            <xs:element name="SelectBinding" type="SelectBindingType"/>
+          </xs:choice>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+    <xs:attribute name="OfficerInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="ReferenceOfficerInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="MinimumAmount" type="xs:nonNegativeInteger" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="PerformSkillCheckActionType">
+    <xs:sequence>
+      <xs:element name="OnSuccess" type="ActionsType" minOccurs="0"/>
+      <xs:element name="OnFailure" type="ActionsType" minOccurs="0"/>
+    </xs:sequence>
+    <xs:attribute name="OfficerInstanceID" type="NonBlankStringType" use="required"/>
+    <xs:attribute name="Rating" type="SkillRatingType" use="required"/>
+    <xs:attribute name="ProbabilityTable" type="NonBlankStringType" use="required"/>
+    <xs:attribute name="RatingMultiplier" type="xs:int" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="OfficerActionType">
+    <xs:attribute name="OfficerInstanceID" type="NonBlankStringType" use="required"/>
+  </xs:complexType>
+  <xs:complexType name="ApplyOfficerInjuryActionType">
+    <xs:all>
+      <xs:element name="MinimumInjury" type="xs:nonNegativeInteger" minOccurs="0"/>
+      <xs:element name="MaximumInjury" type="xs:nonNegativeInteger" minOccurs="0"/>
+      <xs:element name="Amount" type="xs:positiveInteger" minOccurs="0"/>
+      <xs:element name="AmountBinding" type="BindingNameType" minOccurs="0"/>
+      <xs:element name="RollInteger" type="RollIntegerType" minOccurs="0"/>
+      <xs:element name="Officers" minOccurs="0">
+        <xs:complexType>
+          <xs:choice minOccurs="0" maxOccurs="unbounded">
+            <xs:element name="SelectOfficers" type="SelectOfficersType"/>
+            <xs:element name="SelectRandom" type="SelectRandomOfficersType"/>
+            <xs:element name="SelectBinding" type="SelectBindingType"/>
+          </xs:choice>
+        </xs:complexType>
+      </xs:element>
+    </xs:all>
+    <xs:attribute name="OfficerInstanceID" type="NonBlankStringType" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="HealOfficerActionType">
+    <xs:sequence>
+      <xs:choice>
+        <xs:element name="Amount" type="xs:positiveInteger"/>
+        <xs:element name="AmountBinding" type="BindingNameType"/>
+        <xs:element name="RollInteger" type="RollIntegerType"/>
+      </xs:choice>
+      <xs:element name="Officers" minOccurs="0">
+        <xs:complexType>
+          <xs:choice minOccurs="0" maxOccurs="unbounded">
+            <xs:element name="SelectOfficers" type="SelectOfficersType"/>
+            <xs:element name="SelectRandom" type="SelectRandomOfficersType"/>
+            <xs:element name="SelectBinding" type="SelectBindingType"/>
+          </xs:choice>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+    <xs:attribute name="OfficerInstanceID" type="NonBlankStringType" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="SetCaptureStatusActionType">
+    <xs:sequence>
+      <xs:element name="Officers" minOccurs="0">
+        <xs:complexType>
+          <xs:choice minOccurs="0" maxOccurs="unbounded">
+            <xs:element name="SelectOfficers" type="SelectOfficersType"/>
+            <xs:element name="SelectRandom" type="SelectRandomOfficersType"/>
+            <xs:element name="SelectBinding" type="SelectBindingType"/>
+          </xs:choice>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+    <xs:attribute name="OfficerInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="IsCaptured" type="xs:boolean" use="required"/>
+    <xs:attribute name="CaptorFactionInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="CaptorLocationInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="CaptorUnitInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="CanEscape" type="xs:boolean" use="optional"/>
+    <xs:attribute name="RollCaptureInjury" type="xs:boolean" use="optional" default="false"/>
+  </xs:complexType>
+  <xs:complexType name="CreateOffMapLocationActionType">
+    <xs:attribute name="InstanceID" type="NonBlankStringType" use="required"/>
+    <xs:attribute name="DisplayName" type="NonBlankStringType" use="required"/>
+  </xs:complexType>
+  <xs:complexType name="EscortCaptivesActionType">
+    <xs:complexContent>
+      <xs:extension base="UnitTransferActionType">
+        <xs:attribute name="Release" type="xs:boolean" use="required"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:complexType name="ReserveOfficersActionType">
+    <xs:sequence>
+      <xs:element name="Officers">
+        <xs:complexType>
+          <xs:choice minOccurs="1" maxOccurs="unbounded">
+            <xs:element name="SelectOfficers" type="SelectOfficersType"/>
+            <xs:element name="SelectBinding" type="SelectBindingType"/>
+          </xs:choice>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="Until" type="ConditionalsType"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="ActionsType">
+    <xs:choice minOccurs="0" maxOccurs="unbounded">
+      <xs:element name="RevealToFaction" type="RevealToFactionActionType"/>
+      <xs:element name="ChangeRawResourceNodes" type="ChangePlanetValueActionType"/>
+      <xs:element name="ChangeEnergyCapacity" type="ChangePlanetValueActionType"/>
+      <xs:element name="ChangePopularSupport" type="ChangePopularSupportActionType"/>
+      <xs:element name="SetPopularSupport" type="SetPopularSupportActionType"/>
+      <xs:element name="DamagePlanetResources" type="DamagePlanetResourcesActionType"/>
+      <xs:element name="DestroyUnits" type="DestroyUnitsActionType"/>
+      <xs:element name="ChangeOwner" type="ChangeOwnerActionType"/>
+      <xs:element name="RollOutcome" type="RandomActionType"/>
+      <xs:element name="RollChance" type="RollChanceActionType"/>
+      <xs:element name="TriggerDuel" type="TriggerDuelActionType"/>
+      <xs:element name="PlayVideo" type="PlayVideoActionType"/>
+      <xs:element name="SendMessage" type="SendMessageActionType"/>
+      <xs:element name="If" type="IfActionType"/>
+      <xs:element name="SetEventVariable" type="SetEventVariableActionType"/>
+      <xs:element name="SetOfficerImages" type="SetOfficerImagesActionType"/>
+      <xs:element name="SetOfficerVoiceSet" type="SetOfficerVoiceSetActionType"/>
+      <xs:element name="PlaceUnits" type="PlaceUnitsActionType"/>
+      <xs:element name="SendUnits" type="SendUnitsActionType"/>
+      <xs:element name="CreateOffMapLocation" type="CreateOffMapLocationActionType"/>
+      <xs:element name="EscortCaptives" type="EscortCaptivesActionType"/>
+      <xs:element name="AddOfficer" type="AddOfficerActionType"/>
+      <xs:element name="SetNodeState" type="SetNodeStateActionType"/>
+      <xs:element name="SetDisplayName" type="DisplayActionType"/>
+      <xs:element name="SetDisplayStatus" type="DisplayActionType"/>
+      <xs:element name="ClearDisplayStatus" type="DisplayActionType"/>
+      <xs:element name="ChangeOfficerRating" type="ChangeOfficerRatingActionType"/>
+      <xs:element name="ApplyOfficerTrait" type="OfficerTraitActionType"/>
+      <xs:element name="RemoveOfficerTrait" type="OfficerTraitActionType"/>
+      <xs:element name="IncreaseForceRank" type="IncreaseForceRankActionType"/>
+      <xs:element name="PerformSkillCheck" type="PerformSkillCheckActionType"/>
+      <xs:element name="SetForceSensitive" type="OfficerActionType"/>
+      <xs:element name="SetForceEligible" type="OfficerActionType"/>
+      <xs:element name="ApplyOfficerInjury" type="ApplyOfficerInjuryActionType"/>
+      <xs:element name="HealOfficer" type="HealOfficerActionType"/>
+      <xs:element name="SetCaptureStatus" type="SetCaptureStatusActionType"/>
+      <xs:element name="ReserveOfficers" type="ReserveOfficersActionType"/>
+    </xs:choice>
+  </xs:complexType>
+  <!-- Event catalog entries -->
+  <xs:complexType name="AtTickType">
+    <xs:attribute name="Tick" type="xs:nonNegativeInteger" use="required"/>
+  </xs:complexType>
+  <xs:complexType name="EveryTicksType">
+    <xs:sequence>
+      <xs:element name="Until" type="ConditionalsType" minOccurs="0"/>
+    </xs:sequence>
+    <xs:attribute name="Ticks" type="xs:positiveInteger" use="required"/>
+    <xs:attribute name="InitialDelayTicks" type="xs:nonNegativeInteger" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="RandomDelayType">
+    <xs:attribute name="MinimumTicks" type="xs:positiveInteger" use="required"/>
+    <xs:attribute name="MaximumTicks" type="xs:positiveInteger" use="required"/>
+  </xs:complexType>
+  <xs:complexType name="RandomIntervalType">
+    <xs:sequence>
+      <xs:element name="Until" type="ConditionalsType" minOccurs="0"/>
+    </xs:sequence>
+    <xs:attribute name="MinimumTicks" type="xs:positiveInteger" use="required"/>
+    <xs:attribute name="MaximumTicks" type="xs:positiveInteger" use="required"/>
+  </xs:complexType>
+  <xs:complexType name="AfterEventType">
+    <xs:attribute name="EventInstanceID" type="NonBlankStringType" use="required"/>
+    <xs:attribute name="DelayTicks" type="xs:nonNegativeInteger" use="required"/>
+  </xs:complexType>
+  <xs:complexType name="EventDependencyType">
+    <xs:attribute name="EventInstanceID" type="NonBlankStringType" use="required"/>
+  </xs:complexType>
+  <xs:complexType name="AfterEventsType">
+    <xs:sequence>
+      <xs:element name="Events">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="Event" type="EventDependencyType" minOccurs="1" maxOccurs="unbounded"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+    <xs:attribute name="DelayTicks" type="xs:nonNegativeInteger" use="required"/>
+  </xs:complexType>
+  <xs:complexType name="GameEventSchedulerType">
+    <xs:choice>
+      <xs:element name="At" type="AtTickType"/>
+      <xs:element name="Every" type="EveryTicksType"/>
+      <xs:element name="RandomDelay" type="RandomDelayType"/>
+      <xs:element name="RandomInterval" type="RandomIntervalType"/>
+      <xs:element name="After" type="AfterEventType"/>
+      <xs:element name="AfterAll" type="AfterEventsType"/>
+      <xs:element name="AfterAny" type="AfterEventsType"/>
+    </xs:choice>
+  </xs:complexType>
+  <xs:complexType name="MissionParticipantLocatedSelectorType">
+    <xs:attribute name="InstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="PlanetInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="OwnerFactionInstanceID" type="NonBlankStringType" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="MissionParticipantOfficerSelectorType">
+    <xs:complexContent>
+      <xs:extension base="MissionParticipantLocatedSelectorType">
+        <xs:attribute name="IsCaptured" type="xs:boolean" use="optional"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:complexType name="MissionParticipantSelectorsType">
+    <xs:choice minOccurs="1" maxOccurs="unbounded">
+      <xs:element name="SelectOfficers" type="MissionParticipantOfficerSelectorType"/>
+      <xs:element name="SelectSpecialForces" type="MissionParticipantLocatedSelectorType"/>
+    </xs:choice>
+  </xs:complexType>
+  <xs:complexType name="DuelCombatantSelectorsType">
+    <xs:choice minOccurs="1" maxOccurs="unbounded">
+      <xs:element name="SelectOfficers" type="SelectOfficersType"/>
+      <xs:element name="SelectSpecialForces" type="LocatedSelectorType"/>
+    </xs:choice>
+  </xs:complexType>
+  <xs:simpleType name="TriggerArgumentType">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="Planet"/>
+      <xs:enumeration value="PreviousOwner"/>
+      <xs:enumeration value="NewOwner"/>
+      <xs:enumeration value="Reason"/>
+      <xs:enumeration value="Faction"/>
+      <xs:enumeration value="Category"/>
+      <xs:enumeration value="PreviousValue"/>
+      <xs:enumeration value="CurrentValue"/>
+      <xs:enumeration value="BlockadingFleet"/>
+      <xs:enumeration value="IsBlockaded"/>
+      <xs:enumeration value="InstigatorFaction"/>
+      <xs:enumeration value="Defender"/>
+      <xs:enumeration value="Attacker"/>
+      <xs:enumeration value="Headquarters"/>
+      <xs:enumeration value="Discipline"/>
+      <xs:enumeration value="ResearchOrder"/>
+      <xs:enumeration value="Capacity"/>
+      <xs:enumeration value="Technology"/>
+      <xs:enumeration value="Mission"/>
+      <xs:enumeration value="MissionName"/>
+      <xs:enumeration value="MissionTypeID"/>
+      <xs:enumeration value="TargetName"/>
+      <xs:enumeration value="Location"/>
+      <xs:enumeration value="ReturnDestination"/>
+      <xs:enumeration value="Participants"/>
+      <xs:enumeration value="Outcome"/>
+      <xs:enumeration value="CompletionReason"/>
+      <xs:enumeration value="CanContinue"/>
+      <xs:enumeration value="Officer"/>
+      <xs:enumeration value="IsCaptured"/>
+      <xs:enumeration value="LinkedOfficer"/>
+      <xs:enumeration value="Context"/>
+      <xs:enumeration value="Assassin"/>
+      <xs:enumeration value="Severity"/>
+      <xs:enumeration value="Unit"/>
+      <xs:enumeration value="DestroyedBy"/>
+      <xs:enumeration value="Destination"/>
+      <xs:enumeration value="MovementGroupID"/>
+      <xs:enumeration value="AttackerFleet"/>
+      <xs:enumeration value="DefenderFleet"/>
+      <xs:enumeration value="Winner"/>
+      <xs:enumeration value="AttackingFaction"/>
+      <xs:enumeration value="Type"/>
+      <xs:enumeration value="PlanetDestroyed"/>
+      <xs:enumeration value="Success"/>
+      <xs:enumeration value="BlockedByShields"/>
+      <xs:enumeration value="EncounteredParticipant"/>
+      <xs:enumeration value="OpposingParticipant"/>
+      <xs:enumeration value="EncounteredParticipantInstanceID"/>
+      <xs:enumeration value="OpposingParticipantInstanceID"/>
+      <xs:enumeration value="EncounteredParticipantOwnerInstanceID"/>
+      <xs:enumeration value="OpposingParticipantOwnerInstanceID"/>
+      <xs:enumeration value="EncounteredParticipantDefeated"/>
+      <xs:enumeration value="OpposingParticipantDefeated"/>
+      <xs:enumeration value="FirstOfficer"/>
+      <xs:enumeration value="SecondOfficer"/>
+      <xs:enumeration value="FirstOfficerInstanceID"/>
+      <xs:enumeration value="SecondOfficerInstanceID"/>
+      <xs:enumeration value="FirstOfficerOwnerInstanceID"/>
+      <xs:enumeration value="SecondOfficerOwnerInstanceID"/>
+      <xs:enumeration value="FirstOfficerCaptured"/>
+      <xs:enumeration value="FirstOfficerInjury"/>
+      <xs:enumeration value="SecondOfficerInjury"/>
+      <xs:enumeration value="ImagePath"/>
+      <xs:enumeration value="AudioPath"/>
+      <xs:enumeration value="DeployedObject"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:complexType name="TriggerArgumentBindingType">
+    <xs:attribute name="Argument" type="TriggerArgumentType" use="required"/>
+    <xs:attribute name="As" type="BindingNameType" use="required"/>
+  </xs:complexType>
+  <xs:complexType name="TriggerArgumentBindingsType">
+    <xs:sequence>
+      <xs:element name="Bind" type="TriggerArgumentBindingType" minOccurs="1" maxOccurs="unbounded"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="MissionCompletedTriggerType">
+    <xs:sequence>
+      <xs:element name="Participants" type="MissionParticipantSelectorsType" minOccurs="0"/>
+      <xs:element name="Bindings" type="TriggerArgumentBindingsType" minOccurs="0"/>
+    </xs:sequence>
+    <xs:attribute name="MissionTypeID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="Outcome" type="MissionOutcomeType" use="optional"/>
+    <xs:attribute name="CompletionReason" type="MissionCompletionReasonType" use="optional"/>
+    <xs:attribute name="SourceEventInstanceID" type="NonBlankStringType" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="MissionStartedTriggerType">
+    <xs:sequence>
+      <xs:element name="Participants" type="MissionParticipantSelectorsType" minOccurs="0"/>
+      <xs:element name="Bindings" type="TriggerArgumentBindingsType" minOccurs="0"/>
+    </xs:sequence>
+    <xs:attribute name="MissionTypeID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="SourceEventInstanceID" type="NonBlankStringType" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="PlanetOwnershipChangedTriggerType">
+    <xs:sequence>
+      <xs:element name="Bindings" type="TriggerArgumentBindingsType" minOccurs="0"/>
+    </xs:sequence>
+    <xs:attribute name="PlanetInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="PreviousOwnerFactionInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="NewOwnerFactionInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="Reason" type="PlanetOwnershipChangeReasonType" use="optional"/>
+    <xs:attribute name="SourceEventInstanceID" type="NonBlankStringType" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="PlanetStatChangedTriggerType">
+    <xs:sequence>
+      <xs:element name="Bindings" type="TriggerArgumentBindingsType" minOccurs="0"/>
+    </xs:sequence>
+    <xs:attribute name="PlanetInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="FactionInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="Category" type="PlanetChangeCategoryType" use="optional"/>
+    <xs:attribute name="SourceEventInstanceID" type="NonBlankStringType" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="BlockadeChangedTriggerType">
+    <xs:sequence>
+      <xs:element name="Bindings" type="TriggerArgumentBindingsType" minOccurs="0"/>
+    </xs:sequence>
+    <xs:attribute name="PlanetInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="IsBlockaded" type="xs:boolean" use="optional"/>
+    <xs:attribute name="SourceEventInstanceID" type="NonBlankStringType" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="UprisingStartedTriggerType">
+    <xs:sequence>
+      <xs:element name="Bindings" type="TriggerArgumentBindingsType" minOccurs="0"/>
+    </xs:sequence>
+    <xs:attribute name="PlanetInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="InstigatorFactionInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="SourceEventInstanceID" type="NonBlankStringType" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="UprisingEndedTriggerType">
+    <xs:sequence>
+      <xs:element name="Bindings" type="TriggerArgumentBindingsType" minOccurs="0"/>
+    </xs:sequence>
+    <xs:attribute name="PlanetInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="FactionInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="SourceEventInstanceID" type="NonBlankStringType" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="IntelligenceRevealedTriggerType">
+    <xs:sequence>
+      <xs:element name="Bindings" type="TriggerArgumentBindingsType" minOccurs="0"/>
+    </xs:sequence>
+    <xs:attribute name="RecipientFactionInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="ObservationInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="SourceEventInstanceID" type="NonBlankStringType" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="MaintenanceRequiredTriggerType">
+    <xs:sequence>
+      <xs:element name="Bindings" type="TriggerArgumentBindingsType" minOccurs="0"/>
+    </xs:sequence>
+    <xs:attribute name="FactionInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="SourceEventInstanceID" type="NonBlankStringType" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="HeadquartersLostTriggerType">
+    <xs:sequence>
+      <xs:element name="Bindings" type="TriggerArgumentBindingsType" minOccurs="0"/>
+    </xs:sequence>
+    <xs:attribute name="PlanetInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="DefenderFactionInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="AttackerFactionInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="Outcome" type="HeadquartersLossOutcomeType" use="optional"/>
+    <xs:attribute name="SourceEventInstanceID" type="NonBlankStringType" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="ResearchAdvancedTriggerType">
+    <xs:sequence>
+      <xs:element name="Bindings" type="TriggerArgumentBindingsType" minOccurs="0"/>
+    </xs:sequence>
+    <xs:attribute name="FactionInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="Discipline" type="ResearchDisciplineType" use="optional"/>
+    <xs:attribute name="TechnologyTypeID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="SourceEventInstanceID" type="NonBlankStringType" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="OfficerCaptureChangedTriggerType">
+    <xs:sequence>
+      <xs:element name="Bindings" type="TriggerArgumentBindingsType" minOccurs="0"/>
+    </xs:sequence>
+    <xs:attribute name="OfficerInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="IsCaptured" type="xs:boolean" use="optional"/>
+    <xs:attribute name="SourceEventInstanceID" type="NonBlankStringType" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="OfficerTriggerType">
+    <xs:sequence>
+      <xs:element name="Bindings" type="TriggerArgumentBindingsType" minOccurs="0"/>
+    </xs:sequence>
+    <xs:attribute name="OfficerInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="SourceEventInstanceID" type="NonBlankStringType" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="OfficerRecruitedTriggerType">
+    <xs:sequence>
+      <xs:element name="Bindings" type="TriggerArgumentBindingsType" minOccurs="0"/>
+    </xs:sequence>
+    <xs:attribute name="OfficerInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="FactionInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="PlanetInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="SourceEventInstanceID" type="NonBlankStringType" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="ForceDiscoveryChangedTriggerType">
+    <xs:sequence>
+      <xs:element name="Bindings" type="TriggerArgumentBindingsType" minOccurs="0"/>
+    </xs:sequence>
+    <xs:attribute name="OfficerInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="DiscovererInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="EventType" type="ForceEventTypeType" use="optional"/>
+    <xs:attribute name="SourceEventInstanceID" type="NonBlankStringType" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="UnitOwnershipChangedTriggerType">
+    <xs:sequence>
+      <xs:element name="Bindings" type="TriggerArgumentBindingsType" minOccurs="0"/>
+    </xs:sequence>
+    <xs:attribute name="UnitInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="PreviousOwnerFactionInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="NewOwnerFactionInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="SourceEventInstanceID" type="NonBlankStringType" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="UnitTriggerType">
+    <xs:sequence>
+      <xs:element name="Bindings" type="TriggerArgumentBindingsType" minOccurs="0"/>
+    </xs:sequence>
+    <xs:attribute name="UnitInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="SourceEventInstanceID" type="NonBlankStringType" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="UnitDestroyedTriggerType">
+    <xs:sequence>
+      <xs:element name="Bindings" type="TriggerArgumentBindingsType" minOccurs="0"/>
+    </xs:sequence>
+    <xs:attribute name="UnitInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="Reason" type="UnitDestructionReasonType" use="optional"/>
+    <xs:attribute name="SourceEventInstanceID" type="NonBlankStringType" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="UnitArrivedTriggerType">
+    <xs:sequence>
+      <xs:element name="Bindings" type="TriggerArgumentBindingsType" minOccurs="0"/>
+    </xs:sequence>
+    <xs:attribute name="UnitInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="DestinationInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="SourceEventInstanceID" type="NonBlankStringType" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="DuelCompletedTriggerType">
+    <xs:sequence>
+      <xs:element name="Bindings" type="TriggerArgumentBindingsType" minOccurs="0"/>
+    </xs:sequence>
+    <xs:attribute name="FirstOfficerInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="SecondOfficerInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="SourceEventInstanceID" type="NonBlankStringType" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="SpaceCombatCompletedTriggerType">
+    <xs:sequence>
+      <xs:element name="Bindings" type="TriggerArgumentBindingsType" minOccurs="0"/>
+    </xs:sequence>
+    <xs:attribute name="PlanetInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="AttackerFactionInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="DefenderFactionInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="Winner" type="CombatSideType" use="optional"/>
+    <xs:attribute name="SourceEventInstanceID" type="NonBlankStringType" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="BombardmentCompletedTriggerType">
+    <xs:sequence>
+      <xs:element name="Bindings" type="TriggerArgumentBindingsType" minOccurs="0"/>
+    </xs:sequence>
+    <xs:attribute name="PlanetInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="AttackerFactionInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="DefenderFactionInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="Type" type="BombardmentTypeType" use="optional"/>
+    <xs:attribute name="PlanetDestroyed" type="xs:boolean" use="optional"/>
+    <xs:attribute name="SourceEventInstanceID" type="NonBlankStringType" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="PlanetaryAssaultCompletedTriggerType">
+    <xs:sequence>
+      <xs:element name="Bindings" type="TriggerArgumentBindingsType" minOccurs="0"/>
+    </xs:sequence>
+    <xs:attribute name="PlanetInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="AttackerFactionInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="DefenderFactionInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="Success" type="xs:boolean" use="optional"/>
+    <xs:attribute name="BlockedByShields" type="xs:boolean" use="optional"/>
+    <xs:attribute name="SourceEventInstanceID" type="NonBlankStringType" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="ManufacturingCompletedTriggerType">
+    <xs:sequence>
+      <xs:element name="Bindings" type="TriggerArgumentBindingsType" minOccurs="0"/>
+    </xs:sequence>
+    <xs:attribute name="FactionInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="UnitInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="LocationInstanceID" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="SourceEventInstanceID" type="NonBlankStringType" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="TriggersType">
+    <xs:choice minOccurs="1" maxOccurs="unbounded">
+      <xs:element name="PlanetOwnershipChanged" type="PlanetOwnershipChangedTriggerType"/>
+      <xs:element name="PlanetStatChanged" type="PlanetStatChangedTriggerType"/>
+      <xs:element name="BlockadeChanged" type="BlockadeChangedTriggerType"/>
+      <xs:element name="UprisingStarted" type="UprisingStartedTriggerType"/>
+      <xs:element name="UprisingEnded" type="UprisingEndedTriggerType"/>
+      <xs:element name="IntelligenceRevealed" type="IntelligenceRevealedTriggerType"/>
+      <xs:element name="MaintenanceRequired" type="MaintenanceRequiredTriggerType"/>
+      <xs:element name="HeadquartersLost" type="HeadquartersLostTriggerType"/>
+      <xs:element name="ResearchAdvanced" type="ResearchAdvancedTriggerType"/>
+      <xs:element name="MissionCompleted" type="MissionCompletedTriggerType"/>
+      <xs:element name="MissionStarted" type="MissionStartedTriggerType"/>
+      <xs:element name="OfficerCaptureChanged" type="OfficerCaptureChangedTriggerType"/>
+      <xs:element name="OfficerKilled" type="OfficerTriggerType"/>
+      <xs:element name="OfficerInjured" type="OfficerTriggerType"/>
+      <xs:element name="OfficerRecruited" type="OfficerRecruitedTriggerType"/>
+      <xs:element name="ForceDiscoveryChanged" type="ForceDiscoveryChangedTriggerType"/>
+      <xs:element name="UnitOwnershipChanged" type="UnitOwnershipChangedTriggerType"/>
+      <xs:element name="UnitCreated" type="UnitTriggerType"/>
+      <xs:element name="UnitDestroyed" type="UnitDestroyedTriggerType"/>
+      <xs:element name="UnitArrived" type="UnitArrivedTriggerType"/>
+      <xs:element name="SpaceCombatCompleted" type="SpaceCombatCompletedTriggerType"/>
+      <xs:element name="BombardmentCompleted" type="BombardmentCompletedTriggerType"/>
+      <xs:element name="PlanetaryAssaultCompleted" type="PlanetaryAssaultCompletedTriggerType"/>
+      <xs:element name="DuelCompleted" type="DuelCompletedTriggerType"/>
+      <xs:element name="ManufacturingCompleted" type="ManufacturingCompletedTriggerType"/>
+    </xs:choice>
+  </xs:complexType>
+  <xs:simpleType name="GameEventCategoryType">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="None"/>
+      <xs:enumeration value="Story"/>
+      <xs:enumeration value="Disaster"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:complexType name="GameEventType">
+    <xs:sequence>
+      <xs:element name="InstanceID" type="NonBlankStringType"/>
+      <xs:choice>
+        <xs:sequence>
+          <xs:element name="ForEach" type="EventScopeType" minOccurs="0"/>
+          <xs:element name="Bindings" type="EventBindingsType" minOccurs="0"/>
+          <xs:element name="Schedule" type="GameEventSchedulerType"/>
+        </xs:sequence>
+        <xs:sequence>
+          <xs:element name="Triggers" type="TriggersType"/>
+          <xs:element name="Bindings" type="EventBindingsType" minOccurs="0"/>
+        </xs:sequence>
+      </xs:choice>
+      <xs:element name="Conditionals" type="ConditionalsType" minOccurs="0"/>
+      <xs:element name="Actions" type="ActionsType" minOccurs="0"/>
+    </xs:sequence>
+    <xs:attribute name="MaximumActivations" type="xs:positiveInteger" use="optional"/>
+    <xs:attribute name="Category" type="GameEventCategoryType" use="optional"/>
+  </xs:complexType>
+  <xs:element name="GameEvents">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="GameEvent" type="GameEventType" minOccurs="0" maxOccurs="unbounded"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+</xs:schema>
