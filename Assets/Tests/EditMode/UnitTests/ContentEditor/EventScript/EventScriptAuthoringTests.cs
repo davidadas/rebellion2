@@ -11,7 +11,6 @@ using Rebellion.Util.Serialization;
 namespace Rebellion.Tests.ContentEditor.EventScript
 {
     [TestFixture]
-    [Category("RequiresMedia")]
     public sealed class EventScriptAuthoringTests
     {
         private XmlSchemaSet schemas;
@@ -20,10 +19,12 @@ namespace Rebellion.Tests.ContentEditor.EventScript
         /// <summary>
         /// Loads the event definitions used to validate authored drafts.
         /// </summary>
-        [SetUp]
+        [OneTimeSetUp]
         public void SetUp()
         {
-            schemas = EventScriptCatalog.LoadSchemas(TestContent.Pack.ContentRootPath);
+            schemas = EventScriptCatalog.LoadSchemas(
+                Path.Combine(UnityEngine.Application.dataPath, "Content")
+            );
             catalog = new EventScriptCatalog(schemas);
         }
 

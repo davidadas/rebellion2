@@ -1,6 +1,6 @@
 # Testing and Troubleshooting
 
-Run the content repository's build first. It validates the XML against `game-events.xsd` and catches
+Run the content repository's build with the game checkout beside it. It validates the XML against `game-events.xsd` and catches
 invalid elements, attributes, nesting, and enum values.
 
 ```bash
