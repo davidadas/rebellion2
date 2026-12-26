@@ -14,6 +14,7 @@ namespace Rebellion.Gameplay.Scripting
     public sealed class GameActionContext
     {
         private Stack<Action> _preparationUndo;
+        private Action _onCommit;
         private bool _hasCommittedEffects;
 
         public GameRoot Game { get; }
@@ -51,10 +52,16 @@ namespace Rebellion.Gameplay.Scripting
         /// Registers how to undo a reversible preparation step if a transfer cannot start.
         /// </summary>
         /// <param name="undo">Restores the state from before the step.</param>
-        internal void TrackPreparation(Action undo)
+        /// <param name="onCommit">Finalizes the step once it can no longer be rolled back.</param>
+        internal void TrackPreparation(Action undo, Action onCommit = null)
         {
-            if (!_hasCommittedEffects)
-                (_preparationUndo ??= new Stack<Action>()).Push(undo);
+            if (_hasCommittedEffects)
+            {
+                onCommit?.Invoke();
+                return;
+            }
+            (_preparationUndo ??= new Stack<Action>()).Push(undo);
+            _onCommit += onCommit;
         }
 
         /// <summary>
@@ -64,6 +71,9 @@ namespace Rebellion.Gameplay.Scripting
         {
             _hasCommittedEffects = true;
             _preparationUndo = null;
+            Action finalize = _onCommit;
+            _onCommit = null;
+            finalize?.Invoke();
         }
 
         /// <summary>
@@ -74,6 +84,7 @@ namespace Rebellion.Gameplay.Scripting
             StopRequested = true;
             if (RetryRequested && _preparationUndo != null)
             {
+                _onCommit = null;
                 while (_preparationUndo.TryPop(out Action undo))
                     undo();
             }

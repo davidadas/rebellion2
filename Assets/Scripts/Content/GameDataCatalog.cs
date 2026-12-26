@@ -9,6 +9,7 @@ using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.GameEvents;
 using Rebellion.Game.Messages;
+using Rebellion.Game.Scripting;
 using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 
@@ -38,6 +39,11 @@ public sealed class GameDataCatalog
     public SpecialForces[] SpecialForces { get; }
 
     public Officer[] Officers { get; }
+
+    /// <summary>
+    /// Includes event definitions for binding template-owned settings. Only Officers seeds the roster.
+    /// </summary>
+    internal IReadOnlyList<Officer> OfficerDefinitions { get; }
 
     public OfficerTraitDefinition[] OfficerTraits { get; }
 
@@ -106,11 +112,19 @@ public sealed class GameDataCatalog
         Regiments = regiments ?? throw new ArgumentNullException(nameof(regiments));
         SpecialForces = specialForces ?? throw new ArgumentNullException(nameof(specialForces));
         Officers = officers ?? throw new ArgumentNullException(nameof(officers));
-        OfficerTraits = officerTraits ?? Array.Empty<OfficerTraitDefinition>();
-        _officerTraitsByID = ValidateOfficerTraits(OfficerTraits, Officers);
-        foreach (Officer officer in Officers)
-            officer.BindTraitDefinitions(_officerTraitsByID);
         GameEvents = gameEvents ?? throw new ArgumentNullException(nameof(gameEvents));
+        OfficerDefinitions = Officers
+            .Concat(
+                GameEvents
+                    .SelectMany(definition => GameAction.EnumerateDefinitions(definition.Actions))
+                    .OfType<AddOfficerAction>()
+                    .Select(arrival => arrival.Officer)
+            )
+            .ToArray();
+        OfficerTraits = officerTraits ?? Array.Empty<OfficerTraitDefinition>();
+        _officerTraitsByID = ValidateOfficerTraits(OfficerTraits, OfficerDefinitions);
+        foreach (Officer officer in OfficerDefinitions)
+            officer.BindTraitDefinitions(_officerTraitsByID);
         MessageDefinitions =
             messageDefinitions ?? throw new ArgumentNullException(nameof(messageDefinitions));
         EncyclopediaEntries =
@@ -578,7 +592,7 @@ public sealed class GameDataCatalog
     internal void BindOfficerDefinitions(IEnumerable<Officer> officers)
     {
         Dictionary<string, Officer> templatesByTypeID = new(StringComparer.Ordinal);
-        foreach (Officer template in Officers)
+        foreach (Officer template in OfficerDefinitions)
             if (!string.IsNullOrEmpty(template.TypeID))
                 templatesByTypeID.Add(template.TypeID, template);
 

@@ -36,24 +36,76 @@ namespace Rebellion.Tests.Gameplay.Scripting
         }
 
         [Test]
+        public void Execute_RejectedOfficerGroup_PreservesRosterAndRandomIndex()
+        {
+            GameRoot game = BuildGame(out _, out _);
+            GameActionCommands commands = new(game, game.Random);
+            AddOfficerAction[] group = { Arrival("first", "p1"), Arrival("second", "p2") };
+            long before = game.RandomIndex;
+            for (int attempt = 0; attempt < 3; attempt++)
+            {
+                commands.Execute(group, null);
+                Assert.That(game.GetSceneNodeByInstanceID<Officer>("first", true), Is.Null);
+                Assert.That(game.GetSceneNodeByInstanceID<Officer>("second", true), Is.Null);
+                Assert.That(game.RandomIndex, Is.EqualTo(before));
+            }
+
+            group[1].PlanetInstanceID = "p1";
+            commands.Execute(group, null);
+            Assert.That(game.GetSceneNodeByInstanceID<Officer>("first"), Is.Not.Null);
+            Assert.That(game.GetSceneNodeByInstanceID<Officer>("second"), Is.Not.Null);
+            Assert.That(game.RandomIndex, Is.GreaterThan(before));
+        }
+
+        [Test]
+        public void Execute_MissingHeadquarters_UsesSameColonyAfterSceneRebuild()
+        {
+            GameRoot game = BuildGame(out Planet first, out Planet second);
+            game.ChangeOwnership(second, "empire");
+            game.ChangeOwnership(first, "rebels");
+            game.ChangeOwnership(first, "empire");
+            GameRoot restored = SerializationHelper.Deserialize<GameRoot>(
+                SerializationHelper.Serialize(game)
+            );
+            restored.SetConfig(TestConfig.Create());
+            restored.RebuildSceneState();
+            foreach (GameRoot campaign in new[] { game, restored })
+            {
+                new GameActionCommands(campaign, campaign.Random).Execute(
+                    new[] { Arrival("pilot", null) },
+                    null
+                );
+                Officer pilot = campaign.GetSceneNodeByInstanceID<Officer>("pilot");
+                Assert.That(pilot.GetParent().InstanceID, Is.EqualTo(first.InstanceID));
+            }
+        }
+
+        private static AddOfficerAction Arrival(string id, string planet) =>
+            new()
+            {
+                PlanetInstanceID = planet,
+                Officer = new Officer
+                {
+                    InstanceID = id,
+                    TypeID = id,
+                    OwnerInstanceID = "empire",
+                    DiplomacyVariance = 75,
+                },
+            };
+
+        [Test]
         public void Execute_AddOfficerFromXml_CreatesUniqueOfficerOnOwnedPlanet()
         {
             GameRoot game = BuildGame(out Planet planet, out _);
-            Officer template = new Officer
-            {
-                InstanceID = "agent",
-                TypeID = "OFF1",
-                ArrivalEventInstanceID = "arrival",
-                OwnerInstanceID = "empire",
-                IsKnownJedi = true,
-                JediLevel = 50,
-            };
-            UnitFactory factory = new UnitFactory(null, null, null, null, null, new[] { template });
             GameEvent definition = SerializationHelper.Deserialize<GameEvent>(
-                "<GameEvent><Actions><AddOfficer OfficerInstanceID='agent' PlanetInstanceID='p1'/></Actions></GameEvent>"
+                "<GameEvent><Actions><AddOfficer PlanetInstanceID='p1'><Officer>"
+                    + "<InstanceID>agent</InstanceID><TypeID>OFF1</TypeID><DisplayName>Agent</DisplayName>"
+                    + "<OwnerInstanceID>empire</OwnerInstanceID><IsKnownJedi>true</IsKnownJedi>"
+                    + "<JediLevel>50</JediLevel></Officer></AddOfficer></Actions></GameEvent>"
             );
+            Officer template = ((AddOfficerAction)definition.Actions.Single()).Officer;
             GameEvaluationContext context = new("arrival", sourceEventInstanceID: "arrival");
-            new GameActionCommands(game, game.Random, factory).Execute(definition.Actions, context);
+            new GameActionCommands(game, game.Random).Execute(definition.Actions, context);
 
             Officer officer = game.GetSceneNodeByInstanceID<Officer>("agent");
             Assert.That(officer, Is.Not.Null.And.Not.SameAs(template));

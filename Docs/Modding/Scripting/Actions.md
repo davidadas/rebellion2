@@ -475,22 +475,41 @@ locations. Only selected nodes change owner.
 
 ### AddOfficer
 
-Adds a named officer to the faction specified by the officer's `OwnerInstanceID`. Set the
-officer's `IsRecruitable` to `false` and `ArrivalEventInstanceID` to the event's `InstanceID`.
-This keeps the officer out of the initial roster and recruitment pool. The receiving faction
-can see the encyclopedia entry after the event activates.
+Creates an officer on a planet owned by the receiving faction. Until the action runs, the
+officer is absent from the roster and encyclopedia. Event officers cannot be recruited.
 
-Use a one-time event with `MaximumActivations="1"`. Place `AddOfficer` before any
-`SendMessage` that uses the officer as its subject.
+**Required options**
 
-- `OfficerInstanceID` identifies the officer definition to add.
-- `PlanetInstanceID` optionally names a planet owned by the receiving faction. If omitted,
-  the officer joins at headquarters or, if unavailable, at an owned colony. An explicit
-  destination outside the faction's control rejects the transfer.
+- `Officer` **[Required]:** The officer definition, including these elements.
+  - `TypeID` identifies the officer's template and encyclopedia entry.
+  - `InstanceID` uniquely identifies the officer in the campaign.
+  - `OwnerInstanceID` identifies the faction the officer joins.
+  - `DisplayName` gives the officer's name.
+
+**Optional options**
+
+- `PlanetInstanceID` **[Optional]:** The planet where the officer joins. If omitted, the action uses faction headquarters or the first owned colony in ordinal `InstanceID` order if headquarters is unavailable.
+- Officer settings **[Optional]:** Within `Officer`, you can specify ranks, traits, ratings, research, loyalty, variance, Force settings, AI behavior, artwork, and encyclopedia details.
+- `VoiceSet` **[Optional]:** Voice lines within `Officer`, using the categories in [`SetOfficerVoiceSet`](#setofficervoiceset).
 
 ```xml
-<AddOfficer OfficerInstanceID="AGENT_1"/>
+<AddOfficer PlanetInstanceID="NABOO">
+  <Officer>
+    <TypeID>AGENT_1</TypeID>
+    <InstanceID>FIELD_AGENT</InstanceID>
+    <OwnerInstanceID>FNALL1</OwnerInstanceID>
+    <DisplayName>Field agent</DisplayName>
+    <EncyclopediaDescription>A field operative.</EncyclopediaDescription>
+  </Officer>
+</AddOfficer>
 ```
+
+If the faction does not own the specified planet or has no valid destination, the action
+stops the sequence without adding the officer.
+
+Use `MaximumActivations="1"` to prevent a second attempt to add the same officer. Place
+`AddOfficer` before any [`SendMessage`](#sendmessage) that uses the officer as its subject.
+The receiving faction can see the encyclopedia entry once the officer joins.
 
 ### PlaceUnits
 
@@ -855,8 +874,8 @@ Updates the voice lines used to present an officer.
 - `ForceUserDiscovered` **[Optional]:** The paths to voice lines played when another Force user is discovered.
 - `TraitorDiscovered` **[Optional]:** The paths to voice lines played when a traitor is discovered.
 - `RescueAttempt` **[Optional]:** The paths to voice lines played during a rescue attempt.
-- `RescueOrder` plays when accepting a rescue mission. The officer uses `Order` if no rescue line is set.
-- `ForceDiscoveryReport` plays when the officer reports discovering another officer's Force potential.
+- `RescueOrder` **[Optional]:** The paths to voice lines played when the officer accepts a rescue mission. Defaults to `Order`.
+- `ForceDiscoveryReport` **[Optional]:** The paths to voice lines played when the officer reports discovering another officer's Force potential.
 
 ```xml
 <SetOfficerVoiceSet OfficerInstanceID="LUKE_SKYWALKER">

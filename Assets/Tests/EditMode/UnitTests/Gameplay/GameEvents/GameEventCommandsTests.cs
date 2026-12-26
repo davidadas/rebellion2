@@ -46,6 +46,28 @@ namespace Rebellion.Tests.Gameplay.GameEvents
         }
 
         [Test]
+        public void ValidateDefinition_ArrivalWithoutTypeID_IdentifiesOfficer()
+        {
+            GameEvent arrival = new()
+            {
+                InstanceID = "arrival",
+                Schedule = new GameEventSchedule { At = new AtTick { Tick = 1 } },
+                Actions =
+                {
+                    new AddOfficerAction
+                    {
+                        Officer = new Officer { InstanceID = "pilot", OwnerInstanceID = "FNALL1" },
+                    },
+                },
+            };
+
+            InvalidOperationException error = Assert.Throws<InvalidOperationException>(() =>
+                GameEventCommands.ValidateDefinition(arrival)
+            );
+            Assert.That(error.Message, Does.Contain("pilot").And.Contain("TypeID"));
+        }
+
+        [Test]
         public void ProcessScheduledEvents_ReserveOfficers_ReleasesWhenConditionMatches()
         {
             GameEvent gameEvent = SerializationHelper.Deserialize<GameEvent>(

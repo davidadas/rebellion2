@@ -34,6 +34,50 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
+        public void Render_InlineOfficer_LabelsTheEventRecordWithoutRenamingIt()
+        {
+            ContentPackEditorCatalog officers = Catalog(
+                "Officers",
+                "Officer",
+                "Pack/Factions/SideA/Data/officers.xml",
+                "OF1",
+                "Regular"
+            );
+            ContentPackEditorCatalog events = Catalog(
+                "GameEvents",
+                "GameEvent",
+                "Pack/Shared/Data/game-events.xml",
+                "EVENT",
+                "Arrival"
+            );
+            XElement action = XElement.Parse(
+                "<Actions><AddOfficer><Officer><TypeID>OF2</TypeID><InstanceID>agent</InstanceID><OwnerInstanceID>SideA</OwnerInstanceID><DisplayName>Agent</DisplayName></Officer></AddOfficer></Actions>"
+            );
+            events.Records.Single().Element.Add(action);
+            ContentEditorNavigation navigation = new();
+            navigation.Render(new[] { officers, events });
+            navigation.SetExpanded(true);
+            var row = navigation
+                .GetRows(string.Empty)
+                .Single(node => node.Caption == "Agent [Event]");
+            Assert.That(row.Record.Name, Is.EqualTo("Agent"));
+            Assert.That(row.Record.Element, Is.SameAs(action.Descendants("Officer").Single()));
+            row.Record.GetFields()
+                .Single(field => field.MemberName == "DisplayName")
+                .SetValue("New name");
+            Assert.That(
+                XDocument
+                    .Parse(events.Document.Text)
+                    .Descendants("Officer")
+                    .Single()
+                    .Element("DisplayName")
+                    ?.Value,
+                Is.EqualTo("New name")
+            );
+            Assert.That(officers.Records.Single().Name, Is.EqualTo("Regular"));
+        }
+
+        [Test]
         public void Render_RulesAndMissionPages_KeepAllEditableRulesAccessible()
         {
             ContentPackEditorProject project = ContentEditorTestData.CreateProject(directory);

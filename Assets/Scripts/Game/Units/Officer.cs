@@ -306,11 +306,6 @@ namespace Rebellion.Game.Units
         /// </summary>
         public int RosterOrder { get; set; }
 
-        /// <summary>
-        /// Identifies the event that creates this officer outside the starting and recruitment pools.
-        /// </summary>
-        public string ArrivalEventInstanceID { get; set; }
-
         public bool IsRecruitable { get; set; }
         public List<string> RecruitingFactionInstanceIDs { get; set; }
 
@@ -622,7 +617,6 @@ namespace Rebellion.Game.Units
             copy.FacilityResearch = FacilityResearch;
             copy.IsMain = IsMain;
             copy.RosterOrder = RosterOrder;
-            copy.ArrivalEventInstanceID = ArrivalEventInstanceID;
             copy.IsRecruitable = IsRecruitable;
             copy.RecruitingFactionInstanceIDs = new List<string>(RecruitingFactionInstanceIDs);
             copy.IsCaptured = IsCaptured;

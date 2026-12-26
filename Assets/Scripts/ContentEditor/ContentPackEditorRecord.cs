@@ -30,6 +30,7 @@ public sealed class ContentPackEditorRecord
             return string.IsNullOrWhiteSpace(displayName) ? null : displayName;
         }
     }
+    internal bool IsEventOfficer => Kind == "Officer" && Element.Parent?.Name == "AddOfficer";
     public string Name => AuthoredDisplayName ?? Element.Element("Name")?.Value ?? ID;
     public string ID =>
         Element.Element("TypeID")?.Value

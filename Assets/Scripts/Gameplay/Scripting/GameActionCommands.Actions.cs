@@ -2154,16 +2154,18 @@ namespace Rebellion.Gameplay.Scripting
         /// <param name="context">The originating event and its game state.</param>
         private void Execute(AddOfficerAction action, GameActionContext context)
         {
-            string eventID = context.Evaluation?.SourceEventInstanceID;
             GameRoot game = context.Game;
-            Officer officer = _unitFactory.CreateArrivingOfficer(action.OfficerInstanceID, eventID);
+            Officer template = action.Officer;
             if (
-                game.GetSceneNodeByInstanceID<ISceneNode>(officer.InstanceID, true) != null
-                || game.EventRuntime.GetState(eventID).ActivationCount > 0
+                game.GetSceneNodeByInstanceID<ISceneNode>(template.InstanceID, true) != null
+                || game.GetUnrecruitedOfficers()
+                    .Any(candidate => candidate.InstanceID == template.InstanceID)
             )
                 throw new InvalidOperationException(
-                    $"Officer '{officer.InstanceID}' already joined."
+                    $"Officer '{template.InstanceID}' already exists."
                 );
+
+            Officer officer = (Officer)template.CreateCopy();
 
             Faction faction = game.GetFactionByOwnerInstanceID(officer.OwnerInstanceID);
             bool useHeadquarters = string.IsNullOrEmpty(action.PlanetInstanceID);
@@ -2171,16 +2173,21 @@ namespace Rebellion.Gameplay.Scripting
                 useHeadquarters ? faction?.HQInstanceID : action.PlanetInstanceID
             );
             if (useHeadquarters && planet?.GetOwnerInstanceID() != officer.OwnerInstanceID)
-                planet = faction?.GetOwnedColonizedPlanets().FirstOrDefault();
+                planet = faction
+                    ?.GetOwnedColonizedPlanets()
+                    .OrderBy(candidate => candidate.InstanceID, StringComparer.Ordinal)
+                    .FirstOrDefault();
             if (faction == null || planet?.GetOwnerInstanceID() != officer.OwnerInstanceID)
             {
                 context.StopAfterRejectedTransfer();
                 return;
             }
 
-            officer.RollStartingAttributes(context.Random);
             game.AttachNode(officer, planet);
-            context.TrackPreparation(() => game.DetachNode(officer));
+            context.TrackPreparation(
+                () => game.DetachNode(officer),
+                () => officer.RollStartingAttributes(context.Random)
+            );
         }
 
         /// <summary>

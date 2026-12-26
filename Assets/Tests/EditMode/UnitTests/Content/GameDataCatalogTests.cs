@@ -5,6 +5,8 @@ using System.Linq;
 using System.Xml.Linq;
 using NUnit.Framework;
 using Rebellion.Content;
+using Rebellion.Game.GameEvents;
+using Rebellion.Game.Scripting;
 using Rebellion.Game.Units;
 using Rebellion.Util.Serialization;
 
@@ -539,6 +541,40 @@ namespace Rebellion.Tests.Content
         }
 
         [Test]
+        public void Constructor_NestedArrival_BindsTraitsOutsideTheStartingRoster()
+        {
+            Officer template = new Officer
+            {
+                InstanceID = "agent",
+                TypeID = "OFF1",
+                Traits = { "command" },
+            };
+            GameDataCatalog data = CreateArrivalCatalog(template);
+
+            Assert.That(data.Officers, Is.Empty);
+            Officer arrival = (Officer)template.CreateCopy();
+            Assert.That(arrival.GetEffectiveRating(SkillRating.Leadership), Is.EqualTo(5));
+        }
+
+        [Test]
+        public void BindOfficerDefinitions_ReloadedArrival_RestoresForceSettings()
+        {
+            GameDataCatalog data = CreateArrivalCatalog(
+                new Officer
+                {
+                    InstanceID = "agent",
+                    TypeID = "OFF1",
+                    IsKnownJedi = true,
+                }
+            );
+            Officer loaded = new Officer { InstanceID = "agent", TypeID = "OFF1" };
+
+            data.BindOfficerDefinitions(new[] { loaded });
+
+            Assert.That(loaded.IsKnownJedi, Is.True);
+        }
+
+        [Test]
         public void Constructor_SharedShipTemplates_DoesNotMutateRuntimeEquipmentBindings()
         {
             GameDataCatalog source = TacticalTestData.CreateCatalog(TestConfig.Create());
@@ -708,6 +744,45 @@ namespace Rebellion.Tests.Content
                             )
                         )
                 );
+        }
+
+        /// <summary>
+        /// Creates a catalog with one officer nested in an event branch.
+        /// </summary>
+        /// <param name="officer">The officer to introduce.</param>
+        /// <returns>The catalog with the command trait available.</returns>
+        private static GameDataCatalog CreateArrivalCatalog(Officer officer)
+        {
+            GameDataCatalog source = TacticalTestData.CreateCatalog(TestConfig.Create());
+            GameEvent arrival = new GameEvent
+            {
+                InstanceID = "arrival",
+                Actions =
+                {
+                    new IfAction { Else = { new AddOfficerAction { Officer = officer } } },
+                },
+            };
+            OfficerTraitDefinition trait = CreateTrait("command");
+            trait.Modifiers.Add(
+                new OfficerTraitModifier { Stat = OfficerTraitStat.Leadership, Amount = 5 }
+            );
+            return new GameDataCatalog(
+                source.GameConfig,
+                source.GenerationConfig,
+                source.Factions,
+                source.PlanetSectors,
+                source.Buildings,
+                source.CapitalShips,
+                source.Starfighters,
+                source.Regiments,
+                source.SpecialForces,
+                Array.Empty<Officer>(),
+                new[] { arrival },
+                source.MessageDefinitions,
+                source.EncyclopediaEntries,
+                source.FactionThemes,
+                new[] { trait }
+            );
         }
 
         /// <summary>

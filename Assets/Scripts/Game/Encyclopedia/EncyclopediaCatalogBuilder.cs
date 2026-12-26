@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using Rebellion.Game.Galaxy;
-using Rebellion.Game.GameEvents;
 using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.SceneGraph;
@@ -35,7 +34,6 @@ namespace Rebellion.Game.Encyclopedia
         /// <param name="specialForces">The static special forces data.</param>
         /// <param name="officers">The static officer data.</param>
         /// <param name="defaultBackground">Resolves the configured default for a unit and its faction.</param>
-        /// <param name="eventRuntime">Checks the current campaign for completed officer arrivals.</param>
         /// <returns>The built encyclopedia catalog.</returns>
         public EncyclopediaCatalog Build(
             EncyclopediaEntries authoredEntries,
@@ -46,11 +44,9 @@ namespace Rebellion.Game.Encyclopedia
             IEnumerable<Regiment> regiments,
             IEnumerable<SpecialForces> specialForces,
             IEnumerable<Officer> officers,
-            Func<BaseGameEntity, string, string> defaultBackground = null,
-            GameEventRuntimeState eventRuntime = null
+            Func<BaseGameEntity, string, string> defaultBackground = null
         )
         {
-            Officer[] roster = officers?.ToArray() ?? Array.Empty<Officer>();
             List<EncyclopediaEntry> generatedEntries = BuildGeneratedEntries(
                 planetSectors,
                 buildings,
@@ -58,7 +54,7 @@ namespace Rebellion.Game.Encyclopedia
                 starfighters,
                 regiments,
                 specialForces,
-                roster,
+                officers,
                 defaultBackground
             );
             Dictionary<string, EncyclopediaEntry> generatedByTypeId = generatedEntries
@@ -90,25 +86,42 @@ namespace Rebellion.Game.Encyclopedia
                     mergedEntries.Add(generatedEntry);
             }
 
-            Dictionary<string, Officer> arrivals = roster
-                .Where(o => o != null && !string.IsNullOrEmpty(o.ArrivalEventInstanceID))
-                .ToDictionary(o => o.TypeID, StringComparer.Ordinal);
-            if (arrivals.Count == 0)
-                return new EncyclopediaCatalog(mergedEntries);
+            return new EncyclopediaCatalog(mergedEntries);
+        }
 
-            foreach (EncyclopediaEntry entry in mergedEntries)
-                if (entry.TypeID != null && arrivals.TryGetValue(entry.TypeID, out Officer officer))
-                    entry.VisibleFactionInstanceID = officer.OwnerInstanceID;
-
-            return new EncyclopediaCatalog(
-                mergedEntries,
-                arrivals.ToDictionary(
-                    pair => pair.Key,
-                    pair => pair.Value.ArrivalEventInstanceID,
-                    StringComparer.Ordinal
-                ),
-                eventRuntime
+        /// <summary>
+        /// Adds personnel that joined this campaign without a matching static catalog entry.
+        /// </summary>
+        /// <param name="catalog">The pack's encyclopedia entries.</param>
+        /// <param name="officers">The officers registered in the current campaign, including inactive officers.</param>
+        /// <param name="defaultBackground">Resolves the faction artwork for a new entry.</param>
+        /// <returns>The catalog visible after these officers joined.</returns>
+        internal static EncyclopediaCatalog IncludeCampaignOfficers(
+            EncyclopediaCatalog catalog,
+            IEnumerable<Officer> officers,
+            Func<BaseGameEntity, string, string> defaultBackground
+        )
+        {
+            HashSet<string> known = new(
+                catalog.Select(entry => entry.TypeID),
+                StringComparer.Ordinal
             );
+            List<EncyclopediaEntry> extra = new();
+            foreach (Officer officer in officers)
+            {
+                if (string.IsNullOrWhiteSpace(officer.TypeID) || !known.Add(officer.TypeID))
+                    continue;
+                EncyclopediaEntry entry = CreateEntry(
+                    officer,
+                    EncyclopediaEntryCategory.Personnel,
+                    defaultBackground
+                );
+                if (entry == null)
+                    continue;
+                entry.VisibleFactionInstanceID = officer.OwnerInstanceID;
+                extra.Add(entry);
+            }
+            return extra.Count == 0 ? catalog : new EncyclopediaCatalog(catalog.Concat(extra));
         }
 
         /// <summary>

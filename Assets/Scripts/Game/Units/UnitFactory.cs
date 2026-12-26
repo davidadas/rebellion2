@@ -11,7 +11,6 @@ namespace Rebellion.Game.Units
     public sealed class UnitFactory
     {
         private readonly Dictionary<string, ISceneNode> _templates;
-        private readonly Dictionary<string, Officer> _arrivals;
 
         /// <summary>
         /// Builds a unit-template lookup from every repeatable unit category.
@@ -21,44 +20,18 @@ namespace Rebellion.Game.Units
         /// <param name="starfighters">The starfighters.</param>
         /// <param name="regiments">The regiments.</param>
         /// <param name="specialForces">The special forces.</param>
-        /// <param name="officers">Officer definitions available for scripted arrivals.</param>
         public UnitFactory(
             IEnumerable<Building> buildings,
             IEnumerable<CapitalShip> capitalShips,
             IEnumerable<Starfighter> starfighters,
             IEnumerable<Regiment> regiments,
-            IEnumerable<SpecialForces> specialForces,
-            IEnumerable<Officer> officers = null
+            IEnumerable<SpecialForces> specialForces
         )
         {
-            _arrivals = (officers ?? Enumerable.Empty<Officer>())
-                .Where(o => !string.IsNullOrEmpty(o.ArrivalEventInstanceID))
-                .ToDictionary(o => o.InstanceID, StringComparer.Ordinal);
             _templates = Combine(buildings, capitalShips, starfighters, regiments, specialForces)
                 .Where(template => !string.IsNullOrWhiteSpace(template.TypeID))
                 .GroupBy(template => template.TypeID, StringComparer.Ordinal)
                 .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
-        }
-
-        /// <summary>
-        /// Copies a unique officer definition for its designated arrival event.
-        /// </summary>
-        /// <param name="instanceID">Officer to introduce.</param>
-        /// <param name="eventID">Activating event.</param>
-        /// <returns>A detached officer with the authored identity and allegiance.</returns>
-        public Officer CreateArrivingOfficer(string instanceID, string eventID)
-        {
-            if (
-                !_arrivals.TryGetValue(instanceID, out Officer template)
-                || template.ArrivalEventInstanceID != eventID
-                || template.IsRecruitable
-                || string.IsNullOrEmpty(template.OwnerInstanceID)
-            )
-                throw new InvalidOperationException(
-                    $"Officer '{instanceID}' cannot join through event '{eventID}'."
-                );
-
-            return (Officer)template.CreateCopy();
         }
 
         /// <summary>

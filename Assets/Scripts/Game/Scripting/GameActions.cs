@@ -798,8 +798,7 @@ namespace Rebellion.Game.Scripting
     [PersistableObject(Name = "AddOfficer")]
     public sealed class AddOfficerAction : GameAction
     {
-        [PersistableAttribute]
-        public string OfficerInstanceID { get; set; }
+        public Officer Officer { get; set; }
 
         [PersistableAttribute]
         public string PlanetInstanceID { get; set; }

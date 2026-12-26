@@ -480,9 +480,13 @@ Compares an officer's effective Force rank against a named rank.
 
 ### HasStarfighterTypes
 
-Passes when the faction identified by `OwnerFactionInstanceID` has at least one completed
-squadron of every listed type at `PlanetInstanceID`. Fighters aboard carriers at the planet
-count. Fighters in transit do not.
+Passes when the selected faction has at least one completed squadron of each requested type at the selected planet. Squadrons aboard stationary carriers count. Squadrons in transit do not.
+
+**Required options**
+
+- `PlanetInstanceID` **[Required]:** The `InstanceID` of the planet to evaluate.
+- `OwnerFactionInstanceID` **[Required]:** The `InstanceID` of the faction that owns the squadrons.
+- `TypeIDs` **[Required]:** One or more `TypeID` elements identifying the required starfighter types.
 
 ```xml
 <Conditionals>

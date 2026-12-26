@@ -1,11 +1,15 @@
 using System;
 using System.IO;
+using System.Linq;
 using NUnit.Framework;
 using Rebellion.Game;
 using Rebellion.Game.Encyclopedia;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
+using Rebellion.Game.Scripting;
 using Rebellion.Game.Units;
+using Rebellion.Gameplay.Scripting;
+using Rebellion.Util.Serialization;
 using UnityEngine;
 
 namespace Rebellion.Tests.UI.Runtime
@@ -124,6 +128,75 @@ namespace Rebellion.Tests.UI.Runtime
             _assets?.Dispose();
             if (Directory.Exists(_directory))
                 Directory.Delete(_directory, true);
+        }
+
+        [Test]
+        public void ReplaceGame_BranchingArrival_ShowsOnlyTheOfficerWhoJoinedInThatSave()
+        {
+            PlanetSector sector = new() { InstanceID = "sector" };
+            Planet planet = new() { InstanceID = "planet", OwnerInstanceID = _playerFactionId };
+            _game.AttachNode(sector, _game.Galaxy);
+            _game.AttachNode(planet, sector);
+            RandomOutcome Outcome(string id) =>
+                new()
+                {
+                    Actions =
+                    {
+                        new AddOfficerAction
+                        {
+                            PlanetInstanceID = planet.InstanceID,
+                            Officer = new Officer
+                            {
+                                InstanceID = id,
+                                TypeID = id,
+                                OwnerInstanceID = _playerFactionId,
+                                DisplayName = id,
+                                EncyclopediaDescription = "An officer.",
+                            },
+                        },
+                    },
+                };
+
+            RollOutcomeAction roll = new() { Outcomes = { Outcome("east"), Outcome("west") } };
+            Assert.That(_context.EncyclopediaCatalog.Count, Is.Zero);
+            new GameActionCommands(_game, _game.Random).Execute(new[] { roll }, null);
+            string joined = _game.RegisteredOfficers.Single().InstanceID;
+            string absent = joined == "east" ? "west" : "east";
+            Assert.That(
+                _context.EncyclopediaCatalog.FindEntry(joined, _playerFactionId),
+                Is.Not.Null
+            );
+            Assert.That(_context.EncyclopediaCatalog.FindEntry(absent, _playerFactionId), Is.Null);
+            Assert.That(_context.EncyclopediaCatalog.FindEntry(joined, "other"), Is.Null);
+
+            string save = SerializationHelper.Serialize(_game);
+            _context.ReplaceGame(CreateGame(_playerFactionId));
+            Assert.That(_context.EncyclopediaCatalog.FindEntry(joined, _playerFactionId), Is.Null);
+            Assert.That(_context.EncyclopediaCatalog.GetRows(null, _playerFactionId), Is.Empty);
+
+            GameRoot restored = SerializationHelper.Deserialize<GameRoot>(save);
+            restored.SetConfig(TestConfig.Create());
+            restored.RebuildSceneState();
+            _context.ReplaceGame(restored);
+            Assert.That(
+                _context.EncyclopediaCatalog.FindEntry(joined, _playerFactionId),
+                Is.Not.Null
+            );
+            Assert.That(
+                _context.EncyclopediaCatalog.GetRows(null, _playerFactionId).Single().TypeID,
+                Is.EqualTo(joined)
+            );
+        }
+
+        [Test]
+        public void EncyclopediaCatalog_OfficerWithoutTypeOrEntry_SkipsOfficer()
+        {
+            Planet planet = new() { InstanceID = "planet", OwnerInstanceID = _playerFactionId };
+            _game.AttachNode(
+                new Officer { InstanceID = "pilot", OwnerInstanceID = _playerFactionId },
+                planet
+            );
+            Assert.That(_context.EncyclopediaCatalog.Count, Is.Zero);
         }
 
         [Test]

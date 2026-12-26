@@ -662,15 +662,6 @@ namespace Rebellion.Tests.Generation
         }
 
         [Test]
-        public void Build_EventOfficer_ExcludesOfficerFromInitialRoster()
-        {
-            Assert.IsNull(_game.GetSceneNodeByInstanceID<Officer>("scripted-officer", true));
-            Assert.IsFalse(
-                _game.GetUnrecruitedOfficers().Any(o => o.InstanceID == "scripted-officer")
-            );
-        }
-
-        [Test]
         public void Build_ValidConfig_DeploysOfficers()
         {
             List<Officer> officers = new List<Officer>();
@@ -1107,7 +1098,7 @@ namespace Rebellion.Tests.Generation
         /// <returns>A game-data catalog containing the replacement events.</returns>
         private GameDataCatalog CopyGameDataWithEvents(params GameEvent[] events)
         {
-            return CopyCatalog(_data, _data.PlanetSectors, _data.Officers, events);
+            return CopyCatalog(_data, _data.PlanetSectors, events);
         }
 
         /// <summary>
@@ -1188,17 +1179,6 @@ namespace Rebellion.Tests.Generation
                 source,
                 source.PlanetSectors.Append(rim).ToArray(),
                 source
-                    .Officers.Append(
-                        new Officer
-                        {
-                            InstanceID = "scripted-officer",
-                            TypeID = "scripted",
-                            OwnerInstanceID = "FNEMP1",
-                            ArrivalEventInstanceID = "arrival",
-                        }
-                    )
-                    .ToArray(),
-                source
                     .GameEvents.Concat(
                         new[]
                         {
@@ -1224,13 +1204,11 @@ namespace Rebellion.Tests.Generation
         /// </summary>
         /// <param name="source">The templates and rules shared by the new catalog.</param>
         /// <param name="sectors">The sectors to seed.</param>
-        /// <param name="officers">The officer definitions to install.</param>
         /// <param name="events">The events to install.</param>
         /// <returns>The configured catalog.</returns>
         private static GameDataCatalog CopyCatalog(
             GameDataCatalog source,
             PlanetSector[] sectors,
-            Officer[] officers,
             GameEvent[] events
         )
         {
@@ -1244,7 +1222,7 @@ namespace Rebellion.Tests.Generation
                 source.Starfighters,
                 source.Regiments,
                 source.SpecialForces,
-                officers,
+                source.Officers,
                 events,
                 source.MessageDefinitions,
                 source.EncyclopediaEntries,

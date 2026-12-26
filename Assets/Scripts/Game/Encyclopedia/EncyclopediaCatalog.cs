@@ -2,7 +2,6 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
-using Rebellion.Game.GameEvents;
 
 namespace Rebellion.Game.Encyclopedia
 {
@@ -11,34 +10,18 @@ namespace Rebellion.Game.Encyclopedia
     /// </summary>
     public sealed class EncyclopediaCatalog : IReadOnlyList<EncyclopediaEntry>
     {
-        private readonly IEnumerable<EncyclopediaEntry> _entries;
+        private readonly List<EncyclopediaEntry> _entries;
 
-        public int Count => _entries.Count();
+        public int Count => _entries.Count;
 
         /// <summary>
         /// Creates a catalog from encyclopedia entries.
         /// </summary>
         /// <param name="entries">The entries to include in the catalog.</param>
-        /// <param name="arrivalEvents">Officer type IDs mapped to the events that reveal them.</param>
-        /// <param name="eventRuntime">The campaign's persisted event history.</param>
-        public EncyclopediaCatalog(
-            IEnumerable<EncyclopediaEntry> entries,
-            IReadOnlyDictionary<string, string> arrivalEvents = null,
-            GameEventRuntimeState eventRuntime = null
-        )
+        public EncyclopediaCatalog(IEnumerable<EncyclopediaEntry> entries)
         {
             _entries =
                 entries?.Where(entry => entry != null).ToList() ?? new List<EncyclopediaEntry>();
-            if (arrivalEvents?.Count > 0)
-                _entries = _entries.Where(entry =>
-                    entry.TypeID == null
-                    || !arrivalEvents.TryGetValue(entry.TypeID, out string eventID)
-                    || (
-                        eventRuntime != null
-                        && eventRuntime.States.TryGetValue(eventID, out GameEventState state)
-                        && state.ActivationCount > 0
-                    )
-                );
         }
 
         /// <summary>
@@ -66,7 +49,7 @@ namespace Rebellion.Game.Encyclopedia
             return FindEntry(_entries, typeId, factionInstanceId);
         }
 
-        public EncyclopediaEntry this[int index] => _entries.ElementAt(index);
+        public EncyclopediaEntry this[int index] => _entries[index];
 
         /// <summary>
         /// Gets an enumerator over the catalog entries.
