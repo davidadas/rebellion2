@@ -99,6 +99,10 @@ namespace Rebellion.Util.Random
             }
         }
 
+        /// <summary>
+        /// Reads a buffered sample or draws and records the next sample during preparation.
+        /// </summary>
+        /// <returns>The next unscaled sample in the seeded sequence.</returns>
         private int NextRawSample()
         {
             if (_cursor == _samples.Count)

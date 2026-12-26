@@ -541,7 +541,7 @@ namespace Rebellion.Tests.Content
         }
 
         [Test]
-        public void AlternativeArrivals_ShareBindingButBothReceiveTraits()
+        public void Constructor_AlternativeArrivals_ShareBindingButBothReceiveTraits()
         {
             Officer template = new()
             {
@@ -809,6 +809,7 @@ namespace Rebellion.Tests.Content
         /// Creates a catalog with one officer nested in an event branch.
         /// </summary>
         /// <param name="officer">The officer to introduce.</param>
+        /// <param name="alternative">Optional second definition in the opposite branch.</param>
         /// <returns>The catalog with the command trait available.</returns>
         private static GameDataCatalog CreateArrivalCatalog(
             Officer officer,

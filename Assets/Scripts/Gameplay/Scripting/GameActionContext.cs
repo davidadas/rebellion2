@@ -59,8 +59,14 @@ namespace Rebellion.Gameplay.Scripting
                 (_preparationUndo ??= new Stack<Action>()).Push(undo);
         }
 
+        /// <summary>
+        /// Tracks nested action sequences sharing an arrival checkpoint.
+        /// </summary>
         internal void EnterSequence() => _sequenceDepth++;
 
+        /// <summary>
+        /// Releases the arrival checkpoint when the outermost sequence ends.
+        /// </summary>
         internal void ExitSequence()
         {
             if (--_sequenceDepth == 0)

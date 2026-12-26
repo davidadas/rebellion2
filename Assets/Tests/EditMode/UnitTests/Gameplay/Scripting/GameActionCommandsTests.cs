@@ -138,6 +138,12 @@ namespace Rebellion.Tests.Gameplay.Scripting
             }
         }
 
+        /// <summary>
+        /// Creates an arrival that rolls a starting diplomacy rating.
+        /// </summary>
+        /// <param name="id">The test officer's identity.</param>
+        /// <param name="planet">The destination ID, or null to use headquarters.</param>
+        /// <returns>The configured arrival action.</returns>
         private static AddOfficerAction Arrival(string id, string planet) =>
             new()
             {

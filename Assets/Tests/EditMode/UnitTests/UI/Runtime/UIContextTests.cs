@@ -131,7 +131,7 @@ namespace Rebellion.Tests.UI.Runtime
         }
 
         [Test]
-        public void AuthoredArrivalEntry_RemainsPrivateToReceivingFactionAfterTransferAndReload()
+        public void ReplaceGame_AuthoredArrivalEntry_RemainsPrivateToReceivingFactionAfterTransferAndReload()
         {
             Officer pilot = new()
             {

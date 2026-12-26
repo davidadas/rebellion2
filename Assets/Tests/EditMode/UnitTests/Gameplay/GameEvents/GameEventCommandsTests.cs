@@ -84,7 +84,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
         }
 
         [Test]
-        public void InvalidArrivalOwner_FailsValidationAndCannotConsumeActivationOrGrantReward()
+        public void ValidateEvents_InvalidArrivalOwner_RejectsEventWithoutActivationOrReward()
         {
             GameEvent arrival = new()
             {

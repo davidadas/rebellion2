@@ -140,6 +140,9 @@ public sealed class GameDataCatalog
     /// Alternative branches can place the same officer at different destinations.
     /// Reload and AI lookup must resolve both identities to one definition.
     /// </summary>
+    /// <param name="roster">Officers already defined outside scripted events.</param>
+    /// <param name="arrivals">Officer definitions from all event branches.</param>
+    /// <returns>One template per distinct scripted officer.</returns>
     private static Officer[] IndexArrivals(Officer[] roster, Officer[] arrivals)
     {
         Dictionary<string, Officer> byType = new(StringComparer.Ordinal);
@@ -169,6 +172,12 @@ public sealed class GameDataCatalog
         return byType.Values.ToArray();
     }
 
+    /// <summary>
+    /// Compares officer templates including authored settings omitted from saves.
+    /// </summary>
+    /// <param name="first">The previously indexed officer.</param>
+    /// <param name="second">The definition found in another branch.</param>
+    /// <returns>True when both definitions can share the same runtime binding.</returns>
     private static bool SameDefinition(Officer first, Officer second)
     {
         // Starting variances, known Jedi status and AI behavior are omitted from saves.
