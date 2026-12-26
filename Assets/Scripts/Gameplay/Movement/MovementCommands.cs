@@ -2283,11 +2283,11 @@ namespace Rebellion.Gameplay
         /// <param name="destinationPlanet">The destination planet.</param>
         /// <param name="results">The results generated this tick.</param>
         /// <param name="arrivedFleet">The fleet whose presence is established by the arrival.</param>
-        private void CheckArrival(
+        internal void CheckArrival(
             IMovable movable,
             ContainerNode destination,
             Planet destinationPlanet,
-            List<GameResult> results,
+            ICollection<GameResult> results,
             Fleet arrivedFleet
         )
         {
@@ -2605,7 +2605,7 @@ namespace Rebellion.Gameplay
         private void RejectArrivalAtChangedOwner(
             IMovable movable,
             Planet destinationPlanet,
-            List<GameResult> results
+            ICollection<GameResult> results
         )
         {
             if (movable is not Building building)

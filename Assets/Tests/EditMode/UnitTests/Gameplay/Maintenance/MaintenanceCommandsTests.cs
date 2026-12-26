@@ -1168,33 +1168,71 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsNull(game.GetSceneNodeByInstanceID<Starfighter>(fighter.InstanceID));
         }
 
-        [Test]
-        public void ProcessTick_CarrierScrappedAsFighterArrives_DivertsFighterToFriendlyPlanet()
+        [TestCase(false, false, ManufacturingStatus.Complete)]
+        [TestCase(false, true, ManufacturingStatus.Delivering)]
+        [TestCase(true, false, ManufacturingStatus.Delivering)]
+        [TestCase(true, true, ManufacturingStatus.Complete)]
+        public void ProcessTick_CarrierScrappedAsReinforcementArrives_CompletesLocalDiversionImmediately(
+            bool regiment,
+            bool hasSpareCarrier,
+            ManufacturingStatus status
+        )
         {
             var scene = BuildCarrierScrapScene();
             scene.carrier.StarfighterCapacity = 1;
+            scene.carrier.RegimentCapacity = 1;
             scene.carrier.IsAutoscrapRequested = true;
-            scene.carrier.GetParentOfType<Fleet>().Movement = TestMovement.Create(transitTicks: 1);
-            var fighter = EntityFactory.CreateStarfighter("inbound", scene.owner.InstanceID);
-            fighter.Hyperdrive = 100;
-            fighter.ManufacturingStatus = ManufacturingStatus.Complete;
-            fighter.Movement = TestMovement.Create(
+            Fleet fleet = scene.carrier.GetParentOfType<Fleet>();
+            fleet.Movement = TestMovement.Create(transitTicks: 1);
+            ContainerNode destination = scene.origin;
+            if (hasSpareCarrier)
+            {
+                var spare = new CapitalShip
+                {
+                    InstanceID = "spare",
+                    OwnerInstanceID = scene.owner.InstanceID,
+                    ManufacturingStatus = ManufacturingStatus.Complete,
+                    CurrentHullStrength = 100,
+                    StarfighterCapacity = 1,
+                    RegimentCapacity = 1,
+                };
+                scene.game.AttachNode(spare, fleet);
+                destination = spare;
+            }
+
+            IManufacturable unit = regiment
+                ? EntityFactory.CreateRegiment("inbound", scene.owner.InstanceID)
+                : EntityFactory.CreateStarfighter("inbound", scene.owner.InstanceID);
+            unit.ManufacturingStatus = status;
+            unit.Movement = TestMovement.Create(
                 transitTicks: 1,
                 previousLocationInstanceID: scene.nearestDestination.InstanceID,
                 destinationPlanetInstanceID: scene.origin.InstanceID
             );
-            scene.game.AttachNode(fighter, scene.carrier);
+            scene.game.AttachNode(unit, scene.carrier);
             using GameSession session = new(scene.game, TestGameData.Create(scene.game.Config));
             var movement = new MovementTickProcessor(session.GetService<MovementCommands>());
 
             scene.game.CurrentTick++;
-            session.Results.Publish(movement.ProcessTick(scene.game));
+            var results = session.Results.Publish(movement.ProcessTick(scene.game));
 
             Assert.AreSame(
-                fighter,
-                scene.game.GetSceneNodeByInstanceID<Starfighter>(fighter.InstanceID)
+                unit,
+                scene.game.GetSceneNodeByInstanceID<IManufacturable>(unit.InstanceID)
             );
-            Assert.AreSame(scene.origin, fighter.GetParent());
+            Assert.AreSame(destination, unit.GetParent());
+            Assert.IsNull(unit.Movement);
+            Assert.AreEqual(ManufacturingStatus.Complete, unit.ManufacturingStatus);
+            Assert.AreEqual(
+                1,
+                results.OfType<UnitArrivedResult>().Count(result => result.Unit == unit)
+            );
+            Assert.AreEqual(
+                status == ManufacturingStatus.Delivering ? 1 : 0,
+                results
+                    .OfType<GameObjectDeployedResult>()
+                    .Count(result => result.GameObject == unit)
+            );
         }
 
         [Test]

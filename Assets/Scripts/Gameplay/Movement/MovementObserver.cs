@@ -638,11 +638,16 @@ namespace Rebellion.Gameplay
                 return;
             }
 
-            if (
-                !remainsWithFleet
-                && MovementQueries.RequireDestinationPlanet(destination) != origin
-            )
-                _commands.StartTransit(occupant, origin, destination, results);
+            if (MovementQueries.RequireDestinationPlanet(destination) != origin)
+            {
+                if (!remainsWithFleet)
+                    _commands.StartTransit(occupant, origin, destination, results);
+                return;
+            }
+
+            // Carrier removal can interrupt the arrival batch after the last travel tick.
+            if (occupant is Starfighter or Regiment && occupant.Movement?.IsComplete() == true)
+                _commands.CheckArrival(occupant, destination, origin, results, arrivedFleet: null);
         }
 
         /// <summary>
