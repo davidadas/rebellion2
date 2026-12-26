@@ -144,6 +144,7 @@ namespace Rebellion.Gameplay.Scripting
         {
             if (context.RetryRequested)
                 return new List<GameResult>();
+            context.CommitEffects();
             if (context.OfficerReservation is EventOfficerReservation reservation)
                 _game.EventRuntime.ReserveOfficers(
                     context.Evaluation.SourceEventInstanceID,

@@ -40,6 +40,41 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(recordName.text, Is.EqualTo(firstOfficer.Name));
         }
 
+        [Test]
+        public void RenderProject_RegularOfficer_ShowsRecruitmentControls()
+        {
+            string[] labels = view.GetComponentsInChildren<TMP_Text>()
+                .Select(label => label.text)
+                .ToArray();
+            Assert.That(labels, Does.Contain("Recruitable"));
+            Assert.That(labels, Does.Contain("Recruitable by"));
+        }
+
+        [Test]
+        public void RenderProject_EventOfficer_HidesRecruitmentControls()
+        {
+            SelectEventOfficer();
+
+            string[] labels = view.GetComponentsInChildren<TMP_Text>()
+                .Select(label => label.text)
+                .ToArray();
+            Assert.That(labels, Does.Not.Contain("Recruitable"));
+            Assert.That(labels, Does.Not.Contain("Recruitable by"));
+            Assert.That(labels, Does.Contain("Roster order"));
+        }
+
+        [Test]
+        public void RenderProject_EventOfficer_RetainsSelectionAfterRefresh()
+        {
+            SelectEventOfficer();
+
+            view.RenderProject(project, assets);
+
+            TMP_Text title = view.GetComponentsInChildren<TMP_Text>()
+                .Single(label => label.name == "RecordName");
+            Assert.That(title.text, Is.EqualTo("Field agent"));
+        }
+
         [TestCase("publishing", "PublishingStatus")]
         [TestCase("connection", "ConnectionStatus")]
         [TestCase("creation", "Error")]
@@ -2755,6 +2790,22 @@ namespace Rebellion.Tests.ContentEditor.UI
                 RenderTexture.active = previous;
                 UnityEngine.Object.DestroyImmediate(texture);
             }
+        }
+
+        /// <summary>
+        /// Opens an officer defined inside the fixture's first event.
+        /// </summary>
+        private void SelectEventOfficer()
+        {
+            ContentPackEditorCatalog events = project
+                .GetCatalogs()
+                .First(catalog => catalog.CanAddEvent);
+            XElement action = XElement.Parse(
+                "<AddOfficer><Officer><TypeID>TEST_AGENT</TypeID><InstanceID>AGENT</InstanceID><RosterOrder>31</RosterOrder><DisplayName>Field agent</DisplayName><OwnerInstanceID>FNALL1</OwnerInstanceID></Officer></AddOfficer>"
+            );
+            events.Records.First().Element.Element("Actions").Add(action);
+            view.RenderProject(project, assets);
+            SelectRecord(new ContentPackEditorRecord(events, action.Element("Officer")));
         }
     }
 }

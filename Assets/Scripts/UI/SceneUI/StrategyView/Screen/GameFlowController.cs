@@ -461,7 +461,8 @@ public sealed class GameFlowController : MonoBehaviour
             gameData.Regiments,
             gameData.SpecialForces,
             gameData.Officers,
-            (entity, owner) => themeLibrary?.GetEncyclopediaArtworkBackground(entity, owner)
+            (entity, owner) => themeLibrary?.GetEncyclopediaArtworkBackground(entity, owner),
+            gameData.ArrivalOfficers
         );
         ContentAssets contentAssets = bootstrap.GetContentAssets();
         uiContext = new UIContext(

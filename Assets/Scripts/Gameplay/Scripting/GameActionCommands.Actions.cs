@@ -36,6 +36,7 @@ namespace Rebellion.Gameplay.Scripting
                     or RevealToFactionAction
                     or SendMessageAction
                     or PlayVideoAction
+                    or AddOfficerAction
                     or CreateOffMapLocationAction
                     or SendUnitsAction
                     or EscortCaptivesAction
@@ -124,6 +125,9 @@ namespace Rebellion.Gameplay.Scripting
                     Execute(definition, context);
                     break;
                 case ChangeOwnerAction definition:
+                    Execute(definition, context);
+                    break;
+                case AddOfficerAction definition:
                     Execute(definition, context);
                     break;
                 case PlaceUnitsAction definition:
@@ -1261,6 +1265,8 @@ namespace Rebellion.Gameplay.Scripting
                     ForceUserDiscoveredPaths = action.ForceUserDiscovered,
                     TraitorDiscoveredPaths = action.TraitorDiscovered,
                     RescueAttemptPaths = action.RescueAttempt,
+                    RescueOrderPaths = action.RescueOrder,
+                    ForceDiscoveryReportPaths = action.ForceDiscoveryReport,
                 }
             );
             return;
@@ -2138,6 +2144,57 @@ namespace Rebellion.Gameplay.Scripting
             foreach (var mission in departedMissions)
                 _missionResolver.ReconcileMissionDeparture(mission.Key, mission.ToList(), results);
             context.Record(results);
+        }
+
+        /// <summary>
+        /// Places the officer before subsequent messages resolve their subject. If headquarters
+        /// is moving, use an owned colony so the officer never enters hostile territory.
+        /// </summary>
+        /// <param name="action">The officer and optional fixed arrival planet.</param>
+        /// <param name="context">The originating event and its game state.</param>
+        private void Execute(AddOfficerAction action, GameActionContext context)
+        {
+            GameRoot game = context.Game;
+            Officer template = action.Officer;
+            if (
+                game.GetSceneNodeByInstanceID<ISceneNode>(template.InstanceID, true) != null
+                || game.GetUnrecruitedOfficers()
+                    .Any(candidate => candidate.InstanceID == template.InstanceID)
+            )
+            {
+                context.StopAfterRejectedTransfer(arrivalRejected: true);
+                return;
+            }
+
+            Officer officer = (Officer)template.CreateCopy();
+
+            Faction faction = game.GetFactions()
+                .FirstOrDefault(f => f.InstanceID == officer.OwnerInstanceID);
+            if (faction == null)
+            {
+                context.StopAfterRejectedTransfer(arrivalRejected: true);
+                return;
+            }
+            bool useHeadquarters = string.IsNullOrEmpty(action.PlanetInstanceID);
+            Planet planet = game.GetSceneNodeByInstanceID<Planet>(
+                useHeadquarters ? faction.HQInstanceID : action.PlanetInstanceID
+            );
+            if (useHeadquarters && planet?.GetOwnerInstanceID() != officer.OwnerInstanceID)
+                planet = faction
+                    .GetOwnedColonizedPlanets()
+                    .OrderBy(candidate => candidate.InstanceID, StringComparer.Ordinal)
+                    .FirstOrDefault();
+            if (planet?.GetOwnerInstanceID() != officer.OwnerInstanceID)
+            {
+                context.StopAfterRejectedTransfer(arrivalRejected: true);
+                return;
+            }
+
+            context.BeginArrival();
+            officer.RollStartingAttributes(context.Random);
+            officer.ArrivalFactionInstanceID = officer.OwnerInstanceID;
+            game.AttachNode(officer, planet);
+            context.TrackPreparation(() => game.DetachNode(officer));
         }
 
         /// <summary>

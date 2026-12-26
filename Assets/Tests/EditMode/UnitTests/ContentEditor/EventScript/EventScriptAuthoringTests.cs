@@ -28,6 +28,51 @@ namespace Rebellion.Tests.ContentEditor.EventScript
         }
 
         [Test]
+        public void Add_OfficerSettings_PreservesTheAuthoredValues()
+        {
+            EventScriptAuthoring draft = MakeDraft(
+                "<Schedule><At Tick='10'/></Schedule><Actions/>"
+            );
+            XElement arrival = Add(draft, draft.Event, "Actions", "AddOfficer");
+            arrival.ReplaceNodes(
+                XElement.Parse(
+                    "<Officer><TypeID>OF1</TypeID><InstanceID>agent</InstanceID>"
+                        + "<DisplayName>Agent</DisplayName><OwnerInstanceID>empire</OwnerInstanceID>"
+                        + "<Traits><TraitID>command</TraitID></Traits><LeadershipVariance>7</LeadershipVariance>"
+                        + "<InTransitSmallImagePath>small</InTransitSmallImagePath>"
+                        + "<EncyclopediaStats><EncyclopediaEntryStat><Label>Role</Label><Value>Scout</Value></EncyclopediaEntryStat></EncyclopediaStats>"
+                        + "<AIBehavior Type='HoldPosition'><Conditionals><IsOwned PlanetInstanceID='home' FactionInstanceID='empire'/></Conditionals></AIBehavior>"
+                        + "<ForceDiscoveryConditionals><HasEventActivated EventInstanceID='prior'/></ForceDiscoveryConditionals></Officer>"
+                )
+            );
+            var officer = ((AddOfficerAction)Deserialize(draft).Actions.Single()).Officer;
+            Assert.That(officer.Traits.Single(), Is.EqualTo("command"));
+            Assert.That(officer.LeadershipVariance, Is.EqualTo(7));
+            Assert.That(officer.InTransitSmallImagePath, Is.EqualTo("small"));
+            Assert.That(officer.EncyclopediaStats.Single().Value, Is.EqualTo("Scout"));
+            Assert.That(officer.AIBehavior.Conditionals, Has.Count.EqualTo(1));
+            Assert.That(officer.ForceDiscoveryConditionals, Has.Count.EqualTo(1));
+        }
+
+        [Test]
+        public void Add_OfficerWithVoice_PreservesNestedDefinition()
+        {
+            EventScriptAuthoring draft = MakeDraft(
+                "<Schedule><At Tick='10'/></Schedule><Actions/>"
+            );
+            XElement arrival = Add(draft, draft.Event, "Actions", "AddOfficer");
+            arrival.ReplaceNodes(
+                XElement.Parse(
+                    "<Officer><TypeID>OF1</TypeID><InstanceID>agent</InstanceID>"
+                        + "<DisplayName>Agent</DisplayName><OwnerInstanceID>empire</OwnerInstanceID>"
+                        + "<VoiceSet><Order><Path>accept</Path></Order></VoiceSet></Officer>"
+                )
+            );
+            AddOfficerAction action = (AddOfficerAction)Deserialize(draft).Actions.Single();
+            Assert.That(action.Officer.VoiceSet.OrderPaths.Single(), Is.EqualTo("accept"));
+        }
+
+        [Test]
         public void Add_IfBranchesAuthoredInReverseOrder_WritesTheRequiredSchemaOrder()
         {
             EventScriptAuthoring draft = MakeDraft(

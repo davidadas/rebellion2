@@ -9,8 +9,10 @@ using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.GameEvents;
 using Rebellion.Game.Messages;
+using Rebellion.Game.Scripting;
 using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
+using Rebellion.Util.Serialization;
 
 /// <summary>
 /// Provides the typed game data composed from the selected content pack and scenario.
@@ -38,6 +40,13 @@ public sealed class GameDataCatalog
     public SpecialForces[] SpecialForces { get; }
 
     public Officer[] Officers { get; }
+
+    /// <summary>
+    /// Includes event definitions for binding template-owned settings. Only Officers seeds the roster.
+    /// </summary>
+    internal IReadOnlyList<Officer> OfficerDefinitions { get; }
+
+    internal IReadOnlyList<Officer> ArrivalOfficers { get; }
 
     public OfficerTraitDefinition[] OfficerTraits { get; }
 
@@ -106,11 +115,18 @@ public sealed class GameDataCatalog
         Regiments = regiments ?? throw new ArgumentNullException(nameof(regiments));
         SpecialForces = specialForces ?? throw new ArgumentNullException(nameof(specialForces));
         Officers = officers ?? throw new ArgumentNullException(nameof(officers));
-        OfficerTraits = officerTraits ?? Array.Empty<OfficerTraitDefinition>();
-        _officerTraitsByID = ValidateOfficerTraits(OfficerTraits, Officers);
-        foreach (Officer officer in Officers)
-            officer.BindTraitDefinitions(_officerTraitsByID);
         GameEvents = gameEvents ?? throw new ArgumentNullException(nameof(gameEvents));
+        Officer[] arrivals = GameEvents
+            .SelectMany(definition => GameAction.EnumerateDefinitions(definition.Actions))
+            .OfType<AddOfficerAction>()
+            .Select(arrival => arrival.Officer)
+            .ToArray();
+        ArrivalOfficers = IndexArrivals(Officers, arrivals);
+        OfficerDefinitions = Officers.Concat(ArrivalOfficers).ToArray();
+        OfficerTraits = officerTraits ?? Array.Empty<OfficerTraitDefinition>();
+        _officerTraitsByID = ValidateOfficerTraits(OfficerTraits, OfficerDefinitions);
+        foreach (Officer officer in Officers.Concat(arrivals))
+            officer.BindTraitDefinitions(_officerTraitsByID);
         MessageDefinitions =
             messageDefinitions ?? throw new ArgumentNullException(nameof(messageDefinitions));
         EncyclopediaEntries =
@@ -118,6 +134,73 @@ public sealed class GameDataCatalog
         FactionThemes = factionThemes ?? throw new ArgumentNullException(nameof(factionThemes));
         CombatAudioThemes = combatAudioThemes ?? FactionThemes;
         ValidateSpaceCombatContent();
+    }
+
+    /// <summary>
+    /// Alternative branches can place the same officer at different destinations.
+    /// Reload and AI lookup must resolve both identities to one definition.
+    /// </summary>
+    /// <param name="roster">Officers already defined outside scripted events.</param>
+    /// <param name="arrivals">Officer definitions from all event branches.</param>
+    /// <returns>One template per distinct scripted officer.</returns>
+    private static Officer[] IndexArrivals(Officer[] roster, Officer[] arrivals)
+    {
+        Dictionary<string, Officer> byType = new(StringComparer.Ordinal);
+        HashSet<string> instances = new(roster.Select(o => o?.InstanceID), StringComparer.Ordinal);
+        HashSet<string> types = new(roster.Select(o => o?.TypeID), StringComparer.Ordinal);
+        foreach (Officer officer in arrivals)
+        {
+            if (
+                officer == null
+                || string.IsNullOrWhiteSpace(officer.TypeID)
+                || string.IsNullOrWhiteSpace(officer.InstanceID)
+            )
+                throw new InvalidDataException(
+                    $"AddOfficer '{officer?.InstanceID}' requires InstanceID and TypeID."
+                );
+            if (
+                byType.TryGetValue(officer.TypeID, out Officer prior)
+                && SameDefinition(prior, officer)
+            )
+                continue;
+            if (!instances.Add(officer.InstanceID) || !types.Add(officer.TypeID))
+                throw new InvalidDataException(
+                    $"Conflicting AddOfficer definition for '{officer.InstanceID}' (TypeID '{officer.TypeID}')."
+                );
+            byType.Add(officer.TypeID, officer);
+        }
+        return byType.Values.ToArray();
+    }
+
+    /// <summary>
+    /// Compares officer templates including authored settings omitted from saves.
+    /// </summary>
+    /// <param name="first">The previously indexed officer.</param>
+    /// <param name="second">The definition found in another branch.</param>
+    /// <returns>True when both definitions can share the same runtime binding.</returns>
+    private static bool SameDefinition(Officer first, Officer second)
+    {
+        // Starting variances, known Jedi status and AI behavior are omitted from saves.
+        static string Serialize(object value)
+        {
+            if (value == null)
+                return null;
+            using StringWriter writer = new();
+            new GameSerializer(value.GetType()).Serialize(writer, value);
+            return writer.ToString();
+        }
+        return first.InstanceID == second.InstanceID
+            && first.IsKnownJedi == second.IsKnownJedi
+            && first.DiplomacyVariance == second.DiplomacyVariance
+            && first.EspionageVariance == second.EspionageVariance
+            && first.CombatVariance == second.CombatVariance
+            && first.LeadershipVariance == second.LeadershipVariance
+            && first.LoyaltyVariance == second.LoyaltyVariance
+            && first.ShipResearchVariance == second.ShipResearchVariance
+            && first.TroopResearchVariance == second.TroopResearchVariance
+            && first.FacilityResearchVariance == second.FacilityResearchVariance
+            && Serialize(first.AIBehavior) == Serialize(second.AIBehavior)
+            && Serialize(first) == Serialize(second);
     }
 
     /// <summary>
@@ -578,7 +661,7 @@ public sealed class GameDataCatalog
     internal void BindOfficerDefinitions(IEnumerable<Officer> officers)
     {
         Dictionary<string, Officer> templatesByTypeID = new(StringComparer.Ordinal);
-        foreach (Officer template in Officers)
+        foreach (Officer template in OfficerDefinitions)
             if (!string.IsNullOrEmpty(template.TypeID))
                 templatesByTypeID.Add(template.TypeID, template);
 
@@ -609,6 +692,9 @@ public sealed class GameDataCatalog
                 && templatesByTypeID.TryGetValue(officer.TypeID, out Officer template)
             )
             {
+                // Older saves predate the receiving faction field.
+                if (officer.ArrivalFactionInstanceID == null && ArrivalOfficers.Contains(template))
+                    officer.ArrivalFactionInstanceID = template.OwnerInstanceID;
                 officer.BindLoyaltyProtection(template.CanBetray);
                 officer.RosterOrder = template.RosterOrder;
                 officer.JediProbability = template.JediProbability;

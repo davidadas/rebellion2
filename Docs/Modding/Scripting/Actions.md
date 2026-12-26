@@ -301,7 +301,7 @@ Delivers a strategy message to a faction identified directly or through a bindin
 - `BackgroundImage` **[Optional]:** The message background, supplied by exactly one `Key`, `Path`, or string-valued `Binding`.
 - `OverlayImage` **[Optional]:** The `Path` to an explicit message overlay; takes precedence over the image selected by `ShowSubjectImage`.
 - `BackgroundAudio` **[Optional]:** The message background audio, supplied by exactly one `Path` or string-valued `Binding`.
-- `OfficerVoice` **[Optional]:** Explicit `Path` or `Preset`; presets are `Order`, `PersonnelArrived`, `MissionSuccess`, `MissionFailure`, `MissionAbort`, `Released`, `Recovered`, `EnemyDetected`, `ForceGrowth`, `ForceUserDiscovered`, `TraitorDiscovered`, and `RescueAttempt`, and require an officer subject.
+- `OfficerVoice` **[Optional]:** Explicit `Path` or `Preset`; presets are `Order`, `PersonnelArrived`, `MissionSuccess`, `MissionFailure`, `MissionAbort`, `Released`, `Recovered`, `EnemyDetected`, `ForceGrowth`, `ForceUserDiscovered`, `TraitorDiscovered`, `RescueAttempt`, `RescueOrder`, and `ForceDiscoveryReport`, and require an officer subject.
 - `AdvisorNotification` **[Optional]:** Optional `LifetimeTicks`, `Droid`, and `Protocol` settings plus a `Preset` of `None`, `PositivePopularSupport`, `NegativePopularSupport`, `Manufacturing`, `Research`, `FleetArrived`, `UnitsArrived`, `CapitalShipRepaired`, `StarfighterRepaired`, `Maintenance`, `BlockadeInitiated`, `BlockadeDetected`, `FieldPersonnel`, `AgentReport`, `PlanetaryStatus`, `PrisonerEscaped`, `InterceptedCommunication`, `Bombardment`, `PlanetaryAssault`, `SubjectReport`, `SubjectCaptured`, or `SubjectReleased`.
 
 ```xml
@@ -472,6 +472,55 @@ locations. Only selected nodes change owner.
   </Units>
 </ChangeOwner>
 ```
+
+### AddOfficer
+
+Creates an officer on a planet owned by the receiving faction. Until the action runs, the
+officer is absent from the roster and encyclopedia. Event officers cannot be recruited.
+
+**Required options**
+
+- `Officer` **[Required]:** The officer definition, including these elements.
+  - `TypeID` identifies the officer's template and encyclopedia entry.
+  - `InstanceID` uniquely identifies the officer in the campaign.
+  - `OwnerInstanceID` identifies the faction the officer joins.
+  - `DisplayName` gives the officer's name.
+
+**Optional options**
+
+- `PlanetInstanceID` **[Optional]:** The planet where the officer joins. If omitted, the action uses faction headquarters or the first owned colony in ordinal `InstanceID` order if headquarters is unavailable.
+- Officer settings **[Optional]:** Within `Officer`, you can specify ranks, traits, ratings, research, loyalty, variance, Force settings, AI behavior, artwork, and encyclopedia details.
+- `VoiceSet` **[Optional]:** Voice lines within `Officer`, using the categories in [`SetOfficerVoiceSet`](#setofficervoiceset).
+
+```xml
+<AddOfficer PlanetInstanceID="NABOO">
+  <Officer>
+    <TypeID>AGENT_1</TypeID>
+    <InstanceID>FIELD_AGENT</InstanceID>
+    <OwnerInstanceID>FNALL1</OwnerInstanceID>
+    <DisplayName>Field agent</DisplayName>
+    <EncyclopediaDescription>A field operative.</EncyclopediaDescription>
+  </Officer>
+</AddOfficer>
+```
+
+If the officer already exists, the specified planet belongs to another faction, or
+the faction has no valid destination, the sequence stops before any later messages
+or rewards. If no irreversible action has run, the event undoes provisional arrivals
+and their random rolls without consuming an activation.
+
+For `Every` and `RandomInterval`, a rejected arrival starts the next interval.
+A one-shot schedule remains eligible for retry.
+
+Use `MaximumActivations="1"` to prevent a second attempt to add the same officer. Place
+`AddOfficer` before any [`SendMessage`](#sendmessage) that uses the officer as its subject.
+The officer's starting attributes are ready for subsequent actions in the same event.
+Alternative branches may place the same officer at different planets if their inline
+officer definitions are identical. The owner must be a faction in the campaign.
+
+Only the faction that received the officer can see the encyclopedia entry after the
+officer joins. This also applies to a separately authored personnel entry with the same
+`TypeID`. Discovery stays with that faction if the officer later changes sides.
 
 ### PlaceUnits
 
@@ -836,6 +885,8 @@ Updates the voice lines used to present an officer.
 - `ForceUserDiscovered` **[Optional]:** The paths to voice lines played when another Force user is discovered.
 - `TraitorDiscovered` **[Optional]:** The paths to voice lines played when a traitor is discovered.
 - `RescueAttempt` **[Optional]:** The paths to voice lines played during a rescue attempt.
+- `RescueOrder` **[Optional]:** The paths to voice lines played when the officer accepts a rescue mission. Defaults to `Order`.
+- `ForceDiscoveryReport` **[Optional]:** The paths to voice lines played when the officer reports discovering another officer's Force potential.
 
 ```xml
 <SetOfficerVoiceSet OfficerInstanceID="LUKE_SKYWALKER">
