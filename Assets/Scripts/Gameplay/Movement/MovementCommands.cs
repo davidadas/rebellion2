@@ -26,6 +26,7 @@ namespace Rebellion.Gameplay
         private readonly FogOfWarQueries _fogOfWarQueries;
         private readonly EvacuationLossResolver _evacuationLosses;
         private readonly FleetCommands _fleetSystem;
+        private readonly MaintenanceCommands _maintenance;
         private readonly PersonnelCommands _personnelCommands;
         private readonly MovementQueries _queries;
         private readonly IRandomNumberProvider _movementRandom;
@@ -59,6 +60,7 @@ namespace Rebellion.Gameplay
         /// <param name="jediCommands">The Force progression operations.</param>
         /// <param name="planetaryControlCommands">Changes ownership for facilities accepted by a new destination owner.</param>
         /// <param name="duelCommands">Resolves Force encounters and their triggered events.</param>
+        /// <param name="maintenance">Resolves pending maintenance losses at the end of travel.</param>
         public MovementCommands(
             GameRoot game,
             FogOfWarCommands fogOfWar,
@@ -70,7 +72,8 @@ namespace Rebellion.Gameplay
             BlockadeTransitionResolver blockadeTransitionResolver = null,
             JediCommands jediCommands = null,
             PlanetaryControlCommands planetaryControlCommands = null,
-            DuelCommands duelCommands = null
+            DuelCommands duelCommands = null,
+            MaintenanceCommands maintenance = null
         )
         {
             _game = game ?? throw new ArgumentNullException(nameof(game));
@@ -85,6 +88,14 @@ namespace Rebellion.Gameplay
                 personnelCommands ?? new PersonnelCommands(game, new PersonnelQueries(game));
             _blockadeTransitionResolver =
                 blockadeTransitionResolver ?? new BlockadeTransitionResolver(game);
+            _maintenance =
+                maintenance
+                ?? new MaintenanceCommands(
+                    game,
+                    _movementRandom,
+                    _blockadeTransitionResolver,
+                    fleetSystem
+                );
             _jediCommands = jediCommands ?? new JediCommands(game, _movementRandom);
             _duelCommands = duelCommands;
             _planetaryControlCommands =
@@ -1840,8 +1851,7 @@ namespace Rebellion.Gameplay
                 }
                 else
                     MoveNode(unit, resolvedDestination, results);
-                unit.Movement = null;
-                if (changed)
+                if (changed && FinishTransit(unit, results))
                     results.Add(
                         new UnitPlacedResult
                         {
@@ -1898,6 +1908,7 @@ namespace Rebellion.Gameplay
             {
                 waitingForTransport.RemoveAll(movable =>
                     movable.Movement?.IsComplete() != true
+                    || !_game.NodesByInstanceID.ContainsKey(movable.InstanceID)
                     || GetReceivingTransportMovement(movable, movable.GetParent()) != null
                 );
                 ResolveArrivals(waitingForTransport, results, arrivingFleets);
@@ -1919,7 +1930,12 @@ namespace Rebellion.Gameplay
             ResolvePersonnelArrivalGroups(arrivals, results);
             foreach (IMovable movable in arrivals)
             {
-                if (movable.Movement?.IsComplete() != true || movable.GetParent() == null)
+                // A carrier scrapped earlier in this batch takes its children out of the registry.
+                if (
+                    movable.Movement?.IsComplete() != true
+                    || movable.GetParent() == null
+                    || !_game.NodesByInstanceID.ContainsKey(movable.InstanceID)
+                )
                     continue;
 
                 if (movable.GetParent() is OffMapLocation offMapLocation)
@@ -2289,7 +2305,8 @@ namespace Rebellion.Gameplay
 
             if (destination is Mission)
             {
-                CompleteMissionParticipantArrival(movable);
+                if (!FinishTransit(movable, results))
+                    return;
                 AddArrivalResults(
                     movable,
                     destinationPlanet,
@@ -2310,6 +2327,9 @@ namespace Rebellion.Gameplay
             }
 
             if (TryRejectOverCapacityFacilityArrival(movable, destinationPlanet, results))
+                return;
+
+            if (!FinishTransit(movable, results))
                 return;
 
             try
@@ -2366,12 +2386,20 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Completes arrival into a mission node.
+        /// Resolves pending losses before the arrival can change orbital control or deploy units.
         /// </summary>
-        /// <param name="movable">The arriving unit.</param>
-        private void CompleteMissionParticipantArrival(IMovable movable)
+        /// <param name="unit">The unit finishing its own journey or being placed locally.</param>
+        /// <param name="results">Receives maintenance losses and location changes.</param>
+        /// <returns>True if the unit or fleet remains in play.</returns>
+        private bool FinishTransit(IMovable unit, ICollection<GameResult> results)
         {
-            movable.Movement = null;
+            if (
+                unit.GetParent() is not IMovable transport
+                || transport.GetTransitMovement() == null
+            )
+                _maintenance.CompletePendingAutoscraps(unit, results);
+            unit.Movement = null;
+            return unit.GetParent() != null;
         }
 
         /// <summary>
@@ -2615,7 +2643,6 @@ namespace Rebellion.Gameplay
         )
         {
             MoveNode(movable, destination, results);
-            movable.Movement = null;
             // A diverted regiment may have had no friendly base left when it was rerouted.
             ClaimUncolonizedDestinationFromRegiment(movable, destination, results);
             GameLogger.Log($"{movable.GetDisplayName()} arrived at {destination.GetDisplayName()}");
@@ -3506,7 +3533,8 @@ namespace Rebellion.Gameplay
             )
             {
                 bool endedTransit = unit.Movement != null;
-                unit.Movement = null;
+                if (!FinishTransit(unit, results))
+                    return true;
                 CompleteManufacturingDelivery(unit, results);
                 if (!string.IsNullOrWhiteSpace(sourceEventInstanceID))
                     AddArrivalResults(
@@ -3525,8 +3553,9 @@ namespace Rebellion.Gameplay
             if (destinationPlanet == departurePlanet && receivingMovement == null)
             {
                 MoveNode(unit, destination, results);
+                if (!FinishTransit(unit, results))
+                    return true;
                 ClaimUncolonizedDestinationFromRegiment(unit, destination, results);
-                unit.Movement = null;
                 CompleteManufacturingDelivery(unit, results);
                 AddPlanetGarrisonChangedResults(results, unit, originPlanet);
                 if (!string.IsNullOrWhiteSpace(sourceEventInstanceID))

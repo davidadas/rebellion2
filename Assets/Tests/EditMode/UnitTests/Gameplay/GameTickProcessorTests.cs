@@ -321,6 +321,56 @@ namespace Rebellion.Tests.Gameplay
             );
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ProcessTick_AttackerScrappedOnArrival_AllowsSimultaneousDeliveries(
+            bool movingFleet
+        )
+        {
+            var (planet, _, fleet, delivery) = CreateTransientBlockadeScenario();
+            fleet.Waypoints.Clear();
+            CapitalShip ship = fleet.GetChildren<CapitalShip>().Single();
+            if (!movingFleet)
+            {
+                ship.Movement = fleet.Movement;
+                fleet.Movement = null;
+            }
+            ship.IsAutoscrapRequested = true;
+            Regiment regiment = EntityFactory.CreateRegiment("regiment", planet.OwnerInstanceID);
+            regiment.ManufacturingStatus = ManufacturingStatus.Complete;
+            regiment.Movement = TestMovement.Create(transitTicks: 1);
+            _game.AttachNode(regiment, planet);
+
+            _tick.ProcessTick();
+
+            Assert.IsNull(_game.GetSceneNodeByInstanceID<CapitalShip>(ship.InstanceID));
+            Assert.AreSame(delivery, _game.GetSceneNodeByInstanceID<Building>(delivery.InstanceID));
+            Assert.AreEqual(ManufacturingStatus.Complete, delivery.ManufacturingStatus);
+            Assert.AreSame(regiment, _game.GetSceneNodeByInstanceID<Regiment>(regiment.InstanceID));
+            Assert.IsNull(regiment.Movement);
+        }
+
+        [Test]
+        public void ProcessTick_DefenderScrappedOnArrival_PublishesOneBlockadeStart()
+        {
+            var (planet, _, fleet, _) = CreateTransientBlockadeScenario();
+            fleet.Waypoints.Clear();
+            Fleet defender = AttachOperationalFleet(planet, planet.OwnerInstanceID, "defender");
+            defender.Movement = TestMovement.Create(transitTicks: 1);
+            defender.GetChildren<CapitalShip>().Single().IsAutoscrapRequested = true;
+            List<BlockadeChangedResult> changes = new();
+            using IDisposable observation = _session.Results.Observe<BlockadeChangedResult>(
+                changes.AddRange
+            );
+
+            _tick.ProcessTick();
+
+            CollectionAssert.AreEqual(
+                new[] { true },
+                changes.Where(change => change.Planet == planet).Select(change => change.Blockaded)
+            );
+        }
+
         [Test]
         public void ProcessTick_TransientWaypointBlockade_DoesNotRedirectInboundRegiment()
         {

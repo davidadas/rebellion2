@@ -1160,7 +1160,71 @@ namespace Rebellion.Tests.Gameplay
             var loss = results.OfType<GameObjectAutoscrappedResult>().Single();
             Assert.AreSame(fighter, loss.DestroyedObject);
             Assert.AreEqual(arrivalTick, loss.Tick);
+            Assert.IsFalse(
+                results
+                    .OfType<GameObjectDeployedResult>()
+                    .Any(result => result.GameObject == fighter)
+            );
             Assert.IsNull(game.GetSceneNodeByInstanceID<Starfighter>(fighter.InstanceID));
+        }
+
+        [Test]
+        public void ProcessTick_CarrierScrappedAsFighterArrives_DivertsFighterToFriendlyPlanet()
+        {
+            var scene = BuildCarrierScrapScene();
+            scene.carrier.StarfighterCapacity = 1;
+            scene.carrier.IsAutoscrapRequested = true;
+            scene.carrier.GetParentOfType<Fleet>().Movement = TestMovement.Create(transitTicks: 1);
+            var fighter = EntityFactory.CreateStarfighter("inbound", scene.owner.InstanceID);
+            fighter.Hyperdrive = 100;
+            fighter.ManufacturingStatus = ManufacturingStatus.Complete;
+            fighter.Movement = TestMovement.Create(
+                transitTicks: 1,
+                previousLocationInstanceID: scene.nearestDestination.InstanceID,
+                destinationPlanetInstanceID: scene.origin.InstanceID
+            );
+            scene.game.AttachNode(fighter, scene.carrier);
+            using GameSession session = new(scene.game, TestGameData.Create(scene.game.Config));
+            var movement = new MovementTickProcessor(session.GetService<MovementCommands>());
+
+            scene.game.CurrentTick++;
+            session.Results.Publish(movement.ProcessTick(scene.game));
+
+            Assert.AreSame(
+                fighter,
+                scene.game.GetSceneNodeByInstanceID<Starfighter>(fighter.InstanceID)
+            );
+            Assert.AreSame(scene.origin, fighter.GetParent());
+        }
+
+        [Test]
+        public void ProcessTick_FleetArrivesBeforeSelectedFighter_WaitsForFightersOwnArrival()
+        {
+            var scene = BuildCarrierScrapScene();
+            scene.carrier.StarfighterCapacity = 1;
+            scene.carrier.GetParentOfType<Fleet>().Movement = TestMovement.Create(transitTicks: 1);
+            var fighter = EntityFactory.CreateStarfighter("inbound", scene.owner.InstanceID);
+            fighter.ManufacturingStatus = ManufacturingStatus.Complete;
+            fighter.Movement = TestMovement.Create(transitTicks: 2);
+            fighter.IsAutoscrapRequested = true;
+            scene.game.AttachNode(fighter, scene.carrier);
+            using GameSession session = new(scene.game, TestGameData.Create(scene.game.Config));
+            var movement = new MovementTickProcessor(session.GetService<MovementCommands>());
+
+            scene.game.CurrentTick++;
+            session.Results.Publish(movement.ProcessTick(scene.game));
+            Assert.AreSame(
+                fighter,
+                scene.game.GetSceneNodeByInstanceID<Starfighter>(fighter.InstanceID)
+            );
+
+            scene.game.CurrentTick++;
+            var results = session.Results.Publish(movement.ProcessTick(scene.game));
+            Assert.AreSame(
+                fighter,
+                results.OfType<GameObjectAutoscrappedResult>().Single().DestroyedObject
+            );
+            Assert.IsNull(scene.game.GetSceneNodeByInstanceID<Starfighter>(fighter.InstanceID));
         }
 
         [TestCase(false)]
