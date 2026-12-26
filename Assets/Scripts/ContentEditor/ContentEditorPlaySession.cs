@@ -87,7 +87,7 @@ public sealed class ContentEditorPlaySession : IDisposable
                 options.ScenarioID,
                 project.Definition.ID,
                 project.Definition.Version,
-                snapshot.DependencyProjects
+                snapshot.Dependencies
             );
             CampaignContentValidator.ValidateDefinitions(pack);
             GameSummary summary = pack.CreateDefaultGameSummary();
@@ -114,7 +114,11 @@ public sealed class ContentEditorPlaySession : IDisposable
                 {
                     PackDirectory = session.PackPath,
                     Summary = summary,
-                    DependencyProjects = snapshot.DependencyProjects.ToDictionary(
+                    DependencyVersions = snapshot.Dependencies.Versions.ToDictionary(
+                        pair => pair.Key,
+                        pair => pair.Value
+                    ),
+                    DependencyProjects = snapshot.Dependencies.Projects.ToDictionary(
                         pair => pair.Key,
                         pair => pair.Value
                     ),

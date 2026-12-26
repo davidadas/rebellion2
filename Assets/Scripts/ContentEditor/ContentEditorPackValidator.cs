@@ -251,7 +251,7 @@ internal static class ContentEditorPackValidator
                 scenario,
                 project.Definition.ID,
                 project.Definition.Version,
-                project.DependencyProjects
+                project.Dependencies
             );
     }
 

@@ -482,6 +482,36 @@ namespace Rebellion.Tests.Content
         }
 
         [Test]
+        public void Discover_WorkingProjectPinsUniqueRelease_IgnoresDuplicatesAtAnotherVersion()
+        {
+            WriteMod("duplicate-a", "helper", "");
+            WriteMod("duplicate-b", "helper", "");
+            WriteMod("selected", "helper", "");
+            string path = Path.Combine(_root, "Mods", "selected", "mod.xml");
+            var manifest = XElement.Load(path);
+            manifest.SetElementValue("Version", "2.0.0");
+            manifest.Save(path);
+            WriteMod(
+                "working",
+                "working",
+                "<Requires><Mod><ID>helper</ID><Version>2.0.0</Version></Mod></Requires>"
+            );
+
+            var resolver = ContentFileResolver.Discover(
+                _contentRoot,
+                _packRoot,
+                "base-pack",
+                "1.0.0",
+                workingModRoot: Path.Combine(_root, "Mods", "working")
+            );
+
+            Assert.That(
+                resolver.Mods.Single(mod => mod.ID == "helper").Version,
+                Is.EqualTo("2.0.0")
+            );
+        }
+
+        [Test]
         public void Discover_WorkingProjectPinsDuplicateInstallation_RejectsAmbiguousRelease()
         {
             WriteNewerHelperDraft();

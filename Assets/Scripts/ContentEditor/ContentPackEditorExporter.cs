@@ -345,15 +345,16 @@ internal static class ContentPackEditorExporter
     }
 
     /// <summary>
-    /// Identifies internal artwork history relative to the writable pack layer.
+    /// Checks each component of a staged path for private editor or repository data.
     /// </summary>
-    /// <param name="packRoot">The writable pack layer inside the project or staged archive.</param>
+    /// <param name="packRoot">The pack layer inside the project or staged archive.</param>
     /// <param name="path">The path being considered for publication.</param>
-    /// <returns>True for an editor history or backup file.</returns>
+    /// <returns>True for a file under a private entry.</returns>
     internal static bool IsEditorFile(string packRoot, string path) =>
         Path.GetRelativePath(packRoot, path)
             .Replace('\\', '/')
-            .StartsWith(ContentEditorAssetChange.EditorDirectory + "/", StringComparison.Ordinal);
+            .Split('/')
+            .Any(ContentEditorPaths.IsPrivateEntry);
 
     /// <summary>
     /// Locates the writable content layer inside the staged project.
@@ -443,6 +444,12 @@ internal static class ContentPackEditorExporter
                 )
             );
         }
+        // Edited documents are written separately from the files copied out of the project tree.
+        foreach (var document in documents)
+            if (IsEditorFile(staging, document.Path))
+                throw new IOException(
+                    $"Move {Path.GetRelativePath(staging, document.Path)} out of the private folder and update its reference before continuing."
+                );
         string root = project.ProjectRootPath;
         var removed = project
             .RemovedDocumentPaths.Concat(

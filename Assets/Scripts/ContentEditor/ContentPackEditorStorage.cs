@@ -180,7 +180,7 @@ public static class ContentPackEditorStorage
                 project.ContentRootPath,
                 project.ProjectRootPath,
                 preview,
-                project.GetDependencyProjects(preview)
+                project.GetDependencies(preview)
             );
 
         return UpdateModManifest(
@@ -246,8 +246,10 @@ public static class ContentPackEditorStorage
                         mod,
                         preview.ID,
                         preview.Version,
-                        selectProjects: project.SelectDependencyProjects,
-                        resolvedProjects: project.GetDependencyProjects(preview)
+                        selectProjects: UserSettingsManager
+                            .ReadContentSelection()
+                            .GetSelectedProjects,
+                        dependencies: project.GetDependencies(preview)
                     );
                     if (mod.ClientOnly)
                         resolver.ValidateClientOnlyContent(
@@ -326,13 +328,7 @@ public static class ContentPackEditorStorage
     internal static ContentPackEditorProject OpenSnapshot(
         ContentPackEditorProject project,
         string staging
-    ) =>
-        OpenFolder(
-            project.ContentRootPath,
-            staging,
-            project.Definition,
-            project.DependencyProjects
-        );
+    ) => OpenFolder(project.ContentRootPath, staging, project.Definition, project.Dependencies);
 
     /// <summary>
     /// Resolves dependencies from the Library on first open or from a captured selection for a snapshot.
@@ -340,13 +336,13 @@ public static class ContentPackEditorStorage
     /// <param name="contentRootPath">Installed content directory.</param>
     /// <param name="packRootPath">Authored or staged project directory.</param>
     /// <param name="preview">Preview pack for a universal mod.</param>
-    /// <param name="dependencies">Resolved working folders, including an empty selection for installed copies only.</param>
+    /// <param name="dependencies">Captured versions and sources, or null when opening a new session.</param>
     /// <returns>The editable project.</returns>
     private static ContentPackEditorProject OpenFolder(
         string contentRootPath,
         string packRootPath,
         ContentPackDefinition preview,
-        IReadOnlyDictionary<string, string> dependencies
+        ContentModBindings dependencies
     )
     {
         ContentEditorPaths.VerifyWritableLocation(contentRootPath, packRootPath);
@@ -373,7 +369,7 @@ public static class ContentPackEditorStorage
                     ? (id, version) =>
                         UserSettingsManager.ReadContentSelection().GetSelectedProjects(id, version)
                     : null,
-                resolvedProjects: dependencies
+                dependencies: dependencies
             );
             ContentPackDefinition effective = ContentPackLoader.ReadModPackDefinition(modResolver);
             string writablePack = Path.Combine(packRootPath, "Content", "Pack");

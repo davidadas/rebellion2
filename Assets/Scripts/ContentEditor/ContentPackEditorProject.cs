@@ -28,9 +28,9 @@ public sealed class ContentPackEditorProject : IDisposable
     private ContentPackEditorHistory history;
     private ContentPackEditorSaveRecovery saveRecovery;
     private IReadOnlyList<ContentPackEditorCatalog> catalogs;
-    private readonly HashSet<string> installedDependencies;
+    private readonly IReadOnlyList<string> packRoots;
 
-    internal IReadOnlyDictionary<string, string> DependencyProjects { get; }
+    internal ContentModBindings Dependencies { get; }
     public string ContentRootPath { get; }
 
     public string PackRootPath { get; }
@@ -2427,13 +2427,8 @@ public sealed class ContentPackEditorProject : IDisposable
         ContentPackEditorDocument modManifest = null
     )
     {
-        installedDependencies = resolver
-            .Mods.Where(item => item.ID != mod?.ID && item.ProjectFolder == null)
-            .Select(item => item.ID)
-            .ToHashSet(StringComparer.Ordinal);
-        DependencyProjects = resolver
-            .Mods.Where(item => item.ProjectFolder != null)
-            .ToDictionary(item => item.ID, item => item.ProjectFolder, StringComparer.Ordinal);
+        packRoots = resolver.PackRootPaths;
+        Dependencies = new ContentModBindings(resolver.Mods, mod?.ID);
         ContentRootPath = resolver.ContentRootPath;
         ProjectRootPath = modRoot == null ? resolver.PackRootPath : Path.GetFullPath(modRoot);
         PackRootPath =
@@ -2448,39 +2443,12 @@ public sealed class ContentPackEditorProject : IDisposable
     }
 
     /// <summary>
-    /// Retains resolved folders only while the project targets the same preview release.
+    /// Retains the session's dependency choices only for the same preview pack and release.
     /// </summary>
     /// <param name="preview">The proposed preview pack.</param>
-    /// <returns>The bound folders, or null to select dependencies for another pack.</returns>
-    internal IReadOnlyDictionary<string, string> GetDependencyProjects(
-        ContentPackDefinition preview
-    ) =>
-        preview.ID == Definition.ID && preview.Version == Definition.Version
-            ? DependencyProjects
-            : null;
-
-    /// <summary>
-    /// Keeps existing sources when editing a rule. Only new dependencies use the current Library selection.
-    /// </summary>
-    /// <param name="packID">The preview pack identity.</param>
-    /// <param name="version">The preview pack release.</param>
-    /// <returns>Working folders for the proposed dependency graph.</returns>
-    internal IReadOnlyDictionary<string, string> SelectDependencyProjects(
-        string packID,
-        string version
-    )
-    {
-        var selected = UserSettingsManager
-            .ReadContentSelection()
-            .GetSelectedProjects(packID, version);
-        if (packID != Definition.ID || version != Definition.Version)
-            return selected;
-        var folders = new Dictionary<string, string>(DependencyProjects, StringComparer.Ordinal);
-        foreach (var pair in selected)
-            if (!installedDependencies.Contains(pair.Key))
-                folders.TryAdd(pair.Key, pair.Value);
-        return folders;
-    }
+    /// <returns>The existing bindings or null for a new preview.</returns>
+    internal ContentModBindings GetDependencies(ContentPackDefinition preview) =>
+        preview.ID == Definition.ID && preview.Version == Definition.Version ? Dependencies : null;
 
     /// <summary>
     /// Checks the actual working folders resolved for this session, including indirect dependencies.
@@ -2490,7 +2458,7 @@ public sealed class ContentPackEditorProject : IDisposable
     internal bool UsesDependencyFolder(string folder)
     {
         string root = ContentFileResolver.ResolveProjectsRootPath(ContentRootPath);
-        return DependencyProjects.Values.Any(name =>
+        return Dependencies.Projects.Values.Any(name =>
             ContentEditorPaths.Contains(folder, Path.Combine(root, name))
         );
     }
@@ -2501,23 +2469,24 @@ public sealed class ContentPackEditorProject : IDisposable
     /// <returns>The native content identities whose files are in use.</returns>
     internal string[] GetProtectedContentIDs()
     {
-        ContentFileResolver resolver = CreateResolver();
-        bool development =
+        // The package manager controls installed files only. Projects are protected separately by path.
+        var installed = Dependencies.Versions.Keys.Except(
+            Dependencies.Projects.Keys,
+            StringComparer.Ordinal
+        );
+        if (
             Mod != null
-            && ContentEditorPaths.Contains(
+            && !ContentEditorPaths.Contains(
                 ContentFileResolver.ResolveProjectsRootPath(ContentRootPath),
                 ProjectRootPath
-            );
-        return resolver
-            .PackRootPaths.Select(path =>
-                ContentDefinitionSerializer
-                    .Deserialize<ContentPackDefinition>(Path.Combine(path, "pack.xml"))
-                    .ID
             )
-            .Concat(
-                resolver.Mods.Where(mod => !development || mod.ID != Mod.ID).Select(mod => mod.ID)
-            )
-            .ToArray();
+        )
+            installed = installed.Append(Mod.ID);
+        var parents = ContentPackLoader.DescribePackRoots(packRoots.Skip(Mod == null ? 1 : 0));
+        var packs = parents.Select(parent => parent.ID);
+        if (Mod == null)
+            packs = packs.Prepend(Definition.ID);
+        return packs.Concat(installed).ToArray();
     }
 
     /// <summary>
@@ -2538,7 +2507,7 @@ public sealed class ContentPackEditorProject : IDisposable
                 Mod,
                 Definition.ID,
                 Definition.Version,
-                resolvedProjects: DependencyProjects
+                dependencies: Dependencies
             );
 
     /// <summary>

@@ -47,6 +47,43 @@ namespace Rebellion.Tests.ContentEditor.Publishing
             Assert.That(File.ReadAllText(destination), Is.EqualTo("previous release"));
         }
 
+        [TestCase(".publishing")]
+        [TestCase("draft/.rebellion2-editor")]
+        [TestCase(".git")]
+        public async Task WriteArchiveAsync_ReferencedDocumentInPrivateFolder_RejectsExportAsync(
+            string directory
+        )
+        {
+            using var project = CreateLoadableProject();
+            string relative = directory + "/buildings.xml";
+            string target = Path.Combine(project.ProjectRootPath, relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(target));
+            var buildings = project.Documents.Single(item =>
+                item.Address == "Pack/" + project.Definition.BuildingsPath
+            );
+            File.WriteAllText(target, buildings.Text);
+            string path = Path.Combine(project.ProjectRootPath, "pack.xml");
+            var manifest = XElement.Load(path);
+            manifest.SetElementValue("BuildingsPath", relative);
+            manifest.Save(path);
+            using var reopened = ContentPackEditorStorage.OpenFolder(
+                contentRoot,
+                project.ProjectRootPath
+            );
+            string destination = Path.Combine(contentRoot, "release.zip");
+
+            var error = await ExpectFailureAsync<IOException>(() =>
+                ThunderstorePackageExporter.WriteArchiveAsync(
+                    reopened,
+                    CreateSettings(reopened),
+                    destination
+                )
+            );
+
+            Assert.That(error.Message, Does.Contain("private folder"));
+            Assert.That(File.Exists(destination), Is.False);
+        }
+
         [Test]
         public async Task WriteArchiveAsync_EditedReleaseVersion_UsesSameVersionInBothManifests()
         {

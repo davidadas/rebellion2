@@ -121,6 +121,22 @@ internal static class ContentEditorPaths
     }
 
     /// <summary>
+    /// Identifies a private project entry at any depth, including metadata written by the editor.
+    /// </summary>
+    /// <param name="name">One path component.</param>
+    /// <returns>Whether the entry must stay out of content snapshots.</returns>
+    internal static bool IsPrivateEntry(string name) =>
+        name.Equals(".git", StringComparison.OrdinalIgnoreCase)
+        || name.Equals(
+            ContentEditorPublishingStorage.DirectoryName,
+            StringComparison.OrdinalIgnoreCase
+        )
+        || name.Equals(
+            ContentEditorAssetChange.EditorDirectory,
+            StringComparison.OrdinalIgnoreCase
+        );
+
+    /// <summary>
     /// Checks project ownership before deletion or copying. Only a mod's own pack overlay
     /// may contain another manifest. Snapshots omit private directories at every depth.
     /// </summary>
@@ -153,21 +169,7 @@ internal static class ContentEditorPaths
             }
             foreach (string entry in Directory.EnumerateFileSystemEntries(directory))
             {
-                string name = Path.GetFileName(entry);
-                if (
-                    copy != null
-                    && (
-                        name.Equals(".git", StringComparison.OrdinalIgnoreCase)
-                        || name.Equals(
-                            ContentEditorPublishingStorage.DirectoryName,
-                            StringComparison.OrdinalIgnoreCase
-                        )
-                        || name.Equals(
-                            ContentEditorAssetChange.EditorDirectory,
-                            StringComparison.OrdinalIgnoreCase
-                        )
-                    )
-                )
+                if (copy != null && IsPrivateEntry(Path.GetFileName(entry)))
                     continue;
                 FileAttributes attributes = File.GetAttributes(entry);
                 if ((attributes & FileAttributes.ReparsePoint) != 0)

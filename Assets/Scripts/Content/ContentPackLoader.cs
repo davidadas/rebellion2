@@ -398,7 +398,7 @@ public static class ContentPackLoader
     /// <param name="previewPackID">The pack to preview when the mod supports every pack.</param>
     /// <param name="previewPackVersion">The optional preview release.</param>
     /// <param name="selectProjects">Library preferences for new dependencies in the preview pack.</param>
-    /// <param name="resolvedProjects">Working folders already in use that must remain bound to this session.</param>
+    /// <param name="dependencies">Previously resolved releases and development folders for this preview.</param>
     /// <returns>The isolated mod and base pack resolver.</returns>
     public static ContentFileResolver CreateModFolderResolver(
         string contentRootPath,
@@ -407,7 +407,7 @@ public static class ContentPackLoader
         string previewPackID = null,
         string previewPackVersion = null,
         Func<string, string, IReadOnlyDictionary<string, string>> selectProjects = null,
-        IReadOnlyDictionary<string, string> resolvedProjects = null
+        ContentModBindings dependencies = null
     )
     {
         ContentFileResolver baseline = CreatePackResolver(
@@ -426,7 +426,8 @@ public static class ContentPackLoader
             );
         if (mod.Requires.Count > 0)
         {
-            var resolver = ContentFileResolver.Discover(
+            var preferences = selectProjects?.Invoke(pack.ID, pack.Version);
+            return ContentFileResolver.Discover(
                 contentRootPath,
                 baseline.PackRootPath,
                 pack.ID,
@@ -434,18 +435,9 @@ public static class ContentPackLoader
                 fallbackPackRootPaths: baseline.PackRootPaths.Skip(1),
                 workingModRoot: modRootPath,
                 workingModOverride: mod,
-                workingProjects: selectProjects?.Invoke(pack.ID, pack.Version) ?? resolvedProjects
+                workingProjects: preferences,
+                workingBindings: dependencies
             );
-            if (resolvedProjects != null)
-                foreach (var dependency in resolver.Mods)
-                    if (
-                        resolvedProjects.TryGetValue(dependency.ID, out string folder)
-                        && folder != dependency.ProjectFolder
-                    )
-                        throw new InvalidOperationException(
-                            $"The working copy of {dependency.DisplayName} no longer satisfies this project. Reopen the project to resolve its dependencies."
-                        );
-            return resolver;
         }
         return new ContentFileResolver(
             contentRootPath,
@@ -577,7 +569,7 @@ public static class ContentPackLoader
     /// <param name="scenarioID">The scenario, or null to use the authored default.</param>
     /// <param name="previewPackID">The game pack for an all-packs mod preview.</param>
     /// <param name="previewPackVersion">The game pack release used for the preview.</param>
-    /// <param name="workingProjects">Working folders selected for the preview pack's dependencies.</param>
+    /// <param name="dependencies">Dependency releases and sources from the open editor or launch request.</param>
     /// <returns>The loaded content and scenario.</returns>
     public static ContentPack OpenFolder(
         string contentRootPath,
@@ -585,7 +577,7 @@ public static class ContentPackLoader
         string scenarioID = null,
         string previewPackID = null,
         string previewPackVersion = null,
-        IReadOnlyDictionary<string, string> workingProjects = null
+        ContentModBindings dependencies = null
     )
     {
         string manifest = ContentPackageManifest.Find(packRootPath, ContentPackageType.GamePack);
@@ -598,7 +590,7 @@ public static class ContentPackLoader
                 mod,
                 previewPackID,
                 previewPackVersion,
-                resolvedProjects: workingProjects
+                dependencies: dependencies
             );
             return LoadPack(resolver, ReadModPackDefinition(resolver), scenarioID);
         }

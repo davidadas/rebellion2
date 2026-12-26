@@ -121,15 +121,7 @@ namespace Rebellion.Tests.ContentEditor
             string root = project.ContentRootPath;
             string projects = ContentFileResolver.ResolveProjectsRootPath(root);
             string draft = Path.Combine(projects, "draft");
-            using var dependency = ContentPackEditorStorage.CreateInFolder(
-                root,
-                project.BasePackID,
-                draft,
-                "helper",
-                "Helper",
-                "1.0.0",
-                asMod: true
-            );
+            using var dependency = CreateMod(draft, "helper");
             if (installedCopy)
             {
                 string installed = Path.Combine(
@@ -140,15 +132,7 @@ namespace Rebellion.Tests.ContentEditor
                 File.Copy(Path.Combine(draft, "pack.xml"), Path.Combine(installed, "pack.xml"));
             }
             string path = Path.Combine(projects, "child");
-            using var child = ContentPackEditorStorage.CreateInFolder(
-                root,
-                project.BasePackID,
-                path,
-                "child",
-                "Child",
-                "1.0.0",
-                asMod: true
-            );
+            using var child = CreateMod(path, "child");
             var selection = new UserContentSettings();
             selection.SetModLoadOrder(
                 child.Definition.ID,
@@ -206,6 +190,47 @@ namespace Rebellion.Tests.ContentEditor
                 else
                     File.WriteAllText(settings, previous);
             }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task PrepareAsync_NewerInstallationAppears_UsesTheOpenedReleaseAsync(
+            bool afterPreparation
+        )
+        {
+            string root = project.ContentRootPath;
+            string mods = ContentFileResolver.ResolveModsRootPath(root);
+            string installed = Path.Combine(mods, "helper");
+            using var helper = CreateMod(installed, "helper");
+            using var child = CreateMod(
+                Path.Combine(ContentFileResolver.ResolveProjectsRootPath(root), "child"),
+                "child"
+            );
+            using var opened = ContentPackEditorStorage.SaveModRule(
+                child,
+                ContentEditorModRule.Requires,
+                new[] { "helper" }
+            );
+            if (!afterPreparation)
+                InstallNewRelease(installed);
+            using var session = await ContentEditorPlaySession.PrepareAsync(
+                opened,
+                new ContentEditorPlayOptions(
+                    project.Definition.DefaultScenarioID,
+                    project.GetFactionOptions().Keys.First(),
+                    GameSize.Large,
+                    GameDifficulty.Medium
+                )
+            );
+            if (afterPreparation)
+                InstallNewRelease(installed);
+
+            var request = NewGameLaunchRequest.Read(new[] { "-newGame", session.RequestPath });
+            var loaded = request.OpenContent(root);
+            Assert.That(
+                loaded.FileResolver.Mods.Single(mod => mod.ID == "helper").Version,
+                Is.EqualTo("1.0.0")
+            );
         }
 
         [Test]
@@ -362,6 +387,42 @@ namespace Rebellion.Tests.ContentEditor
             File.WriteAllText(Path.Combine(managed, "Rebellion.App.dll"), "fixture");
             File.WriteAllText(Path.Combine(install, executable), "fixture");
             return data;
+        }
+
+        /// <summary>
+        /// Creates an editable mod on the fixture's base release.
+        /// </summary>
+        /// <param name="path">The mod directory in the temporary installation.</param>
+        /// <param name="id">The mod identity.</param>
+        /// <returns>The editable mod.</returns>
+        private ContentPackEditorProject CreateMod(string path, string id) =>
+            ContentPackEditorStorage.CreateInFolder(
+                project.ContentRootPath,
+                project.BasePackID,
+                path,
+                id,
+                id,
+                "1.0.0",
+                asMod: true
+            );
+
+        /// <summary>
+        /// Retains the existing helper and replaces its active installation with a newer release.
+        /// </summary>
+        /// <param name="installed">The active helper directory.</param>
+        private static void InstallNewRelease(string installed)
+        {
+            string archive = Path.Combine(
+                Path.GetDirectoryName(installed),
+                ".versions",
+                "helper-1"
+            );
+            Directory.CreateDirectory(Path.GetDirectoryName(archive));
+            Directory.Move(installed, archive);
+            Directory.CreateDirectory(installed);
+            var manifest = XElement.Load(Path.Combine(archive, "pack.xml"));
+            manifest.SetElementValue("Version", "2.0.0");
+            manifest.Save(Path.Combine(installed, "pack.xml"));
         }
     }
 }

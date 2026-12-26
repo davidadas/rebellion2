@@ -2930,9 +2930,10 @@ public sealed class ContentPackEditorController : MonoBehaviour
                     contentRootPath,
                     project.Definition.ID,
                     project.Definition.Version,
-                    project.SelectDependencyProjects(
-                        project.Definition.ID,
-                        project.Definition.Version
+                    project.Dependencies.WithPreferences(
+                        UserSettingsManager
+                            .ReadContentSelection()
+                            .GetSelectedProjects(project.Definition.ID, project.Definition.Version)
                     )
                 )
                 .Where(mod =>

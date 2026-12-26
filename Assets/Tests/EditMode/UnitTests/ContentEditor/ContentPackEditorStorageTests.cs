@@ -189,6 +189,29 @@ namespace Rebellion.Tests.ContentEditor
             Assert.That(Directory.Exists(target), Is.EqualTo(inUse));
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void DeleteLocalProject_LooseInstallationWithMatchingDraft_ProtectsOnlyTheOpenSource(
+            bool useDraft
+        )
+        {
+            using var open = OpenDependentProject(useDraft);
+            string installed = Path.Combine(
+                ContentFileResolver.ResolveModsRootPath(contentRoot),
+                "helper"
+            );
+            var store = new ModPackageStore(contentRoot, new ThunderstoreClient());
+
+            if (useDraft)
+                ContentPackEditorStorage.DeleteLocalProject(contentRoot, installed, store, open);
+            else
+                Assert.Throws<ModPackageStore.ContentInUse>(() =>
+                    ContentPackEditorStorage.DeleteLocalProject(contentRoot, installed, store, open)
+                );
+
+            Assert.That(Directory.Exists(installed), Is.EqualTo(!useDraft));
+        }
+
         [Test]
         public void SaveModRule_LibraryNoLongerSelectsDraft_KeepsOpenDependency()
         {
@@ -2071,8 +2094,9 @@ namespace Rebellion.Tests.ContentEditor
         /// <summary>
         /// Opens a mod with a pinned working dependency while an identical release is installed.
         /// </summary>
+        /// <param name="useDraft">Whether to bind the draft or the installed release.</param>
         /// <returns>The open project with its captured dependency.</returns>
-        private ContentPackEditorProject OpenDependentProject()
+        private ContentPackEditorProject OpenDependentProject(bool useDraft = true)
         {
             using var helper = CreateWorkingMod("draft", "helper");
             string installed = Path.Combine(
@@ -2098,7 +2122,8 @@ namespace Rebellion.Tests.ContentEditor
                 contentRoot,
                 child.ProjectRootPath,
                 mod,
-                resolvedProjects: new Dictionary<string, string> { { "helper", "draft" } }
+                selectProjects: (_, _) =>
+                    useDraft ? new Dictionary<string, string> { { "helper", "draft" } } : null
             );
             using var source = new ContentPackEditorProject(
                 resolver,

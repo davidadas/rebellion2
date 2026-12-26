@@ -397,6 +397,7 @@ public sealed class ContentFileResolver
     /// <param name="reportedMissingModIDs">Selections to report as inventory issues when missing.</param>
     /// <param name="modProjectFolders">Working directories aligned with the selected IDs, empty for installations.</param>
     /// <param name="workingProjects">Development sources selected for authoring dependencies.</param>
+    /// <param name="workingBindings">Exact dependencies already resolved for an open project.</param>
     /// <returns>A resolver containing the compatible discovered mods.</returns>
     internal static ContentFileResolver Discover(
         string contentRootPath,
@@ -415,7 +416,8 @@ public sealed class ContentFileResolver
         IReadOnlyList<string> preferredModVersions = null,
         IReadOnlyCollection<string> reportedMissingModIDs = null,
         IReadOnlyList<string> modProjectFolders = null,
-        IReadOnlyDictionary<string, string> workingProjects = null
+        IReadOnlyDictionary<string, string> workingProjects = null,
+        ContentModBindings workingBindings = null
     )
     {
         string modsRoot = ResolveModsRootPath(contentRootPath);
@@ -449,6 +451,8 @@ public sealed class ContentFileResolver
             saved?.ModProjectFolders ?? modProjectFolders,
             saved == null ? null : clientMods
         );
+        if (workingBindings != null)
+            workingProjects = workingBindings.WithPreferences(workingProjects);
         if (workingProjects != null)
             foreach (var pair in workingProjects)
                 if (pair.Key != workingMod?.ID)
@@ -609,6 +613,10 @@ public sealed class ContentFileResolver
                         )
                     )
                     .ToList();
+        if (workingMod != null && workingBindings != null)
+            availableInstallations.RemoveAll(entry =>
+                entry.Mod.ID != workingMod.ID && !workingBindings.Allows(entry.Mod)
+            );
         if (workingMod != null && projects.Count > 0)
         {
             // The selected draft owns its release. Keep other versions for exact requirements,
@@ -696,15 +704,10 @@ public sealed class ContentFileResolver
                     (saved?.ModVersions ?? appliedModVersions)?.ElementAtOrDefault(index)
                     ?? selectedVersion;
             }
-            var copies =
-                workingMod == null
-                    ? choices.Where(copy => copy.Mod.Version == selectedVersion).ToArray()
-                    : choices;
-            if (
-                copies
-                    .GroupBy(copy => copy.Mod.Version, StringComparer.Ordinal)
-                    .Any(release => release.Count() > 1)
-            )
+            // Working projects choose their release after resolving all transitive requirements.
+            // SelectWorkingMods checks duplicates for that release alone.
+            var copies = choices.Where(copy => copy.Mod.Version == selectedVersion).ToArray();
+            if (workingMod == null && copies.Length > 1)
             {
                 string foldersWithVersions = string.Join(
                     ", ",
@@ -739,15 +742,7 @@ public sealed class ContentFileResolver
                             !disabledIDs.Contains(mod.ID) && appliedIDs?.Contains(mod.ID) != false
                         )
                         .ToArray()
-                    : SelectWorkingMods(
-                        workingMod,
-                        availableInstallations
-                            .Where(entry =>
-                                !issues.Any(issue => issue.IsDuplicate && issue.ID == entry.Mod.ID)
-                            )
-                            .ToArray(),
-                        rootsByID
-                    );
+                    : SelectWorkingMods(workingMod, availableInstallations, rootsByID);
             active = ContentModLoadOrder.Resolve(requested, issues, preferredModOrder);
             if (workingMod != null && !active.Any(mod => mod.ID == workingMod.ID))
                 throw new InvalidOperationException(
