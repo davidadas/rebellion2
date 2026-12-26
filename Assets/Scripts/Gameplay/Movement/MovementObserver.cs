@@ -7,7 +7,6 @@ using Rebellion.Game.Galaxy;
 using Rebellion.Game.Results;
 using Rebellion.Game.Units;
 using Rebellion.SceneGraph;
-using Rebellion.Util.Logging;
 
 namespace Rebellion.Gameplay
 {
@@ -164,10 +163,10 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Diverts inbound headquarters if their destination changes hands or is destroyed.
+        /// Diverts inbound headquarters after loss of control and personnel after surface destruction.
         /// </summary>
         /// <param name="results">The control changes or bombardments.</param>
-        /// <returns>Movement and destruction results for displaced headquarters.</returns>
+        /// <returns>Movement, custody and destruction results for displaced units.</returns>
         private List<GameResult> HandleLostDestinations(IReadOnlyList<GameResult> results)
         {
             List<GameResult> reactions = new();
@@ -188,6 +187,9 @@ namespace Rebellion.Gameplay
                 };
                 if (planet == null)
                     continue;
+
+                if (planet.IsDestroyed)
+                    _commands.DivertInboundOfficers(planet, reactions);
 
                 var affected =
                     (result as PlanetOwnershipChangedResult)?.HeadquartersAtChange
@@ -338,22 +340,75 @@ namespace Rebellion.Gameplay
                 .Select(result => result?.DestroyedObject?.InstanceID)
                 .Where(instanceId => !string.IsNullOrEmpty(instanceId))
                 .ToHashSet(StringComparer.Ordinal);
-            foreach (
-                GameObjectDestroyedResult result in results.Where(result =>
-                    result?.DestroyedObject is CapitalShip
-                )
-            )
+            Dictionary<Officer, Planet> recoveries = new();
+            foreach (GameObjectDestroyedResult result in results)
             {
+                if (result?.DestroyedObject is not CapitalShip ship)
+                    continue;
+
                 RelocateRemovedCapitalShipOccupants(
-                    (CapitalShip)result.DestroyedObject,
+                    ship,
                     result.Context,
+                    result.Location,
                     destroyedInstanceIds,
-                    recoverCombatSurvivors: result.Reason == UnitDestructionReason.Combat,
-                    results: reactions
+                    result.Reason,
+                    recoveries,
+                    reactions
                 );
             }
 
+            if (recoveries.Count > 0)
+                RecoverShipSurvivors(recoveries, reactions);
+
             return reactions;
+        }
+
+        /// <summary>
+        /// Routes survivors by faction and wreck, sharing the wider search when local pickup fails.
+        /// </summary>
+        /// <param name="recoveries">Officers still awaiting recovery and their wreck locations.</param>
+        /// <param name="results">The collection receiving recovery and custody changes.</param>
+        private void RecoverShipSurvivors(
+            Dictionary<Officer, Planet> recoveries,
+            ICollection<GameResult> results
+        )
+        {
+            var planets = new Lazy<List<Planet>>(_game.GetSceneNodesByType<Planet>);
+            foreach (
+                var wreck in recoveries.GroupBy(
+                    entry => (Origin: entry.Value, entry.Key.OwnerInstanceID),
+                    entry => entry.Key
+                )
+            )
+            {
+                Planet origin = wreck.Key.Origin;
+                ContainerNode destination =
+                    MovementQueries.FindRecoveryShip(origin, wreck.Key.OwnerInstanceID)
+                    ?? _queries.FindRemoteOfficerRecovery(
+                        wreck.Key.OwnerInstanceID,
+                        origin,
+                        planets.Value
+                    );
+                if (destination == null)
+                {
+                    _commands.SettleStrandedOfficers(
+                        wreck.ToList(),
+                        origin,
+                        results,
+                        applyInjury: true,
+                        planets: planets.Value
+                    );
+                    continue;
+                }
+
+                _commands.RecoverOfficers(
+                    wreck.ToList(),
+                    origin,
+                    destination,
+                    MovementQueries.RequireDestinationPlanet(destination) != origin,
+                    results
+                );
+            }
         }
 
         /// <summary>
@@ -380,8 +435,10 @@ namespace Rebellion.Gameplay
                 RelocateRemovedCapitalShipOccupants(
                     (CapitalShip)result.ScrappedObject,
                     result.Context,
+                    location: null,
                     scrappedInstanceIds,
-                    recoverCombatSurvivors: false,
+                    destruction: null,
+                    recoveries: null,
                     results: reactions
                 );
             }
@@ -393,15 +450,19 @@ namespace Rebellion.Gameplay
         /// Recovers surviving occupants retained by a removed capital ship.
         /// </summary>
         /// <param name="removedShip">The removed ship retaining its former children.</param>
-        /// <param name="context">The removal location.</param>
+        /// <param name="context">The reporting context for the removal.</param>
+        /// <param name="location">The ship's recorded location before removal, if available.</param>
         /// <param name="removedInstanceIds">Units removed by the same result batch.</param>
-        /// <param name="recoverCombatSurvivors">Whether to recover fighters that survived combat.</param>
+        /// <param name="destruction">The cause of the loss, or null for deliberate scrapping.</param>
+        /// <param name="recoveries">The parties forming at wrecks, or null when scrapping.</param>
         /// <param name="results">The collection receiving recovery facts.</param>
         private void RelocateRemovedCapitalShipOccupants(
             CapitalShip removedShip,
             IGameEntity context,
+            Planet location,
             ISet<string> removedInstanceIds,
-            bool recoverCombatSurvivors,
+            UnitDestructionReason? destruction,
+            IDictionary<Officer, Planet> recoveries,
             ICollection<GameResult> results
         )
         {
@@ -414,7 +475,8 @@ namespace Rebellion.Gameplay
                     includeDisabled: true
                 );
             Planet origin =
-                context as Planet
+                location
+                ?? context as Planet
                 ?? liveFleet?.GetParentOfType<Planet>()
                 ?? previousFleet?.GetLastParent() as Planet;
             IEnumerable<IMovable> occupants = removedShip
@@ -429,32 +491,57 @@ namespace Rebellion.Gameplay
                     .Where(unit =>
                         unit.Movement != null
                             ? unit.ManufacturingStatus != ManufacturingStatus.Building
-                            : recoverCombatSurvivors
+                            : destruction == UnitDestructionReason.Combat
                                 && unit is Starfighter
                                 && unit.IsAtAssignedContainer()
                     )
             );
 
-            foreach (
-                IMovable occupant in occupants
-                    .Where(occupant =>
-                        occupant != null
-                        && !(removedInstanceIds?.Contains(occupant.InstanceID) ?? false)
-                    )
-                    .OrderBy(occupant =>
-                        occupant is Starfighter fighter && fighter.GetOperationalHyperdrive() <= 0
-                            ? 0
-                            : 1
-                    )
-                    .ToList()
-            )
+            List<IMovable> survivors = occupants
+                .Where(occupant =>
+                    occupant != null
+                    && !(removedInstanceIds?.Contains(occupant.InstanceID) ?? false)
+                )
+                .OrderBy(occupant =>
+                    occupant is Starfighter fighter && fighter.GetOperationalHyperdrive() <= 0
+                        ? 0
+                        : 1
+                )
+                .ToList();
+
+            if (origin != null && survivors.Any(unit => unit is Officer { Movement: not null }))
+                _commands.DivertInboundOfficers(origin, results, survivors, liveFleet);
+
+            foreach (IMovable occupant in survivors)
             {
+                if (occupant.GetParent() != removedShip)
+                    continue;
+
+                if (
+                    origin != null
+                    && destruction.HasValue
+                    && occupant is Officer { Movement: null, IsRetired: false } officer
+                    && officer.IsActive()
+                )
+                {
+                    if (recoveries.ContainsKey(officer))
+                        continue;
+                    _commands.ResolveOfficerShipLoss(officer, origin, destruction.Value, results);
+                    // Survivors leave their fleet at the wreck, even if it later picks them up.
+                    _commands.ResignRelocatedOfficer(officer, previousFleet, results);
+                    if (officer.IsKilled || origin.OwnerInstanceID == officer.OwnerInstanceID)
+                        _commands.RestoreOccupant(officer, origin);
+                    else
+                        recoveries.Add(officer, origin);
+                    continue;
+                }
+
                 RelocateRemovedCapitalShipOccupant(occupant, liveFleet, origin, results);
             }
         }
 
         /// <summary>
-        /// Moves one removed-ship occupant to the nearest safe container.
+        /// Redirects inbound passengers, fighters and other occupants outside the recovery party.
         /// </summary>
         /// <param name="occupant">The surviving occupant.</param>
         /// <param name="fleet">The former fleet when it remains active.</param>
@@ -477,104 +564,43 @@ namespace Rebellion.Gameplay
             }
             else
             {
-                destination = FindFleetRecoveryCarrier(occupant, fleet);
+                destination = MovementQueries.FindFleetRecoveryCarrier(occupant, fleet);
                 if (destination == null && occupant is Starfighter { Hyperdrive: <= 0 })
                 {
                     FreeFleetRecoveryCapacity(fleet, origin, results);
-                    destination = FindFleetRecoveryCarrier(occupant, fleet);
+                    destination = MovementQueries.FindFleetRecoveryCarrier(occupant, fleet);
                 }
 
                 destination ??= _queries
                     .FindSafeRelocationDestinations(occupant, origin, allowOriginPlanet: true)
                     .FirstOrDefault();
             }
-            if (destination == null)
-            {
-                ResolveStrandedOccupant(occupant, origin, results);
-                return;
-            }
-
-            RestoreOccupant((ISceneNode)occupant, destination);
-            Planet destinationPlanet = MovementQueries.RequireDestinationPlanet(destination);
             bool remainsWithFleet =
                 destination is CapitalShip && destination.GetParentOfType<Fleet>() == fleet;
-            if (!remainsWithFleet && destinationPlanet != origin)
-                _commands.StartTransit(occupant, origin, destination, results);
-        }
+            if (!remainsWithFleet && occupant is Officer passenger)
+                _commands.ResignRelocatedOfficer(passenger, fleet, results);
 
-        /// <summary>
-        /// Reports stranded inbound units and settles stranded officers locally.
-        /// </summary>
-        /// <param name="occupant">The stranded occupant.</param>
-        /// <param name="origin">The removal planet.</param>
-        /// <param name="results">The collection receiving losses or custody changes.</param>
-        private void ResolveStrandedOccupant(
-            IMovable occupant,
-            Planet origin,
-            ICollection<GameResult> results
-        )
-        {
-            if (occupant is not Officer officer)
+            if (destination == null)
             {
-                // The carrier's removal already removed its children from the scene.
-                if (occupant.Movement != null)
+                if (occupant is Officer officer)
+                    _commands.SettleStrandedOfficers(
+                        new[] { officer },
+                        origin,
+                        results,
+                        applyInjury: false
+                    );
+                else if (occupant.Movement != null)
                     results.Add(CreateInboundLoss(occupant, origin));
                 return;
             }
 
-            officer.Movement = null;
-            string captorInstanceId = origin.GetOwnerInstanceID();
-            if (captorInstanceId == officer.GetOwnerInstanceID())
-            {
-                if (officer.IsCaptured)
-                    results.Add(
-                        CaptiveStateTransition.Release(
-                            officer,
-                            origin,
-                            _game.CurrentTick,
-                            officer.CaptorInstanceID
-                        )
-                    );
-            }
-            else if (
-                officer.TryCapture(
-                    captorInstanceId,
-                    _game.Config?.Captive?.EscapeAttemptInterval,
-                    _game.CurrentTick,
-                    _game.Random
-                )
-            )
-            {
-                results.Add(
-                    new OfficerCaptureStateResult
-                    {
-                        TargetOfficer = officer,
-                        IsCaptured = true,
-                        ParentAtCapture = officer.GetParent(),
-                        Context = origin,
-                        Tick = _game.CurrentTick,
-                    }
-                );
-                GameLogger.Log(
-                    $"{officer.GetDisplayName()} was captured when its carrier was removed at {origin.GetDisplayName()}."
-                );
-            }
+            bool travels =
+                !remainsWithFleet
+                && MovementQueries.RequireDestinationPlanet(destination) != origin;
 
-            RestoreOccupant(officer, origin);
-        }
-
-        /// <summary>
-        /// Finds a compatible surviving carrier in the removed ship's fleet.
-        /// </summary>
-        /// <param name="occupant">The occupant requiring recovery.</param>
-        /// <param name="fleet">The surviving fleet.</param>
-        /// <returns>The first compatible carrier, or null.</returns>
-        private static CapitalShip FindFleetRecoveryCarrier(IMovable occupant, Fleet fleet)
-        {
-            return fleet
-                ?.GetOperationalCapitalShips()
-                .OrderBy(ship => ship.InstanceID, StringComparer.Ordinal)
-                .FirstOrDefault(ship => ship.CanAcceptChild(occupant));
+            _commands.RestoreOccupant((ISceneNode)occupant, destination);
+            if (travels)
+                _commands.StartTransit(occupant, origin, destination, results);
         }
 
         /// <summary>
@@ -629,17 +655,6 @@ namespace Rebellion.Gameplay
             return fleetDestination != origin
                     && _queries.CanUseSafeRelocationDestination(fighter, fleetDestination, origin)
                 || _queries.CanEvacuateToNearestFriendlyPlanet(fighter);
-        }
-
-        /// <summary>
-        /// Registers a retained child beneath a live destination.
-        /// </summary>
-        /// <param name="occupant">The retained scene node.</param>
-        /// <param name="destination">The receiving container.</param>
-        private void RestoreOccupant(ISceneNode occupant, ContainerNode destination)
-        {
-            _game.DetachNode(occupant);
-            _game.AttachNode(occupant, destination);
         }
     }
 }

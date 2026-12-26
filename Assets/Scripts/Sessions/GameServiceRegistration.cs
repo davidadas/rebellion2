@@ -102,7 +102,10 @@ namespace Rebellion.Sessions
                         .ProcessTriggeredEvents(new[] { encounter }),
                 locator.GetService<JediCommands>()
             ));
-            services.AddSingleton<MovementQueries>();
+            services.AddSingleton<MovementQueries>(_ => new MovementQueries(
+                game,
+                game.Summary?.CustomSettings?.GenerationConfig ?? gameData.GenerationConfig
+            ));
             services.AddSingleton<BlockadeTransitionResolver>();
             services.AddSingleton<MovementCommands>();
             services.AddSingleton<HeadquartersQueries>();

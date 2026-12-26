@@ -2121,17 +2121,33 @@ namespace Rebellion.Gameplay
             GameConfig.MissionProbabilityTablesConfig missionTables
         )
         {
-            long score =
-                (long)decoy.GetEffectiveRating(SkillRating.Espionage)
-                - defender.Detection
-                - GetScaledCommanderEspionage(
-                    defender.Commander,
-                    missionTables.DecoyDefenderScalingPercent
-                );
+            int score = GetDecoyScore(decoy, defender.Commander, defender.Detection, missionTables);
             Dictionary<int, int> table = defender.Orbital
                 ? missionTables.FleetDecoy
                 : missionTables.PlanetaryDecoy;
-            return LookupProbability(table, IntegerMath.SaturateToInt(score));
+            return LookupProbability(table, score);
+        }
+
+        /// <summary>
+        /// Scores an attempt to divert a detector using the decoy and commander's espionage.
+        /// </summary>
+        /// <param name="decoy">The participant drawing attention.</param>
+        /// <param name="commander">The officer directing the detector, if present.</param>
+        /// <param name="detection">The detector's rating for this encounter.</param>
+        /// <param name="missionTables">The configured defender scaling.</param>
+        /// <returns>The score to look up in the fleet or planetary decoy table.</returns>
+        internal static int GetDecoyScore(
+            IMissionParticipant decoy,
+            Officer commander,
+            int detection,
+            GameConfig.MissionProbabilityTablesConfig missionTables
+        )
+        {
+            long score =
+                (long)decoy.GetEffectiveRating(SkillRating.Espionage)
+                - detection
+                - GetScaledCommanderEspionage(commander, missionTables.DecoyDefenderScalingPercent);
+            return IntegerMath.SaturateToInt(score);
         }
 
         /// <summary>
