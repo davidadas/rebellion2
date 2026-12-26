@@ -4,6 +4,17 @@ using System.IO;
 using System.Xml;
 
 /// <summary>
+/// Describes what the editor could read from a working folder during discovery.
+/// </summary>
+internal enum ContentEditorProjectState
+{
+    Ready,
+    NeedsType,
+    Missing,
+    Unreadable,
+}
+
+/// <summary>
 /// Describes one known local working folder without loading its inherited game content.
 /// </summary>
 internal sealed class ContentEditorLocalProject
@@ -16,8 +27,19 @@ internal sealed class ContentEditorLocalProject
     internal string PackageID { get; }
     internal string DraftID { get; }
     internal bool IsGamePack { get; }
-    internal bool NeedsType { get; }
-    internal string Error { get; }
+    internal ContentEditorProjectState State { get; }
+    internal bool CanOpen =>
+        State is ContentEditorProjectState.Ready or ContentEditorProjectState.NeedsType;
+    internal string Error =>
+        State switch
+        {
+            ContentEditorProjectState.NeedsType => "Project type required",
+            ContentEditorProjectState.Unreadable => "Couldn’t read this project",
+            ContentEditorProjectState.Missing when BackupFolder != null =>
+                "Project folder not found.",
+            ContentEditorProjectState.Missing => "Project folder is unavailable",
+            _ => null,
+        };
 
     /// <summary>
     /// Captures display metadata for an available or missing project folder.
@@ -27,8 +49,7 @@ internal sealed class ContentEditorLocalProject
     /// <param name="version">The authored version.</param>
     /// <param name="listing">The verified listing or an unverified legacy draft.</param>
     /// <param name="isGamePack">Whether the project defines a selectable game pack.</param>
-    /// <param name="needsType">Whether the editor can ask the author to set a missing type.</param>
-    /// <param name="error">The folder's availability problem, when present.</param>
+    /// <param name="state">The outcome of reading the project manifest.</param>
     /// <param name="contentID">The native ID, when available.</param>
     /// <param name="backupFolder">The unique recovery copy for a missing project.</param>
     private ContentEditorLocalProject(
@@ -37,8 +58,7 @@ internal sealed class ContentEditorLocalProject
         string version,
         (string PackageID, string DraftID) listing,
         bool isGamePack = false,
-        bool needsType = false,
-        string error = null,
+        ContentEditorProjectState state = ContentEditorProjectState.Ready,
         string contentID = null,
         string backupFolder = null
     )
@@ -50,8 +70,7 @@ internal sealed class ContentEditorLocalProject
         Version = version;
         (PackageID, DraftID) = listing;
         IsGamePack = isGamePack;
-        NeedsType = needsType;
-        Error = error;
+        State = state;
     }
 
     /// <summary>
@@ -83,7 +102,7 @@ internal sealed class ContentEditorLocalProject
                             info.Name,
                             info.Version,
                             (info.PackageID, info.DraftID),
-                            error: "Project folder not found.",
+                            state: ContentEditorProjectState.Missing,
                             contentID: info.ContentID,
                             isGamePack: info.IsGamePack,
                             backupFolder: backup
@@ -130,8 +149,7 @@ internal sealed class ContentEditorLocalProject
                     Path.GetFileName(folder),
                     string.Empty,
                     default,
-                    needsType: true,
-                    error: "Project type required"
+                    state: ContentEditorProjectState.NeedsType
                 );
             if (type == ContentPackageType.Mod)
             {
@@ -182,9 +200,9 @@ internal sealed class ContentEditorLocalProject
                 Path.GetFileName(folder),
                 string.Empty,
                 default,
-                error: ContentPackageManifest.Exists(folder)
-                    ? "Couldn’t read this project"
-                    : "Project folder is unavailable"
+                state: ContentPackageManifest.Exists(folder)
+                    ? ContentEditorProjectState.Unreadable
+                    : ContentEditorProjectState.Missing
             );
         }
     }

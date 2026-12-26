@@ -86,6 +86,68 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         /// <summary>
+        /// Opens a complete listing that can advance through all publishing steps.
+        /// </summary>
+        /// <returns>The visible dialog.</returns>
+        protected ContentEditorPublishingView OpenPublishingDraft()
+        {
+            var publishing = view.Publishing;
+            string path = Path.Combine(folder, "icon.png");
+            var icon = new Texture2D(256, 256);
+            try
+            {
+                File.WriteAllBytes(path, icon.EncodeToPNG());
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(icon);
+            }
+            publishing.Show(
+                project,
+                new ContentEditorPublishingSettings
+                {
+                    TeamName = "Original",
+                    PackageName = "Example",
+                    Description = "A mod",
+                    Readme = "# Example",
+                    IconPath = path,
+                }
+            );
+            publishing.SetIcon(path, File.ReadAllBytes(path));
+            return publishing;
+        }
+
+        /// <summary>
+        /// Advances a connected publishing draft to the team selection step.
+        /// </summary>
+        /// <returns>The team dropdown on the review page.</returns>
+        protected TMP_Dropdown OpenPublishingTeamPicker()
+        {
+            var publishing = OpenPublishingDraft();
+            publishing.RenderConnection(new[] { "Original", "Second" });
+            publishing.CloseRequested += publishing.Hide;
+            publishing
+                .GetComponentsInChildren<Button>()
+                .Single(button => button.name == "ReviewStep")
+                .onClick.Invoke();
+            return publishing
+                .GetComponentsInChildren<TMP_Dropdown>()
+                .Single(item => item.name == "PublishingTeam");
+        }
+
+        /// <summary>
+        /// Opens Browse with a project still loaded in the background.
+        /// </summary>
+        /// <returns>The package search field.</returns>
+        protected TMP_InputField OpenBrowseSearch()
+        {
+            view.SetWorkspaceNavigation(ContentEditorPage.Browse);
+            view.ModManager.Show();
+            view.ModManager.RenderRows(Array.Empty<ContentEditorModEntry>(), false, 0, true);
+            return ManagerControl<TMP_InputField>("SearchPackages");
+        }
+
+        /// <summary>
         /// Finds a named control in the authored package manager.
         /// </summary>
         /// <typeparam name="T">The expected control type.</typeparam>

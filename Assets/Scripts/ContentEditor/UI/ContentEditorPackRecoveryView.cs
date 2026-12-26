@@ -191,9 +191,14 @@ public sealed class ContentEditorPackRecoveryView : MonoBehaviour, ICancelable
         status.text =
             missing == 0 ? $"The editor will verify every {noun} before installing it."
             : distribution ? "Choose a ZIP for each unavailable package release."
+            : expanded ? "Install the ready packs now or choose the remaining sources."
             : "Choose a release or a local ZIP for each unresolved pack.";
         cancel.GetComponentInChildren<TMP_Text>().text = "Cancel";
-        partial.gameObject.SetActive(false);
+        partial.gameObject.SetActive(
+            expanded && selected.Length > 0 && missing > 0 && !distribution
+        );
+        partial.GetComponentInChildren<TMP_Text>(true).text =
+            selected.Length == 1 ? "Install 1 pack" : $"Install {selected.Length} packs";
         install.interactable = true;
         install.GetComponentInChildren<TMP_Text>().text =
             missing == 0
@@ -227,9 +232,9 @@ public sealed class ContentEditorPackRecoveryView : MonoBehaviour, ICancelable
                 : $"Choose sources for {items.Length} {(items[0].PackageReference == null ? "packs" : "packages")}";
         ready.gameObject.SetActive(false);
         attention.gameObject.SetActive(false);
+        partial.gameObject.SetActive(false);
         cancel.GetComponentInChildren<TMP_Text>().text = "Back";
         install.GetComponentInChildren<TMP_Text>().text = "Review selection";
-        status.text = string.Empty;
         Layout(76 + RenderList(items, 76));
         RefreshSelection();
     }
@@ -303,17 +308,17 @@ public sealed class ContentEditorPackRecoveryView : MonoBehaviour, ICancelable
     }
 
     /// <summary>
-    /// Keeps partial repair available while some releases are still unknown.
+    /// Only choices on the current form enable review. Exact package releases stay together.
     /// </summary>
     private void RefreshSelection()
     {
-        status.text = string.Empty;
         int count = sources.Count(s => s.Selected);
-        install.interactable = editing.All(s => s.Selected);
-        partial.gameObject.SetActive(
-            sources[0].PackageReference == null && count > 0 && count < sources.Length
-        );
-        partial.GetComponentInChildren<TMP_Text>(true).text = $"Install {count} selected";
+        bool packs = sources[0].PackageReference == null;
+        install.interactable = packs ? editing.Any(s => s.Selected) : editing.All(s => s.Selected);
+        status.text =
+            sources.Length > 1
+                ? $"{count} of {sources.Length} {(packs ? "packs" : "packages")} ready for review."
+                : string.Empty;
     }
 
     /// <summary>
@@ -337,12 +342,12 @@ public sealed class ContentEditorPackRecoveryView : MonoBehaviour, ICancelable
     }
 
     /// <summary>
-    /// Reviews manual choices before approving the complete batch.
+    /// Shows the chosen sources together before allowing an install.
     /// </summary>
     private void Continue()
     {
         if (editing != null)
-            Summary(false);
+            Summary(true);
         else if (sources.All(s => s.Selected))
             Install();
         else

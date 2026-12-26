@@ -2194,7 +2194,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             var review = view.ModManager.PackRecovery;
             review
                 .GetComponentsInChildren<Button>()
-                .Single(item => item.name == "Install")
+                .Single(item => item.name == "Ready")
                 .onClick.Invoke();
             review
                 .GetComponentsInChildren<Button>()

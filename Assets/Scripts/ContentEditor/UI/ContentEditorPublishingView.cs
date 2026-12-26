@@ -399,7 +399,10 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
     {
         if (!IsOpen)
             return false;
-        RequestClose();
+        if (_team.IsExpanded)
+            _team.Hide();
+        else
+            RequestClose();
         return true;
     }
 

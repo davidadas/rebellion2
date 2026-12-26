@@ -270,6 +270,7 @@ public sealed class ContentEditorPackDialogView : MonoBehaviour, ICancelable
         newVersionInput.SetTextWithoutNotify("1.0.0");
         ShowChoices();
         gameObject.SetActive(true);
+        transform.SetAsLastSibling();
     }
 
     /// <summary>

@@ -922,10 +922,10 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             menu.TryCancel()
             || imagePreview.TryCancel()
             || confirmation.TryCancel()
-            || modManager.TryCancel()
             || publishing.TryCancel()
             || artworkWorkspace.TryCancel()
             || packDialog.TryCancel()
+            || modManager.TryCancel()
             || form.TryCancelHardpointTool()
             || eventEditor?.TryCancel() == true
         )
@@ -1609,8 +1609,13 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// </summary>
     private void ShowNewProjectDialog()
     {
-        if (!TryUseProjects() || !CommitFields())
+        if (!CanUseProjects)
             return;
+        if (!CommitFields())
+        {
+            EditCurrentProject();
+            return;
+        }
         menu.TryCancel();
         packDialog.Show();
     }
@@ -2640,7 +2645,12 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                 && (key.control || key.command)
                 && !key.alt
                 && TryZoom(key);
-        if (modManager.IsOpen && workbench.interactable && modManager.HandleKeyboardShortcut(key))
+        if (
+            !packDialog.IsOpen
+            && modManager.IsOpen
+            && workbench.interactable
+            && modManager.HandleKeyboardShortcut(key)
+        )
             return true;
         if (artworkWorkspace.gameObject.activeSelf && workbench.interactable)
             return !confirmation.gameObject.activeSelf
@@ -2678,6 +2688,17 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             return true;
         if (!shortcut)
             return false;
+        // Only the visible authoring workspace owns project history.
+        if (key.keyCode is KeyCode.Z or KeyCode.Y && !projectWorkspace.activeSelf)
+        {
+            var history = FocusedTextInput()?.GetComponent<TextInputHistory>();
+            if (key.keyCode == KeyCode.Y || key.shift)
+                history?.Redo();
+            else
+                history?.Undo();
+            key.Use();
+            return true;
+        }
         Action action = key.keyCode switch
         {
             KeyCode.Z when key.shift => () => RedoRequested?.Invoke(),

@@ -58,6 +58,8 @@ internal sealed class ContentEditorProjectsController : IDisposable
         this.connect = connect;
         this.getTeamPackages = getTeamPackages;
         view.OpenRequested += open;
+        view.ForgetRequested += ForgetProject;
+        view.ShowFolderRequested += ShowFolder;
         view.PublishRequested += publish;
         view.ConnectRequested += connect;
         view.PackagePageRequested += Application.OpenURL;
@@ -176,6 +178,36 @@ internal sealed class ContentEditorProjectsController : IDisposable
                 )
             )
             .ToArray();
+    }
+
+    /// <summary>
+    /// Removes a missing folder from the recent projects without modifying its files.
+    /// </summary>
+    /// <param name="folder">The remembered project path.</param>
+    private void ForgetProject(string folder)
+    {
+        try
+        {
+            if (!ContentPackageManifest.Exists(folder))
+                settings.ForgetProject(folder);
+            RefreshLocal();
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            view.ShowLocalStatus("Couldn’t forget this folder. " + error.Message, true);
+        }
+    }
+
+    /// <summary>
+    /// Reveals an unreadable project's files so the author can repair its manifest.
+    /// </summary>
+    /// <param name="folder">The folder containing the unreadable project.</param>
+    private void ShowFolder(string folder)
+    {
+        if (Directory.Exists(folder))
+            Application.OpenURL(new Uri(Path.GetFullPath(folder)).AbsoluteUri);
+        else
+            RefreshLocal();
     }
 
     /// <summary>
@@ -360,6 +392,8 @@ internal sealed class ContentEditorProjectsController : IDisposable
         disposed = true;
         request?.Cancel();
         view.OpenRequested -= open;
+        view.ForgetRequested -= ForgetProject;
+        view.ShowFolderRequested -= ShowFolder;
         view.PublishRequested -= publish;
         view.ConnectRequested -= connect;
         view.PackagePageRequested -= Application.OpenURL;

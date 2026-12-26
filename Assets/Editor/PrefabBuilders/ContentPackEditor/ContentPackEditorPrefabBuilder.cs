@@ -3371,6 +3371,11 @@ public static class ContentPackEditorPrefabBuilder
             label.overflowMode = TextOverflowModes.Ellipsis;
             label.textWrappingMode = TextWrappingModes.NoWrap;
             label.richText = false;
+            if (entry.Item1 == "summary")
+            {
+                label.raycastTarget = true;
+                label.gameObject.AddComponent<HelpTooltipView>();
+            }
             Assign(row, entry.Item1, label);
         }
         Assign(row, "primary", Button("OpenProject", card.transform, "Edit"));

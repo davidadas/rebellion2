@@ -52,7 +52,7 @@ public sealed class ContentEditorProjectRowView : MonoBehaviour
     /// <param name="onSecondary">The optional second action.</param>
     /// <param name="extraLabel">The optional action label next to the project location.</param>
     /// <param name="onExtra">The optional action next to the project location.</param>
-    /// <param name="showError">Highlights a missing project folder.</param>
+    /// <param name="showError">Highlights a missing or unreadable project.</param>
     /// <param name="published">Whether a current release was returned by Thunderstore.</param>
     internal void Render(
         string name,
@@ -114,12 +114,19 @@ public sealed class ContentEditorProjectRowView : MonoBehaviour
         int actionLeft = width - 76 - actionWidth;
         int available = actionLeft - (secondaryAction != null ? 132 : 20);
         int stateX = Mathf.Min(available - 116, Mathf.RoundToInt(width * .49f));
-        bool compact = stateX < 316;
+        bool hasDetail = !string.IsNullOrEmpty(detail.text);
+        bool compact = !hasDetail || stateX < 316;
         int textWidth = Mathf.Max(1, (compact ? available : stateX) - 40);
         UILayout.SetSourceRect(title.rectTransform, 24, 18, textWidth, 26);
         UILayout.SetSourceRect(summary.rectTransform, 24, 49, textWidth, 24);
         detail.gameObject.SetActive(!compact);
-        summary.text = compact ? detail.text + "  ·  " + subtitle : subtitle;
+        summary.text = compact && hasDetail ? detail.text + "  ·  " + subtitle : subtitle;
+        summary
+            .GetComponent<HelpTooltipView>()
+            .Configure(
+                summary.preferredWidth > textWidth ? summary.text : null,
+                captionFont: summary.font
+            );
         UILayout.SetSourceRect(detail.rectTransform, stateX, 30, 134, 32);
         UILayout.SetSourceRect((RectTransform)extra.transform, width - 64, 20, 48, 44);
         UILayout.SetSourceRect((RectTransform)primary.transform, actionLeft, 24, actionWidth, 44);

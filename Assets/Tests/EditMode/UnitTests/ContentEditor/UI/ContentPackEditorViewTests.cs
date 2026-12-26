@@ -1597,6 +1597,20 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(captions.Select(label => label.text), Does.Contain("Edit"));
         }
 
+        [Test]
+        public void TryCancel_NewProjectFromProjects_RetainsTheProjectList()
+        {
+            view.ShowProjects();
+            view.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "NewPack")
+                .onClick.Invoke();
+            Assert.That(view.GetComponentInChildren<ContentEditorPackDialogView>(), Is.Not.Null);
+
+            view.TryCancel();
+
+            Assert.That(view.Projects.gameObject.activeInHierarchy, Is.True);
+        }
+
         [TestCase(true, true)]
         [TestCase(false, true)]
         [TestCase(true, false)]
@@ -3252,38 +3266,6 @@ namespace Rebellion.Tests.ContentEditor.UI
                 RenderTexture.active = previous;
                 UnityEngine.Object.DestroyImmediate(texture);
             }
-        }
-
-        /// <summary>
-        /// Opens a complete listing that can advance through all publishing steps.
-        /// </summary>
-        /// <returns>The visible dialog.</returns>
-        private ContentEditorPublishingView OpenPublishingDraft()
-        {
-            var publishing = view.Publishing;
-            string path = Path.Combine(folder, "icon.png");
-            var icon = new Texture2D(256, 256);
-            try
-            {
-                File.WriteAllBytes(path, icon.EncodeToPNG());
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(icon);
-            }
-            publishing.Show(
-                project,
-                new ContentEditorPublishingSettings
-                {
-                    TeamName = "Original",
-                    PackageName = "Example",
-                    Description = "A mod",
-                    Readme = "# Example",
-                    IconPath = path,
-                }
-            );
-            publishing.SetIcon(path, File.ReadAllBytes(path));
-            return publishing;
         }
     }
 }

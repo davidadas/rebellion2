@@ -176,6 +176,39 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
+        public void Show_PartialSelection_OffersInstallationOnlyWithTheReadyPacksVisible()
+        {
+            var review = view.ModManager.PackRecovery;
+            review.Show(
+                new[] { Source("Known"), Source("Unknown"), Source("Missing") },
+                new[] { Package("Known"), Package("Other") },
+                null,
+                _ => Assert.Fail("Review must not start installation.")
+            );
+            Click("Attention");
+            review.GetComponentsInChildren<TMP_Dropdown>().First().value = 2;
+
+            Assert.That(
+                review.GetComponentsInChildren<Button>().Any(b => b.name == "Partial"),
+                Is.False
+            );
+            Click("Install");
+
+            var shown = review.GetComponentsInChildren<TMP_Text>().Where(t => t.name == "Pack");
+            Assert.That(
+                shown.Select(t => t.text),
+                Is.EqualTo(new[] { "Known  1.0.0", "Unknown  1.0.0" })
+            );
+            Assert.That(
+                review
+                    .GetComponentsInChildren<Button>()
+                    .Single(b => b.name == "Partial")
+                    .IsInteractable(),
+                Is.True
+            );
+        }
+
+        [Test]
         public void Show_ManualSources_RequiresReviewBeforeInstallingTogether()
         {
             var review = view.ModManager.PackRecovery;
@@ -250,7 +283,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         private void Click(string name) =>
             view
                 .ModManager.PackRecovery.GetComponentsInChildren<Button>()
-                .Single(button => button.name == name)
+                .Single(button => button.name == name && button.IsInteractable())
                 .onClick.Invoke();
 
         /// <summary>

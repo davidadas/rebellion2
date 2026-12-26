@@ -38,6 +38,13 @@ public sealed class ContentEditorProjectsView : MonoBehaviour
     private UICheckboxView showDeprecated;
 
     private ListView<ContentEditorProjectRowView> localRows;
+    private (
+        string Folder,
+        ContentEditorProjectState? State,
+        string Backup,
+        string ID,
+        string Version
+    )[] rowTargets;
     private ContentEditorLocalProject[] local = Array.Empty<ContentEditorLocalProject>();
     private ThunderstorePackage[] published = Array.Empty<ThunderstorePackage>();
     private ContentPackEditorProject current;
@@ -48,6 +55,8 @@ public sealed class ContentEditorProjectsView : MonoBehaviour
     private bool publishedStatusOverride;
     private bool bound;
     internal event Action<string> OpenRequested;
+    internal event Action<string> ForgetRequested;
+    internal event Action<string> ShowFolderRequested;
     internal event Action<ThunderstorePackage> ImportRequested;
     internal event Action<ContentEditorLocalProject> RestoreRequested;
     internal event Action<string> PublishRequested;
@@ -231,9 +240,7 @@ public sealed class ContentEditorProjectsView : MonoBehaviour
         if (!bound)
             return;
         var projects = GetLocalProjects();
-        var byPackage = projects
-            .Where(item => item.PackageID != null)
-            .ToLookup(item => item.PackageID, StringComparer.Ordinal);
+        var byPackage = published.ToDictionary(item => item.full_name, StringComparer.Ordinal);
         var drafts = projects
             .Where(item => item.DraftID != null)
             .Select(item => item.DraftID)
@@ -244,21 +251,40 @@ public sealed class ContentEditorProjectsView : MonoBehaviour
             .SelectMany(group => group.Select(item => (item, label: DistinctFolder(item, group))))
             .ToDictionary(entry => entry.item, entry => entry.label);
         var rows = new List<(ContentEditorLocalProject local, ThunderstorePackage release)>();
-        var matched = new HashSet<ContentEditorLocalProject>();
-        foreach (ThunderstorePackage release in published)
-        {
-            var copies = byPackage[release.full_name];
-            if (!copies.Any() && (!release.is_deprecated || showDeprecated.IsChecked))
-                rows.Add((null, release));
-            foreach (ContentEditorLocalProject copy in copies)
-            {
-                rows.Add((copy, release));
-                matched.Add(copy);
-            }
-        }
+        // Keep local actions in place when the team's listings arrive.
         foreach (var item in projects)
-            if (!matched.Contains(item))
-                rows.Add((item, null));
+        {
+            var release =
+                item.PackageID == null ? null : byPackage.GetValueOrDefault(item.PackageID);
+            rows.Add((item, release));
+        }
+        var linked = projects.Select(item => item.PackageID).ToHashSet(StringComparer.Ordinal);
+        foreach (var release in published)
+            if (
+                !linked.Contains(release.full_name)
+                && (!release.is_deprecated || showDeprecated.IsChecked)
+            )
+                rows.Add((null, release));
+
+        // Unity sends the click on release. Retire buttons before a slot changes owners.
+        var targets = rows.Select(row =>
+                (
+                    row.local?.Folder,
+                    row.local?.State,
+                    row.local?.BackupFolder,
+                    row.local == null ? row.release.full_name : row.local.ContentID,
+                    row.local == null ? row.release.Latest.version_number : row.local.Version
+                )
+            )
+            .ToArray();
+        for (int i = 0; i < (rowTargets?.Length ?? 0); i++)
+        {
+            if (i < targets.Length && targets[i] == rowTargets[i])
+                continue;
+            localRows.ClearFrom(i);
+            break;
+        }
+        rowTargets = targets;
         if (!localError)
             ShowLocalStatus(rows.Count == 0 ? "Projects you create or open appear here." : "");
         if (!publishedStatusOverride)
@@ -278,14 +304,10 @@ public sealed class ContentEditorProjectsView : MonoBehaviour
             {
                 var (item, release) = entry;
                 bool active = item != null && current?.ProjectRootPath == item.Folder;
-                bool missing =
-                    item?.Error != null
-                    && !item.NeedsType
-                    && !ContentPackageManifest.Exists(item.Folder);
-                bool restore = item?.BackupFolder != null;
-                bool available = item != null && item.Error == null;
+                bool unavailable = item?.CanOpen == false;
                 string state =
                     release != null ? (release.is_deprecated ? "Deprecated" : "Published")
+                    : unavailable ? string.Empty
                     : item.PackageID != null ? "Local copy"
                     : "Local only";
                 string folderLabel =
@@ -294,34 +316,48 @@ public sealed class ContentEditorProjectsView : MonoBehaviour
                 string subtitle = possibleMatch
                     ? $"{release.owner}  ·  v{release.Latest.version_number}  ·  Import will check your local draft first."
                     : Describe(item, release, folderLabel, active);
-                Action primary = null;
-                if (editingEnabled)
+                (string Label, Action Run) primary = item?.State switch
                 {
-                    if (item == null)
-                        primary = () => ImportRequested?.Invoke(release);
-                    else if (restore)
-                        primary = () => RestoreRequested?.Invoke(item);
-                    else if (missing || available || item.NeedsType)
-                        primary = () => OpenRequested?.Invoke(item.Folder);
-                }
+                    null => ("Import", () => ImportRequested?.Invoke(release)),
+                    ContentEditorProjectState.Missing when item.BackupFolder != null => (
+                        "Restore and open",
+                        () => RestoreRequested?.Invoke(item)
+                    ),
+                    ContentEditorProjectState.Missing => (
+                        "Locate folder…",
+                        () => OpenRequested?.Invoke(item.Folder)
+                    ),
+                    ContentEditorProjectState.Unreadable => (
+                        "Show folder",
+                        () => ShowFolderRequested?.Invoke(item.Folder)
+                    ),
+                    _ => (_editLabel, () => OpenRequested?.Invoke(item.Folder)),
+                };
+                (string Label, Action Run) secondary = item?.State switch
+                {
+                    ContentEditorProjectState.Missing => (
+                        "Forget",
+                        () => ForgetRequested?.Invoke(item.Folder)
+                    ),
+                    ContentEditorProjectState.Ready => (
+                        "Publish…",
+                        () => PublishRequested?.Invoke(item.Folder)
+                    ),
+                    _ => default,
+                };
                 row.Render(
                     item?.Name ?? release.DisplayName,
                     subtitle,
                     state,
-                    item == null ? "Import"
-                        : restore ? "Restore and open"
-                        : missing ? "Locate folder…"
-                        : _editLabel,
-                    primary,
-                    "Publish…",
-                    available && editingEnabled
-                        ? () => PublishRequested?.Invoke(item.Folder)
-                        : null,
+                    primary.Label,
+                    editingEnabled ? primary.Run : null,
+                    secondary.Label,
+                    editingEnabled ? secondary.Run : null,
                     "…",
-                    release != null || (item != null && (available || item.NeedsType))
+                    release != null || item?.CanOpen == true
                         ? () => ShowActions(row.More, item, release)
                         : null,
-                    showError: missing,
+                    showError: unavailable,
                     published: release?.is_deprecated == false
                 );
                 row.SetLayout(
@@ -382,6 +418,8 @@ public sealed class ContentEditorProjectsView : MonoBehaviour
         string info;
         if (item.BackupFolder != null)
             info = $"Project folder not found.  Backup v{item.Version} available.";
+        else if (!item.CanOpen)
+            return $"{item.Error}  ·  {item.Folder}";
         else if (item.Error != null)
             info = item.Error;
         else if (release != null)
@@ -430,7 +468,7 @@ public sealed class ContentEditorProjectsView : MonoBehaviour
                 )
             );
         }
-        if (item != null && (item.Error == null || item.NeedsType))
+        if (item?.CanOpen == true)
             actions.Add(
                 new ContentEditorMenuCommand(
                     "Delete local project…",

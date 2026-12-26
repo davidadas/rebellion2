@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using NUnit.Framework;
 using TMPro;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace Rebellion.Tests.ContentEditor.UI
 {
@@ -239,6 +240,34 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
+        public void RefreshLocal_ForgottenMissingProject_LeavesOtherFoldersAlone()
+        {
+            string unavailable = Path.Combine(contentRoot, "moved");
+            string other = Path.Combine(contentRoot, "another");
+            settings.RememberProject(other);
+            settings.RememberProject(unavailable);
+            controller.RefreshLocal();
+
+            Forget("moved");
+
+            Assert.That(settings.Load().ProjectFolders, Is.EqualTo(new[] { other }));
+        }
+
+        [Test]
+        public void RefreshLocal_ManifestReturnsBeforeForget_KeepsTheProject()
+        {
+            string path = Path.Combine(contentRoot, "returned");
+            settings.RememberProject(path);
+            controller.RefreshLocal();
+            Directory.CreateDirectory(path);
+            File.WriteAllText(Path.Combine(path, ContentPackageManifest.FileName), "<broken");
+
+            Forget("returned");
+
+            Assert.That(settings.Load().ProjectFolders, Does.Contain(path));
+        }
+
+        [Test]
         public void RefreshLocal_RecoverableRelease_OffersRestoreInsteadOfImport()
         {
             using var basis = CreateLoadableProject();
@@ -285,6 +314,25 @@ namespace Rebellion.Tests.ContentEditor.UI
             );
 
             Assert.That(store.FindProjectBackup(original, out _), Is.Not.Null);
+        }
+
+        /// <summary>
+        /// Clicks Forget on the named project row.
+        /// </summary>
+        /// <param name="name">The missing folder name.</param>
+        private void Forget(string name)
+        {
+            var row = view
+                .Projects.GetComponentsInChildren<ContentEditorProjectRowView>(true)
+                .Single(item =>
+                    item.GetComponentsInChildren<TMP_Text>(true).Any(t => t.text == name)
+                );
+            row.GetComponentsInChildren<Button>(true)
+                .Single(button =>
+                    button.IsInteractable()
+                    && button.GetComponentInChildren<TMP_Text>(true).text == "Forget"
+                )
+                .onClick.Invoke();
         }
 
         /// <summary>

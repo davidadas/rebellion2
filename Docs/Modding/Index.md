@@ -412,9 +412,14 @@ Use **Browse** to install Thunderstore packages and their dependencies. Use **Li
 choose the default game pack or enable mods for the next game startup. **Install from file…**
 accepts ZIP files. Close the game before updating or uninstalling its content; local edits are protected.
 
+When only some required game packs are ready, choose **View packs** to review and install
+those packs together. The editor keeps the remaining packs on the list.
+
 If an older working folder in `Mods` conflicts with an installation, choose **Move to Projects**
 to keep your edits and continue installing. For a missing project, choose **Restore and open**
 when a single backup is available, or **Locate folder…** to find your working folder.
+**Forget** removes a missing folder from the list and leaves its files alone. If the editor
+cannot read a project, **Show folder** opens its files for repair.
 
 On a new device, connect your Thunderstore team in **Projects** and choose **Import**. This
 creates a working copy from a single published project and its Thunderstore listing, including
