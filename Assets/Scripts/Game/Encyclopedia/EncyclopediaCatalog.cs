@@ -12,6 +12,7 @@ namespace Rebellion.Game.Encyclopedia
     {
         private readonly List<EncyclopediaEntry> _entries;
 
+        [Obsolete("Define encyclopedia data inline on the officer in AddOfficer instead.")]
         internal Dictionary<string, EncyclopediaEntry> ArrivalEntries { get; } =
             new(StringComparer.Ordinal);
 
