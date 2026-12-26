@@ -289,6 +289,18 @@ Open a faction's **Messages** tab to find and edit its starting messages.
 In **Galaxy > Map markers**, choose a theme to edit the galaxy stars, unexplored marker, and
 faction headquarters badge. Find mission and research artwork under **Missions**.
 
+### Fixed capital support
+
+In each faction's `faction.xml`, `Settings/FixedCapitalSupportShift` sets how many points that
+faction contributes when it gains or loses a fixed capital. A direct takeover adds both values.
+A change to or from neutral control uses only the faction involved. Set both values to zero to
+disable the effect.
+
+The new owner gains support across the sector. If the capital goes neutral, the previous
+owner's opponent gains support. Populated planets qualify only when the opposing side's
+support is below the beneficiary's `FixedCapitalOpposingSupportLimit`. Sector suppression
+applies separately to this shift. Mobile headquarters do not trigger it.
+
 ### Capital ship mobility
 
 Completed capital ships need an operational hyperdrive to travel between planets. Ships
