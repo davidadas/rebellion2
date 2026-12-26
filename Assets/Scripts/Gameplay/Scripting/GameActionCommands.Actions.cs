@@ -2162,7 +2162,7 @@ namespace Rebellion.Gameplay.Scripting
                     .Any(candidate => candidate.InstanceID == template.InstanceID)
             )
             {
-                context.StopAfterRejectedTransfer();
+                context.StopAfterRejectedTransfer(arrivalRejected: true);
                 return;
             }
 
@@ -2172,7 +2172,7 @@ namespace Rebellion.Gameplay.Scripting
                 .FirstOrDefault(f => f.InstanceID == officer.OwnerInstanceID);
             if (faction == null)
             {
-                context.StopAfterRejectedTransfer();
+                context.StopAfterRejectedTransfer(arrivalRejected: true);
                 return;
             }
             bool useHeadquarters = string.IsNullOrEmpty(action.PlanetInstanceID);
@@ -2186,7 +2186,7 @@ namespace Rebellion.Gameplay.Scripting
                     .FirstOrDefault();
             if (planet?.GetOwnerInstanceID() != officer.OwnerInstanceID)
             {
-                context.StopAfterRejectedTransfer();
+                context.StopAfterRejectedTransfer(arrivalRejected: true);
                 return;
             }
 

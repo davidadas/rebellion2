@@ -918,6 +918,8 @@ namespace Rebellion.Gameplay.GameEvents
             GameActionContext execution = _actions.Prepare(gameEvent.Actions, context);
             if (execution.RetryRequested)
             {
+                if (execution.ArrivalRejected)
+                    RearmRecurringSchedule(gameEvent, state);
                 results = new List<GameResult>();
                 return false;
             }

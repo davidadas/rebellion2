@@ -22,6 +22,7 @@ namespace Rebellion.Gameplay.Scripting
         public IRandomNumberProvider Random { get; }
         public GameEvaluationContext Evaluation { get; }
         internal bool StopRequested { get; private set; }
+        internal bool ArrivalRejected { get; private set; }
         internal bool RetryRequested => StopRequested && !_hasCommittedEffects;
         internal EventOfficerReservation OfficerReservation { get; set; }
         internal List<(
@@ -111,8 +112,10 @@ namespace Rebellion.Gameplay.Scripting
         /// <summary>
         /// Stops the actions after a rejected transfer and undoes preparation when retry is safe.
         /// </summary>
-        internal void StopAfterRejectedTransfer()
+        /// <param name="arrivalRejected">Whether a recurring officer arrival must wait for its next interval.</param>
+        internal void StopAfterRejectedTransfer(bool arrivalRejected = false)
         {
+            ArrivalRejected = arrivalRejected;
             StopRequested = true;
             if (RetryRequested && _preparationUndo != null)
             {

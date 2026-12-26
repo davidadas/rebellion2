@@ -45,6 +45,77 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             );
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ProcessScheduledEvents_RecurringDuplicateArrival_WaitsForNextInterval(
+            bool randomInterval
+        )
+        {
+            GameRoot game = BuildGame(out Planet planet, out _);
+            game.AttachNode(EntityFactory.CreateOfficer("pilot", "empire"), planet);
+            GameEventCommands commands = new(
+                game,
+                game.Random,
+                new GameActionCommands(game, game.Random)
+            );
+            RandomOutcome Outcome() =>
+                new()
+                {
+                    Actions =
+                    {
+                        new AddOfficerAction
+                        {
+                            PlanetInstanceID = planet.InstanceID,
+                            Officer = new Officer
+                            {
+                                InstanceID = "pilot",
+                                TypeID = "T",
+                                OwnerInstanceID = "empire",
+                            },
+                        },
+                    },
+                };
+            GameEvent arrival = new()
+            {
+                InstanceID = "arrival",
+                MaximumActivations = 1,
+                Schedule = randomInterval
+                    ? new GameEventSchedule
+                    {
+                        RandomInterval = new RandomInterval
+                        {
+                            MinimumTicks = 100,
+                            MaximumTicks = 100,
+                        },
+                    }
+                    : new GameEventSchedule
+                    {
+                        Every = new EveryTicks { Ticks = 100, InitialDelayTicks = 100 },
+                    },
+                Actions =
+                {
+                    new RollOutcomeAction { Outcomes = { Outcome(), Outcome() } },
+                    new SetEventVariableAction { Key = "reward", Operand = 1 },
+                },
+            };
+            commands.InstallDefinitions(new[] { arrival });
+            long before = game.RandomIndex;
+            for (int tick = 100; tick < 200; tick++)
+            {
+                game.CurrentTick = tick;
+                commands.ProcessScheduledEvents(game.GetEventPool());
+            }
+            GameEventState state = game.EventRuntime.GetState("arrival");
+            Assert.That(game.RandomIndex - before, Is.EqualTo(1));
+            Assert.That(state.NextEligibleTick, Is.EqualTo(200));
+            Assert.That(state.ActivationCount, Is.Zero);
+            Assert.That(game.EventRuntime.GetVariable("reward"), Is.Zero);
+            game.CurrentTick = 200;
+            commands.ProcessScheduledEvents(game.GetEventPool());
+            Assert.That(game.RandomIndex - before, Is.EqualTo(2));
+            Assert.That(state.NextEligibleTick, Is.EqualTo(300));
+        }
+
         [Test]
         public void ProcessScheduledEvents_DuplicateArrival_StopsBeforeRewardAndPreservesActivation()
         {

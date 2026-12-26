@@ -34,6 +34,48 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
+        public void Render_AlternativeOfficers_RestoresEachBranchByKey()
+        {
+            ContentPackEditorCatalog officers = Catalog(
+                "Officers",
+                "Officer",
+                "Pack/Factions/SideA/Data/officers.xml",
+                "OF1",
+                "Regular"
+            );
+            ContentPackEditorCatalog events = Catalog(
+                "GameEvents",
+                "GameEvent",
+                "Pack/Shared/Data/game-events.xml",
+                "EVENT",
+                "Arrival"
+            );
+            XElement action = XElement.Parse(
+                "<Actions><If><Conditionals/><Actions><AddOfficer><Officer>"
+                    + "<TypeID>OF2</TypeID><InstanceID>agent</InstanceID>"
+                    + "<OwnerInstanceID>SideA</OwnerInstanceID><DisplayName>Agent</DisplayName>"
+                    + "</Officer></AddOfficer></Actions><Else/></If></Actions>"
+            );
+            XElement alternative = new(action.Descendants("AddOfficer").Single());
+            alternative.SetAttributeValue("PlanetInstanceID", "other");
+            action.Descendants("Else").Single().Add(alternative);
+            events.Records.Single().Element.Add(action);
+            ContentEditorNavigation navigation = new();
+            var catalogs = new[] { officers, events };
+            navigation.Render(catalogs);
+            navigation.SetExpanded(true);
+            var rows = navigation
+                .GetRows(string.Empty)
+                .Where(node => node.Caption == "Agent [Event]")
+                .ToArray();
+            Assert.That(rows.Length, Is.EqualTo(2));
+            Assert.That(rows[0].Key, Is.Not.EqualTo(rows[1].Key));
+            navigation.Render(catalogs);
+            foreach (var row in rows)
+                Assert.That(navigation.Find(row.Key).Record.Element, Is.SameAs(row.Record.Element));
+        }
+
+        [Test]
         public void Render_InlineOfficer_LabelsTheEventRecordWithoutRenamingIt()
         {
             ContentPackEditorCatalog officers = Catalog(

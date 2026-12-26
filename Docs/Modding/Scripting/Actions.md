@@ -504,10 +504,13 @@ officer is absent from the roster and encyclopedia. Event officers cannot be rec
 </AddOfficer>
 ```
 
-If the officer already exists or the faction has no valid destination, the sequence
-stops before any later messages or rewards. If no irreversible action has run, the
-event undoes provisional arrivals and their random rolls and can retry without
-consuming an activation.
+If the officer already exists, the specified planet belongs to another faction, or
+the faction has no valid destination, the sequence stops before any later messages
+or rewards. If no irreversible action has run, the event undoes provisional arrivals
+and their random rolls without consuming an activation.
+
+For `Every` and `RandomInterval`, a rejected arrival starts the next interval.
+A one-shot schedule remains eligible for retry.
 
 Use `MaximumActivations="1"` to prevent a second attempt to add the same officer. Place
 `AddOfficer` before any [`SendMessage`](#sendmessage) that uses the officer as its subject.
