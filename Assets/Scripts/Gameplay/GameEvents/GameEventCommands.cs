@@ -58,6 +58,19 @@ namespace Rebellion.Gameplay.GameEvents
                         $"Game event instance ID '{gameEvent.InstanceID}' is missing or duplicated."
                     );
                 ValidateDefinition(gameEvent);
+                foreach (
+                    AddOfficerAction arrival in GameAction
+                        .EnumerateDefinitions(gameEvent.Actions)
+                        .OfType<AddOfficerAction>()
+                )
+                    if (
+                        !_game
+                            .GetFactions()
+                            .Any(f => f.InstanceID == arrival.Officer.OwnerInstanceID)
+                    )
+                        throw new InvalidOperationException(
+                            $"Event '{gameEvent.InstanceID}' officer '{arrival.Officer.InstanceID}' references unknown faction '{arrival.Officer.OwnerInstanceID}'."
+                        );
             }
 
             foreach (GameEvent gameEvent in definitions)

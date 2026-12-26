@@ -46,6 +46,40 @@ namespace Rebellion.Tests.Gameplay.GameEvents
         }
 
         [Test]
+        public void InvalidArrivalOwner_FailsValidationAndCannotConsumeActivationOrGrantReward()
+        {
+            GameEvent arrival = new()
+            {
+                InstanceID = "arrival",
+                MaximumActivations = 1,
+                Schedule = new GameEventSchedule { At = new AtTick { Tick = 1 } },
+                Actions =
+                {
+                    new AddOfficerAction
+                    {
+                        Officer = new Officer
+                        {
+                            InstanceID = "pilot",
+                            TypeID = "T",
+                            OwnerInstanceID = "missing",
+                        },
+                    },
+                    new SetEventVariableAction { Key = "reward", Operand = 1 },
+                },
+            };
+            Assert.That(
+                () => _system.ValidateEvents(new[] { arrival }),
+                Throws.InvalidOperationException.With.Message.Contains("missing")
+            );
+            _game.CurrentTick = 1;
+            _game.GetEventPool().Add(arrival);
+            _system.ProcessScheduledEvents(_game.GetEventPool());
+            Assert.That(_game.EventRuntime.GetVariable("reward"), Is.Zero);
+            Assert.That(_game.EventRuntime.GetState("arrival").ActivationCount, Is.Zero);
+            Assert.That(_game.RegisteredOfficers, Is.Empty);
+        }
+
+        [Test]
         public void ValidateDefinition_ArrivalWithoutTypeID_IdentifiesOfficer()
         {
             GameEvent arrival = new()

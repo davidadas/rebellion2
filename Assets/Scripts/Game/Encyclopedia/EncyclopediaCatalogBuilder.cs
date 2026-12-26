@@ -34,6 +34,7 @@ namespace Rebellion.Game.Encyclopedia
         /// <param name="specialForces">The static special forces data.</param>
         /// <param name="officers">The static officer data.</param>
         /// <param name="defaultBackground">Resolves the configured default for a unit and its faction.</param>
+        /// <param name="arrivalOfficers">Officers whose authored entries stay hidden until they join.</param>
         /// <returns>The built encyclopedia catalog.</returns>
         public EncyclopediaCatalog Build(
             EncyclopediaEntries authoredEntries,
@@ -44,9 +45,14 @@ namespace Rebellion.Game.Encyclopedia
             IEnumerable<Regiment> regiments,
             IEnumerable<SpecialForces> specialForces,
             IEnumerable<Officer> officers,
-            Func<BaseGameEntity, string, string> defaultBackground = null
+            Func<BaseGameEntity, string, string> defaultBackground = null,
+            IEnumerable<Officer> arrivalOfficers = null
         )
         {
+            HashSet<string> arrivals = new(
+                arrivalOfficers?.Select(o => o.TypeID) ?? Enumerable.Empty<string>(),
+                StringComparer.Ordinal
+            );
             List<EncyclopediaEntry> generatedEntries = BuildGeneratedEntries(
                 planetSectors,
                 buildings,
@@ -86,7 +92,14 @@ namespace Rebellion.Game.Encyclopedia
                     mergedEntries.Add(generatedEntry);
             }
 
-            return new EncyclopediaCatalog(mergedEntries);
+            bool IsArrival(EncyclopediaEntry entry) =>
+                entry.Category == EncyclopediaEntryCategory.Personnel
+                && arrivals.Contains(entry.TypeID);
+
+            EncyclopediaCatalog catalog = new(mergedEntries.Where(entry => !IsArrival(entry)));
+            foreach (EncyclopediaEntry entry in mergedEntries.Where(IsArrival))
+                catalog.ArrivalEntries.TryAdd(entry.TypeID, entry);
+            return catalog;
         }
 
         /// <summary>
@@ -111,14 +124,16 @@ namespace Rebellion.Game.Encyclopedia
             {
                 if (string.IsNullOrWhiteSpace(officer.TypeID) || !known.Add(officer.TypeID))
                     continue;
-                EncyclopediaEntry entry = CreateEntry(
-                    officer,
-                    EncyclopediaEntryCategory.Personnel,
-                    defaultBackground
-                );
+                EncyclopediaEntry entry = catalog.ArrivalEntries.TryGetValue(
+                    officer.TypeID,
+                    out EncyclopediaEntry authored
+                )
+                    ? Clone(authored)
+                    : CreateEntry(officer, EncyclopediaEntryCategory.Personnel, defaultBackground);
                 if (entry == null)
                     continue;
-                entry.VisibleFactionInstanceID = officer.OwnerInstanceID;
+                entry.VisibleFactionInstanceID =
+                    officer.ArrivalFactionInstanceID ?? officer.OwnerInstanceID;
                 extra.Add(entry);
             }
             return extra.Count == 0 ? catalog : new EncyclopediaCatalog(catalog.Concat(extra));

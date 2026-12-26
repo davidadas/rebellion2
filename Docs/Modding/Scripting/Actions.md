@@ -509,7 +509,13 @@ stops the sequence without adding the officer.
 
 Use `MaximumActivations="1"` to prevent a second attempt to add the same officer. Place
 `AddOfficer` before any [`SendMessage`](#sendmessage) that uses the officer as its subject.
-The receiving faction can see the encyclopedia entry once the officer joins.
+The officer's starting attributes are ready for subsequent actions in the same event.
+Alternative branches may place the same officer at different planets if their inline
+officer definitions are identical. The owner must be a faction in the campaign.
+
+Only the faction that received the officer can see the encyclopedia entry after the
+officer joins. This also applies to a separately authored personnel entry with the same
+`TypeID`. Discovery stays with that faction if the officer later changes sides.
 
 ### PlaceUnits
 

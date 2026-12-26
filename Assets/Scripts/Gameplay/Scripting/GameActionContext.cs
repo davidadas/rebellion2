@@ -14,7 +14,7 @@ namespace Rebellion.Gameplay.Scripting
     public sealed class GameActionContext
     {
         private Stack<Action> _preparationUndo;
-        private Action _onCommit;
+        private long? _arrivalRandomIndex;
         private bool _hasCommittedEffects;
 
         public GameRoot Game { get; }
@@ -52,16 +52,19 @@ namespace Rebellion.Gameplay.Scripting
         /// Registers how to undo a reversible preparation step if a transfer cannot start.
         /// </summary>
         /// <param name="undo">Restores the state from before the step.</param>
-        /// <param name="onCommit">Finalizes the step once it can no longer be rolled back.</param>
-        internal void TrackPreparation(Action undo, Action onCommit = null)
+        internal void TrackPreparation(Action undo)
         {
-            if (_hasCommittedEffects)
-            {
-                onCommit?.Invoke();
-                return;
-            }
-            (_preparationUndo ??= new Stack<Action>()).Push(undo);
-            _onCommit += onCommit;
+            if (!_hasCommittedEffects)
+                (_preparationUndo ??= new Stack<Action>()).Push(undo);
+        }
+
+        /// <summary>
+        /// Keep the shared stream reversible from the first provisional arrival.
+        /// </summary>
+        internal void BeginArrival()
+        {
+            if (!_hasCommittedEffects && Random is SystemRandomProvider seeded)
+                _arrivalRandomIndex ??= seeded.CallCount;
         }
 
         /// <summary>
@@ -71,9 +74,7 @@ namespace Rebellion.Gameplay.Scripting
         {
             _hasCommittedEffects = true;
             _preparationUndo = null;
-            Action finalize = _onCommit;
-            _onCommit = null;
-            finalize?.Invoke();
+            _arrivalRandomIndex = null;
         }
 
         /// <summary>
@@ -84,9 +85,10 @@ namespace Rebellion.Gameplay.Scripting
             StopRequested = true;
             if (RetryRequested && _preparationUndo != null)
             {
-                _onCommit = null;
                 while (_preparationUndo.TryPop(out Action undo))
                     undo();
+                if (_arrivalRandomIndex is long index && Random is SystemRandomProvider seeded)
+                    seeded.RestorePosition(index);
             }
         }
 

@@ -2167,27 +2167,33 @@ namespace Rebellion.Gameplay.Scripting
 
             Officer officer = (Officer)template.CreateCopy();
 
-            Faction faction = game.GetFactionByOwnerInstanceID(officer.OwnerInstanceID);
+            Faction faction = game.GetFactions()
+                .FirstOrDefault(f => f.InstanceID == officer.OwnerInstanceID);
+            if (faction == null)
+            {
+                context.StopAfterRejectedTransfer();
+                return;
+            }
             bool useHeadquarters = string.IsNullOrEmpty(action.PlanetInstanceID);
             Planet planet = game.GetSceneNodeByInstanceID<Planet>(
-                useHeadquarters ? faction?.HQInstanceID : action.PlanetInstanceID
+                useHeadquarters ? faction.HQInstanceID : action.PlanetInstanceID
             );
             if (useHeadquarters && planet?.GetOwnerInstanceID() != officer.OwnerInstanceID)
                 planet = faction
-                    ?.GetOwnedColonizedPlanets()
+                    .GetOwnedColonizedPlanets()
                     .OrderBy(candidate => candidate.InstanceID, StringComparer.Ordinal)
                     .FirstOrDefault();
-            if (faction == null || planet?.GetOwnerInstanceID() != officer.OwnerInstanceID)
+            if (planet?.GetOwnerInstanceID() != officer.OwnerInstanceID)
             {
                 context.StopAfterRejectedTransfer();
                 return;
             }
 
+            context.BeginArrival();
+            officer.RollStartingAttributes(context.Random);
+            officer.ArrivalFactionInstanceID = officer.OwnerInstanceID;
             game.AttachNode(officer, planet);
-            context.TrackPreparation(
-                () => game.DetachNode(officer),
-                () => officer.RollStartingAttributes(context.Random)
-            );
+            context.TrackPreparation(() => game.DetachNode(officer));
         }
 
         /// <summary>

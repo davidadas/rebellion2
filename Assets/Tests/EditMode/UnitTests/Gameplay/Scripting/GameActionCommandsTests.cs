@@ -36,11 +36,34 @@ namespace Rebellion.Tests.Gameplay.Scripting
         }
 
         [Test]
+        public void Execute_ImmediateCondition_SeesInitializedOfficer()
+        {
+            GameRoot game = BuildGame(out _, out _);
+            AddOfficerAction arrival = Arrival("pilot", "p1");
+            arrival.Officer.IsKnownJedi = true;
+            arrival.Officer.JediLevel = 50;
+            IfAction check = new()
+            {
+                Conditionals = { new IsForceSensitiveConditional { OfficerInstanceID = "pilot" } },
+                Actions =
+                {
+                    new SetEventVariableAction { Key = "seen", Operand = 1 },
+                },
+            };
+            new GameActionCommands(game, game.Random).Execute(
+                new GameAction[] { arrival, check },
+                null
+            );
+            Assert.That(game.EventRuntime.GetVariable("seen"), Is.EqualTo(1));
+        }
+
+        [Test]
         public void Execute_RejectedOfficerGroup_PreservesRosterAndRandomIndex()
         {
             GameRoot game = BuildGame(out _, out _);
             GameActionCommands commands = new(game, game.Random);
             AddOfficerAction[] group = { Arrival("first", "p1"), Arrival("second", "p2") };
+            game.Random.NextDouble();
             long before = game.RandomIndex;
             for (int attempt = 0; attempt < 3; attempt++)
             {
@@ -55,6 +78,13 @@ namespace Rebellion.Tests.Gameplay.Scripting
             Assert.That(game.GetSceneNodeByInstanceID<Officer>("first"), Is.Not.Null);
             Assert.That(game.GetSceneNodeByInstanceID<Officer>("second"), Is.Not.Null);
             Assert.That(game.RandomIndex, Is.GreaterThan(before));
+            GameRoot control = BuildGame(out _, out _);
+            control.Random = new Rebellion.Util.Random.SystemRandomProvider(
+                game.Summary.Seed,
+                before
+            );
+            new GameActionCommands(control, control.Random).Execute(group, null);
+            Assert.That(game.Random.NextDouble(), Is.EqualTo(control.Random.NextDouble()));
         }
 
         [Test]

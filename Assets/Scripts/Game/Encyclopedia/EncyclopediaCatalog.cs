@@ -12,6 +12,9 @@ namespace Rebellion.Game.Encyclopedia
     {
         private readonly List<EncyclopediaEntry> _entries;
 
+        internal Dictionary<string, EncyclopediaEntry> ArrivalEntries { get; } =
+            new(StringComparer.Ordinal);
+
         public int Count => _entries.Count;
 
         /// <summary>

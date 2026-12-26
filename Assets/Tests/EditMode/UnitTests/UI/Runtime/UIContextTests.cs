@@ -131,6 +131,70 @@ namespace Rebellion.Tests.UI.Runtime
         }
 
         [Test]
+        public void AuthoredArrivalEntry_RemainsPrivateToReceivingFactionAfterTransferAndReload()
+        {
+            Officer pilot = new()
+            {
+                InstanceID = "pilot",
+                TypeID = "T",
+                OwnerInstanceID = _playerFactionId,
+            };
+            EncyclopediaEntries entries = new()
+            {
+                new EncyclopediaEntry
+                {
+                    TypeID = "T",
+                    Category = EncyclopediaEntryCategory.Personnel,
+                    DisplayName = "Secret",
+                },
+            };
+            EncyclopediaCatalog pack = new EncyclopediaCatalogBuilder().Build(
+                entries,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                Array.Empty<Officer>(),
+                arrivalOfficers: new[] { pilot }
+            );
+            _game.GetFactions().Add(new Faction { InstanceID = "FNEMP1" });
+            UIContext ui = new(_game, _themeLibrary, pack, _assets.GetTexture);
+            Assert.That(ui.EncyclopediaCatalog.FindEntry("T", "FNEMP1"), Is.Null);
+            Assert.That(ui.EncyclopediaCatalog.GetRows(null, _playerFactionId), Is.Empty);
+            PlanetSector sector = new() { InstanceID = "sector" };
+            _game.AttachNode(sector, _game.Galaxy);
+            _game.AttachNode(
+                new Planet { InstanceID = "planet", OwnerInstanceID = _playerFactionId },
+                sector
+            );
+            new GameActionCommands(_game, _game.Random).Execute(
+                new[]
+                {
+                    new AddOfficerAction { Officer = pilot, PlanetInstanceID = "planet" },
+                },
+                null
+            );
+            Assert.That(
+                ui.EncyclopediaCatalog.FindEntry("T", _playerFactionId).DisplayName,
+                Is.EqualTo("Secret")
+            );
+            _game.ChangeOwnership(_game.GetSceneNodeByInstanceID<Officer>("pilot"), "FNEMP1");
+            Assert.That(ui.EncyclopediaCatalog.FindEntry("T", "FNEMP1"), Is.Null);
+            GameRoot restored = SerializationHelper.Deserialize<GameRoot>(
+                SerializationHelper.Serialize(_game)
+            );
+            restored.SetConfig(TestConfig.Create());
+            restored.RebuildSceneState();
+            ui.ReplaceGame(restored);
+            Assert.That(ui.EncyclopediaCatalog.FindEntry("T", _playerFactionId), Is.Not.Null);
+            Assert.That(ui.EncyclopediaCatalog.FindEntry("T", "FNEMP1"), Is.Null);
+            ui.ReplaceGame(CreateGame(_playerFactionId));
+            Assert.That(ui.EncyclopediaCatalog.Count, Is.Zero);
+        }
+
+        [Test]
         public void ReplaceGame_BranchingArrival_ShowsOnlyTheOfficerWhoJoinedInThatSave()
         {
             PlanetSector sector = new() { InstanceID = "sector" };

@@ -298,6 +298,10 @@ namespace Rebellion.Game.Units
         public int TroopResearch { get; set; }
         public int FacilityResearch { get; set; }
 
+        // Discovery stays with the receiving faction after later ownership changes.
+        [PersistableMember(Name = "ArrivalFactionInstanceID")]
+        internal string ArrivalFactionInstanceID;
+
         // Officer Info.
         public bool IsMain { get; set; }
 
@@ -615,6 +619,7 @@ namespace Rebellion.Game.Units
             copy.ShipResearch = ShipResearch;
             copy.TroopResearch = TroopResearch;
             copy.FacilityResearch = FacilityResearch;
+            copy.ArrivalFactionInstanceID = ArrivalFactionInstanceID;
             copy.IsMain = IsMain;
             copy.RosterOrder = RosterOrder;
             copy.IsRecruitable = IsRecruitable;

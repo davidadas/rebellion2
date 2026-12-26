@@ -28,7 +28,7 @@ namespace Rebellion.Util.Random
     /// </summary>
     public class SystemRandomProvider : IRandomNumberProvider
     {
-        private readonly System.Random _rng;
+        private System.Random _rng;
 
         /// <summary>
         /// Gets the seed actually used to initialize this stream, independently of mutable game settings.
@@ -50,7 +50,16 @@ namespace Rebellion.Util.Random
         public SystemRandomProvider(int seed, long advanceTo = 0)
         {
             Seed = seed;
-            _rng = new System.Random(seed);
+            RestorePosition(advanceTo);
+        }
+
+        /// <summary>
+        /// Restores the seeded stream in place so all services keep the same provider.
+        /// </summary>
+        /// <param name="advanceTo">Number of draws before the next sample.</param>
+        internal void RestorePosition(long advanceTo)
+        {
+            _rng = new System.Random(Seed);
             for (long i = 0; i < advanceTo; i++)
                 _rng.Next();
             CallCount = advanceTo;
