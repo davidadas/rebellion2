@@ -11,7 +11,7 @@ using UnityEngine.UI;
 /// </summary>
 public sealed class ContentEditorProjectsView : MonoBehaviour
 {
-    private const string EditLabel = "Edit";
+    private const string _editLabel = "Edit";
 
     [SerializeField]
     private RectTransform publishedHeader;
@@ -311,7 +311,7 @@ public sealed class ContentEditorProjectsView : MonoBehaviour
                     item == null ? "Import"
                         : restore ? "Restore and open"
                         : missing ? "Locate folder…"
-                        : EditLabel,
+                        : _editLabel,
                     primary,
                     "Publish…",
                     available && editingEnabled
@@ -322,7 +322,7 @@ public sealed class ContentEditorProjectsView : MonoBehaviour
                         ? () => ShowActions(row.More, item, release)
                         : null,
                     showError: missing,
-                    published: release != null && !release.is_deprecated
+                    published: release?.is_deprecated == false
                 );
                 row.SetLayout(
                     index * pitch,

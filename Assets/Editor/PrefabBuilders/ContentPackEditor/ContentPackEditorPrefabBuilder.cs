@@ -2082,12 +2082,18 @@ public static class ContentPackEditorPrefabBuilder
     {
         Button button = Button(name, parent, title);
         Rect((RectTransform)button.transform, 0, top, 584, 76);
-        var caption = button.GetComponentInChildren<TextMeshProUGUI>();
+        TextMeshProUGUI caption = button.GetComponentInChildren<TextMeshProUGUI>();
         caption.fontSize = 18;
         caption.fontStyle = FontStyles.Bold;
         caption.alignment = TextAlignmentOptions.MidlineLeft;
         Rect(caption.rectTransform, 18, 10, 548, 26);
-        var detail = Label("Description", button.transform, description, 15, bindColor: false);
+        TextMeshProUGUI detail = Label(
+            "Description",
+            button.transform,
+            description,
+            15,
+            bindColor: false
+        );
         BindColor(detail, ContentEditorColorRole.ButtonText);
         Rect(detail.rectTransform, 18, 39, 548, 24);
         return button;
@@ -2736,7 +2742,8 @@ public static class ContentPackEditorPrefabBuilder
         Image overlay = Surface("PackRecovery", parent, new Color(0, 0, 0, 0.7f));
         Stretch(overlay.rectTransform);
         overlay.raycastTarget = true;
-        var review = overlay.gameObject.AddComponent<ContentEditorPackRecoveryView>();
+        ContentEditorPackRecoveryView review =
+            overlay.gameObject.AddComponent<ContentEditorPackRecoveryView>();
         Assign(manager, "packRecovery", review);
         RectTransform panel = Surface(
             "Panel",
@@ -2746,19 +2753,40 @@ public static class ContentPackEditorPrefabBuilder
         panel.anchorMin = panel.anchorMax = panel.pivot = new Vector2(0.5f, 0.5f);
         panel.sizeDelta = new Vector2(620, 316);
         Assign(review, "panel", panel);
-        var title = Caption(panel, "Heading", "Missing game packs", 28, 21, 564, 38, 26);
+        TextMeshProUGUI title = Caption(
+            panel,
+            "Heading",
+            "Missing game packs",
+            28,
+            21,
+            564,
+            38,
+            26
+        );
         title.fontStyle = FontStyles.Bold;
         Assign(review, "heading", title);
-        var ready = RecoverySummaryButton(panel, "Ready", "View packs  >", 76, out var disclosure);
+        Button ready = RecoverySummaryButton(
+            panel,
+            "Ready",
+            "View packs  >",
+            76,
+            out TMP_Text disclosure
+        );
         Assign(review, "ready", ready);
         Assign(review, "disclosure", disclosure);
         Image tick = Surface("Checkmark", ready.transform, ContentEditorColorRole.Success);
         tick.sprite = LoadIcon("Checkmark");
         tick.preserveAspect = true;
         Rect(tick.rectTransform, 16, 18, 20, 20);
-        var attention = RecoverySummaryButton(panel, "Attention", "Choose sources  >", 134, out _);
+        Button attention = RecoverySummaryButton(
+            panel,
+            "Attention",
+            "Choose sources  >",
+            134,
+            out _
+        );
         Assign(review, "attention", attention);
-        var mark = Caption(
+        TextMeshProUGUI mark = Caption(
             attention.transform,
             "Warning",
             "!",
@@ -2771,7 +2799,7 @@ public static class ContentPackEditorPrefabBuilder
         );
         mark.fontStyle = FontStyles.Bold;
         mark.alignment = TextAlignmentOptions.Midline;
-        var status = Caption(
+        TextMeshProUGUI status = Caption(
             panel,
             "Summary",
             string.Empty,
@@ -2783,7 +2811,7 @@ public static class ContentPackEditorPrefabBuilder
             ContentEditorColorRole.Muted
         );
         Assign(review, "status", status);
-        var partial = PlainButton("Partial", panel, "Install selected");
+        Button partial = PlainButton("Partial", panel, "Install selected");
         UILayout.SetBottomStretchRect((RectTransform)partial.transform, 28, 22, 412, 44);
         Assign(review, "partial", partial);
         Button cancel = PlainButton("Cancel", panel, "Cancel");
@@ -2801,7 +2829,8 @@ public static class ContentPackEditorPrefabBuilder
             ContentEditorColorRole.Input
         );
         Rect(row.rectTransform, 0, 0, 548, 114);
-        var item = row.gameObject.AddComponent<ContentEditorPackSourceRowView>();
+        ContentEditorPackSourceRowView item =
+            row.gameObject.AddComponent<ContentEditorPackSourceRowView>();
         Assign(item, "identity", Caption(row.transform, "Pack", string.Empty, 16, 4, 420, 26, 16));
         Assign(
             item,
@@ -2818,16 +2847,16 @@ public static class ContentPackEditorPrefabBuilder
                 ContentEditorColorRole.Muted
             )
         );
-        var change = PlainButton("Change", row.transform, "Change");
+        Button change = PlainButton("Change", row.transform, "Change");
         Rect((RectTransform)change.transform, 440, 8, 104, 42);
         Assign(item, "change", change);
-        var release = Dropdown("SourceRelease", row.transform);
+        TMP_Dropdown release = Dropdown("SourceRelease", row.transform);
         release.captionText.richText = false;
         release.itemText.richText = false;
         release.template.anchoredPosition = Vector2.zero;
         Rect((RectTransform)release.transform, 16, 59, 424, 40);
         Assign(item, "release", release);
-        var archive = PlainButton("Archive", row.transform, "ZIP…");
+        Button archive = PlainButton("Archive", row.transform, "ZIP…");
         Rect((RectTransform)archive.transform, 450, 59, 86, 40);
         Assign(item, "archive", archive);
         Assign(review, "rowTemplate", item);
@@ -2852,10 +2881,10 @@ public static class ContentPackEditorPrefabBuilder
         out TMP_Text link
     )
     {
-        var button = PlainButton(name, parent, string.Empty);
+        Button button = PlainButton(name, parent, string.Empty);
         Rect((RectTransform)button.transform, 28, top, 564, 56);
         BindColor(button.GetComponent<Image>(), ContentEditorColorRole.Input);
-        var count = button.GetComponentInChildren<TMP_Text>();
+        TMP_Text count = button.GetComponentInChildren<TMP_Text>();
         count.alignment = TextAlignmentOptions.MidlineLeft;
         count.fontSize = 16;
         Stretch(count.rectTransform, 48, 0, 190, 0);

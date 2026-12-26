@@ -1275,8 +1275,7 @@ public sealed partial class ModPackageStore
             item.ReleaseID == conflict.Existing.ReleaseID
         );
         if (
-            current == null
-            || !current.IsLooseProject
+            current?.IsLooseProject != true
             || current.Content[0].ID != expected.ID
             || current.Content[0].IsPack != expected.IsPack
             || current.Content[0].Folder != expected.Folder

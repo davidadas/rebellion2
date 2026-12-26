@@ -255,7 +255,7 @@ public sealed class ContentEditorPackRecoveryView : MonoBehaviour, ICancelable
             42,
             true,
             pitch,
-            (row, source, index) =>
+            (row, source, _) =>
             {
                 if (editing == null)
                     row.ShowRelease(source, () => Edit(new[] { source }));

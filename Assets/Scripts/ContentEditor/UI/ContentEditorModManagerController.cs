@@ -698,7 +698,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
                 || current != null && missingPacks.ContainsKey(current.ReleaseID),
             activateLabel,
             current != null && string.IsNullOrEmpty(issue) && !selected,
-            current != null && !current.IsDevelopment && !inUse,
+            current?.IsDevelopment == false && !inUse,
             !string.IsNullOrEmpty(listing?.package_url ?? current?.Website)
         );
     }
@@ -1749,7 +1749,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
     private void Uninstall()
     {
         InstalledModPackage current = SelectedInstalled;
-        if (current == null || current.IsDevelopment)
+        if (current?.IsDevelopment != false)
             return;
         ConfirmUninstall(current);
     }
@@ -2021,7 +2021,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
         recovery.InstallRequested -= InstallRelease;
         recovery.ReviewRequested -= ReviewPacks;
         recovery.PackageReviewRequested -= ReviewPackages;
-        if (view != null && view.PackRecovery != null)
+        if (view && view.PackRecovery)
             view.PackRecovery.Hide();
         recovery.ImportRequested -= ChooseArchive;
         recovery.ConflictRemovalRequested -= ConfirmConflictRemoval;

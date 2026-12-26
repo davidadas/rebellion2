@@ -1651,11 +1651,10 @@ public sealed class ContentPackEditorProject : IDisposable
             .ToArray();
         return
             GetFactionOptions().Keys.ToHashSet(StringComparer.Ordinal).SetEquals(roster)
-            && playable != null
             && playable
-                .Elements("FactionID")
+                ?.Elements("FactionID")
                 .Select(item => item.Value)
-                .SequenceEqual(roster.Take(2))
+                .SequenceEqual(roster.Take(2)) == true
             && (string)scenario.Element("DefaultPlayerFactionID") == roster.FirstOrDefault()
             ? catalog
             : null;

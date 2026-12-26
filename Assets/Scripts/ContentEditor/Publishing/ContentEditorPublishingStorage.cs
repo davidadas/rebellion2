@@ -272,14 +272,13 @@ internal static class ContentEditorPublishingStorage
             if (remembered?.Matches(id, isPack, key) == true)
                 return (key, null);
             return
-                receipts != null
-                && receipts.Any(receipt =>
+                receipts?.Any(receipt =>
                     !receipt.Local
                     && receipt.PackageID == key
                     && receipt.Content.Length == 1
                     && receipt.Content[0].ID == id
                     && receipt.Content[0].IsPack == isPack
-                )
+                ) == true
                 ? (key, null)
                 : (null, key);
         }

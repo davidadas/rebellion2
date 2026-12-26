@@ -638,12 +638,7 @@ public static class ContentPackEditorStorage
         ICollection<string> createdFiles
     )
     {
-        /// <summary>
-        /// Writes one local catalog without overwriting an existing file.
-        /// </summary>
-        /// <param name="path">The pack-relative document name.</param>
-        /// <param name="root">The new XML root.</param>
-        /// <returns>The manifest's relative address.</returns>
+        // Track each new file for rollback as soon as the exclusive create succeeds.
         string Write(string path, XElement root)
         {
             string file = Path.Combine(folder, path);

@@ -116,7 +116,7 @@ internal sealed class ContentEditorModEntry
         DisplayRelease =
             displayRelease
             ?? (
-                installation == null || installation.IsDevelopment
+                installation?.IsDevelopment != false
                     ? listing?.Latest
                     : listing?.versions?.FirstOrDefault(release =>
                         release.version_number == installation.Version
